@@ -132,6 +132,11 @@ start command for later launches. Plain `npm start` in the old checkout still
 uses the old launcher. Starting a new clone on the same store is not this
 transition: it has its own update preferences.
 
+On Windows the launcher forwards output from the detached writer instead of
+giving it console handles that belong to another process. A collection refusal
+should appear in Collection status without taking the server offline. This is
+a **launcher** fix: replacing only the app leaves an older launcher in control.
+
 If the selected store, port or clean-close receipt does not match, WIRE
 refuses to start. Do not pull the base under an active slot, move journals,
 or use crash recovery for a clean stop.

@@ -10,7 +10,8 @@ import { setTimeout as nativeTimeout } from "node:timers";
 import os from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
-import { fork } from "node:child_process";
+import { fork, spawn } from "node:child_process";
+import { once } from "node:events";
 import { fileURLToPath } from "node:url";
 import { createCollector } from "../../lib/collector.mjs";
 import { TAIL_LIMITS, collectorHostIdentity } from "../../lib/collector-io.mjs";
@@ -254,6 +255,78 @@ test("ordinary Copilot-only startup ignores saved Microsoft configuration and pr
         assert.deepEqual((await loadBoardState(app.context)).exports, before.exports);
         assert.equal(await readFile(microsoftFile, "utf8"), parked);
     } finally { await stop(); }
+});
+
+test("a detached Windows writer keeps serving and collecting when its launcher's diagnostic output is unwritable",
+    { skip: process.platform !== "win32", timeout: 30000 }, async t => {
+    const app = await fixture(t, { startCollector: false });
+    const setVersion = version => {
+        const db = new DatabaseSync(app.config.appDbPath);
+        try { db.exec(`PRAGMA user_version=${version}`); } finally { db.close(); }
+    };
+    const installation = path.join(app.root, "launcher");
+    await mkdir(installation);
+    await app.append(interaction("recovered-on-interval"));
+    setVersion(155);
+    const guard = `import { registerHooks } from "node:module";
+        registerHooks({ resolve(s, c, next) {
+            if (s === "node:child_process" && c.parentURL?.endsWith("/cli-sources.mjs"))
+                return { url: "data:text/javascript,export const execFile=(name,args,options,cb)=>cb(null,'')", shortCircuit: true };
+            return next(s,c);
+        } });`;
+    const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(SystemRoot|WINDIR|ComSpec|PATH|PATHEXT|SystemDrive)$/i.test(k)));
+    Object.assign(env, { HOME: app.root, USERPROFILE: app.root, APPDATA: app.root, LOCALAPPDATA: app.root, TEMP: app.root, TMP: app.root,
+        COPILOT_HOME: app.root, NODE_OPTIONS: "--import=data:text/javascript," + encodeURIComponent(guard) });
+    const script = `import { spawnOwned } from ${JSON.stringify(new URL("../../lib/update-launch-child.mjs", import.meta.url).href)};
+        import { storeIdentity } from ${JSON.stringify(new URL("../../lib/update-launch-state.mjs", import.meta.url).href)};
+        const [directory, location, dataDir] = process.argv.slice(1);
+        const owner = spawnOwned({ directory, location, dataDir, port: 0, commit: 'a'.repeat(40), store: await storeIdentity(dataDir),
+            request() { throw Error("No updates in this fixture"); }, onExit(_, intentional) { if (!intentional) process.exitCode = 1; } });
+        process.once("disconnect", async () => { await owner.stop(); });
+        process.send(await owner.ready());`;
+    // A read-only fd deterministically reproduces detached console write EBADF in headless CI.
+    const output = path.join(installation, "output");
+    await writeFile(output, "");
+    const sink = await fs.open(output, "r");
+    let supervisor;
+    try {
+        supervisor = spawn(process.execPath, ["--input-type=module", "-e", script, installation, fileURLToPath(new URL("../../", import.meta.url)), app.context.dataDir],
+            { env, windowsHide: true, stdio: ["ignore", "pipe", sink.fd, "ipc"] });
+    } finally { await sink.close(); }
+    let outputNotice = "";
+    supervisor.stdout.on("data", bytes => { outputNotice += bytes; });
+    const exited = once(supervisor, "exit");
+    let exitCode;
+    try {
+        const [{ port, runtimeId }] = await Promise.race([once(supervisor, "message"), exited.then(() => assert.fail("Launcher exited before ready"))]);
+        const origin = `http://127.0.0.1:${port}`;
+        let capability;
+        const post = (route, body = {}) => fetch(origin + route, { method: "POST", signal: AbortSignal.timeout(5000), body: JSON.stringify(body),
+            headers: { Origin: origin, "Content-Type": "application/json", "X-Wire-Session-Protocol": "1",
+                ...(capability && { "X-Board-Capability": capability }) } });
+        capability = (await (await post("/api/session")).json()).capability;
+        for (let i = 0; i < 2; i++) {
+            const refusal = await post("/api/collection/now");
+            assert.equal(refusal.status, 422);
+            assert.equal((await refusal.json()).code, "source_mapping_unsupported");
+        }
+        assert.equal((await (await fetch(origin + "/health")).json()).runtimeId, runtimeId);
+        const status = (await (await post("/api/collection/sources/status")).json()).github.status;
+        assert.equal(status.lastFailure.code, "source_mapping_unsupported");
+        await post("/api/session/release");
+        setVersion(156);
+        const deadline = Date.now() + 12000;
+        while (!(await loadBoardState(app.context, { readOnly: true })).evidence?.length) {
+            assert.ok(Date.now() < deadline, "Ordinary collection did not resume after source recovery");
+            await new Promise(resolve => setTimeout(resolve, 100));
+        }
+        assert.equal((await (await fetch(origin + "/health")).json()).runtimeId, runtimeId);
+    } finally {
+        if (supervisor.connected) supervisor.disconnect();
+        [exitCode] = await exited;
+    }
+    assert.equal(exitCode, 0, "The original launcher and writer must close cleanly");
+    assert.match(outputNotice, /cannot forward writer stderr/);
 });
 
 test("Copilot-only canvas requires explicit GitHub approval and preserves the disabled interval on manual collection", async t => {
