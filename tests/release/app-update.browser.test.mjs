@@ -546,7 +546,7 @@ test("reloading before opening status returns does not release a page with an un
     const waiting = Promise.withResolvers(), resume = Promise.withResolvers();
     setup.status = async route => {
         setup.status = null; waiting.resolve(); await resume.promise;
-        await route.fulfill({ json: state }).catch(() => {}); // The original document left.
+        await route.fulfill({ json: state }).catch(() => {});
     };
     await page.addInitScript(() => {
         sessionStorage.setItem("workiq-evidence.source-check.v1", "pending");

@@ -112,8 +112,7 @@ test("F12 ordered report assembly keeps current-before-legacy deduplication inta
 
 async function storeFixture(t, { collectorSource = false } = {}) {
     const fixture = periodFixture();
-    // The original arithmetic fixture's out-of-slice calendar fetch uses the
-    // wrong argument key; keep its call, and give it the documented fetch shape.
+    // Keep the out-of-slice calendar call, with the documented fetch argument shape.
     fixture.records[0].toolCalls.find(call => call.toolCallId === "period-calendar").requestArgs = { entityUrls: ["/me/calendarView"] };
     const assessed = qualityDisplayFixture({ records: fixture.records, judgments: ["pass", "fail", "pass", "unassessed", "error"], finalDuration: null }).state;
     const app = await privateFixture(t, fixture.records);

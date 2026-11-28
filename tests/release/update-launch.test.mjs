@@ -219,6 +219,32 @@ activationTest("first public identity uses the checked commit, then a lower or r
     await stop(app);
 });
 
+activationTest("a failed automatic stage cannot replay after a fresh check or launcher restart", async t => {
+    const f = await fixture(t, undefined, true), app = f.launch(), url = await app.ready();
+    const candidate = await f.commit("offered");
+    const attempt = {candidate, operation:"00000000-0000-4000-8000-000000000001"};
+    await f.offer(candidate, "v1.0.1");
+    const checked = await request(url, "check");
+    assert.equal(checked.automatic, true); assert.equal(checked.installWhenSafeV1, false);
+    assert.ok((await request(url, "auto-apply-v1", attempt)).error);
+    assert.equal(existsSync(f.stageLog), false);
+    assert.equal((await request(url, "install-preference-v1", { enabled:true })).installWhenSafeV1, true);
+    assert.equal((await request(url, "auto-apply-v1", attempt)).phase, "preparing");
+    // This fixture's main-channel stage cannot match its simulated release fingerprint.
+    assert.match((await phase(url, "error")).message, /changed/);
+    assert.equal((await request(url, "check")).autoAttempted, true);
+    const stagedOnce = await readFile(f.stageLog, "utf8");
+    assert.ok((await request(url, "auto-apply-v1", attempt)).error);
+    await stop(app);
+    const again = f.launch(), address = await again.ready();
+    assert.equal((await request(address, "check")).autoAttempted, true);
+    assert.ok((await request(address, "auto-apply-v1", attempt)).error);
+    assert.equal(await readFile(f.stageLog, "utf8"), stagedOnce);
+    assert.equal((await request(address, "preferences", {enabled:false})).installWhenSafeV1, false);
+    assert.equal((await request(address, "preferences", {enabled:true})).installWhenSafeV1, false);
+    await stop(again);
+});
+
 activationTest("special modes cannot bypass an active slot or an unresolved original child", { timeout: 90000 }, async t => {
     const args = ["--verified-record-recovery"];
     for (const transition of ["crash", "update"]) {

@@ -66,7 +66,7 @@ async function seedLegacyComparison(context, baselineId, laterId, side) {
     delete row.baseline;
     delete row.later;
     const bundle = await buildComparisonBundle(pair, { formats: ["html", "json", "markdown"], timeContext });
-    // Seed a pre-fix data shape in an isolated test store; this is not a production review.
+    // Seed an older saved data shape in an isolated test store; this is not a production review.
     comparison.presentation = reportPresentation;
     bundle.comparison = comparison;
     Object.assign(bundle.snapshot, { comparison, presentation: reportPresentation,

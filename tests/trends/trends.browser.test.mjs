@@ -2123,7 +2123,7 @@ test("sidebar reflow keeps all chart nodes, evidence text, selection and reading
         assert.equal(mounted.same, true); assert.ok(mounted.scrolls.every(value => Math.abs(value - 120) < 1), JSON.stringify(mounted));
     }
     const toolPlot = page.locator("#trendsPlot-tools");
-    // Tool usage is no longer the top row. Put the wheel over the plot before
+    // Tool usage isn't the top row. Put the wheel over the plot before
     // starting the glide; clicking the sidebar first leaves the pointer there.
     await page.locator("#navigationCollapse").focus();
     await toolPlot.scrollIntoViewIfNeeded();

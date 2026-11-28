@@ -12553,7 +12553,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     const formatChecked = (value, exact = false) => (exact ? time.formatTime : time.formatMoment)(new Date(value).toISOString(), viewerTime);
     appUpdate = assessmentFactories.mountAppUpdate?.({ capability, formatChecked,
         readDiscovery: input => api("/api/app-update/discovery", input),
-        openNotes: tag => navigate({view:"settings", section:"release-notes", release:tag}), blocked() {
+        openNotes: tag => navigate({view:"settings", section:"release-notes", release:tag}), blocked(automatic) {
         const report = reportJourney?.snapshot();
         if (collectionSettings?.hasDraft() || sourceSettings?.hasDraft() || assessmentUI?.hasUnfinishedChange()) {
             return { kind: "settings", message: "Save or cancel your Settings changes and resolve any unconfirmed changes before updating." };
@@ -12572,6 +12572,10 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         }
         if (workspaceState.dateDraft || document.querySelector("dialog[open]:not(#appUpdateFence),.select-popup:not([hidden])")) {
             return { kind: "operation", message: "Finish the open edit or dialog before updating." };
+        }
+        if (automatic && (history.state?.evidenceView?.privateKey || history.state?.evidenceView?.analysisKey
+            || document.activeElement?.matches("textarea, input:not([type]), input[type=text], input[type=search], [contenteditable=true]"))) {
+            return { kind: "operation", message: "This tab has an open edit or a selection that won't survive a restart. Finish here and leave the field or page to update." };
         }
         return null;
     } });

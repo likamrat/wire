@@ -1,4 +1,4 @@
-// Minimal projection of the inspected 174 mapping, not a copy of an app database.
+// Minimal projection of the Copilot app's version-174 metadata schema, not a copy of an app database.
 // Unconsumed columns are omitted; all rows supplied by tests are invented.
 export const metadata174Schema = `
     PRAGMA user_version=174;

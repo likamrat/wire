@@ -1114,7 +1114,9 @@ Settings opens in **General**. One card shows the running package version, the
 update result and the time of the last successful check when known.
 
 - **Check for updates** sits beside the result; the automatic-check switch is
-  below it.
+  below it. On a capable stable-release launcher, the separate **Install stable
+  releases automatically** switch starts off. Waiting for edits to finish must
+  leave Save and Cancel available.
 - When an update is available, **Update and restart** replaces Check and matches
   the action in the notification above the account on desktop.
 - The notification glides in without moving the page or taking focus. Dismiss

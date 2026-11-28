@@ -924,9 +924,17 @@ On [supported installations](development.md#updating-wire), **Automatically
 check for updates** in **General** is on by default. WIRE checks when it opens
 and, while a tab is awake, looks for a new stable release about every five
 minutes. The notice names the new version. It can take longer if GitHub is
-unavailable. WIRE never installs an update on its own. With the switch off,
+unavailable. With automatic checks off,
 choose **Check for updates** in General instead. The button shows **Checking**
 while it looks.
+
+To get future releases without clicking **Update and restart**, turn on
+**Install stable releases automatically** once. WIRE waits for open work:
+if another tab has an unfinished Settings edit, for example, you can still
+save or cancel it there. Then WIRE installs the verified release and reopens
+each tab at its own address. Automatic installation starts off. Turning off
+automatic checks turns installation off too; turning checks back on doesn't
+turn installation back on.
 
 New update checks need the updated launcher, not only an updated tab.
 **Update and restart** replaces the app and keeps the launcher that started
@@ -936,6 +944,8 @@ the installed version's launcher, switch once to the `--start-installed` start
 command in [When WIRE offers an update](development.md#when-wire-offers-an-update)
 and keep using it. Each later start then runs the launcher from the version
 WIRE installed last.
+Launchers through v0.1.5 can't install automatically. If you don't see the
+installation switch, updating the browser page alone won't add it.
 
 If GitHub's rate limit for release checks runs out, General says so and shows
 **Earliest retry:** in your local time, with the **Last successful check**. If
@@ -949,16 +959,16 @@ the last verified offer. **Previously verified** means WIRE needs to check
 again before it can install that version.
 
 When one tab finds an update, other connected tabs on the same WIRE instance
-show the offer too. No tab reloads, and an unsaved edit stays in place.
+show the offer too. Finding an update doesn't reload a tab or discard an edit.
 **Dismiss** hides the notice only in that tab. Reloading the page or opening
 WIRE in a new tab shows it again while the update is still available.
-Dismissing doesn't install anything; the update remains available in General.
+Dismiss doesn't change the installation preference.
 
 If an operator restarts the same WIRE build while your tab stays open, the tab
 can show new releases once it reconnects. Finish any work in that tab and reopen
 WIRE to install or change update settings.
 
-To install an update:
+To install an update manually:
 
 1. Choose **Update and restart** in the notice, in the update's notes or in
    General.
@@ -1203,7 +1213,7 @@ build. To preview a pushed branch in an official Git-backed installation:
 3. To return, open the branch name and choose **Installed version**.
 
 Previewing a branch doesn't run its code or change which updates WIRE offers.
-A docs-only release uses the usual **Update and restart**. Images hosted on
+A docs-only release uses the same update preference. Images hosted on
 other sites appear as links instead of loading in WIRE.
 
 If you're editing guides in your own clone or fork, see

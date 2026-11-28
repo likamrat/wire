@@ -292,7 +292,7 @@ test("history compatibility: a retained steering-anchored request keeps its iden
     app.cleanup.push(() => collector.close());
     await collector.configure({ ...app.config, approved: true, enabled: false, windowDays: 30, pollSeconds: 5 });
     await collector.collectNow();
-    // Records saved before this change were anchored on the steering message itself.
+    // Older records were anchored on the steering message itself.
     const legacyId = `history-${id}-${steer.id}`;
     await replaceEvidence(app.context, current => ({ records: current.map(record => record.sourceSessionId !== id ? record : {
         ...record, scenarioId: legacyId, userPrompt: (({ association, ...prompt }) => prompt)(record.followUpPrompts[0]), followUpPrompts: [] }) }));

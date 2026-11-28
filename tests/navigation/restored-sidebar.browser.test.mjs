@@ -447,7 +447,7 @@ test("trusted sidebar reversals return the scrolled interaction to its original 
     const checkpoints = [];
     for (let index = 0; index < 8; index++) {
         await clickMovingToggle();
-        if (index >= 2 && index <= 4) await page.waitForTimeout(75); // Reverse the rail mid-motion.
+        if (index >= 2 && index <= 4) await page.waitForTimeout(75);
         else await settledToggle(index % 2 === 1);
         if (index === 1) checkpoints.push(await selected.evaluate(node => ({ cardY: node.getBoundingClientRect().y, scrollY })));
     }

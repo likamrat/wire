@@ -207,7 +207,7 @@ test("history metadata keeps independent statuses, live feedback and native oper
     assert.equal(app.requests.some(request => ["/api/collection/configure", "/api/collection/enabled"].includes(request.path)), false);
     if (proof) await writeFile(path.join(proof, "facts.json"), JSON.stringify(facts, null, 2));
 
-    // End-of-test assertions keep the initial red run's native before captures.
+    // Check these after the captures above so a failure still leaves them written.
     await expect(page.locator("#freshSourceSettings,#activityUpdateToggle")).toHaveCount(0);
     assert.match(visibleSummary, /2 Copilot chats unavailable/);
     await expect(page.locator("#collectionIssueCounts .history-status-count")).toHaveCount(2);

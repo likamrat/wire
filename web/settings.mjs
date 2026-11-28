@@ -51,6 +51,10 @@ export const settingsMarkup = `
     <div class="settings-task-row" id="appUpdateAutoRow" hidden><div class="settings-row-copy"><h3><label for="appUpdateAuto">Automatically check for updates</label></h3></div>
       <label class="settings-switch"><input id="appUpdateAuto" type="checkbox" role="switch" disabled><span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span></label>
     </div>
+    <div class="settings-task-row" id="appInstallAutoRow" hidden><div class="settings-row-copy"><h3><label for="appInstallAuto">Install stable releases automatically</label></h3>
+      <p id="appInstallHelp">With automatic checks on, WIRE restarts when every tab is ready and reopens your pages.</p></div>
+      <label class="settings-switch"><input id="appInstallAuto" type="checkbox" role="switch" aria-describedby="appInstallHelp" disabled><span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span></label>
+    </div>
     <section class="general-appearance" aria-labelledby="generalThemeTitle">
       <h3 id="generalThemeTitle">Current theme</h3>
       <a id="general-themes" class="settings-preference-link" href="/settings?section=themes" data-settings-link data-general-shortcut

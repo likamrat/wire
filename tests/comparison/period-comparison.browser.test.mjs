@@ -294,7 +294,7 @@ test("Timing separates exact timed calls, zero, missing samples and the full int
     await expect(page.locator(".compare-full-timing")).toContainText("3 of 4 calls");
     await expect(page.locator(".compare-full-timing")).toContainText("8,000 ms");
     assert.equal(pair.comparison.matchingCallTiming.median.delta.value, 3000);
-    // F13's review cards, review coverage and verdict disclosures were retired, not lost timing.
+    // Review cards, review coverage and verdict disclosures were retired; timing remains.
     // See ai-review-retirement.test.mjs (current facts) and all-interface-retirement.browser.test.mjs.
     assert.ok(pair.comparison.metrics.length > 0);
     assert.ok(pair.comparison.metrics.every(item => (item.baseline ?? item.later).basis === "observed"));

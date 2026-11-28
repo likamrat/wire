@@ -42,7 +42,7 @@ test("the Analyze donut opens readable exact calls with paging and an independen
     const completed = page.locator("#outcomeChart [data-category=success] .percentage-label");
     await completed.press("Enter");
     await expect(page.locator("#activityListSummary")).toContainText("8 matching tool calls");
-    // An outcome link narrows the accepted scope. The center now opens those exact 8 calls.
+    // An outcome link narrows the accepted scope, so the center opens those exact 8 calls.
     await expect(center.locator(".percentage-total-value")).toHaveText("8");
     await expect(center.locator(".percentage-total-unit")).toHaveText("tool calls");
     await expect(center).toHaveAccessibleName("View all 8 Work IQ tool calls");

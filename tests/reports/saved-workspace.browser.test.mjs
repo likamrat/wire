@@ -109,7 +109,7 @@ test("Back through a closing saved inspector releases inert ownership before res
         history.back();
     }));
     assert.deepEqual(exiting, { animated: true, inert: true }, "Exercise the actual outgoing saved inspector, not its settled endpoint");
-    // The library now has its own history entry under Reports.
+    // The library has its own history entry under Reports.
     await page.goBack();
     await expect(page.locator("#reportCreatePanel")).toBeVisible();
     await page.goBack();

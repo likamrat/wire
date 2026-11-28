@@ -109,7 +109,7 @@ test("Settings search navigates controls without acting; drafts, query, caret an
     await page.locator("#sourceSessions").fill("C:\\SYNTHETIC_DIRTY\\session-state");
     await page.locator("#settingsSearch").fill("city");
     await expect(page.locator("#settingsSearchCount")).toContainText("1 setting found");
-    await page.keyboard.press("Tab"); // Clear, then the native result link.
+    await page.keyboard.press("Tab");
     await page.keyboard.press("Tab"); await page.keyboard.press("Enter");
     await expect(page.locator("#displayTimeZone-control")).toBeFocused();
     assert.equal(await page.locator("#displayTimeZone").inputValue(), "");

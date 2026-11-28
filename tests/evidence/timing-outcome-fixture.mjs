@@ -1,4 +1,4 @@
-// Sanitized retained shape: the original prose was not saved, but its exact MCP timeout signal was.
+// Invented retained failure: its message text is excluded, but the exact MCP timeout signal is kept.
 export function timeoutRecord(id = "timeout", durationMs = 180024, startedAt = "2026-10-01T12:00:00.000Z") {
     return {
         scenarioId: id, title: "Invented timing request", family: "retrieval",

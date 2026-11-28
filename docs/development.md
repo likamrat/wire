@@ -47,8 +47,9 @@ with the usual port and data folder, without development flags.
 1. Automatic checks are on by default. To check now, open **Settings > General**
    and choose **Check for updates**. This works even if you turned automatic
    checks off.
-2. When WIRE offers a build, choose **Update and restart** in General or in the
-   notification above the account on desktop.
+2. To install future stable releases without a click, turn on **Install stable
+   releases automatically**. Otherwise choose **Update and restart** in General
+   or in the notification above the account on desktop.
 
 **Dismiss** hides the notification; the update stays available in General.
 
@@ -97,6 +98,14 @@ GitHub hasn't set a limit.
 - Git uses the current user's repository access. No source approval or Copilot
   sign-in is requested.
 - A failed check isn't "up to date."
+
+The v0.1.6 release launcher keeps a separate, versioned automatic-install
+preference in the original installation journal. Existing automatic checks
+never grant installation. With an awake browser tab, WIRE checks unfinished
+work across the installation before using the same staged restart as a
+manual update. A failed build or unconfirmed install isn't retried
+automatically for the same commit. The `main` development channel and
+supervised one-release transition don't offer automatic installation.
 
 An in-app restart replaces the app, not its launcher. A v0.1.1 or v0.1.2
 launcher still checks daily, even with a newer tab. For an existing managed
@@ -404,6 +413,7 @@ address and verifies its bytes. It doesn't update your installation.
 | `WIRE_UPDATE_BROWSER` | What it exercises |
 | --- | --- |
 | `release-discovery` | Two untouched tabs first show the installed release as current. A new fixture release then appears in both tabs at the normal five-minute deadline. No update is installed. |
+| `release-install` | Opt into stable installs once. Two open tabs discover a release, wait for an unfinished Settings edit, and return to the same pages without an Update click. A normal stop/start retains the installation preference, signed-in state and saved report. |
 | `release-service-restart` | Keeps the original visible document open through an operator stop/start on the same address, then publishes a fixture release. The original tab shows one unsolicited notice without recovering its old updater controls. |
 | `release-limit` | A manual check encounters an exhausted GitHub quota. Two tabs show the reason and share the wait; after the reset, a manual check discovers the new release. No live GitHub requests. |
 | `release-resilience` | A failed recheck preserves the prior version and notes without offering installation. A withdrawal during staging keeps the old writer. A later verified release installs even when GitHub's REST API can't supply its notes. |

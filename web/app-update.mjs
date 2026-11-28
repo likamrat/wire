@@ -19,6 +19,10 @@ function decode(value) {
         || value.lastChecked !== null && (!Number.isFinite(value.lastChecked) || !Number.isFinite(new Date(value.lastChecked).getTime()))
         || value.nextAutoCheckAt !== undefined && (!Number.isSafeInteger(value.nextAutoCheckAt) || value.nextAutoCheckAt < 0)
         || value.discoveryTicket !== undefined && !validTicket(value.discoveryTicket)
+        || value.installWhenSafeV1 !== undefined && typeof value.installWhenSafeV1 !== "boolean"
+        || value.autoAttempted !== undefined && typeof value.autoAttempted !== "boolean"
+        || value.deferredInstall !== undefined && (!uuid(value.deferredInstall?.operation) || !sha(value.deferredInstall.candidate)
+            || typeof value.deferredInstall.message !== "string")
         || value.retryAt !== undefined && (!Number.isSafeInteger(value.retryAt) || !Number.isFinite(new Date(value.retryAt).getTime()))
         || value.packageVersion !== undefined && typeof value.packageVersion !== "string"
         || value.statusRevision !== undefined && (!Number.isSafeInteger(value.statusRevision) || value.statusRevision < 0)
@@ -42,6 +46,10 @@ export function mountAppUpdate({ capability, blocked, loadedEntry, runtimeId, fo
     let panelVerified = false, unfinishedAtSuspension = false, restoredReceipt = false, lifetime = 0;
     let parked = false, presenceSequence = 0, checkingWake = false, wakeTimer;
     let originalBuild, discoveryTicket, observer, observedToken, deferredAccess, locallyDismissed;
+    let probing = false, nextProbe = 0, installWait = "", attemptedHere, pendingInstall, announced;
+    const automaticOffer = () => !observer && coordination && state?.automatic && state.installWhenSafeV1 === true
+        && state.phase === "available" && state.availableRelease?.commit === state.candidate && sha(state.candidate)
+        && !state.autoAttempted && attemptedHere !== state.candidate;
     function receipt(value) {
         if (value) sessionStorage.setItem(receiptKey, JSON.stringify(value));
         else sessionStorage.removeItem(receiptKey);
@@ -53,6 +61,9 @@ export function mountAppUpdate({ capability, blocked, loadedEntry, runtimeId, fo
             && sha(state.candidate) && state.candidate !== state.installed;
         const offered = available || unconfirmed ? state.availableRelease : null, installed = state?.installedRelease;
         const shown = (available || unconfirmed) && state.candidate !== locallyDismissed;
+        if (available && announced !== state.candidate) {
+            announced = state.candidate; nextProbe = Date.now() + 5000;
+        }
         for (const [id, release] of [["noticeReleaseNotes", shown && !success && !result && offered],["availableReleaseNotes",offered],["installedReleaseNotes",installed]]) {
             const link = $(id);
             link.hidden = !release;
@@ -92,7 +103,8 @@ export function mountAppUpdate({ capability, blocked, loadedEntry, runtimeId, fo
                 ? `Previously verified: WIRE ${offered.tag}` : offered ? `WIRE ${offered.tag} is available` : "WIRE update available");
             if (heading.textContent !== title) heading.textContent = title;
             const detail = $("appUpdateDetail");
-            const description = success ? "" : result || feedback || (observer ? "Finish your work and reopen WIRE to install the update."
+            const description = success ? "" : result || feedback || (automaticOffer() ? installWait || "WIRE will restart automatically when every tab is ready."
+                : observer ? "Finish your work and reopen WIRE to install the update."
                 : unconfirmed ? "Check again in General before installing." : "Update and restart WIRE. Your saved data won’t change.");
             detail.hidden = !description;
             if (detail.textContent !== description) detail.textContent = description;
@@ -110,10 +122,14 @@ export function mountAppUpdate({ capability, blocked, loadedEntry, runtimeId, fo
         manual.disabled = Boolean(observer) || busy || Boolean(expected) || updating || manualMode;
         automatic.disabled = manual.disabled || !state?.supported;
         automatic.checked = !manualMode && (pendingPreference ?? state?.automatic === true);
+        $("appInstallAutoRow").hidden = !state?.supported || manualMode || typeof state.installWhenSafeV1 !== "boolean";
+        const install = $("appInstallAuto");
+        install.disabled = automatic.disabled || !state?.automatic;
+        install.checked = !manualMode && (pendingInstall ?? state?.installWhenSafeV1 === true);
         const checking = feedback === checkingMessage || state?.phase === "checking";
         manual.setAttribute("aria-busy", String(manualChecking));
         manual.querySelector(".check-action-pending").hidden = !manualChecking;
-        const status = feedback || (result ? `Update not installed. ${result}` : checking ? checkingMessage
+        const status = feedback || (result ? `Update not installed. ${result}` : automaticOffer() && installWait ? installWait : checking ? checkingMessage
             : offered && available ? `WIRE ${offered.tag} is available.` : available ? "Update available." : manualMode ? "" : state?.message ?? "Reading update status…");
         const lastCheck = available || checking || state?.lastChecked == null ? "" : `${state.phase === "error" ? "Last successful check" : "Last checked"} ${formatChecked(state.lastChecked)}.`;
         const retry = !feedback && state?.phase === "error" && state.retryAt ? `Earliest retry: ${formatChecked(state.retryAt, true)}.` : "";
@@ -128,12 +144,13 @@ export function mountAppUpdate({ capability, blocked, loadedEntry, runtimeId, fo
         const response = await fetch("/api/app-update", { ...fixed, method: "POST",
             headers: { "Content-Type": "application/json", "X-Board-Capability": capability },
             body: JSON.stringify({ action, ...fields }), signal: AbortSignal.timeout(
-                ["check", "auto-check"].includes(action) ? 100000 : action === "apply" ? 20000 : 15000) });
+                ["check", "auto-check"].includes(action) ? 100000 : ["apply", "auto-apply-v1"].includes(action) ? 20000 : 15000) });
         const value = await response.json();
         if (!response.ok) {
             const error = new Error(typeof value.error === "string" ? value.error : value.message || "WIRE could not complete this update request.");
             error.refused = response.status >= 400 && response.status < 500;
             error.expired = response.status === 403 && value.code === "session_expired";
+            error.deferred = response.status === 409 && value.code === "wire_update_deferred";
             throw error;
         }
         return decode(value);
@@ -208,9 +225,10 @@ export function mountAppUpdate({ capability, blocked, loadedEntry, runtimeId, fo
         const returnFocus = action === "check" && document.activeElement === manual;
         const previousCandidate = state?.candidate;
         manualChecking = action === "check";
-        changingPreferences = action === "preferences";
+        changingPreferences = action === "preferences" || action === "install-preference-v1";
         busy = true; feedback = ["check", "auto-check"].includes(action) ? checkingMessage : "";
         if (action === "preferences") { pendingPreference = fields.enabled; feedback = "Saving update preferences…"; }
+        if (action === "install-preference-v1") { pendingInstall = fields.enabled; feedback = "Saving update preferences…"; }
         clearTimeout(scheduleTimer); render();
         const minimum = manualChecking && new Promise(resolve => {
             const timer = setTimeout(resolve, minManualCheckMs);
@@ -222,6 +240,7 @@ export function mountAppUpdate({ capability, blocked, loadedEntry, runtimeId, fo
             if (generation !== lifetime) return;
             openingStatusOnly = false;
             state = next;
+            if (state.candidate !== previousCandidate || changingPreferences) installWait = "";
             if (next.supported && sha(next.installed)) originalBuild ??= next.installed;
             if (next.discoveryTicket) discoveryTicket = next.discoveryTicket;
             coordination ||= next.coordinated === true;
@@ -244,7 +263,7 @@ export function mountAppUpdate({ capability, blocked, loadedEntry, runtimeId, fo
             } catch { /* No usable current status. */ }
             feedback = error.refused ? error.message : "Update status could not be confirmed. Check again when WIRE is available.";
         } finally {
-            pendingPreference = undefined;
+            pendingPreference = pendingInstall = undefined;
             endCheckFeedback = undefined; manualChecking = changingPreferences = false;
             if (feedback === checkingMessage || feedback === "Saving update preferences…") feedback = "";
             busy = false;
@@ -281,8 +300,8 @@ export function mountAppUpdate({ capability, blocked, loadedEntry, runtimeId, fo
         }
         return response.json();
     }
-    function readinessHold() {
-        const hold = reason();
+    function readinessHold(auto = false) {
+        const hold = reason(auto);
         if (hold) return hold.kind;
         return !storageAvailable || unfinishedAtSuspension || changingPreferences ? "operation" : "";
     }
@@ -293,7 +312,7 @@ export function mountAppUpdate({ capability, blocked, loadedEntry, runtimeId, fo
         if (!panelVerified || !state || expected || parked || next.installed !== state.installed
             || next.statusRevision <= (state.statusRevision ?? 0)) return;
         const changedPreference = next.automatic !== state.automatic;
-        if (next.candidate !== state.candidate) success = result = feedback = "";
+        if (next.candidate !== state.candidate) success = result = feedback = installWait = "";
         state = next;
         render();
         if (changedPreference) schedule();
@@ -303,7 +322,7 @@ export function mountAppUpdate({ capability, blocked, loadedEntry, runtimeId, fo
         body: JSON.stringify({ runtimeId, sequence }), signal: AbortSignal.timeout(5000) });
     function onFreeze(event) {
         if (!event.isTrusted || parked || !document.hidden || !panelVerified || !coordination || busy || expected
-            || !uuid(runtimeId) || !sha(state?.installed) || readinessHold()) return;
+            || !uuid(runtimeId) || !sha(state?.installed) || readinessHold(true)) return;
         parked = true;
         document.documentElement.inert = true;
         clearTimeout(scheduleTimer); clearTimeout(peerTimer); peerTimer = undefined;
@@ -346,14 +365,36 @@ export function mountAppUpdate({ capability, blocked, loadedEntry, runtimeId, fo
     document.addEventListener("resume", retryOpeningStatus);
     document.addEventListener("visibilitychange", () => { if (!document.hidden) retryOpeningStatus(); });
     window.addEventListener("online", retryOpeningStatus);
+    // Reconsider on the existing panel watch, not a second release poll. This
+    // probe does not fence any view; Save, Cancel and in-flight work stay usable.
+    async function considerInstall() {
+        if (!automaticOffer() || !panelVerified || parked || busy || expected || probing || Date.now() < nextProbe) return;
+        nextProbe = Date.now() + 5000;
+        const candidate = state.candidate, generation = lifetime;
+        if (readinessHold(true)) {
+            installWait = reason(true)?.message || "Waiting for this tab to be ready to restart."; render(); return;
+        }
+        probing = true;
+        try {
+            const check = await peerRequest("check-views", { hold: "", automatic: true }, AbortSignal.timeout(15000));
+            if (generation !== lifetime || !automaticOffer() || parked || busy || expected || state.candidate !== candidate) return;
+            if (check.readyToRestart !== true) { installWait = check.message; render(); return; }
+            if (!readinessHold(true)) await apply(true);
+        } catch (error) {
+            if (generation === lifetime && !expected && automaticOffer()) {
+                installWait = error.status === 409 ? "Waiting for WIRE to finish checking open tabs." : "Waiting to confirm that every tab is ready."; render();
+            }
+        } finally { probing = false; }
+    }
     async function watchPeers() {
         if (parked || peerWatch || peerTimer || expected || !coordination || !panelVerified) return;
         const controller = new AbortController(), generation = lifetime;
         peerWatch = controller;
+        void considerInstall();
         let wait = 0;
         try {
             const statusRevision = peerStatus?.statusRevision ?? state?.statusRevision;
-            const { candidate, operation, probe, status } = await peerRequest("watch",
+            const { candidate, operation, probe, status, automatic: auto } = await peerRequest("watch",
                 statusRevision === undefined ? {} : { statusRevision }, AbortSignal.any([controller.signal, AbortSignal.timeout(26000)]));
             if (status && !candidate && !probe && !expected && generation === lifetime && !controller.signal.aborted) {
                 const next = decode(status);
@@ -364,20 +405,20 @@ export function mountAppUpdate({ capability, blocked, loadedEntry, runtimeId, fo
                 return;
             }
             if (uuid(probe) && !candidate && !expected && generation === lifetime && !controller.signal.aborted) {
-                await peerRequest("readiness", { probe, hold: readinessHold() }, AbortSignal.timeout(5000));
+                await peerRequest("readiness", { probe, hold: readinessHold(auto === true) }, AbortSignal.timeout(5000));
                 return;
             }
             if (!candidate || expected || generation !== lifetime || controller.signal.aborted) return;
             if (!sha(candidate) || !uuid(operation) || !sha(state?.installed) || !uuid(runtimeId) || entry.origin !== location.origin || !asset(entry.pathname)) return;
-            let hold = readinessHold();
+            let hold = readinessHold(auto === true);
             if (!hold) {
-                try { receipt({ candidate, previous: state.installed, runtimeId, origin: location.origin, peer: true, operation }); }
+                try { receipt({ candidate, previous: state.installed, runtimeId, origin: location.origin, peer: true, operation, auto: auto === true }); }
                 catch { hold = "operation"; }
             }
             if (!hold) {
                 clearTimeout(scheduleTimer); restoredReceipt = false;
                 fence(updatingMessage); render();
-                hold = readinessHold();
+                hold = readinessHold(auto === true);
             }
             let acknowledgment;
             try { acknowledgment = await peerRequest("readiness", { operation, candidate, hold }, AbortSignal.timeout(5000)); }
@@ -385,6 +426,7 @@ export function mountAppUpdate({ capability, blocked, loadedEntry, runtimeId, fo
             if (hold) {
                 const message = typeof acknowledgment.message === "string" ? acknowledgment.message : "Finish the pending work before updating.";
                 if (expected) finish(message);
+                else if (auto) { installWait = message; render(); }
                 else { result = message; feedback = success = ""; render(); }
                 wait = 1000; return;
             }
@@ -399,11 +441,13 @@ export function mountAppUpdate({ capability, blocked, loadedEntry, runtimeId, fo
             }
         }
     }
-    function finish(message, completed = false) {
+    function finish(message, completed = false, deferred = false) {
         clearTimeout(recoveryTimer); receipt(null); allowReload = false;
         if (dialog.open) dialog.close();
         if (completed) { success = message; result = feedback = ""; }
-        else { result = message; success = feedback = ""; }
+        else if (deferred) {
+            attemptedHere = undefined; nextProbe = Date.now() + 5000; installWait = message; result = success = feedback = "";
+        } else { result = message; success = feedback = ""; }
         busy = false; render(); schedule();
     }
     // A replacement is verified in the fresh document, never by the old page that requested it.
@@ -455,10 +499,16 @@ export function mountAppUpdate({ capability, blocked, loadedEntry, runtimeId, fo
             state = next;
             if (next.phase === "restarting") fence("Restarting WIRE");
             if (next.phase === "preparing") fence(updatingMessage);
+            if (wanted.auto && next.phase === "available" && next.deferredInstall?.candidate === wanted.candidate && !next.autoAttempted
+                && wanted.operation === next.deferredInstall.operation && wire && health.runtimeId === runtimeId
+                && health.build === wanted.previous && next.installed === wanted.previous) {
+                finish(next.deferredInstall.message, false, true); return;
+            }
             if (next.supported && wire && health.runtimeId === runtimeId && health.build === wanted.previous && next.installed === wanted.previous
                 && (["error", "manual"].includes(next.phase) || (wanted.peer || refusal || manualRead) && !["preparing", "restarting"].includes(next.phase))) {
                 const peerRefusal = wanted.peer && uuid(wanted.operation) && next.refusal?.operation === wanted.operation && next.refusal.message;
-                finish(refusal || peerRefusal || ((manualRead || wanted.peer) && next.phase === "available" ? "WIRE is not updating. The selected build was not installed." : next.message));
+                finish(refusal || peerRefusal || ((manualRead || wanted.peer) && next.phase === "available" ? "WIRE is not updating. The selected build was not installed." : next.message),
+                    false, Boolean(peerRefusal && next.refusal.deferred));
                 return;
             }
         } catch { reconnecting(); } // Keep checking health without renewing the old panel capability.
@@ -466,15 +516,19 @@ export function mountAppUpdate({ capability, blocked, loadedEntry, runtimeId, fo
         if (attempt < 45) recoveryTimer = setTimeout(() => void recover(attempt + 1, refusal), Math.min(5000, (attempt + 1) * 1000));
         else fence("The restart is not confirmed. Check the original update’s status; do not run Update again.", true);
     }
-    function reason() {
-        try { return blocked(); }
+    function reason(auto = false) {
+        try { return blocked(auto); }
         catch { return { kind: "operation", message: "WIRE could not verify that this panel is ready. Resolve unfinished work before updating." }; }
     }
-    async function apply() {
+    async function apply(auto = false) {
         if (busy || expected || !panelVerified || !state?.supported || state.phase !== "available" || !sha(state.candidate)) return;
         success = "";
-        const candidate = state.candidate, hold = reason();
-        if (hold || unfinishedAtSuspension) { result = hold?.message || "This panel had unfinished work when it was suspended. Resolve it before updating manually."; render(); return; }
+        const candidate = state.candidate, hold = reason(auto);
+        if (hold || unfinishedAtSuspension) {
+            const message = hold?.message || "This panel had unfinished work when it was suspended. Resolve it before updating manually.";
+            if (auto) installWait = message; else result = message;
+            render(); return;
+        }
         if (!uuid(runtimeId) || !sha(state.installed) || entry.origin !== location.origin || !asset(entry.pathname)) {
             result = "This panel cannot verify its installed build. Reopen WIRE at its original address before updating."; render(); return;
         }
@@ -482,18 +536,21 @@ export function mountAppUpdate({ capability, blocked, loadedEntry, runtimeId, fo
         try {
             if (!storageAvailable) throw new Error();
             restoredReceipt = false;
-            receipt({ candidate, previous: state.installed, runtimeId, origin: location.origin });
+            receipt({ candidate, previous: state.installed, runtimeId, origin: location.origin, auto });
         } catch {
             busy = false; result = "Allow session storage so WIRE can verify the restart. Nothing was started."; render(); schedule(); return;
         }
         fence(updatingMessage); render();
         // Opening a modal moves focus synchronously. Recheck after blur/change handlers have run.
-        const lastMinute = reason();
-        if (lastMinute) { finish(lastMinute.message); return; }
+        const lastMinute = reason(auto);
+        if (lastMinute) { finish(lastMinute.message, false, auto); return; }
         try {
-            state = await post("apply", { candidate });
+            if (auto) attemptedHere = candidate;
+            state = await post(auto ? "auto-apply-v1" : "apply", { candidate });
+            if (auto && uuid(state.operation)) receipt({ ...expected, operation: state.operation });
             if (["manual", "error"].includes(state.phase) || state.phase === "available") { finish(state.message); return; }
         } catch (error) {
+            if (auto && error.deferred) { finish(error.message, false, true); return; }
             if (error.expired) { state = null; finish("This panel’s update permission expired. Reopen WIRE. No update was started."); return; }
             if (error.refused) { await recover(0, error.message); return; }
         }
@@ -541,9 +598,7 @@ export function mountAppUpdate({ capability, blocked, loadedEntry, runtimeId, fo
             else void run("status");
         }
     });
-    $("appUpdateApply").addEventListener("click", apply);
-    $("settingsAppUpdate").addEventListener("click", apply);
-    $("releaseReaderApply").addEventListener("click", apply);
+    for (const id of ["appUpdateApply", "settingsAppUpdate", "releaseReaderApply"]) $(id).addEventListener("click", () => void apply());
     for (const id of ["noticeReleaseNotes","availableReleaseNotes","installedReleaseNotes"]) $(id).addEventListener("click", e => {
         if (e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
         e.preventDefault();
@@ -572,6 +627,7 @@ export function mountAppUpdate({ capability, blocked, loadedEntry, runtimeId, fo
         else void run(state?.supported ? "check" : "status");
     });
     automatic.addEventListener("change", () => void run("preferences", { enabled: automatic.checked }));
+    $("appInstallAuto").addEventListener("change", () => void run("install-preference-v1", { enabled: $("appInstallAuto").checked }));
     try {
         const saved = sessionStorage.getItem(receiptKey);
         if (saved) {

@@ -203,7 +203,7 @@ test("Settings results reveal every available destination without changing data 
     const { page } = await setup(t);
     const targets = {
         "microsoft-connection": "connectionTitle",
-        "save-preferences": "connectionTitle", // No outstanding collection draft in this fixture.
+        "save-preferences": "connectionTitle",
     };
     for (const entry of navigation.entries.filter(entry => !unavailableHere.has(entry.id))) {
         await navigateMain(page, "settings");

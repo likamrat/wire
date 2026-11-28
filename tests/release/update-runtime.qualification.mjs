@@ -24,12 +24,13 @@ const hash = bytes => createHash("sha256").update(bytes).digest("hex");
 const handsOn = process.env.WIRE_UPDATE_BROWSER === "manual";
 const sleepingGuide = process.env.WIRE_UPDATE_BROWSER === "release-sleep";
 const discoveryOnly = process.env.WIRE_UPDATE_BROWSER === "release-discovery";
+const automaticInstall = process.env.WIRE_UPDATE_BROWSER === "release-install";
 const serviceRestart = process.env.WIRE_UPDATE_BROWSER === "release-service-restart";
 const feedLimit = process.env.WIRE_UPDATE_BROWSER === "release-limit";
 const resilience = process.env.WIRE_UPDATE_BROWSER === "release-resilience";
 const launcherRollout = process.env.WIRE_UPDATE_BROWSER === "launcher-rollout";
 const legacyHandoff = process.env.WIRE_UPDATE_BROWSER === "legacy-handoff";
-const releaseJourney = sleepingGuide || discoveryOnly || serviceRestart || feedLimit || resilience || process.env.WIRE_UPDATE_BROWSER === "release";
+const releaseJourney = sleepingGuide || discoveryOnly || automaticInstall || serviceRestart || feedLimit || resilience || process.env.WIRE_UPDATE_BROWSER === "release";
 const adapterBridge = process.env.WIRE_UPDATE_BROWSER === "adapter-bridge";
 const adapterBase = "83a6040065072acdf5e8984d8450bd3b4b8cf42e";
 const rolloutBase = "4d700dbf0d5efd16f4f1a78de0d4bc6c47d893da"; // v0.1.2
@@ -70,12 +71,13 @@ async function seedAdapterJournal({ appDbPath, sessionRoot }) {
 // Slow by design: install locked dependencies and build two full copies of WIRE,
 // not a replacement server or mock health endpoint. Use only a synthetic source.
 test(discoveryOnly ? "open WIRE tabs discover a stable release published after their first automatic check"
+    : automaticInstall ? "open WIRE tabs defer automatic installation until work is finished and return to the verified release"
     : serviceRestart ? "an awake original WIRE document discovers a release after an operator restarts the same instance"
     : resilience ? "a failed recheck preserves verified notes; only a newly verified Latest release can be installed"
     : feedLimit ? "a manual release check explains a shared GitHub limit until the next permitted check"
     : launcherRollout ? "a clean v0.1.2 installation starts its verified updated launcher without losing Automatic Off"
     : legacyHandoff ? "a supervised ordinary v0.1.2 start installs reviewed v0.1.3 without adopting an external stage"
-    : "full WIRE clone updates on the original address and reopens the same saved report", { timeout: handsOn ? 25 * 60000 : discoveryOnly || serviceRestart ? 8 * 60000 : 300000 }, async t => {
+    : "full WIRE clone updates on the original address and reopens the same saved report", { timeout: handsOn ? 25 * 60000 : automaticInstall ? 10 * 60000 : discoveryOnly || serviceRestart ? 8 * 60000 : 300000 }, async t => {
     const temp = await mkdtemp(path.join(os.tmpdir(), "wire-full-update-"));
     const origin = path.join(temp, "origin"), store = path.join(temp, "store");
     // A nested Windows install puts Git's pack-<hash>.keep beyond MAX_PATH in the stage.
@@ -134,7 +136,7 @@ test(discoveryOnly ? "open WIRE tabs discover a stable release published after t
     await exec(process.execPath, [npm, "run", "build"], { cwd: root, env });
 
     const context = { dataDir: store };
-    if (launcherRollout || legacyHandoff) {
+    if (launcherRollout || legacyHandoff || automaticInstall) {
         Object.assign(env, { HOME: temp, USERPROFILE: temp, LOCALAPPDATA: temp, APPDATA: temp, GIT_ALLOW_PROTOCOL: "file" });
         await sessionStorage(context).write({ ...initialSessionState(), wire: "signed-in" });
     }
@@ -161,7 +163,7 @@ test(discoveryOnly ? "open WIRE tabs discover a stable release published after t
         import {readFile,appendFile,writeFile} from 'node:fs/promises';
         export const {inspectInstallation,checkMain,stageMain,channel}=createUpdateSource({fixtureRemote:${JSON.stringify(origin)},channel:${JSON.stringify(releaseJourney||launcherRollout||legacyHandoff?"release":"main")},
         fetcher:async(url, init)=>{const api=new URL(url).hostname==="api.github.com";
-        ${discoveryOnly || serviceRestart || launcherRollout || feedLimit ? `if(!api || ${launcherRollout}) await appendFile(${JSON.stringify(path.join(temp, "feed-reads"))},${JSON.stringify(launcherRollout ? installation + "\n" : "read\n")});` : ""}
+        ${discoveryOnly || serviceRestart || launcherRollout || feedLimit || automaticInstall ? `if(!api || ${launcherRollout}) await appendFile(${JSON.stringify(path.join(temp, "feed-reads"))},${JSON.stringify(launcherRollout ? installation + "\n" : "read\n")});` : ""}
         try{const record=JSON.parse(await readFile(${JSON.stringify(feed)},'utf8'));
         ${resilience ? `await appendFile(${JSON.stringify(path.join(temp, "discovery-log"))},(api?(record.apiBlocked?"notes:403":"notes:200"):(record.reset?"latest:403":"latest:302"))+"\\n");` : ""}
         if(record.reset || api && record.apiBlocked) return new Response(null,{status:403,headers:{'x-ratelimit-remaining':'0','x-ratelimit-reset':String(record.reset || Math.floor(Date.now()/1000)+3600)}});
@@ -338,6 +340,7 @@ test(discoveryOnly ? "open WIRE tabs discover a stable release published after t
         await update("preferences", { enabled: false });
         const old = await applyTip();
         assert.equal(old.automatic, false); assert.equal(old.nextAutoCheckAt, undefined);
+        assert.equal(old.installWhenSafeV1, undefined, "an updated child cannot upgrade its old launcher");
         const installed = await health();
         assert.equal(installed.build, targetCommit);
         app.disconnect(); assert.equal(await ended, 0, stderr);
@@ -356,6 +359,7 @@ test(discoveryOnly ? "open WIRE tabs discover a stable release published after t
         assert.equal(after.build, targetCommit); assert.equal(after.clientEntry, installed.clientEntry);
         const preserved = await update("status");
         assert.equal(preserved.automatic, false); assert.equal(preserved.lastChecked, old.lastChecked);
+        assert.equal(preserved.installWhenSafeV1, false, "the selected launcher offers installation without inheriting consent");
         assert.equal(preserved.nextAutoCheckAt, 0);
         await assert.rejects(exec(process.execPath, [path.join(root, "scripts/launch.mjs"), "--port", port],
             { cwd: root, env: { ...env, NODE_OPTIONS: "--import=" + hook }, timeout: 10000 }), e => /already has a launcher/.test(e.stderr));
@@ -366,6 +370,8 @@ test(discoveryOnly ? "open WIRE tabs discover a stable release published after t
             page.on("request", r => { if (r.url() === url + "api/app-update") actions.push(r.postDataJSON().action); });
             await page.goto(url + "settings"); await expect(page.locator("#appUpdateCheck")).toBeEnabled();
             await expect(page.locator("#appUpdateAuto")).not.toBeChecked();
+            await expect(page.locator("#appInstallAuto")).toBeVisible();
+            await expect(page.locator("#appInstallAuto")).toBeDisabled();
             assert.ok(await page.evaluate(entry => performance.getEntriesByName(location.origin + entry).length > 0, after.clientEntry));
             const start = Date.now(), response = page.waitForResponse(r => r.url() === url + "api/app-update" && r.request().postDataJSON().action === "check");
             await page.locator("#appUpdateCheck").click();
@@ -514,7 +520,7 @@ test(discoveryOnly ? "open WIRE tabs discover a stable release published after t
                 await expect(page.locator("#appUpdateHeading")).toHaveText("WIRE v1.0.1 is available");
                 const last = (await update("status")).lastChecked;
                 await writeFile(feed, JSON.stringify({...release, reset:Math.floor(Date.now()/1000)+6, apiBlocked:true}));
-                // A second check in the same installation fails; the real incident's initiator is unknown.
+                // A second check in the same installation fails while the release API is blocked.
                 await update("check"); await post("api/app-update/release-panel",{});
                 await expect(page.locator("#appUpdateStatus")).toContainText(/previously verified.*v1\.0\.1/i);
                 await page.locator("#availableReleaseNotes").click();
@@ -536,8 +542,12 @@ test(discoveryOnly ? "open WIRE tabs discover a stable release published after t
                 await expect(apply).toBeEnabled(); await expect(page.locator("#appUpdateStatus")).toHaveText("WIRE v1.0.1 is available.");
                 // Staging confirms the offer initially, but publication changes during the build.
                 await writeFile(feed, JSON.stringify({...release,withdrawAfterRead:"https://github.com/likamrat/wire/releases/tag/v1.0.0",apiBlocked:true}));
-                await apply.click(); await expect(page.locator("#appUpdateStatus")).toContainText(/changed|not installed/i,{timeout:90000});
+                await page.locator("#appUpdateAuto").check();
+                await page.locator("#appInstallAuto").check();
+                await expect(page.locator("#appUpdateHeading")).toHaveText("Update not installed",{timeout:90000});
+                await expect(page.locator("#appUpdateStatus")).toContainText(/changed/i);
                 assert.equal((await health()).build,base);
+                await page.locator("#appUpdateAuto").uncheck();
                 await writeFile(path.join(origin,"docs","README.md"), guideText("Replacement stable guide."));
                 await git(origin,"commit","-qam","Replacement fixture release");
                 const replacement = await git(origin,"rev-parse","HEAD");
@@ -556,7 +566,7 @@ test(discoveryOnly ? "open WIRE tabs discover a stable release published after t
             } finally { await browser.close(); }
             return;
         }
-        if (discoveryOnly || feedLimit) {
+        if (discoveryOnly || feedLimit || automaticInstall) {
             await publish("v1.0.0", base, "Installed fixture release.");
             const browser = await chromium.launch({ channel: process.platform === "win32" ? "msedge" : undefined });
             try {
@@ -574,6 +584,19 @@ test(discoveryOnly ? "open WIRE tabs discover a stable release published after t
                     await expect(page.locator("#appUpdateNotice")).toBeHidden();
                 }
                 assert.ok(actions.includes("auto-check"));
+                const { storeIdentity } = await import("../../lib/update-launch-state.mjs");
+                const identity = automaticInstall && await storeIdentity(store);
+                const reportUrl = url + "reports?bundle=" + bundle.bundleId, sourceUrl = url + "settings?section=connection";
+                if (automaticInstall) {
+                    await expect(settings.locator("#appInstallAuto")).not.toBeChecked();
+                    await settings.getByRole("switch", {name:"Install stable releases automatically"}).check();
+                    await expect(peer.locator("#appInstallAuto")).toBeChecked();
+                    await Promise.all([settings.goto(sourceUrl), peer.goto(reportUrl)]);
+                    await expect(peer.locator("#savedReportReader h1")).toBeVisible();
+                    await settings.locator("#collectionWindow-control").click();
+                    await settings.locator('.select-popup [role=option][data-value="7"]').click();
+                    await expect(settings.locator("#cancelSource")).toBeVisible();
+                }
                 let retryAt;
                 if (feedLimit) {
                     const last = (await update("status")).lastChecked;
@@ -595,14 +618,50 @@ test(discoveryOnly ? "open WIRE tabs discover a stable release published after t
                     assert.equal(await readFile(path.join(temp, "feed-reads"), "utf8"), "read\nread\n");
                 }
                 await writeFile(path.join(origin, "docs", "README.md"), guideText("Next stable guide."));
-                await git(origin, "commit", "-qam", "Fixture guide change");
-                await publish("v1.0.1", await git(origin, "rev-parse", "HEAD"), "Revised release guidance.");
+                if (automaticInstall) await appendFile(path.join(origin, "web", "browser-entry.mjs"), '\ndocument.documentElement.dataset.wireFixtureBuild = "updated";\n');
+                await git(origin, "commit", "-qam", "Fixture release change");
+                const target = await git(origin, "rev-parse", "HEAD");
+                await publish("v1.0.1", target, "Revised release guidance.");
                 const published = performance.now();
                 if (feedLimit) {
                     await delay(Math.max(0, retryAt - Date.now()));
                     await settings.locator("#appUpdateCheck").click();
                 }
                 await expect(settings.locator("#appUpdateNotice")).toBeVisible({ timeout: 310000 });
+                if (automaticInstall) {
+                    const discoveryMs = Math.round(performance.now()-published);
+                    for (const page of [settings,peer]) await expect(page.locator("#appUpdateHeading")).toHaveText("WIRE v1.0.1 is available");
+                    await expect(peer.locator("#appUpdateDetail")).toContainText(/unfinished Settings/i,{timeout:45000});
+                    assert.equal((await health()).runtimeId,original.runtimeId);
+                    assert.ok(!actions.includes("auto-apply-v1"));
+                    await settings.locator("#cancelSource").click();
+                    for (const page of [settings,peer]) await expect(page.locator("#appUpdateHeading")).toHaveText("WIRE updated to v1.0.1",{timeout:120000});
+                    const switched = await health();
+                    assert.equal(switched.build,target); assert.notEqual(switched.runtimeId,original.runtimeId);
+                    assert.notEqual(switched.clientEntry,original.clientEntry);
+                    assert.deepEqual([settings.url(),peer.url()],[sourceUrl,reportUrl]);
+                    for (const page of [settings,peer]) {
+                        assert.ok(await page.evaluate(entry=>performance.getEntriesByName(location.origin+entry).length>0,switched.clientEntry));
+                        await expect(page.locator("html")).toHaveAttribute("data-wire-fixture-build","updated");
+                    }
+                    await expect(peer.locator("#savedReportReader h1")).toBeVisible();
+                    assert.equal(actions.filter(a=>a==="auto-apply-v1").length,1);
+                    assert.ok(!actions.some(a=>a==="apply" || a==="check"));
+                    await Promise.all([settings.goto("about:blank"),peer.goto("about:blank")]);
+                    app.disconnect(); assert.equal(await ended,0,stderr);
+                    launch(new URL(url).port); await until(()=>stdout.includes("ready at "+url));
+                    await settings.goto(url+"settings"); await expect(settings.locator("#appInstallAuto")).toBeChecked();
+                    await expect(settings.locator("#appUpdateVersion")).toHaveText("WIRE v1.0.1");
+                    await peer.goto(reportUrl); await expect(peer.locator("#savedReportReader h1")).toBeVisible();
+                    const restarted = await health(); assert.equal(restarted.build,target); assert.notEqual(restarted.runtimeId,switched.runtimeId);
+                    await verifyPreserved(); assert.equal(await storeIdentity(store),identity);
+                    assert.equal((await sessionStorage(context).read()).wire,"signed-in");
+                    await settings.locator("#appUpdateAuto").uncheck(); await expect(settings.locator("#appInstallAuto")).not.toBeChecked();
+                    await expect(settings.locator("#appInstallAuto")).toBeDisabled();
+                    t.diagnostic(JSON.stringify({fixtureOnly:true,discoveryMs,port:new URL(url).port,base,target,client:switched.clientEntry,
+                        automaticInstalls:1,manualChecks:0,manualApplies:0,dirtyEditResolved:true,normalRestart:true,reportAndGrantsPreserved:true}));
+                    return;
+                }
                 for (const page of [settings, peer]) {
                     await expect(page.locator("#appUpdateHeading")).toHaveText("WIRE v1.0.1 is available");
                     await expect(page.locator("#appUpdateStatus")).toHaveText("WIRE v1.0.1 is available.");
@@ -793,7 +852,7 @@ test(discoveryOnly ? "open WIRE tabs discover a stable release published after t
             await analyze.route("**/api/snapshot", async route => {
                 try { await route.fetch(); snapshot.resolve(); } catch (error) { snapshot.reject(error); }
                 await depart.promise;
-                await route.abort().catch(() => {}); // The document has left.
+                await route.abort().catch(() => {});
             }, { times: 1 });
             try {
                 await Promise.all([settings.reload(), analyze.reload({ waitUntil: "commit" }), snapshot.promise]);
@@ -814,7 +873,7 @@ test(discoveryOnly ? "open WIRE tabs discover a stable release published after t
                 try {
                     const response = await route.fetch();
                     registered.resolve(response.status()); await resume.promise;
-                    await route.fulfill({ response }).catch(() => {}); // Its document may have left.
+                    await route.fulfill({ response }).catch(() => {});
                 } catch (error) { registered.reject(error); }
             }, { times: 1 });
             try {
@@ -1033,7 +1092,7 @@ test(discoveryOnly ? "open WIRE tabs discover a stable release published after t
                 firstCheck = false;
                 const response = await route.fetch();
                 readStarted.resolve(); await finishRead.promise;
-                await route.fulfill({ response }).catch(() => {}); // The original document left.
+                await route.fulfill({ response }).catch(() => {});
             };
             await page.route("**/api/app-update", slowOpeningCheck);
             await page.goto(url + "settings?section=general");

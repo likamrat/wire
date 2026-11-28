@@ -77,8 +77,8 @@ The default browser address is `localhost:4000`. Keep the terminal running
 while you use WIRE.
 
 On Windows or WSL, a clean `main` clone checks for updates by default.
-Choose **Update and restart** to reopen WIRE at the same address with your settings
-and reports. You can also check or turn off automatic checks in **Settings > General**.
+In **Settings > General**, turn on **Install stable releases automatically** to
+let WIRE restart when your tabs are ready. Leave it off to choose **Update and restart** yourself.
 For other installations, see [Updating WIRE](docs/development.md#updating-wire).
 
 ### Connect your history

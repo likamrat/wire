@@ -161,6 +161,30 @@ test("a late Settings hold supersedes readiness before dispatch and at final cut
     assert.match(prepare().error, /Settings edit/);
 });
 
+test("an automatic restart refused before dispatch can resume, but a lost launcher response cannot replay", async t => {
+    const { page, post, channel, calls } = await managedFixture(t);
+    const candidate = "1".repeat(40), route = "/api/app-update", first = await page(), peer = await page();
+    const value = { phase:"available", automatic:true, installWhenSafeV1:true, installed:"0".repeat(40), candidate, availableRelease:{commit:candidate} };
+    channel.send = message => {
+        calls.push(message.request);
+        queueMicrotask(() => channel.emit("message", { type:"wire-update-response", id:message.id,
+            ...(message.request.action === "status" ? {value} : {error:"The launcher has not confirmed the result."}) }));
+    };
+    const attempt = () => post(route,{action:"auto-apply-v1", candidate},first);
+    await post(route,{action:"status"},peer);
+    const watching = post(route+"/watch",{},peer), waiting = attempt();
+    const offer = await (await watching).json();
+    assert.equal(offer.automatic,true);
+    await post(route+"/readiness",{candidate,operation:offer.operation,hold:"settings"},peer);
+    assert.equal((await (await waiting).json()).code,"wire_update_deferred");
+    assert.ok(!calls.some(r=>r.action==="auto-apply-v1"));
+    await post(route+"/release-panel",{},peer);
+    assert.match((await (await attempt()).json()).error,/not confirmed/);
+    assert.equal((await (await post(route,{action:"status"},first)).json()).autoAttempted,true);
+    assert.equal((await attempt()).status,409);
+    assert.equal(calls.filter(r=>r.action==="auto-apply-v1").length,1);
+});
+
 test("checking existing views reports unfinished work without preparing, releasing or restarting them", async t => {
     const { page, post, calls, prepare } = await managedFixture(t);
     const first = await page(), peer = await page();
