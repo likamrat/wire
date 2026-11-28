@@ -4,6 +4,7 @@ import { createPortal, flushSync } from "react-dom";
 import { LuFilter, LuSearch, LuX } from "react-icons/lu";
 import type { IconType } from "react-icons";
 import { componentName, iconProps, iconSize, uxIconSources } from "../icon-roles.mjs";
+import { searchTypeLabels } from "../search-types.mjs";
 import { mountReactActivity } from "./activity-owner.tsx";
 import type { createWorkspaceState, WorkspacePresentation } from "./workspace-state.ts";
 
@@ -47,24 +48,28 @@ function Search() {
         </div>
         <section id="wireSearchPanel" className="wire-search-panel" aria-labelledby="wireSearchTitle" hidden>
             <h2 id="wireSearchTitle" className="visually-hidden">Search results</h2>
-            <div className="wire-search-filters" role="group" aria-label="Search filters">
-                <label htmlFor="wireSearchScope" className="visually-hidden">Search scope</label>
-                <select id="wireSearchScope" data-select-presentation="filter" defaultValue="everywhere">
-                    <option value="everywhere">Everywhere</option><option value="analysis">Current Analyze scope</option>
-                </select>
-                <label htmlFor="wireSearchType" className="visually-hidden">Result type</label>
-                <select id="wireSearchType" data-select-presentation="filter" defaultValue="">
-                    {Object.entries({ "": "All types", interaction: "Interactions", context: "Conversation context",
-                        reply: "Retained replies", action: "Recorded actions", tool: "Tools", service: "Services",
-                        report: "Saved reports", comparison: "Saved comparisons", view: "Views", setting: "Settings",
-                    }).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                </select>
+            <div className="wire-search-controls">
+                <div className="wire-search-filters" role="group" aria-label="Search filters">
+                    <label htmlFor="wireSearchScope" className="visually-hidden">Search scope</label>
+                    <select id="wireSearchScope" data-select-presentation="filter" defaultValue="everywhere">
+                        <option value="everywhere">Everywhere</option><option value="analysis">Current Analyze scope</option>
+                    </select>
+                    <span className="wire-search-type-field">
+                        <label htmlFor="wireSearchType" className="visually-hidden">Result types</label>
+                        <select id="wireSearchType" multiple size={1} data-select-mode="multiple" data-select-commit="immediate" data-select-stay-open=""
+                            data-select-all="none" data-empty-value="" data-selection-noun="types" data-select-presentation="filter" defaultValue={[""]}>
+                            <option value="">All types</option>
+                            {Object.entries(searchTypeLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                        </select>
+                        <button id="wireSearchTypeClear" type="button" className="quiet filter-clear" hidden>Clear result types</button>
+                    </span>
+                </div>
+                <h3 id="wireSearchMatchesTitle" hidden><span id="wireSearchCount" /> <span id="wireSearchCoverage" /></h3>
             </div>
             <p id="wireSearchScopeNote" hidden>Search your saved activity and reports. This does not collect new data.</p>
             <p id="wireSearchStatus" role="status" aria-live="polite" />
             <button id="wireSearchRetry" type="button" className="quiet" hidden>Reconnect search</button>
             <section id="wireSearchMatches" className="wire-search-set" aria-labelledby="wireSearchMatchesTitle" hidden>
-                <h3 id="wireSearchMatchesTitle"><span id="wireSearchCount" /> <span id="wireSearchCoverage" /></h3>
                 <ol id="wireSearchResults" className="wire-search-results" aria-label="Search results" />
                 <div id="wireSearchPaging" className="wire-search-paging" />
             </section>
@@ -110,6 +115,7 @@ function Reader({ request, close }: { request: HTMLElement; close: () => void })
     return <>
         <header className="context-sidebar-header">
             <h2 id="contextSidebarTitle" tabIndex={-1} />
+            <p id="contextSidebarOrigin" className="context-sidebar-origin" hidden />
             <div className="context-sidebar-controls">
                 <div id="readerWidthControls" hidden>
                     <button id="narrowInteraction" type="button" className="quiet icon-only" aria-label="Narrow interaction" />

@@ -226,3 +226,13 @@ test("complete structured parts preserve source punctuation and default facts wi
     assert.equal(value.restrictionText, `Copilot project: ${name}`);
     assert.equal(value.activeCount, 1);
 });
+
+test("a GitHub Copilot source choice counts as one active filter in Analyze and in both compared periods", () => {
+    const sourced = createAnalyzeScope(createRecordedResults(), createPromptAuthorship(), value => value, filters.sourceLabel, filters.originLabel);
+    const options = { layer: "tool", filters: { scope: "history", sources: ["github-copilot"], origins: ["cli-wsl"] } };
+    const paired = sourced.describePair({ key: "pair", revision: 1,
+        comparison: { kind: "retained-period-comparison", schemaVersion: 1, revision: 1, options, selection: { withinServices: [] } },
+        scope: { hasSearch: false, projects: [], sessions: [], endpoints: [] } }, { githubOnly: true });
+    assert.equal(paired.activeCount, 1);
+    assert.equal(paired.restrictionText, "Source: CLI (WSL)");
+});

@@ -46,7 +46,7 @@ async function find(page, query, type = "") {
     await page.locator("#wireSearch").focus();
     await page.locator("#wireSearch").fill(query);
     await selectActivityOption(page, "wireSearchType", type);
-    await waitForSearchStatus(page, /^(?:\d+ (?:available )?match(?:es)?|No matches\. Try different words\.|No matches in the items WIRE could search\. (?:Some saved content could not be searched\.|Saved replies are unavailable for Search\.))$/);
+    await waitForSearchStatus(page, /^(?:\d+ (?:of \d+ )?(?:available )?match(?:es)?|No matches\. Try different words\.|No [a-z ,]+ match\. \d+ match(?:es are| is) in other types\.|No matches in the items WIRE could search\. .+\.)$/);
     return page.locator("#wireSearchResults button");
 }
 async function checkFrozenJson(page, name, expectedFile, bundleId) {

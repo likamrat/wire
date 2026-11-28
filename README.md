@@ -14,8 +14,8 @@
 [Contributing](#contributing) · [Security](#security) · [License](#license)
 
 WIRE shows what happened after a person or an agent asked for something in the
-GitHub Copilot app. Open a recorded interaction to see the prompt, the Work IQ
-tools it used and the results each call returned.
+GitHub Copilot app or the GitHub Copilot CLI. Open a recorded interaction to
+see the prompt, the Work IQ tools it used and the results each call returned.
 
 Use those records to find patterns in your own work. If you're building an
 agent, a failed call or an unexpected follow-up can give you a concrete case
@@ -39,7 +39,7 @@ Run WIRE with Node.js 24 or newer on:
 - Linux
 - macOS
 
-Collection also needs accessible, supported GitHub Copilot app history.
+Collection also needs accessible, supported GitHub Copilot app or CLI history.
 See [platform setup](docs/development.md#windows-wsl-and-linux) for source
 requirements and running separate instances.
 
@@ -99,19 +99,20 @@ See [Connect local history](docs/user-guide.md#connect-local-history) to connect
 
 ## How WIRE fits
 
-WIRE reads recorded Work IQ activity from the **GitHub Copilot app** without
-rerunning its calls, then keeps local evidence for inspection and reports.
+WIRE reads recorded Work IQ activity from the **GitHub Copilot app** and the
+**GitHub Copilot CLI** without rerunning their calls, then keeps local evidence
+for inspection and reports.
 
 <a href="docs/images/wire-evidence-flow-dark.png#gh-dark-mode-only">
   <picture>
     <source media="(max-width: 767px)" srcset="docs/images/wire-evidence-flow-narrow-dark.png">
-    <img src="docs/images/wire-evidence-flow-dark.png" alt="The GitHub Copilot app calls Work IQ and records the results. WIRE reads approved local history into its own evidence store for Analyze, Trends and locally saved reports." width="800">
+    <img src="docs/images/wire-evidence-flow-dark.png" alt="The GitHub Copilot app and CLI call Work IQ and record the results. WIRE reads approved local history into its own evidence store for Analyze, Trends and locally saved reports." width="800">
   </picture>
 </a>
 <a href="docs/images/wire-evidence-flow.png#gh-light-mode-only">
   <picture>
     <source media="(max-width: 767px)" srcset="docs/images/wire-evidence-flow-narrow.png">
-    <img src="docs/images/wire-evidence-flow.png" alt="The GitHub Copilot app calls Work IQ and records the results. WIRE reads approved local history into its own evidence store for Analyze, Trends and locally saved reports." width="800">
+    <img src="docs/images/wire-evidence-flow.png" alt="The GitHub Copilot app and CLI call Work IQ and record the results. WIRE reads approved local history into its own evidence store for Analyze, Trends and locally saved reports." width="800">
   </picture>
 </a>
 

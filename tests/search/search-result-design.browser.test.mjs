@@ -73,8 +73,7 @@ test("Search separates original title, type, source and evidence without clippin
                     clamp: css.webkitLineClamp, overflow: css.overflow, text: element.textContent };
             };
             const parent = node.closest("li"), css = getComputedStyle(node);
-            let group = parent;
-            while (group && !group.querySelector(".wire-search-group-label")) group = group.previousElementSibling;
+            const group = node.closest("[data-search-category]");
             return { row: rect(node), heading: style(".wire-search-heading"), title: style(".wire-search-title"), meta: style(".wire-search-meta"),
                 source: style(".wire-search-source"), excerpt: style(".wire-search-excerpt"),
                 icon: style(".wire-search-type-icon .wire-icon"), kind: style(".wire-search-group-label", group), mark: style("mark"),

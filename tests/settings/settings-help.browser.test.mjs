@@ -167,7 +167,7 @@ async function tooltip(page, id, text, mode = "hover") {
     assert.equal(await trigger.locator("button button, .ux-help").count(), 0, "No nested action or extra info-button tabstop");
     if (await control(page, id).isDisabled()) {
         assert.equal(await trigger.getAttribute("role"), "group");
-        assert.equal(await trigger.getAttribute("aria-label"), await control(page, id).innerText());
+        assert.equal(await trigger.getAttribute("aria-label"), await control(page, id).getAttribute("aria-label") ?? await control(page, id).innerText());
         assert.equal(await trigger.getAttribute("tabindex"), "0");
     } else assert.equal(await control(page, id).locator("..").getAttribute("tabindex"), "-1");
     return trigger;

@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
-import { pathToFileURL } from "node:url";
 import { chromium } from "@playwright/test";
 import { createMicrosoftSession } from "../../lib/microsoft-session.mjs";
 import { createFixtureRuntimeAccess } from "../../lib/runtime-access.mjs";
@@ -19,8 +18,7 @@ import { createDisclosureState } from "../../web/disclosure-state.mjs";
 import { createEvidenceUX } from "../../web/ux.mjs";
 import { uxIcons } from "../../web/ux-icons.mjs";
 
-const { createBoardTransport } = await import(process.env.WIRE_ASSESSMENT_TRANSPORT
-    ? pathToFileURL(process.env.WIRE_ASSESSMENT_TRANSPORT).href : new URL("../../lib/client-transport.mjs", import.meta.url).href);
+import { createBoardTransport } from "../../lib/client-transport.mjs";
 
 test("assessment withdrawal and original recovery use the actual producer and transport across a new local epoch", async t => {
     const cleanup = [], errors = [], unexpected = [], requests = [];

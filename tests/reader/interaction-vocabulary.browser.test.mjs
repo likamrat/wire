@@ -2,7 +2,6 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
 import { chromium, expect } from "@playwright/test";
 import { startServer } from "../../lib/server.mjs";
 import { createExportController } from "../../lib/export.mjs";
@@ -246,9 +245,7 @@ test("known service matches stay distinct from context-only calls and unreadable
     });
     const cleanup = [], { context } = await privateFixture({ after: fn => cleanup.push(fn) }, evidence);
     const before = await loadBoardState(context);
-    const start = process.env.WIRE_EVIDENCE_BASELINE
-        ? (await import(pathToFileURL(path.join(process.env.WIRE_EVIDENCE_BASELINE, "lib", "server.mjs")).href)).startServer : startServer;
-    const runtime = await start(context, createExportController(context), { port: 0, collector: { timers: false } });
+    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
     const browser = await chromium.launch(), page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, reducedMotion: "no-preference" });
     const errors = [], denied = [];
     page.on("pageerror", error => errors.push(error.message));
@@ -328,7 +325,7 @@ test("app uncertainty belongs to the exact expanded call, not the prompt or a ne
         if (url.origin === new URL(runtime.url).origin) return route.continue();
         denied.push(url.pathname); return route.abort();
     });
-    const proof = process.env.WIRE_OPERATION_GROUP_PROOFS, phase = process.env.WIRE_OPERATION_GROUP_PHASE ?? "after";
+    const proof = process.env.WIRE_OPERATION_GROUP_PROOFS;
     if (proof) await mkdir(proof, { recursive: true });
     const observations = [], settle = () => page.waitForFunction(() => !document.documentElement.getAnimations({ subtree: true })
         .some(animation => animation.playState === "running" && Number.isFinite(animation.effect.getComputedTiming().iterations)));
@@ -350,23 +347,21 @@ test("app uncertainty belongs to the exact expanded call, not the prompt or a ne
                     callRows: node.querySelectorAll(".reader-call-row").length };
             });
             observations.push({ theme, width, id, ...metrics });
-            if (phase !== "before") {
-                await expect(activity).not.toContainText("which apps");
-                await expect(activity.locator(".reader-call-row")).toHaveCount(count);
-                if (id === "op-mixed") {
-                    const ask = activity.locator('[data-tool-call-id="op-mixed-1"]');
-                    await ask.locator(".reader-call-toggle").click();
-                    await expect(ask).toContainText("which apps, if any, Copilot used");
-                    await expect(ask).toContainText("files listed in the request");
-                    await ask.locator(".reader-call-toggle").click();
-                    await expect(activity.locator('[data-tool-call-id="op-mixed-2"]')).toContainText("Payload too large; downloads are limited to 4 MB.");
-                    await expect(activity.locator('[data-tool-call-id="op-mixed-2"] .reader-entry-label')).toHaveText("Call #3");
-                }
+            await expect(activity).not.toContainText("which apps");
+            await expect(activity.locator(".reader-call-row")).toHaveCount(count);
+            if (id === "op-mixed") {
+                const ask = activity.locator('[data-tool-call-id="op-mixed-1"]');
+                await ask.locator(".reader-call-toggle").click();
+                await expect(ask).toContainText("which apps, if any, Copilot used");
+                await expect(ask).toContainText("files listed in the request");
+                await ask.locator(".reader-call-toggle").click();
+                await expect(activity.locator('[data-tool-call-id="op-mixed-2"]')).toContainText("Payload too large; downloads are limited to 4 MB.");
+                await expect(activity.locator('[data-tool-call-id="op-mixed-2"] .reader-entry-label')).toHaveText("Call #3");
             }
             await page.locator("#contextSidebarBody").evaluate(node => node.scrollTop = 0);
-            if (proof) await page.screenshot({ path: path.join(proof, `${phase}-${theme}-${width}-${id}.png`) });
+            if (proof) await page.screenshot({ path: path.join(proof, `${theme}-${width}-${id}.png`) });
             assert.ok(await page.locator("#contextSidebarBody").evaluate(node => node.scrollWidth <= node.clientWidth + 1));
-            if (phase !== "before" && id === "op-three") {
+            if (id === "op-three") {
                 if (width === 1440) {
                     const source = page.locator('[data-reader-section="source"] > .reader-section-heading .reader-section-toggle');
                     if (await source.getAttribute("aria-expanded") !== "true") await source.click();
@@ -379,34 +374,30 @@ test("app uncertainty belongs to the exact expanded call, not the prompt or a ne
                     await expect(earlier.getByText("Asked Copilot", {exact:true})).toBeVisible();
                     if (proof) {
                         await earlier.scrollIntoViewIfNeeded();
-                        await page.screenshot({ path: path.join(proof, `${phase}-${theme}-linked-groups.png`) });
+                        await page.screenshot({ path: path.join(proof, `${theme}-linked-groups.png`) });
                     }
                 }
             }
             await page.keyboard.press("Escape"); await expect(card).toBeFocused(); await settle();
         }
     }
-    if (phase !== "before") {
-        await page.goto(runtime.url + "#analyze?tool=workiq-retrieve");
-        await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
-        await page.locator("#activityList article").filter({hasText:"Review the invented op-mixed workshop plan."}).locator(".request-card-open").click();
-        await page.getByRole("link", { name: "Show full activity" }).click();
-        await expect(page.locator("#requestContent .reader-scope")).toContainText("2 of 4");
-        await expect(page.locator('[data-reader-section="activity"]')).not.toContainText("which apps");
-        await expect(page.locator('[data-reader-section="activity"] .reader-call-row')).toHaveCount(4);
-    }
-    if (proof) await writeFile(path.join(proof, phase + "-scopes.json"), JSON.stringify(observations, null, 2));
+    await page.goto(runtime.url + "#analyze?tool=workiq-retrieve");
+    await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
+    await page.locator("#activityList article").filter({hasText:"Review the invented op-mixed workshop plan."}).locator(".request-card-open").click();
+    await page.getByRole("link", { name: "Show full activity" }).click();
+    await expect(page.locator("#requestContent .reader-scope")).toContainText("2 of 4");
+    await expect(page.locator('[data-reader-section="activity"]')).not.toContainText("which apps");
+    await expect(page.locator('[data-reader-section="activity"] .reader-call-row')).toHaveCount(4);
+    if (proof) await writeFile(path.join(proof, "scopes.json"), JSON.stringify(observations, null, 2));
 });
 
 test("one author/service vocabulary and Asked Copilot color survive cards, reader, legend, hover and enlarged text", { timeout: 60000 }, async t => {
     const cleanup = [], errors = [], unexpected = [];
     const { context } = await privateFixture({ after: fn => cleanup.push(fn) }, records());
     const before = await loadBoardState(context);
-    const start = process.env.WIRE_EVIDENCE_BASELINE
-        ? (await import(pathToFileURL(path.join(process.env.WIRE_EVIDENCE_BASELINE, "lib", "server.mjs")).href)).startServer : startServer;
-    const runtime = await start(context, createExportController(context), { port: 0, collector: { timers: false } });
+    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
     const browser = await chromium.launch(), page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, reducedMotion: "reduce" });
-    const proof = process.env.WIRE_EVIDENCE_PROOFS, phase = process.env.WIRE_EVIDENCE_PROOF_PHASE ?? "after";
+    const proof = process.env.WIRE_EVIDENCE_PROOFS;
     if (proof) await mkdir(proof, { recursive: true });
     page.on("pageerror", error => errors.push(error.message));
     await page.route("**/*", route => {
@@ -429,19 +420,17 @@ test("one author/service vocabulary and Asked Copilot color survive cards, reade
     await page.goto(runtime.url);
     await page.locator('#workspace[aria-busy="false"]').waitFor();
     await page.evaluate(() => document.fonts.ready);
-    if (phase !== "before") {
-        await expect(card("automatic").locator(".request-card-author")).toHaveText("Agent prompt (automatic continuation)");
-        await expect(card("automatic")).toContainText("Work continued without a new message.");
-        await expect(card("unknown").locator(".request-card-author")).toHaveText("Sender unclear (automatic continuation)");
-        await expect(card("unknown").locator(".request-card-author")).toHaveAttribute("data-prompt-actor", "unknown");
-        await expect(card("copilot")).not.toContainText("Not shown");
-        await expect(card("copilot").locator(".service-availability")).toHaveCount(0);
-        await expect(card("preparation").locator(".service-availability")).toHaveCount(0);
-        await card("automatic").locator(".request-card-open").click();
-        await expect(page.locator('[data-reader-section="prompt"] .reader-section-heading > .reader-section-toggle')).toHaveText("Agent prompt (automatic continuation)");
-        await expect(page.locator('[data-reader-section="prompt"] .ux-copy')).toHaveCount(0);
-        await page.locator("#closeContextSidebar").click();
-    }
+    await expect(card("automatic").locator(".request-card-author")).toHaveText("Agent prompt (automatic continuation)");
+    await expect(card("automatic")).toContainText("Work continued without a new message.");
+    await expect(card("unknown").locator(".request-card-author")).toHaveText("Sender unclear (automatic continuation)");
+    await expect(card("unknown").locator(".request-card-author")).toHaveAttribute("data-prompt-actor", "unknown");
+    await expect(card("copilot")).not.toContainText("Not shown");
+    await expect(card("copilot").locator(".service-availability")).toHaveCount(0);
+    await expect(card("preparation").locator(".service-availability")).toHaveCount(0);
+    await card("automatic").locator(".request-card-open").click();
+    await expect(page.locator('[data-reader-section="prompt"] .reader-section-heading > .reader-section-toggle')).toHaveText("Agent prompt (automatic continuation)");
+    await expect(page.locator('[data-reader-section="prompt"] .ux-copy')).toHaveCount(0);
+    await page.locator("#closeContextSidebar").click();
     const observations = [];
     for (const theme of ["light", "dark"]) for (const [width, scale] of [[1440, 100], [390, 200]]) {
         await page.setViewportSize({ width: 1440, height: 1000 });
@@ -449,9 +438,9 @@ test("one author/service vocabulary and Asked Copilot color survive cards, reade
         await chooseTheme(page, theme);
         await page.setViewportSize({ width, height: 1000 });
         await page.evaluate(scale => document.documentElement.style.fontSize = `${scale}%`, scale);
-        if (proof) await card("automatic").screenshot({ path: path.join(proof, `vocabulary-${phase}-${theme}-${width}-automatic.png`) });
+        if (proof) await card("automatic").screenshot({ path: path.join(proof, `vocabulary-${theme}-${width}-automatic.png`) });
         await card("copilot").scrollIntoViewIfNeeded();
-        if (proof) await card("copilot").screenshot({ path: path.join(proof, `vocabulary-${phase}-${theme}-${width}-card.png`) });
+        if (proof) await card("copilot").screenshot({ path: path.join(proof, `vocabulary-${theme}-${width}-card.png`) });
         await card("copilot").locator(".request-card-open").click();
         const cue = page.locator("#requestContent [data-operation=operation-ask]").first();
         const cueStyle = await cue.evaluate(node => {
@@ -464,27 +453,24 @@ test("one author/service vocabulary and Asked Copilot color survive cards, reade
                 paper: root.getPropertyValue("--paper").trim(), context: root.getPropertyValue("--context-paper").trim(), iconHeight: rect.height, lineHeight: parseFloat(style.lineHeight),
                 centerOffset: Math.abs(rect.y + rect.height / 2 - first.y - first.height / 2) };
         });
-        if (phase !== "before") {
-            assert.ok(contrast(cueStyle.color, cueStyle.paper) >= 4.5);
-            assert.ok(contrast(cueStyle.color, cueStyle.context) >= 4.5);
-            assert.deepEqual(rgb(cueStyle.color), rgb(cueStyle.assistance));
-            assert.notDeepEqual(rgb(cueStyle.color), rgb(cueStyle.muted), "Assistance must not remain unknown grey");
-            assert.notDeepEqual(rgb(cueStyle.color), rgb(cueStyle.failure)); assert.notDeepEqual(rgb(cueStyle.color), rgb(cueStyle.success));
-            const legend = page.locator('.percentage-legend-row[data-service-basis="Assistance"] .percentage-cue');
-            assert.equal(await legend.evaluate(node => getComputedStyle(node).color), cueStyle.color);
-            await expect(page.locator("#requestContent").getByText("Asked Copilot", {exact:true}).first()).toBeVisible();
-            await expect(page.locator("#requestContent")).not.toContainText("Service not shown");
-            await expect(page.locator("#requestContent")).not.toContainText("not relevant");
-        }
-        if (proof) await page.locator("#contextSidebar").screenshot({ path: path.join(proof, `vocabulary-${phase}-${theme}-${width}-reader.png`) });
+        assert.ok(contrast(cueStyle.color, cueStyle.paper) >= 4.5);
+        assert.ok(contrast(cueStyle.color, cueStyle.context) >= 4.5);
+        assert.deepEqual(rgb(cueStyle.color), rgb(cueStyle.assistance));
+        assert.notDeepEqual(rgb(cueStyle.color), rgb(cueStyle.muted), "Assistance must not remain unknown grey");
+        assert.notDeepEqual(rgb(cueStyle.color), rgb(cueStyle.failure)); assert.notDeepEqual(rgb(cueStyle.color), rgb(cueStyle.success));
+        const legend = page.locator('.percentage-legend-row[data-service-basis="Assistance"] .percentage-cue');
+        assert.equal(await legend.evaluate(node => getComputedStyle(node).color), cueStyle.color);
+        await expect(page.locator("#requestContent").getByText("Asked Copilot", {exact:true}).first()).toBeVisible();
+        await expect(page.locator("#requestContent")).not.toContainText("Service not shown");
+        await expect(page.locator("#requestContent")).not.toContainText("not relevant");
+        if (proof) await page.locator("#contextSidebar").screenshot({ path: path.join(proof, `vocabulary-${theme}-${width}-reader.png`) });
         assert.ok(await page.locator("#contextSidebarBody").evaluate(node => node.scrollWidth <= node.clientWidth + 1));
         observations.push({ theme, width, textScale: scale, ...cueStyle,
             paperContrast: contrast(cueStyle.color, cueStyle.paper), readerContrast: contrast(cueStyle.color, cueStyle.context) });
         await page.locator("#closeContextSidebar").click();
         await page.waitForFunction(() => !document.querySelector("#contextSidebar").open);
     }
-    if (proof) await writeFile(path.join(proof, `vocabulary-${phase}-measurements.json`), JSON.stringify(observations, null, 2));
-    if (phase === "before") return;
+    if (proof) await writeFile(path.join(proof, `vocabulary-measurements.json`), JSON.stringify(observations, null, 2));
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.evaluate(() => document.documentElement.style.fontSize = "100%");
     await selectActivityOption(page, "promptAuthorFilter", ["agent"]);

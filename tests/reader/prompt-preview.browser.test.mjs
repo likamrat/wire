@@ -82,7 +82,11 @@ const prompt = page => page.locator('[data-reader-section="prompt"]');
 const content = page => prompt(page).locator(".full-text-content");
 const promptToggle = page => prompt(page).locator(".reader-section-heading .prompt-preview-toggle");
 const card = (page, id) => page.locator(`#activityList [data-view-key="request:${id}"] .request-card-open`);
-const cardTime = (page, id) => page.locator(`#activityList [data-view-key="request:${id}"] .request-card-time`);
+// The card's time row and the reader name the same moment with the same qualifier; a recorded message needs none.
+const cardTime = (page, id) => page.locator(`#activityList [data-view-key="request:${id}"] .card-identity-field:has(.request-card-time)`).evaluate(field => {
+    const label = field.querySelector("dt").textContent, value = field.querySelector(".request-card-time").textContent;
+    return label === "Recorded" ? value : `${label}: ${value}`;
+});
 
 async function open(page, id) {
     if (await page.locator("#contextSidebar[open]").count()) await page.locator("#closeContextSidebar").click();
@@ -133,8 +137,7 @@ test("long prompt previews preserve exact text, author, Copy and accessible repe
             measurements.push({ theme, actor, ...await collapsed(page) });
             await expect(prompt(page).locator(".reader-section-heading > .reader-section-toggle")).toHaveText(
                 { user: "Human prompt", agent: "Agent prompt", unknown: "Sender unclear" }[actor]);
-            await expect(prompt(page).locator(".reader-interaction-time")).toHaveText(
-                await cardTime(page, id).textContent());
+            await expect(prompt(page).locator(".reader-interaction-time")).toHaveText(await cardTime(page, id));
             await expect(prompt(page).locator(".reader-interaction-time")).toBeInViewport();
             assert.equal(await content(page).textContent(), exactPrompt);
             await expect(page.locator('[data-reader-section="activity"] .reader-section-heading')).toBeInViewport();
@@ -199,7 +202,7 @@ test("reader date matches its card in the chosen zone and keeps missing-message 
         await open(page, id);
         const date = prompt(page).locator(".reader-interaction-time");
         await expect(date).toHaveText(expected);
-        await expect(date).toHaveText(await cardTime(page, id).textContent());
+        await expect(date).toHaveText(await cardTime(page, id));
         await expect(date).toBeInViewport();
         await expect(page.locator('[data-reader-section="source"]')).toHaveAttribute("data-open", "false");
         const placement = await date.evaluate(node => ({

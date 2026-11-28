@@ -1,5 +1,5 @@
 // Serialized with the shell. Read accepted state only; this module owns no filters.
-export function createAnalyzeScope(results, authorship, serviceLabel, sourceLabel) {
+export function createAnalyzeScope(results, authorship, serviceLabel, sourceLabel, originLabel = id => id) {
     const collections = { history: "Saved collection", legacy: "Earlier snapshot", all: "Both collections" };
     function format({ applied, acceptedRoute, period, analytics, snapshot, hasSearch = false, singleSource = false }, pairedScope, caption) {
         const paired = pairedScope !== undefined;
@@ -31,6 +31,7 @@ export function createAnalyzeScope(results, authorship, serviceLabel, sourceLabe
                 parts.push(text); restrictions.push(text);
             }
         } else if (!singleSource || filters.sources?.some(id => id !== "github-copilot")) add("Source", sources);
+        add(singleSource || caption?.githubOnly ? "Source" : "GitHub Copilot", filters.origins?.map(originLabel));
         if (acceptedRoute.nativeGroupLabel) add("Microsoft group", [acceptedRoute.nativeGroupLabel]);
         add("Tool", filters.tools);
         if (filters.services?.length) {

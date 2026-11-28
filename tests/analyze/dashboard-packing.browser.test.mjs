@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { chromium, expect } from "@playwright/test";
 import { startServer } from "../../lib/server.mjs";
@@ -11,7 +11,6 @@ import { fixture, privateFixture, chooseTheme, setLegacyTimeBucket, navigateMain
 import { usagePreview } from "./usage-preview-fixture.mjs";
 
 const proof = process.env.WIRE_DASHBOARD_PACKING_PROOFS;
-const baselineFile = process.env.WIRE_DASHBOARD_PACKING_BASE;
 const widgetSelector = ".analyze-outcome-summary,.analyze-chart-main,#analyzeUsage,#percentageCharts .percentage-card";
 
 function records(kind) {
@@ -138,7 +137,7 @@ function assertPacking(value, key) {
 }
 
 test("whole dashboard packs sparse, populated and long-label widgets without reserved empty bands", async () => {
-    const measurements = [], reference = baselineFile ? JSON.parse(await readFile(baselineFile, "utf8")) : [];
+    const measurements = [];
     if (proof) await mkdir(proof, { recursive: true });
     for (const kind of ["sparse", "reference", "dense", "long"]) {
         const cleanup = [];
@@ -166,20 +165,7 @@ test("whole dashboard packs sparse, populated and long-label widgets without res
     if (proof) await writeFile(path.join(proof, "geometry.json"), JSON.stringify(measurements, null, 2));
     for (const value of measurements) {
         assertPacking(value, value.key);
-        const before = reference.find(row => row.key === value.key);
-        if (before) {
-            const byKey = rows => rows.map(({ key, content }) => ({ key, content })).sort((a, b) => a.key.localeCompare(b.key));
-            const byText = rows => rows.slice().sort((a, b) => a.text.localeCompare(b.text));
-            assert.deepEqual(byKey(value.cards), byKey(before.cards), "Packing preserves all widget content");
-            assert.deepEqual(byText(value.typography), byText(before.typography), "Packing does not shrink or restyle the data");
-        }
         if (value.width >= 1440 && value.scale === 100) assert.ok(value.legend.x >= value.ring.right + 15, value.key);
-        if (value.kind === "reference" && value.width >= 1440) {
-            if (before) {
-                assert.ok(value.unusedArea < before.unusedArea * .6, `${value.key}: remove at least 40% of unused dashboard area`);
-                assert.ok(value.widgetHeight < (before.widgetHeight ?? before.bounds.height), `${value.key}: shorter widget area, not stretched cards`);
-            }
-        }
     }
 });
 
@@ -262,12 +248,20 @@ for (const frontend of ["bundled", "react"]) test(`${frontend}: every Analyze wi
     const browser = await chromium.launch(); cleanup.push(() => browser.close());
     const page = await browser.newPage({ viewport: { width: 1600, height: 1100 }, timezoneId: "UTC", reducedMotion: "reduce" });
     page.on("pageerror", error => errors.push(error.message));
-    await page.goto(runtime.url); await settle(page);
+    await page.goto(new URL("?section=guide&result=success", runtime.url).href); await settle(page);
+    await expect(page.getByRole("button", { name: /^Guide:/ })).toHaveAttribute("aria-current", "page");
+    await page.getByRole("button", { name: "Results", exact: true }).press("Enter");
+    const toolbar = page.locator("#analyzeToolbar");
+    const bulk = toolbar.getByRole("button", { name: /^(Collapse|Expand) all$/ });
+    const filters = toolbar.locator("#openAnalyzeFilters"), scope = page.locator("#analyzeResultScope");
+    await expect(toolbar.getByRole("button", { name: "Refresh", exact: true })).toBeVisible();
+    await expect(filters).toHaveText("1 filter applied");
+    await expect(bulk).toHaveAccessibleName("Collapse all");
+    const acceptedScope = await scope.innerText(), count = await page.locator("#activityListSummary").innerText();
     const keys = ["time", "outcomes", "usage", "interactions", "tools", "services", "models", "authors"];
     const control = key => page.locator(`#analyzeCollapse-${key}`);
     await expect(page.locator(".analyze-widget-toggle:visible")).toHaveCount(keys.length);
     const original = await page.locator("#activityList article").allTextContents();
-    const toolbar = page.locator("#analyzeToolbar"), bulk = toolbar.locator("#analyzeToggleAll");
     for (const [width, scale] of [[1600, 1], [390, 1], [900, 2]]) {
         await page.setViewportSize({ width, height: 1100 });
         await page.evaluate(scale => { document.documentElement.style.fontSize = `${scale * 100}%`; }, scale);
@@ -277,16 +271,26 @@ for (const frontend of ["bundled", "react"]) test(`${frontend}: every Analyze wi
         await bulk.press("Enter");
         await expect(page.locator(".analyze-widget-toggle[aria-expanded=false]:visible")).toHaveCount(8);
         await expect(bulk).toBeFocused(); await expect(bulk).toHaveAccessibleName("Expand all");
+        if (proof) {
+            await mkdir(proof, { recursive: true });
+            await page.evaluate(() => scrollTo(0, 0));
+            await page.screenshot({ path: path.join(proof, `${frontend}-${width}-expand-all.png`) });
+        }
         await control("time").click(); await expect(bulk).toHaveAccessibleName("Collapse all");
         await control("time").click(); await expect(bulk).toHaveAccessibleName("Expand all");
-        await bulk.click(); await expect(page.locator(".analyze-widget-toggle[aria-expanded=true]:visible")).toHaveCount(8);
+        await bulk.press("Space");
+        await expect(page.locator(".analyze-widget-toggle[aria-expanded=true]:visible")).toHaveCount(8);
+        await expect(bulk).toBeFocused(); await expect(filters).toHaveText("1 filter applied");
+        assert.equal(await scope.innerText(), acceptedScope);
+        await expect(page.locator("#activityListSummary")).toHaveText(count);
         assert.equal(await page.evaluate(() => JSON.stringify(localStorage)), prefs);
         assert.ok(await toolbar.evaluate(node => node.scrollWidth <= node.clientWidth + 1));
         assert.ok(await page.locator("#analyzeResultScope").evaluate(node => node.clientWidth >= Math.min(180, node.parentElement.clientWidth)),
             "The toolbar wraps before squeezing the scope caption into individual letters");
         if (proof) {
-            await mkdir(proof, { recursive: true });
-            await bulk.hover(); await page.screenshot({ path: path.join(proof, `${frontend}-${width}-collapse-all.png`) });
+            await page.evaluate(() => scrollTo(0, 0));
+            await bulk.hover();
+            await page.screenshot({ path: path.join(proof, `${frontend}-${width}-collapse-all.png`) });
         }
     }
     const layout = () => page.locator(".analyze-widget").evaluateAll(nodes => {

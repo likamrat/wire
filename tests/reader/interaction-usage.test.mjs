@@ -3,10 +3,10 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { firstUsageDays, recordedUsage, usageSummary, usageQuestionGroups } from "../../lib/interaction-usage.mjs";
 import { createUsageReading } from "../../web/usage-reading.mjs";
-import { modelRequestKey, retainedReceiptContext, retainedUsage, retainToolTokens, retainUsageReceipt, toolTokenReadings, usageMatcherEvents } from "../../lib/usage-receipts.mjs";
+import { modelRequestKey, retainedReceiptContext, retainedUsage, retainToolTokens, retainUsageReceipt, revisitsUsage, toolTokenReadings, usageMatcherEvents } from "../../lib/usage-receipts.mjs";
 import { retainInteractionModelMetadata } from "../../lib/interaction-model.mjs";
 import { qualifiedResultPaths } from "../../lib/history.mjs";
-import { indexedUsage, indexedTurnUnchanged, readUsageIndex } from "../../lib/copilot-usage-index.mjs";
+import { indexedUsage, indexedTurnChange, readUsageIndex } from "../../lib/copilot-usage-index.mjs";
 import { continuingUsageContext, extendsExchange, retainEvent } from "../../lib/collector.mjs";
 
 test("Analyze attributes a multi-day interaction once but keeps its later calls inside View by day",()=>{
@@ -19,8 +19,8 @@ test("Analyze attributes a multi-day interaction once but keeps its later calls 
         {scenarioId:"out-of-scope",startedAt:"2026-10-20"},
     ],s=>s.origin,v=>v);
     assert.deepEqual(calendar,{range:{from:"2026-10-14",to:"2026-10-17"},days:[
-        {date:"2026-10-17",total:0,metered:0,eligible:0,active:1},
-        {date:"2026-10-15",total:0,metered:1,eligible:2,active:3},{date:"2026-10-14",total:40,metered:1,eligible:1,active:1},
+        {date:"2026-10-17",total:0,metered:0,eligible:0,active:1,activeMetered:1},
+        {date:"2026-10-15",total:0,metered:1,eligible:2,active:3,activeMetered:2},{date:"2026-10-14",total:40,metered:1,eligible:1,active:1,activeMetered:1},
     ]});
 });
 
@@ -35,6 +35,11 @@ test("a tool operation needs its own original completion and a consistent provid
     const meter = read(usage);
     assert.deepEqual(meter,{operationRef:meter.operationRef,input:null,output:null,total:0});
     assert.match(meter.operationRef,/^[a-f0-9]{64}$/);
+    assert.equal(meter.operationRef, createHash("sha256").update("tool-usage:op").digest("hex"), "Previously saved operation digests stay comparable");
+    for (const invalid of ["q7/a+v4=\nend", "ghp_" + "x".repeat(36), "a".repeat(4097)]) {
+        assert.equal(read({...usage,requestId:invalid}),null);
+        assert.equal(read({...usage,accounting:{sourceSessionId:"src",usageId:invalid,sequence:1}}),null);
+    }
     for (const u of [{...usage,outputTokens:1},{...usage,totalTokens:3,inputTokens:1,outputTokens:1},
         {...usage,inputTokens:-1},{...usage,accounting:{sourceSessionId:"other",usageId:"u",sequence:1}},
         {model:"tool/model",requestId:"op"},{...usage,requestId:undefined}]) assert.equal(read(u),null);
@@ -70,6 +75,14 @@ test("pending request-only metering excludes rival run, message, request and del
     const record = { sourceSessionId:"s", userPrompt:{ sourceEventId:p.id, sourceTimestamp:p.timestamp }, toolCalls:[{ startEventId:"tool" }] };
     const kept = (events, target = record) => retainedReceiptContext([...events,r],[target],"s").includes(r);
     assert.equal(kept([p,a]), true);
+    const root = { ...p, data: { ...p.data, wireDelivery:"idle" } };
+    const steer = { ...p, id:"follow", data:{ wireUsageOrigin:"run", wireDelivery:"steering", messageId:"follow" } };
+    assert.equal(kept([root,a,steer]), true);
+    const separate = { ...record, userPrompt:{ sourceEventId:steer.id, sourceTimestamp:steer.timestamp } };
+    assert.equal(retainedReceiptContext([root,a,steer,r],[record,separate],"s").includes(r),false);
+    for (const boundary of [{ type:"wire.history_gap" },{ type:"session.shutdown" },{ ...p, id:"other", data:{} }]) {
+        assert.equal(kept([root,a,boundary,steer]), false, "A later steering message cannot reclaim a prior run across a boundary");
+    }
     for (const events of [[p,a,{ ...p,id:"other",data:{ ...p.data,messageId:"other" } }],
         [p,a,{ ...a,id:"rival",data:{ ...a.data,wireUsageOrigin:"different" } }],
         [p,{ ...a,data:{ ...a.data,originatingMessageId:"different" } }],
@@ -112,6 +125,14 @@ test("a reused telemetry run can meter two independently closed exact-message re
 });
 
 test("independent-message metering never bypasses ambiguous ownership, privacy, partial receipts or closure", () => {
+    for (const change of [r => { r.id += "-different"; }, r => { r.timestamp = new Date(Date.parse(r.timestamp) + 1).toISOString(); },
+        r => { r.data.tokens.output++; }]) {
+        const { events, records } = sharedRun(), first = events.find(e => e.id === "receipt-request-api-1");
+        first.data.origin = null;
+        const copy = structuredClone(first); change(copy);
+        events.splice(events.findIndex(e => e.id === "start-2") + 1, 0, copy);
+        assert.equal(retainedUsage(events, records[1], false), null, "A lookalike receipt is not a replay of the earlier original");
+    }
     const cases = [
         events => { delete events.find(e=>e.id==="answer-1").data.originatingMessageId; },
         events => { events.find(e=>e.id==="answer-2").data.wireOriginalModel.apiCallId="answer-api-1"; },
@@ -248,10 +269,31 @@ test("the app's per-call index meters a prompt only when its rows match the jour
     const calls = indexedUsage(journal,record,index);
     assert.equal(calls.length,3); assert.equal(recordedUsage(calls).total,606);
     assert.ok(calls.every(c => c.source === "copilot-usage-index" && c.tokens.freshInput === c.tokens.output * 10));
+    const observerClose = structuredClone(journal);
+    observerClose.at(-1).data.wireUsageExcluded = true;
+    assert.equal(indexedUsage(observerClose, record, index, why => why), "index-turn-open", "A checkpoint or observer cannot finish the real model round");
+    const sameRound = structuredClone(journal);
+    const firstReply = sameRound.find(e => e.id === "reply-1"), chunk = { ...structuredClone(firstReply), id: "another-part" };
+    sameRound.splice(sameRound.indexOf(firstReply) + 1, 0, chunk);
+    assert.deepEqual(indexedUsage(sameRound, record, index), calls, "Another part of the same model request isn't another charge");
+    chunk.data.wireOriginalModel.apiCallId = "distinct-call";
+    const extra = { ...index.rows[0], id: 4 };
+    for (const other of [{ ...extra, agent: "child" }, { ...extra, at: index.rows[1].at }]) {
+        assert.equal(indexedUsage(sameRound, record, { ...index, rows: [...index.rows, other] }, why => why), "index-missing-requests",
+            "Neither a child charge nor a charge in a different round fills a missing main-model request");
+    }
+    const repeated = structuredClone(journal), follow = repeated.find(e => e.id === "steer");
+    follow.data.content = record.userPrompt.text;
+    assert.deepEqual(indexedUsage(repeated, record, index), calls);
+    const steerRecord = { ...record, userPrompt: { ...record.userPrompt, sourceEventId: follow.id, sourceTimestamp: follow.timestamp } };
+    assert.equal(indexedUsage(repeated, steerRecord, index), null, "A steering copy cannot claim the root's accounting rows");
+    follow.data.wireUsageOrigin = "unrelated";
+    assert.equal(indexedUsage(repeated, record, index), null, "Equal text and a steering label alone do not prove one turn");
     const refusal = mutate => { const copy = structuredClone(index); mutate(copy); let why; indexedUsage(journal,record,copy,r=>{why=r;return null;}); return why; };
     assert.equal(refusal(i => i.rows.pop()),"index-incomplete","A journal round without an indexed call is not a complete total");
     assert.equal(refusal(i => { i.rows[0].at = journal[0].timestamp; }),"index-incomplete","A row outside the prompt's rounds is not this prompt's");
     assert.equal(refusal(i => i.turns.push({turn:1,text:"Find the notes",complete:true})),"index-prompt-unbound","Repeated prompt text must match occurrence for occurrence");
+    assert.equal(refusal(i => i.turns.push({turn:0,text:"Other prompt",complete:true})),"index-prompt-unbound","A turn number claimed by two prompts can't identify which one owns the rows");
     const open = structuredClone(index); open.turns[0].complete = false;
     assert.equal(refusal(i => { i.turns[0].complete = false; }),"index-turn-open","An unanswered last turn may still be running");
     const bounded = [...journal, { id:"next", type:"user.message", timestamp:new Date(1800000000000).toISOString(), data:{ content:"Next", wireDelivery:"idle" } }];
@@ -319,11 +361,14 @@ test("an indexed total stays only while the app records the same closed turn, an
     const key = id => `wire-usage-index-${createHash("sha256").update(`usage-index:s:${id}`).digest("hex")}`;
     const calls = index.rows.map(r => ({ receiptId: key(r.id), apiCallId: `!${key(r.id).slice(17)}`, origin: null, at: new Date(r.at).toISOString(), model: "m",
         tokens: { freshInput: 5, cacheRead: 4, cacheWrite: 1, output: 2 }, source: "copilot-usage-index" }));
-    assert.equal(indexedTurnUnchanged(index, calls), true);
-    assert.equal(indexedTurnUnchanged({ ...index, rows: [row(1), { ...row(2), output: 3 }] }, calls), false, "A corrected amount on the same row makes the total stale");
-    assert.equal(indexedTurnUnchanged({ ...index, rows: [row(1), { ...row(2), model: "n" }] }, calls), false);
-    assert.equal(indexedTurnUnchanged({ ...index, rows: [...index.rows, row(3)] }, calls), false, "A later call in the same turn makes the total stale");
-    assert.equal(indexedTurnUnchanged({ ...index, turns: [{ turn: 0, text: "x", complete: false }] }, calls), false);
+    const saved = { sourceSessionId: "s", userPrompt: { text: "x" }, usageCalls: calls };
+    assert.equal(indexedTurnChange(index, saved), null);
+    assert.equal(indexedTurnChange(index, { ...saved, userPrompt: { text: "x", sourceTimestamp: row(2).at } }), "index-call-before-prompt",
+        "Unchanged numeric rows do not preserve an older total that included a call from before the prompt");
+    assert.equal(indexedTurnChange({ ...index, rows: [row(1), { ...row(2), output: 3 }] }, saved), "index-calls-changed", "A corrected amount on the same row makes the total stale");
+    assert.equal(indexedTurnChange({ ...index, rows: [row(1), { ...row(2), model: "n" }] }, saved), "index-calls-changed");
+    assert.equal(indexedTurnChange({ ...index, rows: [...index.rows, row(3)] }, saved), "index-calls-changed", "A later call in the same turn makes the total stale");
+    assert.equal(indexedTurnChange({ ...index, turns: [{ turn: 0, text: "x", complete: false }] }, saved), "index-calls-changed");
     const { events, record } = steeredRun(), journal = events.filter(x => x.type !== "session.usage_record");
     const at = id => new Date(Date.parse(journal.find(x => x.id === id).timestamp) + 3).toISOString();
     let why; indexedUsage(journal, record, { sessionId: "source", turns: [{ turn: 0, text: "Find the notes", complete: true }],
@@ -372,6 +417,11 @@ test("replies to a later prompt that repeat the first prompt's message id belong
         e("reply-9","assistant.message",{wireUsageOrigin:"later",originatingMessageId:"root",turnId:"t-9",finalAnswer:true,
             wireOriginalModel:{apiCallId:"api-9",model:"example"}},4), e("end-9","assistant.turn_end",{turnId:"t-9"},5));
     assert.equal(recordedUsage(retainedUsage(events,record,false)).total,66,"The later run's call is not part of the first exchange");
+    const stored = { ...record, usageCalls: retainedUsage(events,record,false), originalModelEvidence: { promptMessageId:"root" } };
+    const later = events.find(x => x.id === "reply-9"), owner = events.find(x => x.id === "next");
+    assert.equal(revisitsUsage([later],stored,events),false);
+    assert.equal(revisitsUsage([later],stored,events.filter(e => e !== owner)),true,"A different run ID alone does not establish a different owner");
+    assert.equal(revisitsUsage([later],stored,[...events,{...owner,id:"rival-owner"}]),true,"An ambiguous later run may still contest the original");
     events.splice(events.findIndex(x => x.id === "end-9"),0,e("tool-9","tool.execution_start",{toolCallId:"later-tool"},4.5));
     assert.equal(retainedUsage(events,{...record,toolCalls:[...record.toolCalls,{startEventId:"tool-9",toolCallId:"later-tool"}]},false),null,
         "A record that also groups the later prompt's call cannot take only the first exchange's total");
@@ -489,7 +539,9 @@ test("an identical redelivery after compaction does not retire a verified indexe
     assert.equal(recordedUsage(record.usageCalls).total, 8800);
     const context = continuingUsageContext(journal, [record], "s", { contextEvictions: 0 });
     const incoming = [journal.find(x => x.id === "r799")], events = usageMatcherEvents([...context, ...incoming]);
-    assert.equal(extendsExchange(events, incoming, record, new Set(context.map(x => x.id))) || !indexedTurnUnchanged(index, record.usageCalls), false);
+    assert.equal(extendsExchange(events, incoming, record, new Set(context.map(x => x.id))) || indexedTurnChange(index, record) !== null, false);
+    const observer = e("observer", "assistant.turn_start", { turnId: "observer-turn", wireUsageExcluded: true });
+    assert.equal(extendsExchange([...journal, observer], [observer], record, new Set()), false, "An observer entry cannot retire a saved reading when the index is off");
 });
 
 function nestingRun(kind) {

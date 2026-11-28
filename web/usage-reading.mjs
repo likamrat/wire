@@ -35,12 +35,15 @@ function textSize(bytes) {
     return `${number(bytes)} ${bytes === 1 ? "byte" : "bytes"} (${tokens})`;
 }
 function toolTokenFields(call) {
-    const u = call.toolTokens;
+    const u = call.toolTokens, request = call.requestingModelCharge;
     const split = u && [u.input === null ? "input not recorded" : `${number(u.input)} input`,
         u.output === null ? "output not recorded" : `${number(u.output)} output`].join(", ");
-    const usage = !u ? "No verified count for this call. Model counts cover the model request."
+    const usage = call.toolTokenConflict ? "The tool reported conflicting counts for this call."
+        : !u ? request ? "No verified count for this call." : "No verified count for this call. Model counts cover the model request."
         : u.total === null ? split : `${number(u.total)} tokens (${split})`;
-    return [["Tool operation tokens",usage], ["Returned text", Number.isSafeInteger(call.returnedTextBytes) && call.returnedTextBytes >= 0
+    const model = request && `${number(request.total)} ${request.total === 1 ? "token" : "tokens"} (${request.linkedCalls > 1
+        ? `shared by ${number(request.linkedCalls)} Work IQ calls; counted once` : "included in the interaction total"})`;
+    return [["Tool operation tokens",usage], ...(request ? [["Requesting model call", model]] : []), ["Returned text", Number.isSafeInteger(call.returnedTextBytes) && call.returnedTextBytes >= 0
         ? textSize(call.returnedTextBytes) : "Size unavailable"]];
 }
 function usageReading(el, host, scenario, formatTime, callLabel, resolveName = modelName) {
@@ -49,16 +52,28 @@ function usageReading(el, host, scenario, formatTime, callLabel, resolveName = m
     if (!u) {
         const reasons = {
             "interaction-link-or-boundary":"The prompt and final response could not be linked.",
+            "no-end-after-tool-request":"The log shows the tool request, but not where the interaction ended.",
+            "tool-request-after-start":"The model request was recorded after the Work IQ call started.",
+            "tool-request-turn":"The model request and the Work IQ call were recorded in different turns.",
             "outside-read-window":"The saved history does not cover the full exchange.",
             "history-gap":"Part of this exchange's saved history could not be read.",
             "incomplete-or-nested":"A history gap or nested agent work prevents a complete count.",
             "conflicting-link":"More than one request may own these calls.",
             "unverified-model-call":"A model call could not be identified.",
             "invalid-receipt":"A model receipt has invalid counts or conflicting source details.",
-            "conflicting-receipt":"Token counts disagree for the same model call.",
+            "conflicting-receipt":"The model token records disagree for this request.",
+            "shared-model-charge":"Different prompts in this chat claim the same model charge. WIRE can't verify which interaction owns it.",
             "partial-receipts":"Some model calls have no token counts.",
+            "recovered-receipts-changed":"The recorded model calls no longer match the count verified when these Work IQ calls were recovered.",
+            "chat-log-exchange-changed":"New activity no longer matches the count verified from this chat log.",
+            "receipt-source-conflict":"A later token record for the same model request names a different chat.",
             "no-linked-receipt":"No token counts matched this prompt's model calls.",
             "index-unreadable":"Copilot's token records couldn't be read. WIRE tries again on the next collection.",
+            "unfinished-chat-entry":"The chat log ends partway through an entry. WIRE can't verify the total from Copilot's token file yet.",
+            "index-prompt-changed":"Copilot's token records no longer match this prompt.",
+            "index-calls-changed":"Copilot's token records no longer match the model calls previously counted for this interaction.",
+            "index-missing-requests":"Copilot's token file has fewer recorded model calls than the chat log for one round.",
+            "index-call-before-prompt":"Copilot's token file dates a model call before this prompt.",
         };
         host.append(el("p", "", reasons[scenario?.usageGap] ?? "No token counts have been verified for this interaction."));
     } else {
@@ -153,7 +168,9 @@ function usageCalendar(scenarios,rows,identity,dayOf) {
     }
     for (const [date,rows] of active) {
         const d = days.get(date) ?? {date,total:0,metered:0,eligible:0};
-        d.active = new Set(rows.map(r=>r.originId)).size;
+        const members = new Set(rows.map(r=>r.originId));
+        d.active = members.size;
+        d.activeMetered = [...members].filter(id => usage.get(id)).length;
         days.set(date,d);
     }
     return {range,days:[...days.values()].sort((a,b) => (b.date ?? "").localeCompare(a.date ?? ""))};

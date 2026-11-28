@@ -267,7 +267,10 @@ outcomes or metrics.
 
 In **Settings**, **Change what's included** holds author, service and outcome choices and
 optional linked context. **Authors in report** keeps your choices as a draft
-until **Apply**; **Cancel** leaves the accepted authors unchanged.
+until **Apply**; **Cancel** leaves the accepted authors unchanged. When two or
+more GitHub Copilot sources have activity, **Sources in report** chooses which
+of App, CLI (Windows) and CLI (WSL) the report includes. **All sources** is
+the default, and saving keeps the choice with the report.
 
 **Viewing > Report text** opens optional text inspection:
 

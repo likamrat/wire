@@ -102,7 +102,7 @@ test("search control: capsule and page geometry stay fixed while live results ap
                 const left = selector => node.querySelector(selector).getBoundingClientRect().left;
                 return { gutter: left(".wire-search-type-icon") - node.getBoundingClientRect().left,
                     title: left(".wire-search-body"),
-                    group: node.closest("li").querySelector(".wire-search-group-label").getBoundingClientRect().left };
+                    group: node.closest("[data-search-category]").querySelector(".wire-search-group-label").getBoundingClientRect().left };
             });
             assert.equal(edges.gutter, 12);
             assert.equal(edges.title, edges.group, "Group heading stays on the result text axis, not the glyph axis");
@@ -512,6 +512,8 @@ test("compact result scrolling, paging and Back stay inside the list without cha
     await expect(page.locator("#wireSearchScope-control")).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(page.locator("#wireSearchType-control")).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("button", { name: "Clear result types: Interactions", exact: true })).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(page.locator("#wireSearchResults button").first()).toBeFocused();
     await clickVisible(page, page.getByRole("switch", { name: "Dark theme", exact: true }));

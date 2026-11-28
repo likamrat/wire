@@ -13,7 +13,6 @@ import { fixture, exportCatalogFor, automaticScoreOffSummary, chooseTheme, UNBOU
 import { contrast } from "../support/color-measurements.mjs";
 
 const proofs = process.env.WORKIQ_COLLECTION_PROOFS;
-const captureOnly = process.env.WORKIQ_COLLECTION_CAPTURE_ONLY === "1";
 const render = process.env.WORKIQ_COLLECTION_BASELINE
     ? (await import(pathToFileURL(path.join(process.env.WORKIQ_COLLECTION_BASELINE, "lib", "render.mjs")))).renderHtmlShell
     : renderHtmlShell;
@@ -155,22 +154,19 @@ test("collection page has measured compact controls, responsive states and local
             const current = await measure(page);
             measurements.push({ theme, name, ...current });
             assert.equal(current.pageOverflow, false, `${theme}/${name} page overflow`);
-            if (!captureOnly) {
-                assert.ok(current.controls.every(control => control.height >= 44), `${theme}/${name} 44px targets`);
-                assert.ok(current.readingSize >= 16, "Reading typography is not shrunk to fit");
-                assert.match(current.font, /^"Asta Sans",/);
-                assert.ok(current.colors.every(pair => contrast(pair.color, pair.background) >= 4.5), `${theme}/${name} text contrast`);
-                if (name === "desktop") {
-                    assert.ok(current.search.width <= 540 && current.search.width >= 280, "Search has a useful, proportionate width");
-                    assert.ok(current.search.width / current.page.width < .6, "Search does not stretch across the page");
-                    assert.ok(current.labels.every(label => label.lines === 1), JSON.stringify(current.labels));
-                }
+            assert.ok(current.controls.every(control => control.height >= 44), `${theme}/${name} 44px targets`);
+            assert.ok(current.readingSize >= 16, "Reading typography is not shrunk to fit");
+            assert.match(current.font, /^"Asta Sans",/);
+            assert.ok(current.colors.every(pair => contrast(pair.color, pair.background) >= 4.5), `${theme}/${name} text contrast`);
+            if (name === "desktop") {
+                assert.ok(current.search.width <= 540 && current.search.width >= 280, "Search has a useful, proportionate width");
+                assert.ok(current.search.width / current.page.width < .6, "Search does not stretch across the page");
+                assert.ok(current.labels.every(label => label.lines === 1), JSON.stringify(current.labels));
             }
             if (proofs) await page.screenshot({ path: path.join(proofs, `${theme}-${name}.png`), fullPage: true });
         }
     }
     if (proofs) await writeFile(path.join(proofs, "measurements.json"), JSON.stringify(measurements, null, 2));
-    if (captureOnly) return;
     await page.setViewportSize({ width: 1614, height: 1100 });
     await page.evaluate(() => { document.documentElement.style.fontSize = "100%"; });
     await expect(page.locator("#collectionCoverageCounts")).toContainText("952 of 971");
@@ -229,7 +225,6 @@ test("collection page has measured compact controls, responsive states and local
 });
 
 test("collection guidance distinguishes active, paused, unavailable, unchecked and failed states", { timeout: 90000 }, async t => {
-    if (captureOnly) { t.skip("Capture-only baseline run"); return; }
     const { page, initial, sessions, setStatus, ready } = await setup(t);
     const healthy = { ...initial.historyCoverage, readable: 971, unavailable: 0, limited: 0, affected: 0, groups: {} };
     const cases = [
@@ -276,13 +271,13 @@ test("collection guidance distinguishes active, paused, unavailable, unchecked a
         if (name === "paused") {
             await page.locator("#collectionStatusAction").click();
             await expect(page.locator("#pauseCollection")).toBeVisible();
-            await expect(page.locator("#pauseCollection")).toHaveText("Resume collection");
+            await expect(page.locator("#pauseCollection")).not.toBeChecked();
             await page.goBack();
         }
         if (name === "not-connected") {
             await page.locator("#collectionStatusAction").click();
             await expect(page.locator("#sourceDatabase")).toBeFocused();
-            await expect(page.locator("#connectionSourceSummary")).toHaveText("WIRE can't read this yet");
+            await expect(page.locator("#connectionSourceSummary")).toHaveText("Not connected");
             await expect(page.locator("#collectNow")).toBeHidden();
             await page.goBack();
         }
@@ -294,7 +289,6 @@ test("collection guidance distinguishes active, paused, unavailable, unchecked a
 });
 
 test("loading and failed status reads stay explicit, retry is read-only and search survives polling", { timeout: 45000 }, async t => {
-    if (captureOnly) { t.skip("Capture-only baseline run"); return; }
     const { page, initial, setStatus, holdDetails, releaseDetails, failDetails, failSummary } = await setup(t);
     holdDetails();
     await page.reload();

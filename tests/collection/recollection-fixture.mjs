@@ -54,3 +54,20 @@ export async function recollectionFixture(t, { collectInitially = true } = {}) {
         },
     };
 }
+
+// An invented WSL CLI chat that reuses the selected app chat's session ID, collected under its own source key.
+export async function addWslChat(f) {
+    const cliRoot = path.join(f.root, "wsl-home", ".copilot", "session-state"), dir = path.join(cliRoot, f.sourceId);
+    const at = (id, type, data, s = 0) => ({ id, type, timestamp: `${f.firstDay}T13:00:0${s}.000Z`, data });
+    await mkdir(dir, { recursive: true });
+    await writeFile(path.join(dir, "workspace.yaml"), `id: ${f.sourceId}\nclient_name: github/cli\nname: Invented CLI chat\n`);
+    await writeFile(path.join(dir, "events.jsonl"), [at("cli-startup", "session.start", { sessionId: f.sourceId, version: 1 }),
+        at("cli-prompt", "user.message", { content: "Invented CLI request" }),
+        at("cli-start", "tool.execution_start", { toolCallId: "cli-D", toolName: "workiq-fetch", mcpServerName: "workiq", mcpToolName: "fetch", arguments: {} }),
+        at("cli-end", "tool.execution_complete", { toolCallId: "cli-D", success: true }, 1)].map(row => JSON.stringify(row) + "\n").join(""));
+    const { config, configVersion } = await f.collector.status();
+    await f.collector.configure({ appDbPath: config.appDbPath, sessionRoot: config.sessionRoot, approved: true, enabled: false, windowDays: 7, pollSeconds: 5,
+        cliSources: { "cli-wsl": { sessionRoot: cliRoot, paused: false } }, expectedConfigVersion: configVersion });
+    await f.collector.collectNow();
+    return `cli-wsl.${f.sourceId}`;
+}

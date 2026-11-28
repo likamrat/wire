@@ -343,7 +343,39 @@ button.app-update-action {--pill-fill:var(--update-fill);--pill-ink:var(--update
 .source-list-heading button svg {color:var(--muted)}
 .collection-state-line {display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px}
 .settings-view .collection-state-line>p {margin:0}
-.settings-view .source-block {padding-block:var(--space-sm) var(--space-lg);border-top:0}
+.settings-view .source-block {padding:var(--space-sm) var(--space-lg);border:1px solid var(--surface-edge);border-radius:var(--radius);background:var(--paper);transition:var(--control-paint-transition)}
+.settings-view .source-block~.source-block {margin-top:var(--space-sm)}
+.settings-view #sourceFoldControls {margin-bottom:var(--space-sm)}
+.settings-view .source-block:not(.source-upcoming):hover {border-color:var(--control)}
+.settings-view .source-block:has(>.source-block-heading .source-toggle[aria-expanded=false]):hover {background:var(--hover)}
+.settings-view .source-block:has(>.source-block-heading .source-toggle[aria-expanded=false]):active {background:var(--pill-pressed)}
+.settings-view .source-block:has(>.source-block-heading .source-toggle[aria-expanded=false]) .source-toggle:hover .source-toggle-chevron {background:transparent}
+.settings-view .source-block-body {padding-bottom:var(--space-sm)}
+.settings-view .source-block-heading {min-height:44px}
+.settings-view .source-block-heading:has(.source-run,.source-connect) {flex-wrap:wrap}
+.settings-view .source-block-heading:has(.source-run,.source-connect) .source-block-summary {min-width:0;margin-inline-start:auto;text-align:end}
+.settings-view .source-run {width:auto;height:auto;max-width:100%;min-width:0;gap:var(--space-sm);padding-inline-start:var(--space-sm);margin:0;margin-inline-start:auto}
+.settings-view .source-run-state {min-width:0;color:var(--ink);font:var(--weight-medium) var(--type-control)/var(--leading-control) var(--font);overflow-wrap:anywhere;text-align:end}
+.settings-view .source-run[data-state=paused] .source-run-state {color:var(--muted)}
+.settings-view :is(.source-run-state,.source-block-summary)[data-busy=true] {display:inline-flex;align-items:center;gap:var(--space-sm)}
+.settings-view .source-block-summary[data-state=pending] {margin-inline-start:auto;color:var(--ink);font:var(--weight-medium) var(--type-control)/var(--leading-control) var(--font)}
+.settings-view [data-busy=true]>.update-spinner {animation:wire-update-spin .9s linear infinite}
+.settings-view .source-wait {order:1;flex:1 0 100%;max-width:none;margin:-4px 0 var(--space-sm);color:var(--muted);font-size:var(--type-small);text-align:end}
+.settings-view .source-wait:empty {position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:inset(50%)}
+.settings-view .source-records-link {margin-top:var(--space-md)}
+.settings-view .source-records-link[hidden] {display:none}
+@media(prefers-reduced-motion:reduce) {.settings-view [data-busy=true]>.update-spinner {animation:none}}
+.settings-view .source-connect {flex:none;margin:0}
+.settings-view .collection-run[hidden] {display:none}
+.settings-view .collection-run>.ux-disabled-help {position:absolute;inset:0;border-radius:var(--radius-pill)}
+.settings-view .source-actions {margin-top:var(--space-lg)}
+.settings-view .source-actions .source-remove {margin-inline-start:auto}
+.settings-view #connectionPreferences {margin-top:var(--space-lg)}
+.source-change-dialog {width:min(560px,calc(100% - 32px))}
+#settingsMessage:not([hidden]) {animation:settings-outcome-in .22s ease-out}
+@keyframes settings-outcome-in {from {opacity:0;transform:translateY(-4px)}}
+@media (prefers-reduced-motion:reduce) {.settings-view .source-block {transition:none} #settingsMessage:not([hidden]) {animation:none}}
+@media (forced-colors:active) {.settings-view .source-block {border-color:CanvasText}}
 .source-block-heading {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 16px}
 .settings-view .source-block-title {flex:0 1 auto;min-width:0;margin:0;font-size:var(--type-section)}
 .settings-view .source-toggle {display:inline-flex;align-items:center;gap:8px;min-height:44px;margin-inline-start:-4px;padding:0 8px 0 4px;border:0;border-radius:var(--radius-small);background:none;color:var(--ink);font:var(--weight-medium) var(--type-section)/var(--leading-section) var(--font);text-align:start;white-space:nowrap;width:auto;max-width:100%;cursor:pointer}
@@ -354,7 +386,11 @@ button.app-update-action {--pill-fill:var(--update-fill);--pill-ink:var(--update
 .source-toggle:active .source-toggle-chevron {background:var(--accent-pressed)}
 .source-toggle[aria-expanded=false] .source-toggle-chevron svg {transform:rotate(-90deg)}
 .source-toggle-name {display:inline-flex;align-items:center;gap:10px}
+.settings-view #sourceFoldControls[hidden]~.source-upcoming {display:none}
+.settings-view .source-upcoming .source-block-title {padding-inline-start:calc(var(--pill-inset) + var(--icon-size-small) + var(--pill-gap));font:var(--weight-medium) var(--type-section)/var(--leading-section) var(--font);color:var(--ink)}
+.source-upcoming svg {flex:none;width:var(--icon-size);height:var(--icon-size)}
 .settings-view .source-block-summary {margin:0;color:var(--muted);font-size:var(--type-small)}
+.settings-view .source-upcoming .source-block-summary {margin-inline-start:auto}
 .source-block-body[hidden] {display:none}
 .settings-view .source-path-fields {grid-template-columns:minmax(0,1fr);gap:var(--space-md);margin-top:var(--space-sm)}
 .settings-view #sourcePathsHelp {margin:var(--space-sm) 0 0;max-width:none;color:var(--muted)}

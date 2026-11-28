@@ -755,7 +755,6 @@ body[data-wire-reader] main>.report-nav:has(.report-settings-link){position:stic
 body[data-wire-reader] main>.report-nav:has(.report-settings-link)>a{display:inline-flex;align-items:center;gap:.45em;min-height:44px;padding:.25em;color:var(--ink);font:inherit;border:0;border-bottom:3px solid transparent;border-radius:0;text-decoration:none}
 body[data-wire-reader] main>.report-nav:has(.report-settings-link)>a[aria-current=location]{border-bottom-color:var(--focus);font-weight:500}
 body[data-wire-reader] .report-nav:has(.report-settings-link) .wire-icon{flex:none;width:1.125em;height:1.125em}
-body[data-wire-reader] .report-settings-link:is(:hover,:focus-visible)>[data-icon-role=forward]{background:var(--report-note)}
 body[data-wire-reader] main>.report-nav:has(.report-settings-link)>a:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
 body[data-wire-reader] [data-token-overview="4"]>.table-wrap>.reading-table-title{font:500 1.15rem/1.35 var(--font);margin:1rem 0 .45rem}
 body[data-wire-reader] [data-token-overview="4"]>h3,body[data-wire-reader] [data-token-overview="4"]>h3~p{background:var(--report-note);padding:.5rem 1rem;margin:0}
@@ -780,6 +779,9 @@ body[data-wire-reader] [data-token-overview="4"]>h3{padding-top:1rem;border-radi
         source.documentElement.style.setProperty("--screen-font", values.getPropertyValue("--font"));
         source.documentElement.style.setProperty("--report-sheet", values.getPropertyValue("--report-sheet"));
         source.documentElement.style.setProperty("--report-note", values.getPropertyValue("--report-note"));
+        // In-app reading cues follow the screen palette; the frozen document keeps its own tokens.
+        source.documentElement.style.setProperty("--screen-hover", values.getPropertyValue("--hover"));
+        source.documentElement.style.setProperty("--screen-pressed", values.getPropertyValue("--accent-pressed"));
         refresh();
     }
     const observer = new host.defaultView.MutationObserver(theme);

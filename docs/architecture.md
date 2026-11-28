@@ -1,7 +1,7 @@
 # Architecture
 
-WIRE reads recorded Work IQ activity from the **GitHub Copilot app**. It does
-not rerun those calls. Normal startup does not connect Microsoft 365 Chat
+WIRE reads recorded Work IQ activity from the **GitHub Copilot app** and the
+**GitHub Copilot CLI** on Windows and in WSL. It does not rerun those calls. Normal startup does not connect Microsoft 365 Chat
 or Cowork. The [README overview](../README.md#how-wire-fits) shows how that
 history becomes evidence for inspection and reports.
 
@@ -17,18 +17,20 @@ deployed services. Arrows point from each component to the resource it accesses.
 <a href="images/wire-runtime-dark.png#gh-dark-mode-only">
   <picture>
     <source media="(max-width: 767px)" srcset="images/wire-runtime-narrow-dark.png">
-    <img src="images/wire-runtime-dark.png" alt="The browser accesses one local Node server. That server reads approved GitHub Copilot app metadata and history, commits instance-owned evidence and state, and saves or opens separate report files." width="800">
+    <img src="images/wire-runtime-dark.png" alt="The browser accesses one local Node server. That server reads approved GitHub Copilot app and CLI history, commits instance-owned evidence and state, and saves or opens separate report files." width="800">
   </picture>
 </a>
 <a href="images/wire-runtime.png#gh-light-mode-only">
   <picture>
     <source media="(max-width: 767px)" srcset="images/wire-runtime-narrow.png">
-    <img src="images/wire-runtime.png" alt="The browser accesses one local Node server. That server reads approved GitHub Copilot app metadata and history, commits instance-owned evidence and state, and saves or opens separate report files." width="800">
+    <img src="images/wire-runtime.png" alt="The browser accesses one local Node server. That server reads approved GitHub Copilot app and CLI history, commits instance-owned evidence and state, and saves or opens separate report files." width="800">
   </picture>
 </a>
 
 The GitHub Copilot app's metadata database (SQLite) and history files are
-**read-only inputs**. To fill gaps in historical token counts, WIRE can also
+**read-only inputs**, and so are each Copilot CLI's history files. Each source
+has its own approval, and their chats are never merged. To fill gaps in
+historical token counts, WIRE can also
 read [Copilot's token records](collection.md#the-copilot-apps-usage-index)
 if you approve that file for the current account.
 WIRE's data directory holds its own content-addressed evidence snapshots,

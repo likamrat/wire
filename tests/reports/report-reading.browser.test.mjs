@@ -63,6 +63,9 @@ test("pattern counts lead to one matching interaction and preserve the individua
     await frame.locator('.report-nav a[href$="#patterns"]').click();
     await expect(count(frame)).toHaveText("4");
     await expect(count(frame)).toHaveAttribute("href", `about:srcdoc#${expected}`);
+    await count(frame).hover();
+    await expect(count(frame).locator("[data-icon-role=forward]")).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await expect(count(frame)).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     await capture(page, "reader");
     await page.keyboard.press("Tab");
     await expect(count(frame)).toBeFocused();

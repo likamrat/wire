@@ -143,6 +143,25 @@ test("snapshot aliases share the same model fact without exposing new private an
     assert.equal(JSON.stringify(records), before);
 });
 
+test("a model charge is shown only for its explicit, unambiguous tool starts in this chat", () => {
+    const tool = n => ({ tool: "workiq-fetch", toolCallId: `call-${n}`, startEventId: `start-${n}` });
+    const receipt = { model: "fixture", apiCallId: "private-model-request", receiptId: "private-receipt", at: at(1),
+        tokens: { freshInput: 18, cacheRead: 0, cacheWrite: 0, output: 2 }, linkedToolStarts: ["start-1", "start-2"] };
+    const r = { ...record, sourceHost: "copilot-app", toolCalls: [tool(1), tool(2), tool(3)], usageCalls: [receipt] };
+    const project = (...rows) => projectInteractionModels(rows)[0].toolCalls.map(c => c.requestingModelCharge);
+    const reading = { total: 20, linkedCalls: 2 };
+    assert.deepEqual(project(r, { ...r, sourceSessionId: "source-two" }), [reading, reading, undefined]);
+    const alias = { ...structuredClone(r), scenarioId: "same-prompt-copy" };
+    for (const row of projectInteractionModels([r, alias])) assert.deepEqual(row.toolCalls.map(c => c.requestingModelCharge), [reading, reading, undefined]);
+    alias.usageCalls[0].receiptId = "different-receipt";
+    assert.deepEqual(project(r, alias), [undefined, undefined, undefined], "Equal amounts do not make conflicting receipt identities equivalent");
+    assert.doesNotMatch(JSON.stringify(projectInteractionModels([r])), /private-model-request|private-receipt/);
+    const rival = { ...r, scenarioId: "other", userPrompt: { sourceEventId: "other-prompt" }, toolCalls: [tool(4)] };
+    assert.deepEqual(project(r, { ...rival, usageCalls: [{ ...receipt, linkedToolStarts: ["start-4"] }] }), [undefined, undefined, undefined]);
+    assert.deepEqual(project({ ...r, assessmentMembershipPruned: true }), [undefined, undefined, undefined]);
+    assert.deepEqual(project({ ...r, usageCalls: [{ ...receipt, linkedToolStarts: [] }] }), [undefined, undefined, undefined]);
+});
+
 test("screen identity and completeness share core qualification without changing core fact bytes", () => {
     const a = answer("a", "model-a"), b = answer("b", "model-b", 200), missing = answer("missing", undefined, 200),
         again = answer("again", "model-a", 300), literal = answer("literal", "model (partial record)");

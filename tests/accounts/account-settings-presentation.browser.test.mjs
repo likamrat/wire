@@ -84,13 +84,8 @@ test("unqualified real-shell presentation is neutral and all account operations 
     await expect(page.locator("#wireAccountMenu button")).toHaveCount(1);
     await capture(page, "unavailable-real-shell");
     await expect(page.locator("#workspace")).toBeVisible();
-    assert.equal(await page.locator("#wireAccountEntry").evaluate(node => node.parentElement.id),
-        process.env.WIRE_ACCOUNT_RENDERER_PIN ? "navigationContent" : "navigationFooter");
+    assert.equal(await page.locator("#wireAccountEntry").evaluate(node => node.parentElement.id), "navigationFooter");
     assert.equal(await page.locator("#microsoftConnectionHost").evaluate(node => node.nextElementSibling.id), "connectionPreferences");
-    if (process.env.WIRE_ACCOUNT_RENDERER_PIN) {
-        await expect(page.locator("body")).toHaveAttribute("data-account-shell-source", process.env.WIRE_ACCOUNT_RENDERER_PIN);
-        assert.equal(await page.locator("#wireAccountEntry").evaluate(node => node.previousElementSibling.id), "analyzeTools");
-    }
     assert.deepEqual(await page.evaluate(() => window.fixtureWrites), []);
 });
 
@@ -173,7 +168,7 @@ test("GitHub loading, read failure and provider sign-out never become WIRE sign-
     await expect(page.locator("#wireAccountGate")).toHaveText("Sign in to WIRE");
     await expect(page.locator("#wireAccountGate")).toBeDisabled();
     await expect(page.locator("#workspace")).toBeVisible();
-    assert.equal(await page.locator("#connectionStatus").textContent(), "Collection on");
+    assert.equal(await page.locator("#connectionStatus").textContent(), "Running");
 });
 
 test("profile identity leases clear all old identity while ticket expiry preserves verified fallback", async t => {
@@ -279,18 +274,16 @@ test("native drawer, collapsed menu and focus remain usable across themes and en
         await chooseTheme(page, theme);
         await page.waitForFunction(() => document.getAnimations().every(animation => animation.playState !== "running"));
         await receive(page, presentationFixture("disconnected", profile));
-        if (!process.env.WIRE_ACCOUNT_RENDERER_PIN) {
-            const footer = await page.locator("#navigationFooter").evaluate(node => {
-                const rect = node.getBoundingClientRect(), rail = node.closest("aside");
-                const settings = node.querySelector('[data-nav="settings"]').getBoundingClientRect();
-                const account = node.querySelector("#wireAccountTrigger").getBoundingClientRect();
-                return { bottom: rect.bottom, contentBottom: rail.getBoundingClientRect().bottom - parseFloat(getComputedStyle(rail).paddingBottom),
-                    settings: settings.toJSON(), account: account.toJSON() };
-            });
-            assert.equal(footer.bottom, footer.contentBottom, "The footer anchors to the padded rail, not the viewport edge");
-            assert.equal(footer.settings.top, footer.account.top);
-            assert.ok(footer.account.right <= footer.settings.left, "Account and Settings share one row without overlapping");
-        }
+        const footer = await page.locator("#navigationFooter").evaluate(node => {
+            const rect = node.getBoundingClientRect(), rail = node.closest("aside");
+            const settings = node.querySelector('[data-nav="settings"]').getBoundingClientRect();
+            const account = node.querySelector("#wireAccountTrigger").getBoundingClientRect();
+            return { bottom: rect.bottom, contentBottom: rail.getBoundingClientRect().bottom - parseFloat(getComputedStyle(rail).paddingBottom),
+                settings: settings.toJSON(), account: account.toJSON() };
+        });
+        assert.equal(footer.bottom, footer.contentBottom, "The footer anchors to the padded rail, not the viewport edge");
+        assert.equal(footer.settings.top, footer.account.top);
+        assert.ok(footer.account.right <= footer.settings.left, "Account and Settings share one row without overlapping");
         await capture(page, theme + "-account-footer");
         await page.locator("#wireAccountTrigger").click();
         await expect(page.locator("#wireAccountMenu")).toBeFocused();

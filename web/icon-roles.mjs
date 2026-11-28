@@ -20,7 +20,7 @@ export const uxIconSources = Object.freeze({
     "section-overview": "layout-grid", "section-charts": "layers", "section-guide": "book-open",
     "section-prompt": "message-square", "section-activity": "rotate-ccw-clock", "section-reply": "message-square-reply", "section-source": "list-tree",
     "activity-panel": "panel-right-open", "activity-panel-close": "panel-right-close",
-    "search-analysis": "chart-no-axes-combined",
+    "search-analysis": "chart-no-axes-combined", "search-everywhere": "layers",
     "search-interaction": "message-square", "search-context": "messages-square", "search-reply": "message-square-reply",
     "search-action": "workflow", "search-tool": "wrench",
     "search-report": "file-text", "search-comparison": "columns-2", "search-view": "panels-top-left", "search-setting": "settings",
@@ -65,9 +65,11 @@ export function iconSize(role) {
 const aliases = { "circle-question-mark": "LuCircleHelp", "rotate-ccw-clock": "LuHistory", funnel: "LuFilter", "grid-2x2": "LuGrid2X2" };
 export const componentName = slug => aliases[slug] ?? "Lu" + slug.split("-").map(word => word[0].toUpperCase() + word.slice(1)).join("");
 
+export const iconStrokeWidth = 1.5;
+
 export function iconProps(role, name, size) {
     return {
-        xmlns: "http://www.w3.org/2000/svg", className: "wire-icon", size, strokeWidth: 1.5,
+        xmlns: "http://www.w3.org/2000/svg", className: "wire-icon", size, strokeWidth: iconStrokeWidth,
         "data-lucide-icon": name, "data-icon-size": size, "data-icon-role": role,
         "aria-hidden": true, focusable: false,
     };

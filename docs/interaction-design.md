@@ -762,7 +762,17 @@ In the maximized reader:
 Use one stationary rounded capsule with results as the user types. There's no
 Submit or expanded Search mode.
 
-- Scope and type choices stay together beneath it.
+- Scope and type choices stay together beneath it, with the match count on the
+  same row. That row stays in view while results scroll.
+- The type choice (closed label **All types**, one type's name, or "2 types")
+  is a multiple choice: each toggle applies at once and the menu stays
+  open. No chosen type means all types. Per-type counts come only from an
+  all-types read of the same query and corpus state; otherwise none are shown.
+- A filled type choice adds **×** (Clear result types), which keeps the query and
+  scope and returns focus to the type choice. Clear keeps the chosen types. Current
+  Analyze scope fixes types to interactions and calls.
+- When chosen types have no matches but others do, say so with that count
+  rather than "No matches".
 - Clear belongs to the field. Escape or outside dismissal doesn't silently clear
   the query.
 
@@ -788,6 +798,10 @@ receipts.
 - Formats provide disambiguation, not invented metadata.
 
 Category, service and outcome cues and original text keep separate roles.
+Each category is one labelled group with its whole-population count. Rows end
+in a muted arrow that tints on hover and focus, like Reports directional rows.
+Keyboard focus is inset; the match keeps its own fill under hover and press.
+No result or command label is underlined.
 Whole-row Open and category and paging controls use the existing behavior.
 Partial coverage, no match, failure and unavailable content stay distinct. The
 [matching and lifecycle contract](live-search.md) defines query behavior and
@@ -877,7 +891,9 @@ Prepare preview freezes the report and shows pending feedback until it is ready.
 A compact header keeps the name, Maximize/Restore and Save together. The
 preview shows the period, scope, text treatment and formats without opening Settings.
 The sticky section links pair horizontal labels with WIRE icons. Settings comes
-last, after Coverage when present. It opens a right-hand panel beside wide
+last, after Coverage when present. Hover and press tint one compact face around a
+link's icon, label and any arrow, in the screen palette, as in Analyze. Pattern
+and call links tint only their arrow. Settings opens a right-hand panel beside wide
 previews and a modal drawer in narrow previews. Close, Escape and browser Back
 return to the opener. Opening Settings or maximizing does not re-prepare the report.
 The name updates the document heading without remounting its input. Optional

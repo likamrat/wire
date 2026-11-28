@@ -159,7 +159,6 @@ test("Analyze Refresh without source approval reads saved data without creating 
 
 test("Refresh proportions keep pending geometry and separate notices from adjacent headings", { timeout: 90000 }, async t => {
     const output = process.env.WIRE_REFRESH_PROPORTIONS_PROOFS;
-    const sharedNoticeCss = process.env.WIRE_REFRESH_NOTICE_CSS ? await readFile(process.env.WIRE_REFRESH_NOTICE_CSS, "utf8") : "";
     const observations = [];
     for (const theme of ["light", "dark"]) for (const [width, scale] of [[1440, 1], [390, 1], [390, 2]]) {
         await t.test(`${theme} ${width}px ${scale * 100}%`, async t => {
@@ -169,7 +168,6 @@ test("Refresh proportions keep pending geometry and separate notices from adjace
             await app.runtime().collector.setEnabled(true);
             await app.runtime().collector.collectNow();
             await page.goto(app.runtime().url + "#analyze"); await ready(page);
-            if (sharedNoticeCss) await page.addStyleTag({ content: sharedNoticeCss });
             await chooseTheme(page, theme);
             await page.setViewportSize({ width, height: 1000 });
             await page.evaluate(scale => { document.documentElement.style.fontSize = `${scale * 100}%`; }, scale);
@@ -194,7 +192,7 @@ test("Refresh proportions keep pending geometry and separate notices from adjace
                         followingHeading: document.querySelector("#outcomeChart h3").getBoundingClientRect().toJSON(),
                         settingsVisible: document.getElementById("settingsView").checkVisibility() };
                 });
-                observations.push({ theme, width, scale, state, sharedNoticeCss: Boolean(sharedNoticeCss), ...measurement });
+                observations.push({ theme, width, scale, state, ...measurement });
                 assert.ok(measurement.overflow <= 1, `${state}: no horizontal overflow`);
                 if (!measurement.settingsVisible) {
                     assert.ok(measurement.refresh.rect.width >= 44 && measurement.refresh.rect.height >= 44);
@@ -472,7 +470,6 @@ test("Connection Refresh publishes eligible source changes and separates partial
         }
         if (proofs) await writeFile(path.join(proofs, "measurements.json"), JSON.stringify(measurements, null, 2));
     }
-    if (process.env.WIRE_CONNECTION_CAPTURE_ONLY === "1") return;
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.evaluate(() => { document.documentElement.style.fontSize = "100%"; });
     await expect(page.locator("#freshStatus")).toHaveText("1 new activity record.");

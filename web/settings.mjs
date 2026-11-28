@@ -1,5 +1,7 @@
 import { searchFieldMarkup } from "./search-field.mjs";
 import { sourceCollectionMarkup } from "./source-collection-settings.mjs";
+import { cliSourceMarkup } from "./cli-source-settings.mjs";
+import { upcomingSourceMarkup } from "./upcoming-source-settings.mjs";
 import { currentPaletteSwatches, paletteGallery, palettePreview } from "./palette-gallery.mjs";
 import { uxIcons } from "./ux-icons.mjs";
 import { defaultField } from "./page-defaults.mjs";
@@ -117,7 +119,7 @@ export const settingsMarkup = `
       <div class="settings-task-row settings-collection-state">
         <div class="settings-row-copy"><div class="collection-state-line"><h3 id="automaticCollectionTitle">Collection</h3><p id="connectionStatus" class="connection-status">Checking connection</p></div><p id="connectionSourceHelp" class="settings-help" hidden></p></div>
         <div class="collection-state-actions"><span id="settingsStatusLink" class="settings-status-link"><a class="button-link quiet" href="/collection-status" data-settings-link>Collection status ${uxIcons.forward}</a></span>
-          <div id="approvedConnection" hidden><div class="settings-actions"><button id="pauseCollection" type="button" disabled>Pause collection</button><button id="collectNow" type="button" class="quiet" hidden disabled>Refresh</button></div></div></div>
+          <div id="approvedConnection" hidden><div class="settings-actions"><label class="settings-switch collection-run"><input id="pauseCollection" type="checkbox" role="switch" aria-label="Collection" aria-describedby="connectionStatus" disabled><span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span></label><button id="collectNow" type="button" class="quiet" hidden disabled>Refresh</button></div></div></div>
       </div>
       <div id="settingsRefreshSlot"></div>
       <div id="microsoftConnectionHost" hidden></div>
@@ -156,6 +158,8 @@ export const settingsMarkup = `
         </div>
         </div>
       </section>
+      ${cliSourceMarkup}
+      ${upcomingSourceMarkup}
       <p id="registeredSourceNotice" hidden>Local Copilot source paths are not available in this runtime. <a href="/settings" data-settings-link>Open collection</a></p>
       <section id="connectionPreferences" class="settings-group" aria-labelledby="preferencesTitle">
       <h3 id="preferencesTitle" class="settings-subheading" tabindex="-1">Schedule</h3>
@@ -181,11 +185,13 @@ export const settingsMarkup = `
         <div class="delete-heading"><span id="usageCountIcon" class="delete-warning-icon" aria-hidden="true"></span><h2 id="usageCountTitle">Count tokens in chats already read</h2></div>
         <div class="decision-body">
           <p id="usageCountBoundary">WIRE checks saved interactions that have no token total against Copilot's token records for the same chats. Checking doesn't save anything.</p>
-          <section id="usageCountPreviewResult" hidden><h3 id="usageCountSummary"></h3><p id="usageCountRefused"></p><ul id="usageCountReasons"></ul>
+          <p id="usageCountTarget" class="settings-help" hidden></p>
+          <section id="usageCountPreviewResult" hidden><h3 id="usageCountSummary"></h3><p id="usageCountRefused"></p><ul id="usageCountReasons"></ul><p id="usageCountCli" class="settings-help" hidden></p>
+            <details id="usageCountCalls" hidden><summary>View model calls</summary><ol></ol></details>
             <p id="usageCountKept" class="settings-help">Confirming adds these totals only. Totals already counted, prompts, replies, saved reports and Copilot's files stay as they are. The check expires after two minutes.</p></section>
           <p id="usageCountStatus" class="decision-status" role="status" aria-live="polite" aria-atomic="true" tabindex="-1"></p>
         </div>
-        <div class="delete-actions"><button id="usageCountClose" type="button">Cancel</button><button id="usageCountRetry" type="button" data-decision-action="check" hidden>Check again</button><button id="usageCountCheck" type="button" data-decision-action="check" hidden>Check result</button><button id="usageCountConfirm" type="button" data-decision-action="commit" hidden>Count tokens</button></div>
+        <div class="delete-actions"><button id="usageCountClose" type="button">Cancel</button><button id="usageCountRetry" type="button" data-decision-action="check" hidden>Check again</button><button id="usageCountContinue" type="button" data-decision-action="check" hidden>Read next part</button><button id="usageCountCheck" type="button" data-decision-action="check" hidden>Check result</button><button id="usageCountConfirm" type="button" data-decision-action="commit" hidden>Count tokens</button></div>
       </dialog>
     </section>
   </div>
@@ -319,11 +325,290 @@ export function mountDisplayTimeSettings({ time, onChange }) {
 }
 
 // Serialized into the local shell. Polls update status, never the in-progress form.
-export function mountCollectionSettings({ api, ux, write, read, invalidate, onDraftChange, collectionStatus, createNativeConfigurationState, sourceCollection, onCommitted }) {
+export function mountCollectionSettings({ api, ux, write, read, invalidate, onDraftChange, collectionStatus, createNativeConfigurationState, sourceCollection, onCommitted, validBookmark }) {
     if (typeof api?.publicationToken !== "function" || typeof api?.isCurrent !== "function") {
         throw new TypeError("Collection Settings requires the shared publication interface.");
     }
     const $ = id => document.getElementById(id);
+    // GitHub Copilot CLI sources are peers of the app in Sources. Each is approved, paused and removed on its own,
+    // and every one of those changes goes through the same confirmation.
+    function mountCliSources({ ux, act, guard, latest, available, message, onExpand, pickPath, globalPaused = () => false, readFailed = () => false,
+        configuring = () => false, unconfirmed = () => false }) {
+        const CLI = [
+            { origin: "cli-windows", key: "cliWindows", name: "GitHub Copilot CLI (Windows)" },
+            { origin: "cli-wsl", key: "cliWsl", name: "GitHub Copilot CLI (WSL)" },
+        ];
+        const $ = id => document.getElementById(id);
+        const expanded = new Map(CLI.map(source => [source.origin, false]));
+        const drafts = new Map();
+        let pending = null, changing = null, unsettled = null;
+        // A confirmed change marks its own source until WIRE answers; a lost answer stays marked as unconfirmed.
+        function change(origin, label, run) {
+            changing = { origin, label };
+            Promise.resolve(run()).finally(() => {
+                unsettled = unconfirmed() ? origin : null;
+                changing = null; onExpand();
+            });
+        }
+        const pendingFor = origin => changing?.origin === origin && configuring() ? changing.label : "";
+        const unsettledFor = origin => !pendingFor(origin) && unsettled === origin && unconfirmed();
+        function stateText(node, text, busy) {
+            if (node.dataset.text === text && node.dataset.busy === String(busy)) return;
+            node.dataset.text = text; node.dataset.busy = String(busy);
+            const spinner = document.createElement("span");
+            spinner.className = "update-spinner"; spinner.setAttribute("aria-hidden", "true");
+            node.replaceChildren(...(busy ? [spinner] : []), text);
+        }
+        // The waiting line under a changing source's heading; it also tells assistive technology what started.
+        function waitLine(host, name, label) {
+            let line = host.querySelector(":scope > .source-wait");
+            if (!line) {
+                line = document.createElement("p");
+                line.className = "source-wait"; line.setAttribute("role", "status");
+                host.append(line);
+            }
+            const text = label ? `${label} ${name}.` : "";
+            if (line.dataset.text === text) return;
+            line.dataset.text = text;
+            if (!label) { line.replaceChildren(); return; }
+            const spoken = document.createElement("span");
+            spoken.className = "visually-hidden"; spoken.textContent = `${text} `;
+            line.replaceChildren(spoken, "This may take a few seconds.");
+        }
+        const dialog = $("sourceChangeDialog");
+        const entry = origin => latest()?.config?.cliSources?.[origin] ?? null;
+        const state = origin => latest()?.sources?.[origin] ?? null;
+        function draft(source) {
+            const saved = entry(source.origin), status = state(source.origin);
+            return drafts.get(source.origin) ?? { sessionRoot: saved?.sessionRoot ?? status?.detected?.sessionRoot ?? "" };
+        }
+        function command(change) {
+            const config = latest().config, cliSources = {};
+            for (const source of CLI) {
+                const saved = config.cliSources?.[source.origin];
+                if (saved) cliSources[source.origin] = { sessionRoot: saved.sessionRoot, paused: saved.paused === true };
+            }
+            const appPaused = change(cliSources) ?? config.appPaused === true;
+            return { appDbPath: config.appDbPath, sessionRoot: config.sessionRoot, approved: true, enabled: config.enabled,
+                windowDays: config.windowDays, pollSeconds: config.pollSeconds, appPaused, cliSources, ...guard() };
+        }
+        function confirm({ title, body, scope = [], confirmLabel, declineLabel = "Cancel", risk = "widen", declined, run }) {
+            if (dialog.open || !available()) return;
+            $("sourceChangeIcon").replaceChildren(ux.icon(risk === "widen" ? "change-widen" : risk === "narrow" ? "change-narrow" : "change-info"));
+            $("sourceChangeTitle").textContent = title;
+            $("sourceChangeBody").textContent = body;
+            $("sourceChangeScope").replaceChildren(...scope.map(([icon, text]) => {
+                const item = document.createElement("li");
+                item.append(ux.icon(icon));
+                const copy = document.createElement("span"); copy.textContent = text; item.append(copy);
+                return item;
+            }));
+            $("sourceChangeConfirm").textContent = confirmLabel;
+            $("sourceChangeDecline").textContent = declineLabel;
+            dialog.dataset.decisionKind = risk === "narrow" ? "destructive" : "consent";
+            pending = { run, declined };
+            dialog.showModal();
+            $("sourceChangeDecline").focus();
+        }
+        $("sourceChangeConfirm").addEventListener("click", () => {
+            const work = pending; pending = null; dialog.close();
+            work?.run();
+        });
+        $("sourceChangeDecline").addEventListener("click", () => dialog.close());
+        dialog.addEventListener("close", () => {
+            const work = pending; pending = null;
+            if (work) message(work.declined ?? "Nothing changed.");
+        });
+        function approve(source) {
+            const next = draft(source), saved = entry(source.origin);
+            const changed = saved && saved.sessionRoot !== next.sessionRoot;
+            const scope = [
+                ["change-widen", `Read chats in ${next.sessionRoot}`],
+                ["change-info", "Keep prompts on this device. Replies stay off unless you turn them on."],
+                ["change-info", "Your other sources keep collecting."],
+            ];
+            confirm({
+                title: saved ? `Save changes to ${source.name}?` : `Approve ${source.name}?`,
+                body: saved ? changed ? "WIRE starts reading this folder from the beginning. Activity already collected stays." : "WIRE applies this change to this source only."
+                    : "WIRE starts reading this source. It reads nothing until you approve.",
+                scope, confirmLabel: saved ? "Save changes" : "Approve", declineLabel: saved ? "Cancel" : "Don't approve",
+                declined: saved ? "Nothing changed." : `${source.name} not approved. WIRE didn't read anything from it.`,
+                run: () => change(source.origin, saved ? "Saving" : "Connecting", () => act("/api/collection/configure", command(cli => {
+                    cli[source.origin] = { sessionRoot: next.sessionRoot, paused: saved?.paused === true };
+                }), () => {
+                    drafts.delete(source.origin);
+                    return saved ? `${source.name} updated.` : `${source.name} approved.`;
+                })),
+            });
+        }
+        function setPaused(origin, name, paused) {
+            confirm({
+                title: `${paused ? "Pause" : "Resume"} ${name}?`,
+                body: paused ? "WIRE stops reading this source. Activity already collected stays, and other sources keep collecting."
+                    : "WIRE starts reading this source again, including anything new since it was paused.",
+                confirmLabel: paused ? "Pause" : "Resume", risk: paused ? "info" : "widen",
+                run: () => change(origin, paused ? "Pausing" : "Resuming", () => act("/api/collection/configure", command(cli => {
+                    if (origin === "app") return paused;
+                    cli[origin] = { ...cli[origin], paused };
+                    return undefined;
+                }), `${name} ${paused ? "paused" : "resumed"}.`)),
+            });
+        }
+        function remove(source) {
+            confirm({
+                title: `Remove ${source.name}?`,
+                body: "WIRE stops reading this source and forgets its approval. Activity already collected stays until you delete it in Privacy & saved data.",
+                confirmLabel: "Remove source", risk: "narrow",
+                run: () => change(source.origin, "Removing", () => act("/api/collection/configure", command(cli => { delete cli[source.origin]; return undefined; }), `${source.name} removed.`)),
+            });
+        }
+        for (const source of CLI) {
+            const key = source.key;
+            $(`${key}SourceToggle`).addEventListener("click", () => {
+                expanded.set(source.origin, !expanded.get(source.origin)); onExpand();
+            });
+            $(`${key}Sessions`).addEventListener("input", () => {
+                drafts.set(source.origin, { ...draft(source), sessionRoot: $(`${key}Sessions`).value.trim() }); paintSource(source);
+            });
+            $(`${key}Approve`).addEventListener("click", () => approve(source));
+            $(`${key}Cancel`).addEventListener("click", () => { drafts.delete(source.origin); paintSource(source); ux.restoreFocus($(`${key}Sessions`)); });
+            $(`${key}Remove`).addEventListener("click", () => remove(source));
+            $(`${key}SessionsBrowse`).addEventListener("click", async () => {
+                const button = $(`${key}SessionsBrowse`);
+                if (button.disabled) return;
+                button.disabled = true;
+                try {
+                    const result = (await pickPath("sessionRoot"))?.path;
+                    if (typeof result === "string" && result) {
+                        $(`${key}Sessions`).value = result;
+                        $(`${key}Sessions`).dispatchEvent(new Event("input", { bubbles: true }));
+                    }
+                } catch (error) { message(error.message, true); }
+                finally { button.disabled = !available(); }
+            });
+        }
+        // An approved source's heading shows whether WIRE is reading it and a switch for this source alone.
+        // The switch moves only after its change is confirmed and saved.
+        function runControl(host, origin, name, enabled, paused, problem) {
+            let control = host.querySelector(":scope > .source-run");
+            const pendingLabel = pendingFor(origin);
+            waitLine(host, name, pendingLabel);
+            if (!enabled) { control?.remove(); return; }
+            if (!control) {
+                control = document.createElement("label");
+                control.className = "settings-switch source-run";
+                const text = document.createElement("span"), input = document.createElement("input"), track = document.createElement("span"), thumb = document.createElement("span");
+                text.className = "source-run-state"; text.id = `${origin}RunState`;
+                input.type = "checkbox"; input.setAttribute("role", "switch"); input.setAttribute("aria-describedby", text.id);
+                track.className = "switch-track"; track.setAttribute("aria-hidden", "true"); thumb.className = "switch-thumb"; track.append(thumb);
+                control.append(text, input, track);
+                control.addEventListener("click", event => event.stopPropagation());
+                input.addEventListener("click", event => {
+                    event.preventDefault();
+                    setPaused(control.dataset.origin, control.dataset.name, control.dataset.paused !== "true");
+                });
+                host.append(control);
+            }
+            // Running needs a connected collector; a failed read shows the last state WIRE knew, not a current one.
+            // A change in flight shows what WIRE is doing; the switch and the saved state wait for its answer.
+            const known = paused ? "Paused" : globalPaused() ? "Collection paused" : problem || (latest()?.error ? "Connection issue"
+                : latest()?.connected ? state(origin)?.state === "pending" ? "Starting" : "Running" : "Checking connection");
+            const settled = readFailed() ? `Last known: ${known}` : known;
+            const shown = pendingLabel || (unsettledFor(origin) ? "Change unconfirmed" : settled);
+            control.dataset.origin = origin; control.dataset.name = name; control.dataset.paused = String(paused);
+            control.dataset.state = pendingLabel ? "pending" : shown === "Running" ? "running"
+                : !readFailed() && shown === settled && (paused || globalPaused()) ? "paused" : "attention";
+            control.setAttribute("aria-busy", String(Boolean(pendingLabel)));
+            stateText(control.querySelector(".source-run-state"), shown, Boolean(pendingLabel));
+            const input = control.querySelector("input");
+            input.checked = !paused;
+            input.setAttribute("aria-label", name);
+            input.disabled = !available();
+        }
+        // A found source that isn't approved offers one next step: open its box at the approval.
+        function connectControl(host, source, show) {
+            let control = host.querySelector(":scope > .source-connect");
+            if (!show) { control?.remove(); return; }
+            if (!control) {
+                control = document.createElement("button");
+                control.type = "button"; control.className = "source-connect"; control.textContent = "Connect";
+                control.setAttribute("aria-label", `Connect ${source.name}`);
+                control.addEventListener("click", event => {
+                    event.stopPropagation();
+                    expanded.set(source.origin, true); onExpand();
+                    ux.restoreFocus($(`${source.key}Approve`));
+                });
+                host.append(control);
+            }
+            control.disabled = latest()?.config?.approved !== true;
+        }
+        function summary(source, status, saved) {
+            if (saved) return "";
+            return status?.detected === null ? "Checking this device" : status?.detected?.available ? "Not connected" : "Not found on this device";
+        }
+        function problem(status) {
+            return status?.state === "not-running" ? "WSL isn't running" : status?.state === "app-list-incomplete" ? "Waiting for the app's chat list"
+                : status?.state === "unavailable" ? "Folder unavailable" : "";
+        }
+        function paintSource(source) {
+            const key = source.key, status = state(source.origin), saved = entry(source.origin), next = draft(source);
+            const open = expanded.get(source.origin), canAct = available();
+            $(`${key}SourceToggle`).setAttribute("aria-expanded", String(open));
+            $(`${key}SourceBody`).hidden = !open;
+            const pendingLabel = pendingFor(source.origin);
+            const summaryText = saved ? "" : pendingLabel || (unsettledFor(source.origin) ? "Change unconfirmed" : summary(source, status, saved));
+            stateText($(`${key}SourceSummary`), summaryText, Boolean(pendingLabel) && !saved);
+            $(`${key}SourceSummary`).dataset.state = pendingLabel && !saved ? "pending" : "";
+            $(`${key}SourceSummary`).hidden = !summaryText;
+            $(`${key}SourceMissing`).hidden = Boolean(saved || status?.detected?.available || status?.detected === null);
+            if (document.activeElement !== $(`${key}Sessions`)) $(`${key}Sessions`).value = next.sessionRoot;
+            $(`${key}Sessions`).disabled = !canAct;
+            $(`${key}SessionsBrowse`).disabled = !canAct || typeof pickPath !== "function";
+            const changed = Boolean(saved) && next.sessionRoot !== saved.sessionRoot;
+            $(`${key}Approve`).hidden = Boolean(saved) && !changed;
+            $(`${key}Approve`).textContent = saved ? "Save changes" : "Approve source";
+            $(`${key}Approve`).disabled = !canAct || !next.sessionRoot;
+            const reason = latest()?.config?.approved !== true ? "Approve the GitHub Copilot app first." : !next.sessionRoot ? "Enter the chat history folder." : "";
+            ux.tooltip($(`${key}Approve`), $(`${key}Approve`).disabled ? reason : "");
+            ux.explainDisabled?.($(`${key}Approve`), $(`${key}Approve`).disabled ? reason : "", { compact: true });
+            $(`${key}Cancel`).hidden = !changed;
+            $(`${key}Remove`).hidden = !saved || changed;
+            $(`${key}Remove`).disabled = !canAct;
+            // Counted tokens live in Analyze; Sources links to this source's activity there only when some is kept.
+            $(`${key}Tokens`).hidden = !(status?.interactions > 0);
+            const heading = $(`${key}Source`).querySelector(".source-block-heading");
+            runControl(heading, source.origin, source.name, Boolean(saved), saved?.paused === true, problem(status));
+            connectControl(heading, source, !saved && status?.detected?.available === true && !open && !pendingLabel);
+        }
+        // A collapsed box is one target: a click anywhere on it expands it.
+        for (const box of document.querySelectorAll("#connectionSource, [data-cli-source]")) box.addEventListener("click", event => {
+            const toggle = box.querySelector(".source-toggle");
+            if (toggle.getAttribute("aria-expanded") === "false" && !event.target.closest("button, a, input, label")) toggle.click();
+        });
+        return {
+            paint() {
+                const approved = latest()?.config?.approved === true;
+                for (const source of CLI) {
+                    $(`${source.key}Source`).hidden = !latest();
+                    if (latest()) paintSource(source);
+                }
+                const app = latest()?.config;
+                runControl($("connectionSource").querySelector(".source-block-heading"), "app", "GitHub Copilot app", approved, app?.appPaused === true,
+                    problem(state("app")));
+            },
+            anyExpanded: () => [...expanded.values()].some(Boolean),
+            changing: () => Boolean(changing && configuring()),
+            setExpanded(value) { for (const source of CLI) expanded.set(source.origin, value); },
+            hasDraft: () => drafts.size > 0,
+            reveal(origin) {
+                if (!expanded.has(origin)) return;
+                expanded.set(origin, true); onExpand();
+                const source = CLI.find(item => item.origin === origin);
+                $(`${source.key}Source`).scrollIntoView({ block: "nearest" });
+                ux.restoreFocus($(`${source.key}SourceToggle`));
+            },
+        };
+    }
     // An approval to read token records holds only while the collector says it still names this file and account.
     const grantedRecords = status => status?.config?.usageRecords === true && status.usageRecords !== "approval-changed";
     const usageRecordsFile = database => database.replace(/[^\\/]*$/, "session-store.db");
@@ -338,7 +623,7 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
     let latest, baseline, initialized = false, busy = false, stale = false, uncertain = false, readError = "", pendingAction = "", checking = false, visibleSection, visibleSetting;
     let sharedRecovery = false, recoveryHidden = true;
     let guidedReview = false, reviewReturn = null, firstApprovalConfirmed = false, sourceExpanded = true;
-    let picker = null;
+    let picker = null, cliSources = null;
     function closePicker() { picker?.abort(); picker = null; }
     const publicationCurrent = token => token !== null && token !== undefined
         && typeof token.then !== "function" && api.isCurrent(token) === true;
@@ -349,7 +634,11 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
         if (token === undefined) throw new TypeError("Collection Settings delivery requires its publication token.");
         return current({ token, epoch });
     }
-    function native(status = latest) {
+    const collectionSwitch = $("pauseCollection").closest("label");
+    function paintCollectionSwitch(on, name) {
+        $("pauseCollection").checked = on;
+        $("pauseCollection").setAttribute("aria-label", name);
+    }    function native(status = latest) {
         if (status?.nativeControl === undefined) return null;
         if (typeof collectionStatus?.native !== "function" || typeof collectionStatus.page !== "function") {
             throw new TypeError("Microsoft read controls require the shared collection status presentation.");
@@ -444,7 +733,7 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
         for (const id of ["sourceFoldControls", "sourceCommit",
             "connectionPreferences", "preferenceActions", "collectNow"]) $(id).hidden = true;
         $("approvedConnection").hidden = false;
-        $("pauseCollection").hidden = false;
+        collectionSwitch.hidden = false;
         for (const id of fields.concat(["collectNow", "connectCollection", "saveCollection", "cancelPreferences", "cancelSource"])) $(id).disabled = true;
         for (const id of ["sourceUsageRecordsFile", "sourceUsageRecordsAccount", "sourceUsageRecordsState", "connectionSourceSummary", "sourceChangeImpact",
             "sourceSuggestion", "settingsDraftStatus"]) setText(id, "");
@@ -452,11 +741,12 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
         if ($("settingsDraftStatus").parentElement !== $("connectionPreferences")) $("connectionPreferences").append($("settingsDraftStatus"));
         setText("connectionSourceTitle", "Microsoft 365 activity");
         $("connectionSource").hidden = true;
+        for (const id of ["cliWindowsSource", "cliWslSource"]) $(id).hidden = true;
         $("registeredSourceNotice").hidden = false;
         setText("connectionSourceHelp", "");
         $("connectionSourceHelp").hidden = true;
         setText("connectionStatus", readError ? "Last known: " + state.label : state.label);
-        setText("pauseCollection", control.enabled ? "Pause Microsoft reads" : "Resume Microsoft reads");
+        paintCollectionSwitch(control.enabled, "Microsoft reads");
         $("pauseCollection").disabled = working || uncertain || Boolean(readError) || !control.retained || !allowed;
         setText("settingsConnectionError", readError ? "Microsoft settings could not be read." : "");
         $("settingsConnectionError").hidden = !readError || !inConfiguration();
@@ -510,7 +800,7 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
         $("cancelPreferences").disabled = working || !(configuration.dirty || configuration.stale);
         $("nativeCollectionSurfaces").disabled = $("collectionWindow").disabled =
             working || uncertain || Boolean(readError) || !configuration.canEdit;
-        $("pauseCollection").hidden = configuration.intent === "enable";
+        collectionSwitch.hidden = configuration.intent === "enable";
         if (configuration.dirty || configuration.stale) {
             $("pauseCollection").disabled = true;
             const hold = reason || "Save or cancel your Microsoft preferences before another collection action.";
@@ -550,7 +840,7 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
         $("nativeCollectionSourceField").hidden = true;
         $("nativeCollectionSurfaces").disabled = true;
         $("collectionCadence").closest(".settings-field").hidden = false;
-        $("pauseCollection").hidden = sourceCollection?.copilotOnly && sources?.status?.global.paused === true;
+        collectionSwitch.hidden = sourceCollection?.copilotOnly && sources?.status?.global.paused === true;
         setText("preferencesTitle", "Schedule");
         setText("preferencesHelp", "");
         $("preferencesHelp").hidden = !$("preferencesHelp").textContent;
@@ -571,14 +861,16 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
         $("sourceFoldControls").hidden = false;
         $("connectionSourceBody").hidden = !sourceExpanded;
         $("connectionSourceToggle").setAttribute("aria-expanded", String(sourceExpanded));
-        const bulkState = sourceExpanded ? "expanded" : "collapsed";
+        const anyExpanded = sourceExpanded || Boolean(approved && cliSources?.anyExpanded());
+        const bulkState = anyExpanded ? "expanded" : "collapsed";
         if ($("toggleAllSources").dataset.state !== bulkState) {
             const label = document.createElement("span");
-            label.textContent = sourceExpanded ? "Collapse all" : "Expand all";
-            $("toggleAllSources").replaceChildren(ux.icon(sourceExpanded ? "collapse-sections" : "expand-sections"), label);
+            label.textContent = anyExpanded ? "Collapse all" : "Expand all";
+            $("toggleAllSources").replaceChildren(ux.icon(anyExpanded ? "collapse-sections" : "expand-sections"), label);
             $("toggleAllSources").dataset.state = bulkState;
         }
-        const pendingConfigure = busy && pendingAction === "/api/collection/configure";
+        // A source switch or CLI change shows its wait in that source's heading, not in the app's review.
+        const pendingConfigure = busy && pendingAction === "/api/collection/configure" && !cliSources?.changing();
         $("sourceCommit").hidden = approved && !changed && !stale && !uncertain && (!pendingConfigure || offered);
         $("firstCollectionWait").hidden = approved || uncertain || Boolean(readError);
         $("firstCollectionActivity").hidden = visibleSection !== "connection" || !firstApprovalConfirmed || !approved || uncertain || Boolean(readError);
@@ -586,7 +878,7 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
         if ($("settingsDraftStatus").parentElement !== $("sourceDraftStatusSlot")) $("sourceDraftStatusSlot").append($("settingsDraftStatus"));
         const connectionState = !latest ? "Checking connection" : !approved ? "Not connected" : latest.error ? "Connection issue"
             : !latest.config.enabled || sourceCollection?.copilotOnly && sources?.status?.global.paused ? "Paused"
-            : latest.connected ? "Collection on" : "Checking connection";
+            : latest.connected ? "Running" : "Checking connection";
         setText("connectionStatus", readError ? latest ? `Last known: ${connectionState}` : "Status unavailable" : connectionState);
         setText("settingsConnectionError", readError ? "Collection settings could not be read." : "");
         $("settingsConnectionError").hidden = !readError || !inConfiguration();
@@ -600,9 +892,8 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
         const grantAccount = grantedRecords(latest) && !pathsChanged ? latest.config.usageRecordsGrant?.account : "";
         setText("sourceUsageRecordsAccount", grantAccount ? ` · ${grantAccount}` : "");
         const sourcePartChanged = initialized && (pathsChanged || recordsChanged);
-        setText("connectionSourceSummary", !latest ? "" : [approved ? "WIRE can read this" : "WIRE can't read this yet",
-            sourceExpanded ? "" : `Token records ${recordsStopped ? "stopped" : (approved ? grantedRecords(latest) : next.usageRecords) ? "on" : "off"}`,
-            !sourceExpanded && sourcePartChanged ? "Changed" : ""].filter(Boolean).join(" · "));
+        setText("connectionSourceSummary", !latest ? "" : !approved ? "Not connected" : !sourceExpanded && sourcePartChanged ? "Unsaved changes" : "");
+        $("connectionSourceSummary").hidden = !$("connectionSourceSummary").textContent;
         setText("sourceChangeImpact", stale ? "Settings changed. Cancel edits to reload."
             : uncertain ? "Change unconfirmed."
             : pendingConfigure ? approved ? "Saving..." : "Checking the source and starting collection..." : "");
@@ -619,7 +910,7 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
         $("connectCollection").dataset.intent = approved && !sourceChanged ? "save-preferences" : "approve-source";
         $("connectCollection").dataset.risk = widens ? "widen" : "";
         $("connectCollection").classList.toggle("primary", !widens);
-        setText("pauseCollection", latest?.config?.enabled ? "Pause collection" : "Resume collection");
+        paintCollectionSwitch(latest?.config?.enabled === true, "Collection");
         for (const id of fields) $(id).disabled = working || !initialized;
         for (const id of ["collectNow", "pauseCollection"]) $(id).disabled = !approved || working || uncertain || readError || stale || changed;
         $("connectCollection").disabled = working || uncertain || readError || stale || !next.appDbPath || !next.sessionRoot || (approved && !changed);
@@ -670,7 +961,8 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
         $("settingsDraftStatus").hidden = true;
         ux.pending($("settingsDraftStatus"), false);
         ux.pending($("sourceChangeImpact"), pendingConfigure);
-        onDraftChange(Boolean(safeDraft?.changed) || changed);
+        cliSources?.paint();
+        onDraftChange(Boolean(safeDraft?.changed) || changed || Boolean(cliSources?.hasDraft()));
     }
     // What the current draft would change, read from the draft and the last confirmed settings.
     function changeItems(approved, pathsChanged, recordsChanged) {
@@ -893,6 +1185,14 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
     });
     const canReviewSource = () => current(capture()) && Boolean(latest) && initialized && !native() && !busy && !checking && !uncertain && !readError
         && (!sourceView() || sourceView().actions.github.includes("configure"));
+    cliSources = mountCliSources({ ux, act, guard, latest: () => latest,
+        globalPaused: () => latest?.config?.enabled === false || Boolean(sourceCollection?.copilotOnly && sourceView()?.status?.global.paused),
+        readFailed: () => Boolean(readError),
+        configuring: () => busy && pendingAction === "/api/collection/configure",
+        unconfirmed: () => uncertain,
+        available: () => canReviewSource() && !stale && !dirty() && latest?.config?.approved === true,
+        message: (text, error) => { message(text, error); paint(); },
+        pickPath: field => api("/api/collection/pick-path", { field }), onExpand: () => paint() });
     for (const [id, field] of pathFields) $(id + "Browse").addEventListener("click", async () => {
         const button = $(id + "Browse"), stamp = capture();
         if (button.disabled || !inConfiguration() || !sourceExpanded || !canReviewSource() || stale || picker) return;
@@ -938,7 +1238,12 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
         ux.restoreFocus(target && !target.disabled ? target : $("connectionSourceToggle"));
     }
     $("connectionSourceToggle").addEventListener("click", () => setSourceExpanded(!sourceExpanded, "connectionSourceToggle"));
-    $("toggleAllSources").addEventListener("click", () => setSourceExpanded(!sourceExpanded, "toggleAllSources"));
+    $("toggleAllSources").addEventListener("click", () => {
+        const expand = $("toggleAllSources").dataset.state !== "expanded";
+        cliSources?.setExpanded(expand);
+        if (sourceExpanded !== expand) setSourceExpanded(expand, "toggleAllSources");
+        else paint();
+    });
     $("cancelSource").addEventListener("click", cancel);
     $("cancelPreferences").addEventListener("click", cancel);
     $("connectCollection").addEventListener("click", () => configure(true));
@@ -953,7 +1258,9 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
         if (["Enter", " "].includes(event.key) && !event.repeat) captureNativeGesture();
     });
     $("saveCollection").addEventListener("click", () => configure(false));
-    $("pauseCollection").addEventListener("click", () => {
+    // The switch shows the last confirmed setting; it moves when the saved change is read back.
+    $("pauseCollection").addEventListener("click", event => {
+        event.preventDefault();
         if (!current(capture()) || $("pauseCollection").disabled) return;
         const control = native();
         if (control) {
@@ -1005,46 +1312,118 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
     });
     // Count tokens in chats already read: a read-only check, then a separate confirmation of exactly what it found.
     // Helpers stay inside this function because the standalone Settings page serializes only its body.
-    const countKey = "workiq-evidence.usage-count-operation", countDialog = $("usageCountDialog");
+    const countKey = "workiq-evidence.usage-count-operation", chatKey = "workiq-evidence.chat-log-count-operation", countDialog = $("usageCountDialog");
+    const countDialogHome = countDialog.parentElement;
+    const sourceCountBoundary = $("usageCountBoundary").textContent, sourceCountKept = $("usageCountKept").textContent;
     const countReasons = {
-        "no-records": "Copilot has no token records for the chat", "prompt-not-matched": "The prompt doesn't match Copilot's records",
+        "no-records": "No records for this chat in Copilot's separate token file", "prompt-not-matched": "The prompt doesn't match Copilot's records",
         "calls-outside-rounds": "Calls fall outside the chat's model rounds", "no-calls": "No calls are recorded for the prompt",
+        "index-missing-requests": "Copilot's token file has fewer recorded model calls than the chat log for one round",
+        "index-call-before-prompt": "Copilot's token file dates a model call before this prompt.",
         "exchange-open": "The exchange is still open", "too-large": "The chat or its records are too large to read",
         "chat-unavailable": "The chat is no longer available", "chat-changed": "The chat changed while WIRE was checking",
-        "records-unreadable": "Copilot's records couldn't be read", "journal-receipts": "The chat's log has its own counts; they're added when the chat next changes",
+        "records-unreadable": "Copilot's records couldn't be read", "journal-receipts": "The chat log has model token records. In Analyze, open Model tokens and choose Check this chat log",
         "over-limit": "Beyond the 128 chats one check can read",
+        "interaction-ineligible": "This interaction already has a count or is outside the approved history window.",
+        "prompt-outside-window": "The prompt that started this interaction is outside the approved collection window. The chat log wasn't opened.",
+        "interaction-ambiguous": "The original prompt or Work IQ calls do not match the saved interaction.",
+        "saved-copies-disagree": "Saved copies of this interaction don't agree on the prompt, calls or timing",
+        "shared-model-charge": "Different prompts in this chat claim the same model charge",
+        "chat-account-unavailable": "This chat could not be matched to the currently approved Copilot account.",
+        "chat-not-ready": "The complete chat log could not be checked within the read limit.",
+        "chat-needs-refresh": "The chat log changed since WIRE last read it. Refresh in Analyze, then check again.",
+        "unfinished-chat-entry": "The chat log ends partway through an entry. Check again after Copilot finishes writing it.",
+        "checkpoint-not-stable": "WIRE would need to change other saved history to keep this count.",
+        "interaction-not-verified": "The log does not establish a complete model count for this interaction.",
+        "no-linked-receipt": "No model token records matched this interaction.",
+        "no-end-after-tool-request": "The log shows the tool request, but not where the interaction ended.",
+        "tool-request-after-start": "The model request was recorded after the Work IQ call started.",
+        "tool-request-turn": "The model request and the Work IQ call were recorded in different turns.",
+        "partial-receipts": "Some model calls have no recorded token count.",
+        "changed-model-receipt": "Two versions of the same model token record disagree.",
+        "saved-receipt-disagreement": "The chat log and WIRE's saved history disagree about a model token record for this interaction.",
+        "saved-request-disagreement": "The same reply doesn't identify the same model request in the chat log and WIRE's saved history.",
+        "saved-model-disagreement": "The token record and WIRE's saved reply name different models for the same call.",
+        "unmatched-saved-request": "WIRE's saved history identifies another model request for this interaction. The log has no matching charge for it.",
+        "completion-mismatch": "The large Work IQ result does not match the saved call or its tool token record.",
+        "repeated-tool-completion": "The chat log records more than one completion for the same Work IQ call.",
+        "unmatched-tool-hook": "WIRE couldn't match a large tool hook in this log to the saved Work IQ call.",
+        "chat-source-unavailable": "This chat's source is paused or no longer approved.",
+        "cli-source-not-matched": "WIRE couldn't match this chat to the selected CLI source and account.",
+        "cli-result-not-verified": "WIRE couldn't verify a complete tool response in this CLI chat.",
+        "repeated-chat-entry": "Two chat entries share an event ID and WIRE can't verify which one to use.",
     };
-    const count = { phase: "closed", preview: null, receipt: null, result: null, busy: false, timer: null, trigger: null, epoch: 0, suppressClose: false };
+    const count = { phase: "closed", preview: null, part: null, receipt: null, result: null, target: null, origin: "app", bookmark: null, windowDays: null, earlierSave: false, syncReaderAction: null,
+        label: "", busy: false, timer: null, trigger: null, epoch: 0, suppressClose: false };
+    const sameChatReceipt = (receipt, bookmark) => validBookmark?.(bookmark) === true && receipt.bookmark === bookmark;
+    function countPanelGuard() {
+        const stamp = capture(), epoch = count.epoch;
+        return () => current(stamp) && countDialog.open && count.epoch === epoch;
+    }
     const plural = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? "" : "s"}`;
-    function countAvailable() {
+    function countAvailable(chat = Boolean(count.target), origin = chat ? count.origin : "app") {
         const sources = sourceView();
-        return !withdrawn && !native() && latest?.config?.approved === true && latest.config.enabled === true && latest.usageRecords === "on"
+        const sourceOn = origin === "app" ? latest?.config?.appPaused !== true : latest?.config?.cliSources?.[origin]?.paused === false;
+        return !withdrawn && !native() && latest?.config?.approved === true && latest.config.enabled === true && sourceOn && (chat || latest.usageRecords === "on")
             && latest.recollection?.available === true && !(sourceCollection?.copilotOnly && sources?.status?.global.paused === true);
     }
-    function storedCount() {
+    const unreadableCountReceipt = Symbol("unreadable count receipt");
+    function storedCount(key = count.target ? chatKey : countKey) {
         try {
-            const value = JSON.parse(sessionStorage.getItem(countKey) ?? "null");
-            return value && /^[a-f0-9-]{36}$/.test(value.operationId) && /^[a-f0-9]{64}$/.test(value.receiptToken) ? value : null;
-        } catch { return null; }
+            const raw = sessionStorage.getItem(key);
+            if (raw === null) return null;
+            const value = JSON.parse(raw);
+            return value && typeof value.operationId === "string" && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(value.operationId)
+                && typeof value.receiptToken === "string" && /^[a-f0-9]{64}$/.test(value.receiptToken) ? value : unreadableCountReceipt;
+        } catch { return unreadableCountReceipt; }
     }
-    function forgetCount() { try { sessionStorage.removeItem(countKey); } catch { /* the receipt check stays offered */ } count.receipt = null; }
+    function forgetCount() { try { sessionStorage.removeItem(count.target ? chatKey : countKey); } catch { /* the receipt check stays offered */ } count.receipt = null; }
     function countStatus(text, error = false) {
         setText("usageCountStatus", text);
         $("usageCountStatus").classList.toggle("error", error);
     }
+    function showPendingCount(pending) {
+        const blocked = pending === unreadableCountReceipt;
+        count.receipt = blocked ? null : pending;
+        count.earlierSave = Boolean(count.target && (blocked || !sameChatReceipt(pending, count.bookmark)));
+        if (count.earlierSave) count.label = "";
+        count.phase = blocked ? "blocked" : "uncertain";
+        countStatus(blocked ? "WIRE can't read the saved count receipt. Restore access to the receipt in this tab, then check the result. No new count was requested."
+            : count.earlierSave ? "Checking this earlier save won't read or change the interaction you're viewing."
+            : "A count's result wasn't confirmed. Check its result before counting again.", true);
+    }
     function dropCountPreview() {
         clearTimeout(count.timer);
-        const operationId = count.preview?.operationId;
-        count.preview = null;
+        const operationId = count.part?.operationId ?? count.preview?.operationId;
+        count.preview = null; count.part = null;
+        $("usageCountCalls").querySelector("ol").replaceChildren();
         if (operationId && !withdrawn) api("/api/usage-records/cancel", { operationId }).catch(() => {});
+    }
+    function stopCountCheck(message) {
+        const verification = count.phase === "verifying";
+        dropCountPreview(); count.phase = verification ? "uncertain" : "error";
+        countStatus(`${message} ${verification ? "Check the saved count before trying again." : "Nothing was saved."}`, true);
     }
     function renderCount() {
         const { phase, preview, busy: working } = count, counts = preview?.counts;
+        const chat = Boolean(count.target);
+        const journalReadings = !chat && preview?.refusals?.some(r => r.reason === "journal-receipts");
+        const emptyTitle = journalReadings ? "No counts from the token records file" : "No interactions can be counted";
+        $("usageCountTarget").hidden = !chat || !count.label;
+        setText("usageCountTarget", chat ? count.label : "");
+        $("usageCountCalls").hidden = !chat || !preview?.steps?.length;
+        setText("usageCountBoundary", chat ? "WIRE reads this interaction's approved chat log for model token counts. It won't open Copilot's separate token records file." : sourceCountBoundary);
+        setText("usageCountKept", chat ? "Saving fills only this missing total. Other interactions, saved reports and Copilot's files stay unchanged." : sourceCountKept);
         setText("usageCountTitle", phase === "checking" ? "Checking chats..."
             : phase === "preview" ? `Count tokens for ${plural(counts.interactions, "interaction")}?`
-            : phase === "empty" ? "No interactions can be counted" : phase === "pending" ? "Counting tokens..."
+            : phase === "empty" ? emptyTitle : phase === "pending" ? "Counting tokens..."
             : phase === "complete" ? "Tokens counted" : phase === "uncertain" ? working ? "Checking the result..." : "Result not yet confirmed"
             : phase === "not-saved" ? "Nothing was saved" : "Count tokens in chats already read");
+        if (chat) setText("usageCountTitle", ({ checking: "Checking this chat log…", reading: "More of this chat remains", verifying: "Continue checking the count",
+            preview: "Save this token count?", empty: "No count to save",
+            pending: "Saving the count…", complete: count.earlierSave ? "Earlier save confirmed" : "Token count saved", uncertain: working ? "Checking the result…" : "Result not yet confirmed",
+            "not-saved": "Nothing was saved", error: "Chat log check" })[phase] ?? "Check this chat log");
+        if (phase === "blocked") setText("usageCountTitle", "Count receipt unavailable");
         countDialog.dataset.decisionPhase = phase === "preview" ? "confirm" : phase === "uncertain" ? working ? "checking" : "unknown"
             : ["pending", "complete"].includes(phase) ? phase : ["not-saved", "error"].includes(phase) ? "error" : "";
         $("usageCountBoundary").hidden = !["checking", "error"].includes(phase);
@@ -1053,57 +1432,93 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
             ? `${plural(counts.interactions, "interaction")} in ${plural(counts.chats, "chat")} can be counted · ${plural(counts.tokens, "token")}`
             : counts.refused ? "None of the interactions without a total in the approved chats and history window can be counted"
                 : "No interaction without a total was found in the approved chats and history window");
-        setText("usageCountRefused", counts?.refused ? `${counts.refused.toLocaleString()} can't be counted` : "");
-        $("usageCountRefused").hidden = !counts?.refused;
+        $("usageCountSummary").hidden = Boolean(journalReadings && !counts?.interactions);
+        setText("usageCountRefused", counts?.refused ? `${counts.refused.toLocaleString()} ${journalReadings ? "not counted here" : "can't be counted"}` : "");
+        if (chat && counts) setText("usageCountSummary", counts.interactions
+            ? `${plural(counts.tokens, "token")} across ${plural(preview.modelCalls, "model call")}` : "");
+        $("usageCountRefused").hidden = chat || !counts?.refused;
         const reasons = (counts?.refused ? preview.refusals : []).map(({ reason, count: n }) => {
-            const item = document.createElement("li"); item.textContent = `${countReasons[reason] ?? "Not counted"} · ${n.toLocaleString()}`; return item;
+            const item = document.createElement("li"); item.textContent = chat ? countReasons[reason] ?? "No verified count was found."
+                : `${countReasons[reason] ?? "Not counted"} · ${n.toLocaleString()}`; return item;
         });
         $("usageCountReasons").replaceChildren(...reasons);
         $("usageCountReasons").hidden = !reasons.length;
         $("usageCountKept").hidden = !counts?.interactions;
+        setText("usageCountCli", counts?.cliWithoutTotals ? `App chats only. ${plural(counts.cliWithoutTotals, "CLI interaction")} without a total stay as read; a CLI's token file isn't read.` : "");
+        $("usageCountCli").hidden = !counts?.cliWithoutTotals;
         $("usageCountConfirm").hidden = !["preview", "pending"].includes(phase);
         $("usageCountConfirm").disabled = phase !== "preview" || working;
         setText("usageCountConfirm", counts?.interactions ? `Count ${plural(counts.interactions, "interaction")}` : "Count tokens");
-        $("usageCountRetry").hidden = !["error", "not-saved"].includes(phase);
+        if (chat) setText("usageCountConfirm", "Save count");
+        $("usageCountRetry").hidden = count.earlierSave || !["error", "not-saved"].includes(phase);
         $("usageCountRetry").disabled = working || !countAvailable();
-        $("usageCountCheck").hidden = phase !== "uncertain";
+        $("usageCountContinue").hidden = !["reading", "verifying"].includes(phase);
+        $("usageCountContinue").disabled = working || !countAvailable();
+        setText("usageCountContinue", phase === "verifying" ? "Verify next part" : "Read next part");
+        $("usageCountCheck").hidden = !["uncertain", "blocked"].includes(phase);
         $("usageCountCheck").disabled = working;
         $("usageCountClose").disabled = phase === "pending";
-        setText("usageCountClose", ["checking", "preview", "pending"].includes(phase) ? "Cancel" : "Close");
+        setText("usageCountClose", ["checking", "reading", "preview", "verifying", "pending"].includes(phase) ? "Cancel" : "Close");
         ux.pending($("usageCountConfirm"), phase === "pending");
         ux.pending($("usageCountCheck"), working && phase === "uncertain");
-        const icon = phase === "complete" ? "check" : phase === "uncertain" && !working ? "unobserved" : working || phase === "pending" ? "pending" : "activity";
+        const icon = phase === "complete" ? "check" : ["uncertain", "blocked"].includes(phase) && !working ? "unobserved" : working || phase === "pending" ? "pending" : "activity";
         if ($("usageCountIcon").dataset.icon !== icon) { $("usageCountIcon").replaceChildren(ux.icon(icon)); $("usageCountIcon").dataset.icon = icon; }
         $("usageCountIcon").firstElementChild?.classList.toggle("pending-indicator", working || phase === "pending");
     }
     function paintCount() {
-        const available = countAvailable(), pending = storedCount() ?? count.receipt;
+        const available = countAvailable(false), pending = storedCount(countKey) ?? (!count.target && count.receipt);
         $("usageCountRow").hidden = withdrawn || visibleSection !== "connection" || latest?.config?.approved !== true || !(available || pending);
         $("countUsageRecords").disabled = count.busy || busy || !pending && dirty();
         ux.explainDisabled($("countUsageRecords"), !count.busy && !busy && !pending && dirty() ? "Save or cancel your changes first." : "", { compact: true });
-        setText("countUsageRecords", pending ? "Check result" : "Check chats");
-        const notice = pending ? "A count's result wasn't confirmed. Check it before counting again."
-            : count.result ? `Last count: ${plural(count.result.counts.interactions, "interaction")} · ${plural(count.result.counts.tokens, "token")}.` : "";
+        setText("countUsageRecords", pending === unreadableCountReceipt ? "Check count receipt" : pending ? "Check result" : "Check chats");
+        const notice = pending === unreadableCountReceipt ? "The saved count receipt couldn't be read."
+            : pending ? "A count's result wasn't confirmed. Check it before counting again."
+            : count.result && count.result.source !== "chat-log" ? `Last count: ${plural(count.result.counts.interactions, "interaction")} · ${plural(count.result.counts.tokens, "token")}.` : "";
         setText("usageCountNotice", notice);
         $("usageCountNotice").hidden = !notice;
-        // Turning records off, a lapsed approval or Pause retires an open check before anything is saved.
-        if (countDialog.open && !available && ["checking", "preview", "empty"].includes(count.phase)) {
-            count.epoch++; count.busy = false; dropCountPreview(); count.phase = "error";
-            countStatus("Copilot's token records are off, paused or need a new approval. Nothing was saved.", true);
+        const availableHere = countAvailable(), windowChanged = count.windowDays != null && latest?.config?.windowDays !== count.windowDays;
+        if (countDialog.open && (!availableHere || windowChanged) && ["checking", "reading", "verifying", "preview", "empty"].includes(count.phase)) {
+            count.epoch++; count.busy = false;
+            stopCountCheck(availableHere ? "The approved history window changed." : count.target
+                ? "Chat collection is no longer available." : "Copilot's token records are off, paused or need a new approval.");
         }
         if (countDialog.open) renderCount();
     }
-    async function previewCount() {
+    function showCountPart(value, phase, original) {
+        if (!count.target || value.source !== "chat-log" || value.phase !== phase || !/^[a-f0-9-]{36}$/.test(value.operationId)
+            || !/^[a-f0-9-]{36}$/.test(value.continuation) || value.counts || !Number.isFinite(Date.parse(value.expiresAt))
+            || original && (value.operationId !== original.operationId || value.expiresAt !== original.expiresAt)
+            || !Number.isSafeInteger(value.progress?.remainingBytes) || value.progress.remainingBytes < 1
+            || !Number.isSafeInteger(value.progress.bytesRead) || value.progress.bytesRead < 1 || value.progress.bytesRead > 32 * 1024 ** 2) {
+            throw new Error("The runtime didn't return a valid reading step.");
+        }
+        count.part = value; count.phase = phase; clearTimeout(count.timer);
+        count.timer = setTimeout(() => {
+            if (count.part !== value || count.phase !== phase) return;
+            stopCountCheck("The check expired."); renderCount();
+        }, Math.max(0, Date.parse(value.expiresAt) - Date.now()));
+        const remaining = Intl.NumberFormat(undefined, { style: "unit", unit: "megabyte", maximumSignificantDigits: 2 }).format(value.progress.remainingBytes / 1e6);
+        countStatus(`${remaining} left to ${phase === "reading" ? "read. Nothing has been saved." : "verify. WIRE will save the count if the full log still matches."}`);
+    }
+    async function previewCount(part = null) {
         const stamp = capture(), epoch = ++count.epoch;
-        dropCountPreview();
+        const pending = storedCount() ?? count.receipt;
+        if (pending) { dropCountPreview(); showPendingCount(pending); renderCount(); return; }
+        if (part) clearTimeout(count.timer);
+        else { dropCountPreview(); count.windowDays = latest.config.windowDays; }
         count.phase = "checking"; count.busy = true; countStatus(""); renderCount();
         try {
-            const preview = await api("/api/usage-records/preview", {});
+            const preview = await api("/api/usage-records/preview", part ? { source: "chat-log", operationId: part.operationId, continuation: part.continuation }
+                : count.target ? { source: "chat-log", scenarioId: count.target } : {});
             if (!current(stamp) || epoch !== count.epoch || !countDialog.open) {
                 if (preview?.operationId && current(stamp)) api("/api/usage-records/cancel", { operationId: preview.operationId }).catch(() => {});
                 return;
             }
-            count.preview = preview;
+            if (preview.phase === "reading") { showCountPart(preview, "reading", part); return; }
+            count.part = null; count.preview = preview;
+            if (count.target) $("usageCountCalls").querySelector("ol").replaceChildren(...(preview.steps ?? []).map(step => {
+                const item = document.createElement("li"); item.textContent = `${step.model} · ${plural(step.total, "token")}`; return item;
+            }));
             count.phase = preview.operationId ? "preview" : "empty";
             if (preview.operationId) count.timer = setTimeout(() => {
                 if (count.phase !== "preview" || count.preview !== preview || !current(stamp)) return;
@@ -1117,86 +1532,137 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
             if (current(stamp) && epoch === count.epoch) { count.busy = false; renderCount(); }
         }
     }
-    function finishCount(result) {
+    function finishCount(result, receipt) {
+        if (result?.operationId !== receipt.operationId || result.phase === "complete" && (result.source === "chat-log") !== Boolean(count.target)) {
+            throw new Error("The result doesn't match the original token-count check.");
+        }
         if (result?.phase === "complete") {
-            forgetCount(); count.phase = "complete"; count.result = result; count.preview = null;
-            countStatus(`Counted ${plural(result.counts.interactions, "interaction")} in ${plural(result.counts.chats, "chat")} · ${plural(result.counts.tokens, "token")}. Saved reports are unchanged.`);
+            const counts = result.counts, whole = n => Number.isSafeInteger(n) && n >= 0;
+            if (!counts || !["interactions", "chats", "tokens", "refused"].every(k => whole(counts[k]))
+                || !counts.chats || counts.chats > counts.interactions
+                || count.target && (counts.interactions !== 1 || counts.refused !== 0 || !whole(result.modelCalls) || !result.modelCalls)) {
+                throw new Error("The runtime didn't return a complete token-count receipt.");
+            }
+            forgetCount(); count.phase = "complete"; count.preview = null;
+            if (!count.target) count.result = result;
+            countStatus(count.earlierSave ? "The earlier save completed. Checking its receipt didn't change this interaction."
+                : count.target ? `Saved ${plural(result.counts.tokens, "token")} for the checked interaction.` :
+                `Counted ${plural(result.counts.interactions, "interaction")} in ${plural(result.counts.chats, "chat")} · ${plural(result.counts.tokens, "token")}. Saved reports are unchanged.`);
             onCommitted?.();
         } else if (result?.phase === "verification-incomplete") {
             count.phase = "uncertain";
-            countStatus("WIRE is still counting. Check the result again in a moment; don't count again.", true);
+            countStatus(count.target ? "The original check hasn't finished. Check its result after completion or expiry; don't save again."
+                : "WIRE is still counting. Check the result again in a moment; don't count again.", true);
         } else if (result?.phase === "not-started") {
             forgetCount(); count.phase = "not-saved"; count.preview = null;
-            countStatus("No count was saved for that check. Check chats again to count them.", true);
+            countStatus(count.earlierSave ? "The earlier check didn't save a count." :
+                count.target ? "No count was saved. Check this chat again." : "No count was saved for that check. Check chats again to count them.", true);
         } else throw new Error("The result couldn't be read.");
     }
-    async function confirmCount() {
-        const stamp = capture(), preview = count.preview;
-        if (!current(stamp) || count.phase !== "preview" || count.busy || !preview?.operationId || !countAvailable()) return;
+    async function confirmCount(part = null) {
+        const preview = count.preview, active = countPanelGuard();
+        if (!active() || count.phase !== (part ? "verifying" : "preview") || count.busy || !preview?.operationId || !countAvailable()) return;
         if (Date.parse(preview.expiresAt) <= Date.now()) {
-            dropCountPreview(); count.phase = "error"; countStatus("The check expired. Nothing was saved. Check again.", true); renderCount(); return;
+            stopCountCheck("The check expired."); renderCount(); return;
         }
-        const receipt = { operationId: preview.operationId, receiptToken: preview.receiptToken };
-        try { sessionStorage.setItem(countKey, JSON.stringify(receipt)); }
+        const receipt = { operationId: preview.operationId, receiptToken: preview.receiptToken, ...(count.bookmark ? { bookmark: count.bookmark } : {}) };
+        const pending = storedCount() ?? count.receipt;
+        if (pending && (!part || pending.operationId !== receipt.operationId || pending.receiptToken !== receipt.receiptToken)) {
+            if (part || pending.operationId === receipt.operationId) { clearTimeout(count.timer); count.part = count.preview = null; }
+            else dropCountPreview();
+            showPendingCount(pending); renderCount(); return;
+        }
+        try { sessionStorage.setItem(count.target ? chatKey : countKey, JSON.stringify(receipt)); }
         catch { countStatus("This browser can't keep the result receipt, so nothing was counted. Allow session storage and check again.", true); return; }
         clearTimeout(count.timer);
         count.receipt = receipt; count.phase = "pending";
-        countStatus("Rereading the checked chats and saving only their totals. Keep this panel open.");
+        countStatus(count.target ? "Rechecking this chat before saving its count." : "Rereading the checked chats and saving only their totals. Keep this panel open.");
         renderCount(); paintCount();
         $("usageCountStatus").focus();
         try {
-            const result = await api("/api/usage-records/confirm", { operationId: receipt.operationId, confirmed: true });
-            if (current(stamp)) finishCount(result);
+            const result = await api("/api/usage-records/confirm", { operationId: receipt.operationId, ...(part ? { continuation: part.continuation } : { confirmed: true }),
+                ...(count.target ? { source: "chat-log" } : {}) });
+            if (active()) {
+                if (result.phase === "verifying") showCountPart(result, "verifying", part ?? preview);
+                else { count.part = null; finishCount(result, receipt); }
+            }
         } catch (error) {
-            if (!current(stamp)) return;
+            if (!active()) return;
             if (error.recollection?.outcome === "not-saved" && error.recollection.operationId === receipt.operationId && error.outcome !== "unknown") {
                 // Only the server can prove this confirmation was refused before anything was written.
                 forgetCount(); count.phase = "not-saved"; count.preview = null; countStatus(error.message, true);
             } else { count.phase = "uncertain"; countStatus(`${error.message} Use Check result; counting won't run again.`, true); }
-        } finally { if (current(stamp)) { renderCount(); paintCount(); } }
+        } finally { if (active()) { renderCount(); paintCount(); } }
     }
     async function checkCount() {
-        const stamp = capture(), receipt = count.receipt ?? storedCount();
-        if (!current(stamp) || !receipt || count.busy) return;
+        const active = countPanelGuard();
+        if (!active() || count.busy) return;
+        const receipt = count.receipt ?? storedCount();
+        if (receipt === unreadableCountReceipt) { showPendingCount(receipt); renderCount(); return; }
+        if (!receipt) {
+            countStatus("No count receipt was found in this tab. Close this check and review the saved interaction before starting another.", true);
+            return;
+        }
+        if (count.phase === "blocked") showPendingCount(receipt);
         count.busy = true; renderCount();
         try {
-            const result = await api("/api/usage-records/status", receipt);
-            if (current(stamp)) finishCount(result);
+            const result = await api("/api/usage-records/status", { operationId: receipt.operationId, receiptToken: receipt.receiptToken });
+            if (active()) finishCount(result, receipt);
         } catch (error) {
-            if (current(stamp)) countStatus(`Couldn't read the result. ${error.message} Nothing was counted again.`, true);
-        } finally { if (current(stamp)) { count.busy = false; renderCount(); paintCount(); } }
+            if (active()) countStatus(`Couldn't read the result. ${error.message} Nothing was counted again.`, true);
+        } finally { if (active()) { count.busy = false; renderCount(); paintCount(); } }
     }
-    function openCount(event) {
-        if (!current(capture()) || $("countUsageRecords").disabled || countDialog.open) return;
+    function openCount(event, scenarioId = null, label = "", bookmark = null, syncReaderAction = null, origin = "app") {
+        if (!current(capture()) || (scenarioId ? !storedCount(chatKey) && !countAvailable(true, origin) : $("countUsageRecords").disabled) || countDialog.open) return;
+        count.epoch++;
         count.trigger = event.currentTarget;
-        count.receipt = storedCount() ?? count.receipt;
-        count.preview = null; count.busy = false; countStatus("");
-        count.phase = count.receipt ? "uncertain" : "checking";
-        if (count.receipt) countStatus("A count's result wasn't confirmed. Check its result before counting again.", true);
+        const pending = storedCount(scenarioId ? chatKey : countKey) ?? (Boolean(count.target) === Boolean(scenarioId) ? count.receipt : null);
+        count.target = scenarioId;
+        count.origin = origin;
+        count.syncReaderAction = syncReaderAction;
+        count.bookmark = scenarioId && validBookmark?.(bookmark) ? bookmark : null;
+        count.earlierSave = false; count.receipt = null; count.label = label;
+        $("usageCountCalls").open = false; $("usageCountCalls").querySelector("ol").replaceChildren();
+        if (scenarioId) document.body.append(countDialog);
+        count.part = null; count.preview = null; count.busy = false; countStatus("");
+        count.phase = "checking";
+        if (pending) showPendingCount(pending);
         renderCount();
         countDialog.showModal();
         countDialog.querySelector(".decision-body").scrollTop = 0;
         $("usageCountClose").focus();
-        if (!count.receipt) void previewCount();
+        if (!pending) void previewCount();
     }
     $("countUsageRecords").addEventListener("click", openCount);
     $("usageCountConfirm").addEventListener("click", () => { void confirmCount(); });
-    $("usageCountRetry").addEventListener("click", () => { if (countAvailable() && !count.busy) void previewCount(); });
+    $("usageCountContinue").addEventListener("click", () => {
+        if (!count.part || count.busy || !countAvailable()) return;
+        if (count.phase === "reading") void previewCount(count.part);
+        else if (count.phase === "verifying") void confirmCount(count.part);
+    });
+    $("usageCountRetry").addEventListener("click", () => { if (!count.earlierSave && countAvailable() && !count.busy) void previewCount(); });
     $("usageCountCheck").addEventListener("click", () => { void checkCount(); });
     $("usageCountClose").addEventListener("click", () => { if (count.phase !== "pending") countDialog.close(); });
     countDialog.addEventListener("cancel", event => { if (count.phase === "pending") event.preventDefault(); });
     countDialog.addEventListener("close", () => {
+        if (countDialog.parentElement !== countDialogHome) countDialogHome.append(countDialog);
         if (count.suppressClose) { count.suppressClose = false; return; }
         count.epoch++; count.busy = false;
+        if (count.phase === "verifying") stopCountCheck("Verification stopped.");
         if (count.phase !== "uncertain") { dropCountPreview(); count.phase = "closed"; }
         paintCount();
+        count.syncReaderAction?.(); count.syncReaderAction = null;
         const trigger = count.trigger;
         count.trigger = null;
         if (trigger?.isConnected && trigger.checkVisibility()) ux.restoreFocus(trigger);
+        else if (count.target) {
+            const heading = document.querySelector('#requestContent [data-reader-section="usage"] h2');
+            if (heading?.checkVisibility()) { heading.tabIndex = -1; ux.restoreFocus(heading); }
+        }
     });
     countDialog.addEventListener("keydown", event => {
         if (event.key !== "Tab") return;
-        const controls = [...countDialog.querySelectorAll("button")].filter(node => !node.disabled && node.checkVisibility());
+        const controls = [...countDialog.querySelectorAll("button, summary")].filter(node => !node.disabled && node.checkVisibility());
         if (!controls.length) { event.preventDefault(); $("usageCountStatus").focus(); return; }
         const first = controls[0], last = controls.at(-1);
         if (event.shiftKey && (document.activeElement === first || !countDialog.contains(document.activeElement))) { event.preventDefault(); last.focus(); }
@@ -1206,9 +1672,11 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
         count.epoch++; clearTimeout(count.timer);
         // A dispatched confirmation stays checkable through its stored receipt; withdrawal isn't proof it failed.
         count.phase = count.phase === "pending" || count.receipt ? "uncertain" : "closed";
-        count.preview = null; count.result = null; count.busy = false; count.trigger = null;
+        count.part = null; count.preview = null; count.result = null; count.busy = false; count.trigger = null; count.target = null; count.label = ""; count.receipt = null;
+        count.bookmark = null; count.earlierSave = false; count.syncReaderAction = null;
         if (countDialog.open) { count.suppressClose = true; countDialog.close(); }
-        for (const id of ["usageCountSummary", "usageCountRefused", "usageCountStatus", "usageCountNotice"]) setText(id, "");
+        for (const id of ["usageCountSummary", "usageCountRefused", "usageCountStatus", "usageCountNotice", "usageCountTarget"]) setText(id, "");
+        $("usageCountCalls").querySelector("ol").replaceChildren();
         $("usageCountReasons").replaceChildren();
         $("usageCountRow").hidden = true;
     }
@@ -1280,7 +1748,26 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
         if (!dirty() && !busy && !safeDraft?.changed) return;
         event.preventDefault(); event.returnValue = "";
     });
-    return { receive, withdrawAccess, resumeAccess, openSourceReview, canReviewSource,
+    return { receive, withdrawAccess, resumeAccess, openSourceReview, canReviewSource, revealSource: origin => cliSources?.reveal(origin),
+        chatLogControl: scenario => {
+            const origin = scenario.sourceOrigin ?? "app";
+            if (withdrawn || !sourceCollection?.copilotOnly || !["app", "cli-windows", "cli-wsl"].includes(origin)
+                || !["copilot-app", "copilot-app-chat"].includes(scenario.sourceHost)) return null;
+            const pending = storedCount(chatKey);
+            if (pending === unreadableCountReceipt) return { label: "Check count receipt" };
+            if (pending) return { label: sameChatReceipt(pending, scenario.interactionBookmark) ? "Check saved count" : "Check earlier save" };
+            if (scenario.usage || scenario.usageGap === "shared-model-charge" || !scenario.toolCalls?.length || scenario.sample || scenario.isLegacy || !scenario.userPrompt?.sourceEventId
+                || !latest?.config?.approved) return null;
+            if (origin !== "app" && !latest.config.cliSources?.[origin]) return null;
+            if (latest.config.enabled === false || (origin === "app" ? latest.config.appPaused === true : latest.config.cliSources[origin].paused) || sourceView()?.status?.global.paused === true)
+                return { help: "Chat log checks are paused. Resume collection to check this interaction." };
+            if (!countAvailable(true, origin) || dirty() || busy) return null;
+            return { label: "Check this chat log", help: "Reads this chat for a missing token count. Checking doesn't save anything." };
+        },
+        openChatLog: (trigger, scenario, syncReaderAction) => {
+            const text = scenario.userPrompt?.text ?? "";
+            openCount({ currentTarget: trigger }, scenario.scenarioId, text.length > 120 ? text.slice(0, 119) + "…" : text, scenario.interactionBookmark, syncReaderAction, scenario.sourceOrigin ?? "app");
+        },
         expandSource() { if (!sourceExpanded && current(capture())) { sourceExpanded = true; paint(); } },
         setSharedRecovery(value) {
             sharedRecovery = value;

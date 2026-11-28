@@ -270,6 +270,8 @@ export function createSelectControls(ux, { decorateOption = () => {}, pagingFor 
             apply.hidden = cancel.hidden = footer.hidden = immediate;
             popup.prepend(all);
             popup.append(hint, footer);
+            // The empty choice can already be the visible "all" option; then a separate select-all row would repeat it.
+            all.hidden = entry.select.dataset.selectAll === "none";
             entry.updateDraft = () => {
                 if (!current()) return;
                 const eligible = entry.options.filter(option => !option.disabled);
@@ -415,7 +417,9 @@ export function createSelectControls(ux, { decorateOption = () => {}, pagingFor 
         const key = JSON.stringify(values);
         const changed = key !== selectionKey(entry)
             || entry.select.dataset.pendingValue !== undefined && entry.select.dataset.pendingValue !== key;
-        close();
+        // Opt-in: an immediately applied multiple choice can stay open so several toggles are one visit.
+        const stay = entry.multiple && entry.select.dataset.selectCommit === "immediate" && entry.select.hasAttribute("data-select-stay-open");
+        if (!stay) close();
         if (changed) {
             for (const option of entry.options) option.node.selected = values.includes(option.value);
             entry.select.dispatchEvent(new Event("input", { bubbles: true }));
@@ -425,6 +429,7 @@ export function createSelectControls(ux, { decorateOption = () => {}, pagingFor 
         if (revision !== withdrawalRevision) return;
         sync();
         if (revision !== withdrawalRevision) return;
+        if (stay && active === entry) { entry.updateDraft?.(); return; }
         if (visible(entry) && !entry.trigger.disabled) entry.trigger.focus({ preventScroll: true });
         ux.hideTooltip();
     }
@@ -478,6 +483,7 @@ export function createSelectControls(ux, { decorateOption = () => {}, pagingFor 
         const { select, trigger, value } = entry;
         const options = optionsFor(select);
         const signature = JSON.stringify(options.map((option) => [option.value, option.label, option.displayLabel, option.count, option.disabled, option.group, option.detail]));
+        const structure = JSON.stringify(options.map((option) => [option.value, option.label, option.displayLabel, option.disabled, option.group, option.detail]));
         const replaced = options.some((option, index) => option.node !== entry.options[index]?.node);
         if (entry.sizer && signature !== entry.signature) {
             clearRendered(entry.sizer);
@@ -489,9 +495,30 @@ export function createSelectControls(ux, { decorateOption = () => {}, pagingFor 
         }
         const selected = options.filter(option => option.node.selected);
         const selectedKey = entry.multiple ? JSON.stringify(selected.map(option => option.value)) : select.value;
-        if (active === entry && (signature !== entry.signature || replaced || !entry.multiple && selectedKey !== entry.selectedValue || unavailable(entry))) close();
+        if (active === entry && (structure !== entry.structure || replaced || !entry.multiple && selectedKey !== entry.selectedValue || unavailable(entry))) close();
+        // A count that arrives while the list is open updates in place rather than dismissing the open choice.
+        else if (active === entry && signature !== entry.signature) options.forEach((option, index) => {
+            const row = entry.rows?.[index];
+            if (!row) return;
+            let count = row.querySelector(".select-option-count");
+            const label = row.id + "-label";
+            if (option.count === undefined) {
+                count?.remove();
+                attribute(row, "aria-labelledby", label);
+                return;
+            }
+            if (!count) {
+                count = document.createElement("span");
+                count.id = row.id + "-count";
+                count.className = "select-option-count";
+                row.insertBefore(count, row.querySelector(".select-check,.select-toggle"));
+            }
+            if (count.textContent !== option.count) count.textContent = option.count;
+            attribute(row, "aria-labelledby", label + " " + count.id);
+        });
         entry.options = options;
         entry.signature = signature;
+        entry.structure = structure;
         entry.selectedValue = selectedKey;
         const state = select.dataset.selectState;
         const text = state === "loading" ? "Loading options..." : state === "stale" ? "Refresh to choose" :
@@ -508,7 +535,10 @@ export function createSelectControls(ux, { decorateOption = () => {}, pagingFor 
         attribute(trigger, "aria-busy", state === "loading" ? "true" : null);
         attribute(trigger, "aria-invalid", select.getAttribute("aria-invalid"));
         attribute(trigger, "aria-required", select.required ? "true" : null);
-        attribute(trigger, "data-filter-active", entry.filter && (entry.multiple ? selected.length < options.length : selected[0]?.value !== options[0]?.value) ? "true" : null);
+        const emptyValue = select.hasAttribute("data-empty-value") ? select.dataset.emptyValue : null;
+        const narrowed = entry.multiple ? emptyValue !== null ? !(selected.length === 1 && selected[0].value === emptyValue) : selected.length < options.length
+            : selected[0]?.value !== options[0]?.value;
+        attribute(trigger, "data-filter-active", entry.filter && narrowed ? "true" : null);
         const activeDescription = active === entry ? popup.querySelector(`[data-option-index="${entry.index}"]`)?.getAttribute("aria-describedby") : null;
         const tooltipDescriptions = (trigger.getAttribute("aria-describedby") || "").split(/\s+/)
             .filter(id => document.getElementById(id)?.getAttribute("role") === "tooltip");

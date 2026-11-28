@@ -703,6 +703,9 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
         hideHover(); dialogOrigin = doc.activeElement; scrub(dialogTitle); dialogTitle.append(doc.createTextNode(name)); scrub(dialogBody);
         if (!dialog.open) dialog.showModal(); return true;
     }
+    function sourceName(id) {
+        return ({ app: "GitHub Copilot app", "cli-windows": "GitHub Copilot CLI (Windows)", "cli-wsl": "GitHub Copilot CLI (WSL)" })[id] ?? id;
+    }
     function openFilters() {
         if (!beginChoices("Filter activity",filtersButton)) return;
         filtersButton.setAttribute("aria-expanded", "true");
@@ -710,7 +713,12 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
         const tool = select("Tool", [["", "All tools"], ...data.definitions.tools.map(row => [row.id, row.label])], () => {});
         const service = select("Service", [["", "All services"], ...data.definitions.services.map(row => [row.id, row.label]), ["Discovery", "Discovery / preparation"], ["missing", "Missing service detail"]], () => {});
         const collection = filters.collection ? select("Collection",[["","Both collections"],["history","Current history"],["legacy","Earlier collection"]],()=>{}) : null;
+        // A narrowed set from Analyze stays choosable as it came; otherwise one source or all.
+        const sourceChoices = (data.origins ?? []).map(id => [id, sourceName(id)]);
+        if (filters.origins?.length > 1) sourceChoices.unshift([filters.origins.join(","), filters.origins.map(sourceName).join(" and ")]);
+        const source = sourceChoices.length > 1 || filters.origins ? select("Source", [["", "All sources"], ...sourceChoices], () => {}) : null;
         author.field.value = filters.author ?? ""; tool.field.value = filters.tool ?? ""; service.field.value = filters.service ?? "";
+        if (source) { source.field.value = filters.origins?.join(",") ?? ""; local.append(source.label); }
         local.append(author.label, tool.label, service.label);
         if (collection) {collection.field.value=filters.collection; local.append(collection.label);}
         const actions = el("div", "trends-dialog-actions");
@@ -720,6 +728,7 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
         actions.append(button("Cancel", () => localChoices.close()), button("Apply filters", () => {
             const next = Object.fromEntries([["author", author.field.value], ["tool", tool.field.value], ["service", service.field.value]].filter(([, value]) => value));
             if (collection?.field.value) next.collection=collection.field.value;
+            if (source?.field.value) next.origins=source.field.value.split(",");
             localChoices.close(); void read({ range, period, filters: next, offset, remember: "filters" });
         }, "primary")); local.append(actions); localChoices.place();
         requestAnimationFrame(() => {
@@ -739,7 +748,9 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
     function missingTokens(day,value) {
         if (value.eligible) return "No token count available";
         if (!day.calls) return "No matching calls";
-        return value.id === "usage" ? "Interaction counted on an earlier day" : "No matching interaction in this group";
+        if (value.id !== "usage") return "No matching interaction in this group";
+        const metered = day.usagePopulation.activeMetered;
+        return !metered ? "No token count available" : metered < day.interactions ? "Some interactions have no token count" : "Interaction counted on an earlier day";
     }
     function timingScope(day) {
         return day.timedCalls ? `${number(day.timedCalls)} of ${quantity(day.calls,"call")} timed`
@@ -1039,9 +1050,11 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
             dialogBody.append(back); back.focus();
         }
         const count = `${number(ids.size)} matching ${ids.size === 1 ? "call" : "calls"}.`;
-        dialogBody.append(el("p", "muted", `${count} ${gap === "continued" ? "These calls belong to interactions counted on an earlier date."
-            : gap === "unmetered" ? "Open a call to see why its interaction has no token count."
-            : tokenUsage ? "Open a call to see the token count for its whole interaction." : "Opening a call shows its full interaction."}`));
+        let detail = tokenUsage ? "Open a call to see the token count for its whole interaction." : "Opening a call shows its full interaction.";
+        if (gap === "unmetered" || gap === "continued" && !day.usagePopulation.activeMetered) detail = "Open a call to see why its interaction has no token count.";
+        else if (gap === "continued") detail = day.usagePopulation.activeMetered < day.interactions
+            ? "Only some of these interactions have a token count on an earlier date." : "These calls belong to interactions counted on an earlier date.";
+        dialogBody.append(el("p", "muted", `${count} ${detail}`));
         let returnLink = null;
         for (const member of data.members.filter(row => ids.has(row.id))) {
             if (hiddenInteraction(member.scenarioId)) { dialogBody.append(el("p", "trends-evidence-row", "Hidden card")); continue; }
@@ -1190,10 +1203,10 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
         datePicker.sync();
         const dateRange = formatRange();
         datePicker.showRange(`${period === "latest" ? "Latest activity · " : ""}${time.formatCivilRange(range.from,range.to,data.timeContext)}`);
-        const filterName = (key, value) => key === "collection" ? value === "history" ? "Current history" : "Earlier collection" : (data.definitions[key === "author" ? "authors" : key === "tool" ? "tools" : "services"].find(row => row.id === value)?.label
+        const filterName = (key, value) => key === "origins" ? value.map(sourceName).join(" and ") : key === "collection" ? value === "history" ? "Current history" : "Earlier collection" : (data.definitions[key === "author" ? "authors" : key === "tool" ? "tools" : "services"].find(row => row.id === value)?.label
             ?? ({ Discovery: "Discovery / preparation", missing: "Missing service detail" }[value]) ?? value);
         restrictionText.textContent = Object.entries(filters).map(([key, value]) =>
-            `${({author:"Prompt author",tool:"Tool",service:"Service",collection:"Collection"})[key]}: ${filterName(key,value)}`).join(" · ");
+            `${({author:"Prompt author",tool:"Tool",service:"Service",collection:"Collection",origins:"Source"})[key]}: ${filterName(key,value)}`).join(" · ");
         restrictions.hidden = !allCharts || !Object.keys(filters).length;
         if (!Object.keys(filters).length && doc.activeElement === clearFilters) filtersButton.focus({ preventScroll: true });
         clearFilters.disabled = !Object.keys(filters).length;

@@ -140,8 +140,8 @@ test("tool and target labels stay with their values without overlapping or clipp
         await page.setViewportSize({ width, height: 1000 }); await chooseTheme(page, theme);
         await page.evaluate(size => { document.documentElement.style.fontSize = `${size}%`; }, size);
         const card = interaction(page, "multiple"), facts = card.locator(".card-identities");
-        await expect(facts.getByRole("term")).toHaveText(["Tools", "Targets", "Model tokens"]);
-        await expect(facts.getByRole("definition")).toHaveCount(3);
+        await expect(facts.getByRole("term")).toHaveText(["Source", "Recorded", "Tools", "Targets", "Model tokens"]);
+        await expect(facts.getByRole("definition")).toHaveCount(5);
         const targets = await facts.locator("[data-service]").evaluateAll(nodes => nodes.map(node => {
             const { left, top, bottom } = node.getBoundingClientRect();
             return { left, top, bottom };
@@ -149,7 +149,7 @@ test("tool and target labels stay with their values without overlapping or clipp
         assert.ok(targets.length >= 2 && targets.slice(1).every((r, i) =>
             Math.abs(r.left - targets[0].left) <= 1 && r.top >= targets[i].bottom - 1), "Targets form one vertical list");
         await expect(card.getByRole("button", { name: "Add to report", exact: true })).toBeVisible();
-        await expect(card.locator(".request-card-source")).toHaveCount(0);
+        await expect(card.locator(".card-identities .request-card-source")).toHaveCount(1);
         const measured = await facts.locator(".card-identity-field").evaluateAll(fields => fields.map(field => {
             const label = field.querySelector("dt"), value = field.querySelector("dd");
             const css = getComputedStyle(label), actual = getComputedStyle(value);
@@ -225,7 +225,8 @@ test("reader Source keeps recorded, conflicting, missing and tool-only models di
         if (id === "missing") {
             await expect(fact("Chat")).toContainText("Copilot chat name not recorded");
             await expect(fact("Project")).toHaveText("No project associated");
-            await expect(card.locator(".request-card-time")).toHaveText("Request time: Not recorded");
+            await expect(card.locator(".card-identity-field:has(.request-card-time) dt")).toHaveText("Request time");
+            await expect(card.locator(".request-card-time")).toHaveText("Not recorded");
             await expect(card).toContainText("Service target not recorded");
             await expect(card).toContainText("No result recorded");
             await expect(page.locator('[data-tool-call-id="missing-0"] .reader-call-duration')).toContainText("Not recorded");
@@ -355,4 +356,56 @@ test("Analyze prompt excerpts use regular Asta Sans and wrap within the card", a
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
     }
     await cdp.detach();
+});
+
+test("each card names its source and recorded time in its details group, and the open reader keeps the source in view", async t => {
+    const data = records();
+    for (const [index, origin] of [[0, "cli-windows"], [1, "cli-wsl"]]) {
+        data[index].sourceSessionId = `${origin}.${data[index].sourceSessionId}`; data[index].sourceOrigin = origin;
+    }
+    const { page } = await setup(t, data);
+    const cards = { retry: "GitHub Copilot CLI (Windows)", multiple: "GitHub Copilot CLI (WSL)", archive: "GitHub Copilot app" };
+    const geometry = () => page.evaluate(ids => ids.map(id => {
+        const card = document.querySelector(`.request-row[data-view-key="request:hierarchy-${id}"]`);
+        const body = card.querySelector(".card-reading-body").getBoundingClientRect(), details = card.querySelector(".card-reading-details").getBoundingClientRect();
+        const prompt = card.querySelector(".card-request-context").getBoundingClientRect();
+        return { left: details.left, rightGap: body.right - details.right, below: details.top >= prompt.bottom - 1, width: details.width };
+    }), Object.keys(cards));
+    for (const [id, name] of Object.entries(cards)) {
+        const card = interaction(page, id);
+        await expect(card.locator(".card-metadata")).toHaveText(/^(Human|Agent|Sender unclear)/);
+        await expect(card.locator(".card-metadata .request-card-time")).toHaveCount(0);
+        const rows = card.locator(".card-identities .card-identity-field");
+        await expect(rows.nth(0).locator("dt")).toHaveText("Source");
+        await expect(rows.nth(0).locator("dd")).toHaveText(name);
+        // The same source mark as Settings > Sources, whichever GitHub Copilot source recorded it.
+        await expect(rows.nth(0).locator('dd svg[data-lucide-icon="github"]')).toHaveCount(1);
+        await expect(rows.nth(1).locator("dt")).toHaveText("Recorded");
+        await expect(rows.nth(1).locator(".request-card-time")).toHaveText(/Oct 10, 2026/);
+    }
+    // One details column, the same width on every card, against the card's right edge.
+    const aligned = async label => {
+        const values = await geometry();
+        assert.ok(values.every(value => Math.abs(value.left - values[0].left) <= 1 && value.rightGap <= 20 && !value.below), `${label}: ${JSON.stringify(values)}`);
+    };
+    await aligned("drawer closed");
+    await shot(page, "card-source-closed", interaction(page, "retry"));
+    // As in a wide window with the reader docked beside the cards.
+    await page.setViewportSize({ width: 2000, height: 1000 });
+    await interaction(page, "retry").locator(".request-card-open").first().click();
+    const origin = page.locator("#contextSidebarOrigin");
+    await expect(origin).toHaveText("GitHub Copilot CLI (Windows)");
+    await expect(origin.locator('svg[data-lucide-icon="github"]')).toHaveCount(1);
+    await page.locator("#contextSidebarBody").evaluate(node => { node.scrollTop = node.scrollHeight; });
+    await expect(origin).toBeInViewport();
+    await aligned("drawer open");
+    await shot(page, "card-source-open", interaction(page, "retry"));
+    await interaction(page, "archive").locator(".request-card-open").first().click();
+    await expect(origin).toHaveText("GitHub Copilot app");
+    await page.keyboard.press("Escape");
+    await page.setViewportSize({ width: 720, height: 1000 });
+    const narrow = await geometry();
+    assert.ok(narrow.every(value => value.below), `Narrow cards stack the details group under the prompt: ${JSON.stringify(narrow)}`);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false);
+    await shot(page, "card-source-narrow", interaction(page, "retry"));
 });

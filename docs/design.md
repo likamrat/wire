@@ -475,6 +475,7 @@ Use the same 44×26px track and round, sliding thumb for a binary setting.
 - Disabled inputs keep their state, with a dashed boundary. Pending copy stays
   with the setting.
 - A list option, radio, disclosure or section link isn't a switch.
+- In Settings > Sources, each approved source's heading ends with its switch and one state word: Running, Paused, Collection paused, or the problem that stops it. The switch shows that source's own choice, so pausing all collection leaves it on. An unapproved source shows Not connected and a Connect button instead. A change in flight replaces the state word with the shared update spinner and Connecting, Pausing or Resuming, plus "This may take a few seconds." under it; the switch waits for WIRE's answer.
 
 A reply-saving draft previews the requested choice:
 

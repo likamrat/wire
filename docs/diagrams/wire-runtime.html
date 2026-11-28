@@ -173,7 +173,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       <div class="diagram-container" tabindex="0" aria-label="Runtime diagram; arrows show which component accesses which resource">
         <svg class="wide" viewBox="0 0 800 552" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="wire-runtime-title wire-runtime-desc">
           <title id="wire-runtime-title">WIRE local runtime</title>
-          <desc id="wire-runtime-desc">The browser accesses one local Node server, whose collection, analysis, Search and report modules read approved GitHub Copilot app history and manage the instance's separate evidence, state and saved report files.</desc>
+          <desc id="wire-runtime-desc">The browser accesses one local Node server, whose collection, analysis, Search and report modules read GitHub Copilot app and CLI history, each source approved separately, and manage the instance's separate evidence, state and saved report files.</desc>
           <defs>
             <marker id="runtime-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><path d="M0 0 8 3 0 6Z" fill="var(--line)"/></marker>
             <marker id="runtime-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><path d="M0 0 8 3 0 6Z" fill="var(--accent)"/></marker>
@@ -200,12 +200,15 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <text x="300" y="92" class="name">Browser UI</text>
           <text x="300" y="116" class="small">Analyze / Search / Reports</text>
 
-          <path d="M8 272H204L224 292V384H8Z" fill="var(--surface)" stroke="var(--line)"/>
-          <path d="M204 272V292H224" fill="none" stroke="var(--line)"/>
-          <text x="24" y="292" class="eyebrow">READ-ONLY INPUT</text>
-          <text x="24" y="320" class="name">GitHub Copilot app</text>
-          <text x="24" y="348" class="body">Metadata + history files</text>
-          <text x="24" y="372" class="small">Source approval required</text>
+          <path d="M8 248H204L224 268V428H8Z" fill="var(--surface)" stroke="var(--line)"/>
+          <path d="M204 248V268H224" fill="none" stroke="var(--line)"/>
+          <text x="24" y="268" class="eyebrow">READ-ONLY INPUTS</text>
+          <text x="24" y="296" class="name">GitHub Copilot</text>
+          <line x1="24" y1="312" x2="204" y2="312" stroke="var(--rule)"/>
+          <text x="24" y="340" class="body">App</text>
+          <text x="24" y="364" class="body">CLI (Windows)</text>
+          <text x="24" y="388" class="body">CLI (WSL)</text>
+          <text x="24" y="412" class="small">Each source approved separately</text>
 
           <rect x="280" y="216" width="208" height="224" rx="6" fill="var(--paper)" stroke="var(--line)"/>
           <text x="300" y="248" class="name">Local Node server</text>
@@ -234,7 +237,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         </svg>
         <svg class="narrow" viewBox="0 0 352 820" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="wire-runtime-narrow-title wire-runtime-narrow-desc">
           <title id="wire-runtime-narrow-title">WIRE local runtime</title>
-          <desc id="wire-runtime-narrow-desc">The browser accesses one local Node server, whose collection, analysis, Search and report modules read approved GitHub Copilot app history and manage the instance's separate evidence, state and saved report files.</desc>
+          <desc id="wire-runtime-narrow-desc">The browser accesses one local Node server, whose collection, analysis, Search and report modules read GitHub Copilot app and CLI history, each source approved separately, and manage the instance's separate evidence, state and saved report files.</desc>
           <defs>
             <marker id="runtime-narrow-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><path d="M0 0 8 3 0 6Z" fill="var(--line)"/></marker>
             <marker id="runtime-narrow-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><path d="M0 0 8 3 0 6Z" fill="var(--accent)"/></marker>
@@ -259,8 +262,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
           <path d="M32 24H300L320 44V104H32Z" fill="var(--surface)" stroke="var(--line)"/>
           <path d="M300 24V44H320" fill="none" stroke="var(--line)"/>
-          <text x="48" y="56" class="name">GitHub Copilot app</text>
-          <text x="48" y="80" class="body">Approved metadata + history files</text>
+          <text x="48" y="56" class="name">GitHub Copilot</text>
+          <text x="48" y="80" class="body">App / CLI (Windows) / CLI (WSL)</text>
 
           <rect x="32" y="184" width="288" height="72" rx="6" fill="var(--paper)" stroke="var(--line)"/>
           <text x="176" y="216" class="name" text-anchor="middle">Browser UI</text>

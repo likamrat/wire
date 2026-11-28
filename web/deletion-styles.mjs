@@ -8,7 +8,7 @@ export const deletionStyles = `
 :is(#deleteDialog,.deletion-dialog) fieldset {border:0;padding:0;margin:20px 0;min-width:0}
 :is(#deleteDialog,.deletion-dialog) legend {font-weight:600;margin-bottom:8px}
 :is(#deleteDialog,.deletion-dialog) .delete-choice {display:flex;gap:12px;align-items:center;min-height:44px;padding:8px 0}
-:is(#deleteDialog,.deletion-dialog) input[type=radio] {appearance:auto;min-height:0;width:20px;height:20px;flex:none;accent-color:var(--toggle-on)}
+:is(#deleteDialog,.deletion-dialog) :is(input[type=radio],.privacy-sources input[type=checkbox]) {appearance:auto;min-height:0;width:20px;height:20px;flex:none;accent-color:var(--toggle-on)} :is(#deleteDialog,.deletion-dialog) .privacy-sources input[type=checkbox] {margin-inline-start:5px}
 :is(#deleteDialog,.deletion-dialog) button {display:inline-flex;align-items:center;justify-content:center;text-align:center;min-height:44px;white-space:normal}
 #deletePreview {margin-top:16px}
 #deleteConfirmation {border-left:4px solid var(--danger);padding:4px 0 4px 16px}

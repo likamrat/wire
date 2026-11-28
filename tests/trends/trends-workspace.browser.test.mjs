@@ -1405,3 +1405,32 @@ test("Trends choices keep their selected state distinct from hover and press wit
     if (proof) { await mkdir(proof,{recursive:true}); await writeFile(path.join(proof,"trends-choice-paint.json"),JSON.stringify(measured)); }
     assert.deepEqual(failures,[]);
 });
+
+test("a Source choice narrows Trends, its drill-down and the period comparison to that source, beside an app chat with the same ID", async t => {
+    const records = callsFixture(), wsl = records[1];
+    // The WSL CLI's chat reuses the app chat's session ID.
+    wsl.sourceSessionId = `cli-wsl.${records[0].sourceSessionId}`; wsl.sourceOrigin = "cli-wsl";
+    wsl.originalModelEvidence.sourceSessionId = wsl.sourceSessionId;
+    const { page, reads } = await setup(t, false, { records });
+    await page.locator("#trendsView .filter-entry").click();
+    await selectActivityOption(page, "trendsSource", "cli-wsl");
+    const reading = page.waitForRequest("**/api/trends");
+    await page.getByRole("button", { name: "Apply filters" }).click();
+    assert.deepEqual((await reading).postDataJSON().filters, { origins: ["cli-wsl"] });
+    await page.getByRole("navigation", { name: "Trends sections" }).getByRole("button", { name: "Overview" }).click();
+    await page.locator(".trends-discover").getByRole("button", { name: "Compare measures", exact: true }).click();
+    const pair = page.locator(".trends-panel-pair");
+    await selectActivityOption(page, "trendsPairMeasure1", JSON.stringify(["rhythm", "rhythm", "count"]));
+    const mark = pair.locator(".trends-plot:visible").getByRole("button", { name: /Nov 16/ });
+    await mark.focus(); await mark.press("Enter");
+    await pair.locator(".trend-pair-readings").getByRole("button", { name: "View 1 call" }).click();
+    await expect(page.locator(".trends-evidence-row")).toHaveCount(1);
+    await expect(page.locator(".trends-evidence-row a")).toContainText("harbor notes mon-b");
+    await page.keyboard.press("Escape");
+    const comparing = page.waitForResponse("**/api/period-comparison");
+    await page.locator("#trendsComparePeriods").click(); await page.getByRole("button", { name: "Open comparison", exact: true }).click();
+    const response = await comparing, request = response.request().postDataJSON(), result = await response.json();
+    assert.deepEqual(request.options.filters.origins, ["cli-wsl"]);
+    assert.deepEqual(result.periods.later.scenarioIds, [wsl.scenarioId], "Only the WSL chat is compared, not the app chat with its ID");
+    assert.ok(reads.every(body => !body.filters.origins || body.filters.origins.join() === "cli-wsl"));
+});

@@ -1,4 +1,5 @@
 import { searchFieldMarkup } from "./search-field.mjs";
+import { searchTypeLabels } from "./search-types.mjs";
 
 export function searchHitPresentation(hit, { showSource = true } = {}) {
     const invalid = () => { throw new TypeError("Search match text or range is invalid. Search again."); };
@@ -70,20 +71,28 @@ export function searchHitPresentation(hit, { showSource = true } = {}) {
     return shown;
 }
 
+const typeOptions = Object.entries(searchTypeLabels).map(([value, label]) => `<option value="${value}">${label}</option>`).join("");
+
+// Type is a multiple choice: no chosen type means every type. The empty option is that "All types" state.
 export const liveSearchPanel = `
 <section id="wireSearchPanel" class="wire-search-panel" aria-labelledby="wireSearchTitle" hidden>
   <h2 id="wireSearchTitle" class="visually-hidden">Search results</h2>
-  <div class="wire-search-filters" role="group" aria-label="Search filters">
-    <label for="wireSearchScope" class="visually-hidden">Search scope</label>
-    <select id="wireSearchScope" data-select-presentation="filter"><option value="everywhere">Everywhere</option><option value="analysis">Current Analyze scope</option></select>
-    <label for="wireSearchType" class="visually-hidden">Result type</label>
-    <select id="wireSearchType" data-select-presentation="filter"><option value="">All types</option><option value="interaction">Interactions</option><option value="context">Conversation context</option><option value="reply">Retained replies</option><option value="action">Recorded actions</option><option value="tool">Tools</option><option value="service">Services</option><option value="report">Saved reports</option><option value="comparison">Saved comparisons</option><option value="view">Views</option><option value="setting">Settings</option></select>
+  <div class="wire-search-controls">
+    <div class="wire-search-filters" role="group" aria-label="Search filters">
+      <label for="wireSearchScope" class="visually-hidden">Search scope</label>
+      <select id="wireSearchScope" data-select-presentation="filter"><option value="everywhere">Everywhere</option><option value="analysis">Current Analyze scope</option></select>
+      <span class="wire-search-type-field">
+        <label for="wireSearchType" class="visually-hidden">Result types</label>
+        <select id="wireSearchType" multiple size="1" data-select-mode="multiple" data-select-commit="immediate" data-select-stay-open data-select-all="none" data-empty-value="" data-selection-noun="types" data-select-presentation="filter"><option value="" selected>All types</option>${typeOptions}</select>
+        <button id="wireSearchTypeClear" type="button" class="quiet filter-clear" hidden>Clear result types</button>
+      </span>
+    </div>
+    <h3 id="wireSearchMatchesTitle" hidden><span id="wireSearchCount">Matches</span> <span id="wireSearchCoverage"></span></h3>
   </div>
   <p id="wireSearchScopeNote" hidden>Search your saved activity and reports. This does not collect new data.</p>
   <p id="wireSearchStatus" role="status" aria-live="polite"></p>
   <button id="wireSearchRetry" type="button" class="quiet" hidden>Reconnect search</button>
   <section id="wireSearchMatches" class="wire-search-set" aria-labelledby="wireSearchMatchesTitle" hidden>
-    <h3 id="wireSearchMatchesTitle"><span id="wireSearchCount">Matches</span> <span id="wireSearchCoverage"></span></h3>
     <ol id="wireSearchResults" class="wire-search-results" aria-label="Search results"></ol>
     <div id="wireSearchPaging" class="wire-search-paging"></div>
   </section>
@@ -101,32 +110,58 @@ export const liveSearchStyles = `
 html:has(.wire-search-entry:focus-within) {scroll-padding-top:0}
 .wire-search-entry {position:relative;display:grid;grid-template-columns:minmax(0,1fr);align-items:center;flex:1 1 280px;min-width:180px;max-width:480px}
 .wire-search-entry>label {font-size:var(--type-control);line-height:var(--leading-control);font-weight:var(--weight-medium);white-space:nowrap}
-.wire-search-panel {position:absolute;inset-inline:0;top:calc(100% + 8px);margin:0;min-width:0;padding:8px;background:var(--paper);border:1px solid var(--surface-edge);border-radius:16px;box-shadow:var(--surface-shadow);font:var(--type-body)/var(--leading-ui) var(--font);max-height:min(30rem,calc(100dvh - var(--app-header-height,148px) - 24px));overflow-y:auto;overscroll-behavior:contain;scroll-padding:8px}
+.wire-search-panel {position:absolute;isolation:isolate;inset-inline:0;top:calc(100% + 8px);margin:0;min-width:0;padding:0 8px 8px;background:var(--paper);border:1px solid var(--surface-edge);border-radius:16px;box-shadow:var(--surface-shadow);font:var(--type-body)/var(--leading-ui) var(--font);max-height:min(30rem,calc(100dvh - var(--app-header-height,148px) - 24px));overflow-y:auto;overscroll-behavior:contain;scroll-padding:calc(var(--wire-search-controls-height,60px) + 4px) 8px 8px;
+ --result-glyph-column:20px;--result-text-inset:calc(var(--choice-row-inset) + var(--result-glyph-column) + var(--space-sm));
+ --search-mark:color-mix(in srgb,var(--accent) 18%,var(--paper));--search-mark-pressed:color-mix(in srgb,var(--accent) 28%,var(--paper))}
+/* Scope, Type and the match count stay in view while results scroll beneath them. */
+.wire-search-controls {position:sticky;top:0;z-index:1;display:flex;flex-wrap:wrap;align-items:center;gap:0 12px;margin:0 -8px;padding:12px 8px 2px calc(8px + var(--choice-row-inset));background:var(--paper);border-bottom:1px solid transparent;border-radius:15px 15px 0 0}
+#wireSearchPanel[data-scrolled] .wire-search-controls {border-bottom-color:var(--surface-divider)}
 .wire-search-filters,.wire-search-paging {display:flex;align-items:center;flex-wrap:wrap;gap:12px}
-.wire-search-filters {gap:8px;padding:4px 6px 8px}
-.wire-search-panel > p:not(.visually-hidden):not(:empty) {margin:8px}
-#wireSearchMatchesTitle {display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--space-xs) var(--space-md)}
+.wire-search-filters {gap:0 8px;padding:0;min-width:0}
+.wire-search-type-field {display:inline-flex;align-items:center;gap:0;min-width:0;max-width:100%}
+.wire-search-type-field>.filter-clear[hidden] {display:none}
+.wire-search-panel > p:not(.visually-hidden):not(:empty) {margin:8px var(--choice-row-inset) 8px var(--result-text-inset)}
+.wire-search-panel > #wireSearchRetry:not([hidden]) {margin-inline-start:calc(var(--result-text-inset) - 12px)}
+#wireSearchMatchesTitle {display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--space-xs) var(--space-md);margin:0 0 0 auto;padding:10px var(--choice-row-inset) 10px 0;font:inherit;color:var(--muted)}
+#wireSearchMatchesTitle[hidden] {display:none}
 #wireSearchMatchesTitle>span {min-width:0;overflow-wrap:anywhere}
-#wireSearchCount {color:var(--ink)}
-.wire-search-set {--result-glyph-column:20px;--result-text-inset:calc(var(--choice-row-inset) + var(--result-glyph-column) + var(--space-sm));margin:0;min-width:0}
-.wire-search-set>h3:not(.visually-hidden),.wire-search-set>p:not(.visually-hidden) {margin:8px var(--choice-row-inset) 4px var(--result-text-inset);font:inherit;color:var(--muted)}
-.wire-search-results {padding:0;margin:0;list-style:none}
-.wire-search-results>li+li {margin-top:2px}
-.wire-search-group-label {margin:10px var(--choice-row-inset) 2px var(--result-text-inset);font:inherit;color:var(--search-category)}
-#wireSearchPanel .wire-search-hit {display:grid;grid-template-columns:var(--result-glyph-column) minmax(0,1fr);align-items:start;gap:var(--space-sm);width:100%;min-height:44px;text-align:start;border:0;border-radius:var(--radius-small);background:transparent;color:var(--ink);font:inherit;padding:10px var(--choice-row-inset);transition:var(--control-paint-transition)}
+#wireSearchCount {color:var(--ink);font-variant-numeric:tabular-nums}
+.wire-search-set {margin:0;min-width:0}
+.wire-search-results,.wire-search-group-list {padding:0;margin:0;list-style:none}
+.wire-search-group {margin:0;padding-top:4px}
+.wire-search-group+.wire-search-group {margin-top:6px;padding-top:8px;border-top:1px solid var(--surface-divider)}
+.wire-search-group-list>li {margin-top:2px}
+.wire-search-group-heading {display:flex;flex-wrap:wrap;align-items:baseline;gap:0 8px;margin:6px var(--choice-row-inset) 2px var(--result-text-inset)}
+.wire-search-group-label {margin:0;font:inherit;color:var(--search-category)}
+.wire-search-group-count {color:var(--muted);font-variant-numeric:tabular-nums}
+#wireSearchPanel .wire-search-hit {display:grid;grid-template-columns:var(--result-glyph-column) minmax(0,1fr) 16px;align-items:start;gap:var(--space-sm);width:100%;min-height:44px;text-align:start;border:0;border-radius:var(--radius-small);background:transparent;color:var(--ink);font:inherit;padding:10px var(--choice-row-inset);text-decoration:none;transition:var(--control-paint-transition)}
 #wireSearchPanel .wire-search-hit:hover:not(:disabled) {background:var(--hover)}
 #wireSearchPanel .wire-search-hit:active:not(:disabled) {background:var(--pill-pressed)}
-@media(prefers-reduced-motion:reduce) {#wireSearchPanel .wire-search-hit {transition:none}}
+#wireSearchPanel .wire-search-hit:focus-visible {outline:2px solid var(--focus);outline-offset:-2px}
 #wireSearchPanel .wire-search-hit::before {content:none;background:transparent;border:0;box-shadow:none}
 #wireSearchPanel .wire-search-hit:is(:hover,:focus-visible):not(:disabled) .wire-search-title {color:var(--accent)}
 #wireSearchPanel .wire-search-hit:active:not(:disabled) .wire-search-title {color:var(--ink)}
 .wire-search-body {grid-column:2;display:grid;gap:4px;min-width:0}
 .wire-search-heading {min-width:0;overflow-wrap:anywhere}
-.wire-search-title {font:inherit;min-width:0;overflow-wrap:anywhere}
-.wire-search-hit mark {background:var(--accent-soft);color:var(--accent);font-weight:600;text-decoration:none}
+.wire-search-title {font:inherit;color:var(--ink);min-width:0;overflow-wrap:anywhere}
+.wire-search-destination {grid-column:3;grid-row:1;display:flex;align-items:center;justify-content:center;height:1lh;color:var(--muted);transition:color var(--control-hover-duration) ease-out,translate var(--control-hover-duration) cubic-bezier(.2,0,0,1)}
+.wire-search-destination .wire-icon {width:16px;height:16px}
+#wireSearchPanel .wire-search-hit:is(:hover,:focus-visible):not(:disabled) .wire-search-destination {color:var(--accent);translate:2px 0}
+#wireSearchPanel .wire-search-hit:active:not(:disabled) .wire-search-destination {color:var(--ink);translate:none}
+/* The match keeps a fill distinct from the row's hover and pressed paint. */
+.wire-search-hit mark {background:var(--search-mark);color:var(--accent);font-weight:600;text-decoration:none;border-radius:3px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+#wireSearchPanel .wire-search-hit:active:not(:disabled) mark {background:var(--search-mark-pressed);color:var(--ink)}
+@media(prefers-reduced-motion:reduce) {
+ #wireSearchPanel .wire-search-hit,.wire-search-destination {transition:none}
+ #wireSearchPanel .wire-search-hit:is(:hover,:focus-visible):not(:disabled) .wire-search-destination {translate:none}
+}
+#wireSearchPaging button:disabled {border-color:transparent;background:transparent;box-shadow:none}
+#wireSearchPaging button:disabled::before {border-color:transparent;background:transparent;box-shadow:none}
 .wire-search-excerpt {white-space:normal;overflow-wrap:anywhere;font:inherit;color:var(--muted)}
 .wire-search-meta,.wire-search-source,.wire-search-limitation {font:inherit;color:var(--muted);min-width:0;overflow-wrap:anywhere}
 .wire-search-meta {display:flex;gap:4px 8px;flex-wrap:wrap;align-items:baseline}
+.wire-search-meta .wire-search-kind {color:var(--muted)}
+.wire-search-operation {font:var(--type-caption)/var(--leading-ui) var(--mono);color:var(--muted);min-width:0;overflow-wrap:anywhere}
 .wire-search-results>[data-search-category=interaction] {--search-category:var(--search-interaction)}
 .wire-search-results>[data-search-category=context] {--search-category:var(--search-context)}
 .wire-search-results>[data-search-category=reply] {--search-category:var(--search-reply)}
@@ -146,12 +181,14 @@ html:has(.wire-search-entry:focus-within) {scroll-padding-top:0}
 @media(max-width:600px) {
  .wire-search-entry {flex-basis:100%;max-width:none}
  .wire-search-filters>.select-control {max-width:100%}
+ #wireSearchMatchesTitle {flex-basis:100%;margin:0;padding:2px 0 8px calc(var(--result-text-inset) - var(--choice-row-inset))}
 }
 @media(forced-colors:active) {
  .wire-search-panel {box-shadow:none;border-color:CanvasText;background:Canvas}
- .wire-search-results>li+li,.wire-search-excerpt {border-color:CanvasText}
+ .wire-search-results>li+li,.wire-search-group+.wire-search-group,.wire-search-excerpt {border-color:CanvasText}
  .wire-search-hit mark {color:HighlightText;background:Highlight;forced-color-adjust:none}
  #wireSearchPanel .wire-search-hit:focus-visible {outline-color:Highlight}
+ #wireSearchPanel[data-scrolled] .wire-search-controls {border-bottom-color:CanvasText}
 }
 `;
 
@@ -196,7 +233,8 @@ export function mountLiveSearch({ api, createState, navigate, presentDocument, g
     const $ = id => document.getElementById(id);
     const input = $("wireSearch"), panel = $("wireSearchPanel"), list = $("wireSearchResults");
     const home = $("wireSearchHome");
-    const scope = $("wireSearchScope"), category = $("wireSearchType"), state = createState();
+    const scope = $("wireSearchScope"), category = $("wireSearchType"), typeClear = $("wireSearchTypeClear"), state = createState();
+    const typeLabel = type => category.querySelector(`option[value="${type}"]`)?.textContent ?? type;
     const lists = { matches: list };
     const pagers = { matches: $("wireSearchPaging") };
     const returns = new Map();
@@ -207,6 +245,8 @@ export function mountLiveSearch({ api, createState, navigate, presentDocument, g
     let hidden = document.hidden, resumeVisibleQuery = false, returnRecovery = false, failure = null;
     let suspendedPresentation = null, windowAway = false, ownerReleased = false, releaseFence = null;
     let accessWithdrawn = false, accessVersion = 0, streamAuthority = null;
+    // Per-type counts come only from an all-types read of the same query and corpus state; otherwise no number is shown.
+    let queryText = "", typeCounts = null, restoringTypes = false;
     const inactive = () => accessWithdrawn || disposed || document.hidden || windowAway;
     function currentToken(token, version) {
         if (version !== accessVersion || token === null || token === undefined) return false;
@@ -243,19 +283,34 @@ export function mountLiveSearch({ api, createState, navigate, presentDocument, g
         retired?.abort();
         returns.clear(); clearPreparations(); state.disconnect(); eraseLists();
         pages = { matches: 0 };
-        input.disabled = scope.disabled = category.disabled = true;
+        input.disabled = scope.disabled = category.disabled = typeClear.disabled = true;
+        typeCounts = null; queryText = "";
         field.sync("");
         hide();
         panel.scrollTop = list.scrollTop = 0;
         delete panel.dataset.searchState;
         for (const id of ["wireSearchStatus", "wireSearchCount", "wireSearchCoverage"]) replaceSearchText($(id), "");
+        for (const option of category.options) delete option.dataset.count;
         $("wireSearchStatus").classList.remove("visually-hidden");
-        $("wireSearchCoverage").hidden = $("wireSearchRetry").hidden = true;
+        $("wireSearchCoverage").hidden = $("wireSearchRetry").hidden = $("wireSearchMatchesTitle").hidden = typeClear.hidden = true;
         if (notify) onInvalidateOpen({ accessWithdrawn: true });
     }
     const knownOwnerRelease = reason => ["idle", "session-released", "runtime-stopped"].includes(reason);
     const purpose = () => scope.value === "analysis" ? "analysis" : "navigation";
-    const types = () => scope.value === "analysis" ? ["interaction", "context", "reply", "action"] : category.value ? [category.value] : [];
+    const chosenTypes = () => [...category.selectedOptions].map(option => option.value).filter(Boolean);
+    const types = () => scope.value === "analysis" ? ["interaction", "context", "reply", "action"] : chosenTypes();
+    function syncTypes() {
+        const chosen = scope.value === "analysis" ? [] : chosenTypes();
+        typeClear.hidden = !chosen.length;
+        typeClear.setAttribute("aria-label", chosen.length ? "Clear result types: " + chosen.map(typeLabel).join(", ") : "Clear result types");
+    }
+    // Programmatic choices update the shared select presentation without starting a second query.
+    function chooseTypes(values) {
+        for (const option of category.options) option.selected = values.length ? values.includes(option.value) : option.value === "";
+        restoringTypes = true;
+        try { category.dispatchEvent(new Event("change", { bubbles: true })); } finally { restoringTypes = false; }
+        syncTypes();
+    }
     const ownedReceipt = () => state.snapshot().matches?.receipt;
     const releasedCurrentOwner = () => Boolean(releaseFence && releaseFence.stream === stream
         && releaseFence.panelId === state.snapshot().panelId && releaseFence.epoch === state.snapshot().epoch);
@@ -313,7 +368,34 @@ export function mountLiveSearch({ api, createState, navigate, presentDocument, g
         }
         if (reports && issues.every(issue => issue.code === "stale-or-integrity")) return "Changed report files could not be verified.";
         if (reports) return "Some saved reports could not be read.";
-        return "Some saved content could not be searched.";
+        // Name what Search couldn't read and how many, so the note explains which results may be missing.
+        const kinds = [
+            ["prompt", "prompt has", "prompts have", "no saved text", issue => issue.code === "text-unavailable"],
+            ["call", "recorded call", "recorded calls", "couldn't be linked to its interaction", issue => issue.code === "invalid-target"
+                && issue.types?.some(type => ["action", "tool", "service"].includes(type)), "couldn't be linked to their interactions"],
+            ["native", "Microsoft item has", "Microsoft items have", "no saved text", issue => /^native-/.test(issue.code ?? "")],
+            ["reply", "", "", "", issue => issue.types?.includes("reply")],
+            ["missing", "saved report file is", "saved report files are", "missing", issue => issue.code === "missing"
+                && issue.types?.some(type => ["report", "comparison"].includes(type))],
+            ["report", "saved report or comparison", "saved reports or comparisons", "couldn't be read",
+                issue => issue.types?.some(type => ["report", "comparison"].includes(type))],
+        ];
+        const counts = new Map();
+        let other = 0;
+        for (const issue of issues) {
+            const kind = kinds.find(([, , , , matches]) => matches(issue));
+            if (kind) counts.set(kind[0], (counts.get(kind[0]) ?? 0) + 1); else other++;
+        }
+        const parts = kinds.filter(([key]) => counts.has(key)).map(([key, one, many, oneTail, , manyTail = oneTail]) => {
+            // One reply issue covers the whole reply source, so it has no meaningful count.
+            if (key === "reply") return "saved replies aren't available";
+            const count = counts.get(key);
+            return count === 1 ? `1 ${one} ${oneTail}` : `${count} ${many} ${manyTail}`;
+        });
+        if (other) parts.push(other === 1 ? "1 saved item couldn't be read" : `${other} saved items couldn't be read`);
+        if (!parts.length) return "Some saved content could not be searched.";
+        const sentence = new Intl.ListFormat("en", { type: "conjunction" }).format(parts);
+        return `${sentence[0].toUpperCase()}${sentence.slice(1)}, so Search can't include ${parts.length === 1 && /^1 /.test(parts[0]) ? "it" : "them"}.`;
     }
     function show() {
         if (!publication()) return;
@@ -331,6 +413,7 @@ export function mountLiveSearch({ api, createState, navigate, presentDocument, g
         category.disabled = analytical;
         category.options[0].textContent = analytical ? "Interactions and calls" : "All types";
         if (analytical) category.value = "";
+        syncTypes();
         $("wireSearchScopeNote").textContent = analytical
             ? "Find matching activity within your current filters. Results update the charts and report scope."
             : "Search your saved activity and reports. This does not collect new data.";
@@ -379,12 +462,33 @@ export function mountLiveSearch({ api, createState, navigate, presentDocument, g
         if (!restoration.retainFocus) (focused || input).focus({ preventScroll: true });
         restore = null;
     }
+    const countKey = receipt => JSON.stringify([queryText, receipt.panelId, receipt.epoch, receipt.generation, receipt.indexId, receipt.revision]);
+    function syncTypeCounts(receipt, hits) {
+        const active = Boolean(input.value.trim()) && scope.value !== "analysis";
+        if (!active) typeCounts = null;
+        else if (receipt?.queryPurpose === "navigation" && receipt.queryTypes.length === contract.allTypes.length) {
+            const counts = {};
+            for (const hit of hits) counts[hit.type] = (counts[hit.type] ?? 0) + 1;
+            typeCounts = { key: countKey(receipt), query: queryText, counts, total: hits.length };
+        }
+        // While a narrower read of the same query is pending its counts stay; another query or corpus state shows none.
+        const known = !active ? null : receipt ? typeCounts?.key === countKey(receipt) ? typeCounts : null
+            : typeCounts?.query === queryText ? typeCounts : null;
+        for (const option of category.options) {
+            const count = known ? String(option.value ? known.counts[option.value] ?? 0 : known.total) : null;
+            if (count === null) { if (option.hasAttribute("data-count")) delete option.dataset.count; }
+            else if (option.dataset.count !== count) option.dataset.count = count;
+        }
+        return known;
+    }
     function paint() {
         const authority = publication();
         if (inactive() || !authority) return;
         const raw = state.snapshot(), status = raw.status;
         const hits = raw.matches.hits.filter(showHit), omitted = raw.matches.hits.length - hits.length;
         const current = omitted ? { ...raw, matches: { ...raw.matches, hits, total: hits.length } } : raw;
+        const known = syncTypeCounts(current.matches.receipt, hits), chosen = scope.value === "analysis" ? [] : chosenTypes();
+        const elsewhere = known && chosen.length ? known.total - current.matches.total : 0;
         panel.dataset.searchState = current.state;
         const partial = Boolean(current.matches.receipt && !contract.completeCoverage(status?.corpus, current.matches.receipt.queryTypes));
         const coverage = coverageMessage(status?.corpus, current.matches.receipt?.queryTypes ?? types());
@@ -396,7 +500,9 @@ export function mountLiveSearch({ api, createState, navigate, presentDocument, g
             unavailable: "Search is unavailable. Try again.",
             disconnected: failure || "Search disconnected. Reconnect to read current items.", closed: "Local search closed.", superseded: "A newer query replaced this read.",
             incomplete: coverage,
-            "no-match": nativeSearch?.active() ? "No GitHub, saved or navigation matches. Microsoft results are separate." : "No matches. Try different words." };
+            "no-match": nativeSearch?.active() ? "No GitHub, saved or navigation matches. Microsoft results are separate."
+                : elsewhere > 0 ? `No ${new Intl.ListFormat("en", { type: "disjunction" }).format(chosen.map(type => typeLabel(type).toLowerCase()))} match. ${elsewhere} ${elsewhere === 1 ? "match is" : "matches are"} in other types.`
+                    : "No matches. Try different words." };
         replaceSearchText($("wireSearchStatus"), !input.value.trim() ? "" : omitted && !hits.length ? "No visible matches. Hidden cards and saved-file text are not shown."
             : current.matches.receipt ? current.matches.total
                 ? `${current.matches.total} ${partial ? "available " : ""}match${current.matches.total === 1 ? "" : "es"}`
@@ -407,8 +513,9 @@ export function mountLiveSearch({ api, createState, navigate, presentDocument, g
         $("wireSearchCoverage").hidden = !$("wireSearchCoverage").textContent;
         $("wireSearchRetry").hidden = !input.value.trim() || !["disconnected", "stale", "unavailable", "closed", "changing"].includes(current.state);
         $("wireSearchRetry").textContent = connected ? "Retry search" : "Reconnect search";
-        $("wireSearchMatches").hidden = !current.matches.total;
-        replaceSearchText($("wireSearchCount"), `${current.matches.total} ${omitted ? "visible " : ""}${nativeSearch?.active() ? "GitHub / saved / navigation " : ""}match${current.matches.total === 1 ? "" : "es"}`);
+        $("wireSearchMatches").hidden = $("wireSearchMatchesTitle").hidden = !current.matches.total;
+        const total = known && chosen.length && !omitted && !nativeSearch?.active() ? ` of ${known.total}` : "";
+        replaceSearchText($("wireSearchCount"), `${current.matches.total}${total} ${omitted ? "visible " : ""}${nativeSearch?.active() ? "GitHub / saved / navigation " : ""}match${current.matches.total === 1 && !total ? "" : "es"}`);
         paintSet("matches", current.matches, authority);
         if (!isPublished(authority)) return;
         restoreResultFocus();
@@ -434,16 +541,22 @@ export function mountLiveSearch({ api, createState, navigate, presentDocument, g
             if (reportFormat(hit)) contexts.get(titleKey).formats.add(reportFormat(hit));
         }
         const groupedHits = [...byType.values()].flat();
-        let previousType = null;
+        let previousType = null, groupList = null, pendingGroup = null;
         for (const hit of groupedHits.slice(pages[key] * size, (pages[key] + 1) * size)) {
             const context = contexts.get(JSON.stringify([hit.type, hit.title]));
             const shown = presentHit(hit, { showSource: context.sources.size > 1 });
             const hitId = hit.id, row = el("li"), target = button("", () => open(hitId, key));
-            row.dataset.searchCategory = hit.type;
             if (previousType !== hit.type) {
-                const group = ({ interaction: "Interactions", context: "Conversation context", reply: "Replies", action: "Recorded actions",
-                    tool: "Tools", service: "Services", report: "Reports", comparison: "Comparisons", view: "Views", setting: "Settings" })[hit.type];
-                row.append(el("h4", group, "wire-search-kind wire-search-group-label"));
+                // Each type is one labelled group; its count covers the whole population, not only this page.
+                const group = el("li", undefined, "wire-search-group"), heading = el("div", undefined, "wire-search-group-heading");
+                const label = el("h4", typeLabel(hit.type), "wire-search-kind wire-search-group-label");
+                const count = el("span", String(byType.get(hit.type).length), "wire-search-group-count");
+                label.id = `wireSearchGroup-${key}-${hit.type}`; count.id = label.id + "-count";
+                count.append(el("span", byType.get(hit.type).length === 1 ? " match" : " matches", "visually-hidden"));
+                group.dataset.searchCategory = hit.type;
+                groupList = el("ul", undefined, "wire-search-group-list");
+                groupList.setAttribute("aria-labelledby", `${label.id} ${count.id}`);
+                heading.append(label, count); group.append(heading, groupList); pendingGroup = group;
             }
             previousType = hit.type;
             target.className = "wire-search-hit"; target.dataset.searchId = hit.id;
@@ -462,7 +575,7 @@ export function mountLiveSearch({ api, createState, navigate, presentDocument, g
             const layer = hit.type === "action" && results.layers.includes(hit.coverage?.layer) ? hit.coverage.layer : null;
             const outcome = layer ? results.entries(layer, results.summarize([{ id: hit.id, outcome: hit.coverage.outcome }]))?.[0] : null;
             const format = reportFormat(hit);
-            const categoryLabel = ({ interaction: "Interaction", context: "Prompt context", reply: "Reply", action: "Recorded action",
+            const categoryLabel = ({ interaction: "Interaction", context: "Conversation context", reply: "Reply", action: "Recorded action",
                 tool: "Tool", service: "Service", report: "Report", comparison: "Comparison", view: "View", setting: "Setting" })[hit.type];
             const kindLabel = layer ? results.unit(layer, 1) : categoryLabel;
             const icon = hit.type === "service" ? serviceIcon(hit.target) : ux.icon("search-" + hit.type);
@@ -490,6 +603,13 @@ export function mountLiveSearch({ api, createState, navigate, presentDocument, g
             title.dir = "auto";
             heading.append(title);
             body.append(heading);
+            // The recorded API operation tells otherwise identical tool calls apart.
+            const operation = hit.type === "action" && typeof hit.coverage?.operation === "string" ? hit.coverage.operation.trim() : "";
+            const excerptText = shown.excerpt.map(part => part.text).join("");
+            if (operation && !excerptText.includes(operation.split(" ").at(-1))) {
+                const line = el("span", operation, "wire-search-operation");
+                line.dir = "ltr"; body.append(line);
+            }
             if (meta.hasChildNodes()) body.append(meta);
             for (const field of ["source", "excerpt"]) if (shown[field].length && !(field === "source" && sourceTitle)) {
                 const text = textParts(el("span", undefined, "wire-search-" + field), shown[field]);
@@ -503,14 +623,18 @@ export function mountLiveSearch({ api, createState, navigate, presentDocument, g
             const limitation = hit.coverage?.availabilityNote ?? (hit.coverage?.completeness === "partial" || hit.coverage?.completeness === "bounded-fragment" ? "Only part of this text was saved."
                 : hit.coverage?.completeness === "unavailable" ? "Saved text is unavailable." : "");
             const primary = sourceTitle ? hit.title : shown.title.map(part => part.text).join("");
-            target.setAttribute("aria-label", [`${destination}: ${shorten(primary)}; ${kindLabel}`,
+            target.setAttribute("aria-label", [`${destination}: ${shorten(primary)}; ${kindLabel}`, operation,
                 sourceTitle ? "Source match" : shown.source.map(part => part.text).join(""),
                 shown.excerpt.map(part => part.text).join("").replace(/\s+/gu, " "),
                 origin, format, outcome?.label, limitation].filter(Boolean).join("; "));
             if (limitation) body.append(el("span", limitation, "wire-search-limitation"));
-            target.append(body);
+            const arrow = el("span", undefined, "wire-search-destination");
+            arrow.setAttribute("aria-hidden", "true"); arrow.append(ux.icon("forward"));
+            target.append(body, arrow);
             if (!isPublished(authority)) return;
-            row.append(target); list.append(row);
+            // A group joins the list only with its first published row, after the same freshness check.
+            if (pendingGroup) { list.append(pendingGroup); pendingGroup = null; }
+            row.append(target); groupList.append(row);
         }
         if (!isPublished(authority)) return;
         eraseSearchContent(paging);
@@ -623,6 +747,7 @@ export function mountLiveSearch({ api, createState, navigate, presentDocument, g
         if (!queryActive) resumeVisibleQuery = false;
         openId++;
         const requestId = ++sequence;
+        queryText = input.value;
         state.query(requestId, purpose(), types());
         if (resetPage && !restore) pages = { matches: 0 };
         const analysis = getAnalysis();
@@ -648,7 +773,7 @@ export function mountLiveSearch({ api, createState, navigate, presentDocument, g
     }
     function remember(authority) {
         const key = crypto.randomUUID();
-        returns.set(key, { authority, query: input.value, scope: scope.value, category: category.value, pages: { ...pages },
+        returns.set(key, { authority, query: input.value, scope: scope.value, category: chosenTypes(), pages: { ...pages },
             panelScroll: panel.scrollTop,
             scroll: { matches: lists.matches.scrollTop },
             set: document.activeElement?.dataset.searchSet || "matches", focus: document.activeElement?.dataset.searchId });
@@ -720,7 +845,19 @@ export function mountLiveSearch({ api, createState, navigate, presentDocument, g
         syncScope();
         schedule();
     });
-    category.addEventListener("change", () => { restore = null; schedule(); });
+    category.addEventListener("change", () => { syncTypes(); if (restoringTypes) return; restore = null; schedule(); });
+    ux.utility(typeClear, "close", "Clear result types");
+    // Clearing types keeps the query and scope, and returns focus to the Type field that now reads All types.
+    typeClear.addEventListener("click", () => {
+        if (!publication() || typeClear.disabled) return;
+        restore = null;
+        chooseTypes([]);
+        schedule();
+        $("wireSearchType-control")?.focus({ preventScroll: true });
+    });
+    const controls = panel.querySelector(".wire-search-controls");
+    new ResizeObserver(() => panel.style.setProperty("--wire-search-controls-height", controls.offsetHeight + "px")).observe(controls);
+    panel.addEventListener("scroll", () => panel.toggleAttribute("data-scrolled", panel.scrollTop > 0), { passive: true });
     $("wireSearchRetry").addEventListener("click", () => { connected ? schedule() : connect(); });
     input.addEventListener("keydown", event => {
         const authority = publication();
@@ -746,8 +883,9 @@ export function mountLiveSearch({ api, createState, navigate, presentDocument, g
         const saved = !disposed && returns.get(key);
         const authority = saved?.authority;
         if (!saved || !isPublished(authority)) { hide(); return false; }
-        input.value = saved.query; scope.value = saved.scope; category.value = saved.category;
+        input.value = saved.query; scope.value = saved.scope;
         syncScope();
+        chooseTypes(saved.scope === "analysis" ? [] : saved.category);
         pages = { ...saved.pages }; restore = saved; show();
         if (!isPublished(authority)) return false;
         schedule(false);
@@ -837,7 +975,7 @@ export function mountLiveSearch({ api, createState, navigate, presentDocument, g
             if (version !== accessVersion) return false;
             if (!current) { withdrawAccess(); return false; }
             accessWithdrawn = false;
-            input.disabled = scope.disabled = false;
+            input.disabled = scope.disabled = typeClear.disabled = false;
             syncScope(); field.sync();
             return true;
         },

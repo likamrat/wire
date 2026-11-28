@@ -4,7 +4,7 @@ import { readFile, appendFile, rename, writeFile, readdir } from "node:fs/promis
 import { randomBytes, randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import path from "node:path";
-import { recollectionFixture } from "./recollection-fixture.mjs";
+import { recollectionFixture, addWslChat } from "./recollection-fixture.mjs";
 import { seedHistoricalFeedback } from "./historical-feedback-fixture.mjs";
 import { createRecollectionController } from "../../lib/recollection.mjs";
 import { createDeletionController } from "../../lib/deletion.mjs";
@@ -347,4 +347,20 @@ for (const uncertainPrefix of [false, true]) test(`source recollection preserves
     assert.ok([...prompts.values()].every(prompt => prompt.authorshipVersion === promptAuthorship.version));
     assert.doesNotMatch(JSON.stringify(state.evidence), /transformedContent|<current_datetime>|SYNTHETIC_PADDING_NOT_RETAINED/);
     assert.deepEqual(await hashes([f.dbPath, ...f.files]), sourceBefore);
+});
+
+test("a CLI chat sharing the app chat's ID is listed by source and read again alone", async t => {
+    const f = await recollectionFixture(t);
+    const key = await addWslChat(f);
+    assert.ok((await loadBoardState(f.context)).evidence.some(record => record.sourceSessionId === key));
+    await remove(f);
+    const controller = createRecollectionController(f.context);
+    const listed = (await controller.sources("panel")).sources.filter(row => row.sourceSessionId.endsWith(f.sourceId));
+    assert.deepEqual(listed.map(row => [row.sourceSessionId, row.sourceOrigin ?? "app"]).sort(), [[f.sourceId, "app"], [key, "cli-wsl"]].sort());
+    const preview = await controller.preview("panel", { ...scope(f), sourceSessionIds: [key] });
+    assert.equal(preview.counts.records, 1);
+    assert.equal((await controller.confirm("panel", { operationId: preview.operationId, confirmed: true })).phase, "complete");
+    const state = await loadBoardState(f.context);
+    assert.deepEqual(ids(state), ["cli-D"], "Only the chosen source's chat is read again; the app chat with the same ID stays deleted");
+    assert.equal(state.evidence[0].sourceSessionId, key);
 });

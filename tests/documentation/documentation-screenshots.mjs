@@ -487,7 +487,7 @@ test("capture documentation through the normal renderer with isolated light-them
     await finish();
 });
 
-test("capture first connection and the new-source review with an invented, unapproved Copilot app", {
+test("capture first connection and the new-source review with an invented, unapproved Copilot app and CLI", {
     skip: !output || !proof,
     timeout: 120000,
 }, async t => {
@@ -513,11 +513,16 @@ test("capture first connection and the new-source review with an invented, unapp
         for (const fn of cleanups.reverse()) await fn();
     });
     access = await createCopilotRuntimeAccess(context);
-    runtime = await startServer(context, createExportController(context), { port: 0, access, frontend: "react", collector: { timers: false },
+    // Invented CLI detection keeps this machine's Windows profile and WSL homes out of the image.
+    const cliDetection = {
+        "cli-windows": { sessionRoot: "C:\\Users\\you\\.copilot\\session-state", available: true },
+        "cli-wsl": { sessionRoot: null, available: false, reason: "not-found" },
+    };
+    runtime = await startServer(context, createExportController(context), { port: 0, access, frontend: "react", collector: { timers: false, cliDetection },
         githubProfile: { fetch: async () => new Response(profilePNG, { headers: { "content-type": "image/png" } }) },
         documentation: { sourceOptions: { fixtureRemote: null } } });
     browser = await chromium.launch();
-    const page = await browser.newPage({ viewport: { width: 1440, height: 1400 }, deviceScaleFactor: scale,
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1700 }, deviceScaleFactor: scale,
         colorScheme: "light", timezoneId: "UTC", locale: "en-US" });
     page.setDefaultTimeout(15000);
     page.on("pageerror", error => errors.push(error.message));

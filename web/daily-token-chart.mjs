@@ -113,7 +113,9 @@ export function renderDailyTokenChart(el, host, calendar, summary, { columns, fo
         current=i;const date=dateAt(i),d=days.get(date),at=x(i);
         slider.value=String(i);
         highlight.setAttribute("cx",at);highlight.setAttribute("cy",y(d?.total??0));
-        let text=d?.metered?`${number(d.total)} tokens` : d?.eligible?"Token count unavailable":d?.active?"Counted on an earlier day":"No matching activity";
+        let text=d?.metered?`${number(d.total)} tokens` : !d?.active?"No matching activity"
+            : d.eligible || !d.activeMetered?"Token count unavailable"
+            : d.activeMetered<d.active?"Some interactions have no token count":"Counted on an earlier day";
         const coverage=d?.eligible ? ` · ${number(d.metered)} of ${number(d.eligible)} measured` : "";
         if(d?.metered && d.metered<d.eligible)text+=" (partial)";
         slider.setAttribute("aria-valuetext",`${formatDate(date,true)}: ${text}${coverage}`);reading.textContent=text;

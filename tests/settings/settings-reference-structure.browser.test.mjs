@@ -327,7 +327,7 @@ test("category navigation preserves source and reply drafts, local search, cance
     await page.locator("#cancelSource").click();
     await expect(page.locator("#collectionCadence")).toHaveValue("5");
     await expect(page.locator("#sourceCommit")).toBeHidden();
-    await expect(page.locator("#pauseCollection")).toHaveText("Resume collection");
+    await expect(page.locator("#pauseCollection")).not.toBeChecked();
 });
 
 test("pending and uncertain settings results survive categories and only explicit recovery reads their outcome", { timeout: 30000 }, async t => {
@@ -392,7 +392,7 @@ test("source preferences, pause and replacement keep their own explicit save gat
     assert.equal(writes[0].input.enabled, false);
     assert.equal(writes[0].input.appDbPath, "C:\\artificial\\data.db");
     await page.locator("#pauseCollection").click();
-    await expect(page.locator("#pauseCollection")).toHaveText("Pause collection");
+    await expect(page.locator("#pauseCollection")).toBeChecked();
     assert.equal(writes[1].path, "enabled");
     await openSourceEditor(page);
     await page.locator("#sourceDatabase").fill("C:\\invented-new\\data.db");
@@ -442,7 +442,7 @@ test("reply-saving pending and uncertain state survives the rail without repeati
 test("unapproved source search stays read-only and stale AI status cannot restore retired controls", { timeout: 30000 }, async t => {
     const { page, automatic } = await setup(t, { approved: false });
     await category(page, "connection");
-    await expect(page.locator("#connectionSourceSummary")).toHaveText("WIRE can't read this yet");
+    await expect(page.locator("#connectionSourceSummary")).toHaveText("Not connected");
     await expect(page.locator("#sourceCommitTitle")).toHaveText("What approving allows");
     await expect(page.locator("#checkActivity")).toHaveAccessibleName("Read stored activity");
     await page.locator("#settingsSearch").fill("source paths");

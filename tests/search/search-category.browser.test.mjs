@@ -48,9 +48,7 @@ test("every Search category has its own readable rendered color, Lucide identity
     };
     const measure = node => {
         const css = part => getComputedStyle(node.querySelector(part)), rect = part => node.querySelector(part).getBoundingClientRect();
-        let group = node.closest("li");
-        while (group && !group.querySelector(".wire-search-group-label")) group = group.previousElementSibling;
-        const label = group.querySelector(".wire-search-group-label");
+        const label = node.closest("[data-search-category]").querySelector(".wire-search-group-label");
         const kind = getComputedStyle(label), icon = css(".wire-search-type-icon .wire-icon"), title = css(".wire-search-title");
         const mark = css("mark"), box = node.getBoundingClientRect(), outline = getComputedStyle(node);
         return {

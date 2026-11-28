@@ -34,3 +34,8 @@ test("service refinement is carried only for compatible involvement; unknown, un
     const missing = project("services", { ...ctx, scope: { ...ctx.scope, filters: { ...ctx.scope.filters, services: ["Mail"], includeMissingService: true } } });
     assert.deepEqual(missing.entry.filters, { service: "Mail" }); assert.match(missing.changes.join(" "), /excludes context-only/);
 });
+test("an Analyze source choice opens Trends with the same sources and no change notice", () => {
+    const value = project("rhythm", { ...ctx, scope: { ...ctx.scope, filters: { ...ctx.scope.filters, sources: ["github-copilot"], origins: ["app", "cli-wsl"] } } });
+    assert.deepEqual(value.entry.filters, { origins: ["app", "cli-wsl"] });
+    assert.deepEqual(value.changes, []);
+});

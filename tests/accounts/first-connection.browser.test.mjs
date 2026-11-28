@@ -1,27 +1,33 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdir, writeFile, appendFile } from "node:fs/promises";
+import { mkdir, writeFile, appendFile, readFile, readdir } from "node:fs/promises";
+import { readFileSync } from "node:fs";
+import { completionReferenceStore, referencedCheckpoint, validateReferenceCheckpoint } from "../../lib/checkpoint-references.mjs";
+import fsPromises from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
+import fs from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import path from "node:path";
 import { chromium, expect } from "@playwright/test";
 import { createCopilotRuntimeAccess } from "../../lib/runtime-access.mjs";
-import { startServer } from "../../lib/server.mjs";
+import { startServer, currentStatePayload } from "../../lib/server.mjs";
 import { createExportController } from "../../lib/export.mjs";
-import { loadBoardState } from "../../lib/store.mjs";
+import { loadBoardState, replaceEvidence } from "../../lib/store.mjs";
+import { createCollector } from "../../lib/collector.mjs";
 import { buildAssessmentModel } from "../../lib/assessment-read-model.mjs";
 import { metadata174Schema } from "../collection/copilot-metadata-fixture.mjs";
 import { createProfileSource, profilePNG } from "../collection/source-profile-fixture.mjs";
-import { privateFixture, navigateMain, navigateSettings, chooseTheme, openSourceEditor } from "../support/helpers.mjs";
+import { privateFixture, navigateMain, navigateSettings, chooseTheme, openSourceEditor, selectActivityOption } from "../support/helpers.mjs";
 import { prepareLandingReport, clickReportOption } from "../reports/report-journey-helpers.mjs";
 
 const proofs = process.env.WIRE_FIRST_CONNECTION_PROOFS;
 const ready = page => expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
 
-async function setup(t, { activity = true, records = [], storageBlocked = false, frontend, activityEvents, profile = false, legacySource = false } = {}) {
+async function setup(t, { activity = true, records = [], storageBlocked = false, frontend, activityEvents, profile = false, legacySource = false, beforeStart, id = randomUUID(), cliDetection } = {}) {
     const cleanup = [], { root, context } = await privateFixture({ after: fn => cleanup.push(fn) }, records);
     const home = path.join(root, "invented-copilot"), sessionRoot = path.join(home, "session-state");
-    const id = randomUUID(), at = new Date().toISOString();
+    const at = new Date().toISOString();
     await mkdir(path.join(sessionRoot, id), { recursive: true });
     const db = profile ? (await createProfileSource(home)).db : new DatabaseSync(path.join(home, "data.db"));
     if (!profile) db.exec(metadata174Schema);
@@ -58,16 +64,20 @@ async function setup(t, { activity = true, records = [], storageBlocked = false,
         await writeFile(path.join(directory, "config.json"), JSON.stringify({ schemaVersion: 1, approved: true,
             enabled: true, appDbPath: path.join(home, "data.db"), sessionRoot, windowDays: 30, pollSeconds: 5 }));
     }
-    access = await createCopilotRuntimeAccess(context);
-    runtime = await startServer(context, createExportController(context), {
-        port: 0, access, frontend, collector: { timers: false },
-        evaluation: {
-            evaluatorFactory: async () => { blocked.push("provider"); throw new Error("Providers are excluded from onboarding proof."); },
-            readSource: async () => { blocked.push("evaluation source"); throw new Error("Evaluation source reads are excluded."); },
-        },
-        githubProfile: { fetch: async () => { if (profile) return new Response(profilePNG, { headers: { "content-type": "image/png" } });
-            blocked.push("profile network"); throw new Error("Profile network is excluded."); } },
-    });
+    await beforeStart?.(context, id);
+    const start = async port => {
+        access = await createCopilotRuntimeAccess(context);
+        runtime = await startServer(context, createExportController(context), {
+            port, access, frontend, collector: { timers: false, ...(cliDetection ? { cliDetection } : {}) },
+            evaluation: {
+                evaluatorFactory: async () => { blocked.push("provider"); throw new Error("Providers are excluded from onboarding proof."); },
+                readSource: async () => { blocked.push("evaluation source"); throw new Error("Evaluation source reads are excluded."); },
+            },
+            githubProfile: { fetch: async () => { if (profile) return new Response(profilePNG, { headers: { "content-type": "image/png" } });
+                blocked.push("profile network"); throw new Error("Profile network is excluded."); } },
+        });
+    };
+    await start(0);
     browser = await chromium.launch({ channel: process.platform === "win32" ? "msedge" : undefined });
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" });
     page.setDefaultTimeout(8000);
@@ -85,7 +95,11 @@ async function setup(t, { activity = true, records = [], storageBlocked = false,
             return get.call(this, key);
         };
     });
-    return { page, context, runtime, mutations, access, home, sessionId: id, sessionRoot };
+    return { page, context, runtime, mutations, access, home, sessionId: id, sessionRoot, restart: async () => {
+        const port = Number(new URL(runtime.url).port);
+        await runtime.close(); await access.close(); await start(port);
+        return runtime;
+    } };
 }
 
 async function capture(page, name, fullPage = false) {
@@ -98,6 +112,1067 @@ async function capture(page, name, fullPage = false) {
     });
     await page.screenshot({ path: path.join(proofs, name + ".png"), fullPage });
 }
+
+for (const origin of ["cli-windows", "cli-wsl"]) test(`repair one already-consumed ${origin} result gap from its Analyze card`, async t => {
+    let pins, journal, folder, configFile;
+    const text = `Read the invented ${origin} schedule.`, windows = origin === "cli-windows";
+    const { page, context, runtime, restart } = await setup(t, { frontend: "bundled", profile: true, legacySource: true, activity: false,
+        beforeStart: async (ctx, id) => {
+            configFile = path.join(ctx.dataDir, "collector", "config.json");
+            const cfg = JSON.parse(await readFile(configFile));
+            const root = windows ? cfg.sessionRoot : path.join(path.dirname(cfg.sessionRoot), origin, "session-state");
+            if (windows) id = randomUUID();
+            folder = path.join(root, id); await mkdir(folder, { recursive: true });
+            await writeFile(path.join(folder, "workspace.yaml"), `id: ${id}\nclient_name: github/cli\nname: Invented chat\n`);
+            const events = [], run = "cli-run", msg = "root", turnId = "turn", server = "github-copilot-connector-ffffffffffffffff";
+            const add = (type, data) => {
+                const e = { id: randomUUID(), type, timestamp: new Date(Date.now() - 15000 + events.length * 100).toISOString(), data };
+                events.push(e); return e;
+            };
+            const reply = (apiCallId, extra) => add("assistant.message", { apiCallId, model: "example", turnId, originatingMessageId: msg, interactionId: run, ...extra });
+            const receipt = (apiCallId, n) => add("session.usage_record", { usage: { model: "example", apiCallId, interactionId: run, inputTokens: n, outputTokens: 7,
+                cacheReadTokens: 6, cacheWriteTokens: 1 } });
+            add("session.start", { sessionId: id, version: 1 }); const p = add("user.message", { content: text, messageId: msg, interactionId: run, delivery: "idle" });
+            reply("lookup", { toolRequests: [{ toolCallId: "fetch" }] }); receipt("lookup", windows ? 19 : 23);
+            const s = add("tool.execution_start", { toolCallId: "fetch", turnId, toolName: server + "-fetch", mcpServerName: server, mcpConfigServerName: server,
+                mcpConfigSource: "managed", mcpServerDisplayName: "Work IQ", mcpToolName: "fetch", arguments: { entityUrls: ["/me/messages"] } });
+            const perm = add("permission.requested", { permissionRequestId: "approved" }); perm.parentId = s.id;
+            const allowed = add("permission.completed", { permissionRequestId: "approved" }); allowed.parentId = perm.id;
+            const hook = add("hook.start", { hookInvocationId: "invoke", hookType: "postToolUse", input: { sessionId: id } }); hook.parentId = allowed.id;
+            const hookEnd = add("hook.end", { hookInvocationId: "invoke", hookType: "postToolUse", success: true }); hookEnd.parentId = hook.id;
+            if (windows) for (let i = 0; i < 32; i++) add("session.info", { padding: "x".repeat(900 * 1024) });
+            add("tool.execution_complete", { success: true, turnId, interactionId: run, toolCallId: "fetch", result: {
+                content: windows ? "é🌲".repeat(460 * 1024) : "only the visible reply", detailedContent: "not counted",
+                structuredContent: windows ? { duplicateDisplay: "x".repeat(2000 * 1024) }
+                    : Array.from({ length: 22000 }, () => ({ type: "text", text: "Invented structured result, not a model charge." })),
+            } }).parentId = hookEnd.id;
+            receipt("answer", 10); reply("answer", { phase: "final_answer", content: "Done.", toolRequests: [] });
+            const end = add("assistant.turn_end", { turnId });
+            if (windows) {
+                add("hook.start", { hookInvocationId: "close", hookType: "agentStop" });
+                add("hook.end", { hookInvocationId: "close", hookType: "agentStop", success: true });
+                add("session.usage_checkpoint", {});
+            } else add("session.completion_receipt", { schemaVersion: 1, stopReason: "natural", eventRange: { startEventId: p.id, endEventId: end.id }, sourceEventId: end.id });
+            journal = path.join(folder, "events.jsonl"); await writeFile(journal, events.map(e => JSON.stringify(e) + "\n").join(""));
+            const c = await createCollector(ctx, { timers: false });
+            try {
+                await c.configure({ approved: true, enabled: true, appDbPath: cfg.appDbPath, sessionRoot: cfg.sessionRoot, windowDays: 30, pollSeconds: 5,
+                    appPaused: true, cliSources: { [origin]: { sessionRoot: root, paused: false } }, expectedConfigVersion: (await c.status()).configVersion });
+                for (let i = 0; i < 16; i++) if (!(await c.collectNow()).metrics.backlogBytes) break;
+            } finally { await c.close(); }
+            await replaceEvidence(ctx, records => ({ records: records.map(({ usageCalls, ...record }) => {
+                assert.equal(usageCalls.length, 2);
+                // This is the saved image from before either projection recognized the oversized end.
+                return { ...record, usageGap: "history-gap", toolCalls: record.toolCalls.map(({ returnedTextBytes, ...call }) => ({
+                    ...call, reportedOutcome: "unknown", toolSucceeded: null, completionEventId: null, completedAt: null, durationMs: null,
+                })) };
+            }) }));
+            const indexFile = path.join(ctx.dataDir, "collector", "index.json"), index = JSON.parse(await readFile(indexFile));
+            const cp = path.join(ctx.dataDir, "collector", index.fingerprint, `${origin}.${id}.json`), saved = JSON.parse(await readFile(cp));
+            const gap = saved.events.find(e => e.type === "wire.history_gap" && e.data.projected);
+            assert.ok(gap); delete gap.data.projected; await writeFile(cp, JSON.stringify(saved));
+            pins = () => Promise.all([cp, indexFile, journal, configFile].map(f => readFile(f)));
+        } });
+    const before = await pins(), open = async () => {
+        await navigateMain(page, "analyze");
+        await page.locator("#activityList .request-row").filter({ hasText: text }).getByRole("link", { name: /^Model tokens:/ }).click();
+    };
+    const expected = windows ? 43 : 47, reader = page.locator("[data-reader-section=usage]"), dialog = page.locator("#usageCountDialog");
+    const step = async (control, route) => {
+        const [response] = await Promise.all([page.waitForResponse(r => new URL(r.url()).pathname === route), control.click()]);
+        return response.json();
+    };
+    const review = async (control, route, next) => {
+        let value = await step(control, route);
+        if (windows) {
+            assert.ok(["reading", "verifying"].includes(value.phase), JSON.stringify(value.counts ?? value.error));
+            assert.ok(value.progress.bytesRead <= 32 * 1024 ** 2); assert.equal(value.counts, undefined);
+            value = await step(next, route);
+        }
+        return value;
+    };
+    await page.goto(runtime.url); await ready(page); await open();
+    const cfg = JSON.parse(await readFile(configFile));
+    const { default: fsSync } = await import("node:fs"), stat = fsSync.statSync;
+    const unrelated = windows && new DatabaseSync(cfg.appDbPath);
+    let changes = 0;
+    const spy = windows && t.mock.method(fsSync, "statSync", (file, ...args) => {
+        if (file === cfg.appDbPath) unrelated.prepare("UPDATE sessions SET title=?").run("Unrelated App activity " + ++changes);
+        return stat(file, ...args);
+    });
+    syncBuiltinESMExports();
+    try {
+        await review(reader.getByRole("button", { name: "Check this chat log" }), "/api/usage-records/preview", page.locator("#usageCountContinue"));
+        await expect(dialog).toContainText(`${expected} tokens across 2 model calls`);
+        if (windows) assert.ok(changes >= 2, "Unrelated App writes must overlap the named CLI check");
+    } finally { if (windows) { spy.mock.restore(); syncBuiltinESMExports(); unrelated.close(); } }
+    assert.ok(!(await loadBoardState(context)).evidence[0].usageCalls?.length);
+    if (windows) {
+        const yaml = path.join(folder, "workspace.yaml"), original = await readFile(yaml, "utf8");
+        await writeFile(yaml, original.replace("github/cli", "another-client"));
+        await dialog.getByRole("button", { name: "Save count", exact: true }).click();
+        await expect(dialog.getByRole("heading", { name: "Nothing was saved" })).toBeVisible();
+        assert.ok(!(await loadBoardState(context)).evidence[0].usageCalls?.length);
+        await writeFile(yaml, original);
+        await review(dialog.getByRole("button", { name: "Check again" }), "/api/usage-records/preview", page.locator("#usageCountContinue"));
+        await expect(dialog).toContainText(`${expected} tokens across 2 model calls`);
+    }
+    await review(dialog.getByRole("button", { name: "Save count", exact: true }), "/api/usage-records/confirm", page.locator("#usageCountContinue"));
+    await expect(dialog).toContainText("Token count saved");
+    assert.deepEqual(await pins(), before);
+    await page.goto("about:blank"); await restart(); await page.goto(runtime.url); await ready(page); await open();
+    await expect(reader).toContainText(`${expected} tokens · 2 model calls`);
+    const [measured] = (await loadBoardState(context)).evidence;
+    assert.equal(measured.sourceOrigin, origin);
+    // Saving model tokens did not repair the call. Only the separate saved-call review may do that.
+    assert.equal(measured.toolCalls[0].reportedOutcome, "unknown");
+    const day = measured.toolCalls[0].startedAt.slice(0, 10);
+    await page.locator("#closeContextSidebar").click(); await navigateMain(page, "settings"); await navigateSettings(page, "data");
+    await page.locator("#recollectActivity").click();
+    await page.locator(`#recollectSources input[value="${measured.sourceSessionId}"]`).check();
+    await page.locator("#recollectFrom").fill(day); await page.locator("#recollectTo").fill(day);
+    await page.locator("#recollectCorrections").check();
+    const proposed = await review(page.locator("#recollectPreview"), "/api/recollection/preview", page.locator("#recollectContinue"));
+    assert.equal(proposed.counts?.verifiedCompletions, 1, JSON.stringify(proposed.counts ?? proposed.error));
+    assert.equal(proposed.counts.records, 1);
+    await expect(page.locator("#recollectCorrectionList")).toContainText(`${(windows ? 6 * 460 * 1024 : Buffer.byteLength("only the visible reply")).toLocaleString("en-US")} bytes of returned text`);
+    assert.deepEqual((await loadBoardState(context)).evidence, [measured]);
+    const confirmed = await review(page.locator("#recollectConfirm"), "/api/recollection/confirm", page.locator("#recollectContinue"));
+    assert.equal(confirmed.phase, "complete");
+    await page.goto("about:blank"); await restart(); await page.goto(runtime.url); await ready(page); await open();
+    const [corrected] = (await loadBoardState(context)).evidence;
+    assert.equal(corrected.toolCalls[0].reportedOutcome, "succeeded"); assert.equal(corrected.toolCalls[0].toolSucceeded, true);
+    assert.equal(corrected.toolCalls[0].durationMs, Date.parse(corrected.toolCalls[0].completedAt) - Date.parse(corrected.toolCalls[0].startedAt));
+    assert.equal(corrected.toolCalls[0].returnedTextBytes, windows ? 6 * 460 * 1024 : Buffer.byteLength("only the visible reply"));
+    assert.deepEqual(corrected.usageCalls, measured.usageCalls); assert.deepEqual(await pins(), before);
+});
+
+for (const frontend of ["react", "bundled"]) test(`one interaction checks its approved chat log without the accounting file (${frontend})`, { timeout: 90000 }, async t => {
+    const text = "Retrieve the invented project schedule.", run = "schedule-run", msg = "schedule-prompt", model = "example", turnId = "schedule-turn";
+    const event = (type, data) => ({ id: randomUUID(), type, data });
+    const receipt = (apiCallId, inputTokens, outputTokens) => event("session.usage_record", { usage: { interactionId: run, apiCallId, model, inputTokens, outputTokens } });
+    const batch = [event("user.message", { interactionId: run, messageId: msg, delivery: "idle", content: text }),
+        event("assistant.message", { interactionId: run, originatingMessageId: msg, turnId, model, apiCallId: "lookup", toolRequests: [{ toolCallId: "retrieve" }] }),
+        event("tool.execution_start", { toolName: "workiq-retrieve", toolCallId: "retrieve", turnId, arguments: { query: "invented" } }),
+        event("tool.execution_complete", { toolCallId: "retrieve", success: false, error: { code: "Timeout", message: "The request timed out." } }),
+        receipt("lookup", 85000, 655), event("assistant.message", { interactionId: run, originatingMessageId: msg, turnId, model,
+            apiCallId: "answer", phase: "final_answer", toolRequests: [], content: "The request timed out." }), receipt("answer", 200, 3),
+        event("assistant.turn_end", { turnId }), event("user.message", { interactionId: "new-run", messageId: "new", delivery: "idle", content: "A distinct invented request." }),
+        event("tool.execution_start", { toolCallId: "unmeasured", toolName: "workiq-fetch", arguments: { entityUrls: ["/me/messages"] } }),
+        event("tool.execution_complete", { toolCallId: "unmeasured", success: true })];
+    batch.splice(5, 0, ...Array.from({ length: 12 }, (_, i) => receipt(`follow-${i}`, 84000, 1000)));
+    batch.find(e => e.data.usage?.apiCallId === "answer").data.usage = receipt("answer", 92000, 564).data.usage;
+    const lookupEvent = batch[1].id;
+    if (frontend === "react") {
+        batch.splice(4, 0, event("tool.execution_start", { toolName: "invented-image", toolCallId: "auxiliary" }),
+            event("tool.execution_complete", { toolCallId: "auxiliary", success: true,
+                result: { content: "x".repeat(1100 * 1024) }, toolUsage: { requestId: "image-service", model, totalTokens: 42 } }));
+    } else {
+        batch.splice(4, 0, event("tool.execution_start", { toolName: "invented-image", toolCallId: "auxiliary" }),
+            event("tool.execution_complete", { toolCallId: "auxiliary", success: false,
+                error: { code: "Unavailable", message: "x".repeat(1100 * 1024) },
+                toolUsage: { requestId: "image-service", model, totalTokens: 42 } }));
+        batch.splice(1, 0, event("session.binary_asset", { mimeType: "image/png", data: "x".repeat(1100 * 1024) }));
+        batch.unshift(...batch.splice(-3));
+        batch.push(event("session.shutdown", {}));
+    }
+    const now = Date.now();
+    const activityEvents = batch.map((e, n) => ({ ...e, timestamp: new Date(now - 30000 + n * 100).toISOString() }));
+    const { page, context, runtime, sessionId, sessionRoot, home, mutations, restart } = await setup(t, { frontend, profile: true, legacySource: true, activityEvents,
+        beforeStart: async (ctx, id) => {
+            const collector = await createCollector(ctx, { timers: false });
+            try { await collector.collectNow(); } finally { await collector.close(); }
+            // A pre-metering WIRE copy: the chat still contains every original, but its saved
+            // interaction and compact checkpoint predate the first model request's correlation field.
+            await replaceEvidence(ctx, current => ({ records: current.map(r => {
+                if (r.userPrompt.text !== text) return r;
+                assert.equal(r.usageCalls.length, 14);
+                const { usageCalls, ...older } = r; return { ...older, usageGap: "unverified-model-call" };
+            }) }));
+            const dir = path.join(ctx.dataDir, "collector"), index = JSON.parse(await readFile(path.join(dir, "index.json")));
+            const file = path.join(dir, index.fingerprint, id + ".json"), checkpoint = JSON.parse(await readFile(file));
+            const reply = checkpoint.events.find(e => e.id === lookupEvent);
+            reply.data.wireOriginalModel.apiCallId = null;
+            await writeFile(file, JSON.stringify(checkpoint));
+        } });
+    await page.goto(runtime.url); await ready(page);
+    await chooseTheme(page, frontend === "react" ? "dark" : "light");
+    if (frontend === "react") await page.setViewportSize({ width: 390, height: 844 });
+    const open = async needle => {
+        await navigateMain(page, "analyze"); await ready(page);
+        const card = page.locator("#activityList .request-row").filter({ hasText: needle });
+        await card.getByRole("link", { name: /^Model tokens:/ }).click();
+        return page.getByRole("dialog", { name: "Interaction" }).getByRole("region", { name: "Token usage" });
+    };
+    const dialog = page.locator("#usageCountDialog"), close = page.locator("#usageCountClose"), save = page.locator("#usageCountConfirm");
+    const before = await loadBoardState(context), configFile = path.join(context.dataDir, "collector", "config.json"), cfg = await readFile(configFile);
+    const root = new URL(runtime.url).origin, headers = { Origin: root, "X-Wire-Session-Protocol": "1" };
+    const otherPanel = async (route, data) => page.request.post(root + route, { headers, data });
+    headers["X-Board-Capability"] = (await (await otherPanel("/api/session", {})).json()).capability;
+    const otherId = before.evidence.find(r => r.userPrompt.text === text).scenarioId;
+    const namedCheck = { source: "chat-log", scenarioId: otherId };
+    const notices = await open("A distinct invented request.");
+    await notices.getByRole("button", { name: "Check this chat log" }).click();
+    await expect(dialog).toBeVisible(); await expect(page.locator("#usageCountTitle")).toHaveText("No count to save");
+    await expect(save).toBeHidden(); await close.click(); await page.locator("#closeContextSidebar").click();
+    if (frontend === "react") {
+        const db = new DatabaseSync(path.join(home, "data.db")), accounts = db.prepare("SELECT id,github_account_id FROM projects").all();
+        const opened = [], realOpen = fs.open;
+        let unrelated = false, changeSelected = false;
+        const spy = t.mock.method(fs, "open", (file, ...args) => {
+            if (path.basename(String(file)) === "events.jsonl") {
+                opened.push(file);
+                if (!unrelated) {
+                    db.prepare("INSERT INTO sessions(id,title,session_type,archived_at) VALUES(?,?,?,?)")
+                        .run(randomUUID(), "Unrelated invented chat", "general_chat", new Date().toISOString());
+                    unrelated = true;
+                }
+                if (changeSelected) {
+                    db.prepare("UPDATE sessions SET archived_at=? WHERE id=?").run(new Date().toISOString(), sessionId);
+                    changeSelected = false;
+                }
+            }
+            return realOpen(file, ...args);
+        });
+        syncBuiltinESMExports();
+        try {
+            const checked = await otherPanel("/api/usage-records/preview", namedCheck), membershipReview = await checked.json();
+            assert.ok(unrelated);
+            assert.equal(checked.status(), 200, membershipReview.error);
+            assert.ok(membershipReview.operationId); assert.equal(membershipReview.counts.tokens, 1198219);
+            assert.equal(new Set(opened.map(String)).size, 1, "Only the chosen chat's journal is read");
+            changeSelected = true;
+            const moved = await otherPanel("/api/usage-records/confirm", { source: "chat-log", operationId: membershipReview.operationId, confirmed: true });
+            assert.equal(changeSelected, false);
+            assert.equal(moved.status(), 409);
+            assert.equal((await moved.json()).recollection.outcome, "not-saved");
+            assert.deepEqual((await loadBoardState(context)).evidence, before.evidence);
+            db.prepare("UPDATE sessions SET archived_at=NULL WHERE id=?").run(sessionId);
+            const accountReview = await (await otherPanel("/api/usage-records/preview", namedCheck)).json();
+            assert.ok(accountReview.operationId);
+            opened.length = 0;
+            db.prepare("UPDATE projects SET github_account_id='default'").run();
+            const refused = await otherPanel("/api/usage-records/confirm", { source: "chat-log", operationId: accountReview.operationId, confirmed: true });
+            assert.equal(refused.status(), 409);
+            assert.deepEqual(opened, [], "A changed profile is refused before reopening the chat");
+        } finally {
+            spy.mock.restore(); syncBuiltinESMExports();
+            const restore = db.prepare("UPDATE projects SET github_account_id=? WHERE id=?");
+            for (const row of accounts) restore.run(row.github_account_id, row.id);
+            db.close();
+        }
+    }
+    const reading = await open(text), check = reading.getByRole("button", { name: "Check this chat log" });
+    await check.focus(); await page.keyboard.press("Enter");
+    await expect(close).toBeFocused(); await expect(page.locator("#usageCountSummary")).toHaveText("1,198,219 tokens across 14 model calls");
+    await expect(page.locator("#usageCountTarget")).toHaveText(text);
+    await page.locator("#usageCountCalls summary").click();
+    await expect(page.locator("#usageCountCalls li")).toHaveCount(14);
+    await expect(page.locator("#usageCountCalls li").first()).toHaveText("example · 85,655 tokens");
+    await capture(page, `one-chat-count-${frontend}`);
+    assert.ok(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth + 1));
+    await expect(save).toHaveText("Save count");
+    assert.deepEqual((await loadBoardState(context)).evidence, before.evidence);
+    await page.keyboard.press("Escape"); await expect(check).toBeFocused();
+    await check.click(); await expect(save).toBeVisible();
+    const log = path.join(sessionRoot, sessionId, "events.jsonl"), original = await readFile(log);
+    await appendFile(log, JSON.stringify({ ...event("session.info", {}), timestamp: new Date().toISOString() }) + "\n");
+    await save.click(); await expect(page.locator("#usageCountTitle")).toHaveText("Nothing was saved");
+    assert.deepEqual((await loadBoardState(context)).evidence, before.evidence);
+    await close.click(); await page.locator("#closeContextSidebar").click();
+    const refreshed = page.waitForResponse(r => new URL(r.url()).pathname === "/api/collection/now");
+    await page.locator("#analyzeRefresh").click(); await refreshed; await ready(page);
+    assert.equal((await loadBoardState(context)).evidence.find(r => r.userPrompt.text === text).usageCalls?.length ?? 0, 0);
+    const retry = await open(text); await retry.getByRole("button", { name: "Check this chat log" }).click();
+    await expect(save).toBeVisible();
+    const other = await (await otherPanel("/api/usage-records/preview", namedCheck)).json();
+    assert.ok(other.operationId);
+    const confirmPath = url => url.pathname === "/api/usage-records/confirm";
+    if (frontend === "react") await page.route(confirmPath, async route => { await route.fetch(); await route.abort(); });
+    await save.click();
+    if (frontend === "react") {
+        await expect(page.locator("#usageCountTitle")).toHaveText("Result not yet confirmed");
+        const retainedReceipt = await page.evaluate(() => JSON.parse(sessionStorage.getItem("workiq-evidence.chat-log-count-operation")));
+        assert.deepEqual(Object.keys(retainedReceipt).sort(), ["bookmark", "operationId", "receiptToken"]);
+        assert.match(retainedReceipt.bookmark, /^interaction-bookmark-v1-[0-9a-f]{32}$/);
+        await page.unroute(confirmPath);
+        await page.goto(runtime.url); await ready(page);
+        const reopened = await open(text);
+        await reopened.getByRole("button", { name: "Check saved count" }).click();
+        const held = Promise.withResolvers(), readingStatus = Promise.withResolvers(), statusPath = url => url.pathname === "/api/usage-records/status";
+        t.after(() => held.resolve());
+        await page.route(statusPath, async route => {
+            const result = await route.fetch(); readingStatus.resolve(); await held.promise; await route.fulfill({ response: result });
+        }, { times: 1 });
+        await page.locator("#usageCountCheck").click(); await readingStatus.promise;
+        await close.click(); await page.locator("#closeContextSidebar").click();
+        const different = await open("A distinct invented request.");
+        await different.getByRole("button", { name: "Check earlier save" }).click();
+        await expect(dialog).toContainText("won't read or change the interaction you're viewing");
+        const delivered = page.waitForResponse(r => statusPath(new URL(r.url())));
+        held.resolve(); await (await delivered).finished();
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        await expect(page.locator("#usageCountTitle")).toHaveText("Result not yet confirmed");
+        await close.click(); await page.goto(runtime.url); await ready(page);
+        await (await open(text)).getByRole("button", { name: "Check saved count" }).click();
+        await page.locator("#usageCountCheck").click();
+    }
+    await expect(page.locator("#usageCountTitle")).toHaveText("Token count saved"); await close.click();
+    await expect(reading).toContainText("1,198,219 tokens");
+    const stale = await otherPanel("/api/usage-records/confirm", { source: "chat-log", operationId: other.operationId, confirmed: true });
+    assert.equal(stale.status(), 409);
+    assert.equal((await stale.json()).recollection.outcome, "not-saved");
+    const already = await (await otherPanel("/api/usage-records/preview", namedCheck)).json();
+    assert.equal(already.operationId, undefined); assert.equal(already.counts.interactions, 0);
+    await page.goto("about:blank"); await restart(); await page.goto(runtime.url); await ready(page);
+    const later = frontend === "react" ? event("assistant.message", { interactionId: "new-run", originatingMessageId: msg, turnId: "new-turn",
+        model, apiCallId: "new-model-call", phase: "final_answer", toolRequests: [] }) : event("session.info", {});
+    later.timestamp = new Date().toISOString();
+    await appendFile(log, JSON.stringify(later) + "\n");
+    const again = page.waitForResponse(r => new URL(r.url()).pathname === "/api/collection/now");
+    await page.locator("#analyzeRefresh").click(); await again; await ready(page);
+    await expect(await open(text)).toContainText("1,198,219 tokens");
+    await expect(reading.getByRole("button", { name: "Check this chat log" })).toHaveCount(0);
+    const saved = await loadBoardState(context);
+    assert.equal(saved.evidence.find(r => r.userPrompt.text === text).usageCalls.length, 14);
+    assert.equal(Object.keys(saved.usageRecordCounts.operations).length, 1);
+    assert.equal(saved.evidence.find(r => r.userPrompt.text !== text).usageCalls?.length ?? 0, 0);
+    assert.deepEqual(await readFile(configFile), cfg); assert.equal(mutations.filter(m => m.path.includes("configure")).length, 0);
+    assert.equal((await readFile(log)).subarray(0, original.length).equals(original), true);
+    if (frontend === "bundled") {
+        await appendFile(log, JSON.stringify({ ...event("assistant.turn_start", { turnId: "resumed" }), timestamp: new Date().toISOString() }) + "\n");
+        await page.locator("#closeContextSidebar").click();
+        const response = page.waitForResponse(r => new URL(r.url()).pathname === "/api/collection/now");
+        await page.locator("#analyzeRefresh").click(); await response; await ready(page);
+        const changed = await open(text);
+        await expect(changed).toContainText("New activity no longer matches the count verified from this chat log.");
+    } else {
+        await appendFile(log, [later, { ...event("assistant.message", { content: "x".repeat(1100 * 1024) }), timestamp: new Date().toISOString() }]
+            .map(e => JSON.stringify(e) + "\n").join(""));
+        await page.locator("#closeContextSidebar").click();
+        const response = page.waitForResponse(r => new URL(r.url()).pathname === "/api/collection/now");
+        await page.locator("#analyzeRefresh").click(); await response; await ready(page);
+        const unknown = await open("A distinct invented request.");
+        await unknown.getByRole("button", { name: "Check this chat log" }).click();
+        await expect(page.locator("#usageCountTitle")).toHaveText("No count to save");
+        await expect(page.locator("#usageCountReasons")).toContainText("complete chat log could not be checked");
+        await expect(save).toBeHidden();
+        const old = (await loadBoardState(context)).evidence.find(r => r.userPrompt.text === text);
+        assert.equal(old.usageCalls?.length, 14, "An unrelated missing region does not refute an already verified total");
+        await close.click(); await page.locator("#closeContextSidebar").click();
+        await appendFile(log, JSON.stringify({ ...event("assistant.message", { ...later.data, apiCallId: "lookup" }), timestamp: new Date().toISOString() }) + "\n");
+        const contested = page.waitForResponse(r => new URL(r.url()).pathname === "/api/collection/now");
+        await page.locator("#analyzeRefresh").click(); await contested; await ready(page);
+        assert.equal((await loadBoardState(context)).evidence.find(r => r.userPrompt.text === text).usageCalls?.length ?? 0, 0,
+            "The later run cannot reuse an already counted model request ID");
+    }
+});
+
+for (const frontend of ["react", "bundled"]) test(`the interaction reader continues a large approved chat only on request, including verification before save (${frontend})`, { timeout: 90000 }, async t => {
+    const text = "Retrieve the invented warehouse schedule.", run = "large-run", msg = "large-prompt", model = "example", turnId = "large-turn";
+    const event = (type, data) => ({ id: randomUUID(), timestamp: new Date().toISOString(), type, data });
+    const receipt = (apiCallId, inputTokens) => event("session.usage_record", { usage: { model, interactionId: run, apiCallId, inputTokens, outputTokens: 2 } });
+    const reply = (apiCallId, extra) => event("assistant.message", { apiCallId, model, interactionId: run, originatingMessageId: msg, turnId, ...extra });
+    const padding = "x".repeat(900 * 1024);
+    const activityEvents = [...Array.from({ length: frontend === "react" ? 850 : 0 }, () => event("system.notification", {})),
+        event("user.message", { content: text, messageId: msg, interactionId: run, delivery: "idle" }),
+        reply("lookup", { toolRequests: [{ toolCallId: "read" }] }), event("tool.execution_start", { toolCallId: "read", turnId, toolName: "workiq-retrieve", arguments: { query: "invented" } }),
+        event("tool.execution_complete", { success: false, toolCallId: "read" }), receipt("lookup", 30),
+        ...Array.from({ length: 38 }, () => event("invented.padding", { padding })),
+        reply("answer", { phase: "final_answer", toolRequests: [] }), receipt("answer", 60), event("assistant.turn_end", { turnId })];
+    const lookupReceipt = activityEvents.find(e => e.type === "session.usage_record");
+    if (frontend === "react") activityEvents.splice(-3, 0, activityEvents.find(e => e.type === "assistant.message"), lookupReceipt);
+    else {
+        const start = activityEvents.find(e => e.type === "user.message"), end = activityEvents.at(-1);
+        const [delayed] = activityEvents.splice(-2, 1);
+        activityEvents.push(event("session.completion_receipt", { schemaVersion: 1, stopReason: "natural",
+            eventRange: { startEventId: start.id, endEventId: end.id }, sourceEventId: end.id }));
+        delayed.timestamp = new Date(Date.parse(activityEvents.at(-1).timestamp) + 1).toISOString();
+        activityEvents.push(delayed);
+    }
+    const { page, context, runtime, sessionId, sessionRoot, restart } = await setup(t, { frontend, profile: true, legacySource: true, activityEvents,
+        beforeStart: async (ctx, id) => {
+            const collector = await createCollector(ctx, { timers: false });
+            try { for (let n = 0; n < 16; n++) if (!(await collector.collectNow()).metrics.backlogBytes) break; }
+            finally { await collector.close(); }
+            await replaceEvidence(ctx, records => ({ records: records.map(({ usageCalls, ...record }) => {
+                assert.equal(usageCalls.length, 2); return record;
+            }) }));
+            const dir = path.join(ctx.dataDir, "collector"), index = JSON.parse(await readFile(path.join(dir, "index.json")));
+            const file = path.join(dir, index.fingerprint, id + ".json"), checkpoint = JSON.parse(await readFile(file));
+            // This copy predates receipt retention: only the full journal can recover the older count.
+            checkpoint.events = checkpoint.events.filter(e => e.id !== lookupReceipt.id);
+            await writeFile(file, JSON.stringify(checkpoint));
+        } });
+    const log = path.join(sessionRoot, sessionId, "events.jsonl"), size = (await fs.stat(log)).size;
+    assert.ok(size > 32 * 1024 ** 2 && size < 64 * 1024 ** 2);
+    const read = () => loadBoardState(context), response = action => page.waitForResponse(r => new URL(r.url()).pathname === "/api/usage-records/" + action);
+    await page.goto(runtime.url); await ready(page); await navigateMain(page, "analyze");
+    await page.locator("#activityList").getByRole("link", { name: /^Model tokens:/ }).click();
+    const open = page.getByRole("button", { name: "Check this chat log" }), dialog = page.locator("#usageCountDialog");
+    const next = dialog.getByRole("button", { name: "Read next part", exact: true }), save = dialog.getByRole("button", { name: "Save count", exact: true });
+    const click = async (control, action) => {
+        const [r] = await Promise.all([response(action), control.click()]); const value = await r.json(); assert.equal(r.status(), 200, value.error); return value;
+    };
+    const before = await read(), first = await click(open, "preview");
+    assert.equal(first.phase, "reading", "One check cannot establish a total before reading the other side of the byte boundary");
+    assert.equal(first.counts, undefined); assert.equal(first.steps, undefined);
+    assert.ok(first.progress.remainingBytes > 0 && first.progress.bytesRead <= 32 * 1024 ** 2);
+    await expect(next).toBeVisible(); await expect(save).toBeHidden();
+    await expect(dialog).toContainText("Nothing has been saved");
+    await capture(page, `chat-part-${frontend}`);
+    const cancelled = response("cancel"); await dialog.getByRole("button", { name: "Cancel", exact: true }).click(); await cancelled;
+    await expect(open).toBeFocused();
+    let part = await click(open, "preview"), settled = before, sibling;
+    assert.notEqual(part.operationId, first.operationId);
+    const oldLink = page.locator("#activityList .request-row").filter({ hasText: text }).getByRole("link", { name: /^Model tokens:/ });
+    const refresh = async () => {
+        const refreshed = page.waitForResponse(r => new URL(r.url()).pathname === "/api/collection/now");
+        await page.locator("#analyzeRefresh").click(); assert.equal((await refreshed).status(), 200); await ready(page);
+    };
+    if (frontend === "react") {
+        const second = { interactionId: "inventory-run", originatingMessageId: "inventory-prompt", turnId: "inventory-turn", model };
+        const appended = [event("user.message", { content: "Check the invented inventory.", messageId: second.originatingMessageId,
+            interactionId: second.interactionId, delivery: "queued" }),
+            event("assistant.message", { ...second, apiCallId: "inventory-lookup", toolRequests: [{ toolCallId: "inventory" }] }),
+            event("tool.execution_start", { toolCallId: "inventory", turnId: second.turnId, toolName: "workiq-retrieve", arguments: { query: "stock" } }),
+            event("tool.execution_complete", { success: true, toolCallId: "inventory" }),
+            event("session.usage_record", { usage: { model, interactionId: second.interactionId, apiCallId: "inventory-lookup", inputTokens: 6, outputTokens: 2 } }),
+            event("assistant.message", { ...second, apiCallId: "inventory-answer", phase: "final_answer", toolRequests: [] }),
+            event("session.usage_record", { usage: { model, interactionId: second.interactionId, apiCallId: "inventory-answer", inputTokens: 2, outputTokens: 1 } }),
+            event("assistant.turn_end", { turnId: second.turnId })];
+        await appendFile(log, appended.map(e => JSON.stringify(e) + "\n").join(""));
+        const [refusal] = await Promise.all([response("preview"), next.click()]);
+        assert.equal(refusal.status(), 409); await expect(save).toBeHidden();
+        await expect(dialog).toContainText("changed"); assert.equal((await read()).revision, before.revision);
+        const realOpen = fs.open, journalOpens = [];
+        const spy = t.mock.method(fs, "open", (name, ...args) => {
+            if (path.resolve(String(name)) === log) journalOpens.push(name);
+            return realOpen(name, ...args);
+        });
+        syncBuiltinESMExports();
+        try {
+            const retry = await click(dialog.getByRole("button", { name: "Check again" }), "preview");
+            assert.equal(retry.operationId, undefined);
+            await expect(dialog).toContainText("Refresh");
+            assert.equal(journalOpens.length, 0, "A fresh check can see the saved cursor is behind without rereading the chat");
+        } finally { spy.mock.restore(); syncBuiltinESMExports(); }
+        await dialog.getByRole("button", { name: "Close", exact: true }).click(); await page.locator("#closeContextSidebar").click();
+        await refresh(); settled = await read();
+        assert.equal(settled.evidence.length, 2);
+        assert.equal(settled.evidence.find(r => r.userPrompt.text === text).usageCalls?.length ?? 0, 0);
+        sibling = settled.evidence.find(r => r.userPrompt.sourceEventId === appended[0].id);
+        assert.deepEqual(sibling.usageCalls.map(c => c.apiCallId).sort(), ["inventory-answer", "inventory-lookup"]);
+        await oldLink.click(); const fresh = await click(open, "preview");
+        assert.notEqual(fresh.operationId, part.operationId); part = fresh;
+    }
+    const preview = await click(next, "preview");
+    assert.equal(preview.operationId, part.operationId);
+    assert.equal(preview.expiresAt, part.expiresAt);
+    await expect(dialog).toContainText("94 tokens across 2 model calls");
+    assert.equal((await read()).revision, settled.revision);
+    const verifying = await click(save, "confirm");
+    assert.equal(verifying.phase, "verifying"); assert.equal(verifying.counts, undefined);
+    assert.ok(verifying.progress.bytesRead <= 32 * 1024 ** 2 && verifying.progress.remainingBytes > 0);
+    assert.equal((await read()).usageRecordCounts?.operations?.[part.operationId], undefined);
+    await expect(save).toBeHidden();
+    const finish = dialog.getByRole("button", { name: "Verify next part" });
+    await expect(finish).toBeVisible();
+    await expect(dialog).toContainText("WIRE will save the count if the full log still matches");
+    await capture(page, `chat-verification-${frontend}`);
+    if (frontend === "bundled") {
+        const stopped = response("cancel"); await page.keyboard.press("Escape"); await stopped;
+        await page.goto(runtime.url); await ready(page); await navigateMain(page, "analyze");
+        await page.locator("#activityList").getByRole("link", { name: /^Model tokens:/ }).click();
+        await page.getByRole("button", { name: "Check saved count" }).click();
+        await expect(finish).toBeHidden(); await expect(save).toBeHidden();
+        const status = await click(dialog.getByRole("button", { name: "Check result" }), "status");
+        assert.equal(status.operationId, part.operationId); assert.equal(status.phase, "not-started");
+        const fresh = await click(dialog.getByRole("button", { name: "Check again" }), "preview");
+        assert.notEqual(fresh.operationId, part.operationId);
+        await click(next, "preview");
+        let confirmations = 0;
+        const confirmRoute = url => url.pathname === "/api/usage-records/confirm";
+        await page.route(confirmRoute, async route => {
+            confirmations++;
+            const result = await route.fetch(); assert.equal((await result.json()).phase, "verifying");
+            await route.abort();
+        });
+        await save.click();
+        const check = dialog.getByRole("button", { name: "Check result" });
+        assert.equal((await click(check, "status")).phase, "verification-incomplete");
+        await expect(finish).toBeHidden(); await expect(save).toBeHidden();
+        await page.goto("about:blank"); await restart(); await page.goto(runtime.url); await ready(page);
+        await navigateMain(page, "analyze"); await page.locator("#activityList").getByRole("link", { name: /^Model tokens:/ }).click();
+        await page.getByRole("button", { name: "Check earlier save" }).click();
+        const afterRestart = await click(check, "status");
+        assert.equal(afterRestart.operationId, fresh.operationId); assert.equal(afterRestart.phase, "not-started");
+        assert.equal(confirmations, 1, "Checking the receipt must not repeat the lost verification");
+        assert.equal((await read()).revision, before.revision);
+        await page.unroute(confirmRoute);
+        await expect(dialog.getByRole("button", { name: "Check again" })).toBeHidden();
+        await dialog.getByRole("button", { name: "Close", exact: true }).click();
+        const final = await click(open, "preview");
+        assert.notEqual(final.operationId, fresh.operationId);
+        await click(next, "preview"); await click(save, "confirm");
+        assert.equal((await click(finish, "confirm")).counts.tokens, 94);
+        await page.goto("about:blank"); await restart(); await page.goto(runtime.url); await ready(page);
+        await appendFile(log, JSON.stringify(event("session.info", {})) + "\n");
+        await navigateMain(page, "analyze"); await refresh();
+        await oldLink.click(); await expect(page.locator("[data-reader-section=usage]")).toContainText("94 tokens");
+        await page.locator("#closeContextSidebar").click();
+        // The same reply delivered past the recorded close is not evidence that the earlier exchange stayed unchanged.
+        await appendFile(log, JSON.stringify(activityEvents.find(e => e.type === "assistant.message")) + "\n");
+        await refresh(); await oldLink.click();
+        await expect(page.locator("[data-reader-section=usage]")).toContainText("New activity no longer matches the count verified from this chat log.");
+        await click(open, "preview"); const outside = await click(next, "preview");
+        assert.equal(outside.operationId, undefined);
+        await expect(dialog).toContainText("No count to save"); await expect(save).toBeHidden();
+        return;
+    }
+    const result = await click(finish, "confirm");
+    assert.equal(result.phase, "complete"); assert.equal(result.operationId, part.operationId);
+    await dialog.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(page.locator("[data-reader-section=usage]")).toContainText("94 tokens");
+    const saved = await read();
+    assert.equal(Object.keys(saved.usageRecordCounts.operations).length, 1);
+    assert.deepEqual(saved.evidence.find(r => r.scenarioId === sibling.scenarioId), sibling);
+    await appendFile(log, JSON.stringify({ ...lookupReceipt,
+        data: { usage: { ...lookupReceipt.data.usage, inputTokens: 31 } } }) + "\n");
+    await page.locator("#closeContextSidebar").click();
+    await refresh();
+    assert.deepEqual((await read()).evidence.find(r => r.scenarioId === sibling.scenarioId).usageCalls, sibling.usageCalls);
+    await oldLink.click();
+    await click(open, "preview"); const conflict = await click(next, "preview");
+    assert.equal(conflict.operationId, undefined);
+    await expect(dialog).toContainText("Two versions of the same model token record disagree."); await expect(save).toBeHidden();
+    await page.goto("about:blank"); await restart(); await page.goto(runtime.url); await ready(page);
+    await appendFile(log, JSON.stringify(event("session.info", {})) + "\n");
+    await navigateMain(page, "analyze"); await refresh();
+    const later = await read();
+    assert.equal(later.evidence.find(r => r.userPrompt.text === text).usageCalls?.length ?? 0, 0,
+        "An unrelated append after restart cannot turn the conflicting receipt into a replacement charge");
+    assert.deepEqual(later.evidence.find(r => r.scenarioId === sibling.scenarioId).usageCalls, sibling.usageCalls);
+    await oldLink.click();
+    await expect(page.locator("[data-reader-section=usage]")).toContainText("The model token records disagree for this request.");
+});
+
+for (const kind of ["counts the model calls around", "checks hooks split across reads for", "refuses a competing hook after",
+    "keeps adjacent tool results distinct while checking", "refuses a changed tool charge on", "refuses an unconfirmed input count on", "refuses another chat's hook on"])
+test(`Check this chat log ${kind} a saved large Work IQ result`, { timeout: 30000 }, async t => {
+    const now = Date.now() - 30000, events = [], chat = randomUUID();
+    const event = (type, data) => {
+        const item = { id: randomUUID(), timestamp: new Date(now + events.length * 100).toISOString(), type, data };
+        events.push(item); return item;
+    };
+    const text = "Retrieve the invented calendar entry.", model = "example", turnId = "calendar-turn", interactionId = "calendar-run";
+    const anotherStep = kind === "checks hooks split across reads for", rival = kind === "refuses a competing hook after";
+    if (anotherStep || rival) for (let i = 0; i < (anotherStep ? 28 : 4); i++) event("session.info", { message: "x".repeat(950000) });
+    event("user.message", { content: text, delivery: "idle", messageId: "calendar-prompt", interactionId });
+    const reply = (apiCallId, data) => event("assistant.message", { apiCallId, turnId, model, interactionId, originatingMessageId: "calendar-prompt", ...data });
+    const receipt = (apiCallId, inputTokens) => event("session.usage_record", { usage: { model, interactionId, apiCallId, inputTokens, outputTokens: 2 } });
+    const consecutive = kind === "keeps adjacent tool results distinct while checking";
+    reply("lookup", { toolRequests: (consecutive ? ["calendar", "agenda"] : ["calendar"]).map(toolCallId => ({ toolCallId })) });
+    const start = event("tool.execution_start", { toolCallId: "calendar", turnId, toolName: "workiq-retrieve", arguments: { query: "calendar" } });
+    const agenda = consecutive && event(start.type, { ...start.data, toolCallId: "agenda", arguments: { query: "agenda" } });
+    let parent = start;
+    const withHooks = anotherStep || rival || kind === "counts the model calls around" || kind === "refuses another chat's hook on";
+    for (const [hookType, input] of withHooks ? [
+        ["preToolUse", { toolCalls: [{ id: "calendar", name: "workiq-retrieve", args: start.data.arguments }] }],
+        ["preMcpToolCall", { toolCallId: "calendar", serverName: "workiq", toolName: "retrieve", arguments: start.data.arguments }],
+        ["postToolUse", { toolName: "workiq-retrieve", toolArgs: start.data.arguments, toolResult: { content: "x".repeat(1100 * 1024) } }],
+    ] : []) {
+        const hookInvocationId = randomUUID(), hook = event("hook.start", { hookInvocationId, hookType, input: { sessionId: chat, ...input } });
+        hook.parentId = parent.id; parent = event("hook.end", { hookInvocationId, hookType, success: true }); parent.parentId = hook.id;
+    }
+    const done = event("tool.execution_complete", { success: true, toolCallId: "calendar", turnId,
+        result: { content: "x".repeat(1100 * 1024) }, toolUsage: { model: "tool-service", requestId: "calendar-service", totalTokens: 31 } });
+    if (kind === "counts the model calls around") done.data.toolUsage.inputTokens = 21;
+    done.parentId = parent.id;
+    const laterHook = rival && event("hook.end", { ...parent.data, hookInvocationId: randomUUID() });
+    if (agenda) event(done.type, { ...done.data, toolCallId: "agenda", toolUsage: { ...done.data.toolUsage, requestId: "agenda-service", totalTokens: 47 } }).parentId = agenda.id;
+    receipt("lookup", 35); reply("answer", { phase: "final_answer", toolRequests: [] }); receipt("answer", 6); event("assistant.turn_end", { turnId });
+    const { page, context, runtime, restart, sessionId, sessionRoot } = await setup(t, { id: chat, frontend: "react", profile: true, legacySource: true, activityEvents: events,
+        beforeStart: async ctx => {
+            const collector = await createCollector(ctx, { timers: false });
+            try {
+                let result = await collector.collectNow();
+                if (anotherStep || rival) {
+                    assert.ok(result.metrics.backlogBytes > 0);
+                    for (let n = 0; n < 8 && result.metrics.backlogBytes; n++) result = await collector.collectNow();
+                    assert.equal(result.metrics.backlogBytes, 0);
+                }
+            } finally { await collector.close(); }
+            await replaceEvidence(ctx, records => ({ records: records.map(({ usageCalls, ...record }) => {
+                const [call] = record.toolCalls;
+                assert.deepEqual(usageCalls.map(c => [c.apiCallId, c.tokens.input, c.tokens.output]), [["lookup", 35, 2], ["answer", 6, 2]]);
+                assert.equal(call.completionEventId, done.id); assert.equal(call.toolTokenReceipt.total, 31);
+                if (consecutive) assert.deepEqual(record.toolCalls.map(c => c.toolTokenReceipt.total), [31, 47]);
+                let saved;
+                if (kind === "counts the model calls around") {
+                    assert.equal(call.toolTokenReceipt.input, 21); saved = { input: null };
+                } else if (kind === "refuses an unconfirmed input count on") saved = { input: 0 };
+                else if (kind === "refuses a changed tool charge on") saved = { total: 32 };
+                return saved ? { ...record, toolCalls: [{ ...call, toolTokenReceipt: { ...call.toolTokenReceipt, ...saved } }] } : record;
+            }) }));
+        } });
+    const wrongHook = kind === "refuses another chat's hook on";
+    if (wrongHook || rival) {
+        const log = path.join(sessionRoot, sessionId, "events.jsonl"), original = await readFile(log, "utf8");
+        const hook = laterHook || events.find(e => e.type === "hook.start" && e.data.hookType === "postToolUse");
+        const changed = { ...hook, data: rival ? { ...hook.data, hookInvocationId: parent.data.hookInvocationId }
+            : { ...hook.data, input: { ...hook.data.input, sessionId: randomUUID() } } };
+        assert.ok(original.includes(JSON.stringify(hook)));
+        await writeFile(log, original.replace(JSON.stringify(hook), JSON.stringify(changed)));
+    }
+    const [before] = (await loadBoardState(context)).evidence;
+    await page.goto(runtime.url); await ready(page); await navigateMain(page, "analyze");
+    await page.locator("#activityList").getByRole("link", { name: /^Model tokens:/ }).click();
+    await page.getByRole("button", { name: "Check this chat log" }).click();
+    const dialog = page.locator("#usageCountDialog");
+    const save = dialog.getByRole("button", { name: "Save count", exact: true });
+    if (kind.startsWith("refuses")) {
+        await expect(dialog).toContainText(wrongHook || rival ? "couldn't match a large tool hook" : "does not match the saved call or its tool token record");
+        await expect(save).toBeHidden();
+        assert.deepEqual((await loadBoardState(context)).evidence, [before]); return;
+    }
+    if (anotherStep) {
+        assert.ok((await fs.stat(path.join(sessionRoot, sessionId, "events.jsonl"))).size < 32 * 1024 ** 2,
+            "The guarded reread, not just the log size, must use this step's byte budget");
+        await expect(dialog.getByRole("button", { name: "Read next part" })).toBeVisible();
+        await expect(save).toBeHidden();
+        await dialog.getByRole("button", { name: "Read next part" }).click();
+    }
+    await expect(dialog).toContainText("45 tokens across 2 model calls");
+    await save.click();
+    if (anotherStep) {
+        await expect(dialog.getByRole("button", { name: "Verify next part" })).toBeVisible();
+        assert.deepEqual((await loadBoardState(context)).evidence, [before]);
+        await dialog.getByRole("button", { name: "Verify next part" }).click();
+    }
+    await expect(dialog).toContainText("Token count saved");
+    if (consecutive || anotherStep) {
+        if (anotherStep) {
+            await page.goto("about:blank"); await restart(); await page.goto(runtime.url); await ready(page); await navigateMain(page, "analyze");
+            await expect(page.locator("#activityList").getByRole("link", { name: /^Model tokens: 45/ })).toHaveCount(1);
+        }
+        const [after] = (await loadBoardState(context)).evidence;
+        assert.deepEqual(after.toolCalls, before.toolCalls);
+        assert.deepEqual(after.usageCalls.find(c => c.apiCallId === "lookup").linkedToolStarts, consecutive ? [start.id, agenda.id] : [start.id]);
+        return;
+    }
+    const callDetails = page.locator("[data-reader-section=activity] .reader-call-row");
+    const readAfter = async (item, expected, cold) => {
+        if (cold) {
+            await page.goto("about:blank"); await restart(); await page.goto(runtime.url); await ready(page); await navigateMain(page, "analyze");
+        } else await page.locator("#closeContextSidebar").click();
+        await appendFile(path.join(sessionRoot, sessionId, "events.jsonl"), JSON.stringify(item) + "\n");
+        const refreshed = page.waitForResponse(r => new URL(r.url()).pathname === "/api/collection/now");
+        const snapshot = page.waitForResponse(r => new URL(r.url()).pathname === "/api/snapshot" && r.ok());
+        await page.locator("#analyzeRefresh").click(); assert.equal((await refreshed).status(), 200); await (await snapshot).finished(); await ready(page);
+        await page.locator("#activityList").getByRole("link", { name: "workiq-retrieve: open call" }).click();
+        await expect(page.locator("[data-reader-section=usage]")).toContainText("45 tokens");
+        const closed = callDetails.locator('.reader-call-toggle[aria-expanded="false"]');
+        if (await closed.count()) await closed.click();
+        await expect(callDetails.locator(".technical-detail")).toContainText(expected);
+        await expect(callDetails.getByText("Requesting model call", { exact: true })).toBeVisible();
+        await expect(callDetails.locator("dd").filter({ hasText: "included in the interaction total" })).toHaveText("37 tokens (included in the interaction total)");
+    };
+    await readAfter(done, "31 tokens (input not recorded, output not recorded)", true);
+    const [after] = (await loadBoardState(context)).evidence;
+    assert.deepEqual(after.toolCalls, before.toolCalls);
+    assert.deepEqual(after.usageCalls.map(c => c.apiCallId), ["lookup", "answer"]);
+    const changed = { ...done, data: { ...done.data, toolUsage: { ...done.data.toolUsage, totalTokens: 32 } } };
+    await readAfter({ ...changed, agentId: "other-agent" }, "31 tokens", false);
+    await readAfter(changed, "The tool reported conflicting counts", false);
+    await readAfter(done, "The tool reported conflicting counts", true);
+    const [disputed] = (await loadBoardState(context)).evidence, { toolTokenReceipt, ...sameCall } = disputed.toolCalls[0];
+    assert.equal(toolTokenReceipt.conflict, true);
+    assert.deepEqual({ ...sameCall, toolTokenReceipt: before.toolCalls[0].toolTokenReceipt }, before.toolCalls[0]);
+    assert.deepEqual(disputed.usageCalls, after.usageCalls);
+});
+
+for (const duplicateEnd of [false, true]) test(`Check the model receipts around a selected tool's oversized error (duplicate completion: ${duplicateEnd})`, async t => {
+    const model = "example", interactionId = "shipment-run", messageId = "shipment-prompt", turnId = "lookup", toolCallId = "shipment";
+    const event = (type, data) => ({ type, data });
+    const reply = (apiCallId, data) => event("assistant.message", { apiCallId, interactionId, originatingMessageId: messageId, turnId, model, ...data });
+    const receipt = (apiCallId, inputTokens) => event("session.usage_record", { usage: { model, apiCallId, interactionId, inputTokens, outputTokens: 2 } });
+    const failure = event("tool.execution_complete", { success: false, toolCallId, turnId,
+        error: { code: "Unavailable", message: "OMITTED_RESPONSE_" + "x".repeat(1100 * 1024) } });
+    const activityEvents = [event("user.message", { content: "Check the invented shipment.", messageId, interactionId, delivery: "idle" }),
+        reply("request", { toolRequests: [{ toolCallId }] }), event("tool.execution_start", { toolName: "workiq-fetch", toolCallId, turnId, arguments: {} }),
+        failure, ...(duplicateEnd ? [failure] : []), receipt("request", 50),
+        reply("answer", { turnId: "finish", phase: "final_answer", content: "I couldn't retrieve the shipment." }),
+        receipt("answer", 21), event("assistant.turn_end", { turnId: "finish" })]
+        .map((e, n) => ({ ...e, id: randomUUID(), timestamp: new Date(Date.now() - 15000 + n * 100).toISOString() }));
+    const { page, context, runtime, restart } = await setup(t, { frontend: "react", profile: true, legacySource: true, activityEvents,
+        beforeStart: async ctx => {
+            const collector = await createCollector(ctx, { timers: false });
+            try { await collector.collectNow(); } finally { await collector.close(); }
+            await replaceEvidence(ctx, records => ({ records: records.map(({ usageCalls, ...record }) => {
+                assert.deepEqual(usageCalls.map(c => [c.apiCallId, c.tokens.input, c.tokens.output]), [["request", 50, 2], ["answer", 21, 2]]);
+                assert.equal(record.toolCalls[0].reportedOutcome, "unknown");
+                return record;
+            }) }));
+        } });
+    const open = async () => {
+        await page.goto(runtime.url); await ready(page); await navigateMain(page, "analyze");
+        await page.locator("#activityList").getByRole("link", { name: /^Model tokens:/ }).click();
+    };
+    const before = await loadBoardState(context), dialog = page.locator("#usageCountDialog");
+    await open(); await page.getByRole("button", { name: "Check this chat log" }).click();
+    if (duplicateEnd) {
+        await expect(dialog).toContainText("The chat log records more than one completion for the same Work IQ call.");
+        await expect(dialog.getByRole("button", { name: "Save count" })).toBeHidden();
+        assert.deepEqual((await loadBoardState(context)).evidence, before.evidence); return;
+    }
+    await expect(dialog).toContainText("75 tokens across 2 model calls");
+    assert.deepEqual((await loadBoardState(context)).evidence, before.evidence);
+    await dialog.getByRole("button", { name: "Save count", exact: true }).click(); await expect(dialog).toContainText("Token count saved");
+    await page.goto("about:blank"); await restart(); await open();
+    await expect(page.locator("[data-reader-section=usage]")).toContainText("75 tokens · 2 model calls");
+    const [saved] = (await loadBoardState(context)).evidence;
+    assert.deepEqual(saved.toolCalls, before.evidence[0].toolCalls);
+    assert.equal(saved.toolCalls[0].toolTokenReceipt, undefined); assert.doesNotMatch(JSON.stringify(saved), /OMITTED_RESPONSE_/);
+});
+
+for (const [frontend, gap] of [["react", "missing receipt"], ["bundled", "missing end"], ["react", "older prompt"], ["react", "changed window"]])
+test(`an interruption day opens the exact unmetered exchange and explains its missing count (${frontend}, ${gap})`, async t => {
+    const closed = gap !== "missing end", older = gap === "older prompt", changed = gap === "changed window";
+    const text = "Find the invented shipping delay.", model = "example", interactionId = "shipping-run", messageId = "shipping-msg";
+    const event = (type, data) => ({ type, data });
+    const reply = (apiCallId, toolCallId) => event("assistant.message", { apiCallId, originatingMessageId: messageId, interactionId, model,
+        turnId: apiCallId, toolRequests: [{ toolCallId }] });
+    const start = (turnId, toolCallId) => event("tool.execution_start", { toolName: "workiq-fetch", turnId, toolCallId, arguments: {} });
+    const first = new Date(Date.now() - (changed ? 9 : older ? 8 : 2) * 86400000).setUTCHours(12, 0, 0, 0);
+    const activityEvents = [
+        event("user.message", { content: text, messageId, interactionId, delivery: "idle" }), reply("lookup", "one"), start("lookup", "one"),
+        event("tool.execution_complete", { toolCallId: "one", success: true }),
+        event("session.usage_record", { usage: { model, apiCallId: "lookup", interactionId, inputTokens: 30, outputTokens: 2 } }),
+        reply("followup", "two"), start("followup", "two"),
+        ...(changed ? [event("session.usage_record", { usage: { model, apiCallId: "followup", interactionId, inputTokens: 7, outputTokens: 1 } })] : []),
+        closed ? event("user.message", { content: "A separate invented request.", messageId: "other-msg", interactionId: "other-run", delivery: "idle" })
+            : event("session.usage_record", { usage: { model, apiCallId: "followup", interactionId, inputTokens: 7, outputTokens: 1 } }),
+    ].map((e, n) => ({ ...e, id: randomUUID(), timestamp: new Date(first + (n >= 5 ? (older ? 7 : 1) * 86400000 : 0) + n * 100).toISOString() }));
+    const previous = changed ? [
+        event("user.message", { content: "Check the invented invoice.", messageId: "invoice", interactionId: "invoice-run", delivery: "idle" }),
+        event("assistant.message", { model, originatingMessageId: "invoice", interactionId: "invoice-run", apiCallId: "invoice-api", turnId: "invoice",
+            toolRequests: [{ toolCallId: "invoice" }] }), start("invoice", "invoice"),
+        event("session.usage_record", { usage: { model, apiCallId: "invoice-api", interactionId: "invoice-run", inputTokens: 10, outputTokens: 1 } }),
+    ].map((e, n) => ({ ...e, id: randomUUID(), timestamp: new Date(first - 86400000 + n * 100).toISOString() })) : [];
+    const { page, context, runtime } = await setup(t, { frontend, profile: true, legacySource: true, activityEvents: [...previous, ...activityEvents],
+        beforeStart: async (ctx, id) => {
+            const collector = await createCollector(ctx, { timers: false });
+            try {
+                await collector.collectNow();
+                if (older) {
+                    const config = JSON.parse(await readFile(path.join(ctx.dataDir, "collector", "config.json")));
+                    await collector.configure({ approved: true, enabled: true, appDbPath: config.appDbPath, sessionRoot: config.sessionRoot, windowDays: 7, pollSeconds: 5 });
+                }
+            } finally { await collector.close(); }
+            if (changed) {
+                await replaceEvidence(ctx, records => ({ records: records.map(r => {
+                    if (r.userPrompt.text !== text) return r;
+                    const { usageCalls, ...record } = r; assert.equal(usageCalls.length, 2); return { ...record, usageGap: "partial-receipts" };
+                }) }));
+                const dir = path.join(ctx.dataDir, "collector"), index = JSON.parse(await readFile(path.join(dir, "index.json")));
+                const file = path.join(dir, index.fingerprint, id + ".json"), checkpoint = JSON.parse(await readFile(file));
+                checkpoint.events = checkpoint.events.filter(e => e.id !== activityEvents[4].id);
+                await writeFile(file, JSON.stringify(checkpoint));
+            }
+        } });
+    const before = await loadBoardState(context), record = before.evidence.find(r => r.userPrompt.text === text);
+    if (changed) assert.deepEqual(before.evidence.find(r => r !== record).usageCalls.map(c => c.apiCallId), ["invoice-api"]);
+    assert.equal(record.toolCalls.length, 2);
+    assert.equal(record.toolCalls[1].reportedOutcome, "unknown");
+    await page.goto(runtime.url); await ready(page); await navigateMain(page, "analyze");
+    const chart = page.locator("#analyzeUsage"), slider = chart.getByRole("slider");
+    const date = chart.locator(`time[datetime="${activityEvents[6].timestamp.slice(0, 10)}"]`);
+    await date.click();
+    await expect(slider).toHaveAttribute("aria-valuetext", /Token count unavailable/);
+    await chart.locator(".token-day-date a").click();
+    const panel = page.locator(".trends-panel[data-family=usage]"), pinned = panel.locator(".trends-point");
+    await expect(pinned).toContainText("No token count available");
+    await pinned.getByRole("button", { name: "View 1 call", exact: true }).click();
+    const sheet = page.getByRole("dialog").filter({ has: page.locator(".trends-evidence-row") });
+    await expect(sheet).toContainText("has no token count");
+    const target = sheet.getByRole("link").filter({ hasText: text });
+    await expect(target).toHaveCount(1); await target.click();
+    const reader = page.locator("[data-reader-section=usage]:visible");
+    const noEnd = "The log shows the tool request, but not where the interaction ended.";
+    await expect(reader).toContainText(closed ? "Some model calls have no token counts." : noEnd);
+    const check = page.locator("#usageCountDialog");
+    if (changed) {
+        await reader.getByRole("button", { name: "Check this chat log" }).click();
+        await expect(check).toContainText("40 tokens across 2 model calls");
+        const actions = [];
+        page.on("request", r => { const url = new URL(r.url()); if (url.pathname.startsWith("/api/usage-records/")) actions.push(url.pathname.split("/").at(-1)); });
+        const peer = await page.context().browser().newPage();
+        await peer.route(url => url.origin !== new URL(runtime.url).origin, route => route.abort());
+        await peer.goto(runtime.url); await ready(peer); await navigateMain(peer, "settings"); await navigateSettings(peer, "connection");
+        await peer.locator("#collectionWindow-control").click(); await peer.getByRole("option", { name: "7 days", exact: true }).click();
+        await peer.getByRole("button", { name: "Save preferences", exact: true }).click();
+        await expect(peer.locator("#settingsMessage")).toHaveText("Preferences saved.");
+        await page.bringToFront();
+        await expect(page.locator("#collectionWindow")).toHaveValue("7", { timeout: 15000 });
+        await expect(check.getByRole("button", { name: "Save count" })).toBeHidden();
+        await expect(check).toContainText("The approved history window changed.");
+        await expect(check.getByText("40 tokens across 2 model calls")).toBeHidden();
+        await expect(check.locator("#usageCountCalls li")).toHaveCount(0);
+        assert.deepEqual(actions, ["cancel"]);
+        assert.deepEqual((await loadBoardState(context)).evidence, before.evidence, "Reconciliation must not fill a previously blank interaction entirely outside the new window");
+    }
+    if (older || changed) {
+        const open = fs.open, logOpens = [];
+        const spy = t.mock.method(fs, "open", (file, ...args) => {
+            if (path.basename(String(file)) === "events.jsonl") logOpens.push(file);
+            return open(file, ...args);
+        });
+        syncBuiltinESMExports();
+        t.after(() => { spy.mock.restore(); syncBuiltinESMExports(); assert.deepEqual(logOpens, []); });
+    }
+    if (changed) await check.getByRole("button", { name: "Check again" }).click();
+    else await reader.getByRole("button", { name: "Check this chat log" }).click();
+    await expect(check).toContainText("No count to save");
+    await expect(check).toContainText(older || changed ? "The prompt that started this interaction is outside the approved collection window."
+        : closed ? "Some model calls have no recorded token count." : noEnd);
+    await expect(check.getByRole("button", { name: "Save count" })).toBeHidden();
+    assert.deepEqual((await loadBoardState(context)).evidence, before.evidence);
+});
+
+for (const [frontend, matching] of [["react", true], ["bundled", false]]) test(`Check a stopped request when a later prompt has no delivery label (matching next prompt: ${matching})`, async t => {
+    const text = "Find the invented shipping delay.", model = "example", now = Date.now() - 15000;
+    const prompt = (content, id, delivery) => ({ type: "user.message", data: { content, messageId: id, interactionId: id, delivery } });
+    const lookup = (id, inputTokens) => [
+        { type: "assistant.message", data: { model, originatingMessageId: id, interactionId: id, apiCallId: id, turnId: id, toolRequests: [{ toolCallId: id }] } },
+        { type: "tool.execution_start", data: { toolName: "workiq-fetch", turnId: id, toolCallId: id, arguments: { entityUrls: ["/me/messages"] } } },
+        { type: "session.usage_record", data: { usage: { model, apiCallId: id, interactionId: id, inputTokens, outputTokens: 2 } } },
+    ];
+    const activityEvents = [prompt(text, "shipment", "idle"), ...lookup("shipment", 65), prompt("Open another invented task.", "separate", "queued"),
+        prompt("Find the invented invoice.", "invoice"), ...lookup("invoice", 17), { type: "session.shutdown", data: {} }]
+        .map((e, n) => ({ ...e, id: randomUUID(), timestamp: new Date(now + n * 100).toISOString() }));
+    const { page, context, runtime, restart } = await setup(t, { frontend, profile: true, legacySource: true, activityEvents,
+        beforeStart: async (ctx, id) => {
+            const collector = await createCollector(ctx, { timers: false });
+            try { await collector.collectNow(); } finally { await collector.close(); }
+            await replaceEvidence(ctx, records => ({ records: records.map(r => {
+                if (r.userPrompt.text !== text) return r;
+                const { usageCalls, ...older } = r; assert.deepEqual(usageCalls.map(c => c.apiCallId), ["shipment"]); return older;
+            }) }));
+            const dir = path.join(ctx.dataDir, "collector"), index = JSON.parse(await readFile(path.join(dir, "index.json")));
+            const file = path.join(dir, index.fingerprint, id + ".json"), checkpoint = JSON.parse(await readFile(file));
+            checkpoint.events = checkpoint.events.filter(e => e.id !== activityEvents[3].id);
+            const next = checkpoint.events.find(e => e.id === activityEvents[4].id);
+            assert.equal(next.data.wireDelivery, "queued");
+            if (!matching) next.data.wireUsageOrigin = checkpoint.events.find(e => e.id === activityEvents[0].id).data.wireUsageOrigin;
+            await writeFile(file, JSON.stringify(checkpoint));
+        } });
+    const before = await loadBoardState(context), sibling = before.evidence.find(r => r.userPrompt.text !== text);
+    assert.deepEqual(sibling.usageCalls.map(c => c.apiCallId), ["invoice"]);
+    const open = async () => {
+        await page.goto(runtime.url); await ready(page); await navigateMain(page, "analyze");
+        await page.locator("#activityList .request-row").filter({ hasText: text }).getByRole("link", { name: /^Model tokens:/ }).click();
+    };
+    const check = page.getByRole("button", { name: "Check this chat log" });
+    const peer = await page.context().browser().newPage(), attempts = [];
+    await peer.route(url => url.origin !== new URL(runtime.url).origin, route => route.abort());
+    await peer.goto(runtime.url); await ready(peer); await navigateMain(peer, "settings"); await navigateSettings(peer, "connection");
+    const pause = peer.locator("#pauseCollection"), reader = page.locator("[data-reader-section=usage]");
+    page.on("request", r => { if (new URL(r.url()).pathname.startsWith("/api/usage-records/")) attempts.push(r.url()); });
+    if (!matching) { await open(); await check.focus(); }
+    await pause.click(); await expect(peer.locator("#settingsMessage")).toHaveText("Collection paused.");
+    if (matching) await open();
+    await page.bringToFront(); await expect(page.locator("#pauseCollection")).toHaveText("Resume collection", { timeout: 15000 });
+    await expect(reader).toContainText("Chat log checks are paused."); await expect(check).toBeHidden();
+    if (!matching) await expect(reader.locator("h2")).toBeFocused();
+    await pause.click(); await expect(peer.locator("#settingsMessage")).toHaveText("Collection resumed."); await page.bringToFront();
+    await expect(page.locator("#pauseCollection")).toHaveText("Pause collection", { timeout: 15000 });
+    await expect(check).toBeVisible(); await expect(reader).not.toContainText("Chat log checks are paused.");
+    assert.deepEqual(attempts, [], "Neither Pause nor Resume starts a check or Save");
+    await check.click();
+    const dialog = page.locator("#usageCountDialog"), save = dialog.getByRole("button", { name: "Save count", exact: true });
+    if (!matching) {
+        await expect(dialog).toContainText("No count to save"); await expect(save).toBeHidden();
+        assert.deepEqual((await loadBoardState(context)).evidence, before.evidence); return;
+    }
+    await expect(dialog).toContainText("67 tokens across 1 model call"); await save.click(); await expect(dialog).toContainText("Token count saved");
+    await page.goto("about:blank"); await restart(); await open();
+    await expect(page.locator("[data-reader-section=usage]")).toContainText("67 tokens · 1 model call");
+    assert.deepEqual((await loadBoardState(context)).evidence.find(r => r.scenarioId === sibling.scenarioId), sibling);
+});
+
+for (const kind of ["matching", "different saved reply", "different recorded model", "additional request in sparse history", "conflicting saved copy"]) test(`Check the last answered turn without a separate completion receipt (${kind})`, { timeout: 30000 }, async t => {
+    const text = "Find the invented shipping manifest.", model = "example", interactionId = "shipping-run", messageId = "shipping-prompt";
+    const reply = (apiCallId, turnId, data) => ({ type: "assistant.message", data: { apiCallId, turnId, model, interactionId, originatingMessageId: messageId, ...data } });
+    const receipt = (apiCallId, inputTokens) => ({ type: "session.usage_record", data: { usage: { model, interactionId, apiCallId, inputTokens, outputTokens: 2 } } });
+    const activityEvents = [{ type: "user.message", data: { content: text, messageId, interactionId, delivery: "idle" } },
+        reply("lookup", "tool-turn", { toolRequests: [{ toolCallId: "fetch" }] }),
+        { type: "tool.execution_start", data: { toolCallId: "fetch", turnId: "tool-turn", toolName: "workiq-fetch", arguments: {} } },
+        { type: "tool.execution_complete", data: { toolCallId: "fetch", success: true } }, receipt("lookup", 73),
+        { type: "assistant.turn_start", data: { turnId: "answer-turn" } },
+        reply("answer", "answer-turn", { phase: "final_answer", content: "The manifest is ready.", toolRequests: [] }), receipt("answer", 18),
+        { type: "assistant.turn_end", data: { turnId: "answer-turn" } }]
+        .map((e, n) => ({ ...e, id: randomUUID(), timestamp: new Date(Date.now() - 15000 + n * 100).toISOString() }));
+    if (kind === "matching") activityEvents.unshift(...[
+        { type: "user.message", data: { content: "Open the separate invented note.", messageId: "older-prompt", interactionId: "older-run", delivery: "idle" } },
+        { type: "tool.execution_start", data: { toolCallId: "older-fetch", toolName: "workiq-fetch", arguments: {} } },
+    ].map((e, n) => ({ ...e, id: randomUUID(), timestamp: new Date(Date.parse(activityEvents[0].timestamp) - 2000 + n * 100).toISOString() })));
+    const { page, context, runtime, restart, sessionId, sessionRoot } = await setup(t, { frontend: "react", profile: true, legacySource: true, activityEvents,
+        beforeStart: async (ctx, id) => {
+            const collector = await createCollector(ctx, { timers: false });
+            try {
+                if (kind === "matching") {
+                    const { appDbPath, sessionRoot } = (await collector.status()).config;
+                    await collector.configure({ approved: true, enabled: true, appDbPath, sessionRoot, windowDays: 30, pollSeconds: 5, usageRecords: true });
+                }
+                await collector.collectNow();
+            } finally { await collector.close(); }
+            await replaceEvidence(ctx, records => ({ records: records.flatMap(r => {
+                if (r.userPrompt.text !== text) return [r];
+                const { usageCalls, ...record } = r; assert.equal(usageCalls.length, 2); assert.equal(record.responseTiming.status, "measured");
+                if (kind === "conflicting saved copy") return [record, { ...structuredClone(record), scenarioId: "a-shipping-copy",
+                    responseTiming: { ...record.responseTiming, completionEventId: "different-close" } }];
+                return kind === "matching" ? [{ ...structuredClone(record), scenarioId: "a-shipping-copy" }, record] : [record];
+            }) }));
+            const dir = path.join(ctx.dataDir, "collector"), index = JSON.parse(await readFile(path.join(dir, "index.json")));
+            const file = path.join(dir, index.fingerprint, id + ".json"), checkpoint = JSON.parse(await readFile(file));
+            const first = activityEvents.find(e => e.type === "session.usage_record"), final = activityEvents.find(e => e.data.phase === "final_answer");
+            if (kind === "different recorded model") {
+                const request = checkpoint.events.find(e => e.id === activityEvents[1].id);
+                assert.equal(request.data.wireOriginalModel.model, model);
+                request.data.wireOriginalModel.model = "other-recorded-model";
+            } else checkpoint.events = checkpoint.events.filter(e => e.id !== first.id);
+            if (kind === "different saved reply") checkpoint.events.find(e => e.id === final.id).id = randomUUID();
+            if (kind === "additional request in sparse history") {
+                const extra = structuredClone(checkpoint.events.find(e => e.id === activityEvents[1].id));
+                extra.id = randomUUID(); extra.data.wireOriginalModel.apiCallId = "missing-request";
+                extra.data.hasToolRequests = false; extra.data.wireToolRequestIds = [];
+                checkpoint.events.splice(checkpoint.events.findIndex(e => e.id === final.id), 0, extra);
+                delete checkpoint.events.find(e => e.id === activityEvents[1].id).data.wireOriginalModel;
+            }
+            await writeFile(file, JSON.stringify(checkpoint));
+        } });
+    const open = async () => {
+        await navigateMain(page, "analyze"); await page.locator("#activityList .request-row").filter({ hasText: text }).getByRole("link", { name: /^Model tokens:/ }).click();
+    };
+    const reader = page.locator("[data-reader-section=usage]"), dialog = page.locator("#usageCountDialog");
+    const before = await loadBoardState(context);
+    await page.goto(runtime.url); await ready(page);
+    if (kind === "matching") {
+        await assert.rejects(fs.stat(path.join(path.dirname(sessionRoot), "session-store.db")), { code: "ENOENT" });
+        await navigateMain(page, "settings"); await navigateSettings(page, "connection");
+        await page.locator("#countUsageRecords").click();
+        await expect(dialog.getByRole("heading", { name: "No counts from the token records file" })).toBeVisible();
+        const reasons = dialog.locator("#usageCountReasons");
+        await expect(reasons).toContainText("Check this chat log · 1");
+        await expect(reasons).toContainText("No records for this chat in Copilot's separate token file · 1");
+        await expect(dialog.getByRole("button", { name: "Count 1 interaction" })).toBeHidden();
+        assert.deepEqual((await loadBoardState(context)).evidence, before.evidence);
+        await dialog.getByRole("button", { name: "Close", exact: true }).click();
+    }
+    await open(); await reader.getByRole("button", { name: "Check this chat log" }).click();
+    if (kind !== "matching") {
+        await expect(dialog).toContainText("No count to save"); await expect(dialog.getByRole("button", { name: "Save count" })).toBeHidden();
+        if (kind === "additional request in sparse history") await expect(dialog).toContainText("another model request");
+        if (kind === "different recorded model") await expect(dialog).toContainText("different models");
+        if (kind === "conflicting saved copy") await expect(dialog).toContainText("Saved copies of this interaction don't agree");
+        assert.deepEqual((await loadBoardState(context)).evidence, before.evidence); return;
+    }
+    await expect(dialog).toContainText("95 tokens across 2 model calls");
+    await dialog.getByRole("button", { name: "Save count", exact: true }).click(); await expect(dialog).toContainText("Token count saved");
+    await page.goto("about:blank"); await restart(); await page.goto(runtime.url); await ready(page); await open();
+    await expect(reader).toContainText("95 tokens · 2 model calls");
+    const saved = await loadBoardState(context);
+    const changed = saved.evidence.filter(r => r.usageCalls?.length);
+    assert.deepEqual(changed.map(r => r.scenarioId), ["a-shipping-copy"], "One-chat Save changes only the opened copy");
+    for (const prior of before.evidence) {
+        const after = saved.evidence.find(r => r.scenarioId === prior.scenarioId);
+        if (after === changed[0]) assert.deepEqual(after.toolCalls, prior.toolCalls);
+        else assert.deepEqual(after, prior);
+    }
+    await page.locator("#closeContextSidebar").click();
+    await appendFile(path.join(sessionRoot, sessionId, "events.jsonl"), JSON.stringify({ id: randomUUID(), type: "assistant.turn_start",
+        timestamp: new Date().toISOString(), data: { turnId: "resumed" } }) + "\n");
+    const snapshot = page.waitForResponse(r => new URL(r.url()).pathname === "/api/snapshot" && r.ok());
+    await page.locator("#analyzeRefresh").click(); await (await snapshot).finished(); await ready(page); await open();
+    await expect(reader).toContainText("New activity no longer matches the count verified from this chat log.");
+});
+
+test("after sign-out a lost chat Save stays receipt-only even while browser storage is unreadable", { timeout: 45000 }, async t => {
+    const text = "Find the invented shipping receipt.", other = "Read the other invented receipt.";
+    const activityEvents = [text, other].flatMap((content, i) => {
+        const model = "example", turnId = `turn-${i}`, interactionId = `run-${i}`, messageId = `message-${i}`, toolCallId = `fetch-${i}`;
+        const reply = (apiCallId, data) => ({ type: "assistant.message", data: { apiCallId, model, turnId, interactionId, originatingMessageId: messageId, ...data } });
+        const receipt = apiCallId => ({ type: "session.usage_record", data: { usage: { model, interactionId, apiCallId, inputTokens: 25 + i, outputTokens: 3 } } });
+        return [{ type: "user.message", data: { content, messageId, interactionId, delivery: "idle" } },
+            reply(`lookup-${i}`, { toolRequests: [{ toolCallId }] }), { type: "tool.execution_start", data: { toolCallId, turnId, toolName: "workiq-fetch", arguments: {} } },
+            { type: "tool.execution_complete", data: { toolCallId, success: true } }, receipt(`lookup-${i}`),
+            reply(`answer-${i}`, { phase: "final_answer", toolRequests: [] }), receipt(`answer-${i}`), { type: "assistant.turn_end", data: { turnId } }];
+    }).map((e, n) => ({ ...e, timestamp: new Date(Date.now() - 15000 + n * 100).toISOString() }));
+    const { page, context, runtime } = await setup(t, { frontend: "react", profile: true, legacySource: true, activityEvents,
+        beforeStart: async ctx => {
+            const collector = await createCollector(ctx, { timers: false });
+            try { await collector.collectNow(); } finally { await collector.close(); }
+            await replaceEvidence(ctx, records => ({ records: records.map(({ usageCalls, ...record }) => { assert.equal(usageCalls.length, 2); return record; }) }));
+        } });
+    const peer = await page.context().browser().newPage();
+    await peer.route(url => url.origin !== new URL(runtime.url).origin, route => route.abort());
+    const gate = async label => {
+        const trigger = peer.locator("#wireAccountTrigger"), control = peer.locator("#wireAccountGate");
+        if (await trigger.getAttribute("aria-expanded") !== "true") await trigger.click();
+        await expect(control).toHaveText(label); await control.click();
+    };
+    const open = async needle => {
+        await navigateMain(page, "analyze");
+        await page.locator("#activityList .request-row").filter({ hasText: needle }).getByRole("link", { name: /^Model tokens:/ }).click();
+    };
+    const actions = [], countDialog = page.locator("#usageCountDialog");
+    page.on("request", r => { const url = new URL(r.url()); if (url.pathname.startsWith("/api/usage-records/")) actions.push(url.pathname.split("/").at(-1)); });
+    await page.goto(runtime.url); await ready(page); await peer.goto(runtime.url); await ready(peer);
+    await open(text); await page.getByRole("button", { name: "Check this chat log" }).click();
+    await expect(countDialog).toContainText("56 tokens across 2 model calls");
+    const committed = Promise.withResolvers(), release = Promise.withResolvers(), delivered = Promise.withResolvers();
+    t.after(() => release.resolve());
+    await page.route("**/api/usage-records/confirm", async route => {
+        const result = await route.fetch(); committed.resolve(await result.json());
+        await release.promise; await route.fulfill({ response: result }); delivered.resolve();
+    }, { times: 1 });
+    await countDialog.getByRole("button", { name: "Save count", exact: true }).click();
+    const saved = await committed.promise;
+    assert.equal(saved.phase, "complete"); await gate("Sign out of this instance");
+    await expect(page.locator("#accessShell")).toBeVisible(); await expect(countDialog).toBeHidden();
+    release.resolve(); await delivered.promise;
+    await page.evaluate(() => {
+        const get = Storage.prototype.getItem;
+        Storage.prototype.getItem = function (key) {
+            if (key === "workiq-evidence.chat-log-count-operation") throw Error("Invented temporary storage failure");
+            return get.call(this, key);
+        };
+        window.restoreCountStorage = () => { Storage.prototype.getItem = get; };
+    });
+    await gate("Sign in to WIRE"); await expect(page.locator("#accessShell")).toBeHidden();
+    await page.locator("#closeContextSidebar").click(); await ready(page); await open(other);
+    await page.getByRole("button", { name: /^Check (count receipt|this chat log)$/ }).click();
+    assert.deepEqual(actions, ["preview", "confirm"], "Unreadable receipt storage must not start a fresh check for the other interaction");
+    await expect(countDialog).toContainText("can't read the saved count receipt");
+    await expect(countDialog.getByRole("button", {name:"Save count"})).toBeHidden();
+    assert.deepEqual(actions, ["preview", "confirm"]);
+    await page.evaluate(() => window.restoreCountStorage());
+    await page.route("**/api/usage-records/status", async route => {
+        const result = await route.fetch();
+        await route.fulfill({ response: result, json: { ...await result.json(), counts: null } });
+    }, { times: 1 });
+    await countDialog.getByRole("button", { name: "Check result" }).click();
+    await expect(countDialog).toContainText("Couldn't read the result");
+    const receiptId = await page.evaluate(() => JSON.parse(sessionStorage.getItem("workiq-evidence.chat-log-count-operation"))?.operationId);
+    assert.equal(receiptId, saved.operationId);
+    await countDialog.getByRole("button", { name: "Check result" }).click();
+    await expect(countDialog).toContainText("The earlier save completed");
+    assert.deepEqual(actions, ["preview", "confirm", "status", "status"]);
+    const state = await loadBoardState(context);
+    assert.deepEqual(Object.keys(state.usageRecordCounts.operations), [saved.operationId]);
+    assert.equal(state.evidence.find(r => r.userPrompt.text === other).usageCalls?.length ?? 0, 0);
+});
 
 test("enforced React activity caps the home preview while keeping the full request, exact return and scoped report selection", { timeout: 90000 }, async t => {
     const prompt = "Compare the room booking with the invitation for the Willow workshop.\n\n> Monday: library\n> Wednesday: west stairs\n\nKeep both original dates. Do not send an invitation.";
@@ -393,7 +1468,7 @@ test("unknown access, explicit Settings entry and unavailable preference storage
     await expect(page.locator("#firstConnectionStorageNotice")).toContainText("could not be read");
     await expect(page.locator("#firstConnectionReview")).toBeEnabled();
     await page.goto(runtime.url + "#settings?section=connection&setting=source"); await ready(page);
-    await expect(page.locator("#connectionSourceSummary")).toHaveText("WIRE can't read this yet");
+    await expect(page.locator("#connectionSourceSummary")).toHaveText("Not connected");
     await expect(page.locator("#firstConnectionWelcome")).toBeHidden();
     assert.equal(mutations.length, 0);
     await page.goto(runtime.url); await ready(page);
@@ -460,7 +1535,7 @@ test("an interrupted first approval stays in Settings for read-current recovery 
 });
 
 // One invented chat the Copilot app's own records can count: two model rounds, 11,400 tokens in all.
-async function tokenRecordChat(t) {
+async function tokenRecordChat(t, { repeatedSteering = false, twoRequestsInRound = false } = {}) {
     const text = "Summarize the invented launch notes.", base = Date.now() - 120000;
     const exchange = (prompt, turns, start, callId) => [
         { type: "user.message", data: { content: prompt, delivery: "idle" } },
@@ -474,6 +1549,17 @@ async function tokenRecordChat(t) {
         { type: "assistant.turn_end", data: { turnId: turns[1] } },
     ].map((event, n) => ({ ...event, timestamp: new Date(base + start + n * 1000).toISOString() }));
     const activityEvents = exchange(text, ["a", "b"], 0, "indexed-fetch");
+    if (twoRequestsInRound) {
+        const answer = activityEvents.find(e => e.type === "assistant.message" && e.data.turnId === "b");
+        answer.data.apiCallId = "answer-first";
+        activityEvents.splice(activityEvents.indexOf(answer) + 1, 0, { ...answer, timestamp: new Date(base + 7500).toISOString(),
+            data: { ...answer.data, apiCallId: "answer-second" } });
+    }
+    if (repeatedSteering) {
+        Object.assign(activityEvents[0].data, { messageId: "launch-root", interactionId: "launch-run" });
+        activityEvents.splice(6, 0, { type: "user.message", timestamp: new Date(base + 5500).toISOString(),
+            data: { content: text, messageId: "launch-followup", interactionId: "launch-run", delivery: "steering" } });
+    }
     const fixture = await setup(t, { frontend: "react", activityEvents, profile: true });
     const { page, home, sessionId, sessionRoot } = fixture;
     const indexed = write => { const index = new DatabaseSync(path.join(home, "session-store.db")); try { write(index); } finally { index.close(); } };
@@ -713,8 +1799,226 @@ test("Browse selects exact source paths, Cancel leaves the draft alone and only 
     assert.equal(mutations.length, 1);
 });
 
+test("Call details attributes model usage only to tools the model could have started", async t => {
+    const text = "Retrieve the invented project files.", other = "Read the invented delivery note.", model = "example", interactionId = "project-run";
+    const chat = randomUUID(), operation = "q7/a+v4=", accounting = "m3/d+z8=";
+    const event = (type, data) => ({ type, data });
+    const tool = (id, turnId, totalTokens) => [
+        event("tool.execution_start", { toolName: "workiq-fetch", turnId, toolCallId: id, arguments: {} }),
+        event("tool.execution_complete", { success: true, turnId, toolCallId: id, toolUsage: {
+            requestId: id === "same-turn" ? operation : `${id}-service`, model: "tool-service", totalTokens,
+            ...(id === "same-turn" ? { accounting: { usageId: accounting, sourceSessionId: chat, sequence: 17 } } : {}),
+        } }),
+    ];
+    const receipt = (apiCallId, inputTokens, run = interactionId) => event("session.usage_record", { usage: { model, interactionId: run, apiCallId, inputTokens, outputTokens: 1 } });
+    const events = [event("user.message", { content: text, messageId: "project-prompt", interactionId, delivery: "idle" }),
+        ...tool("earlier", "fetch-turn", 3),
+        event("assistant.message", { interactionId, apiCallId: "lookup", model, turnId: "fetch-turn",
+            toolRequests: ["earlier", "same-turn", "other-turn"].map(toolCallId => ({ toolCallId })) }),
+        ...tool("same-turn", "fetch-turn", 5), ...tool("other-turn", "separate-turn", 7), receipt("lookup", 39),
+        event("assistant.message", { interactionId, apiCallId: "answer", model, turnId: "answer-turn", phase: "final_answer", content: "The files are ready." }),
+        receipt("answer", 7), event("assistant.turn_end", { turnId: "answer-turn" }),
+        event("user.message", { content: other, messageId: "delivery-prompt", interactionId: "delivery-run", delivery: "idle" }),
+        ...tool("delivery", "delivery-turn", 9),
+        event("assistant.message", { interactionId: "delivery-run", apiCallId: "late", model, turnId: "delivery-turn", toolRequests: [{ toolCallId: "delivery" }] }),
+        receipt("late", 30, "delivery-run"), event("session.shutdown", {})]
+        .map((e, n) => ({ ...e, id: randomUUID(), timestamp: new Date(Date.now() - 15000 + n * 100).toISOString() }));
+    const { page, context, runtime } = await setup(t, { id: chat, frontend: "react", profile: true, legacySource: true, activityEvents: events,
+        beforeStart: async ctx => {
+            const collector = await createCollector(ctx, { timers: false });
+            try { await collector.collectNow(); } finally { await collector.close(); }
+        } });
+    await page.goto(runtime.url); await ready(page); await navigateMain(page, "analyze");
+    await page.locator("#activityList .request-row").filter({ hasText: text }).getByRole("link", { name: /^Model tokens:/ }).click();
+    await expect(page.locator("[data-reader-section=usage]")).toContainText("48 tokens · 2 model calls");
+    for (const [id, service] of [["earlier", 3], ["same-turn", 5], ["other-turn", 7]]) {
+        const row = page.locator(`.reader-call-row[data-tool-call-id="${id}"]`);
+        const closed = row.locator('.reader-call-toggle[aria-expanded="false"]');
+        if (await closed.count()) await closed.click();
+        await expect(row.locator(".technical-detail")).toContainText(`${service} tokens`);
+        if (id === "same-turn") await expect(row.locator("dd").filter({ hasText: "included in the interaction total" })).toHaveText("40 tokens (included in the interaction total)");
+        else await expect(row.getByText("Requesting model call", { exact: true })).toBeHidden();
+    }
+    const before = await loadBoardState(context), record = before.evidence.find(r => r.userPrompt.text === text);
+    const collectorDir = path.join(context.dataDir, "collector"), index = JSON.parse(await readFile(path.join(collectorDir, "index.json")));
+    const checkpoint = await readFile(path.join(collectorDir, index.fingerprint, chat + ".json"), "utf8");
+    for (const raw of [operation, accounting]) {
+        assert.ok(!JSON.stringify(before.evidence).includes(raw) && !checkpoint.includes(raw), "The raw provider identifiers stay out of retained history");
+    }
+    assert.deepEqual(record.usageCalls.find(c => c.apiCallId === "lookup").linkedToolStarts, [events.find(e => e.type === "tool.execution_start" && e.data.toolCallId === "same-turn").id]);
+    await page.locator("#closeContextSidebar").click();
+    await page.locator("#activityList .request-row").filter({ hasText: other }).getByRole("link", { name: /^Model tokens: Unavailable/ }).click();
+    const reader = page.locator("[data-reader-section=usage]");
+    await expect(reader).toContainText("The model request was recorded after the Work IQ call started.");
+    await reader.getByRole("button", { name: "Check this chat log" }).click();
+    const dialog = page.locator("#usageCountDialog");
+    await expect(dialog).toContainText("The model request was recorded after the Work IQ call started.");
+    await expect(dialog.getByRole("button", { name: "Save count" })).toBeHidden();
+    assert.deepEqual((await loadBoardState(context)).evidence, before.evidence);
+});
+
+test("Check chats does not offer a subtotal while Copilot is still writing a model round", async t => {
+    const { page, context, runtime, base, journal, indexed, usage, tokens } = await tokenRecordChat(t);
+    await page.goto(runtime.url); await ready(page); await page.locator("#welcomeReviewSource").click();
+    const grant = page.getByRole("switch", { name: "Token records", exact: true });
+    await grant.uncheck(); await page.locator("#connectCollection").click();
+    await expect(page.locator("#settingsMessage")).toHaveText("Source approved.");
+    await tokens("Unavailable");
+    await navigateMain(page, "settings"); await openSourceEditor(page);
+    await grant.check(); await page.locator("#connectCollection").click();
+    await expect(page.locator("#settingsMessage")).toHaveText("Token records approved.");
+    const line = (type, ms, data) => JSON.stringify({ type, id: randomUUID(), timestamp: new Date(base + ms).toISOString(), data });
+    const start = line("assistant.turn_start", 20000, { turnId: "third" }), split = start.indexOf("third");
+    await appendFile(journal, line("session.info", 19000, { message: "Invented status" }) + "\n" + start.slice(0, split));
+    const check = page.locator("#countUsageRecords"), dialog = page.locator("#usageCountDialog"), before = await loadBoardState(context);
+    await check.click();
+    await expect(dialog).toContainText("The chat log ends partway through an entry.");
+    await expect(dialog.locator("#usageCountConfirm")).toBeHidden();
+    await dialog.getByRole("button", { name: "Close", exact: true }).click();
+    assert.match(await tokens("Unavailable"), /chat log ends partway through an entry/);
+    const afterRefresh = await loadBoardState(context);
+    assert.deepEqual(afterRefresh.evidence[0].toolCalls, before.evidence[0].toolCalls);
+    await navigateMain(page, "settings"); await navigateSettings(page, "connection");
+    await appendFile(journal, start.slice(split) + "\n");
+    await check.click(); await expect(dialog).toContainText("The exchange is still open");
+    await expect(dialog.locator("#usageCountConfirm")).toBeHidden(); await dialog.getByRole("button", { name: "Close", exact: true }).click();
+    await appendFile(journal, [line("assistant.message", 21000, { turnId: "third", content: "An invented update.", toolRequests: [] }),
+        line("assistant.turn_end", 22000, { turnId: "third" })].join("\n") + "\n");
+    indexed(index => usage(index, 0, 480, 20, 0, 0, new Date(base + 21004).toISOString()));
+    await check.click(); await expect(dialog).toContainText("11,900 tokens");
+    assert.deepEqual((await loadBoardState(context)).evidence, afterRefresh.evidence);
+    await dialog.getByRole("button", { name: "Count 1 interaction", exact: true }).click();
+    await expect(dialog).toContainText("Tokens counted"); await dialog.getByRole("button", { name: "Close", exact: true }).click();
+    assert.match(await tokens(/11,900/), /11,900 tokens · 3 model calls/);
+    const saved = (await loadBoardState(context)).evidence[0];
+    await appendFile(journal, line("session.info", 23000, { message: "Later status" }) + '\n{"type":');
+    assert.match(await tokens(/11,900/), /11,900 tokens · 3 model calls/);
+    assert.deepEqual((await loadBoardState(context)).evidence[0].usageCalls, saved.usageCalls, "An unfinished entry alone doesn't contest a previously verified total");
+});
+
+test("Settings counts one original interaction when two saved copies share its accounting rows", async t => {
+    const { page, context, runtime, tokens } = await tokenRecordChat(t);
+    await page.goto(runtime.url); await ready(page); await page.locator("#welcomeReviewSource").click();
+    const grant = page.getByRole("switch", { name: "Token records", exact: true });
+    await grant.uncheck(); await page.locator("#connectCollection").click(); await expect(page.locator("#settingsMessage")).toHaveText("Source approved.");
+    await tokens("Unavailable"); await navigateMain(page, "settings"); await openSourceEditor(page);
+    await grant.check(); await page.locator("#connectCollection").click(); await expect(page.locator("#settingsMessage")).toHaveText("Token records approved.");
+    const [original] = (await loadBoardState(context)).evidence, copy = { ...structuredClone(original), scenarioId: "invented-saved-copy" };
+    assert.ok(!original.usageCalls?.length);
+    await replaceEvidence(context, () => ({ records: [original, copy] }));
+    const check = page.locator("#countUsageRecords"), dialog = page.locator("#usageCountDialog");
+    await check.click();
+    await expect(dialog.locator("#usageCountSummary")).toHaveText("1 interaction in 1 chat can be counted · 11,400 tokens");
+    assert.deepEqual((await loadBoardState(context)).evidence, [original, copy]);
+    await dialog.getByRole("button", { name: "Count 1 interaction", exact: true }).click(); await expect(dialog).toContainText("Tokens counted");
+    await expect(dialog.locator("#usageCountStatus")).toHaveText("Counted 1 interaction in 1 chat · 11,400 tokens. Saved reports are unchanged.");
+    await dialog.getByRole("button", { name: "Close", exact: true }).click();
+    const saved = await loadBoardState(context);
+    assert.deepEqual(Object.values(saved.usageRecordCounts.operations).map(op => op.counts), [{ interactions: 1, chats: 1, tokens: 11400, refused: 0 }]);
+    assert.deepEqual(saved.evidence[0].usageCalls, saved.evidence[1].usageCalls);
+    assert.match(await tokens(/11,400/), /11,400 tokens · 2 model calls/);
+    await replaceEvidence(context, () => ({ records: [saved.evidence[0], copy] }));
+    await navigateMain(page, "settings"); await navigateSettings(page, "connection"); await check.click();
+    await expect(dialog).toContainText("No interaction without a total was found");
+    await expect(dialog.locator("#usageCountConfirm")).toBeHidden();
+    assert.deepEqual((await loadBoardState(context)).evidence, [saved.evidence[0], copy]);
+    await dialog.getByRole("button", { name: "Close", exact: true }).click();
+    const rival = { ...copy, toolCalls: copy.toolCalls.map(c => ({ ...c, startEventId: "different-start" })) };
+    await replaceEvidence(context, () => ({ records: [original, rival] }));
+    await check.click();
+    await expect(dialog.locator("#usageCountReasons")).toContainText("Saved copies of this interaction don't agree on the prompt, calls or timing · 1");
+    await expect(dialog.locator("#usageCountConfirm")).toBeHidden();
+    assert.deepEqual((await loadBoardState(context)).evidence, [original, rival]);
+    await dialog.getByRole("button", { name: "Close", exact: true }).click();
+    const competing = { ...structuredClone(saved.evidence[0]), scenarioId: "other-original",
+        userPrompt: { ...original.userPrompt, sourceEventId: "other-prompt", text: "An independent invented question." },
+        usageCalls: [{ ...saved.evidence[0].usageCalls[0], receiptId: "different-receipt-for-the-same-request" }] };
+    const disputed = [saved.evidence[0], competing];
+    await replaceEvidence(context, () => ({ records: disputed }));
+    await check.click();
+    await expect(dialog.locator("#usageCountReasons")).toContainText("Different prompts in this chat claim the same model charge · 2");
+    await expect(dialog.locator("#usageCountConfirm")).toBeHidden();
+    assert.deepEqual((await loadBoardState(context)).evidence, disputed);
+});
+
+test("a delegated charge cannot be credited to a prompt recorded the following day", async t => {
+    const { page, context, runtime, sessionId, base, indexed, later, tokens } = await tokenRecordChat(t);
+    const previousDay = new Date(base - 86400000).toISOString(), duringRequest = new Date(base + 5500).toISOString();
+    indexed(db => db.prepare(`INSERT INTO assistant_usage_events
+        (session_id,turn_index,agent_id,model,input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,created_at)
+        VALUES (?,0,'invented-worker','gpt-4.1',800,100,0,0,?)`).run(sessionId, previousDay));
+    const setChargeTime = at => indexed(db => assert.equal(db.prepare(
+        "UPDATE assistant_usage_events SET created_at=? WHERE session_id=? AND agent_id='invented-worker'").run(at, sessionId).changes, 1));
+    await page.goto(runtime.url); await ready(page); await page.locator("#welcomeReviewSource").click();
+    await page.locator("#connectCollection").click(); await expect(page.locator("#settingsMessage")).toHaveText("Source approved.");
+    const reason = "Copilot's token file dates a model call before this prompt.";
+    assert.ok((await tokens("Unavailable")).includes(reason));
+    const before = await loadBoardState(context), dialog = page.locator("#usageCountDialog");
+    await navigateMain(page, "settings"); await navigateSettings(page, "connection"); await page.locator("#countUsageRecords").click();
+    await expect(dialog).toContainText(reason); await expect(dialog.locator("#usageCountConfirm")).toBeHidden();
+    await dialog.getByRole("button", { name: "Close", exact: true }).click();
+    setChargeTime(duringRequest); await page.locator("#countUsageRecords").click();
+    await expect(dialog).toContainText("12,300 tokens"); assert.deepEqual((await loadBoardState(context)).evidence, before.evidence);
+    await dialog.getByRole("button", { name: "Count 1 interaction", exact: true }).click(); await expect(dialog).toContainText("Tokens counted");
+    await dialog.getByRole("button", { name: "Close", exact: true }).click();
+    assert.match(await tokens(/12,300/), /12,300 tokens · 3 model calls.*including 1 sub-agent call/);
+    setChargeTime(previousDay); await later(40000);
+    assert.ok((await tokens("Unavailable")).includes(reason));
+    const [after] = (await loadBoardState(context)).evidence;
+    assert.deepEqual(after.toolCalls, before.evidence[0].toolCalls);
+});
+
+test("the accounting file must cover both model requests in one round before it offers a total", async t => {
+    const { page, context, runtime, base, sessionId, indexed, usage, tokens, later } = await tokenRecordChat(t, { twoRequestsInRound: true });
+    await page.goto(runtime.url); await ready(page); await page.locator("#welcomeReviewSource").click();
+    await page.locator("#connectCollection").click(); await expect(page.locator("#settingsMessage")).toHaveText("Source approved.");
+    assert.match(await tokens("Unavailable"), /fewer recorded model calls than the chat log/);
+    const [before] = (await loadBoardState(context)).evidence, dialog = page.locator("#usageCountDialog");
+    const check = async () => {
+        await navigateMain(page, "settings"); await navigateSettings(page, "connection"); await page.locator("#countUsageRecords").click();
+    };
+    await check();
+    await expect(dialog).toContainText("fewer recorded model calls than the chat log");
+    await expect(dialog.locator("#usageCountConfirm")).toBeHidden();
+    await dialog.getByRole("button", { name: "Close", exact: true }).click();
+    indexed(index => usage(index, 0, 800, 50, 0, 0, new Date(base + 7504).toISOString()));
+    await check(); await expect(dialog).toContainText("12,250 tokens");
+    assert.deepEqual((await loadBoardState(context)).evidence, [before]);
+    await dialog.getByRole("button", { name: "Count 1 interaction", exact: true }).click();
+    await expect(dialog).toContainText("Tokens counted"); await dialog.getByRole("button", { name: "Close", exact: true }).click();
+    assert.match(await tokens(/12,250/), /12,250 tokens · 3 model calls/);
+    assert.deepEqual((await loadBoardState(context)).evidence[0].toolCalls, before.toolCalls);
+    indexed(index => assert.equal(index.prepare("DELETE FROM assistant_usage_events WHERE session_id=? AND created_at=?")
+        .run(sessionId, new Date(base + 7504).toISOString()).changes, 1));
+    await later(40000);
+    assert.match(await tokens("Unavailable"), /fewer recorded model calls than the chat log/);
+    await page.reload(); await ready(page); await later(45000);
+    assert.match(await tokens("Unavailable"), /fewer recorded model calls than the chat log/);
+});
+
+test("a saved accounting total no longer belongs to a prompt that Copilot's turn stopped naming", async t => {
+    const { page, context, runtime, sessionId, indexed, later, tokens, journal, base } = await tokenRecordChat(t);
+    await page.goto(runtime.url); await ready(page); await page.locator("#welcomeReviewSource").click();
+    await page.locator("#connectCollection").click(); await expect(page.locator("#settingsMessage")).toHaveText("Source approved.");
+    assert.match(await tokens(/11,400/), /Counted from the Copilot app's own per-call usage records/);
+    const [before] = (await loadBoardState(context)).evidence;
+    await appendFile(journal, JSON.stringify({ type: "assistant.turn_start", id: randomUUID(), ephemeral: true,
+        timestamp: new Date(base + 35000).toISOString(), data: { turnId: "observer-turn" } }) + "\n");
+    assert.match(await tokens(/11,400/), /Counted from the Copilot app's own per-call usage records/, "An observer entry cannot reopen an answered model round");
+    indexed(db => {
+        assert.equal(db.prepare("UPDATE turns SET user_message = ? WHERE session_id = ? AND turn_index = 0").run("An unrelated invented prompt.", sessionId).changes, 1);
+    });
+    await later(40000);
+    assert.match(await tokens("Unavailable"), /Copilot's token records no longer match this prompt/);
+    const [after] = (await loadBoardState(context)).evidence;
+    assert.deepEqual(after.toolCalls, before.toolCalls);
+    assert.equal(after.userPrompt.sourceEventId, before.userPrompt.sourceEventId);
+    await page.reload(); await ready(page); await later(45000);
+    assert.match(await tokens("Unavailable"), /Copilot's token records no longer match this prompt/);
+});
+
 test("Count tokens in chats already read checks first, counts only after a separate confirmation and checks a lost result without counting again", { timeout: 120000 }, async t => {
-    const { page, runtime, context, sessionId, exchange, indexed, usage, reply, journal, refresh, tokens } = await tokenRecordChat(t);
+    const { page, runtime, context, sessionId, exchange, indexed, usage, reply, journal, refresh, tokens } = await tokenRecordChat(t, { repeatedSteering: true });
     const sent = pathname => { const requests = []; page.on("request", r => { if (new URL(r.url()).pathname === pathname) requests.push(r); }); return requests; };
     const confirms = sent("/api/usage-records/confirm"), previews = sent("/api/usage-records/preview");
     const response = pathname => page.waitForResponse(r => new URL(r.url()).pathname === pathname);
@@ -818,4 +2122,404 @@ test("Count tokens in chats already read checks first, counts only after a separ
     const state = await loadBoardState(context);
     assert.equal(Object.keys(state.usageRecordCounts.operations).length, 2);
     assert.ok(state.evidence.every(r => r.usageCalls?.every(c => c.source === "copilot-usage-index") && r.usageGap === null));
+});
+
+// One closed exchange: a Work IQ call and one receipt per model request.
+function exchange(label, ago, receipts) {
+    const time = step => new Date(Date.now() - ago + step * 100).toISOString(), interactionId = randomUUID(), turnId = `${label}-turn`;
+    const prompt = { id: `${label}-prompt`, type: "user.message", timestamp: time(0), data: { interactionId, content: `Find the invented ${label} notes.` } };
+    const end = { id: `${label}-end`, type: "assistant.turn_end", timestamp: time(9), data: { turnId } };
+    return [prompt,
+        ...receipts.flatMap(([input, output], i) => [
+            { id: `${label}-reply-${i}`, type: "assistant.message", timestamp: time(1 + i), data: { interactionId, turnId, apiCallId: `${label}-api-${i}`,
+                toolRequests: i ? [] : [{ toolCallId: `${label}-call` }] } },
+            ...(i ? [] : [
+                { id: `${label}-start`, type: "tool.execution_start", timestamp: time(1), data: { toolName: "workiq-fetch", mcpServerName: "workiq", mcpToolName: "fetch",
+                    toolCallId: `${label}-call`, turnId, arguments: { entityUrls: ["/me/messages"] } } },
+                { id: `${label}-complete`, type: "tool.execution_complete", timestamp: time(2), data: { interactionId, toolCallId: `${label}-call`, success: true, result: { content: "abcd" } } }]),
+            { id: `${label}-receipt-${i}`, type: "session.usage_record", timestamp: time(5 + i), data: { usage: { interactionId, apiCallId: `${label}-api-${i}`, model: "gpt-4.1",
+                inputTokens: input, cacheReadTokens: 0, cacheWriteTokens: 0, outputTokens: output } } }]),
+        end,
+        { id: `${label}-closed`, type: "session.completion_receipt", timestamp: time(10), data: { schemaVersion: 1, attempt: 1, stopReason: "natural",
+            eventRange: { startEventId: prompt.id, endEventId: end.id }, sourceEventId: end.id, successfulToolCount: 1, failedToolCount: 0 } }];
+}
+
+// Every read of one journal from now until restore, as [start, end) byte ranges.
+function journalReads(t, journal) {
+    const reads = [], open = fsPromises.open;
+    const restore = () => { fsPromises.open = open; syncBuiltinESMExports(); };
+    t.after(restore);
+    fsPromises.open = async (file, ...rest) => {
+        const handle = await open(file, ...rest);
+        if (path.resolve(String(file)) === journal) {
+            const read = handle.read.bind(handle);
+            handle.read = async (buffer, offset, length, position) => {
+                const result = await read(buffer, offset, length, position);
+                reads.push([position, position + result.bytesRead]);
+                return result;
+            };
+        }
+        return handle;
+    };
+    syncBuiltinESMExports();
+    return { reads, restore };
+}
+test("narrowing the history window in Settings continues from the saved read position and acquires no usage outside the window", { timeout: 60000 }, async t => {
+    const day = 86400000;
+    const older = exchange("older", 8.5 * day, [[30, 2], [7, 1]]), recent = exchange("recent", day, [[10, 1]]);
+    // Earlier invented notes push the older receipts past the 64 KB startup header every read checks.
+    const notes = Array.from({ length: 70 }, (_, i) => ({ id: `note-${i}`, type: "session.info", timestamp: new Date(Date.now() - 9 * day).toISOString(),
+        data: { infoType: "note", message: "invented ".repeat(120) } }));
+    const { page, context, runtime, mutations, sessionId, sessionRoot, restart } = await setup(t, { frontend: "react", activityEvents: [...notes, ...older, ...recent] });
+    const journal = path.join(sessionRoot, sessionId, "events.jsonl");
+    const totals = async () => Object.fromEntries((await currentStatePayload(context, await loadBoardState(context))).scenarios
+        .map(row => [row.userPrompt.text.split(" ")[3], row.usage?.total ?? null]));
+    const refresh = async () => {
+        await navigateMain(page, "analyze"); await ready(page);
+        const collected = page.waitForResponse(r => new URL(r.url()).pathname === "/api/collection/now");
+        await page.locator("#analyzeRefresh").click(); await collected; await ready(page);
+    };
+    // The ordinary first approval reads 30 days; token records stay off without an identified account.
+    await page.goto(runtime.url); await ready(page);
+    await page.locator("#welcomeReviewSource").click(); await page.locator("#connectCollection").click();
+    await expect(page.locator("#firstCollectionActivity")).toBeVisible();
+    assert.equal((await runtime.collector.status()).config.windowDays, 30);
+    assert.deepEqual(await totals(), { older: 40, recent: 11 });
+    // An older 30-day store left this exchange blank and no longer holds its receipts.
+    const receipts = ["older-receipt-0", "older-receipt-1"], collector = path.join(context.dataDir, "collector");
+    await replaceEvidence(context, records => ({ records: records.map(({ usageCalls, usageGap, ...record }) =>
+        record.userPrompt?.sourceEventId === "older-prompt" ? record : { ...record, usageCalls, ...(usageGap === undefined ? {} : { usageGap }) }) }));
+    const [thirtyDays] = (await readdir(collector, { withFileTypes: true })).filter(entry => entry.isDirectory()).map(entry => entry.name);
+    const checkpoint = path.join(collector, thirtyDays, `${sessionId}.json`), saved = JSON.parse(await readFile(checkpoint, "utf8"));
+    await writeFile(checkpoint, JSON.stringify({ ...saved, events: saved.events.filter(event => !receipts.includes(event.id)) }));
+    assert.deepEqual(await totals(), { older: null, recent: 11 });
+    const recentCalls = (await loadBoardState(context)).evidence.find(record => record.userPrompt?.sourceEventId === "recent-prompt").usageCalls;
+
+    // Byte ranges of the two older receipt lines, beyond the header.
+    const bytes = readFileSync(journal), ranges = receipts.map(id => {
+        const at = bytes.indexOf(Buffer.from(`"id":"${id}"`)), start = bytes.lastIndexOf(10, at) + 1;
+        return [start, bytes.indexOf(10, at) + 1];
+    });
+    assert.ok(ranges.every(([start]) => start > 65536), JSON.stringify(ranges));
+    const { reads, restore } = journalReads(t, journal);
+
+    await page.reload(); await ready(page);
+    await navigateMain(page, "settings"); await openSourceEditor(page);
+    const saves = mutations.length;
+    await selectActivityOption(page, "collectionWindow", "7");
+    await page.getByRole("button", { name: "Save preferences", exact: true }).click();
+    await expect(page.locator("#settingsMessage")).toHaveText("Preferences saved.");
+    assert.deepEqual(mutations.slice(saves).map(entry => entry.path), ["/api/collection/configure"], "Saving preferences is the only write: no Refresh or count");
+    assert.equal(mutations.at(-1).body.windowDays, 7);
+    restore();
+    assert.ok(!reads.some(([from, to]) => ranges.some(([start, end]) => from < end && to > start)), `No read reaches an older receipt: ${JSON.stringify(reads)}`);
+    assert.ok(reads.every(([from, to]) => to <= 65536 || to - from <= 128), `Only the startup header and the 128-byte cursor anchor may be read: ${JSON.stringify(reads)}`);
+    assert.deepEqual(await totals(), { older: null, recent: 11 }, "The exchange the window no longer covers gains no usage");
+    assert.deepEqual((await loadBoardState(context)).evidence.find(record => record.userPrompt?.sourceEventId === "recent-prompt").usageCalls, recentCalls);
+    const checkpoints = (await readdir(collector, { recursive: true })).filter(name => name.endsWith(`${sessionId}.json`));
+    assert.equal(checkpoints.length, 2, "The 7-day window continues in its own checkpoint");
+    for (const name of checkpoints) assert.ok(!receipts.some(id => JSON.stringify(JSON.parse(readFileSync(path.join(collector, name)))).includes(id)), `${name} retains no out-of-window receipt`);
+
+    // After a restart the 7-day window still reads new activity in full. A charge for the older interaction
+    // delivered after the newer prompt is recognized by its run, not its position, and isn't kept.
+    const restarted = await restart();
+    const late = { id: "older-receipt-late", type: "session.usage_record", timestamp: new Date().toISOString(), data: { usage: {
+        interactionId: older[0].data.interactionId, apiCallId: "older-api-0", model: "gpt-4.1", inputTokens: 90, cacheReadTokens: 0, cacheWriteTokens: 0, outputTokens: 9 } } };
+    await appendFile(journal, [...exchange("latest", 60000, [[5, 1]]), late].map(event => JSON.stringify(event) + "\n").join(""));
+    await page.goto(restarted.url); await ready(page); await refresh();
+    assert.deepEqual(await totals(), { older: null, recent: 11, latest: 6 });
+    const sevenDays = checkpoints.map(name => path.join(collector, name)).find(name => !name.includes(thirtyDays));
+    assert.ok(!readFileSync(sevenDays, "utf8").includes("older-receipt-late"), "The late out-of-window charge isn't retained");
+});
+test("a reference-backed store shortens its window only when every checked chat can keep its position; at capacity Save is refused and nothing is read or lost", { timeout: 90000 }, async t => {
+    const day = 86400000;
+    const notes = Array.from({ length: 70 }, (_, i) => ({ id: `note-${i}`, type: "session.info", timestamp: new Date(Date.now() - 9 * day).toISOString(),
+        data: { infoType: "note", message: "invented ".repeat(120) } }));
+    const older = exchange("older", 8.5 * day, [[30, 2], [7, 1]]), recent = exchange("recent", day, [[10, 1]]);
+    const { page, context, runtime, mutations, sessionId, sessionRoot, restart } = await setup(t, { frontend: "react", activityEvents: [...notes, ...older, ...recent] });
+    const journal = path.join(sessionRoot, sessionId, "events.jsonl"), collector = path.join(context.dataDir, "collector"), indexFile = path.join(collector, "index.json");
+    const totals = async () => Object.fromEntries((await currentStatePayload(context, await loadBoardState(context))).scenarios
+        .map(row => [row.userPrompt.text.split(" ")[3], row.usage?.total ?? null]));
+    const readIndex = () => JSON.parse(readFileSync(indexFile, "utf8"));
+    await page.goto(runtime.url); await ready(page);
+    await page.locator("#welcomeReviewSource").click(); await page.locator("#connectCollection").click();
+    await expect(page.locator("#firstCollectionActivity")).toBeVisible();
+    assert.deepEqual(await totals(), { older: 40, recent: 11 });
+    // The store becomes reference-backed, with its registry at the 64-entry limit.
+    const thirtyDays = readIndex().fingerprint, oldCheckpoint = path.join(collector, thirtyDays, `${sessionId}.json`);
+    const filler = Array.from({ length: 63 }, () => ({ fingerprint: "f".repeat(64), sourceSessionId: randomUUID() }));
+    const own = { fingerprint: thirtyDays, sourceSessionId: sessionId };
+    const index = { ...readIndex(), schemaVersion: 4, completionReferenceVersion: 1,
+        completionReferenceStore: completionReferenceStore(await loadBoardState(context), context.dataDir), completionReferenceSources: [own, ...filler] };
+    await writeFile(indexFile, JSON.stringify(index));
+    await writeFile(oldCheckpoint, JSON.stringify(referencedCheckpoint(JSON.parse(readFileSync(oldCheckpoint, "utf8")), index, sessionId)));
+    const bytes = readFileSync(journal), ranges = ["older-receipt-0", "older-receipt-1"].map(id => {
+        const at = bytes.indexOf(Buffer.from(`"id":"${id}"`));
+        return [bytes.lastIndexOf(10, at) + 1, bytes.indexOf(10, at) + 1];
+    });
+    assert.ok(ranges.every(([start]) => start > 65536));
+    const saveSevenDays = async url => {
+        await page.goto(url); await ready(page);
+        await navigateMain(page, "settings"); await openSourceEditor(page);
+        await selectActivityOption(page, "collectionWindow", "7");
+        await page.getByRole("button", { name: "Save preferences", exact: true }).click();
+    };
+
+    let current = await restart();
+    const before = { index: readFileSync(indexFile, "utf8"), checkpoint: readFileSync(oldCheckpoint, "utf8"), state: await loadBoardState(context) };
+    let witness = journalReads(t, journal), saves = mutations.length;
+    await saveSevenDays(current.url);
+    await expect(page.locator("#settingsMessage")).toHaveText("WIRE can't continue every chat it already checked under a shorter window, and won't read them again from the start. Keep the 30-day window. Settings were not saved.");
+    witness.restore();
+    assert.deepEqual(witness.reads, [], "A refused narrowing reads nothing");
+    assert.deepEqual(mutations.slice(saves).map(entry => entry.path), ["/api/collection/configure"]);
+    assert.equal((await current.collector.status()).config.windowDays, 30, "The saved window stays as it was");
+    assert.equal(readFileSync(indexFile, "utf8"), before.index, "No registration is evicted or added");
+    assert.equal(readFileSync(oldCheckpoint, "utf8"), before.checkpoint);
+    assert.deepEqual(await loadBoardState(context), before.state);
+
+    // With room in the registry the same Save carries the chat's position and registers the new namespace.
+    await writeFile(indexFile, JSON.stringify({ ...readIndex(), completionReferenceSources: [own] }));
+    current = await restart();
+    // A checked chat whose saved checkpoint is missing refuses the change too, rather than starting over.
+    const hidden = oldCheckpoint + ".hidden";
+    await fsPromises.rename(oldCheckpoint, hidden);
+    witness = journalReads(t, journal);
+    await saveSevenDays(current.url);
+    await expect(page.locator("#settingsMessage")).toHaveText("WIRE can't continue every chat it already checked under a shorter window, and won't read them again from the start. Keep the 30-day window. Settings were not saved.");
+    witness.restore();
+    assert.deepEqual(witness.reads, []);
+    assert.equal((await current.collector.status()).config.windowDays, 30);
+    await fsPromises.rename(hidden, oldCheckpoint);
+    witness = journalReads(t, journal); saves = mutations.length;
+    await saveSevenDays(current.url);
+    await expect(page.locator("#settingsMessage")).toHaveText("Preferences saved.");
+    witness.restore();
+    assert.ok(!witness.reads.some(([from, to]) => ranges.some(([start, end]) => from < end && to > start)), JSON.stringify(witness.reads));
+    assert.ok(witness.reads.every(([from, to]) => to <= 65536 || to - from <= 128), JSON.stringify(witness.reads));
+    const after = readIndex(), sevenDays = after.fingerprint, newCheckpoint = path.join(collector, sevenDays, `${sessionId}.json`);
+    assert.notEqual(sevenDays, thirtyDays);
+    assert.deepEqual(after.completionReferenceSources, [own, { fingerprint: sevenDays, sourceSessionId: sessionId }]);
+    assert.deepEqual(after.sources[sessionId].cursor, JSON.parse(before.index).sources[sessionId].cursor, "The chat keeps its read position");
+    validateReferenceCheckpoint(JSON.parse(readFileSync(oldCheckpoint, "utf8")), { index: after, sourceSessionId: sessionId, fingerprint: thirtyDays });
+    validateReferenceCheckpoint(JSON.parse(readFileSync(newCheckpoint, "utf8")), { index: after, sourceSessionId: sessionId });
+    assert.deepEqual(await totals(), { older: 40, recent: 11 }, "Counted totals are kept");
+
+    // After a restart the store still validates and reads only new activity; a late out-of-window charge isn't kept.
+    current = await restart();
+    const late = { id: "older-receipt-late", type: "session.usage_record", timestamp: new Date().toISOString(), data: { usage: {
+        interactionId: older[0].data.interactionId, apiCallId: "older-api-late", model: "gpt-4.1", inputTokens: 90, cacheReadTokens: 0, cacheWriteTokens: 0, outputTokens: 9 } } };
+    await appendFile(journal, [...exchange("latest", 60000, [[5, 1]]), late].map(event => JSON.stringify(event) + "\n").join(""));
+    await page.goto(current.url); await ready(page); await navigateMain(page, "analyze"); await ready(page);
+    const collected = page.waitForResponse(r => new URL(r.url()).pathname === "/api/collection/now");
+    await page.locator("#analyzeRefresh").click(); await collected; await ready(page);
+    assert.deepEqual(await totals(), { older: 40, recent: 11, latest: 6 });
+    assert.ok(!readFileSync(newCheckpoint, "utf8").includes("older-receipt-late"));
+    validateReferenceCheckpoint(JSON.parse(readFileSync(newCheckpoint, "utf8")), { index: readIndex(), sourceSessionId: sessionId });
+});
+
+test("a found CLI is offered in Analyze with Dismiss beside Review and connect at the notice's end", { timeout: 60000 }, async t => {
+    const cliDetection = { "cli-windows": { sessionRoot: "C:\\invented\\.copilot\\session-state", available: true }, "cli-wsl": { available: false } };
+    const { page, runtime } = await setup(t, { frontend: "react", cliDetection });
+    await page.goto(runtime.url); await ready(page);
+    await page.locator("#welcomeReviewSource").click(); await page.locator("#connectCollection").click();
+    await page.locator("#firstCollectionActivity").click(); await ready(page);
+    const notice = page.locator("#sourceFoundNotice");
+    await expect(notice).toHaveAttribute("data-state", "shown");
+    await expect(notice).toContainText("GitHub Copilot CLI (Windows) found.");
+    const dismiss = notice.getByRole("button", { name: "Dismiss", exact: true }), review = notice.getByRole("button", { name: "Review and connect", exact: true });
+    await expect(dismiss).toHaveText("Dismiss");
+    const box = async locator => locator.evaluate(node => { const r = node.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; });
+    const frame = await box(notice), dismissBox = await box(dismiss), reviewBox = await box(review);
+    assert.ok(dismissBox.right <= reviewBox.left, "Dismiss comes before Review and connect");
+    assert.ok(frame.right - reviewBox.right <= 24, `Review and connect sits at the notice's end: ${JSON.stringify({ frame, reviewBox })}`);
+    assert.ok(Math.abs((dismissBox.top + dismissBox.bottom) - (reviewBox.top + reviewBox.bottom)) <= 1, "Both actions share one centre line");
+    for (const theme of ["light", "dark"]) { await chooseTheme(page, theme); await capture(page, `source-found-${theme}`); }
+    // Narrow and enlarged text wrap the actions under the message without widening the page.
+    await page.setViewportSize({ width: 390, height: 844 }); await page.evaluate(() => document.documentElement.style.fontSize = "200%");
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false);
+    assert.ok((await box(review)).right <= (await box(notice)).right && (await box(dismiss)).left >= (await box(notice)).left);
+    await capture(page, "source-found-narrow");
+    await page.evaluate(() => document.documentElement.style.fontSize = ""); await page.setViewportSize({ width: 1280, height: 900 });
+    await dismiss.click();
+    await expect(notice).toBeHidden();
+    await expect(page.locator("#pageTitle")).toBeFocused();
+    await page.reload(); await ready(page);
+    await expect(notice).toBeHidden();
+});
+
+test("each approved source shows Running or Paused with its own switch; a found CLI offers Connect; global pause shows the effective state", { timeout: 90000 }, async t => {
+    const cliRoot = path.join(await import("node:os").then(os => os.tmpdir()), `wire-cli-${randomUUID()}`, ".copilot", "session-state");
+    await mkdir(cliRoot, { recursive: true }); t.after(() => import("node:fs/promises").then(fs => fs.rm(path.dirname(path.dirname(cliRoot)), { recursive: true, force: true })));
+    // One invented CLI chat with recorded token counts, so Sources can route to its counted tokens in Analyze.
+    const cliChat = randomUUID(), cliFolder = path.join(cliRoot, cliChat), cliEvents = [], server = "github-copilot-connector-ffffffffffffffff";
+    await mkdir(cliFolder);
+    await writeFile(path.join(cliFolder, "workspace.yaml"), `id: ${cliChat}\nclient_name: github/cli\nname: Invented CLI chat\n`);
+    const add = (type, data) => {
+        const e = { id: randomUUID(), type, timestamp: new Date(Date.now() - 15000 + cliEvents.length * 100).toISOString(), data };
+        cliEvents.push(e); return e;
+    };
+    const reply = (apiCallId, extra) => add("assistant.message", { apiCallId, model: "example", turnId: "turn", originatingMessageId: "root", interactionId: "run", ...extra });
+    const receipt = (apiCallId, n) => add("session.usage_record", { usage: { model: "example", apiCallId, interactionId: "run", inputTokens: n, outputTokens: 7,
+        cacheReadTokens: 6, cacheWriteTokens: 1 } });
+    add("session.start", { sessionId: cliChat, version: 1 });
+    const prompt = add("user.message", { content: "Read the invented CLI schedule.", messageId: "root", interactionId: "run", delivery: "idle" });
+    reply("lookup", { toolRequests: [{ toolCallId: "fetch" }] }); receipt("lookup", 19);
+    add("tool.execution_start", { toolCallId: "fetch", turnId: "turn", toolName: server + "-fetch", mcpServerName: server, mcpConfigServerName: server,
+        mcpConfigSource: "managed", mcpServerDisplayName: "Work IQ", mcpToolName: "fetch", arguments: { entityUrls: ["/me/messages"] } });
+    add("tool.execution_complete", { success: true, turnId: "turn", interactionId: "run", toolCallId: "fetch", result: { content: "Invented schedule." } });
+    receipt("answer", 10); reply("answer", { phase: "final_answer", content: "Done.", toolRequests: [] });
+    const end = add("assistant.turn_end", { turnId: "turn" });
+    add("session.completion_receipt", { schemaVersion: 1, stopReason: "natural", eventRange: { startEventId: prompt.id, endEventId: end.id }, sourceEventId: end.id });
+    await writeFile(path.join(cliFolder, "events.jsonl"), cliEvents.map(e => JSON.stringify(e) + "\n").join(""));
+    const cliDetection = { "cli-windows": { sessionRoot: cliRoot, available: true }, "cli-wsl": { available: false } };
+    const { page, runtime, mutations, restart } = await setup(t, { frontend: "react", cliDetection });
+    const proofs = async name => { for (const theme of ["light", "dark"]) { await chooseTheme(page, theme); await capture(page, `sources-${name}-${theme}`); } };
+    await page.goto(runtime.url); await ready(page);
+    await page.locator("#welcomeReviewSource").click(); await page.locator("#connectCollection").click();
+    await expect(page.locator("#firstCollectionActivity")).toBeVisible();
+    // Default after an ordinary first approval: collection on, app not paused, nothing else approved.
+    let config = (await runtime.collector.status()).config;
+    assert.equal(config.enabled, true); assert.equal(config.appPaused, undefined); assert.equal(config.cliSources, undefined);
+    await page.reload(); await ready(page);
+    await navigateMain(page, "settings"); await navigateSettings(page, "connection");
+    await page.locator("#toggleAllSources").click();
+    const app = page.locator("#connectionSource"), windows = page.locator("[data-cli-source]").filter({ hasText: "GitHub Copilot CLI (Windows)" });
+    const wsl = page.locator("[data-cli-source]").filter({ hasText: "GitHub Copilot CLI (WSL)" });
+    const appSwitch = app.getByRole("switch", { name: "GitHub Copilot app" });
+    await expect(appSwitch).toBeChecked();
+    await expect(app.locator(".source-run-state")).toHaveText("Running");
+    for (const box of [app, windows, wsl]) assert.doesNotMatch(await box.locator(".source-block-heading").innerText(), /·|WIRE can|Token records/);
+    await expect(windows.locator(".source-block-summary")).toHaveText("Not connected");
+    await expect(windows.getByRole("switch")).toHaveCount(0);
+    await expect(wsl.locator(".source-block-summary")).toHaveText("Not found on this device");
+    await expect(wsl.getByRole("button", { name: /Connect/ })).toHaveCount(0);
+    const github = app.locator("svg[data-icon-role=source-github]");
+    const peerMark = await github.boundingBox();
+    for (const [name, icon] of [["Claude Code", "source-claudecode"], ["Codex", "source-codex"]]) {
+        const upcoming = page.getByRole("region", { name, exact: true });
+        await expect(upcoming.getByRole("heading", { name, exact: true })).toBeVisible();
+        await expect(upcoming.getByText("Coming soon", { exact: true })).toBeVisible();
+        const mark = upcoming.locator(`svg[data-icon-role="${icon}"][aria-hidden="true"]`);
+        await expect(mark.locator("path")).toBeVisible();
+        await expect(mark.locator("path")).toHaveCSS("fill", "none");
+        await expect(mark.locator("path")).toHaveCSS("stroke-width", await github.evaluate(node => getComputedStyle(node).strokeWidth));
+        const { x, width, height } = await mark.boundingBox();
+        assert.deepEqual([x, width, height], [peerMark.x, peerMark.width, peerMark.height]);
+        await expect(upcoming.locator("button, a, input, select, summary, [tabindex], [role=button], [role=switch], [aria-expanded]")).toHaveCount(0);
+    }
+    const heading = async box => box.locator(".source-block-heading").evaluate(node => {
+        const h = node.getBoundingClientRect(), control = node.querySelector(".source-run, .source-connect")?.getBoundingClientRect();
+        return control && { right: h.right - control.right, middle: Math.abs((h.top + h.bottom) - (control.top + control.bottom)) / 2, height: control.height };
+    });
+    for (const box of [app, windows]) { const m = await heading(box); assert.ok(m.right <= 1 && m.middle <= 1 && m.height >= 44, JSON.stringify(m)); }
+    await page.mouse.move(0, 0); await proofs("collapsed");
+
+    // Connect opens the CLI's box at its approval; nothing is approved until the dialog is confirmed.
+    const writes = mutations.length;
+    await windows.getByRole("button", { name: "Connect GitHub Copilot CLI (Windows)" }).click();
+    await expect(page.locator("#cliWindowsApprove")).toBeFocused();
+    assert.equal(mutations.length, writes);
+    // Confirming shows this source's wait at once and keeps it until WIRE answers; it never claims Running early.
+    const configure = url => new URL(url).pathname === "/api/collection/configure";
+    let release; const held = new Promise(resolve => { release = resolve; });
+    await page.route(configure, async route => { await held; await route.continue(); });
+    await page.locator("#cliWindowsApprove").click(); await page.locator("#sourceChangeConfirm").click();
+    const windowsWait = windows.locator(".source-wait");
+    await expect(windows.locator(".source-block-summary")).toHaveText("Connecting");
+    await expect(windows.locator(".source-block-summary .update-spinner")).toBeVisible();
+    await expect(windowsWait).toHaveAttribute("role", "status");
+    await expect(windowsWait).toHaveText("Connecting GitHub Copilot CLI (Windows). This may take a few seconds.");
+    await expect(windowsWait).toBeVisible();
+    await expect(windows.getByRole("switch")).toHaveCount(0);
+    await expect(app.locator(".source-run-state")).toHaveText("Running");
+    await expect(page.locator("#sourceCommit")).toBeHidden();
+    assert.equal(mutations.length, writes + 1, "One confirmed approval sends one request");
+    await page.mouse.move(0, 0); await proofs("connecting");
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false);
+    await windows.scrollIntoViewIfNeeded(); await expect(windowsWait).toBeVisible(); await capture(page, "sources-connecting-narrow");
+    await page.setViewportSize({ width: 1280, height: 900 });
+    release(); await page.unroute(configure);
+    await expect(page.locator("#settingsMessage")).toContainText("approved");
+    await expect(windowsWait).toHaveText("");
+    config = (await runtime.collector.status()).config;
+    assert.equal(config.cliSources["cli-windows"].paused, false, "A newly approved CLI is running");
+    await expect(windows.locator(".source-run-state")).toHaveText("Running");
+    await page.locator("#toggleAllSources").click();
+    await expect(windows.getByRole("switch", { name: "GitHub Copilot CLI (Windows)" })).toBeChecked();
+    await expect(windows.locator(".source-run-state")).toHaveText("Running");
+
+    // The app's switch asks first; Cancel leaves it on and unsaved, and the box stays collapsed.
+    await appSwitch.hover(); await capture(page, "sources-switch-hover");
+    await appSwitch.click();
+    await expect(page.locator("#sourceChangeTitle")).toHaveText("Pause GitHub Copilot app?");
+    await expect(appSwitch).toBeChecked();
+    await page.locator("#sourceChangeDecline").click();
+    await expect(appSwitch).toBeChecked();
+    await expect(appSwitch).toBeFocused();
+    await expect(page.locator("#connectionSourceToggle")).toHaveAttribute("aria-expanded", "false");
+    assert.equal((await runtime.collector.status()).config.appPaused, undefined);
+    // A lost answer settles as unconfirmed, without moving the switch or sending it again.
+    await page.route(configure, route => route.abort());
+    await appSwitch.click(); await page.locator("#sourceChangeConfirm").click();
+    await expect(app.locator(".source-run-state")).toHaveText("Change unconfirmed");
+    await expect(appSwitch).toBeChecked();
+    await expect(windows.locator(".source-run-state")).toHaveText(/^(Last known: )?Running$/);
+    await page.unroute(configure);
+    await page.locator("#reloadSettings").click();
+    await expect(app.locator(".source-run-state")).toHaveText("Running");
+    assert.equal((await runtime.collector.status()).config.appPaused, undefined);
+    // Keyboard: Space opens the same confirmation; the switch moves only after it's saved.
+    let resume; const answer = new Promise(resolve => { resume = resolve; });
+    await page.route(configure, async route => { await answer; await route.continue(); });
+    await appSwitch.focus();
+    await page.keyboard.press("Space");
+    await expect(page.locator("#sourceChangeTitle")).toHaveText("Pause GitHub Copilot app?");
+    await page.locator("#sourceChangeConfirm").click();
+    await expect(app.locator(".source-run-state")).toHaveText("Pausing");
+    await expect(app.locator(".source-run")).toHaveAttribute("aria-busy", "true");
+    await expect(app.locator(".source-wait")).toHaveText("Pausing GitHub Copilot app. This may take a few seconds.");
+    await expect(appSwitch).toBeChecked();
+    await expect(windows.locator(".source-run-state")).toHaveText("Running");
+    await page.mouse.move(0, 0); await proofs("pausing");
+    resume(); await page.unroute(configure);
+    await expect(app.locator(".source-run-state")).toHaveText("Paused");
+    await expect(appSwitch).not.toBeChecked();
+    assert.equal((await runtime.collector.status()).config.appPaused, true);
+    await expect(windows.locator(".source-run-state")).toHaveText("Running", { timeout: 2000 });
+    await appSwitch.focus(); await proofs("app-paused");
+
+    // Pausing all collection shows it on every source without changing their own choices.
+    await page.locator("#pauseCollection").click();
+    await expect(page.locator("#connectionStatus")).toHaveText("Paused");
+    await expect(windows.locator(".source-run-state")).toHaveText("Collection paused");
+    await expect(windows.getByRole("switch")).toBeChecked();
+    await expect(app.locator(".source-run-state")).toHaveText("Paused");
+    await expect(page.locator("#pauseCollection")).not.toBeChecked();
+    config = (await runtime.collector.status()).config;
+    assert.equal(config.enabled, false); assert.equal(config.cliSources["cli-windows"].paused, false);
+    // Saved choices survive a restart.
+    const restarted = await restart();
+    await page.goto(new URL("/settings", restarted.url).href); await ready(page);
+    await navigateSettings(page, "connection");
+    await expect(windows.locator(".source-run-state")).toHaveText("Collection paused");
+    await expect(app.locator(".source-run-state")).toHaveText("Paused");
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false);
+    await chooseTheme(page, "light");
+    await page.getByRole("heading", { name: "Codex", exact: true }).scrollIntoViewIfNeeded();
+    await capture(page, "sources-narrow");
+    // Sources describes where token counts come from; the counted tokens themselves are read in Analyze, for this source only.
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await expect(wsl.getByRole("link", { name: /View token counts/ })).toHaveCount(0);
+    await windows.locator(".source-toggle").click();
+    const tokens = windows.getByRole("link", { name: /View token counts in Analyze/ });
+    await expect(tokens).toBeVisible(); await capture(page, "sources-token-route");
+    await tokens.click(); await ready(page);
+    await expect(page.locator("#activityList .request-row")).toHaveCount(1);
+    await expect(page.locator("#activityList .request-row")).toContainText("Read the invented CLI schedule.");
+    await expect(page.locator("#activityList").getByRole("link", { name: /^Model tokens: 43/ })).toHaveCount(1);
+    await page.goBack(); await ready(page);
+    await expect(windows.locator(".source-run-state")).toHaveText("Collection paused");
 });

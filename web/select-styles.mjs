@@ -121,6 +121,7 @@ export const selectStyles = `
 }
 .select-popup-filter .select-option {grid-template-columns:minmax(0,1fr) 32px;column-gap:16px;padding:var(--space-sm) var(--choice-row-inset);border-radius:var(--radius-control)}
 .select-popup-filter .select-option:has(.select-option-count) {grid-template-columns:minmax(0,1fr) auto 32px}
+.select-popup-filter .select-option:has(.select-option-count)>:is(.select-option-label,.select-option-count) {align-self:baseline}
 .select-option-count {max-inline-size:10ch;font-variant-numeric:tabular-nums;color:var(--muted);font-size:var(--type-caption);text-align:end}
 .select-popup-filter .select-option,
 .select-popup-filter .select-option:is([aria-selected=true],[data-active=true]) {background:transparent;color:var(--ink);font-weight:var(--weight-regular);outline:none}
@@ -156,6 +157,8 @@ export const selectStyles = `
 .select-all-label {min-width:0;overflow-wrap:anywhere}
 .select-all>.select-toggle {flex:none}
 .select-popup-filter.select-popup-multiple [role=listbox] {border-top:1px solid var(--rule);padding-top:4px}
+.select-popup .select-all[hidden] {display:none}
+.select-popup-filter.select-popup-multiple:has(>.select-all[hidden]) [role=listbox] {border-top:0;padding-top:0}
 .select-popup-filter .select-footer {gap:8px;padding:10px 12px 4px}
 .select-popup-filter .select-validation {margin:10px 12px;color:var(--muted);font-size:var(--type-caption);line-height:1.5}
 .select-popup-find:not([hidden]) {

@@ -33,7 +33,7 @@ sources you can enable in a normal installation.
 | Operation | Effect |
 | --- | --- |
 | Review and approve a source | Validates the local metadata/history mapping and deliberately starts or switches the approved collector. |
-| Save preferences | Changes the approved history window and check frequency; preserves Pause. |
+| Save preferences | Changes the approved history window and check frequency; preserves Pause. A shorter window continues from where the longer one stopped instead of rereading chats; a chat read again for new activity rereads only its 64 KB startup header and the 128 bytes before its saved position. Interactions the window no longer covers keep the token usage they had, and their uncounted receipts aren't kept. If a chat WIRE already checked can't continue (its saved checkpoint is missing, or a reference-backed store has no room to register it), the shorter window is refused and nothing is saved or read. A longer window or a changed source reads again from the start. |
 | Pause collection | Stops automatic acquisition; retained activity stays readable. |
 | Refresh | One bounded read of already-approved local history, including the deliberate GitHub manual exception under Pause. |
 | Read stored activity | Reads WIRE's saved view/status, without checking original history. |
@@ -138,6 +138,93 @@ name. WIRE reads supported diagnostics and returned entries only when:
 
 A connector name alone doesn't qualify an error. Response bodies and inner
 identifiers stay excluded.
+
+### GitHub Copilot CLI sources
+
+The GitHub Copilot CLI on Windows and in WSL writes the same chat history
+format as the app. Each CLI is approved, paused and removed on its own in
+**Settings > Sources**, beside the app. WIRE reads nothing from a CLI until
+it's approved, and a CLI's chats are never merged with the app's or with the
+other CLI's.
+
+- **Detection** checks only that a CLI's `.copilot` folder exists, with its
+  `session-state` folder and command history file. It reads no chat metadata.
+  For WSL it uses only running distributions, so it never starts one, and
+  checks each at its default user's home: the `DefaultUid` Windows registers
+  for that distribution, resolved through its `/etc/passwd`. Other users'
+  homes aren't considered.
+- **Ownership.** The app writes to the same Windows `session-state` folder.
+  A chat there belongs to the Windows CLI only when the app's complete chat
+  list doesn't include it and its own `workspace.yaml` names the
+  `github/cli` client. If the app's list can't be read completely, WIRE
+  attributes nothing in that folder to the CLI. In a home without the app's
+  `data.db`, chats with no recorded client also belong to the CLI; another
+  named client never does.
+- **Identity.** Stored keys are `cli-windows.<session ID>` and
+  `cli-wsl.<session ID>`, so the same session ID in both places stays two
+  chats. App keys are unchanged. Readers show the plain session ID, which is
+  the one `copilot --resume` accepts.
+- **Work IQ.** The CLI records GitHub-managed connectors by name, without the
+  app's event mapping. A call counts as Work IQ only when its start event
+  records GitHub-managed configuration, a `github-copilot-connector-*` server
+  name on both server fields, a tool name built from that server, a Work IQ
+  tool and the display name **Work IQ**. A display name alone never counts.
+- **Memory injection.** The CLI writes memory it adds to a prompt as a
+  separate message without a message ID. It isn't a prompt and isn't kept.
+- **Token records.** Token counts come only from each chat's own receipts.
+  WIRE doesn't read a CLI's `config.json` or its `session-store.db`: no
+  non-secret record ties that file to the signed-in account, so it can't be
+  approved the way the app's is. A request to turn it on is refused. Chats
+  without receipts, including those from older CLI versions, show token usage
+  as unavailable, never zero.
+  A large tool response doesn't erase the model receipts before or after it.
+  For Windows and WSL CLI collection, WIRE can check up to two 4 MiB chunks
+  for one complete tool response, within the same 32 MiB collection budget.
+  During normal collection, WIRE can also save a new successful Work IQ call's
+  end time, duration and returned-text size when the result matches the
+  original managed start, prompt, run, turn and parent chain. If the start
+  fell on a previous read, WIRE can check one preceding 4 MiB window within
+  the same budget. It counts only the UTF-8 bytes of `result.content`, not
+  duplicate representations, and saves no result body. An unproved call
+  stays without an outcome; identifying the entry as a tool response can
+  still preserve independently verified model counts. An unidentified entry
+  isn't grounds to show a subtotal.
+  For a Windows or WSL interaction WIRE collected before it recognized the
+  response, open **Model tokens** on its Analyze card and choose **Check this
+  chat log**. WIRE rereads only that chat in its approved CLI folder. **Save
+  count** rechecks the match and fills only that interaction. Neither step
+  turns on a source, changes its collection position or reads a CLI token database.
+  To correct a saved call that still says it has no result, open **Settings >
+  Privacy & saved data > Read history again > Choose chats**, select the CLI chat and one day, and choose
+  **Also review source-verified corrections to saved calls**. For a large
+  successful result, the review can show the end time, duration and UTF-8 size
+  of `result.content` when the original call and its hook chain agree. It
+  doesn't count a second copy of the text in `detailedContent` or
+  `structuredContent`, save the returned text, or change the interaction's
+  model tokens. Check the listed calls before confirming. Later read parts
+  and final verification are separate choices.
+- **Analyze, Trends, Compare and reports.** The Source filter, **By source**
+  view and report source choice appear when two or more GitHub Copilot
+  sources have activity. Trends takes the source choice from Analyze or its
+  own filters and carries it into Compare, where it applies to both periods
+  and their drill-downs. A report without a source choice keeps every source,
+  as before; a chosen set is frozen in its scope.
+- **Privacy actions.** **Review deletion** and **Read history again** show
+  the same source choice. The server checks it at preview and confirmation:
+  deletion removes only the chosen sources' identities, receipts and
+  checkpoint events, and leaves another source's records, receipts and
+  checkpoints byte-identical even when the session IDs match. Choosing every
+  source is the usual whole-store deletion. Stores using segmented native
+  retention still allow only whole-store deletion. **Count tokens** reads
+  only the app's token file, so it counts app chats; it refuses a CLI source
+  and says how many CLI interactions it left as read.
+- **Earlier builds.** A configuration with a paused app or a CLI source, or a
+  store holding CLI chats, is saved as version 2. Builds without CLI sources
+  accept only version 1, so they refuse to start on it instead of reading the
+  app despite its pause or showing CLI chats as the app's; they change
+  nothing. A version 1 configuration written by an earlier trial build is
+  raised at startup, before any read. The version is never lowered, even
+  after CLI sources are removed. App-only stores stay version 1.
 
 ### Account profile
 
@@ -330,6 +417,9 @@ How the count is formed:
   saved reply text, latency, a logical message ID or a model name on the reply.
   The usage receipt identifies the model.
 - Missing cache counts still allow an exact input and output total.
+- If an earlier receipt appears again during a different request, its identical
+  event ID, original time and data keep it from counting twice or hiding the
+  newer request's tokens. A similar-looking or changed receipt isn't a match.
 - When a telemetry run ID is reused, WIRE can use each prompt's unique message
   and request identities instead, but only if every competing claim and run
   receipt has an exclusive request owner. The complete-root, tool-link, privacy
@@ -352,6 +442,9 @@ putting the raw opaque ID in new retained model metadata or in reports.
   whole-interaction total.
 - Conflicting, partial or unsupported receipts don't establish a
   whole-interaction count.
+- If two different retained prompts in one chat claim the same model receipt
+  or request, neither total counts toward the day. Matching IDs in a different
+  chat are independent.
 - WIRE doesn't sum `session.usage_checkpoint`, reason from chat order alone,
   subscribe to live SDK events or start a backfill.
 
@@ -368,10 +461,16 @@ putting the raw opaque ID in new retained model metadata or in reports.
   Copilot can repeat the first prompt's `originatingMessageId` on replies to
   later prompts. A Work IQ call follows the same rule: it belongs to the prompt
   that owns its reply's run, and an unclear run owner leaves it unlinked.
+  A later reply with its own verified run and model request doesn't withdraw
+  the earlier prompt's saved count just because it repeats that message ID.
 - An exchange that stopped before a final answer still spent every model call
   it recorded. Once the next independent prompt begins or Copilot ends the
   session, those calls are its total and the reader says it stopped early.
   A reply to it after that point conflicts.
+- If Copilot recorded the final reply but not its turn end, a later independent
+  prompt or session shutdown can still bound the exchange. Its own receipts
+  count once, on the first matching call date, not the date the exchange closed.
+  An observer, checkpoint or nested tool shutdown does not end the user's exchange.
 - The assistant message Copilot writes after a background notification has no
   turn, model request, run or originating message. It isn't a rival reply when
   it sits in a metered round, or between rounds with only its own tool
@@ -379,11 +478,24 @@ putting the raw opaque ID in new retained model metadata or in reports.
 - Only a skipped, oversized or withheld entry between the prompt and the next
   prompt blocks a total. An unread prefix, pasted image or withheld entry
   elsewhere in the chat doesn't. Neither does an oversized line the reader
-  verifies as a successful tool completion or tool hook from the main agent,
-  such as a large Work IQ result or a generated image with its own tool meter;
-  its gap keeps its place and is marked. Withheld prompt text keeps its run and message
+  verifies as a tool completion or tool hook from the main agent. A Work IQ
+  call can fail after the model used tokens: a large error response doesn't
+  hide the model's separate receipts or provide a missing failure reason.
+  When WIRE verifies a large successful result against its original tool
+  start, it keeps the tool's own token count separately if the result records one.
+  If a later copy of that completion contradicts the charge for the same
+  operation, WIRE withdraws the tool count without changing the model total or
+  the recorded success.
+  The gap keeps its place and is marked. Withheld prompt text keeps its run and message
   identity, so it can still contest ownership.
 - A gap is missing evidence. It never clears a total that was already verified.
+  A later token record explicitly naming a different chat for the same counted
+  model request is a conflict, not a gap: WIRE withdraws the disputed total.
+  The same applies if a counted receipt's own time, request or amounts change.
+  A later receipt for the same model request with matching counts, model and
+  run doesn't move the first charge to the later delivery time. If the amounts
+  disagree, WIRE keeps the disagreement through restart. Unrelated chat
+  activity cannot turn the disputed receipt into a replacement charge.
 
 <a id="older-journals-without-receipts"></a>
 
@@ -428,21 +540,121 @@ read-only for the same approved chat.
   until the journal extends that exchange.
 - A stored indexed total is retired when the app changes that turn's calls,
   including a corrected amount, model or time on the same row.
+  If the turn now names a different prompt, its charges no longer count
+  for the original interaction, even when the amounts haven't changed.
+- If an exchange stopped without an answer, starting another chat turn can
+  establish its end. WIRE keeps its verified tokens after restart even when
+  Copilot has already added the newer turn to its records.
 
 - A prompt's indexed turn counts only when the exact prompt text and occurrence
-  match.
+  match. Sending the same words into a running request isn't a second indexed
+  turn when the journal identifies it as a continuation of that request.
 - Each of the journal's main-agent model rounds for that exchange must hold at
   least one indexed call, and every indexed call must fall inside one of those
-  rounds.
+  rounds. If the journal identifies two different model requests in one round,
+  a single accounting row can't stand in for both. Repeated replies from the
+  same request count only once toward that check.
+- Checkpoint and observer entries don't open or close model rounds. A recorded
+  total isn't withdrawn just because an observer announces another turn.
+- A partial last journal entry can hide another model request. Collection
+  waits for that entry to finish before adding a new total from the accounting
+  file. The incomplete entry alone doesn't remove a previously verified count.
 - The exchange ends at the journal prompt that owns the next indexed turn, so
   steering stays with its root. Indexed sub-agent calls are included and
-  disclosed in the reader.
+  disclosed in the reader. A matching turn number can't assign a model call
+  to a prompt that was recorded later than the charge.
 - Journal receipts always take precedence. The index isn't copied, and no
   prompt text is retained from it. WSL collection of a Windows-owned index isn't
   yet supported.
 
 These optional fields use the existing evidence snapshot; no store conversion
 is needed.
+
+#### Check one chat log
+
+For a **single blank interaction**, its **Token usage** reader has a different
+action: **Check this chat log**. It rereads only the named, currently approved
+Copilot chat, with collection active and within the approved window. It does
+not require **Token records** to be on and never opens the per-call accounting
+file. Checking shows a proposed model total and its calls without saving.
+
+**Save count** rereads and verifies the same source, prompt, Work IQ calls and
+model receipts. It fills only the still-missing count. A change to the account,
+source, dates, saved activity or receipts prevents saving. A partial, ambiguous
+or unavailable chat gives no total. For a larger log, **Read next part** continues
+the check. If another message arrives during the check, close it, **Refresh**
+in Analyze and start a fresh check for the original interaction.
+During Save, WIRE asks before reading each additional part and saves
+only after it verifies the complete count. Each step reads at most 32 MiB
+including read guards. The whole log must fit the 64 MiB history window and
+the check is limited to 20,000 original events, 32 Work IQ calls and 512 model
+receipts. All steps share the original two-minute deadline.
+If the log contains an identical copy of a model charge, WIRE counts it once.
+A repeated, byte-identical model reply inside the same exchange doesn't add
+another model call. A reply delivered outside that exchange still has to pass
+the ownership and timing checks.
+A changed entry with the same event ID prevents saving.
+Selecting a recent call doesn't extend the approved collection window. If its
+prompt falls outside that window, WIRE explains why it didn't open the chat log.
+If another panel changes that window while the count is under review, the
+old Save offer closes. Checking against the new window is a separate choice.
+Ordinary collection also leaves a missing total blank when its prompt is
+outside the new window. Shortening the window doesn't remove existing totals.
+A large pasted image doesn't hide the count when WIRE can verify that the
+entry is just an image from this chat. WIRE doesn't save the image.
+A large result from another tool does not hide model receipts if WIRE can
+verify that entire entry is a main-agent tool completion. Its body and its
+own service charge are not part of the model total. If that other tool failed,
+WIRE can still check the model count without reconstructing the tool's error.
+An unidentified entry still blocks Save.
+If several large results arrive together, each must match its own saved
+successful call in this interaction. Saving the model count leaves each tool's
+outcome and charge unchanged. A model request shared by two calls counts once.
+If the log includes a fuller breakdown of the same tool charge, it must confirm
+the saved total and every saved input or output count. The check doesn't add
+the extra detail to the saved call.
+If Copilot logged hooks between the start and the result, WIRE verifies the
+complete chain against that chat, tool and arguments. When a large result and
+its start fall in different reads, WIRE can reread up to 4 MiB ending at the
+result. This uses the same step budget; **Read next part** may still be needed.
+A conflicting hook elsewhere in the log blocks Save. Hook payloads aren't
+saved or counted.
+If WIRE has no saved result for a Work IQ call, the outcome stays **unknown**.
+A closed exchange can still have a count if its model receipts identify that
+call's start. A large error entry can be checked for that link without saving
+its body or supplying a missing tool charge.
+It won't rewrite a collector checkpoint: if the saved history cannot reproduce
+the count or distinguish later activity from this exchange, it offers no save.
+If identical saved copies point to the same original, a chat-log Save fills
+only the opened copy. Disagreeing copies cannot confirm one another.
+If only the token receipts are missing from saved history, the same next
+independent prompt in both records can mark the end. Later prompts in the chat
+don't need a delivery label of their own.
+For the last request, a matching session shutdown or completion receipt can
+establish that boundary. Without either, the log and saved history must both
+link the same final answer to the prompt, its model request and the turn-end
+event. A turn end alone isn't enough. A model charge can arrive after the
+close if it matches in both places and identifies a request made before the close.
+If saved history identifies another model request, its charge must also be
+present in the log. Different request IDs for the same reply, or token records
+that disagree, prevent Save even if the closing events agree. A missing request
+ID in older saved history isn't a contradiction. If a saved reply names a
+different model than its token record, WIRE leaves the count unavailable.
+Resumed work without a separate prompt withdraws that count.
+An edit in a different Copilot chat does not, by itself, cancel this check.
+WIRE rechecks the selected chat and account before accepting the newer app state.
+After a lost response, **Check saved count** checks the original result, without
+counting again. If you close the dialog before it answers, the receipt stays
+available. Its late answer won't appear on another interaction.
+**Check earlier save** checks an outstanding receipt that can't be matched to
+the open interaction. It never reads this chat or starts a new save.
+If WIRE can't read the receipt in this tab, **Check count receipt** retries
+that receipt after browser storage is available. It won't start a fresh check
+or overwrite an unreadable receipt.
+
+While collection is paused, the interaction stays readable but a new chat-log
+check isn't available. When collection resumes, you can choose **Check this
+chat log** in the same open interaction. Resuming doesn't start that check.
 
 #### Count tokens in chats already read
 
@@ -454,12 +666,20 @@ hides it and retires an open check.
 
 1. **Check chats** writes nothing. It considers approved local chats in the
    approved window whose retained interactions have tool calls and no total;
-   a total already on a record is never touched. For each chat (up to 128, 32 MiB
-   of reading, the last 64 MiB per file and 20,000 interactions) it rereads the
+   a total already on a record is never touched. Identical saved copies of one
+   prompt and its calls count as one interaction. If one copy already has a
+   total, Settings doesn't offer to count it again. If distinct prompts claim
+   the same charge, Settings explains the conflict without replacing either
+   saved reading. For each chat (up to 128, 32 MiB
+   of reading, the last 64 MiB per file and 20,000 saved records) it rereads the
    original journal, rechecks the approval, reads only that chat's index rows and
    applies the same qualification as ordinary collection. It shows how many
    interactions in how many chats can be counted, their tokens, and how many
-   can't, by reason.
+   can't, by reason. If the chat log itself has model token records, Settings
+   points to **Analyze > Model tokens > Check this chat log**. That is a
+   separate review, even when the accounting file is missing.
+   If the log ends partway through an entry, WIRE skips that chat instead of
+   offering a total based on the earlier entries.
 2. Confirming within two minutes rereads the same chats and refuses, with
    **Nothing was saved**, if the stored activity, configuration, approval,
    account, journal stamps, row digests or previewed totals changed. Records
@@ -474,6 +694,8 @@ hides it and retires an open check.
 
 When a response explicitly identifies a retained Work IQ run, its request-only
 receipt can survive a collection restart before the final boundary arrives.
+Sending a follow-up into the same running request doesn't discard that receipt
+when another prompt starts. A separately saved prompt remains a separate owner.
 WIRE still shows no total until it verifies the complete exchange.
 
 #### Model display names
@@ -518,11 +740,26 @@ For a separately metered tool, the [Copilot completion contract](https://github.
 can supply `tool.execution_complete.data.toolUsage`, even on failure.
 
 - Ordinary collection keeps token counts only for a uniquely matched Work IQ
-  invocation.
-- The tool's operation ID is digested for conflict detection. No quota, charge,
+  invocation, including when WIRE reads the start and completion from an
+  earlier portion of the chat on separate passes.
+- When **Read history again** finds a missing call, confirming it also keeps
+  that call's own verified tool count. It doesn't recount the interaction or
+  add the tool's charge to the model's total.
+- Tool operation and accounting IDs use the same bounded, privacy-screened
+  alphabet as model request IDs, including `/`, `+` and `=`. Only the tool
+  operation ID's digest is kept for conflict detection. No quota, charge,
   provider detail or extra result text is retained.
 - Input or output can be missing independently.
 - These counts don't enter conversation model totals.
+
+Call details can also show the model receipt that names the exact tool start.
+The model request must not be later than the tool start, and when both record
+a turn ID, the IDs must agree.
+It is a separate reading, already included in the interaction total. When one
+model request starts several Work IQ calls, they share the receipt; WIRE does
+not divide it among them. Identical saved copies of the same prompt, calls and
+receipts keep that link without adding another charge. Without a verified link,
+Call details omits this reading.
 
 #### Sources for the mapping
 
@@ -1174,6 +1411,14 @@ An edit in a different Copilot chat doesn't invalidate your preview by itself.
 WIRE rechecks the physical source database and the selected chats, their
 histories and the proposed changes before saving.
 
+- If Work IQ was identified late, confirming calls adds only those calls.
+  For a wholly new interaction, a complete, in-scope review can also keep a
+  private check of which model receipts were present. **Refresh** can then count
+  the model receipts WIRE already holds, including after restart, without
+  reopening the chat. The calls, receipts, totals and source must still match.
+  An unrelated shutdown the next day doesn't move a finished interaction.
+  If the interaction's own model receipts span two days, include both days in the review.
+  A partial review, a missing receipt or a changed mapping is not a token count.
 - A changed selection or expired preview needs a fresh review.
 - The panel tells a known refusal before saving apart from a lost response. Only
   a lost response needs a receipt check.
@@ -1212,6 +1457,8 @@ one read.
 
 Only one large-chat read is held in memory at once, with bounded screened event
 context and no raw partial-line buffer on disk.
+The same continuation can keep a model receipt from an earlier part until the
+rest of its interaction is verified. It doesn't publish a count from a partial read.
 
 - Cancellation, access withdrawal, restart or the original two-minute deadline
   retires it. Continued steps don't extend the deadline.

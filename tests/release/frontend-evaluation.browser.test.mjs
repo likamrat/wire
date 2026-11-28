@@ -465,13 +465,12 @@ test("failed-call and returned-entry cards keep all counted evidence, exact dest
         `Problem text should start in the same place at ${width}px: ${JSON.stringify({ directReason, entryReason })}`);
         if (proofs) {
             await mkdir(proofs, { recursive: true });
-            const phase = process.env.WIRE_CARD_BASELINE ? "before" : "after";
             await top.locator(".request-card-author").evaluate(n=>n.closest("article").scrollIntoView({block:"start"}));
-            await capture(page, `failure-cards-${phase}-${theme}`);
-            await lower.screenshot({path:path.join(proofs, `returned-entries-${phase}-${theme}.png`)});
+            await capture(page, `failure-cards-${theme}`);
+            await lower.screenshot({path:path.join(proofs, `returned-entries-${theme}.png`)});
             await top.locator(".card-failure").click();
             await expect(reader.locator(".reader-call-row").first()).toBeVisible();
-            await capture(page, `failure-reader-${phase}-${theme}`);
+            await capture(page, `failure-reader-${theme}`);
             await page.goBack(); await expect(top.locator(".card-failure")).toBeFocused();
         }
     }
@@ -547,10 +546,9 @@ test("reader outcomes keep the card’s status icon without borrowing its total 
 
 test("compact summaries name the scoped causes and open the full diagnostic in the exact reader", { timeout: 60000 }, async t => {
     const { page } = await setup(t, process.env.WIRE_TEST_FRONTEND ?? "react", compactCardRecords());
-    const phase = process.env.WIRE_CARD_BASELINE ? "before" : "after";
     if (proofs) {
         await mkdir(proofs, { recursive: true });
-        await page.screenshot({ path: path.join(proofs, `compact-${phase}-light-full.png`), fullPage: true });
+        await page.screenshot({ path: path.join(proofs, `compact-light-full.png`), fullPage: true });
     }
     const card = page.locator('#activityList [data-view-key="request:review-plural-activity"]');
     const promptLink = card.locator(".request-card-open");
@@ -563,7 +561,7 @@ test("compact summaries name the scoped causes and open the full diagnostic in t
     await expect(card.locator(".request-card-cause").filter({ hasText: "returned entry 2" })).toContainText("AccessDenied");
     const timestampSize = await card.locator(".request-card-time").evaluate(el => parseFloat(getComputedStyle(el).fontSize));
     const reasons = await card.locator(".request-card-cause").evaluateAll(nodes => nodes.map(el => parseFloat(getComputedStyle(el).fontSize)));
-    assert.ok(reasons.every(size => size > timestampSize), "Both failure explanations must read as body text, not timestamp captions.");
+    assert.ok(reasons.every(size => size >= timestampSize), "Both failure explanations must read at least at the size of the card's details, not as captions.");
     await expect(card.locator(".card-issue-owner")).toHaveText(["Call #2 · workiq-retrieve", "Call #1 · workiq-fetch"]);
     await expect(card).not.toContainText(/Requested:|WIRE interpretation|flag alone|completion event|end time/);
     await expect(card.locator(".call-reason-list,[data-interpretation],.request-card-reasons")).toHaveCount(0);
@@ -626,38 +624,24 @@ test("heterogeneous summary cards stay readable in complete Light Dark narrow an
     }
 });
 
-test("card dates share the author's text baseline and wrap to its text edge, not the icon", async t => {
+test("card dates sit in the details group and share its value edge when wide and wrapped", async t => {
     const { page } = await setup(t, "react", compactCardRecords());
-    const cards = page.locator("#activityList .activity-card");
-    const offsets = [];
+    const card = page.locator("#activityList .activity-card").first();
     for (const [width, scale] of [[1440, 1], [390, 2]]) {
         await page.setViewportSize({width,height:900});
         await page.evaluate(n => { document.documentElement.style.fontSize = `${n * 100}%`; }, scale);
         await page.evaluate(() => document.fonts.ready);
-        const meta = cards.first().locator(".card-metadata");
+        await expect(card.locator(".card-metadata .request-card-time")).toHaveCount(0);
+        const details = card.locator(".card-identities");
         if (proofs) {
             await mkdir(proofs,{recursive:true});
-            await meta.screenshot({path:path.join(proofs,`date-line-${width}-${process.env.WIRE_CARD_BASELINE ? "before" : "after"}.png`)});
+            await details.screenshot({path:path.join(proofs,`date-line-${width}.png`)});
         }
-        const metrics = await meta.evaluate(header => {
-            function measure(selector) {
-                const host = header.querySelector(selector);
-                const text = document.createTreeWalker(host, NodeFilter.SHOW_TEXT).nextNode();
-                // A zero-height inline box sits on the alphabetic baseline regardless of type size.
-                const span = document.createElement("span"), mark = document.createElement("i");
-                mark.style.cssText = "display:inline-block;width:0;height:0";
-                text.replaceWith(span); span.append(text,mark);
-                const x = span.getBoundingClientRect().left, y = mark.getBoundingClientRect().bottom;
-                span.replaceWith(text);
-                return {x,y};
-            }
-            const author = measure(".request-card-author"), date = measure(".request-card-time");
-            return {baseline:date.y-author.y, indent:date.x-author.x};
-        });
-        offsets.push(metrics);
+        const edges = await details.evaluate(list => [...list.querySelectorAll(":scope > .card-identity-field > dd")]
+            .map(value => ({ time: Boolean(value.querySelector(".request-card-time")), left: value.getBoundingClientRect().left })));
+        const time = edges.find(edge => edge.time);
+        assert.ok(time && edges.every(edge => Math.abs(edge.left - time.left) <= 1), `${width}: ${JSON.stringify(edges)}`);
     }
-    assert.ok(Math.abs(offsets[0].baseline) <= 1, `wide text baseline drift: ${offsets[0].baseline}px`);
-    assert.ok(offsets[1].baseline > 10 && Math.abs(offsets[1].indent) <= 1, `wrapped date: ${JSON.stringify(offsets[1])}`);
 });
 
 test("wrapped card identities keep their value edge, named counts and distinct origin and failure cues", { timeout: 90000 }, async t => {
@@ -676,7 +660,7 @@ test("wrapped card identities keep their value edge, named counts and distinct o
     await expect(count).toHaveText("(13 calls)"); await expect(failure).toHaveAccessibleName("1 tool call failed");
     await expect(author).toContainText("Human prompt"); await expect(author.locator("svg")).toHaveCount(1);
     await expect(failure.locator(".card-failure-face svg")).toHaveCount(1); await expect(row.locator(".returned-issue-ink")).toBeVisible();
-    await expect(row.locator(".request-card-source")).toHaveCount(0);
+    await expect(row.locator(".request-card-source")).toHaveText("GitHub Copilot app");
     await expect(page.locator("#activityList .request-card-author").filter({hasText:"Agent prompt"}).first()).toBeVisible();
     const partial = page.locator("#activityList .activity-card").filter({hasText:"Part of the prompt was retained."});
     const resultOnly = page.locator("#activityList .activity-card").filter({has:page.locator(".request-card-author").filter({hasText:"Sender unclear"})})

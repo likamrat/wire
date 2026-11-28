@@ -98,7 +98,7 @@ test("grouping the full population precedes paging and preserves keyboard Open/B
     assert.deepEqual(await rows(page), second);
     await selectActivityOption(page, "wireSearchType", "context");
     await expect(hits).toHaveCount(20);
-    await expect(page.locator("#wireSearchCount")).toHaveText("25 matches");
+    await expect(page.locator("#wireSearchCount")).toHaveText("25 of 26 matches");
     await expect(page.locator("#wireSearchPaging")).toContainText("Page 1 of 2");
     await selectActivityOption(page, "wireSearchScope", "analysis");
     await expect(page.locator("#activityCount")).toHaveText("25");
@@ -108,4 +108,67 @@ test("grouping the full population precedes paging and preserves keyboard Open/B
     await expect(hits).toHaveCount(0);
     await expect(page.locator("#activityCount")).toHaveText("26");
     await expect(input).toHaveValue("");
+});
+
+test("several result types search together with whole-population counts; clearing types keeps the query, scope and exact Open/Back", { timeout: 40000 }, async t => {
+    const { page } = await setup(t, 3);
+    const input = page.locator("#wireSearch"), hits = page.locator(".wire-search-hit");
+    const trigger = page.locator("#wireSearchType-control"), clear = page.locator("#wireSearchTypeClear");
+    const queries = [];
+    page.on("request", request => { if (request.url().endsWith("/api/search/query")) queries.push(request.postDataJSON()); });
+    await input.fill("Lumen");
+    await expect(page.locator("#wireSearchCount")).toHaveText("4 matches");
+    await expect(clear).toBeHidden();
+    await trigger.click();
+    const option = value => page.locator(`.select-popup .select-option[data-value="${value}"]`);
+    await expect(option("")).toHaveAttribute("aria-labelledby", /count/);
+    await expect(option("context").locator(".select-option-count")).toHaveText("3");
+    await expect(option("interaction").locator(".select-option-count")).toHaveText("1");
+    await expect(option("report").locator(".select-option-count")).toHaveText("0");
+    await expect(page.locator(".select-popup .select-all")).toBeHidden();
+    // Each toggle applies at once and the list stays open for the next one.
+    await option("context").click();
+    await expect(page.locator("#wireSearchCount")).toHaveText("3 of 4 matches");
+    await expect(option("")).toHaveAttribute("aria-selected", "false");
+    await option("interaction").click();
+    await expect(page.locator("#wireSearchCount")).toHaveText("4 of 4 matches");
+    assert.deepEqual([...queries.at(-1).types].sort(), ["context", "interaction"], "The request names every chosen type");
+    await expect(trigger).toHaveAttribute("aria-expanded", "true");
+    await trigger.press("Escape");
+    await expect(trigger).toBeFocused();
+    await expect(trigger.locator(".select-value")).toHaveText("2 types");
+    await expect(trigger).toHaveAttribute("data-filter-active", "true");
+    await expect(page.locator(".wire-search-group-label")).toHaveText(["Conversation context", "Interactions"]);
+    await expect(page.locator(".wire-search-group-count")).toHaveText(["3 matches", "1 match"]);
+    await expect(clear).toHaveAccessibleName("Clear result types: Interactions, Conversation context");
+    // Only empty types chosen: say so, with what exists elsewhere.
+    await selectActivityOption(page, "wireSearchType", ["report", "view"]);
+    await expect(page.locator("#wireSearchStatus")).toHaveText("No reports or views match. 4 matches are in other types.");
+    await selectActivityOption(page, "wireSearchType", ["context"]);
+    await expect(hits).toHaveCount(3);
+    const opened = await hits.nth(1).getAttribute("data-search-id");
+    await hits.nth(1).focus(); await page.keyboard.press("Enter");
+    await expect(page.locator("#requestContent")).toBeVisible();
+    await page.goBack();
+    await expect(page.locator(`[data-search-id="${opened}"]`)).toBeFocused();
+    await expect(page.locator("#wireSearchCount")).toHaveText("3 of 4 matches");
+    await expect(trigger.locator(".select-value")).toHaveText("Conversation context");
+    await clear.click();
+    await expect(trigger).toBeFocused();
+    await expect(clear).toBeHidden();
+    await expect(input).toHaveValue("Lumen");
+    await expect(page.locator("#wireSearchScope")).toHaveValue("everywhere");
+    await expect(page.locator("#wireSearchCount")).toHaveText("4 matches");
+    assert.deepEqual(queries.at(-1).types, [], "Clearing types searches every type again");
+    // Clearing the text keeps the chosen types; Current Analyze scope searches interactions and calls instead.
+    await selectActivityOption(page, "wireSearchType", ["interaction"]);
+    await page.locator("#wireSearchClear").click();
+    await expect(input).toHaveValue("");
+    await expect(trigger.locator(".select-value")).toHaveText("Interactions");
+    // Clear retires everything derived from the old results, including type counts, so no stale total is shown.
+    await input.fill("Lumen");
+    await expect(page.locator("#wireSearchCount")).toHaveText("1 match");
+    await selectActivityOption(page, "wireSearchScope", "analysis");
+    await expect(clear).toBeHidden();
+    await expect(page.locator("#wireSearchCount")).toHaveText("4 matches");
 });

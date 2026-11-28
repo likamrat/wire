@@ -34,7 +34,7 @@ export function createDeletionFlow() {
     };
 }
 
-export function mountDeletion({ api, flow, createCalendar, time, timeContext, ux, onCommitted }) {
+export function mountDeletion({ api, flow, createCalendar, time, timeContext, ux, onCommitted, sources = () => [] }) {
     if (typeof api !== "function" || typeof api.publicationToken !== "function" || typeof api.isCurrent !== "function") {
         throw new TypeError("An access-aware API with publicationToken() and isCurrent() is required.");
     }
@@ -55,8 +55,34 @@ export function mountDeletion({ api, flow, createCalendar, time, timeContext, ux
         $("deleteStatus").classList.toggle("error", error);
         $("deleteStatus").setAttribute("role", error ? "alert" : "status");
     };
+    // Sources with collected activity; the choice appears only when there is more than one.
+    const sourceBoxes = () => [...$("deleteSourceChoices").querySelectorAll("input[type=checkbox]")];
+    const chosenSources = () => $("deleteSources").hidden ? null : sourceBoxes().filter(box => box.checked).map(box => box.value);
+    function paintSources() {
+        const list = sources();
+        $("deleteSources").hidden = list.length < 2;
+        $("deleteSourceChoices").replaceChildren(...list.map(source => {
+            const label = document.createElement("label"), box = document.createElement("input");
+            label.className = "delete-choice"; box.type = "checkbox"; box.value = source.id; box.checked = true;
+            box.addEventListener("input", () => { syncAllSources(); edited(); update(); });
+            label.append(box, document.createTextNode(source.label));
+            return label;
+        }));
+        syncAllSources();
+    }
+    function syncAllSources() {
+        const boxes = sourceBoxes(), checked = boxes.filter(box => box.checked).length;
+        $("deleteSourcesAll").checked = checked === boxes.length;
+        $("deleteSourcesAll").indeterminate = checked > 0 && checked < boxes.length;
+    }
+    function sourceLabel(origins) {
+        const labels = new Map(sources().map(source => [source.id, source.label]));
+        return origins.map(id => labels.get(id) ?? "Source unavailable").join(", ");
+    }
     function scope() {
-        const value = { scope: $("deleteAll").checked ? "all" : "range", timeContext: timeContext() };
+        const origins = chosenSources();
+        const value = { scope: $("deleteAll").checked ? "all" : "range", timeContext: timeContext(),
+            ...(origins && origins.length < sourceBoxes().length ? { origins } : {}) };
         return value.scope === "all" ? value : { ...value, from: $("deleteFrom").value, to: $("deleteTo").value };
     }
     function edited() {
@@ -100,14 +126,16 @@ export function mountDeletion({ api, flow, createCalendar, time, timeContext, ux
             editing: "Review activity deletion", loading: "Reading deletion scope", error: "Deletion review unavailable",
             pending: "Deleting collected activity", unknown: "Deletion result unknown", checking: "Checking deletion result",
             complete: "Collected activity deleted",
-            confirm: state.preview?.scope?.scope === "all" ? "Delete all collected activity?" : "Delete activity in this date range?",
+            confirm: state.preview?.scope?.scope === "all" ? "Delete all collected activity?" : state.preview?.scope?.scope === "sources"
+                ? "Delete activity from these sources?" : "Delete activity in this date range?",
         }[phase];
         $("deleteBoundary").hidden = phase === "complete";
         dialog.setAttribute("aria-describedby", phase === "complete" || uncertain && !state.preview?.scope ? "deleteStatus"
             : ["confirm", "pending", "unknown", "checking"].includes(phase) ? "deleteSummary" : "deleteBoundary");
         form.inert = pending || uncertain;
         if (pending || uncertain) form.hidden = true;
-        $("deletePreview").disabled = previewBusy || pending || uncertain || (!$("deleteAll").checked && !calendar.valid());
+        $("deletePreview").disabled = previewBusy || pending || uncertain || (!$("deleteAll").checked && !calendar.valid())
+            || chosenSources()?.length === 0;
         $("deleteConfirm").disabled = pending || uncertain || !state.preview || (!state.preview.counts.records && !state.preview.counts.localCopies);
         $("deleteConfirm").hidden = !["preview", "pending"].includes(state.phase) || !hasTargets;
         $("deleteCancel").disabled = pending;
@@ -171,8 +199,9 @@ export function mountDeletion({ api, flow, createCalendar, time, timeContext, ux
             const result = await api("/api/deletion/preview", scope());
             if (!current(access) || !flow.accept(token, result)) return;
             const c = result.counts;
+            const dates = result.scope.scope === "range" ? `${result.scope.from} through ${result.scope.to}, inclusive (${result.scope.timeContext.timeZone})` : "";
             const scopeLabel = result.scope.scope === "all" ? "All collected activity"
-                : `${result.scope.from} through ${result.scope.to}, inclusive (${result.scope.timeContext.timeZone})`;
+                : result.scope.origins ? `${sourceLabel(result.scope.origins)}${dates ? ", " + dates : ", all dates"}` : dates;
             $("deleteSummary").textContent = `${scopeLabel}: ${records(c.records)} across ${c.requestGroups} current request group${c.requestGroups === 1 ? "" : "s"}.`;
             $("deleteZone").textContent = `Time zone: ${result.scope.timeContext.timeZone}. Dates use each record's start time, not completion. Calls without a start use their recorded group capture time; Graph sites never borrow it. ${result.scope.bounds ? `UTC bounds: ${result.scope.bounds.from} up to (not including) ${result.scope.bounds.to}.` : "Includes unknown-time records and retained recovery copies."}`;
             const units = [[c.toolCalls - (c.anonymousToolCalls ?? 0), "tool call"],
@@ -203,7 +232,8 @@ export function mountDeletion({ api, flow, createCalendar, time, timeContext, ux
             else {
                 form.hidden = true;
                 $("deleteChangeScope").hidden = false;
-                $("deleteTitle").textContent = result.scope.scope === "all" ? "Delete all collected activity?" : "Delete activity in this date range?";
+                $("deleteTitle").textContent = result.scope.scope === "all" ? "Delete all collected activity?"
+                    : result.scope.scope === "sources" ? "Delete activity from these sources?" : "Delete activity in this date range?";
                 setStatus("");
                 dialog.querySelector(".decision-body").scrollTop = 0;
                 $("deleteCancel").focus();
@@ -245,6 +275,7 @@ export function mountDeletion({ api, flow, createCalendar, time, timeContext, ux
         if (!["pending", "uncertain"].includes(flow.snapshot().phase)) {
             $("deleteRange").checked = true;
             calendar.reset({});
+            paintSources();
             edited();
             let receipt;
             try { receipt = sessionStorage.getItem(key); }
@@ -261,6 +292,10 @@ export function mountDeletion({ api, flow, createCalendar, time, timeContext, ux
     }
     form.addEventListener("submit", preview);
     for (const id of ["deleteAll", "deleteRange"]) $(id).addEventListener("input", () => { edited(); update(); });
+    $("deleteSourcesAll").addEventListener("input", () => {
+        for (const box of sourceBoxes()) box.checked = $("deleteSourcesAll").checked;
+        syncAllSources(); edited(); update();
+    });
     $("deleteConfirm").addEventListener("click", confirm);
     $("deleteCheck").addEventListener("click", check);
     $("deleteChangeScope").addEventListener("click", () => { if (!current(publication())) return; edited(); update(); $("deleteRange").focus(); });

@@ -344,3 +344,34 @@ test("pending confirmation is visible, cannot be duplicated or dismissed, and bl
     await page.waitForFunction(() => document.querySelector("#deleteTitle").textContent === "Collected activity deleted");
     assert.equal(commits, 1);
 });
+
+test("a source choice previews and deletes only that source's records, with the app and Windows sharing the same session ID kept", { timeout: 30000 }, async t => {
+    const raw = "00000000-0000-4000-8000-0000000000bb";
+    const records = ["app", "cli-windows", "cli-wsl"].map(origin => {
+        const record = fixture(`${origin}-record`);
+        record.sourceSessionId = origin === "app" ? raw : `${origin}.${raw}`;
+        if (origin !== "app") record.sourceOrigin = origin;
+        record.toolCalls[0].startedAt = "2026-09-30T12:00:00Z";
+        return record;
+    });
+    const { context } = await privateFixture(t, records);
+    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
+    const browser = await chromium.launch();
+    t.after(async () => { await browser.close(); await runtime.close(); });
+    const page = await browser.newPage({ viewport: { width: 1200, height: 1000 }, timezoneId: "UTC", reducedMotion: "reduce" });
+    await page.goto(runtime.url);
+    await page.locator("#workspace[aria-busy=false]").waitFor();
+    await openSettings(page);
+    const sources = page.locator("#deleteSources");
+    await expect(sources).toBeVisible();
+    await expect(sources.getByRole("checkbox")).toHaveCount(4);
+    await sources.getByRole("checkbox", { name: "GitHub Copilot app" }).uncheck();
+    await sources.getByRole("checkbox", { name: "GitHub Copilot CLI (Windows)" }).uncheck();
+    assert.equal(await page.locator("#deleteSourcesAll").evaluate(box => box.indeterminate), true);
+    await previewAll(page);
+    await expect(page.locator("#deleteTitle")).toHaveText("Delete activity from these sources?");
+    assert.equal(await page.locator("#deleteConfirm").innerText(), "Delete 1 record");
+    await page.locator("#deleteConfirm").click();
+    await page.waitForFunction(() => document.querySelector("#deleteTitle").textContent === "Collected activity deleted");
+    assert.deepEqual((await loadBoardState(context)).evidence.map(row => row.sourceSessionId).sort(), [raw, `cli-windows.${raw}`].sort());
+});

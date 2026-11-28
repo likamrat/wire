@@ -45,6 +45,7 @@ export const recollectionMarkup = `
     </label>
     <button id="recollectLoadSources" type="button" hidden>Load eligible chats</button>
     <div id="recollectScopeFields">
+    <fieldset id="recollectOrigins" class="privacy-sources" hidden><legend>Sources</legend><label class="delete-choice"><input type="checkbox" id="recollectOriginsAll" checked>All sources</label><div id="recollectOriginChoices" class="privacy-source-choices"></div></fieldset>
     <fieldset><legend>Choose local Copilot chats</legend>
       <label for="recollectSearch" class="visually-hidden">Find a chat to recollect</label>
       ${searchFieldMarkup({ id: "recollectSearch", clearId: "recollectClearSearch", placeholder: "Find a chat" })}
@@ -176,13 +177,38 @@ export function mountRecollection({ api, createCalendar, time, timeContext, sear
             "recollectPromptSummary", "recollectBounds", "recollectPolicy", "recollectExactCounts"]) ux.setOwnedText($(id));
         $("recollectExactReview").hidden = true;
     }
+    // Chats can come from the app and each CLI; a source choice narrows the list and the selection together.
+    const originNames = { app: "App", "cli-windows": "CLI (Windows)", "cli-wsl": "CLI (WSL)" };
+    const originFullNames = { app: "GitHub Copilot app", "cli-windows": "GitHub Copilot CLI (Windows)", "cli-wsl": "GitHub Copilot CLI (WSL)" };
+    const originBoxes = () => [...$("recollectOriginChoices").querySelectorAll("input")];
+    const originsShown = () => !$("recollectOrigins").hidden;
+    const chosenOrigins = () => originsShown() ? originBoxes().filter(box => box.checked).map(box => box.value) : null;
+    function paintOrigins() {
+        const present = Object.keys(originNames).filter(origin => sources.some(source => (source.sourceOrigin ?? "app") === origin));
+        $("recollectOrigins").hidden = present.length < 2;
+        $("recollectOriginChoices").replaceChildren(...present.map(origin => {
+            const label = document.createElement("label"), box = document.createElement("input");
+            label.className = "delete-choice"; box.type = "checkbox"; box.value = origin; box.checked = true;
+            label.append(box, document.createTextNode(originFullNames[origin]));
+            return label;
+        }));
+        syncOrigins();
+    }
+    function syncOrigins() {
+        const boxes = originBoxes(), checked = boxes.filter(box => box.checked).length;
+        $("recollectOriginsAll").checked = checked === boxes.length;
+        $("recollectOriginsAll").indeterminate = checked > 0 && checked < boxes.length;
+        const origins = chosenOrigins();
+        if (origins) for (const source of sources) if (!origins.includes(source.sourceOrigin ?? "app")) selectedSources.delete(source.sourceSessionId);
+    }
     function renderSources(reset = true) {
         const access = publication();
         if (!current(access)) return;
         const query = $("recollectSearch").value;
         sourceMatches.length = 0;
+        const origins = chosenOrigins();
         const matches = sourceMatches = sources.filter(source => (!selectedOnly || selectedSources.has(source.sourceSessionId))
-            && search.matches(query, [source.name]));
+            && (!origins || origins.includes(source.sourceOrigin ?? "app")) && search.matches(query, [source.name]));
         searchField.sync();
         pageSources($("recollectSources"), matches, source => {
             const label = document.createElement("label"), input = document.createElement("input"), name = document.createElement("span");
@@ -190,7 +216,7 @@ export function mountRecollection({ api, createCalendar, time, timeContext, sear
             input.type = "checkbox"; input.value = source.sourceSessionId;
             input.checked = selectedSources.has(source.sourceSessionId);
             input.disabled = selectedSources.size >= (exact ? 1 : 128) && !input.checked;
-            name.textContent = source.name + (source.available ? "" : " - history unavailable");
+            name.textContent = source.name + (originsShown() ? " · " + originNames[source.sourceOrigin ?? "app"] : "") + (source.available ? "" : " - history unavailable");
             label.append(input, name);
             return label;
         }, reset, () => current(access), eraseSourceRows);
@@ -309,6 +335,7 @@ export function mountRecollection({ api, createCalendar, time, timeContext, sear
             chooseOperation(useExact);
             $("recollectCorrections").checked = false;
             sources = result.sources.toSorted((a, b) => a.name.localeCompare(b.name) || a.sourceSessionId.localeCompare(b.sourceSessionId));
+            paintOrigins();
             renderSources();
             $("recollectWindow").textContent = `Approved history: ${period(result.since, result.until, timeContext())} (${result.windowDays} days).`
                 + (result.newOnly ? " Deleted activity stays excluded." : "");
@@ -478,7 +505,9 @@ export function mountRecollection({ api, createCalendar, time, timeContext, sear
                 $("recollectCorrectionList").replaceChildren(...corrections.map(item => {
                     const li = document.createElement("li");
                     li.textContent = `${item.tool} (${time.formatMoment(item.startedAt, result.scope.timeContext)}): ${item.kind === "completion"
-                        ? "change unknown to verified tool completion" : "add verified result details; outcome unchanged"}. Call: ${item.toolCallId}`;
+                        ? "change unknown to verified tool completion" : "add verified result details; outcome unchanged"}. ${item.kind === "completion"
+                        && Number.isSafeInteger(item.durationMs) && Number.isSafeInteger(item.returnedTextBytes)
+                        ? `Succeeded at ${time.formatMoment(item.completedAt, result.scope.timeContext)}; ${item.durationMs.toLocaleString()} ms, ${item.returnedTextBytes.toLocaleString()} bytes of returned text. ` : ""}Call: ${item.toolCallId}`;
                     return li;
                 }));
             }
@@ -598,6 +627,11 @@ export function mountRecollection({ api, createCalendar, time, timeContext, sear
         if (!exactAvailable || phase !== "editing" || busy || !current(publication())) return;
         chooseOperation($("recollectOperation").value === exactMode);
         edit(); status(exact && selectedSources.size > 1 ? "Deselect chats until one remains." : "");
+    });
+    $("recollectOrigins").addEventListener("input", event => {
+        if (!current(publication())) return;
+        if (event.target.id === "recollectOriginsAll") for (const box of originBoxes()) box.checked = event.target.checked;
+        syncOrigins(); edit(); renderSources();
     });
     $("recollectSources").addEventListener("input", event => {
         if (!current(publication())) return;

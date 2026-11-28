@@ -107,6 +107,21 @@ test("partial entry at fixed fence stays an explicit boundary gap, never extends
     assert.equal(f.checkpoint.backfill.sources[0].phase, "visited");
 });
 
+test("backfill reads past a verified large pasted image and keeps an unverified image as a gap", async t => {
+    const f = await fixture(t), id = f.source.sessionId;
+    const image = event("image", "session.binary_asset", { mimeType: "image/png", data: "x".repeat(TAIL_LIMITS.maxLineBytes + 1) });
+    const prefix = jsonl([event("startup", "session.start", { sessionId: id, version: 1 }), image,
+        { ...image, id: "nested-image", agentId: "nested" }, event("after-images")]);
+    await writeFile(f.file, prefix + jsonl([event("later")]));
+    f.source.cursor.droppedBytes = Buffer.byteLength(prefix);
+    f.source.cursor.logBytes = Buffer.byteLength(prefix + jsonl([event("later")]));
+    const selection = selectBackfillWork(null, f.options), read = await readBackfillChunk(f.file, selection);
+    assert.deepEqual(read.events.map(e => e.type), ["session.start", "wire.history_gap", "user.message"]);
+    assert.equal(read.events[1].data.offset, prefix.indexOf('{"id":"nested-image"'));
+    assert.equal(read.events[2].id, "after-images"); assert.equal(read.cursor.offset, Buffer.byteLength(prefix));
+    assert.ok(read.bytesRead <= TAIL_LIMITS.chunkBytes);
+});
+
 test("one prefix context resumes across restart with charged rereads and no main-tail contamination", async t => {
     const f = await first(t, { large: true });
     assert.equal(f.checkpoint.backfill.activeSource, f.source.sessionId);

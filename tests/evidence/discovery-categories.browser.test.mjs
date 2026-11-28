@@ -40,6 +40,9 @@ test("card operations open the matching recorded call and return to the operatio
         const link = operations(record).getByRole("link", { name, exact: true });
         await expect(link).toBeVisible();
         if (record === repeated) await expect(link).toContainText("first of 3 calls");
+        await link.hover();
+        assert.equal(await link.evaluate(node => [node, ...node.querySelectorAll("*")]
+            .some(item => getComputedStyle(item).textDecorationLine.includes("underline"))), false, "Card evidence links tint the arrow, not underline.");
         if (keyboard) await link.press("Enter"); else await link.click();
         await expect(page.locator("#requestContent")).toHaveAttribute("data-view-key", `request:${record.scenarioId}`);
         await expect(page.locator(`[data-tool-call-id="${id}"]`)).toBeFocused();

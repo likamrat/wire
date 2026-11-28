@@ -76,11 +76,19 @@ test("Search removes caption recitals without merging the interaction and its re
             await trigger.click();
             const popup = page.locator(".select-popup-filter:visible");
             await expect(popup).toBeVisible();
-            await expect(popup.locator(".select-toggle,.select-footer,.select-draft-hint,.select-validation")).toHaveCount(0);
-            assert.equal(await popup.getByRole("listbox").getAttribute("aria-multiselectable"), null);
             const value = trigger.locator(".select-value");
             assert.equal(await value.evaluate(n => n.scrollWidth > n.clientWidth), false, "The chosen value fits the control");
-            await expect(popup.locator('[aria-selected="true"] .select-check')).toBeVisible();
+            if (id === "wireSearchType") {
+                // Result types are independent toggles applied as they change: no Apply step or separate select-all row.
+                assert.equal(await popup.getByRole("listbox").getAttribute("aria-multiselectable"), "true");
+                await expect(popup.locator(".select-option .select-toggle")).toHaveCount(11);
+                await expect(popup.locator(".select-footer:visible,.select-draft-hint:visible,.select-validation:visible,.select-all:visible")).toHaveCount(0);
+                await expect(popup.locator('.select-option[data-value=""]')).toHaveAttribute("aria-selected", "true");
+            } else {
+                await expect(popup.locator(".select-toggle,.select-footer,.select-draft-hint,.select-validation")).toHaveCount(0);
+                assert.equal(await popup.getByRole("listbox").getAttribute("aria-multiselectable"), null);
+                await expect(popup.locator('[aria-selected="true"] .select-check')).toBeVisible();
+            }
             await trigger.press("Escape");
             await expect(trigger).toBeFocused(); await expect(popup).toHaveCount(0);
         }
@@ -196,7 +204,7 @@ test("Search retires current review navigation without suppressing authorized fr
     for (const phrase of ["AI reviews", "Personal feedback"]) {
         for (const type of ["view", "setting"]) {
             await input.fill(phrase); await selectActivityOption(page, "wireSearchType", type);
-            await expect(page.locator("#wireSearchStatus")).toHaveText("No matches. Try different words.");
+            await expect(page.locator("#wireSearchStatus")).toHaveText(new RegExp(`^(?:No matches\\. Try different words\\.|No ${type}s match\\. \\d+ match(?:es are| is) in other types\\.)$`));
             await expect(rows).toHaveCount(0);
         }
         await selectActivityOption(page, "wireSearchType", "report");

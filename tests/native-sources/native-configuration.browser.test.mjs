@@ -654,7 +654,7 @@ test("existing Settings explicitly enables native collection and later saves whi
         "Only the explicit Pause uses the legacy native enabled route; no hidden Resume.");
     await page.reload();
     await expect(page.locator("#collectionWindow")).toHaveValue("7");
-    await expect(page.locator("#pauseCollection")).toHaveText("Resume Microsoft reads");
+    await expect(page.locator("#pauseCollection")).not.toBeChecked();
     assert.equal(app.acquisitions, 1);
 });
 

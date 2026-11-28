@@ -1,5 +1,5 @@
 // Screen-only reading structure. Original files and their print layout are unchanged.
-export function enhanceReportReading(source, { expanded, brand, icon, saved = false } = {}) {
+export function enhanceReportReading(source, { expanded, brand, icon } = {}) {
     if (source.body.hasAttribute("data-wire-reader")) return;
     source.body.setAttribute("data-wire-reader", "");
     for (const mark of source.querySelectorAll('header.report-brand[aria-label="WIRE"]>.report-mark')) {
@@ -59,13 +59,13 @@ body[data-wire-reader] [data-wire-reading-brand] .brand-logo[data-brand-theme=da
 .wire-reading-section>section:not(.wire-reading-multi-heading)>h2:first-child,.wire-reading-interaction>article>h3:first-child{display:none}
 [data-token-overview="4"]>h3{font-size:1.25rem;line-height:1.4;font-weight:500}
 body[data-wire-reader] .report-nav{position:sticky;top:0;z-index:2;background:var(--report-sheet,var(--paper));padding:12px 0;margin:16px 0;border-bottom:1px solid var(--rule);gap:8px 16px}
-${saved ? `@media screen{
+@media screen{
  body[data-wire-reader] .report-nav a{position:relative;isolation:isolate;min-height:44px;align-items:center}
  body[data-wire-reader] .report-nav a:is(:hover,:active){background:transparent}
  body[data-wire-reader] .report-nav a::before{content:"";position:absolute;inset:.55em -.2em;z-index:-1;pointer-events:none;border-radius:.25em}
 }
-@media screen and (hover:hover){body[data-wire-reader] .report-nav a:hover::before{background:var(--accent-soft)}}
-@media screen{body[data-wire-reader] .report-nav a:active::before{background:var(--accent-pressed)}}` : ""}
+@media screen and (hover:hover){body[data-wire-reader] .report-nav a:hover::before{background:var(--screen-hover,var(--accent-soft))}}
+@media screen{body[data-wire-reader] .report-nav a:active::before{background:var(--screen-pressed,var(--accent-pressed))}}
 body[data-wire-reader] [id]{scroll-margin-top:5rem}
 body[data-wire-reader] a,body[data-wire-reader] a:is(:hover,:active,:focus-visible){text-decoration:none}
 body[data-wire-reader] a:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
@@ -145,7 +145,11 @@ main[data-finding-version] .report-nav .wire-icon{width:1.125em;height:1.125em;f
 main[data-finding-version] .wire-reader-destination{display:inline-flex;align-items:center;gap:.5em;min-height:44px;max-width:100%;text-decoration:none;font-weight:inherit}
 main[data-finding-version] .wire-reader-destination::after{content:none}
 main[data-finding-version] .wire-reader-destination .wire-icon{width:1em;height:1em;flex:none}
-main[data-finding-version] .wire-reader-destination:is(:hover,:active){background:var(--accent-soft);text-decoration:none}
+main[data-finding-version] .wire-reader-destination>[data-icon-role=forward]{width:1.44em;height:1.44em;padding:.22em;border-radius:4px}
+main[data-finding-version] .wire-reader-destination:is(:hover,:active){background:transparent;text-decoration:none}
+main[data-finding-version] .wire-reader-destination:is(:hover,:focus-visible)>[data-icon-role=forward]{background:color-mix(in srgb,currentColor 12%,transparent)}
+main[data-finding-version] .wire-reader-destination:active>[data-icon-role=forward]{background:color-mix(in srgb,currentColor 24%,transparent)}
+@media(forced-colors:active){main[data-finding-version] .wire-reader-destination:is(:hover,:active)>[data-icon-role=forward]{outline:1px solid LinkText}}
 main[data-finding-version] :is(.wire-reader-destination,.report-nav a):focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
 }`;
     }

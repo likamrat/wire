@@ -528,6 +528,45 @@ The renderer doesn't select an account, approve a source or change permission.
 history. Before approval the Account menu is neutral; a verified profile comes
 from that instance's approved source, not a copied avatar or the branch name.
 
+#### Verify one missing model count (private operator review)
+
+This inspection is off by default. It runs in the authenticated process that
+already owns the store. Never point a second runtime at that store or move its
+schema-4 checkpoint to another directory. To review on disposable data:
+
+```text
+node --test --test-name-pattern="owner-only single chat count inspection" tests/collection/dynamic-collection.test.mjs
+```
+
+Only a separately admitted owner start may arm an inspection. The owner
+supplies `WIRE_CHAT_COUNT_INSPECTION` as JSON with the exact `scenarioId`
+(`history-<chat UUID>-<prompt event UUID>`), current board `revision`, canonical
+`storeRef` (the index's `completionReferenceStore`), `sourceFingerprint`
+(the current collector index fingerprint), `accountHash`, `keyHash` and
+`expiresAt` (Unix milliseconds, at most two minutes ahead). `accountHash` is
+SHA-256 of UTF-8 `JSON.stringify([sourceIdentity, host, accountId, lowercaseLogin])`
+from the approved app profile; `keyHash` is SHA-256 of a fresh random 32-byte
+key encoded as 64 lowercase hex characters. The owner gets these pins from
+the authorized review, never from unverified client input. The inspection
+start disables collector timers without changing saved preferences.
+
+The operator supplies that key to the **client only** in
+`WIRE_CHAT_INSPECTION_KEY` and uses the independently known owner runtime ID:
+
+```text
+node scripts/inspect-one-chat.mjs --port <owner-port> --runtime <owner-runtime-uuid> --interaction <approved-scenario-id>
+```
+
+The client uses the normal session entry to obtain a panel capability restricted
+to the preview route. It cannot open activity, refresh, confirm or mint a
+general-purpose panel. A verified result
+contains only `status`, `tokens`, `modelCalls` and `callsSha256` (SHA-256 of
+the private reader's ordered JSON call array). An incomplete read or conflict
+returns a refusal, not a subtotal. No automatic continuation, Save operation,
+or reusable receipt is created. Confirmation is disabled in this mode. The
+result is not a restoration or authority to write; any later repair requires
+separate approval and a fresh verification.
+
 #### Use the WIRE canvas with a checkout
 
 If using the optional WIRE canvas, its adapter accepts
@@ -842,9 +881,10 @@ Rules for documentation images:
 captures Analyze, the reader, Trends, Search, reporting, comparisons, Settings
 and the embedded Guide with invented activity and disposable saved reports. A
 second test captures the first-connection welcome and the new-source review in
-**Settings > Sources** from an invented, unapproved Copilot app. It never
-approves the source, and it shows an ordinary Copilot home in place of the
-temporary fixture paths.
+**Settings > Sources** from an invented, unapproved Copilot app, with invented
+CLI detection in place of this computer's profile and WSL. It never approves
+a source, and it shows an ordinary Copilot home in place of the temporary
+fixture paths.
 
 1. Set `WIRE_DOC_OUTPUT` to an owned image directory and `WIRE_DOC_PROOF` to a
    separate private evidence directory.

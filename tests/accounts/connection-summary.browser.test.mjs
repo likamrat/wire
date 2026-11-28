@@ -60,7 +60,8 @@ async function setup(t, approved = true) {
 test("ordinary Connection shows source approval and history controls without exposing source paths", async t => {
     const { page, config } = await setup(t);
     await expect(page.locator("#approvedConnection")).toBeVisible();
-    await expect(page.locator("#connectionSourceSummary")).toHaveText("WIRE can read this");
+    // This fixture saves collection paused; the source header reports that rather than claiming it is read.
+    await expect(page.locator("#appRunState")).toHaveText("Collection paused");
     await expect(page.locator("#sourceCommit")).toBeHidden();
     await expect(page.locator("#collectionWindow-control")).toBeVisible();
     await expect(page.locator("#connectionStatus")).toHaveText("Paused");
@@ -249,7 +250,7 @@ test("dropdown proportions retain long lists and multiselect drafts in the produ
 test("unapproved setup still requires review and explicit approval after path inspection links", async t => {
     const { page, runtime } = await setup(t, false);
     await expect(page.locator("#connectionStatus")).toHaveText("Not connected");
-    await expect(page.locator("#connectionSourceSummary")).toHaveText("WIRE can't read this yet");
+    await expect(page.locator("#connectionSourceSummary")).toHaveText("Not connected");
     await expect(page.locator("#sourceCommitTitle")).toHaveText("What approving allows");
     await expect(page.locator("#approvedConnection")).toBeHidden();
     await page.goto(runtime.url + "#settings?section=connection&setting=source-paths"); await ready(page);

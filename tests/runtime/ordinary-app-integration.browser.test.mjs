@@ -638,14 +638,14 @@ for (const repliesEnabled of [false, true]) test(`Copilot-only ordinary app pres
         await navigateMain(page, "settings");
         await navigateSettings(page, "connection");
         await page.locator("#pauseCollection").click();
-        await expect(page.locator("#pauseCollection")).toHaveText("Resume collection");
+        await expect(page.locator("#pauseCollection")).not.toBeChecked();
         await expect(page.locator("#checkActivity")).toBeEnabled();
         assert.equal(JSON.parse(await readFile(configFile, "utf8")).enabled, false);
         await page.reload();
-        await expect(page.locator("#pauseCollection")).toHaveText("Resume collection");
+        await expect(page.locator("#pauseCollection")).not.toBeChecked();
         await expect(page.locator("#checkActivity")).toBeEnabled();
         await page.locator("#pauseCollection").click();
-        await expect(page.locator("#pauseCollection")).toHaveText("Pause collection");
+        await expect(page.locator("#pauseCollection")).toBeChecked();
         assert.deepEqual(await readFile(configFile), configBytes);
         const controlHeaders = { Origin: origin, "Content-Type": "application/json", "X-Board-Capability": handshake.capability };
         const composite = await fetch(origin + "/api/collection/sources/status", {
@@ -662,7 +662,7 @@ for (const repliesEnabled of [false, true]) test(`Copilot-only ordinary app pres
         await capture("settings-paused");
         await page.locator("#resumeGlobalCollection").click();
         await expect(page.locator("#globalCollectionControls")).toBeHidden();
-        await expect(page.locator("#pauseCollection")).toHaveText("Pause collection");
+        await expect(page.locator("#pauseCollection")).toBeChecked();
         assert.deepEqual(await readFile(configFile), configBytes);
         assert.deepEqual(external, [], "The unenrolled app must not request remote browser resources.");
         assert.deepEqual(errors, []);

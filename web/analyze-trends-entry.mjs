@@ -16,6 +16,7 @@ export function createAnalyzeTrendsEntry({ time, results, authorship, categories
             changes.push("Trends uses retained GitHub Copilot activity only. Other sources and Microsoft groups do not carry over.");
         }
         if (["legacy","history"].includes(f.scope)) filters.collection=f.scope;
+        if (f.origins?.length) filters.origins = [...f.origins];
         const omitted = [
             [f.projectIds, "project"], [f.sourceSessionIds, "chat or recorder source"], [f.endpoints, "path or operation"],
             [f.workloads, "activity category"], [f.activityTypes, "activity type"],

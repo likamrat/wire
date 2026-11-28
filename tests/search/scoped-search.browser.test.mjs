@@ -352,7 +352,7 @@ test("unapproved and paused Settings results accurately locate permission bounda
     await expect(page.locator("#settingsSearchResults")).toContainText("Source approval needed");
     setStatus({ config: { approved: true, enabled: false, appDbPath: "C:\\synthetic\\data.db", sessionRoot: "C:\\synthetic\\session-state", windowDays: 30, pollSeconds: 5 }, configVersion: 2, connected: true });
     await page.waitForResponse(response => response.url().endsWith("/api/collection/status"), { timeout: 12000 });
-    await expect(page.locator("#pauseCollection")).toHaveText("Resume collection");
+    await expect(page.locator("#pauseCollection")).not.toBeChecked();
     await page.locator("#settingsSearchResults a").click();
     await expect(page.locator("#pauseCollection")).toBeFocused();
     assert.equal(status().config.enabled, false);

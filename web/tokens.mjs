@@ -78,7 +78,7 @@ export const screenLight = `
  --control-shadow:none;
  --navigation-sidebar-shadow:inset -1px 0 var(--surface-edge);
  --context-sidebar-shadow:inset 1px 0 #20202008,-3px 0 10px #0000000d,-14px 0 32px #0000001a;
- --toggle-on:#202d32;--toggle-thumb:#ffffff;--toggle-off:#e6eeee;
+ --toggle-on:#246469;--toggle-thumb:#ffffff;--toggle-off:#e6eeee;
  --ink:#202d32;--muted:#244649;--rule:#b7cdce;--control:#596f73;
  --accent:#246469;--accent-soft:#e4eded;--accent-fill:#204347;--on-accent:#ffffff;
  --accent-hover:var(--hover);--accent-pressed:#dbe6e4;--pill-pressed:var(--accent-pressed);
@@ -114,7 +114,7 @@ export const screenDark = `
  --control-shadow:none;
  --navigation-sidebar-shadow:inset -1px 0 var(--surface-edge);
  --context-sidebar-shadow:inset 1px 0 #b5cbe50d,-8px 0 24px #03081126;
- --toggle-on:#edf4f4;--toggle-thumb:#17202b;--toggle-off:#35464c;
+ --toggle-on:#a4d6d2;--toggle-thumb:#17202b;--toggle-off:#35464c;
  --ink:#edf4f4;--muted:#d3e4e5;--rule:#5f8180;--control:#a5bbbc;
  --accent:#a4d6d2;--accent-soft:#2e4445;--accent-fill:#c1e4e0;--on-accent:#17202b;
  --accent-hover:var(--hover);--accent-pressed:#314345;--pill-pressed:var(--accent-pressed);

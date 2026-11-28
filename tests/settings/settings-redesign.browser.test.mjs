@@ -778,7 +778,7 @@ test("Settings unapproved-source presentation reviews paths without granting per
         await page.setViewportSize({ width, height: 1000 });
         await chooseTheme(page, theme);
         await capture(page, `source-unapproved-${width}-${theme}`);
-        await expect(page.locator("#connectionSourceSummary")).toHaveText("WIRE can't read this yet");
+        await expect(page.locator("#connectionSourceSummary")).toHaveText("Not connected");
         await expect(page.locator("#sourceDatabase")).toHaveValue(config.appDbPath);
         await expect(page.locator("#connectCollection")).toBeEnabled();
         await expect(page.locator("#connectCollection")).toHaveText("Approve source and start collection");

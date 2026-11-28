@@ -1,12 +1,35 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { projectOversizedCompletion, projectVerifiedSourceEvent, COMPLETION_PROJECTION_LIMITS } from "../../lib/completion-projection.mjs";
+import { projectOversizedCompletion, projectOversizedSourceEvent, projectVerifiedSourceEvent, projectCliMeteringEvent, COMPLETION_PROJECTION_LIMITS } from "../../lib/completion-projection.mjs";
 
 const limits = { maxInputBytes: 4 * 1024 ** 2, maxOutputBytes: 1024 ** 2 };
 const entry = data => Buffer.from(JSON.stringify({
     id: "completion-event", type: "tool.execution_complete", timestamp: "2026-10-23T12:00:00.000Z",
     agentId: "recorded-agent", data,
 }) + "\n");
+
+test("a split CLI result can only identify its type after the suffix confirms its scope and syntax", () => {
+    const prefix = Buffer.from('{"id":"done","type":"tool.execution_complete","timestamp":"2026-10-23T12:00:00Z","data":{"toolCallId":"c","success":true,"result":"private');
+    const proof = ending => projectCliMeteringEvent(prefix, limits, Buffer.from(ending));
+    const publicFields = result => { const { work, ...fields } = result; return fields; };
+    assert.deepEqual(publicFields(proof('"}}\n')), { kind: "metering-gap", type: "tool.execution_complete" });
+    for (const ending of ['"},"agentId":"delegate"}\n', '","parentToolCallId":"other"}}\n',
+        '"},"type":"assistant.message"}\n', '"},"checkpoint":true}\n', '"}}\n{}\n', '"}}{}' + "\n",
+        Buffer.from([0xff, 34, 125, 125, 10])]) assert.equal(proof(ending).kind, "unavailable");
+});
+
+test("saved-call review measures only decoded CLI result.content and never returns its text", () => {
+    const header = '{"type":"tool.execution_complete","id":"certain","timestamp":"2026-10-23T12:00:00Z","data":{"toolCallId":"c","turnId":"t","interactionId":"r","success":true,"result":{';
+    const project = body => {
+        const parts = [Buffer.from(header + '"content":"\\ud83c'), Buffer.from(body)];
+        return projectCliMeteringEvent(parts[0], limits, parts[1], { identifySubject: true, mode: "correct" });
+    };
+    const valid = project('\\udf32é\\n\\u0000","detailedContent":"never returned","structuredContent":{"content":"not counted"}}}}\n');
+    assert.equal(valid.kind, "cli-completion"); assert.equal(valid.returnedTextBytes, 8);
+    assert.doesNotMatch(JSON.stringify(valid), /never returned|not counted/);
+    assert.notEqual(project('\\udf32","content":"second"}}}\n').kind, "cli-completion");
+    assert.notEqual(project('\\udf32"}},"agentId":"other"}\n').kind, "cli-completion");
+});
 
 test("projects a fully validated completion without packing or retaining its large result", () => {
     const source = entry({ toolCallId: "recorded-call", success: true, model: "recorded-model",
@@ -59,6 +82,20 @@ test("never publishes a valid-looking prefix before full UTF-8, JSON and EOF val
         result: { content: "\ufffd" } }), limits).kind, "projected", "A legal replacement character is not malformed UTF-8");
 });
 
+test("a main-chat pasted image supplies only its identity to a token check", () => {
+    const data = { mimeType: "image/png", data: "PRIVATE_IMAGE_" + "x".repeat(1100 * 1024) };
+    const image = { id: "pasted-1", type: "session.binary_asset", timestamp: "2026-10-23T12:00:00.000Z" };
+    const project = (event, payload) => projectOversizedSourceEvent(Buffer.from(JSON.stringify({ ...event, data: payload }) + "\n"), limits);
+    const { kind, subject, ...rest } = project(image, data);
+    assert.equal(kind, "metering-gap");
+    assert.deepEqual(subject, { ...image, data: {} });
+    assert.doesNotMatch(JSON.stringify(rest), /PRIVATE_IMAGE/);
+    for (const [event, payload] of [[{ ...image, agentId: "nested" }, data], [image, { ...data, parentToolCallId: "nested" }],
+        [image, { ...data, usage: { model: "example" } }], [image, { ...data, data: {} }]]) {
+        assert.equal(project(event, payload).kind, "unavailable");
+    }
+});
+
 test("leaves failures and unqualified outcomes as gaps rather than inventing source-absence evidence", () => {
     for (const success of [false, undefined, null, "true", 1]) {
         const result = projectOversizedCompletion(entry({ toolCallId: "recorded-call", success,
@@ -73,6 +110,18 @@ test("leaves failures and unqualified outcomes as gaps rather than inventing sou
         wireFailureEvidence: { reason: "no-structured-error", messageStatus: "not-supplied" } }), limits);
     assert.equal(forged.kind, "unavailable");
     assert.equal(forged.reason, "unsupported-fields");
+    const mainFailure = JSON.parse(entry({ toolCallId: "auxiliary", turnId: "tool-round", success: false,
+        error: { code: "Unavailable", message: "PRIVATE_FAILURE" }, toolUsage: { model: "example", totalTokens: 42 } }));
+    delete mainFailure.agentId;
+    mainFailure.parentId = "tool-start";
+    const project = () => projectOversizedSourceEvent(Buffer.from(JSON.stringify(mainFailure) + "\n"), limits);
+    const { kind, subject, work, ...rest } = project();
+    assert.equal(kind, "metering-gap");
+    assert.deepEqual(rest, { type: mainFailure.type });
+    assert.deepEqual(subject, { id: mainFailure.id, type: mainFailure.type, timestamp: mainFailure.timestamp,
+        parentId: "tool-start", data: { toolCallId: "auxiliary", turnId: "tool-round" } });
+    mainFailure.data.parentToolCallId = "nested";
+    assert.equal(project().kind, "unavailable");
 });
 
 test("projects unique envelope fields without borrowing nested payload fields or accepting replacement data", () => {

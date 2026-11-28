@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { chromium } from "@playwright/test";
-import { recollectionFixture } from "./recollection-fixture.mjs";
+import { recollectionFixture, addWslChat } from "./recollection-fixture.mjs";
 import { loadBoardState } from "../../lib/store.mjs";
 import { navigateMain, navigateSettings, chooseTheme } from "../support/helpers.mjs";
 import { createDeletionController } from "../../lib/deletion.mjs";
@@ -336,4 +336,38 @@ test("940 real eligible chats use bounded local search/paging and preserve selec
     assert.deepEqual(await loadBoardState(f.context), before);
     assert.equal(deletionHash(await readFile(f.dbPath)), sourceHash);
     assert.equal(requests.filter(request => request.url().endsWith("/confirm")).length, 0);
+});
+
+test("a source choice narrows the chats to read again, keeping a CLI chat with the app chat's ID separate", { timeout: 30000 }, async t => {
+    const f = await recollectionFixture(t);
+    const key = await addWslChat(f);
+    const deletion = createDeletionController(f.context);
+    const all = await deletion.preview("fixture", { scope: "all", timeContext: { timeZone: "UTC", locale: "en-US" } });
+    await deletion.confirm("fixture", { operationId: all.operationId, confirmed: true });
+    const browser = await chromium.launch();
+    const page = await browser.newPage({ viewport: { width: 1200, height: 1000 }, timezoneId: "UTC", reducedMotion: "reduce" });
+    page.setDefaultTimeout(7000);
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+    f.closeClient(async () => { await browser.close(); assert.deepEqual(errors, []); });
+    await page.goto(f.runtime.url);
+    await page.locator("#workspace[aria-busy=false]").waitFor();
+    await navigateMain(page, "settings"); await navigateSettings(page, "data");
+    await page.locator("#recollectActivity").click();
+    const origins = page.locator("#recollectOrigins");
+    await origins.waitFor({ state: "visible" });
+    await page.locator(`#recollectSources input[value="${f.sourceId}"]`).check();
+    await origins.getByRole("checkbox", { name: "GitHub Copilot app" }).uncheck();
+    assert.equal(await page.locator(`#recollectSources input[value="${f.sourceId}"]`).count(), 0, "The app's chat leaves the list");
+    assert.match(await page.locator("#recollectSelected").innerText(), /^0 |No /, "and the selection, so it can't be read unseen");
+    await page.locator(`#recollectSources input[value="${key}"]`).check();
+    assert.match(await page.locator(`#recollectSources label:has(input[value="${key}"])`).innerText(), /CLI \(WSL\)/);
+    await capture(page, "recollection-sources");
+    await page.locator("#recollectFrom").fill(f.firstDay);
+    await page.locator("#recollectTo").fill(f.firstDay);
+    await page.locator("#recollectPreview").click();
+    await page.locator("#recollectConfirmation").waitFor({ state: "visible" });
+    await page.locator("#recollectConfirm").click();
+    await page.waitForFunction(() => /complete|read again|restored/i.test(document.querySelector("#recollectTitle")?.textContent ?? ""));
+    assert.deepEqual((await loadBoardState(f.context)).evidence.map(record => record.sourceSessionId), [key]);
 });

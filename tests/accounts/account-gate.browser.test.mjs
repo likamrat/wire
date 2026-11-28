@@ -1,8 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { createHash } from "node:crypto";
-import { pathToFileURL } from "node:url";
 import path from "node:path";
 import { chromium, expect } from "@playwright/test";
 import { createMicrosoftSession, MicrosoftSessionError } from "../../lib/microsoft-session.mjs";
@@ -21,13 +19,7 @@ import { createNativeConnectionState } from "../../web/native-connection-state.m
 import { privateFixture } from "../support/helpers.mjs";
 import { presentationFixture, verifiedGitHubProfile } from "./account-settings-presentation-fixture.mjs";
 
-let { createBoardTransport } = await import("../../lib/client-transport.mjs");
-if (process.env.WIRE_GATE_TRANSPORT) {
-    const bytes = await readFile(process.env.WIRE_GATE_TRANSPORT);
-    assert.match(process.env.WIRE_GATE_TRANSPORT_SHA256 || "", /^[a-f0-9]{64}$/);
-    assert.equal(createHash("sha256").update(bytes).digest("hex"), process.env.WIRE_GATE_TRANSPORT_SHA256);
-    ({ createBoardTransport } = await import(pathToFileURL(process.env.WIRE_GATE_TRANSPORT).href));
-}
+import { createBoardTransport } from "../../lib/client-transport.mjs";
 
 function pageHtml(handshake, sourceAware = false) {
     if (sourceAware) handshake = { ...handshake, accessBootstrap: { ...handshake.accessBootstrap, collectionMode: "source-aware" } };

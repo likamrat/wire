@@ -2,7 +2,6 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
 import { chromium, expect } from "@playwright/test";
 import { startServer } from "../../lib/server.mjs";
 import { createExportController } from "../../lib/export.mjs";
@@ -38,10 +37,10 @@ function records() {
     });
 }
 
-async function setup(t, evidence = records(), { start = startServer } = {}) {
+async function setup(t, evidence = records()) {
     const cleanup = [], { context } = await privateFixture({ after: fn => cleanup.push(fn) }, evidence);
     const before = await loadBoardState(context);
-    const runtime = await start(context, createExportController(context), { port: 0, collector: { timers: false } });
+    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
     const browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, timezoneId: "UTC", reducedMotion: "reduce" });
     const errors = [], denied = [];
@@ -185,7 +184,7 @@ test("the reader's Prompt shortcut reaches the original and closing restores the
     });
     const { page } = await setup(t, evidence);
     await page.emulateMedia({ reducedMotion: "no-preference" });
-    const phase = process.env.WIRE_READER_TOP_PHASE ?? "after", proof = process.env.WIRE_READER_TOP_PROOFS, measurements = [];
+    const proof = process.env.WIRE_READER_TOP_PROOFS, measurements = [];
     if (proof) await mkdir(proof, { recursive: true });
     const body = page.locator("#contextSidebarBody");
     const visitPrompt = () => body.getByRole("navigation", { name: "In this interaction" })
@@ -239,18 +238,16 @@ test("the reader's Prompt shortcut reaches the original and closing restores the
             });
             measurements.push({ theme, width, scale, visit, input, ...measurement });
             if (proof) {
-                await writeFile(path.join(proof, phase + "-positions.json"), JSON.stringify(measurements, null, 2));
+                await writeFile(path.join(proof, "positions.json"), JSON.stringify(measurements, null, 2));
                 if (visit === "first" || visit === "same") await page.screenshot({
-                    path: path.join(proof, `${phase}-${theme}-${width}-${visit}.png`),
+                    path: path.join(proof, `${theme}-${width}-${visit}.png`),
                 });
             }
-            if (phase !== "before") {
-                assert.ok(measurement.firstContentTop >= measurement.viewportTop);
-                assert.ok(measurement.firstContentBottom <= measurement.viewportTop + measurement.viewportHeight);
-                assert.equal(measurement.focusIsHeading, true);
-                await settle();
-                assert.equal(await body.evaluate(node => node.scrollTop), measurement.scrollTop, "The prompt stays in place.");
-            }
+            assert.ok(measurement.firstContentTop >= measurement.viewportTop);
+            assert.ok(measurement.firstContentBottom <= measurement.viewportTop + measurement.viewportHeight);
+            assert.equal(measurement.focusIsHeading, true);
+            await settle();
+            assert.equal(await body.evaluate(node => node.scrollTop), measurement.scrollTop, "The prompt stays in place.");
             const expandPrompt = body.locator('.prompt-preview-toggle[aria-expanded=false]');
             if (await expandPrompt.isVisible()) await expandPrompt.click();
             await body.evaluate(node => node.scrollTop = node.scrollHeight - node.clientHeight);
@@ -262,46 +259,44 @@ test("the reader's Prompt shortcut reaches the original and closing restores the
                 documentTop: node.getBoundingClientRect().top + scrollY,
                 headerHeight: document.querySelector(".app-header").getBoundingClientRect().height }));
             Object.assign(measurements.at(-1), { pageBefore, pageAfter, anchorBefore, anchorAfter });
-            if (proof) await writeFile(path.join(proof, phase + "-positions.json"), JSON.stringify(measurements, null, 2));
-            if (phase !== "before") assert.ok(Math.abs(anchorAfter.top - anchorBefore.top) <= 1,
+            if (proof) await writeFile(path.join(proof, "positions.json"), JSON.stringify(measurements, null, 2));
+            assert.ok(Math.abs(anchorAfter.top - anchorBefore.top) <= 1,
                 "Closing preserves the card's visible reading position across page reflow: " + JSON.stringify(measurements.at(-1)));
         }
     }
-    if (phase !== "before") {
-        await page.setViewportSize({ width: 1440, height: 1000 });
-        await page.evaluate(() => document.documentElement.style.fontSize = "100%");
-        const first = promptLink(page, "top-first");
-        await first.click();
-        await settle();
-        for (const [visit, more] of [
-            ["same-open", first],
-            ["another-open", promptLink(page, "top-second")],
-        ]) {
-            await body.evaluate(node => node.scrollTop = node.scrollHeight - node.clientHeight);
-            await more.click();
-            await settle();
-            await visitPrompt();
-            const top = await body.evaluate(node => node.scrollTop);
-            await expect(page.locator('[data-reader-section="prompt"] .reader-section-heading')).toBeFocused();
-            measurements.push({ theme: "dark", width: 1440, scale: 1, visit, input: "pointer", scrollTop: top });
-        }
-        await close();
-        const ordinary = promptLink(page, "top-ordinary");
-        await expect(ordinary.locator(".request-card-read-more")).toBeHidden();
-        await ordinary.click();
-        await settle();
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.evaluate(() => document.documentElement.style.fontSize = "100%");
+    const first = promptLink(page, "top-first");
+    await first.click();
+    await settle();
+    for (const [visit, more] of [
+        ["same-open", first],
+        ["another-open", promptLink(page, "top-second")],
+    ]) {
         await body.evaluate(node => node.scrollTop = node.scrollHeight - node.clientHeight);
-        const saved = await body.evaluate(node => node.scrollTop);
-        assert.ok(saved > 0);
-        await close();
-        await ordinary.click();
+        await more.click();
         await settle();
         await visitPrompt();
-        await expect(body.locator('[data-reader-section="prompt"] .reader-section-heading')).toBeInViewport();
-        if (proof) await writeFile(path.join(proof, phase + "-positions.json"), JSON.stringify({
-            entries: measurements, ordinarySavedPosition: saved, ordinaryRestoredPosition: await body.evaluate(node => node.scrollTop),
-        }, null, 2));
+        const top = await body.evaluate(node => node.scrollTop);
+        await expect(page.locator('[data-reader-section="prompt"] .reader-section-heading')).toBeFocused();
+        measurements.push({ theme: "dark", width: 1440, scale: 1, visit, input: "pointer", scrollTop: top });
     }
+    await close();
+    const ordinary = promptLink(page, "top-ordinary");
+    await expect(ordinary.locator(".request-card-read-more")).toBeHidden();
+    await ordinary.click();
+    await settle();
+    await body.evaluate(node => node.scrollTop = node.scrollHeight - node.clientHeight);
+    const saved = await body.evaluate(node => node.scrollTop);
+    assert.ok(saved > 0);
+    await close();
+    await ordinary.click();
+    await settle();
+    await visitPrompt();
+    await expect(body.locator('[data-reader-section="prompt"] .reader-section-heading')).toBeInViewport();
+    if (proof) await writeFile(path.join(proof, "positions.json"), JSON.stringify({
+        entries: measurements, ordinarySavedPosition: saved, ordinaryRestoredPosition: await body.evaluate(node => node.scrollTop),
+    }, null, 2));
 });
 
 test("home prompt previews are bounded while exact copied prompts and independent evidence targets remain intact", { timeout: 90000 }, async t => {
@@ -342,9 +337,7 @@ test("home prompt previews are bounded while exact copied prompts and independen
     const message = "The supplied comparison is not supported in this filter query.";
     partial.toolCalls[8].apiResults = [0, 1, 2].map(index => ({ index, statusCode: index < 2 ? 400 : 200,
         ...(index < 2 ? { errorCode: "BadRequest", errorDiagnostic: diagnostic(message) } : {}) }));
-    const baseline = process.env.WIRE_READABLE_BASELINE;
-    const start = baseline ? (await import(pathToFileURL(path.join(baseline, "lib", "server.mjs")).href)).startServer : startServer;
-    const { page } = await setup(t, [download, partial], { start });
+    const { page } = await setup(t, [download, partial]);
     await page.goto(page.url().split("#")[0] + "#analyze?result=failure");
     await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
     await page.emulateMedia({ reducedMotion: "no-preference" });
@@ -352,7 +345,7 @@ test("home prompt previews are bounded while exact copied prompts and independen
         window.copied = [];
         Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async text => window.copied.push(text) } });
     });
-    const phase = process.env.WIRE_READABLE_PHASE ?? "after", proof = process.env.WIRE_READABLE_PROOFS, measures = [];
+    const proof = process.env.WIRE_READABLE_PROOFS, measures = [];
     if (proof) await mkdir(proof, { recursive: true });
     const first = page.locator('[data-view-key="request:readable-download"] .request-card-open');
     const second = page.locator('[data-view-key="request:readable-partial"] .request-card-open');
@@ -365,121 +358,111 @@ test("home prompt previews are bounded while exact copied prompts and independen
         await page.evaluate(() => document.fonts.ready);
         await page.waitForFunction(() => !document.documentElement.getAnimations({ subtree: true })
             .some(animation => animation.playState === "running" && Number.isFinite(animation.effect.getComputedTiming().iterations)));
-        if (phase !== "before") {
-            await expect(first.locator("xpath=ancestor::article[1]").locator(".request-card-prompt")).toHaveText(fitting);
-            await expect(second.locator("xpath=ancestor::article[1]").locator(".request-card-prompt")).toHaveText(long);
-            if (theme === "light" && width === 1920) {
-                const session = await page.context().newCDPSession(page);
-                let accessibleName;
-                try {
-                    const { root } = await session.send("DOM.getDocument");
-                    const { nodeId } = await session.send("DOM.querySelector", { nodeId: root.nodeId,
-                        selector: '[data-view-key="request:readable-partial"] .request-card-open' });
-                    const { nodes } = await session.send("Accessibility.getPartialAXTree", { nodeId, fetchRelatives: false });
-                    accessibleName = nodes.find(node => node.role?.value === "link")?.name?.value;
-                } finally { await session.detach(); }
-                if (process.env.WIRE_ACCESSIBLE_PROOF) await writeFile(process.env.WIRE_ACCESSIBLE_PROOF, JSON.stringify({
-                    accessibleName, length: accessibleName?.length, originalPromptLength: long.length,
-                    hiddenTailInName: accessibleName?.includes("FINAL ORIGINAL INSTRUCTION"),
-                }, null, 2));
-                assert.equal(accessibleName, "1 tool call failed");
-                assert.ok(!accessibleName.includes("FINAL ORIGINAL INSTRUCTION"));
-            }
-            for (const card of [first, second]) {
-                const prompt = card.locator("xpath=ancestor::article[1]").locator(".card-excerpt");
-                const geometry = await prompt.evaluate(node => {
-                    const css = getComputedStyle(node), box = node.getBoundingClientRect(), lines = new Map();
-                    const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
-                    while (walker.nextNode()) {
-                        const range = document.createRange(); range.selectNodeContents(walker.currentNode);
-                        for (const rect of range.getClientRects()) if (rect.height && rect.bottom <= box.bottom + 1 && rect.top >= box.top) {
-                            const key = Math.round(rect.top), line = lines.get(key) ?? { left: rect.left, right: rect.right };
-                            line.left = Math.min(line.left, rect.left); line.right = Math.max(line.right, rect.right);
-                            lines.set(key, line);
-                        }
-                    }
-                    const last = [...lines.values()].at(-1);
-                    return { width: node.clientWidth, height: node.clientHeight, naturalHeight: node.scrollHeight,
-                        cardWidth: node.closest(".activity-card").clientWidth, rootSize: parseFloat(getComputedStyle(document.documentElement).fontSize),
-                        lineHeight: parseFloat(css.lineHeight), visibleLines: lines.size,
-                        lastLineUse: last ? (last.right - last.left) / node.clientWidth : 0, text: node.textContent };
-                });
-                const omitted = geometry.naturalHeight > geometry.height + 1;
-                await expect(card.locator(".request-card-read-more")).toHaveCount(0);
-                await expect(card.locator("xpath=ancestor::article[1]").locator(".request-card-prompt a,.request-card-open-label")).toHaveCount(0);
-                assert.ok(geometry.height <= geometry.lineHeight * (geometry.cardWidth <= 36 * geometry.rootSize ? 4 : 3) + 1, JSON.stringify(geometry));
-                if (card === second) assert.equal(omitted, true, "The complete long prompt must not occupy the card.");
-                await expect(prompt).not.toContainText("\u2026");
-                measures.push({ theme, viewport: width, scale, card: card === first ? "download" : "partial", ...geometry, omitted });
-            }
-            await expect(second.locator(".returned-coverage,.call-reason-list")).toHaveCount(0);
-            await expect(second.locator("xpath=ancestor::article[1]").locator(".result-tone-failure")).toHaveText("1 tool call failed");
-            await expect(second.locator("xpath=ancestor::article[1]").locator(".request-card-count")).toHaveText("1 of 15 Work IQ tool calls matches this view");
-            await expect(second.locator("a,button,[role=button]")).toHaveCount(0, "Read more belongs to the real card link, not a nested control.");
+        await expect(first.locator("xpath=ancestor::article[1]").locator(".request-card-prompt")).toHaveText(fitting);
+        await expect(second.locator("xpath=ancestor::article[1]").locator(".request-card-prompt")).toHaveText(long);
+        if (theme === "light" && width === 1920) {
+            const session = await page.context().newCDPSession(page);
+            let accessibleName;
+            try {
+                const { root } = await session.send("DOM.getDocument");
+                const { nodeId } = await session.send("DOM.querySelector", { nodeId: root.nodeId,
+                    selector: '[data-view-key="request:readable-partial"] .request-card-open' });
+                const { nodes } = await session.send("Accessibility.getPartialAXTree", { nodeId, fetchRelatives: false });
+                accessibleName = nodes.find(node => node.role?.value === "link")?.name?.value;
+            } finally { await session.detach(); }
+            if (process.env.WIRE_ACCESSIBLE_PROOF) await writeFile(process.env.WIRE_ACCESSIBLE_PROOF, JSON.stringify({
+                accessibleName, length: accessibleName?.length, originalPromptLength: long.length,
+                hiddenTailInName: accessibleName?.includes("FINAL ORIGINAL INSTRUCTION"),
+            }, null, 2));
+            assert.equal(accessibleName, "1 tool call failed");
+            assert.ok(!accessibleName.includes("FINAL ORIGINAL INSTRUCTION"));
         }
+        for (const card of [first, second]) {
+            const prompt = card.locator("xpath=ancestor::article[1]").locator(".card-excerpt");
+            const geometry = await prompt.evaluate(node => {
+                const css = getComputedStyle(node), box = node.getBoundingClientRect(), lines = new Map();
+                const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+                while (walker.nextNode()) {
+                    const range = document.createRange(); range.selectNodeContents(walker.currentNode);
+                    for (const rect of range.getClientRects()) if (rect.height && rect.bottom <= box.bottom + 1 && rect.top >= box.top) {
+                        const key = Math.round(rect.top), line = lines.get(key) ?? { left: rect.left, right: rect.right };
+                        line.left = Math.min(line.left, rect.left); line.right = Math.max(line.right, rect.right);
+                        lines.set(key, line);
+                    }
+                }
+                const last = [...lines.values()].at(-1);
+                return { width: node.clientWidth, height: node.clientHeight, naturalHeight: node.scrollHeight,
+                    cardWidth: node.closest(".activity-card").clientWidth, rootSize: parseFloat(getComputedStyle(document.documentElement).fontSize),
+                    lineHeight: parseFloat(css.lineHeight), visibleLines: lines.size,
+                    lastLineUse: last ? (last.right - last.left) / node.clientWidth : 0, text: node.textContent };
+            });
+            const omitted = geometry.naturalHeight > geometry.height + 1;
+            await expect(card.locator(".request-card-read-more")).toHaveCount(0);
+            await expect(card.locator("xpath=ancestor::article[1]").locator(".request-card-prompt a,.request-card-open-label")).toHaveCount(0);
+            assert.ok(geometry.height <= geometry.lineHeight * (geometry.cardWidth <= 36 * geometry.rootSize ? 4 : 3) + 1, JSON.stringify(geometry));
+            if (card === second) assert.equal(omitted, true, "The complete long prompt must not occupy the card.");
+            await expect(prompt).not.toContainText("\u2026");
+            measures.push({ theme, viewport: width, scale, card: card === first ? "download" : "partial", ...geometry, omitted });
+        }
+        await expect(second.locator(".returned-coverage,.call-reason-list")).toHaveCount(0);
+        await expect(second.locator("xpath=ancestor::article[1]").locator(".result-tone-failure")).toHaveText("1 tool call failed");
+        await expect(second.locator("xpath=ancestor::article[1]").locator(".request-card-count")).toHaveText("1 of 15 Work IQ tool calls matches this view");
+        await expect(second.locator("a,button,[role=button]")).toHaveCount(0, "Read more belongs to the real card link, not a nested control.");
         if (proof) {
             await page.evaluate(() => scrollTo(0, 0));
-            await page.screenshot({ path: path.join(proof, `${phase}-${theme}-${width}-page.png`), fullPage: true });
+            await page.screenshot({ path: path.join(proof, `${theme}-${width}-page.png`), fullPage: true });
             for (const [name, card] of [["download", first], ["partial", second]]) {
-                await card.screenshot({ path: path.join(proof, `${phase}-${theme}-${width}-${name}.png`) });
+                await card.screenshot({ path: path.join(proof, `${theme}-${width}-${name}.png`) });
                 if (width === 390 && name === "partial") {
                     await card.locator("xpath=ancestor::article[1]").locator(".request-card-count").scrollIntoViewIfNeeded();
                     await expect(card.locator("xpath=ancestor::article[1]").locator(".request-card-count")).toBeInViewport();
-                    await page.screenshot({ path: path.join(proof, `${phase}-${theme}-${width}-partial-tail.png`) });
+                    await page.screenshot({ path: path.join(proof, `${theme}-${width}-partial-tail.png`) });
                 }
             }
         }
-        if (phase !== "before") {
-            await second.focus(); await page.keyboard.press("Enter");
-            await page.getByRole("navigation", { name: "In this interaction" }).getByRole("button", {name:"Prompt",exact:true}).click();
-            const original = page.locator('[data-reader-section="prompt"] .full-text-content');
-            await expect(page.locator('[data-reader-section="prompt"] .prompt-preview-toggle')).toHaveAttribute("aria-expanded", "true");
-            assert.equal(await original.textContent(), long);
-            await page.getByRole("button", { name: "Copy prompt", exact: true }).click();
-            assert.equal(await page.evaluate(() => window.copied.at(-1)), long);
-            if (proof && [1920, 390].includes(width)) {
-                await original.evaluate(node => node.scrollIntoView({ block: "start" }));
-                await page.screenshot({ path: path.join(proof, `${phase}-${theme}-${width}-prompt-reader.png`) });
-                await original.evaluate(node => node.scrollIntoView({ block: "end" }));
-                await page.screenshot({ path: path.join(proof, `${phase}-${theme}-${width}-prompt-tail.png`) });
-            }
-            const call = page.locator('[data-tool-call-id="readable-partial-8"]');
-            await expect(call.locator(".api-result-entry")).toHaveCount(3);
-            await expect(call.locator(".returned-coverage")).toHaveCount(1);
-            await expect(call.locator(".returned-coverage")).toContainText("3 returned entries");
-            await expect(call.locator(".returned-coverage")).toContainText(/total is unknown/i);
-            await expectCallStatus(call, 9, "failed");
-            assert.equal(await call.locator(".returned-coverage").evaluate(node => node.closest(".call-reason-item") === null), true);
-            const readerType = await call.evaluate(node => [".reader-call-summary .card-outcome-label", ".reader-error-message"].map(selector => {
-                const css = getComputedStyle(node.querySelector(selector)); return [css.fontFamily, css.fontSize, css.fontWeight];
-            }));
-            assert.equal(readerType[0][0], readerType[1][0]);
-            await call.locator(".reader-call-identity-line").scrollIntoViewIfNeeded();
-            if (proof && [1920, 390].includes(width)) await page.screenshot({ path: path.join(proof, `${phase}-${theme}-${width}-result-reader.png`) });
-            await page.keyboard.press("Escape"); await expect(second).toBeFocused();
-            await second.click();
-            await expect(call).toBeFocused();
-            await page.keyboard.press("Escape"); await expect(second).toBeFocused();
-        } else {
-            await second.click();
-            if (proof && [1920, 390].includes(width)) await page.screenshot({ path: path.join(proof, `${phase}-${theme}-${width}-result-reader.png`) });
-            await page.keyboard.press("Escape");
+        await second.focus(); await page.keyboard.press("Enter");
+        await page.getByRole("navigation", { name: "In this interaction" }).getByRole("button", {name:"Prompt",exact:true}).click();
+        const original = page.locator('[data-reader-section="prompt"] .full-text-content');
+        await expect(page.locator('[data-reader-section="prompt"] .prompt-preview-toggle')).toHaveAttribute("aria-expanded", "true");
+        assert.equal(await original.textContent(), long);
+        await page.getByRole("button", { name: "Copy prompt", exact: true }).click();
+        assert.equal(await page.evaluate(() => window.copied.at(-1)), long);
+        if (proof && [1920, 390].includes(width)) {
+            await original.evaluate(node => node.scrollIntoView({ block: "start" }));
+            await page.screenshot({ path: path.join(proof, `${theme}-${width}-prompt-reader.png`) });
+            await original.evaluate(node => node.scrollIntoView({ block: "end" }));
+            await page.screenshot({ path: path.join(proof, `${theme}-${width}-prompt-tail.png`) });
         }
+        const call = page.locator('[data-tool-call-id="readable-partial-8"]');
+        await expect(call.locator(".api-result-entry")).toHaveCount(3);
+        await expect(call.locator(".returned-coverage")).toHaveCount(1);
+        await expect(call.locator(".returned-coverage")).toContainText("3 returned entries");
+        await expect(call.locator(".returned-coverage")).toContainText(/total is unknown/i);
+        await expectCallStatus(call, 9, "failed");
+        assert.equal(await call.locator(".returned-coverage").evaluate(node => node.closest(".call-reason-item") === null), true);
+        const readerType = await call.evaluate(node => [".reader-call-summary .card-outcome-label", ".reader-error-message"].map(selector => {
+            const css = getComputedStyle(node.querySelector(selector)); return [css.fontFamily, css.fontSize, css.fontWeight];
+        }));
+        assert.equal(readerType[0][0], readerType[1][0]);
+        await call.locator(".reader-call-identity-line").scrollIntoViewIfNeeded();
+        if (proof && [1920, 390].includes(width)) await page.screenshot({ path: path.join(proof, `${theme}-${width}-result-reader.png`) });
+        await page.keyboard.press("Escape"); await expect(second).toBeFocused();
+        await second.click();
+        await expect(call).toBeFocused();
+        await page.keyboard.press("Escape"); await expect(second).toBeFocused();
     }
-    if (phase !== "before") {
-        await page.setViewportSize({ width: 1920, height: 1080 });
-        await page.evaluate(() => document.documentElement.style.fontSize = "100%");
-        await expect(first.locator(".request-card-read-more")).toHaveCount(0);
-        await page.evaluate(() => {
-            window.heldCardPreview = document.querySelector(".request-card-prompt");
-            window.heldCardName = window.heldCardPreview.closest("article").querySelector(".request-card-open").getAttributeNode("href");
-        });
-        await page.goto(page.url().split("#")[0] + "#analyze?result=success");
-        await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
-        assert.equal(await page.evaluate(() => window.heldCardPreview.textContent), "", "Replaced preview text is retired with its observer.");
-        assert.equal(await page.evaluate(() => window.heldCardName.value), "", "Retirement clears the old accessible-name attribute handle.");
-    }
-    if (proof) await writeFile(path.join(proof, phase + "-measurements.json"), JSON.stringify(measures, null, 2));
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await page.evaluate(() => document.documentElement.style.fontSize = "100%");
+    await expect(first.locator(".request-card-read-more")).toHaveCount(0);
+    await page.evaluate(() => {
+        window.heldCardPreview = document.querySelector(".request-card-prompt");
+        window.heldCardName = window.heldCardPreview.closest("article").querySelector(".request-card-open").getAttributeNode("href");
+    });
+    await page.goto(page.url().split("#")[0] + "#analyze?result=success");
+    await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
+    assert.equal(await page.evaluate(() => window.heldCardPreview.textContent), "", "Replaced preview text is retired with its observer.");
+    assert.equal(await page.evaluate(() => window.heldCardName.value), "", "Retirement clears the old accessible-name attribute handle.");
+    if (proof) await writeFile(path.join(proof, "measurements.json"), JSON.stringify(measures, null, 2));
 });
 
 test("filtered calls own subordinate grouped returned errors without merging calls or losing entry identity", { timeout: 60000 }, async t => {
@@ -515,7 +498,7 @@ test("filtered calls own subordinate grouped returned errors without merging cal
         window.copied = [];
         Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async value => window.copied.push(value) } });
     });
-    const phase = process.env.WIRE_GROUP_PHASE ?? "after", proof = process.env.WIRE_GROUP_PROOFS, measurements = [];
+    const proof = process.env.WIRE_GROUP_PROOFS, measurements = [];
     if (proof) await mkdir(proof, { recursive: true });
     const card = interactionCard(page, "grouped-permission").getByRole("link", { name: "1 tool call failed", exact: true });
     let returnedId;
@@ -527,18 +510,16 @@ test("filtered calls own subordinate grouped returned errors without merging cal
         await page.evaluate(scale => document.documentElement.style.fontSize = `${scale * 100}%`, scale);
         await page.waitForFunction(() => !document.documentElement.getAnimations({ subtree: true })
             .some(animation => animation.playState === "running" && Number.isFinite(animation.effect.getComputedTiming().iterations)));
-        if (phase !== "before") {
-            await expect(card.locator("xpath=ancestor::article[1]").locator(".result-tone-failure")).toHaveText("1 tool call failed");
-            await expect(card.locator("xpath=ancestor::article[1]").locator(".request-card-count")).toHaveText("1 of 6 Work IQ tool calls matches this view");
-            await expect(card).not.toContainText(message);
-            await expect(interactionCard(page, "grouped-multiple").getByRole("link", { name: "2 tool calls failed", exact: true })).toBeVisible();
-        }
+        await expect(card.locator("xpath=ancestor::article[1]").locator(".result-tone-failure")).toHaveText("1 tool call failed");
+        await expect(card.locator("xpath=ancestor::article[1]").locator(".request-card-count")).toHaveText("1 of 6 Work IQ tool calls matches this view");
+        await expect(card).not.toContainText(message);
+        await expect(interactionCard(page, "grouped-multiple").getByRole("link", { name: "2 tool calls failed", exact: true })).toBeVisible();
         if (proof) {
             await page.evaluate(() => scrollTo(0, 0));
-            await page.screenshot({ path: path.join(proof, `${phase}-${theme}-${width}-page.png`), fullPage: true });
+            await page.screenshot({ path: path.join(proof, `${theme}-${width}-page.png`), fullPage: true });
             for (const name of ["permission", "different", "multiple"]) {
                 const target = promptLink(page, `grouped-${name}`);
-                await target.screenshot({ path: path.join(proof, `${phase}-${theme}-${width}-${name}.png`) });
+                await target.screenshot({ path: path.join(proof, `${theme}-${width}-${name}.png`) });
             }
         }
         await card.focus(); await page.keyboard.press("Enter");
@@ -546,23 +527,21 @@ test("filtered calls own subordinate grouped returned errors without merging cal
         await expect(call.locator(".api-result-entry")).toHaveCount(5);
         await page.waitForFunction(() => !document.documentElement.getAnimations({ subtree: true })
             .some(animation => animation.playState === "running" && Number.isFinite(animation.effect.getComputedTiming().iterations)));
-        if (phase !== "before") {
-            await expect(call.locator(".reader-entry-label")).toHaveText("Call #6");
-            if (theme === "light" && width === 1440) await expect(call).toBeFocused();
-            await expect(call.locator(".api-result-entry").nth(2)).toBeVisible();
-            await expect(call.locator(".returned-api-entries")).toHaveAttribute("aria-label", "Returned results for Call #6");
-            await expect(call.locator(".reader-call-summary")).not.toContainText(message);
-            await expect(call.locator(".reader-error-message")).toHaveText([message, message, message]);
-            const geometry = await call.evaluate(node => {
-                const status = node.querySelector(".reader-call-summary .card-outcome-label"), prose = node.querySelector(".reader-error-message");
-                return { statusColor: getComputedStyle(status).color, proseColor: getComputedStyle(prose).color,
-                    statusBottom: status.getBoundingClientRect().bottom, proseTop: prose.getBoundingClientRect().top };
-            });
-            assert.notEqual(geometry.statusColor, geometry.proseColor);
-            assert.ok(geometry.proseTop >= geometry.statusBottom);
-            measurements.push({ theme, width, scale, ...geometry });
-            await expect(call.locator(".api-result-entry .recorded-result-label").nth(2)).toContainText("Returned entry 3");
-        }
+        await expect(call.locator(".reader-entry-label")).toHaveText("Call #6");
+        if (theme === "light" && width === 1440) await expect(call).toBeFocused();
+        await expect(call.locator(".api-result-entry").nth(2)).toBeVisible();
+        await expect(call.locator(".returned-api-entries")).toHaveAttribute("aria-label", "Returned results for Call #6");
+        await expect(call.locator(".reader-call-summary")).not.toContainText(message);
+        await expect(call.locator(".reader-error-message")).toHaveText([message, message, message]);
+        const geometry = await call.evaluate(node => {
+            const status = node.querySelector(".reader-call-summary .card-outcome-label"), prose = node.querySelector(".reader-error-message");
+            return { statusColor: getComputedStyle(status).color, proseColor: getComputedStyle(prose).color,
+                statusBottom: status.getBoundingClientRect().bottom, proseTop: prose.getBoundingClientRect().top };
+        });
+        assert.notEqual(geometry.statusColor, geometry.proseColor);
+        assert.ok(geometry.proseTop >= geometry.statusBottom);
+        measurements.push({ theme, width, scale, ...geometry });
+        await expect(call.locator(".api-result-entry .recorded-result-label").nth(2)).toContainText("Returned entry 3");
         const ids = await call.locator(".api-result-entry").evaluateAll(nodes => nodes.map(node => node.dataset.resultId));
         assert.equal(new Set(ids).size, 5);
         returnedId = ids[2];
@@ -572,10 +551,10 @@ test("filtered calls own subordinate grouped returned errors without merging cal
             body.scrollTop += node.getBoundingClientRect().top - body.getBoundingClientRect().top
                 - (sticky?.getBoundingClientRect().height ?? 0) - 16;
         });
-        if (proof) await page.screenshot({ path: path.join(proof, `${phase}-${theme}-${width}-reader.png`) });
+        if (proof) await page.screenshot({ path: path.join(proof, `${theme}-${width}-reader.png`) });
         if (proof && width === 390) {
             await call.locator(".api-result-entry").first().locator(".recorded-results").scrollIntoViewIfNeeded();
-            await page.screenshot({ path: path.join(proof, `${phase}-${theme}-${width}-reader-entry.png`) });
+            await page.screenshot({ path: path.join(proof, `${theme}-${width}-reader-entry.png`) });
         }
         const original = page.locator('[data-reader-section="prompt"] .full-text-content');
         assert.equal(await original.textContent(), primary.userPrompt.text);
@@ -589,30 +568,28 @@ test("filtered calls own subordinate grouped returned errors without merging cal
         assert.ok(await page.locator("#contextSidebarBody").evaluate(node => node.scrollWidth <= node.clientWidth + 1));
         await page.keyboard.press("Escape"); await expect(card).toBeFocused();
     }
-    if (phase !== "before") {
-        for (const name of ["different", "multiple"]) {
-            await promptLink(page, `grouped-${name}`).click();
-            for (const index of name === "multiple" ? [5, 6] : [5]) {
-                const call = page.locator(`[data-tool-call-id="${name}-call-${index}"]`);
-                await expectCallStatus(call, index + 1, "failed");
-                await expect(call.locator(".reader-error-message")).toHaveText([message, message,
-                    name === "different" ? "This revision is restricted to its owner." : message]);
-            }
-            await page.keyboard.press("Escape");
+    for (const name of ["different", "multiple"]) {
+        await promptLink(page, `grouped-${name}`).click();
+        for (const index of name === "multiple" ? [5, 6] : [5]) {
+            const call = page.locator(`[data-tool-call-id="${name}-call-${index}"]`);
+            await expectCallStatus(call, index + 1, "failed");
+            await expect(call.locator(".reader-error-message")).toHaveText([message, message,
+                name === "different" ? "This revision is restricted to its owner." : message]);
         }
-        const exact = new URL(page.url());
-        exact.hash = "#request?" + new URLSearchParams({ request: primary.scenarioId, call: returnedId,
-            layer: "reported-api", callRevision: String(revision) });
-        await page.goto(exact.href);
-        await expect(page.locator("#selectedCall")).toHaveAttribute("data-result-id", returnedId);
-        await expect(page.locator("#selectedCall")).toBeFocused();
-        await expect(page.locator('[data-tool-call-id="permission-call-5"] .reader-entry-label')).toContainText("Call #6");
-        const canonical = new URL(page.url());
-        assert.equal(canonical.pathname, "/request");
-        assert.equal(canonical.hash, "");
-        assert.ok(!canonical.href.includes(primary.scenarioId) && !decodeURIComponent(canonical.href).includes(returnedId));
+        await page.keyboard.press("Escape");
     }
-    if (proof) await writeFile(path.join(proof, phase + "-measurements.json"), JSON.stringify(measurements, null, 2));
+    const exact = new URL(page.url());
+    exact.hash = "#request?" + new URLSearchParams({ request: primary.scenarioId, call: returnedId,
+        layer: "reported-api", callRevision: String(revision) });
+    await page.goto(exact.href);
+    await expect(page.locator("#selectedCall")).toHaveAttribute("data-result-id", returnedId);
+    await expect(page.locator("#selectedCall")).toBeFocused();
+    await expect(page.locator('[data-tool-call-id="permission-call-5"] .reader-entry-label')).toContainText("Call #6");
+    const canonical = new URL(page.url());
+    assert.equal(canonical.pathname, "/request");
+    assert.equal(canonical.hash, "");
+    assert.ok(!canonical.href.includes(primary.scenarioId) && !decodeURIComponent(canonical.href).includes(returnedId));
+    if (proof) await writeFile(path.join(proof, "measurements.json"), JSON.stringify(measurements, null, 2));
 });
 
 test("card and reader keep neutral explanations under owning statuses without repeated failure bookkeeping", { timeout: 60000 }, async t => {
@@ -652,7 +629,7 @@ test("card and reader keep neutral explanations under owning statuses without re
         window.copied = [];
         Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async text => window.copied.push(text) } });
     });
-    const phase = process.env.WIRE_HIERARCHY_PHASE ?? "after", proof = process.env.WIRE_HIERARCHY_PROOFS, measurements = [];
+    const proof = process.env.WIRE_HIERARCHY_PROOFS, measurements = [];
     if (proof) await mkdir(proof, { recursive: true });
     const card = promptLink(page, "hierarchy-download");
     for (const theme of ["light", "dark"]) for (const [width, scale] of [[1440, 1], [390, 2]]) {
@@ -663,48 +640,44 @@ test("card and reader keep neutral explanations under owning statuses without re
         await page.evaluate(scale => document.documentElement.style.fontSize = `${scale * 100}%`, scale);
         await page.waitForFunction(() => !document.documentElement.getAnimations({ subtree: true })
             .some(animation => animation.playState === "running" && Number.isFinite(animation.effect.getComputedTiming().iterations)));
-        if (phase !== "before") {
-            await expect(card).not.toContainText(message);
-            await expect(card.locator("xpath=ancestor::article[1]").locator(".result-tone-failure")).toHaveText("1 tool call failed");
-            await expect(card).not.toContainText(/1 of 5|Recorded error:|5 recorded calls/);
-            const paint = await card.locator("xpath=ancestor::article[1]").evaluate(node => {
-                const status = node.querySelector(".request-card-exception");
-                return { ink: getComputedStyle(node.querySelector(".request-card-prompt")).color,
-                    status: getComputedStyle(status).color };
-            });
-            assert.notEqual(paint.ink, paint.status);
-            measurements.push({ theme, width, scale, ...paint });
-            await expect(interactionCard(page, "hierarchy-multiple").getByRole("link", { name: "2 tool calls failed", exact: true })).toBeVisible();
-            await expect(promptLink(page, "hierarchy-returned")).not.toContainText(/Returned entry|document is restricted/);
-        }
+        await expect(card).not.toContainText(message);
+        await expect(card.locator("xpath=ancestor::article[1]").locator(".result-tone-failure")).toHaveText("1 tool call failed");
+        await expect(card).not.toContainText(/1 of 5|Recorded error:|5 recorded calls/);
+        const paint = await card.locator("xpath=ancestor::article[1]").evaluate(node => {
+            const status = node.querySelector(".request-card-exception");
+            return { ink: getComputedStyle(node.querySelector(".request-card-prompt")).color,
+                status: getComputedStyle(status).color };
+        });
+        assert.notEqual(paint.ink, paint.status);
+        measurements.push({ theme, width, scale, ...paint });
+        await expect(interactionCard(page, "hierarchy-multiple").getByRole("link", { name: "2 tool calls failed", exact: true })).toBeVisible();
+        await expect(promptLink(page, "hierarchy-returned")).not.toContainText(/Returned entry|document is restricted/);
         if (proof) {
             await page.evaluate(() => scrollTo(0, 0));
-            await page.screenshot({ path: path.join(proof, `${phase}-${theme}-${width}-page.png`), fullPage: true });
+            await page.screenshot({ path: path.join(proof, `${theme}-${width}-page.png`), fullPage: true });
             await page.mouse.move(0, 0);
             if (width === 390) {
                 await card.locator("xpath=ancestor::article[1]").locator(".request-card-exception").evaluate(node => node.scrollIntoView({ block: "center" }));
-                await page.screenshot({ path: path.join(proof, `${phase}-${theme}-${width}-download.png`) });
-            } else await card.screenshot({ path: path.join(proof, `${phase}-${theme}-${width}-download.png`) });
+                await page.screenshot({ path: path.join(proof, `${theme}-${width}-download.png`) });
+            } else await card.screenshot({ path: path.join(proof, `${theme}-${width}-download.png`) });
             if (width === 1440) for (const name of ["multiple", "returned"]) {
                 await promptLink(page, `hierarchy-${name}`).screenshot({
-                    path: path.join(proof, `${phase}-${theme}-${width}-${name}.png`),
+                    path: path.join(proof, `${theme}-${width}-${name}.png`),
                 });
             }
         }
         await card.focus(); await page.keyboard.press("Enter");
         const call = page.locator('[data-tool-call-id="hierarchy-call-2"]');
-        if (phase !== "before") {
-            await expect(call.locator(".result-cause")).toHaveText("Recorded reason: " + message);
-            await expectCallStatus(call, 3, "failed");
-            const colors = await call.locator(".reader-call-summary").evaluate(node => ({
-                prose: getComputedStyle(node.querySelector(".result-cause")).color,
-                status: getComputedStyle(node.querySelector(".result-status")).color,
-            }));
-            assert.notEqual(colors.prose, colors.status);
-            assert.equal(colors.prose, measurements.at(-1).ink);
-        }
+        await expect(call.locator(".result-cause")).toHaveText("Recorded reason: " + message);
+        await expectCallStatus(call, 3, "failed");
+        const colors = await call.locator(".reader-call-summary").evaluate(node => ({
+            prose: getComputedStyle(node.querySelector(".result-cause")).color,
+            status: getComputedStyle(node.querySelector(".result-status")).color,
+        }));
+        assert.notEqual(colors.prose, colors.status);
+        assert.equal(colors.prose, measurements.at(-1).ink);
         await call.scrollIntoViewIfNeeded();
-        if (proof) await page.screenshot({ path: path.join(proof, `${phase}-${theme}-${width}-reader.png`) });
+        if (proof) await page.screenshot({ path: path.join(proof, `${theme}-${width}-reader.png`) });
         const copy = page.getByRole("button", { name: "Copy prompt", exact: true });
         await copy.scrollIntoViewIfNeeded();
         const beforeCopy = (await page.locator('[data-reader-section="activity"]').boundingBox()).y;
@@ -718,42 +691,38 @@ test("card and reader keep neutral explanations under owning statuses without re
             await promptLink(page, `hierarchy-${name}`).click();
             if (name === "returned") {
                 const call = page.locator('[data-tool-call-id="hierarchy-returned-call"]');
-                if (phase !== "before") {
-                    await expect(call.locator(".reader-call-summary .result-cause")).toHaveCount(0);
-                    await expect(call.locator(".api-result-entry")).toHaveCount(3);
-                    await expect(call.locator(".api-result-entry").nth(1).locator(".recorded-result-label"))
-                        .toHaveText("Returned entry 2: Tool-reported HTTP 403");
-                    await expect(call.locator(".reader-error-message")).toHaveText([
-                        "The archived document is restricted.", "The requested revision is no longer available.",
-                    ]);
-                    await expect(call).not.toContainText("Recorded error");
-                }
+                await expect(call.locator(".reader-call-summary .result-cause")).toHaveCount(0);
+                await expect(call.locator(".api-result-entry")).toHaveCount(3);
+                await expect(call.locator(".api-result-entry").nth(1).locator(".recorded-result-label"))
+                    .toHaveText("Returned entry 2: Tool-reported HTTP 403");
+                await expect(call.locator(".reader-error-message")).toHaveText([
+                    "The archived document is restricted.", "The requested revision is no longer available.",
+                ]);
+                await expect(call).not.toContainText("Recorded error");
                 await call.locator(".api-result-entry").nth(1).scrollIntoViewIfNeeded();
             } else {
                 await expect(page.locator("#requestContent .reader-call-row")).toHaveCount(2);
                 await expect(page.locator("#requestContent .reader-call-row").nth(1)).toContainText("The rehearsal schedule is locked.");
                 await page.locator("#requestContent .reader-call-row").first().scrollIntoViewIfNeeded();
             }
-            if (proof) await page.screenshot({ path: path.join(proof, `${phase}-${theme}-${width}-${name}-reader.png`) });
+            if (proof) await page.screenshot({ path: path.join(proof, `${theme}-${width}-${name}-reader.png`) });
             await page.keyboard.press("Escape");
             await expect(page.locator("#contextSidebar")).not.toBeVisible();
         }
     }
-    if (phase !== "before") {
-        await page.route("**/api/snapshot", async route => {
-            const response = await route.fetch(), data = await response.json();
-            delete data.requestActivity["reported-api"];
-            await route.fulfill({ response, json: data });
-        });
-        await page.goto(page.url().split("#")[0] + "#request?request=hierarchy-returned");
-        await page.reload();
-        await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
-        const fallback = page.locator('[data-tool-call-id="hierarchy-returned-call"]');
-        await expect(fallback.locator(".api-result-entry")).toHaveCount(0);
-        await expect(fallback.locator(".result-cause")).toContainText("Returned entry 2: The archived document is restricted.");
-        await expect(fallback.locator(".result-cause")).toContainText("Returned entry 3: The requested revision is no longer available.");
-    }
-    if (proof) await writeFile(path.join(proof, phase + "-measurements.json"), JSON.stringify(measurements, null, 2));
+    await page.route("**/api/snapshot", async route => {
+        const response = await route.fetch(), data = await response.json();
+        delete data.requestActivity["reported-api"];
+        await route.fulfill({ response, json: data });
+    });
+    await page.goto(page.url().split("#")[0] + "#request?request=hierarchy-returned");
+    await page.reload();
+    await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
+    const fallback = page.locator('[data-tool-call-id="hierarchy-returned-call"]');
+    await expect(fallback.locator(".api-result-entry")).toHaveCount(0);
+    await expect(fallback.locator(".result-cause")).toContainText("Returned entry 2: The archived document is restricted.");
+    await expect(fallback.locator(".result-cause")).toContainText("Returned entry 3: The requested revision is no longer available.");
+    if (proof) await writeFile(path.join(proof, "measurements.json"), JSON.stringify(measurements, null, 2));
 });
 
 test("recognized joined UUIDs gain a visible preview gap without inserting text or altering separated originals", { timeout: 60000 }, async t => {

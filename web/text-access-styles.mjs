@@ -219,6 +219,10 @@ body[data-reader-expanded]>main {visibility:hidden}
 #contextSidebar::backdrop {background:var(--scrim)}
 .context-sidebar-header {grid-row:1;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 20px;border-bottom:1px solid transparent;min-width:0}
 .context-sidebar-header>h2 {font-size:var(--type-body);font-weight:var(--weight-regular)}
+.context-sidebar-origin {display:flex;align-items:center;gap:6px;min-width:0;margin:0 auto 0 0;color:var(--muted);font:var(--type-small)/var(--leading-control) var(--font)}
+.context-sidebar-origin[hidden] {display:none}
+.context-sidebar-origin>.wire-icon {flex:none;width:1rem;height:1rem}
+.context-sidebar-origin>span {overflow-wrap:anywhere}
 #contextSidebar[data-interaction-reader] .context-sidebar-header {border-bottom-color:var(--surface-divider)}
 #contextSidebar[data-mode=expanded] .context-sidebar-header>h2 {font-size:var(--type-section);font-weight:var(--weight-medium)}
 .context-sidebar-header .icon-only>.wire-icon {width:var(--icon-utility-size);height:var(--icon-utility-size)}

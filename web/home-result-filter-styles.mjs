@@ -7,6 +7,15 @@ export const homeResultFilterStyles = `
 .filter-clear-slot {display:flex;align-items:center;justify-content:center;width:44px;min-height:44px}
 .filter-clear {display:inline-flex;align-items:center;justify-content:center;width:44px;min-width:44px;min-height:44px;padding:10px}
 .filter-clear .wire-icon {width:20px;height:20px}
+/* Hover paints a face around the glyph; the 44px target stays transparent so paint never outgrows the adjacent controls. */
+:root button.filter-clear {position:relative;isolation:isolate;border-radius:var(--radius-pill);background:transparent;box-shadow:none}
+:root button.filter-clear::before {content:"";position:absolute;inset:6px;z-index:-1;border-radius:inherit;background:transparent;transition:var(--control-paint-transition)}
+:root button.filter-clear:is(:hover,:active):not(:disabled) {background:transparent;box-shadow:none}
+:root button.filter-clear:hover:not(:disabled)::before {background:var(--pill-hover)}
+:root button.filter-clear:active:not(:disabled)::before {background:var(--pill-pressed)}
+:root button.filter-clear:focus-visible {outline:2px solid var(--focus);outline-offset:-6px}
+@media(prefers-reduced-motion:reduce) {:root button.filter-clear::before {transition:none}}
+@media(forced-colors:active) {:root button.filter-clear:focus-visible {outline-color:Highlight}}
 .home-result-filter>p {font-size:var(--type-small);color:var(--muted);max-width:52ch;padding-block:10px;line-height:1.5}
 .period-controls>.home-result-filter {margin:0;max-width:100%}
 .period-controls .result-filter-field>label {display:flex;flex-direction:row;align-items:center;justify-content:flex-start;min-height:var(--select-help-target);font-weight:var(--weight-regular)}

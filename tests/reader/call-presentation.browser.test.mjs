@@ -3,13 +3,19 @@ import assert from "node:assert/strict";
 import { chromium, expect } from "@playwright/test";
 import { startServer } from "../../lib/server.mjs";
 import { createExportController } from "../../lib/export.mjs";
+import { loadBoardState } from "../../lib/store.mjs";
 import { fixture, privateFixture } from "../support/helpers.mjs";
 
 test("overlapping interactions list a shared call once and keep the other parent's full context", async t => {
     const owner = fixture("a-owner"), other = fixture("b-overlap");
     other.toolCalls.unshift(structuredClone(owner.toolCalls[0]));
     other.userPrompt.text = "Invented overlapping request";
-    const { context } = await privateFixture(t, [owner, other]);
+    Object.assign(other.userPrompt, { sourceEventId: "overlap-prompt", sourceTimestamp: other.capturedAt });
+    const ownCall = other.toolCalls[1];
+    other.usageCalls = [{ apiCallId: "overlap-model", receiptId: "overlap-receipt", at: other.capturedAt, model: "example",
+        tokens: { input: 20, freshInput: null, cacheRead: null, cacheWrite: null, output: 3 }, linkedToolStarts: [ownCall.startEventId] }];
+    const alias = { ...structuredClone(other), scenarioId: "z-copy-of-b" };
+    const { context } = await privateFixture(t, [owner, other, alias]);
     const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
     t.after(() => runtime.close());
     const browser = await chromium.launch(); t.after(() => browser.close());
@@ -23,4 +29,39 @@ test("overlapping interactions list a shared call once and keep the other parent
     assert.deepEqual((await rows.evaluateAll(nodes => nodes.map(n => n.dataset.toolCallId))).sort(),
         ["test-call-a-owner", "test-call-b-overlap"]);
     await expect(rows.filter({ hasText: "Outside current view" })).toHaveAttribute("data-tool-call-id", "test-call-a-owner");
+    const detail = page.locator(`.reader-call-row[data-tool-call-id="${ownCall.toolCallId}"]`);
+    const closed = detail.locator('.reader-call-toggle[aria-expanded="false"]');
+    if (await closed.count()) await closed.click();
+    await expect(detail.locator("dd").filter({ hasText: "included in the interaction total" })).toHaveText("23 tokens (included in the interaction total)");
+    await expect(page.locator("[data-reader-section=usage]")).toContainText("23 tokens · 1 model call");
+});
+
+test("Analyze does not count the same saved model receipt under two different prompts", async t => {
+    const firstDay = new Date(Date.now() - 3 * 86400000).setUTCHours(12, 0, 0, 0);
+    const records = ["shipping", "budget", "separate-chat"].map((id, i) => {
+        const r = fixture(id), at = new Date(firstDay + (i === 1 ? 86400000 : 0) + i * 100).toISOString();
+        if (i === 2) r.sourceSessionId = "other-chat";
+        Object.assign(r.userPrompt, { text: `Read the invented ${id} note.`, sourceEventId: `${id}-prompt`, sourceTimestamp: at });
+        Object.assign(r.toolCalls[0], { startedAt: at, completionEventId: id + "-done", completedAt: at });
+        r.usageCalls = [{ apiCallId: i === 1 ? "another-provider-call" : "provider-call", receiptId: "journal-receipt", at: new Date(firstDay + 86401000).toISOString(), model: "example",
+            tokens: { input: 20, freshInput: null, cacheRead: null, cacheWrite: null, output: 3 },
+            linkedToolStarts: [r.toolCalls[0].startEventId] }];
+        return r;
+    });
+    const { context } = await privateFixture(t, records);
+    const before = (await loadBoardState(context)).evidence;
+    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
+    t.after(() => runtime.close());
+    const browser = await chromium.launch(); t.after(() => browser.close());
+    const page = await browser.newPage();
+    await page.goto(runtime.url);
+    const cards = page.locator("#activityList .request-row"), day = page.locator("#analyzeUsage").getByRole("slider");
+    await expect(day).toHaveAccessibleDescription("23 tokens in this period. 1 of 3 interactions measured.");
+    await day.press("Home"); await expect(day).toHaveAttribute("aria-valuetext", /23 tokens \(partial\) · 1 of 2 measured$/);
+    await day.press("End"); await expect(day).toHaveAttribute("aria-valuetext", /Token count unavailable · 0 of 1 measured$/);
+    await expect(cards.getByRole("link", { name: /^Model tokens: Unavailable/ })).toHaveCount(2);
+    await expect(cards.filter({ hasText: "invented separate-chat note" }).getByRole("link", { name: /^Model tokens: 23/ })).toBeVisible();
+    await cards.filter({ hasText: "invented shipping note" }).getByRole("link", { name: /^Model tokens:/ }).click();
+    await expect(page.locator("[data-reader-section=usage]")).toContainText("Different prompts in this chat claim the same model charge.");
+    assert.deepEqual((await loadBoardState(context)).evidence, before, "Withholding a disputed reading must not rewrite either retained claim");
 });

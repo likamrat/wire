@@ -206,9 +206,16 @@ export async function selectActivityOption(page, id, value) {
     if (await page.locator(`#${id}`).evaluate(node => node.multiple)) {
         const values = await page.locator(`#${id} option`).evaluateAll(nodes => nodes.map(node => node.value));
         const wanted = value === "all" ? values : Array.isArray(value) ? value : [String(value)];
+        const immediate = await page.locator(`#${id}`).getAttribute("data-select-commit") === "immediate";
         for (const item of values) {
+            // An immediately applied choice may close or stay open after each toggle; reopen when needed.
+            if (immediate && await trigger.getAttribute("aria-expanded") !== "true") await trigger.click();
             const row = page.locator(`.select-popup .select-option[data-value=${JSON.stringify(item)}]`);
             if ((await row.getAttribute("aria-selected") === "true") !== wanted.includes(item)) await row.click();
+        }
+        if (immediate) {
+            if (await trigger.getAttribute("aria-expanded") === "true") await trigger.press("Escape");
+            return;
         }
         await page.getByRole("button", { name: "Apply", exact: true }).click();
         return;

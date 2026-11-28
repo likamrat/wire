@@ -18,7 +18,7 @@ import { metadata174Schema } from "./copilot-metadata-fixture.mjs";
 import { createProfileSource } from "./source-profile-fixture.mjs";
 import { interactionModelFact } from "../../lib/interaction-model.mjs";
 import { evaluationRecordFingerprint } from "../../lib/evaluation-fingerprint.mjs";
-import { buildSanitizedRecord } from "../../lib/export.mjs";
+import { buildSanitizedRecord, createExportController } from "../../lib/export.mjs";
 import { eventIdentity } from "../../lib/deletion-identities.mjs";
 import { BACKFILL_DIRECTORY, validateBackfillCheckpoint } from "../../lib/collector-backfill.mjs";
 import { TAIL_LIMITS } from "../../lib/collector-io.mjs";
@@ -29,7 +29,12 @@ import { setImmediate } from "node:timers/promises";
 import { createRecollectionController } from "../../lib/recollection.mjs";
 import { createUsageRecordCountController } from "../../lib/usage-record-counting.mjs";
 import { utimes } from "node:fs/promises";
-import { currentStatePayload } from "../../lib/server.mjs";
+import { currentStatePayload, startServer } from "../../lib/server.mjs";
+import { createCopilotRuntimeAccess } from "../../lib/runtime-access.mjs";
+import { createUsageReading } from "../../web/usage-reading.mjs";
+import { firstUsageDays } from "../../lib/interaction-usage.mjs";
+import { promptAuthorship } from "../../lib/prompt-authorship.mjs";
+import { time } from "../../lib/time.mjs";
 
 // Invented app metadata and events, isolated from the user's installation.
 test("source path rejection is explicit for nonstrings, relative paths and wrong basenames", () => {
@@ -96,6 +101,101 @@ const call = (id = "synthetic-call") => event("tool.execution_start", {
 const managedSchema = `CREATE TABLE session_managed_mcp_event_display_names(
     session_id TEXT NOT NULL,event_id TEXT NOT NULL,display_name TEXT NOT NULL,
     PRIMARY KEY(session_id,event_id));`;
+
+for (const mode of ["verified", "stale", "revoked"]) test(`owner-only single chat count inspection: ${mode}`, async t => {
+    const app = await installation(t, { profile: true }), id = app.session(), start = call("invented-lookup");
+    const { createCopilotRuntimeAccess } = await import("../../lib/runtime-access.mjs");
+    const { startServer } = await import("../../lib/server.mjs"), { createExportController } = await import("../../lib/export.mjs");
+    const { completionReferenceStore, referencedCheckpoint, referenceCheckpointEvent } = await import("../../lib/checkpoint-references.mjs");
+    const { sourceHost } = await import("../../lib/source-host.mjs"), { readSourceMetadata } = await import("../../lib/source-reader.mjs");
+    const h = value => createHash("sha256").update(value).digest("hex");
+    const run = randomUUID(), msg = randomUUID(), turnId = "invented-turn", model = "example", apiCallId = randomUUID();
+    const prompt = event("user.message", { content: "Inspect this invented timeout only.", interactionId: run, messageId: msg, delivery: "idle" });
+    const data = { model, turnId, originatingMessageId: msg, interactionId: run };
+    const reply = event("assistant.message", { ...data, apiCallId, toolRequests: [{ toolCallId: start.data.toolCallId }] });
+    const charge = (key, n) => event("session.usage_record", { usage: { model, interactionId: run, apiCallId: key, inputTokens: n, outputTokens: 7 } });
+    const firstCharge = charge(apiCallId, 73);
+    start.data.turnId = turnId;
+    const journal = await logFor(app, id, [prompt, reply, start, event("tool.execution_complete", { success: false, toolCallId: start.data.toolCallId,
+        result: { structuredContent: { results: [] } }, error: { code: "Timeout", message: "Invented private tool error." } }), firstCharge, charge("second", 11),
+        event("assistant.message", { ...data, apiCallId: "second", phase: "final_answer", toolRequests: [] }), event("assistant.turn_end", { turnId }),
+        event("user.message", { content: "Separate invented note.", interactionId: randomUUID(), messageId: randomUUID(), delivery: "queued" })]
+        .map((e, n) => ({ ...e, timestamp: new Date(Date.now() - 15000 + n * 100).toISOString() })));
+    const collected = await createCollector(app.context, { timers: false });
+    try {
+        await collected.configure({ ...app.config, enabled: true, approved: true, windowDays: 30, pollSeconds: 5 });
+        await collected.collectNow();
+        await replaceEvidence(app.context, records => ({ records: records.map(({ usageCalls, ...record }) => {
+            assert.deepEqual(usageCalls.map(c => c.tokens.input + c.tokens.output), [80, 18]); return record;
+        }) }));
+    } finally { await collected.close(); }
+    const state = await loadBoardState(app.context, { readOnly: true }), folder = path.join(app.context.dataDir, "collector");
+    const indexFile = path.join(folder, "index.json"), index = JSON.parse(await readFile(indexFile));
+    Object.assign(index, { schemaVersion: 4, completionReferenceVersion: 1, completionReferenceStore: completionReferenceStore(state, app.context.dataDir),
+        completionReferenceSources: [{ fingerprint: index.fingerprint, sourceSessionId: id }] });
+    const savedFile = path.join(folder, index.fingerprint, id + ".json"), checkpoint = JSON.parse(await readFile(savedFile));
+    assert.ok(checkpoint.events.some(e => e.id === firstCharge.id));
+    checkpoint.events = checkpoint.events.filter(e => e.id !== firstCharge.id);
+    await writeFile(indexFile, JSON.stringify(index));
+    await writeFile(savedFile, JSON.stringify(referencedCheckpoint(referenceCheckpointEvent(checkpoint, state.evidence[0].toolCalls[0].completionEventId), index, id)));
+    const pins = async () => {
+        const entries = await readdir(app.context.dataDir, { recursive: true, withFileTypes: true });
+        const files = entries.filter(e => e.isFile()).map(e => path.join(e.parentPath, e.name)).sort();
+        return Promise.all([journal, ...files].map(async p => [p, h(await readFile(p))]));
+    };
+    const key = h(randomUUID()), scenarioId = `history-${id}-${prompt.id}`;
+    const profile = await readSourceMetadata(sourceHost(app.config), { profileOnly: true });
+    const grant = { scenarioId, keyHash: h(key), storeRef: index.completionReferenceStore, sourceFingerprint: index.fingerprint, revision: state.revision - Number(mode === "stale"),
+        expiresAt: Date.now() + 120000, accountHash: h(JSON.stringify([profile.sourceIdentity, profile.account.host, profile.account.id, profile.account.login.toLowerCase()])) };
+    const access = await createCopilotRuntimeAccess(app.context);
+    const runtime = await startServer(app.context, createExportController(app.context), { port: 0, access, collector: { timers: false }, chatCountInspection: grant });
+    try {
+        const origin = new URL(runtime.url).origin, headers = { Origin: origin, "Content-Type": "application/json", "X-Wire-Session-Protocol": "1" };
+        const post = (name, body) => fetch(origin + "/api/" + name, { method: "POST", headers, body: JSON.stringify(body) });
+        const panel = await (await post("session", { inspectionOnly: true })).json();
+        assert.equal(panel.inspectionOnly, true);
+        headers["X-Board-Capability"] = panel.capability;
+        const preview = (overrides = {}) => post("usage-records/preview", { inspectionKey: key, scenarioId, ...overrides });
+        const before = await pins(), open = fs.open, journalOpens = [];
+        const spy = t.mock.method(fs, "open", (name, ...args) => {
+            if (path.basename(String(name)) === "events.jsonl") {
+                journalOpens.push([name, args[0]]);
+                if (mode === "revoked") app.db.prepare("UPDATE projects SET github_account_id='default'").run();
+            }
+            return open(name, ...args);
+        });
+        syncBuiltinESMExports();
+        try {
+            assert.equal((await preview({ scenarioId: "another-interaction" })).status, 403);
+            assert.equal((await preview({ inspectionKey: h("wrong key") })).status, 403);
+            assert.equal((await post("usage-records/confirm", { confirmed: true, operationId: randomUUID() })).status, 403);
+            assert.equal((await post("collection/now", {})).status, 403);
+            assert.equal((await post("snapshot", {})).status, 403);
+            assert.equal((await post("session", {})).status, 403);
+            assert.equal(journalOpens.length, 0);
+            if (mode === "verified") {
+                const { execFile } = await import("node:child_process"), { promisify } = await import("node:util");
+                const { fileURLToPath } = await import("node:url");
+                const { stdout } = await promisify(execFile)(process.execPath, [
+                    fileURLToPath(new URL("../../scripts/inspect-one-chat.mjs", import.meta.url)), "--port", new URL(origin).port,
+                    "--runtime", runtime.runtimeId, "--interaction", scenarioId,
+                ], { env: { ...process.env, WIRE_CHAT_INSPECTION_KEY: key }, windowsHide: true });
+                const value = JSON.parse(stdout);
+                assert.deepEqual(Object.keys(value).sort(), ["callsSha256", "modelCalls", "status", "tokens"]);
+                assert.equal(value.status, "verified"); assert.equal(value.tokens, 98); assert.equal(value.modelCalls, 2);
+                assert.match(value.callsSha256, /^[a-f0-9]{64}$/); assert.deepEqual(journalOpens, [[journal, "r"]]);
+            } else {
+                const response = await preview(), value = await response.json();
+                assert.equal(response.status, 409);
+                assert.equal(value.tokens, undefined); assert.equal(value.callsSha256, undefined);
+                assert.deepEqual(journalOpens, mode === "stale" ? [] : [[journal, "r"]]);
+            }
+            assert.equal((await preview()).status, 403);
+            assert.deepEqual(await pins(), before);
+            assert.deepEqual((await loadBoardState(app.context, { readOnly: true })).evidence, state.evidence);
+        } finally { spy.mock.restore(); syncBuiltinESMExports(); }
+    } finally { await runtime.close(); await access.close(); }
+});
 
 test("history compatibility: an explicit closed run meters without a prompt message ID, response model, reply text or timing", async t => {
     const app = await installation(t), id = app.session(), interactionId = randomUUID();
@@ -274,6 +374,96 @@ test("history compatibility: a request-only meter for a retained run survives a 
     assert.equal(checkpoint.events.some(e => e.id === unrelated.id), false);
 });
 
+for (const conflict of ["source", "receipt time", "request identity"]) test(`history compatibility: a steering follow-up keeps the earlier request's receipt until a ${conflict} conflict`, async t => {
+    const app = await installation(t), id = app.session(), interactionId = "active-run", model = "example", start = call("notes");
+    const prompt = event("user.message", { interactionId, delivery: "idle", content: "Check the invented notes." });
+    const followUp = event("user.message", { interactionId, messageId: "follow-up", delivery: "steering", content: "Just yesterday." });
+    const receipt = apiCallId => event("session.usage_record", { usage: { apiCallId, model, inputTokens: 30, outputTokens: 2 } });
+    const batch = [prompt, event("assistant.message", { interactionId, apiCallId: "lookup", model, turnId: "lookup-turn",
+        toolRequests: [{ toolCallId: start.data.toolCallId }] }), start,
+        event("tool.execution_complete", { toolCallId: start.data.toolCallId, success: false }), receipt("lookup"), followUp,
+        event("assistant.message", { interactionId, apiCallId: "reply", model, turnId: "answer-turn", phase: "final_answer", toolRequests: [] }),
+        event("assistant.turn_end", { turnId: "answer-turn" }),
+        event("user.message", { interactionId: "different-run", messageId: "new", delivery: "idle", content: "Begin another task." })];
+    const base = Date.now() - 15000;
+    batch.forEach((e, n) => { e.timestamp = new Date(base + n * 100).toISOString(); });
+    const file = await logFor(app, id, batch);
+    let collector = await createCollector(app.context, { timers: false });
+    app.cleanup.push(() => collector.close());
+    await collector.configure({ ...app.config, approved: true, enabled: false, windowDays: 30, pollSeconds: 5 });
+    const read = async () => (await currentStatePayload(app.context, await loadBoardState(app.context))).scenarios[0];
+    await collector.collectNow();
+    assert.equal((await read()).usage, null, "The answer's own receipt has not arrived");
+    await collector.close(); collector = await createCollector(app.context, { timers: false });
+    await appendFile(file, JSON.stringify(receipt("reply")) + "\n");
+    await collector.collectNow();
+    const record = await read();
+    assert.equal(record.userPrompt.sourceEventId, prompt.id);
+    assert.equal(record.usage?.total, 64);
+    assert.equal(record.usage.steps.length, 2);
+    const later = Array.from({ length: TAIL_LIMITS.maxContextEvents + 1 },
+        (_, i) => event("user.message", { messageId: `other-${i}`, content: "An unrelated invented prompt." }));
+    await appendFile(file, later.map(e => JSON.stringify(e) + "\n").join(""));
+    await collector.collectNow();
+    const index = JSON.parse(await readFile(path.join(app.context.dataDir, "collector", "index.json")));
+    const checkpoint = JSON.parse(await readFile(path.join(app.context.dataDir, "collector", index.fingerprint, `${id}.json`)));
+    assert.ok(!checkpoint.events.some(e => e.id === prompt.id));
+    assert.equal((await read()).usage?.total, 64);
+    await appendFile(file, JSON.stringify(batch[4]) + "\n");
+    await collector.collectNow();
+    assert.equal((await read()).usage?.total, 64, "The original receipt is still just one charge");
+    const conflicting = conflict === "source" ? receipt("lookup") : structuredClone(batch[4]);
+    if (conflict === "source") conflicting.data.usage.accounting = { usageId: "foreign-accounting", sourceSessionId: randomUUID() };
+    else if (conflict === "receipt time") conflicting.timestamp = new Date(base + 5000).toISOString();
+    else conflicting.data.usage.apiCallId = "different-request";
+    await appendFile(file, JSON.stringify(conflicting) + "\n");
+    await collector.collectNow();
+    const disputed = await read();
+    assert.equal(disputed.usage, null, "A conflicting original still contests the count after the prompt ages out");
+    assert.equal(disputed.usageGap, conflict === "source" ? "receipt-source-conflict" : "conflicting-receipt");
+});
+test("history compatibility: the next prompt can bound a final reply missing its turn end across midnight", async t => {
+    const app = await installation(t), id = app.session(), start = call("before-midnight");
+    const model = "example", messageId = "first-prompt", interactionId = "first-run";
+    const reply = (apiCallId, data) => event("assistant.message", { apiCallId, interactionId,
+        originatingMessageId: messageId, turnId: "first-turn", model, ...data });
+    const receipt = apiCallId => event("session.usage_record", { usage: { interactionId, apiCallId, model, inputTokens: 20, outputTokens: 3 } });
+    const midnight = new Date();
+    midnight.setUTCHours(0, 0, 0, 0);
+    midnight.setUTCDate(midnight.getUTCDate() - 1);
+    const at = seconds => new Date(+midnight + seconds * 1000).toISOString();
+    const first = [event("user.message", { messageId, interactionId, content: "Check the invented shipment." }),
+        reply("first-call", { toolRequests: [{ toolCallId: start.data.toolCallId }] }), start,
+        event("tool.execution_complete", { toolCallId: start.data.toolCallId, success: false }),
+        { ...event("session.shutdown", {}), checkpoint: true },
+        receipt("first-call"), reply("last-call", { phase: "final_answer", toolRequests: [] }), receipt("last-call")];
+    first.forEach((e, i) => { e.timestamp = at(i - 4); });
+    const file = await logFor(app, id, first);
+    let collector = await createCollector(app.context, { timers: false });
+    app.cleanup.push(() => collector.close());
+    await collector.configure({ ...app.config, approved: true, enabled: false, windowDays: 30, pollSeconds: 5 });
+    await collector.collectNow();
+    const read = async () => currentStatePayload(app.context, await loadBoardState(app.context));
+    assert.equal((await read()).scenarios[0].usage, null, "A day change alone does not close an exchange");
+    const observedShutdown = { ...event("session.shutdown", {}), ephemeral: true, timestamp: at(4) };
+    await appendFile(file, JSON.stringify(observedShutdown) + "\n");
+    await collector.collectNow();
+    assert.equal((await read()).scenarios[0].usage, null, "An observer's shutdown is not the end of the user's exchange");
+    await collector.close(); collector = await createCollector(app.context, { timers: false });
+    const next = event("user.message", { messageId: "next-prompt", interactionId: "next-run", content: "A separate invented request." });
+    await appendFile(file, JSON.stringify({ ...next, timestamp: at(5) }) + "\n");
+    await collector.collectNow();
+    const snapshot = await read(), [record] = snapshot.scenarios;
+    assert.equal(record.usage?.total, 46);
+    assert.equal(record.usageUnfinished, undefined, "The final reply exists even though its turn end does not");
+    const dayOf = value => time.day(value, "UTC");
+    assert.deepEqual(createUsageReading({ firstUsageDays }).usageCalendar(snapshot.scenarios,
+        snapshot.analytics.rows, promptAuthorship.interactionIdentity, dayOf).days,
+        [{ date: dayOf(start.timestamp), total: 46, metered: 1, eligible: 1, active: 1, activeMetered: 1 }]);
+    await appendFile(file, JSON.stringify({ ...reply("late", { phase: "final_answer", toolRequests: [] }), timestamp: at(6) }) + "\n");
+    await collector.collectNow();
+    assert.equal((await read()).scenarios[0].usage, null, "A later reply that still claims the first exchange withdraws its count");
+});
 test("history compatibility: shared run receipts stay with their exact messages through restart and a rival withdraws them", async t => {
     const app = await installation(t), id = app.session(), interactionId = "reused-run", model = "example";
     const batch = [];
@@ -292,6 +482,10 @@ test("history compatibility: shared run receipts stay with their exact messages 
     }
     const base = Date.now()-20000;
     batch.forEach((e,index)=>{e.timestamp=new Date(base+index*100).toISOString();});
+    const firstReceipt = batch.find(e => e.type === "session.usage_record" && e.data.usage.apiCallId === "request-1");
+    delete firstReceipt.data.usage.interactionId;
+    const secondStart = batch.findIndex(e => e.type === "tool.execution_start" && e.data.toolCallId === "tool-2");
+    batch.splice(secondStart + 1, 0, structuredClone(firstReceipt));
     const file = await logFor(app,id,batch);
     let collector = await createCollector(app.context,{timers:false});
     app.cleanup.push(()=>collector.close());
@@ -419,6 +613,19 @@ test("history compatibility: token-record approval names one Copilot account; a 
     await collector.collectNow();
     assert.equal((await read(second[0].data.content)).usage, null, "Saving preferences does not approve the new account");
     assert.equal((await collector.status()).usageRecords, "approval-changed");
+    // Approving a CLI source is not an app approval: the changed account still doesn't inherit the grant.
+    const cliRoot = path.join(root, "cli-home", "session-state");
+    await mkdir(cliRoot, { recursive: true });
+    await assert.rejects(collector.configure({ ...config, pollSeconds: 15, cliSources: { "cli-windows": { sessionRoot: cliRoot, paused: false, usageRecords: true } },
+        expectedConfigVersion: (await collector.status()).configVersion }), error => error.code === "usage_account_unavailable");
+    await collector.configure({ ...config, pollSeconds: 15, cliSources: { "cli-windows": { sessionRoot: cliRoot, paused: false } },
+        expectedConfigVersion: (await collector.status()).configVersion });
+    assert.deepEqual((await collector.status()).config.usageRecordsGrant, granted);
+    assert.equal((await collector.status()).usageRecords, "approval-changed");
+    assert.deepEqual(Object.keys((await collector.status()).config.cliSources["cli-windows"]).sort(), ["approvedAt", "paused", "sessionRoot"]);
+    await collector.collectNow();
+    assert.equal((await read(second[0].data.content)).usage, null, "A CLI save does not approve the new account");
+    await collector.configure({ ...config, pollSeconds: 15, cliSources: {}, expectedConfigVersion: (await collector.status()).configVersion });
     await collector.configure({ ...config, usageRecords: true, expectedConfigVersion: (await collector.status()).configVersion });
     await appendFile(file, JSON.stringify({ ...event("session.info", { infoType: "note", message: "invented" }), timestamp: at(40) }) + "\n");
     await collector.collectNow();
@@ -575,7 +782,7 @@ test("history compatibility: Copilot's token records never replace a total the j
     assert.equal(record.usageBasis, undefined);
 });
 // Two invented chats read in full before token records were approved: one the app's records can count, one they can't.
-async function readChatsWithoutTotals(t) {
+async function readChatsWithoutTotals(t, { stopped = false } = {}) {
     const app = await installation(t, { profile: true }), id = app.session(), other = app.session();
     const index = new DatabaseSync(path.join(app.root, "session-store.db"));
     app.cleanup.push(() => index.close());
@@ -589,9 +796,12 @@ async function readChatsWithoutTotals(t) {
         event("assistant.turn_start", { turnId: "b" }), event("assistant.message", { turnId: "b", content: "Invented answer", toolRequests: [] }),
         event("assistant.turn_end", { turnId: "b" })];
     const batch = exchange(text, "indexed-fetch"), unmatched = exchange("Find the invented budget.", "unmatched-fetch");
+    if (stopped) batch.find(e => e.type === "tool.execution_complete").data = {
+        toolCallId: "indexed-fetch", success: false, error: { message: "The request timed out." },
+    };
     [...batch, ...unmatched].forEach((e, n) => { e.timestamp = new Date(base + n * 1000).toISOString(); });
     const after = turn => new Date(Date.parse(batch.find(e => e.data.turnId === turn && e.type === "assistant.message").timestamp) + 4).toISOString();
-    index.prepare("INSERT INTO turns VALUES (?,0,?,?)").run(id, text, "Invented answer");
+    index.prepare("INSERT INTO turns VALUES (?,0,?,?)").run(id, text, stopped ? null : "Invented answer");
     const usage = index.prepare("INSERT INTO assistant_usage_events (session_id,turn_index,agent_id,model,input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,created_at) VALUES (?,0,NULL,'gpt-4.1',?,?,?,?,?)");
     usage.run(id, 5000, 100, 4000, 500, after("a"));
     usage.run(id, 6000, 300, 5500, 400, after("b"));
@@ -610,11 +820,34 @@ async function readChatsWithoutTotals(t) {
     return { app, id, other, unmatched, file, index, usage, text, settings, counting, read, after: ms => new Date(Date.parse(unmatched.at(-1).timestamp) + ms).toISOString(),
         collector: () => collector, restart: async () => { await collector.close(); collector = await createCollector(app.context, { timers: false }); app.cleanup.push(() => collector.close()); } };
 }
+test("history compatibility: a stopped exchange keeps its recorded usage after the next indexed prompt and restart", async t => {
+    const f = await readChatsWithoutTotals(t, { stopped: true }), next = "Check a different invented request.";
+    f.index.prepare("INSERT INTO turns VALUES (?,1,?,NULL)").run(f.id, next);
+    const later = [event("user.message", { content: next, delivery: "idle" }),
+        ...Array.from({ length: 155 }, (_, i) => [
+            event("assistant.turn_start", { turnId: `later-${i}` }), event("assistant.turn_end", { turnId: `later-${i}` }),
+        ]).flat()];
+    await appendFile(f.file, later.map((e, i) => JSON.stringify({ ...e, timestamp: f.after(100 + i) }) + "\n").join(""));
+    await f.collector().collectNow();
+    assert.equal((await f.read()).usage?.total, 11400);
+    await f.restart();
+    await appendFile(f.file, JSON.stringify({ ...event("session.info", {}), timestamp: f.after(1000) }) + "\n");
+    await f.collector().collectNow();
+    const record = await f.read();
+    assert.equal(record.usage?.total, 11400, "Unchanged recorded calls still count after older rounds leave the saved history");
+    assert.equal(record.usageUnfinished, true);
+    assert.equal(record.toolCalls[0].toolSucceeded, false);
+    f.index.prepare("UPDATE assistant_usage_events SET output_tokens=output_tokens+1 WHERE session_id=?").run(f.id);
+    await appendFile(f.file, JSON.stringify({ ...event("session.info", {}), timestamp: f.after(2000) }) + "\n");
+    await f.collector().collectNow();
+    assert.equal((await f.read()).usage, null, "A changed amount is not kept as a verified total");
+});
 test("history compatibility: a profile switch at publication opens no further chat's token records and saves nothing", async t => {
     const fixture = await readChatsWithoutTotals(t), { app, counting, read, index, other, unmatched } = fixture;
     const second = "Find the invented budget.", reply = turn => new Date(Date.parse(unmatched.find(e => e.data.turnId === turn && e.type === "assistant.message").timestamp) + 4).toISOString();
     index.prepare("INSERT INTO turns VALUES (?,0,?,?)").run(other, second, "Invented answer");
     for (const turn of ["a", "b"]) fixture.usage.run(other, 4000, 200, 3000, 0, reply(turn));
+    await assert.rejects(counting.preview("panel", { origins: ["cli-windows"] }), error => error.code === "USAGE_COUNT_SOURCE_UNSUPPORTED", "A CLI's token file is never read");
     const before = await loadBoardState(app.context), preview = await counting.preview("panel");
     assert.equal(preview.counts.chats, 2, "Two chats can be counted");
     const { default: fsSync } = await import("node:fs"), original = fsSync.statSync, db = path.join(app.root, "session-store.db");
@@ -823,7 +1056,7 @@ test("history compatibility: a pasted image inside an exchange does not hide its
     }
 });
 test("history compatibility: a verified oversized Work IQ result keeps its exchange measured; a sub-agent's oversized completion still blocks it", async t => {
-    for (const [kind, total] of [["main", 4400], ["metered", 4400], ["sub-agent", null]]) {
+    for (const [kind, total] of [["main", 4400], ["metered", 4400], ["sub-agent", null], ["failed", 4400], ["nested-failure", null]]) {
         const subagent = kind === "sub-agent";
         const app = await installation(t), id = app.session(), start = call("large-fetch");
         const messageId = "large-prompt", interactionId = "large-run", model = "gpt-4.1";
@@ -831,7 +1064,13 @@ test("history compatibility: a verified oversized Work IQ result keeps its excha
         const receipt = apiCallId => event("session.usage_record", { usage: { apiCallId, model, interactionId, inputTokens: 2000, outputTokens: 200 } });
         const done = event("tool.execution_complete", { toolCallId: "large-fetch", success: true, result: { content: "x".repeat(1100 * 1024) } });
         if (subagent) Object.assign(done, { agentId: "invented-agent" });
+        if (kind === "failed" || kind === "nested-failure") {
+            done.data.success = false;
+            done.data.error = { message: "PRIVATE_TIMEOUT_DETAIL" };
+            if (kind === "nested-failure") done.data.parentToolCallId = "other-call";
+        }
         // A tool that meters its own operation (for example image generation) writes toolUsage beside its large result.
+        if (kind === "metered") done.data.turnId = start.data.turnId;
         if (kind === "metered") done.data.toolUsage = { requestId: "tool-request", model: "invented-tool-model", provider: { id: "copilot" },
             inputTokens: 30, outputTokens: 12, totalTokens: 42, copilotUsage: { tokenDetails: [{ tokenCount: 30, tokenType: "input" }] } };
         const batch = [event("user.message", { messageId, interactionId, content: "Read the invented attachment.", delivery: "idle" }),
@@ -846,9 +1085,22 @@ test("history compatibility: a verified oversized Work IQ result keeps its excha
         app.cleanup.push(() => collector.close());
         await collector.configure({ ...app.config, approved: true, enabled: false, windowDays: 30, pollSeconds: 5 });
         await collector.collectNow();
-        const record = (await currentStatePayload(app.context, await loadBoardState(app.context))).scenarios[0];
+        const snapshot = await currentStatePayload(app.context, await loadBoardState(app.context));
+        const record = snapshot.scenarios[0];
         assert.equal(record.usage?.total ?? null, total, kind);
+        if (kind === "metered") {
+            assert.equal(record.toolCalls[0].toolSucceeded, true);
+            assert.deepEqual(record.toolCalls[0].toolTokens, { input: 30, output: 12, total: 42 });
+        }
         if (total === null) assert.equal(record.usageGap, "history-gap");
+        if (kind === "failed") {
+            const dayOf = timestamp => time.day(timestamp, "America/Los_Angeles");
+            const { days } = createUsageReading({ firstUsageDays }).usageCalendar(snapshot.scenarios,
+                snapshot.analytics.rows, promptAuthorship.interactionIdentity, dayOf);
+            assert.deepEqual(days, [{ date: dayOf(start.timestamp), total, metered: 1, eligible: 1, active: 1, activeMetered: 1 }]);
+            assert.notEqual(record.toolCalls[0].toolSucceeded, true);
+            assert.doesNotMatch(JSON.stringify(record), /PRIVATE_TIMEOUT_DETAIL/);
+        }
     }
 });
 test("history compatibility: two explicitly linked usage receipts survive restart without cumulative totals or result text", async t => {
@@ -903,10 +1155,29 @@ test("history compatibility: two explicitly linked usage receipts survive restar
     assert.equal(partialCache.tokens.cacheRead, null); assert.equal(partialCache.tokens.freshInput, null);
     assert.equal(partialCache.tokens.output, 3000);
     assert.equal(partialCache.steps.at(-1).tokens.input, 16000);
+    const dir = path.join(app.context.dataDir, "collector"), index = JSON.parse(await readFile(path.join(dir, "index.json")));
+    const checkpointFile = path.join(dir, index.fingerprint, id + ".json");
+    // Model an older checkpoint missing one charge. The saved interaction and full journal are untouched.
+    const restartWithoutReceipt = async matches => {
+        await collector.close();
+        const checkpoint = JSON.parse(await readFile(checkpointFile));
+        checkpoint.events = checkpoint.events.filter(e => e.type !== "session.usage_record" || !matches(e));
+        await writeFile(checkpointFile, JSON.stringify(checkpoint));
+        collector = await createCollector(app.context, { timers: false });
+    };
+    const savedCalls = (await loadBoardState(app.context)).evidence[0].usageCalls;
+    await restartWithoutReceipt(e => e.data.apiCallId === savedCalls.find(c => c.receiptId === r2.id).apiCallId);
+    await appendFile(file, JSON.stringify({ ...r2, id: randomUUID(), timestamp: new Date().toISOString() }) + "\n");
+    await collector.collectNow();
+    assert.deepEqual((await loadBoardState(app.context)).evidence[0].usageCalls, savedCalls,
+        "A duplicate delivery of a known model charge must not replace the first receipt or its time");
+    await restartWithoutReceipt(e => e.id === r1.id);
     await appendFile(file, JSON.stringify({ ...r1, id: randomUUID(), data: { usage: { ...r1.data.usage, outputTokens: 1500 } } }) + "\n");
     await collector.collectNow();
     assert.equal((await read()).usage, null);
     assert.equal((await read()).usageGap, "conflicting-receipt");
+    await appendFile(file, JSON.stringify(event("session.info", {})) + "\n"); await collector.collectNow();
+    assert.equal((await read()).usage, null);
 });
 const managedCall = id => {
     const start = call(id);
@@ -1094,7 +1365,9 @@ test("new managed identity does not reset consumed cursors; explicit recollectio
     app.db.exec(managedSchema);
     const start = managedCall("previously-unrecognized");
     await logFor(app, id, [event("user.message", { content: "Invented historical connector request" }), start,
-        event("tool.execution_complete", { toolCallId: start.data.toolCallId, success: true })]);
+        event("tool.execution_complete", { toolCallId: start.data.toolCallId, success: false,
+            toolUsage: { requestId: "recovered-tool-meter", model: "example", inputTokens: 7, outputTokens: 3,
+                accounting: { usageId: "recovered-charge", sourceSessionId: id, sequence: 2 } } })]);
     const collector = await createCollector(app.context, { timers: false });
     app.cleanup.push(() => collector.close());
     await collector.configure({ ...app.config, approved: true, enabled: false, windowDays: 30, pollSeconds: 5 });
@@ -1114,9 +1387,204 @@ test("new managed identity does not reset consumed cursors; explicit recollectio
     const result = await recollection.confirm("invented-owner", { operationId: preview.operationId, confirmed: true });
     assert.equal(result.phase, "complete");
     assert.equal((await loadBoardState(app.context)).evidence[0].toolCalls[0].toolCallId, start.data.toolCallId);
+    const [recovered] = (await currentStatePayload(app.context, await loadBoardState(app.context))).scenarios;
+    assert.deepEqual(recovered.toolCalls[0].toolTokens, { input: 7, output: 3, total: 10 });
+    assert.equal(recovered.toolCalls[0].toolSucceeded, false);
+    assert.equal(recovered.usage, null, "Confirming a missing tool call does not authorize recounting the whole exchange");
     assert.deepEqual(await readFile(configFile), configBefore);
 });
 
+for (const kind of ["existing", "new", "out-of-day receipt", "two-day review", "continued"]) test(`history compatibility: late recognition keeps two tool charges separate from their shared model exchange (${kind})`, async t => {
+    const knownOnFirstRead = kind === "existing";
+    const laterCharge = kind === "out-of-day receipt" || kind === "two-day review";
+    const app = await installation(t), id = app.session(), first = knownOnFirstRead ? call("known") : managedCall("known"), second = managedCall("late");
+    app.db.exec(managedSchema);
+    const run = "two-call-run", msg = "two-call-prompt", model = "example", turnId = "shared-turn";
+    first.data.turnId = second.data.turnId = turnId;
+    const end = (start, tokens) => event("tool.execution_complete", { toolCallId: start.data.toolCallId, success: start === first,
+        toolUsage: { requestId: `tool-${start.data.toolCallId}`, model, totalTokens: tokens } });
+    const receipt = apiCallId => event("session.usage_record", { usage: { interactionId: run, apiCallId, model, inputTokens: 30, outputTokens: 2 } });
+    const batch = [event("user.message", { interactionId: run, messageId: msg, content: "Check two invented sources." }),
+        event("assistant.message", { interactionId: run, originatingMessageId: msg, turnId, model, apiCallId: "lookup",
+            toolRequests: [first, second].map(s => ({ toolCallId: s.data.toolCallId })) }), first, second, end(first, 7), end(second, 10), receipt("lookup"),
+        event("assistant.message", { interactionId: run, originatingMessageId: msg, turnId, model, apiCallId: "answer", phase: "final_answer", toolRequests: [] }),
+        receipt("answer"), event("assistant.turn_end", { turnId })];
+    const base = new Date(Date.now() - 2 * 86400000).setUTCHours(12, 0, 0, 0);
+    batch.forEach((e, n) => { e.timestamp = new Date(base + n * 100).toISOString(); });
+    if (!knownOnFirstRead) batch.push({ ...event("session.shutdown", {}), timestamp: new Date(base + 86400000).toISOString() });
+    if (laterCharge) batch.push({ ...receipt("later-charge"), timestamp: new Date(base + 86401000).toISOString() });
+    const file = await logFor(app, id, kind === "continued" ? batch.slice(0, 7) : batch);
+    if (kind === "continued") {
+        const handle = await open(file, "a");
+        try {
+            const padding = "x".repeat(900 * 1024);
+            for (let i = 0; i < 38; i++) await handle.writeFile(JSON.stringify({ ...event("invented.padding", { padding }), timestamp: batch[6].timestamp }) + "\n");
+            await handle.writeFile(batch.slice(7).map(e => JSON.stringify(e) + "\n").join(""));
+        } finally { await handle.close(); }
+    }
+    const late = app.context, early = { dataDir: path.join(app.root, "early-store") };
+    const settings = { ...app.config, approved: true, enabled: true, windowDays: 30, pollSeconds: 5 };
+    const openStore = async ctx => {
+        const c = await createCollector(ctx, { timers: false });
+        app.cleanup.push(() => c.close());
+        return c;
+    };
+    const collectToEnd = async collector => {
+        let status;
+        for (let page = 0; page < 16; page++) {
+            status = await collector.collectNow();
+            if (!status.metrics.backlogBytes) break;
+        }
+        assert.equal(status.metrics.backlogBytes, 0);
+    };
+    let c = await openStore(late);
+    await c.configure(settings); await collectToEnd(c);
+    const read = async ctx => {
+        const snapshot = await currentStatePayload(ctx, await loadBoardState(ctx));
+        assert.equal(snapshot.scenarios.length, 1);
+        const [r] = snapshot.scenarios;
+        const days = createUsageReading({ firstUsageDays }).usageCalendar(snapshot.scenarios, snapshot.analytics.rows,
+            promptAuthorship.interactionIdentity, at => time.day(at, "UTC")).days;
+        return { prompt: r.userPrompt.sourceEventId, tools: r.toolCalls.map(t => [t.toolCallId, t.toolSucceeded, t.toolTokens?.total]),
+            calls: r.usage?.steps.length, tokens: r.usage?.total, days };
+    };
+    if (knownOnFirstRead) assert.deepEqual((await read(late)).tools, [["known", true, 7]]);
+    else assert.equal((await loadBoardState(late)).evidence.length, 0);
+    const map = app.db.prepare("INSERT INTO session_managed_mcp_event_display_names VALUES(?,?,?)");
+    if (!knownOnFirstRead) map.run(id, first.id, "Work IQ");
+    map.run(id, second.id, "Work IQ");
+    const ordinary = await openStore(early);
+    await ordinary.configure(settings); await collectToEnd(ordinary);
+    const expected = await read(early);
+    assert.deepEqual(expected.tools, [["known", true, 7], ["late", false, 10]]);
+    const n = laterCharge ? 3 : 2;
+    assert.deepEqual([expected.calls, expected.tokens, expected.days[0].total, expected.days[0].metered], [n, 32 * n, 32 * n, 1]);
+    await c.close();
+    let access, runtime;
+    try {
+        runtime = await startServer(late, createExportController(late), { port: 0, collector: { timers: false },
+            createAccess: async () => access = await createCopilotRuntimeAccess(late) });
+        const origin = new URL(runtime.url).origin, headers = { Origin: origin, "Content-Type": "application/json", "X-Wire-Session-Protocol": "1" };
+        const post = async (route, input) => {
+            const response = await fetch(origin + route, { method: "POST", headers, body: JSON.stringify(input) });
+            const data = await response.json(); assert.equal(response.status, 200, data.error); return data;
+        };
+        headers["X-Board-Capability"] = (await post("/api/session", {})).capability;
+        const day = time.day(first.timestamp, "UTC");
+        let review = await post("/api/recollection/preview", { sourceSessionIds: [id], from: day, to: kind === "two-day review" ? time.day(batch.at(-1).timestamp, "UTC") : day,
+            timeContext: { timeZone: "UTC", locale: "en-US" }, restorePrompts: false });
+        if (kind === "continued") {
+            assert.equal(review.phase, "reading"); assert.equal(review.counts, undefined);
+            review = await post("/api/recollection/preview", { operationId: review.operationId, continuation: review.continuation });
+        }
+        assert.equal(review.counts.newRecords, knownOnFirstRead ? 1 : 2);
+        let confirmation = await post("/api/recollection/confirm", { operationId: review.operationId, confirmed: true });
+        if (kind === "continued") {
+            assert.equal(confirmation.phase, "verifying");
+            confirmation = await post("/api/recollection/confirm", { operationId: confirmation.operationId, continuation: confirmation.continuation });
+        }
+        assert.equal(confirmation.phase, "complete");
+        assert.equal(Object.hasOwn(confirmation, "usageProofs"), false, "The model comparison stays private");
+    } finally { await runtime?.close(); await access?.close(); }
+    const confirmed = await read(late);
+    assert.deepEqual(confirmed.tools, expected.tools);
+    if (knownOnFirstRead) assert.deepEqual(confirmed, expected);
+    else assert.equal(confirmed.tokens, undefined, "Reviewing missing calls does not itself recount an interaction");
+    c = await openStore(late);
+    if (!knownOnFirstRead) {
+        app.db.prepare("DELETE FROM session_managed_mcp_event_display_names WHERE session_id=? AND event_id=?").run(id, second.id);
+        await c.collectNow();
+        assert.equal((await read(late)).tokens, undefined, "Both calls must still belong to Work IQ");
+        map.run(id, second.id, "Work IQ");
+    }
+    const refreshed = await c.collectNow();
+    assert.equal(refreshed.metrics.lastBytesRead, 0, "A new receipt is not a request to read the original journal again");
+    if (kind === "out-of-day receipt") {
+        assert.equal((await read(late)).tokens, undefined, "A one-day review cannot establish a subtotal as the whole exchange");
+        return;
+    }
+    assert.deepEqual(await read(late), expected);
+    await appendFile(file, JSON.stringify(event("session.info", {})) + "\n");
+    await c.collectNow();
+    assert.deepEqual(await read(late), expected);
+    if (!knownOnFirstRead) {
+        await appendFile(file, JSON.stringify(receipt("another-model-call")) + "\n");
+        await c.collectNow();
+        assert.equal((await read(late)).tokens, undefined, "A different receipt set cannot inherit the earlier comparison");
+        assert.equal((await loadBoardState(late)).evidence[0].usageGap, "recovered-receipts-changed");
+    }
+});
+for (const kind of ["linked", "unlinked sibling", "contradicted charge", "contradicted model request", "contradicted saved response", "contradicted model name",
+    "changed reply delivery", "late charge without a matching request"]) test(`history compatibility: one-chat recovery of a missing Work IQ completion (${kind})`, async t => {
+    const app = await installation(t, { profile: true }), id = app.session(), start = call("unfinished-retrieve");
+    const run = "original-run", messageId = "original-message", turnId = "original-turn", model = "example", apiCallId = "original-charge";
+    start.data.turnId = turnId;
+    const batch = [event("user.message", { interactionId: run, messageId, delivery: "idle", content: "Check the invented shipment." }),
+        event("assistant.message", { interactionId: run, originatingMessageId: messageId, turnId, model, apiCallId,
+            toolRequests: [{ toolCallId: start.data.toolCallId }] }), start,
+        event("session.usage_record", { usage: { interactionId: run, apiCallId, model, inputTokens: 150, outputTokens: 7 } }),
+        event("user.message", { interactionId: "other-run", messageId: "other-message", delivery: "idle", content: "A new invented request." })];
+    if (kind === "unlinked sibling") batch.splice(3, 0, call("unlinked-sibling"));
+    const unboundLate = kind === "late charge without a matching request";
+    if (unboundLate) batch.splice(-1, 1, event("session.shutdown", {}),
+        event("session.usage_record", { usage: { interactionId: run, apiCallId: "new-after-close", model, inputTokens: 7, outputTokens: 1 } }));
+    batch.forEach((e, n) => { e.timestamp = new Date(Date.now() - 15000 + n * 100).toISOString(); });
+    if (kind === "changed reply delivery") batch.splice(2, 0, { ...batch[1], data: { ...batch[1].data, content: "A different reply under the same ID." } });
+    await logFor(app, id, batch);
+    const collector = await createCollector(app.context, { timers: false });
+    try {
+        await collector.configure({ ...app.config, approved: true, enabled: true, windowDays: 30, pollSeconds: 5 });
+        await collector.collectNow();
+        await replaceEvidence(app.context, records => ({ records: records.map(r => {
+            assert.equal(r.toolCalls[0].reportedOutcome, "unknown");
+            assert.equal(r.usageCalls.length, unboundLate ? 2 : 1, "Ordinary collection counts the independently metered model calls");
+            const { usageCalls, ...older } = r;
+            if (kind === "contradicted saved response") older.originalModelEvidence = { ...r.originalModelEvidence,
+                responses: r.originalModelEvidence.responses.map(reply => reply.eventId === batch[1].id ? { ...reply, apiCallId: "different-model-request" } : reply) };
+            if (kind === "contradicted model name") older.originalModelEvidence = { ...r.originalModelEvidence,
+                responses: r.originalModelEvidence.responses.map(reply => reply.eventId === batch[1].id ? { ...reply, model: "different-model" } : reply) };
+            return older;
+        }) }));
+    } finally { await collector.close(); }
+    if (kind === "contradicted charge" || kind === "contradicted model request" || unboundLate) {
+        const dir = path.join(app.context.dataDir, "collector"), index = JSON.parse(await readFile(path.join(dir, "index.json")));
+        const file = path.join(dir, index.fingerprint, id + ".json"), checkpoint = JSON.parse(await readFile(file));
+        if (unboundLate) checkpoint.events = checkpoint.events.filter(e => e.id !== batch[3].id);
+        else if (kind === "contradicted model request") checkpoint.events.find(e => e.id === batch[1].id).data.wireOriginalModel.apiCallId = "different-model-request";
+        else checkpoint.events.find(e => e.type === "session.usage_record").data.tokens.output++;
+        await writeFile(file, JSON.stringify(checkpoint));
+    }
+    let access;
+    const runtime = await startServer(app.context, createExportController(app.context), { port: 0, collector: { timers: false },
+        createAccess: async () => access = await createCopilotRuntimeAccess(app.context) });
+    try {
+        const origin = new URL(runtime.url).origin, headers = { Origin: origin, "Content-Type": "application/json", "X-Wire-Session-Protocol": "1" };
+        const post = async (route, input) => {
+            const res = await fetch(origin + route, { method: "POST", headers, body: JSON.stringify(input) });
+            const data = await res.json(); assert.equal(res.status, 200, data.error); return data;
+        };
+        headers["X-Board-Capability"] = (await post("/api/session", {})).capability;
+        const [before] = (await loadBoardState(app.context)).evidence;
+        const preview = await post("/api/usage-records/preview", { source: "chat-log", scenarioId: before.scenarioId });
+        if (kind !== "linked") {
+            assert.equal(preview.operationId, undefined);
+            assert.equal(preview.refusals[0].reason, unboundLate ? "checkpoint-not-stable"
+                : kind === "contradicted model name" ? "saved-model-disagreement"
+                : kind === "contradicted model request" || kind === "contradicted saved response" ? "saved-request-disagreement"
+                : kind === "changed reply delivery" ? "repeated-chat-entry"
+                : kind === "contradicted charge" ? "saved-receipt-disagreement" : "interaction-ambiguous");
+            assert.deepEqual((await loadBoardState(app.context)).evidence, [before]);
+            return;
+        }
+        assert.deepEqual(preview.counts, { interactions: 1, chats: 1, tokens: 157, refused: 0 });
+        await post("/api/usage-records/confirm", { source: "chat-log", operationId: preview.operationId, confirmed: true });
+        const [row] = (await currentStatePayload(app.context, await loadBoardState(app.context))).scenarios;
+        assert.equal(row.usage.total, 157);
+        assert.equal(row.usageUnfinished, true);
+        assert.equal(row.toolCalls[0].reportedOutcome, "unknown");
+        assert.equal(row.toolCalls[0].completionEventId, null);
+    } finally { await runtime.close(); await access?.close(); }
+});
 test("context retention uses linear serialization work and keeps late results after eviction", { timeout: 30000 }, async t => {
     const app = await installation(t, { metadata174: true }), id = app.session(), count = 1200;
     const events = [
@@ -1282,6 +1750,8 @@ test("backfill resumes its own context after restart and deletion never restores
     const file = await logFor(app, id, [prompt, call("prefix-resume"),
         ...Array.from({ length: 6 }, () => event("assistant.message", { content: "x".repeat(900000) })),
         event("tool.execution_complete", { toolCallId: "prefix-resume", success: true,
+            toolUsage: { requestId: "prefix-operation", model: "example", inputTokens: 6, outputTokens: 2,
+                accounting: { usageId: "prefix-charge", sourceSessionId: id, sequence: 1 } },
             result: { content: [{ type: "text", text: "résumé" }], structuredContent: { results: [{ statusCode: 403 }] } } }),
     ]);
     const padding = await open(file, "a");
@@ -1312,6 +1782,9 @@ test("backfill resumes its own context after restart and deletion never restores
     assert.equal(state.evidence[0].userPrompt.text, prompt.data.content);
     assert.deepEqual(state.evidence[0].toolCalls[0].apiResults.map(result => result.statusCode), [403]);
     assert.equal(state.evidence[0].toolCalls[0].returnedTextBytes, 8, "Prefix collection measures the original UTF-8 text across restart");
+    const [reading] = (await currentStatePayload(app.context, state)).scenarios;
+    assert.deepEqual(reading.toolCalls[0].toolTokens, { input: 6, output: 2, total: 8 });
+    assert.equal(reading.usage, null, "A tool's own meter isn't a conversation model receipt");
     assert.equal(JSON.parse(await readFile(prefixFile)).backfill.activeSource, null);
     assert.equal(JSON.parse(await readFile(mainFile)).events.some(event => event.id === prompt.id), false);
     const deletion = createDeletionController(app.context, { validateBackfillCheckpoint });

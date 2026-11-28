@@ -106,10 +106,12 @@ try {
     }
     const options = startupOptions(process.argv.slice(2));
     const context = { dataDir: options.contributor ? contributorDataDir() : process.env.WORKIQ_EVIDENCE_DATA_DIR || defaultDataDir(), sessionId: null };
-    const collector = { timers: !options.developmentMicrosoft };
+    const inspection = process.env.WIRE_CHAT_COUNT_INSPECTION;
+    const collector = { timers: inspection === undefined && !options.developmentMicrosoft };
     startupMayOwnStorage = true;
     runtime = await startServer(context, createExportController(context), {
         port: options.port,
+        ...(inspection !== undefined && { chatCountInspection: JSON.parse(inspection) }),
         ...(finishChild?.recovery && { recoverLaunch: async initialize => {
             const { recoverLaunch } = await import("../lib/update-launch-recovery.mjs");
             return recoverLaunch(context, finishChild, initialize, () => !stopping && process.connected);

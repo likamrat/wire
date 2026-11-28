@@ -209,3 +209,34 @@ test("read-only action uses the captured stored revision and does not mutate inv
     assert.deepEqual(await loadBoardState(context), before);
     await assert.rejects(executeAction(context, {}, "invented-owner", "get_period_comparison", { ...input, expectedRevision: before.revision + 1 }), /revision changed/);
 });
+
+test("a source choice scopes both Compare periods and Trends to the same records, even when the app and WSL share session and call IDs", () => {
+    const { state, input } = periodFixture();
+    state.evidence = state.evidence.slice(0, 4);
+    state.evidence.forEach((record, index) => {
+        record.toolCalls = [{ ...record.toolCalls[0], startedAt: index < 2 ? "2026-11-01T12:00:00Z" : "2026-11-02T12:00:00Z" }];
+    });
+    const options = { ...input.options, filters: { scope: "all", sources: ["github-copilot"] } };
+    const days = { baseline: { from: "2026-11-01", to: "2026-11-01" }, later: { from: "2026-11-02", to: "2026-11-02" } };
+    const trends = (filters, range) => buildTrends(state, { expectedRevision: state.revision, timeContext: options.timeContext, ...range, filters }, { records: state.evidence });
+    const appOnly = trends({}, days.baseline);
+    assert.equal(Object.hasOwn(appOnly, "origins"), false, "App-only Trends reads are unchanged");
+    // The second record of each day becomes the WSL CLI's copy of the first: same raw session and call IDs.
+    for (const index of [1, 3]) {
+        const twin = state.evidence[index - 1];
+        Object.assign(state.evidence[index], { sourceSessionId: `cli-wsl.${twin.sourceSessionId}`, sourceOrigin: "cli-wsl" });
+        state.evidence[index].toolCalls[0].toolCallId = twin.toolCalls[0].toolCallId;
+    }
+    const scoped = buildPeriodComparison(state, { ...input, periods: days, scenarioIds: state.evidence.map(record => record.scenarioId),
+        options: { ...options, filters: { ...options.filters, origins: ["cli-wsl"] } } });
+    for (const [key, index] of [["baseline", 1], ["later", 3]]) {
+        const wsl = state.evidence[index], expected = [`call:${JSON.stringify([wsl.sourceSessionId, wsl.toolCalls[0].toolCallId])}`];
+        assert.deepEqual(scoped.periods[key].rowIds, expected, `${key} keeps only the WSL call`);
+        assert.deepEqual(scoped.periods[key].scenarioIds, [wsl.scenarioId]);
+        const view = trends({ origins: ["cli-wsl"] }, days[key]);
+        assert.deepEqual(view.members.map(row => row.id), expected, "Trends selects the same record");
+        assert.deepEqual(view.origins, ["app", "cli-wsl"]);
+        assert.equal(trends({}, days[key]).members.length, 2, "Without a choice both sources stay");
+    }
+    assert.throws(() => trends({ origins: ["cli-mac"] }, days.baseline), error => error.status === 422);
+});

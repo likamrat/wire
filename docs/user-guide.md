@@ -1,7 +1,7 @@
 # Use WIRE
 
 Use WIRE to inspect recorded Work IQ activity, find saved text and prepare
-reports from your local GitHub Copilot app history.
+reports from your local GitHub Copilot app and GitHub Copilot CLI history.
 
 Follow [setup](../README.md#getting-started) first. For WSL or a second instance beside
 Windows, see [platform setup](development.md#windows-wsl-and-linux).
@@ -9,7 +9,7 @@ Windows, see [platform setup](development.md#windows-wsl-and-linux).
 **Contents**
 
 - [Pages and addresses](#pages-and-addresses)
-- [Connect local history](#connect-local-history)
+- [Connect local history](#connect-local-history): [Copilot CLI](#connect-a-copilot-cli)
 - [Analyze](#analyze): [charts](#read-the-charts), [prompt authors](#prompt-authors),
   [failed calls](#failed-calls-and-returned-entries), [filters and dates](#filters-and-dates),
   [services](#services-and-operations), [activity over time](#activity-over-time),
@@ -72,7 +72,7 @@ or **Settings > Sources**.
 4. Choose **View activity**. Analyze shows calls as WIRE saves them. The first
    read can take a few minutes.
 
-<img src="images/sources-new-connection.png" alt="Sources for a new connection: the suggested Copilot paths with Browse beside each, Token records on with its no-cost notice, the schedule and What approving allows." width="744">
+<img src="images/sources-new-connection.png" alt="Sources for a new connection: the suggested Copilot app paths with Browse beside each and Token records on, then GitHub Copilot CLI (Windows) Not connected with Connect and GitHub Copilot CLI (WSL) Not found on this device, the schedule and What approving allows." width="744">
 
 Approval covers this instance and these local files. WIRE doesn't rerun prompts,
 make new Work IQ requests or connect to Microsoft 365 Chat or Cowork. Saving
@@ -96,6 +96,32 @@ If something looks wrong:
 Dismissing the welcome lasts for this browser at this WIRE address. Reopening
 a configured instance doesn't resume paused collection. A second instance has
 its own approval, settings, collection progress and saved reports.
+
+### Connect a Copilot CLI
+
+WIRE can also read the GitHub Copilot CLI on Windows and in WSL. Each one is a
+separate source with its own approval. Its chats are never merged with the
+app's or the other CLI's.
+
+1. Open **Settings > Sources**. Under **Local sources**, choose **Connect**
+   beside a CLI marked **Not connected**, or expand **GitHub Copilot CLI
+   (Windows)** or **GitHub Copilot CLI (WSL)**.
+2. Check **Chat history folder**. If the heading says **Not found on this
+   device**, choose **Browse** or type the folder's full path.
+3. Choose **Approve source**. **Approve GitHub Copilot CLI (Windows)?** lists
+   what WIRE will read. Choose **Approve**, or **Don't approve** to leave it
+   unread.
+
+WIRE reads a WSL CLI only while its distribution is running; it never starts
+WSL for you. Until then, the heading says **WSL isn't running**.
+
+A CLI's token counts come from each chat's own records. Chats from older CLI
+versions have none, so their token usage shows as unavailable, not zero.
+Counting tokens in chats already read covers app chats only.
+
+When WIRE finds a CLI you haven't connected, Analyze shows a one-line notice,
+such as **GitHub Copilot CLI (Windows) found.** Choose **Review and connect**
+to open **Settings > Sources**, or close the notice.
 
 <a id="read-the-overview"></a>
 
@@ -134,6 +160,9 @@ In the charts:
 - Select a model or author to see its matching interactions.
 - Select a segment of a dated bar to see that result for the interval.
 - Selecting a zero opens the chart definition instead of a list of records.
+- With two or more sources, **By source** beside **Over time** counts each
+  source's calls. A chat belongs to one source. Select a bar to see that
+  source's calls.
 
 An interaction groups a prompt with its recorded calls. One interaction can
 contain several calls, and one call can involve several services, so service
@@ -234,6 +263,11 @@ In Compare, select a period's date label to edit just that period.
 Author and Outcome choices remain a draft until **Apply**. **Reset filters**
 clears browsing restrictions, not collected activity or report selections.
 
+When two or more GitHub Copilot sources have activity, **Source** appears
+beside **Prompt author**. Choose **App**, **CLI (Windows)**, **CLI (WSL)** or
+any combination; **All sources** shows them all. The choice applies at once
+and combines with your other filters.
+
 **Filters** also shows how much history WIRE has checked. A routine partial
 check stays there while results are available. An empty result can explain
 what history was checked; an actual read error still appears with the results.
@@ -245,7 +279,7 @@ To read one conversation:
    choices.
 3. Choose the row. Escape leaves the selection alone.
 
-A chat is a conversation recorded by the Copilot app. A WIRE sign-in session
+A chat is a conversation recorded by the Copilot app or CLI. A WIRE sign-in session
 controls access to this local instance. Choosing a chat doesn't switch
 accounts, sign out or read new history.
 
@@ -318,6 +352,16 @@ it. On a day without a mark, the reading distinguishes activity without a token
 count from no matching activity. WIRE doesn't estimate missing usage.
 Click or tap to hold a reading, then select its date to open the evidence in
 Trends. Choose **View by day** for the whole period.
+
+For a missing reading, select the date, then the counted action in Trends
+(for example, **View 2 calls**) and open the affected call. You can also select
+**Unavailable** under **Model tokens** on its Analyze card. **Check this chat log**
+reads only that interaction's approved Copilot app chat. It saves nothing and
+doesn't open the separate accounting file. Review the total and **View model calls**,
+then choose **Save count** if you want to add it. Cancel leaves it blank. A timed-out tool
+can still have model usage. If a model call has no count, or the log stops at
+a tool request without showing where the interaction ended, WIRE explains why
+it can't save a total.
 
 Choose **Most tokens** in **Sort** above the Analyze list to find the
 interactions that used the most. Each metered card shows its total.
@@ -419,8 +463,11 @@ returned entry reported an error.
 - Returned entries stay in order and carry their own statuses and timing.
 - If an error message is shortened, **Full diagnostic** opens its saved
   wording.
-- Open the call for its exact input. **Source details** holds provenance and
-  identifiers.
+- Open the call for its exact input. Each card's **Source** and the reader's
+  header name where the interaction was recorded, such as **GitHub Copilot
+  app** or **GitHub Copilot CLI (WSL)**. **Source details** holds provenance
+  and identifiers; for a CLI chat, the chat ID is the one `copilot --resume`
+  accepts.
 
 Close or Back returns to the originating results.
 
@@ -459,11 +506,14 @@ To inspect one invocation, open **Call details** for its numbered row:
 
 - **Tool operation tokens** shows what the tool service reported for that call,
   when available.
+- **Requesting model call** appears when a recorded model receipt links directly
+  to the tool start. Its tokens are already in the interaction total. If the
+  same model call started several Work IQ calls, they share that one charge.
 - **Returned text** shows the recorded byte count and a rough token estimate.
   A returned entry or a timeout is not a size measurement. A missing size
   stays unavailable, even when the response model's token count is known.
 
-Neither figure is a share of the model's token total.
+Don't add tool operation tokens or the returned-text estimate to the model total.
 
 To report on one interaction, choose **Add to report** on its card and add it
 to a new draft. Open that draft in Reports to save the same total. Adding more
@@ -606,8 +656,11 @@ Long periods:
 
 **Filters** changes the activity included, even while a chart is maximized.
 Apply author, tool and service choices together. Cancel leaves the scope alone,
-and **Clear filters** restores the unrestricted period. The series checkboxes
-only show or hide series; they don't recalculate percentage denominators.
+and **Clear filters** restores the unrestricted period. When two or more
+GitHub Copilot sources have activity, **Source** above Prompt authors chooses
+one source or **All sources**. A source chosen in Analyze carries over. The
+series checkboxes only show or hide series; they don't recalculate percentage
+denominators.
 
 ### Read the measures
 
@@ -646,7 +699,8 @@ match.
 
 **Compare periods** is different: it compares this period with the preceding
 period of equal length. Review the dates and scope before opening Compare.
-**Back to Trends** returns to the pair and selected day.
+Compare keeps the chosen source for both periods, shown as, for example,
+**Source: CLI (WSL)**. **Back to Trends** returns to the pair and selected day.
 
 #### Columns, zeros and gaps
 
@@ -666,7 +720,8 @@ Select a column for its name and exact reading.
 - Select a measured day to open its contributing calls. On an unmetered day,
   open a call to see why its interaction has no count.
 - Later calls from an interaction already counted on an earlier date don't add
-  its tokens again.
+  its tokens again. If the interaction has no verified total, its later calls
+  still show that the count is unavailable.
 
 **View daily values** includes daily numbers and period totals, including
 series hidden in the chart.
@@ -810,6 +865,12 @@ Choose where to search:
 
 Selected interactions and All collected activity report scopes stay separate.
 Availability notices name any content Search can't include.
+
+To narrow Everywhere results, open **All types** and turn on one or more
+types, such as Replies and Reports. Each choice applies at once. The menu shows
+how many matches each type has, and the count reads, for example, "4 of 28
+matches". Use **×** beside the type choice to show every type again; your query
+and scope stay. Clearing the query keeps your types.
 
 Open a result to inspect its exact verified destination. Back returns to the
 matching row while it's still available. If you start a new search while the
@@ -967,8 +1028,9 @@ applies only to the current panel.
 ## Collection, privacy and account
 
 **Settings > Sources** shows collection state, each source WIRE reads with its
-optional token records, and the schedule. Collapse a source to keep the page
-short, or use **Collapse all** / **Expand all** on the **Local sources** heading.
+optional token records, and the schedule. **Collapse all** / **Expand all**
+folds or opens the configurable sources. Claude Code and Codex are marked
+**Coming soon** and can't be connected.
 
 Edit anything and **What changes** lists the effect. Its button names what
 saving does, such as **Approve token records** or **Save preferences**, and
@@ -980,6 +1042,25 @@ the file or folder chooser on the computer running WIRE; cancelling it keeps
 the current path. If WIRE can't open a chooser there, a message says so and you
 can type the path instead. A new path is only a draft until you choose
 **Approve and switch source** in **What changes**.
+
+Each approved source's heading shows its state and a switch: **Running**,
+**Paused**, **Collection paused** when all collection is paused, or a problem
+such as **Folder unavailable**. Turn the switch off to pause only that source,
+after you confirm; the others keep collecting. Turning it back on reads
+anything new since the pause. Turning off the **Collection** switch still
+stops every source. While a confirmed change is saving, that source's heading
+shows **Connecting**, **Pausing** or **Resuming** with a spinner and "This may
+take a few seconds." The switch moves only once WIRE confirms the change. If
+the answer is lost, the heading shows **Change unconfirmed** until you read the
+current connection.
+
+A Copilot CLI box confirms each change in a dialog that names the source.
+Saving a new **Chat history folder** reads that folder from the beginning;
+activity already collected stays. **Remove source** stops reading the CLI and
+forgets its approval. Its collected activity stays until you delete it in
+**Privacy & saved data**. Once WIRE has activity from a CLI, **View token
+counts in Analyze** opens Analyze filtered to that source, where each
+interaction shows its counted model tokens.
 
 <a id="token-records-for-a-connected-source"></a>
 
@@ -1048,6 +1129,11 @@ In **Privacy & saved data**:
 - **Read history again > Choose chats** checks selected approved history for
   missing activity. It can't restore deleted calls or prompts in a normal
   installation.
+
+When two or more sources have activity, both actions show **Sources** with
+**All sources** and one tick per source. Untick a source to leave its
+activity out. In **Choose history to read again**, each chat ends with its
+source, such as **· CLI (WSL)**.
 
 Neither Reset filters nor Refresh performs these actions. Saved reports and
 external downloads can keep copies after activity is deleted.

@@ -226,6 +226,54 @@ test("a sealed cleanup rejects changed files instead of claiming partial success
     assert.deepEqual((await loadBoardState(context)).evidence, []);
 });
 
+test("a source choice deletes only that source's identities, even when the app, Windows and WSL share one session ID", async t => {
+    const raw = "00000000-0000-4000-8000-0000000000aa";
+    const record = (origin, scenarioId) => {
+        const value = fixture(scenarioId);
+        value.sourceSessionId = origin ? `${origin}.${raw}` : raw;
+        if (origin) value.sourceOrigin = origin;
+        // Every source recorded the same call, start, prompt and receipt identifiers.
+        value.toolCalls = [{ ...value.toolCalls[0], toolCallId: "call-shared", startEventId: "start-shared", startedAt: "2026-09-30T12:00:00.000Z" }];
+        value.userPrompt = { ...value.userPrompt, sourceEventId: "prompt-shared", sourceTimestamp: "2026-09-30T11:59:00.000Z" };
+        value.usageCalls = [{ receiptId: "receipt-shared", apiCallId: "api-shared", model: "invented-model", tokens: { input: 10, output: 2 } }];
+        return value;
+    };
+    const app = record(null, "app-scenario"), windows = record("cli-windows", "windows-scenario"), wsl = record("cli-wsl", "wsl-scenario");
+    const { context } = await privateFixture(t, [app, windows, wsl]);
+    const checkpointDir = path.join(context.dataDir, "collector", "c".repeat(64));
+    await mkdir(checkpointDir, { recursive: true });
+    const events = [
+        { id: "prompt-shared", type: "user.message", timestamp: "2026-09-30T11:59:00Z", data: { content: "INVENTED_PROMPT" } },
+        { id: "start-shared", type: "tool.execution_start", timestamp: "2026-09-30T12:00:00Z", data: { toolCallId: "call-shared", toolName: "workiq-fetch" } },
+        { id: "receipt-shared", type: "session.usage_record", timestamp: "2026-09-30T12:00:01Z", data: { apiCallId: "api-shared", tokens: { input: 10, output: 2 } } },
+    ];
+    const checkpoints = Object.fromEntries([raw, `cli-windows.${raw}`, `cli-wsl.${raw}`].map(key => [key, path.join(checkpointDir, `${key}.json`)]));
+    for (const file of Object.values(checkpoints)) await writeFile(file, JSON.stringify({ schemaVersion: 1, cursor: { offset: 64 }, events }));
+    const kept = async () => ({ app: await readFile(checkpoints[raw], "utf8"), windows: await readFile(checkpoints[`cli-windows.${raw}`], "utf8") });
+    const before = await kept();
+    const controller = createDeletionController(context);
+    await assert.rejects(controller.preview("panel", { ...all, origins: ["cli-mac"] }), /supported source/);
+    const preview = await controller.preview("panel", { ...all, origins: ["cli-wsl"] });
+    assert.equal(preview.scope.scope, "sources");
+    assert.deepEqual(preview.scope.origins, ["cli-wsl"]);
+    assert.equal(preview.counts.records, 1);
+    assert.equal((await loadBoardState(context)).evidence.length, 3, "Preview cannot delete");
+    assert.equal((await controller.confirm("panel", { operationId: preview.operationId, confirmed: true })).phase, "complete");
+    const after = await loadBoardState(context);
+    assert.deepEqual(after.evidence.map(item => item.scenarioId).sort(), ["app-scenario", "windows-scenario"]);
+    for (const original of [app, windows]) {
+        const current = after.evidence.find(item => item.scenarioId === original.scenarioId);
+        assert.deepEqual(current.toolCalls, original.toolCalls);
+        assert.deepEqual(current.usageCalls, original.usageCalls, "Receipts of other sources are untouched");
+        assert.equal(current.userPrompt.text, original.userPrompt.text);
+    }
+    assert.deepEqual(await kept(), before, "Other sources' checkpoints are byte-identical");
+    assert.deepEqual(JSON.parse(await readFile(checkpoints[`cli-wsl.${raw}`], "utf8")).events
+        .filter(event => event.type !== "user.message").map(event => event.id), [], "The chosen source's call and receipt events are removed");
+    // Every source selected is the established whole-store deletion.
+    assert.equal((await controller.preview("panel", { ...all, origins: ["app", "cli-windows", "cli-wsl"] })).scope.scope, "all");
+});
+
 test("deletion removes historical recovery and diagnostic copies and checkpoints without touching saved report bytes", async t => {
     const original = fixture("historical");
     const { context } = await privateFixture(t, [original]);

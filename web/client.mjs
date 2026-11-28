@@ -5,6 +5,19 @@ export function createFilterState(results, authorship) {
         { id: "microsoft-365-chat", label: "Microsoft 365 Copilot Chat" },
         { id: "microsoft-365-cowork", label: "Cowork" },
     ];
+    const origins = [
+        { id: "app", label: "App" },
+        { id: "cli-windows", label: "CLI (Windows)" },
+        { id: "cli-wsl", label: "CLI (WSL)" },
+    ];
+    // A valid nonempty origin list in canonical order, or null.
+    function originValue(values) {
+        if (!Array.isArray(values) || !values.length || values.some(value => !origins.some(origin => origin.id === value))) return null;
+        return origins.filter(origin => values.includes(origin.id)).map(origin => origin.id).join(",");
+    }
+    function originLabel(id) {
+        return origins.find(origin => origin.id === id)?.label ?? "Source unavailable";
+    }
     function sourceLabel(id) {
         if (id === "microsoft-365") return "Microsoft 365";
         const source = sources.find(source => source.id === id);
@@ -29,6 +42,7 @@ export function createFilterState(results, authorship) {
         const filters = { scope: route.scope || "history", includeMetadata: route.layer === "http" };
         if (route.source) filters.sources = route.source === "microsoft-365"
             ? ["microsoft-365-chat", "microsoft-365-cowork"] : [route.source];
+        if (route.origins) filters.origins = route.origins.split(",");
         if (route.project) filters.projectIds = [route.project === "unscoped" ? null : route.project];
         if (route.tool) filters.tools = [route.tool];
         if (route.service) filters.workloads = [route.service];
@@ -46,7 +60,7 @@ export function createFilterState(results, authorship) {
     }
     function scope(route, next) {
         const retained = Object.fromEntries(["layer", "range", "from", "to", "bucket", "timelineFrom", "tool", "service", "services", "includeMissingService",
-            "withinServices", "scope", "authors", "result", "project", "endpoint", "source", "nativeGroup"].filter(key => route[key] !== undefined).map(key => [key, route[key]]));
+            "withinServices", "scope", "authors", "result", "project", "endpoint", "source", "origins", "nativeGroup"].filter(key => route[key] !== undefined).map(key => [key, route[key]]));
         return reconcileTimeline(route, { ...retained, ...next });
     }
     function bucket(route) {
@@ -60,7 +74,7 @@ export function createFilterState(results, authorship) {
         };
         return basis(previous) === basis(next) ? next : { ...next, timelineFrom: undefined };
     }
-    return { canonical, query, scope, bucket, reconcileTimeline, sources, sourceLabel, sourceIdentity };
+    return { canonical, query, scope, bucket, reconcileTimeline, sources, sourceLabel, sourceIdentity, origins, originValue, originLabel };
 }
 
 // Refine only an accepted canonical snapshot. Private search never becomes a server filter.
@@ -646,11 +660,12 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     let sidebarReadingFocus = null, cancelSidebarReading = null;
     const invalidatedReaderFocus = new WeakMap();
     let readerWidth = null, readerExpanded = false, readerResize = null, sidebarTextAnchor = null, readerLayoutSize = null;
-    let readerSections = null, timingHeadingObserver = null, cardEntry = null;
+    let readerSections = null, syncReaderChatCheck = null, timingHeadingObserver = null, cardEntry = null;
     const callHeaderLayouts = [];
     const readerTextReleases = [];
     function clearReaderSections() {
         callHeaderLayouts.length = 0;
+        syncReaderChatCheck = null;
         sidebarTextAnchor = null;
         endReaderResize();
         timingHeadingObserver?.disconnect();
@@ -743,7 +758,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     }
     const sidebar = mountSidebarNavigation(ux);
     let reportScope = "selected";
-    let reportAuthors = authorship.selection();
+    let reportAuthors = authorship.selection(), reportOrigins = null;
     mountThemeControl(theme, ux);
     document.querySelectorAll("nav [data-nav]").forEach(node => {
         node.prepend(ux.icon(`navigation-${node.dataset.nav}`));
@@ -826,7 +841,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     const homeCount = el("span"), homeUnit = el("span");
     homeCount.id = "activityCount";
     homeUnit.id = "activityUnit";
-    const analyzeScope = assessmentFactories.createAnalyzeScope(results, authorship, serviceLabel, filterState.sourceLabel);
+    const analyzeScope = assessmentFactories.createAnalyzeScope(results, authorship, serviceLabel, filterState.sourceLabel, filterState.originLabel);
     const analyzeReferenceEntry = assessmentFactories.mountAnalyzeReferenceEntry({
         host: $("analyzeReferenceEntry"), trigger: $("openChartReference"), openReference: openChartReference,
     });
@@ -1146,6 +1161,11 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         body.hidden = false;
         $("contextSidebarTitle").textContent = title;
         $("contextSidebarTitle").hidden = Boolean(bodyTitle);
+        // The drawer names the interaction's source in its header, so it stays in view while reading calls.
+        const origin = interaction ? interactionOrigin(workspaceState.evidence?.scenarios.find(scenario => scenario.scenarioId === workspaceState.route.request)) : null;
+        $("contextSidebarOrigin").replaceChildren(...(origin ? [ux.icon("source-github"), el("span", "", originName(origin))] : []));
+        $("contextSidebarOrigin").hidden = !origin;
+        if (origin) $("contextSidebarOrigin").dataset.sourceOrigin = origin; else delete $("contextSidebarOrigin").dataset.sourceOrigin;
         if (bodyTitle) bodyTitle.textContent = title;
         $("closeContextSidebar").setAttribute("aria-label", closeLabel);
         ux.tooltip($("closeContextSidebar"), closeLabel);
@@ -1996,6 +2016,56 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             if (current()) announce("Source review could not open. " + error.message, "error");
         }
     }
+    // A CLI found on this device but not yet approved is offered once at the top of Analyze; WIRE reads nothing from it until approved.
+    const sourceFullNames = { app: "GitHub Copilot app", "cli-windows": "GitHub Copilot CLI (Windows)", "cli-wsl": "GitHub Copilot CLI (WSL)" };
+    // Declared, not assigned: the reader can open from a link while the shell is still starting.
+    // The GitHub Copilot source that recorded an interaction; null for records from other sources.
+    function interactionOrigin(scenario) {
+        return scenario && ["copilot-app", "copilot-app-chat"].includes(scenario.sourceHost) && scenario.recordKind !== "native-conversation"
+            ? ["cli-windows", "cli-wsl"].includes(scenario.sourceOrigin) ? scenario.sourceOrigin : "app" : null;
+    }
+    function originName(origin) {
+        return ({ app: "GitHub Copilot app", "cli-windows": "GitHub Copilot CLI (Windows)", "cli-wsl": "GitHub Copilot CLI (WSL)" })[origin];
+    }
+    function cardIdentity(label, value) {
+        const field = el("div", "card-identity-field"), items = el("dd", "card-identity-values");
+        items.append(value); field.append(el("dt", "", label), items);
+        return field;
+    }
+    const sourceFoundNames = { "cli-windows": sourceFullNames["cli-windows"], "cli-wsl": sourceFullNames["cli-wsl"] };
+    const sourceFoundDismissed = origin => { try { return localStorage.getItem("wire.sourceFound." + origin) === "dismissed"; } catch { return false; } };
+    let sourceFoundOrigin = null;
+    function renderSourceFoundNotice() {
+        const notice = $("sourceFoundNotice"), sources = collection?.sources;
+        const origin = workspaceState.route.view === "analyze" && collection?.config?.approved && workspaceState.evidence?.scenarios.length
+            ? Object.keys(sourceFoundNames).find(key => sources?.[key] && !sources[key].approved && sources[key].detected?.available && !sourceFoundDismissed(key)) ?? null : null;
+        if (!origin) {
+            if (!notice.hidden && notice.dataset.state !== "hidden") {
+                notice.dataset.state = "hidden";
+                setTimeout(() => { if (notice.dataset.state === "hidden") notice.hidden = true; }, 230);
+            }
+            sourceFoundOrigin = null;
+            return;
+        }
+        if (origin === sourceFoundOrigin && !notice.hidden) return;
+        sourceFoundOrigin = origin;
+        const name = el("strong", "", sourceFoundNames[origin] + " found.");
+        $("sourceFoundText").replaceChildren(name, document.createTextNode(" Connect it to add its Work IQ activity."));
+        notice.hidden = false;
+        notice.dataset.state = "hidden";
+        requestAnimationFrame(() => requestAnimationFrame(() => { if (sourceFoundOrigin === origin) notice.dataset.state = "shown"; }));
+    }
+    $("sourceFoundDismiss").addEventListener("click", () => {
+        if (sourceFoundOrigin) try { localStorage.setItem("wire.sourceFound." + sourceFoundOrigin, "dismissed"); } catch {}
+        renderSourceFoundNotice();
+        ux.restoreFocus($("pageTitle"));
+    });
+    $("sourceFoundReview").addEventListener("click", async () => {
+        const origin = sourceFoundOrigin;
+        if (!origin) return;
+        if (await Promise.resolve(navigate({ view: "settings", section: "connection", setting: "source" })) === false) return;
+        collectionSettings?.revealSource(origin);
+    });
     function renderFirstConnection() {
         if (!firstConnection || !workspaceState.evidence) return;
         const source = sourceCollection.copilotOnly ? sourceCollection.view(api.accessState()) : null;
@@ -2481,6 +2551,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         },
     });
     deletionUI = mountDeletion({ api, flow: createDeletionFlow(), createCalendar: assessmentFactories.createDateRangeCalendar, time, timeContext: () => viewerTime, ux,
+        sources: () => presentOrigins().map(origin => ({ id: origin.id, label: sourceFullNames[origin.id] })),
         onCommitted: async () => {
             clearDeletedDraft("deleted");
             return load();
@@ -2677,6 +2748,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             const target = { view: "analyze", compare: "periods", layer: "tool", scope: filters.collection ?? "all", source: "github-copilot",
                 bucket: "day", search: "", analysisQuery: null, ...dates,
                 ...(filters.author ? { authors: filters.author } : {}), ...(filters.tool ? { tool: filters.tool } : {}),
+                ...(filters.origins ? { origins: filterState.originValue(filters.origins) } : {}),
                 ...(filters.service === "Discovery" ? { service: "Discovery" } : filters.service && filters.service !== "missing"
                     ? { services: filters.service, includeMissingService: false } : {}) };
             trendPeriodVisit = { publication, destination: historyPosition + 1, target: readingKey(target) };
@@ -2687,7 +2759,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             const publication = api.publicationToken();
             if (!publication || workspaceState.route.view !== "trends" || revision !== workspaceState.evidence?.revision || workspaceState.stale || workspaceState.loading) return;
             const original = boundTrend(workspaceState.route)?.reportVisit && draft.options().usageOptions;
-            const sameDraft = original && !reportBaseExplicit && !namedReport && question === original.question && filters.author === original.author && filters.tool === original.tool && !filters.service
+            const sameDraft = original && !reportBaseExplicit && !namedReport && question === original.question && filters.author === original.author && filters.tool === original.tool && !filters.service && !filters.origins
                 && (question !== "tool" || threshold === (original.threshold ?? 30000))
                 && range.from === effectiveReportDates().from && range.to === effectiveReportDates().to;
             if ((!sameDraft && hasReportDraftChoices()) || reportPreparing || exportWriting || reportJourney.snapshot().saveUnconfirmed) {
@@ -2698,6 +2770,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 announce("Some chart interactions are hidden or unavailable for a report. Review the selection in Analyze.", "stale"); return;
             }
             if (!sameDraft) applyReportDefaults();
+            if (!sameDraft) reportOrigins = filters.origins ? [...filters.origins] : null;
             reportBaseExplicit = true; reportScope = "selected"; reportDates = {range:"custom",...range};
             for (const id of scenarioIds) selected.add(id);
             draft.change({usageOptions:{ tokens:true,rows:false,...(sameDraft ? original : {}),question,
@@ -2929,13 +3002,14 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         if (key === "setting") return settingsNavigation.entries.some(item => item.id === value);
         if (["service", "services", "withinServices"].includes(key)) return value.split(",").every(id => recordedCategories.entries.some(item => item.id === id));
         if (key === "source") return value === "microsoft-365" || filterState.sources.some(item => item.id === value);
+        if (key === "origins") return Boolean(filterState.originValue(value.split(",")));
         if (key === "result") return value.split(",").every(item => Object.hasOwn(results.labels("tool"), item));
         if (key === "authors") return authorship.validSelection(value.split(","));
         if (key === "layer") return results.layers.includes(value);
         if (["from", "to", "timelineFrom", "aFrom", "aTo", "bFrom", "bTo"].includes(key)) return /^\d{4}-\d\d-\d\d(?:T\d\d:\d\d:\d\d(?:\.\d{3})?Z)?$/.test(value);
         if (["bundle", "inspect"].includes(key)) return /^export-[a-f0-9-]{36}$/.test(value);
         if (key === "page") return /^\d{1,8}$/.test(value);
-        return ({ chart: ["time", "service", "endpoint", "workload"], bucket: ["day", "week", "month"], range: ["capture", "custom", "day", "week", "month", "7", "14", "30"],
+        return ({ chart: ["time", "service", "endpoint", "workload", "origin"], bucket: ["day", "week", "month"], range: ["capture", "custom", "day", "week", "month", "7", "14", "30"],
             task: ["create", "library"], order: ["oldest"], scope: ["history", "legacy", "all"], origin: ["analyze", "trends", "reports"],
             includeMissingService: ["true", "false"], expanded: ["true"], comparisonView: ["outcomes", "timeline", "tools", "timing"],
             comparisonFocus: ["errors", "completed"] })[key]?.includes(value) === true;
@@ -4158,6 +4232,11 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             workspaceState.route = next;
             if (workspaceState.acceptedRoute) workspaceState.acceptedRoute = { ...workspaceState.acceptedRoute, analyzeSection: next.analyzeSection };
             refreshChartReference();
+            // A snapshot rendered in Guide hasn't activated the Results widget controls.
+            const publication = api.publicationToken();
+            if (!next.analyzeSection && !clearingAccess && workspaceState.acceptedRoute && publication && (semanticQuery === null || semanticBound)) {
+                homepage.present(true, publication, false);
+            }
             const saved = workspaceState.positions.get(readingKey(next));
             if (revealReferenceRecords) revealResults();
             else if (saved) {
@@ -4467,6 +4546,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         restoring = false;
         syncResultFilter();
         syncAuthorFilter();
+        syncOriginFilter();
         selectControls?.sync();
     }
     function syncResultFilter() {
@@ -4485,6 +4565,28 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         $("resultSummary").dataset.unavailable = String(workspaceState.scope.layer === "code-reference");
         ux.pending($("resultFilterScope"), workspaceState.loading);
         $("resultSummary").setAttribute("aria-busy", String(workspaceState.loading));
+    }
+    // GitHub Copilot origins that have kept records; the Source control appears only when there is a choice.
+    function presentOrigins() {
+        const present = new Set((workspaceState.evidence?.scenarios ?? []).filter(record => ["copilot-app", "copilot-app-chat"].includes(record.sourceHost))
+            .map(record => ["cli-windows", "cli-wsl"].includes(record.sourceOrigin) ? record.sourceOrigin : "app"));
+        for (const value of workspaceState.scope?.filters.origins ?? []) present.add(value);
+        return filterState.origins.filter(origin => present.has(origin.id));
+    }
+    function originSelectionLabel(values) {
+        const present = presentOrigins();
+        return !values?.length || present.every(origin => values.includes(origin.id)) ? "All sources" : values.map(filterState.originLabel).join(", ");
+    }
+    function syncOriginFilter() {
+        const control = $("originFilter"), present = presentOrigins();
+        $("originSummary").hidden = present.length < 2;
+        setText($("originFilterLabel"), showSourceChoice() ? "GitHub Copilot" : "Source");
+        const accepted = workspaceState.scope?.filters.origins ?? present.map(origin => origin.id);
+        for (const item of control.options) {
+            item.hidden = !present.some(origin => origin.id === item.value);
+            item.selected = !item.hidden && accepted.includes(item.value);
+        }
+        setText($("originFilterHelp"), `${originSelectionLabel(accepted)}.${workspaceState.loading ? " Updating view..." : ""}`);
     }
     function syncAuthorFilter() {
         if (!workspaceState.scope) return;
@@ -4968,7 +5070,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             if (reference) $("pageProject").append(el("span", "source-reference", reference));
             const hosts = [...new Set(workspaceState.evidence.scenarios.filter(item => item.sourceSessionId === source.sessionId).map(item => item.sourceHost).filter(Boolean))];
             $("pageProject").append(disclosure("Technical source record", facts([
-                [workspaceState.scope.layer === "http" ? "Recorder source ID" : "Copilot chat ID", source.sessionId],
+                [workspaceState.scope.layer === "http" ? "Recorder source ID" : "Copilot chat ID", source.sessionId?.replace(/^cli-(?:windows|wsl)\./, "")],
                 ["Recorded name", source.name], ["Source host", hosts.length ? hosts.join(", ") : null],
                 ["Project", source.projectId ? source.project || source.projectId : null], ["Project ID", source.projectId],
             ], { inlineHelp: false }), "source-header-details", "source:" + source.sessionId));
@@ -5158,6 +5260,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             { label: `${count(rows.length)} ${results.unit(workspaceState.scope.layer, rows.length)}` },
             { label: resultNames(resultSelection(workspaceState.route.result)) },
             { label: authorship.selectionLabel(workspaceState.scope.filters.promptAuthors) },
+            ...(workspaceState.scope.filters.origins?.length ? [{ label: originSelectionLabel(workspaceState.scope.filters.origins) }] : []),
             ...(workspaceState.scope.filters.sources?.length && showSourceChoice() ? [{ label: workspaceState.scope.filters.sources.map(filterState.sourceLabel).join(", ") }] : []),
             ...(workspaceState.route.tool ? [{ label: workspaceState.route.tool }] : []),
             ...(workspaceState.route.services ? [{ label: $("serviceFocusScope").textContent }] : []),
@@ -5229,14 +5332,14 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             chip.setAttribute("aria-label", "Remove Microsoft group restriction");
             chip.append(ux.icon("close")); host.append(chip);
         }
-        const labels = { source: "Source", tool: "Tool", services: "Service", service: "Category", result: "Outcome", authors: "Author", project: "Project",
+        const labels = { source: "Source", origins: showSourceChoice() ? "GitHub Copilot" : "Source", tool: "Tool", services: "Service", service: "Category", result: "Outcome", authors: "Author", project: "Project",
             endpoint: "API path", session: workspaceState.scope.layer === "http" ? "Recorder source" : "Chat", layer: "Activity", scope: "Collection" };
         const selectedLabel = id => $(id).selectedOptions[0]?.textContent;
         for (const [key, label] of Object.entries(labels)) {
             const selectedValue = key === "authors" && workspaceState.scope ? authorship.filterValue(workspaceState.scope.filters.promptAuthors) : workspaceState.route[key];
             if (key === "source" && !showSourceChoice()) continue;
             if (!selectedValue || key === "scope" && selectedValue === "history" || key === "layer" && selectedValue === "tool") continue;
-            const value = key === "authors" ? authorship.selectionLabel(selectedValue) : key === "result" ? resultNames(resultSelection(selectedValue))
+            const value = key === "origins" ? originSelectionLabel(selectedValue.split(",")) : key === "authors" ? authorship.selectionLabel(selectedValue) : key === "result" ? resultNames(resultSelection(selectedValue))
                 : key === "source" ? selectedLabel("sourceFilter") : key === "scope" ? scopeLabels[selectedValue] : key === "project" ? selectedLabel("projectFilter")
                     : key === "session" ? selectedLabel("chatFilter") : key === "layer" ? selectedLabel("layerFilter")
                         : key === "endpoint" ? "Selected path"
@@ -5608,7 +5711,9 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const layer = workspaceState.scope.layer;
         $("homeView").dataset.resultLayer = layer;
         $("homeView").dataset.revision = String(workspaceState.evidence.revision);
-        const chartType = workspaceState.route.chart || "time";
+        const bySource = workspaceState.scope.layer === "tool" && presentOrigins().length > 1 && !sharedNativeView();
+        document.querySelector('[data-chart="origin"]').hidden = !bySource;
+        const chartType = workspaceState.route.chart === "origin" && !bySource ? "time" : workspaceState.route.chart || "time";
         const native = sharedNativeView();
         const selectedCount = workspaceState.analytics.totals.count + (native?.aggregates.selectedRows ?? 0);
         $("homeView").dataset.empty = String(selectedCount === 0 && !slice.scenarios.length && !native?.aggregates.conversations
@@ -5653,7 +5758,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         document.querySelectorAll("[data-chart]").forEach((node) => node.setAttribute("aria-pressed", String(node.dataset.chart === chartType)));
         const interval = ["week", "month"].includes(workspaceState.scope.bucket) ? `by ${workspaceState.scope.bucket}` : "over time";
         $("chartTitle").textContent = chartType === "time" ? `${frontendActivity && !native ? results.unit(layer, 2) : "Activity"} ${interval}`
-            : chartType === "workload" ? layer === "tool" ? "Activity categories" : "Service categories" : layer === "tool" ? "Paths and operations" : "API paths requested";
+            : chartType === "origin" ? "Sources" : chartType === "workload" ? layer === "tool" ? "Activity categories" : "Service categories" : layer === "tool" ? "Paths and operations" : "API paths requested";
         const notes = $("chartReadingNotes");
         const reading = el("dl");
         for (const [label, text] of [
@@ -5662,7 +5767,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                     : workspaceState.scope.bucket === "month" ? "Monthly totals start on the first."
                     : "Each date shows one calendar day's records.")
                     + " Undated records are excluded; zero means no qualifying retained records, not proof no activity occurred."
-                : chartType === "workload" && layer === "tool" ? help.charts.activityCategory : help.charts[chartType]],
+                : chartType === "origin" ? "Each GitHub Copilot source's calls, counted where they were recorded. A chat belongs to one source." : chartType === "workload" && layer === "tool" ? help.charts.activityCategory : help.charts[chartType]],
             ["Evidence limits", explanations[layer]],
         ]) reading.append(el("dt", "", label), el("dd", "", text));
         notes.replaceChildren(reading);
@@ -5683,6 +5788,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 ? empty("No collected activity yet", "Connect a source in Settings.")
                 : empty("No matching activity", layer === "recorded-http" ? "No HTTP statuses were recorded. Try Graph API call sites." : layer === "direct-request" ? "No Graph request sites were recorded." : layer === "http" ? "No recorder captures match." : "Change a filter or reset Analyze."));
         } else if (chartType === "time") renderTime();
+        else if (chartType === "origin") renderSourceComparison();
         else renderComparison();
         const selectedResults = resultSelection(workspaceState.scope.filters.outcomes);
         if (!selectedCount && selectedResults.length) {
@@ -5697,7 +5803,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         }
         $("serviceDefinitions").replaceChildren(el("h3", "", layer === "tool" ? "Activity categories" : "Service categories"), glossary);
         $("serviceDefinitions").hidden = !definitions.length;
-        const chartRows = (chartType === "time" ? workspaceState.analytics.timeSeries?.points?.length || 0 : workspaceState.analytics.groups.length)
+        const chartRows = (chartType === "time" ? workspaceState.analytics.timeSeries?.points?.length || 0 : chartType === "origin" ? sourceGroups().length : workspaceState.analytics.groups.length)
             + (chartType === "time" ? native?.timeSeries.points.length ?? 0 : native?.grouping.groups.length ?? 0);
         $("chartDataTitle").textContent = `${$("chartTitle").textContent} (${count(chartRows)} ${chartRows === 1 ? "row" : "rows"})`;
         percentages.update(workspaceState.analytics, { ...workspaceState.scope, search: Boolean(search), withinServices: workspaceState.route.withinServices?.split(",") || [] }, slice.scenarios, native);
@@ -5856,9 +5962,40 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         $("chartFooter").append(guidance);
         if (workspaceState.analytics.otherGroup && workspaceState.route.expanded !== "true") $("chartFooter").append(ux.tooltip(button("Show all", () => go("home", { expanded: "true" }, true), "quiet"), help.actions.showAll));
     }
+    // Calls per GitHub Copilot source, from the same selected rows the other charts count.
+    function sourceGroups() {
+        const groups = new Map();
+        for (const row of workspaceState.analytics.rows ?? []) {
+            if (row.sourceId !== "github-copilot") continue;
+            const origin = row.sourceOrigin ?? "app";
+            if (!groups.has(origin)) groups.set(origin, { id: "origin:" + origin, origin, label: filterState.originLabel(origin), total: 0,
+                ...Object.fromEntries(resultKeys.map(key => [key, 0])) });
+            const group = groups.get(origin);
+            group.total++;
+            if (Object.hasOwn(group, row.outcome)) group[row.outcome]++;
+        }
+        return filterState.origins.filter(origin => groups.has(origin.id)).map(origin => groups.get(origin.id));
+    }
+    function renderSourceComparison() {
+        const groups = sourceGroups();
+        const chart = dimensional.comparisonView({
+            groups, serviceMode: false, label: group => group.label, icons: dimensionalIcons,
+            unit: total => results.columnUnit(workspaceState.scope.layer, total),
+            renderValue: group => ux.countShare({ count: group.total, percentage: percentageMath.percent(group.total, workspaceState.analytics.totals.count) }),
+            summary: group => `${group.label}: ${count(group.total)} ${chartGroupUnit(group)}; ${groupSummary(group)}.`,
+            createAction: group => link("", "activity", { origins: group.origin, page: undefined }),
+        });
+        chart.tabIndex = 0;
+        chart.setAttribute("aria-label", $("chartTitle").textContent);
+        chart.setAttribute("aria-describedby", "chartReadingNotes");
+        viewKey(chart, "chart:origin");
+        chart.querySelectorAll(".flat-comparison-action").forEach(action => viewKey(action, "chart:group:" + action.dataset.groupId));
+        $("chart").append(chart);
+        dimensional.refreshView(chart);
+    }
     function renderCountTable(host = $("countTable"), chartType = workspaceState.route.chart || "time", createReferenceAction = null, options = {}) {
         const time = chartType === "time";
-        const groups = time ? workspaceState.analytics.timeSeries?.points || [] : createReferenceAction
+        const groups = time ? workspaceState.analytics.timeSeries?.points || [] : chartType === "origin" ? sourceGroups() : createReferenceAction
             ? chartType === "endpoint" ? activityProjection.groupRows(workspaceState.analytics.rows, "endpoint") : workspaceState.analytics.workloadGroups
             : workspaceState.analytics.groups;
         const table = el("table"), thead = el("thead"), heading = el("tr");
@@ -5876,7 +6013,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         if (window && window.count < window.total) caption.append(` ${window.count ? `Showing ${date(window.from, true)} – ${date(window.to, true)}` : "No dated records in this window"}; use Timeline dates below the chart to reach every interval. Totals cover all selected dated records.`);
         if (groups.length > 24) caption.append(" Totals include every page.");
         if (layer === "reported-api") caption.append(" Error results include HTTP 4xx/5xx or a reported error code.");
-        const dateLabel = time ? workspaceState.scope.bucket === "week" ? "Week starting" : workspaceState.scope.bucket === "month" ? "Month starting" : "Date" : chartType === "endpoint" ? workspaceState.scope.layer === "tool" ? "Path / operation" : "API path" : categoryNoun();
+        const dateLabel = time ? workspaceState.scope.bucket === "week" ? "Week starting" : workspaceState.scope.bucket === "month" ? "Month starting" : "Date" : chartType === "origin" ? "Source" : chartType === "endpoint" ? workspaceState.scope.layer === "tool" ? "Path / operation" : "API path" : categoryNoun();
         table.setAttribute("aria-label", "Exact data for the visible chart");
         table.className = "exact-data-table";
         const columns = el("colgroup");
@@ -6574,8 +6711,9 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         author.prepend(ux.icon("author-" + actor));
         const full = results.summarize(fullRowsFor(scenario.scenarioId, layer));
         const facts = el("div", "request-card-summary");
-        const header = ux.cardMetadata(author, el("span", "request-card-time", (moment.label === "Message recorded" ? "" : moment.label + ": ") + moment.value),
-            sourceIdentity && sharedNativeView()?.aggregates.conversations ? el("span", "request-card-source", `Source: ${sourceIdentity.label}`) : null);
+        // The author stays with the prompt; where and when the interaction was recorded join its details.
+        const header = el("div", "card-metadata");
+        header.append(author);
         if (summary && full?.count !== summary.count) {
             facts.append(el("span", "request-card-count", results.countLabel(layer, summary.count, full?.count ?? null)));
         } else if (!reportPicker && outcome && summary[outcome.key] < summary.count) {
@@ -6615,6 +6753,16 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             return control;
         }
         const identities = activityIdentities(rows, layer, layer === "tool" && !reportPicker ? { inspectGap, inspectTool } : {});
+        const origin = interactionOrigin(scenario), recorded = el("span", "request-card-time", moment.value);
+        const lead = [];
+        if (origin || sourceIdentity) {
+            const value = el("span", "request-card-source");
+            if (origin) { value.dataset.sourceOrigin = origin; value.append(ux.icon("source-github")); }
+            value.append(el("span", "", origin ? originName(origin) : sourceIdentity.label));
+            lead.push(cardIdentity("Source", value));
+        }
+        lead.push(cardIdentity(moment.label === "Message recorded" ? "Recorded" : moment.label, recorded));
+        identities.prepend(...lead);
         if (!reportPicker && (scenario.usage || ["copilot-app", "copilot-app-chat"].includes(scenario.sourceHost))) {
             const value = scenario.usage ? count(scenario.usage.total) : "Unavailable";
             const link = open(value, "usage", target, "card-evidence-link usage-chip" + (scenario.usage ? "" : " usage-missing"));
@@ -6942,6 +7090,30 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const selectedOrdinals = requestContext.actionOrdinals(selectedScenario);
         assessmentFactories.usageReading(el, usageSection.body, selectedScenario, at => time.formatTime(at, workspaceState.scope.timeContext),
             call => results.callLabel(selectedOrdinals.get(call)), screenModelName);
+        if (sourceCollection.copilotOnly && collectionSettings) {
+            const help = el("p", "usage-context");
+            help.id = "readerChatCountHelp";
+            function syncAction() {
+                if (!currentReader() || !api.isCurrent(publication)) return null;
+                const control = collectionSettings.chatLogControl(selectedScenario);
+                const lostFocus = !control?.label && document.activeElement === opener;
+                opener.hidden = !control?.label; setText(opener, control?.label ?? "");
+                help.hidden = !control?.help; setText(help, control?.help ?? "");
+                if (opener.hidden || help.hidden) opener.removeAttribute("aria-describedby");
+                else opener.setAttribute("aria-describedby", help.id);
+                if (lostFocus) {
+                    const heading = usageSection.element.querySelector("h2");
+                    heading.tabIndex = -1; heading.focus({ preventScroll: true });
+                }
+                return control?.label ?? null;
+            }
+            const opener = button("", () => {
+                const shown = opener.textContent;
+                if (shown && syncAction() === shown) collectionSettings.openChatLog(opener, selectedScenario, syncAction);
+            }, "quiet");
+            syncReaderChatCheck = syncAction;
+            usageSection.body.append(help, opener); syncAction();
+        }
         for (const node of usageSection.body.querySelectorAll(".model-name[data-recorded-model]")) {
             node.tabIndex = 0;
             ux.tooltip(node, `${node.dataset.modelName}\nRecorded as ${node.dataset.recordedModel}`, { tone: "chart" });
@@ -7340,10 +7512,14 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const readerFacts = el("div", "reader-facts");
         const sourceFacts = el("dl", "reader-fields reader-source");
         const identity = filterState.sourceIdentity(rows);
+        const origin = ["cli-windows", "cli-wsl"].includes(scenario.sourceOrigin) ? scenario.sourceOrigin : "app";
+        const showOrigin = scenario.sourceHost !== undefined && ["copilot-app", "copilot-app-chat"].includes(scenario.sourceHost)
+            && (origin !== "app" || presentOrigins().length > 1);
         if (showSourceChoice() && (identity || workspaceState.evidence.nativeRead)) {
-            sourceFacts.append(cardFact("Source", identity?.label ?? "Source unavailable"));
+            sourceFacts.append(cardFact("Source", (identity?.label ?? "Source unavailable") + (showOrigin && identity?.id === "github-copilot" ? " · " + filterState.originLabel(origin) : "")));
             if (identity) sourceFacts.dataset.sourceId = identity.id;
-        }
+        } else if (showOrigin) sourceFacts.append(cardFact("Source", filterState.originLabel(origin)));
+        if (showOrigin) sourceFacts.dataset.sourceOrigin = origin;
         appendCardSource(sourceFacts, scenario, { compact: true, includeModel: false, includeTime: false, includeProject: false, references });
         for (const term of sourceFacts.querySelectorAll("dt")) term.textContent = term.textContent.replace(/:$/, "");
         if (isSelected) readerFacts.append(sourceFacts);
@@ -7411,7 +7587,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             ? "These records show Work IQ calls, not Graph traffic or returned content." : scenario.coverageNote;
         const identifiers = [
             ["Source event", original?.sourceEventId ?? "Not recorded"],
-            ["Chat ID", scenario.sourceSessionId ?? "Not recorded"],
+            ["Chat ID", scenario.sourceSessionId?.replace(/^cli-(?:windows|wsl)\./, "") ?? "Not recorded"],
         ];
         const limits = el("div", "reader-record-limits");
         if (association) limits.append(el("p", "", association));
@@ -7724,14 +7900,14 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 nativeConversationCount: new Set([...value.nativePeriods.rows.map(row => row.scenarioId),
                     ...value.nativePeriods.refinement?.contextConversationRefs ?? []]).size } : resolved;
         }
-        let value = reportScopes.resolve(workspaceState.evidence?.exportCatalog, kind, workspaceState.evidence ? currentViewScenarios().map((s) => s.scenarioId) : [], [...selected], reportAuthors);
+        let value = reportScopes.resolve(workspaceState.evidence?.exportCatalog, kind, workspaceState.evidence ? currentViewScenarios().map((s) => s.scenarioId) : [], [...selected], reportAuthors, reportOrigins ?? undefined);
         if (usesBoundedReportView(kind)) {
             const native = draft.nativeView(reportNativeView(), workspaceState.evidence?.revision, reportNativeIntent());
             if (!native.ready || native.kind !== kind) return { ...value, available: false, nativeView: true };
             if (kind === "current") value = reportScopes.resolve(workspaceState.evidence.exportCatalog, "selected", [],
-                native.request.selection.scenarioIds, reportAuthors);
+                native.request.selection.scenarioIds, reportAuthors, reportOrigins ?? undefined);
             return { ...value, nativeView: true, nativeConversationCount: native.conversationCount,
-                selection: () => ({ ...native.request.selection, promptAuthors: [...reportAuthors] }) };
+                selection: () => ({ ...native.request.selection, promptAuthors: [...reportAuthors], ...(reportOrigins ? { origins: [...reportOrigins] } : {}) }) };
         }
         return kind === "current" && semanticQuery !== null && !semanticComplete ? { ...value, available: false } : value;
     }
@@ -7760,7 +7936,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     function acceptNativeReportScope() {
         if (!usesBoundedReportView()) { draft.clearNativeView(); return; }
         const scope = reportScopes.resolve(workspaceState.evidence?.exportCatalog, reportScope,
-            workspaceState.evidence ? currentViewScenarios().map(scenario => scenario.scenarioId) : [], [...selected], reportAuthors);
+            workspaceState.evidence ? currentViewScenarios().map(scenario => scenario.scenarioId) : [], [...selected], reportAuthors, reportOrigins ?? undefined);
         try {
             const native = selectedNative();
             if (reportScope === "selected") {
@@ -7882,7 +8058,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const catalog = workspaceState.evidence?.exportCatalog;
         const request = catalog?.requests.find(item => item.scenarioId === scenarioId)
             ?? catalog?.requests.find(item => item.aliases.includes(scenarioId));
-        const base = reportScopes.resolve(catalog, "selected", [], [...selected], reportAuthors);
+        const base = reportScopes.resolve(catalog, "selected", [], [...selected], reportAuthors, reportOrigins ?? undefined);
         return {
             selected: Boolean(request && base.baseRequests.some(item => item.scenarioId === request.scenarioId)),
             included: Boolean(request && reportSelection().requests.some(item => item.scenarioId === request.scenarioId)),
@@ -7953,7 +8129,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         reportPreset = null;
         forgetReading(reportLandingOrigin?.reading); reportLandingOrigin = null;
         reportScope = "selected";
-        reportAuthors = authorship.selection();
+        reportAuthors = authorship.selection(); reportOrigins = null;
         reportExperience?.resetDeskFocus();
         reportEntry = null;
         periodReport = null; periodReportInvalid = false;
@@ -8123,6 +8299,13 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         if (hasNativeScope && value.available) $("scopeSummary").textContent = reportNativeSummary(value);
         if (nativeReportBlock()) $("scopeSummary").textContent = nativeReportBlock();
         for (const option of $("reportPromptAuthorFilter").options) option.selected = activeAuthors.includes(option.value);
+        const reportOriginsPresent = presentOrigins();
+        $("reportOriginChoice").hidden = Boolean(periodReport) || reportOriginsPresent.length < 2;
+        for (const option of $("reportOriginFilter").options) {
+            option.hidden = !reportOriginsPresent.some(origin => origin.id === option.value);
+            option.selected = !option.hidden && (!reportOrigins || reportOrigins.includes(option.value));
+        }
+        $("reportOriginFilter").disabled = exportWriting || Boolean(periodReport);
         $("reportPromptAuthorFilter").disabled = exportWriting || Boolean(periodReport);
         $("reportPromptAuthorFilter").closest(".report-author-choice").hidden = Boolean(periodReport);
         const reportTitleValue = draft.options().title ?? activePreview?.title ?? "";
@@ -9245,7 +9428,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 frozenFrame: assessmentFactories.liveSearch.frozenFrame, isCurrent: currentReport, toolbar: current.toolbar,
                 icon: ux.icon, title: current.title, brand: cloneReportBrand,
                 readingDocument: source => {
-                    assessmentFactories.enhanceReportReading(source, { expanded: current.expanded, brand: cloneReportBrand, icon: ux.icon, saved: true });
+                    assessmentFactories.enhanceReportReading(source, { expanded: current.expanded, brand: cloneReportBrand, icon: ux.icon });
                     // The new reading uses named, native disclosures inside the opaque frame.
                     // Never replace the verified document just to open or close one of its sections.
                     held.expandable = !source.querySelector('main[data-finding-version="1"]')
@@ -9510,6 +9693,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         refreshChartReference();
         liveSearchUI?.changed();
         renderFirstConnection();
+        renderSourceFoundNotice();
     }
 
     function setPageHeading(text) {
@@ -9818,6 +10002,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         renderAnalyzeScope();
         refreshChartReference();
         renderFirstConnection();
+        renderSourceFoundNotice();
     }
     function clearSourceCheckMarker() {
         if (githubRecoveryPending) return;
@@ -10213,7 +10398,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         setText($("collectionCoveragePending"), c?.pending
             ? `${count(c.pending)} ${c.pending === 1 ? "chat is" : "chats are"} awaiting or still importing history; some may already be readable.` : "");
         $("collectionCoveragePending").hidden = Boolean(nativeControl) || !c?.pending;
-        collectionSettings.receive(status, publication);
+        if (collectionSettings.receive(status, publication)) syncReaderChatCheck?.();
         if (sourceCollection.controlsActive) sourceSettings?.receive(status.sourceAware, publication);
         if (sourceCollection.active) {
             const native = workspaceState.evidence?.nativeRead;
@@ -11292,6 +11477,12 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const values = [...$("promptAuthorFilter").selectedOptions].map(option => option.value);
         refineScope({ authors: authorship.filterValue(values) });
     });
+    $("originFilter").addEventListener("change", () => {
+        if (restoring) return;
+        const values = [...$("originFilter").selectedOptions].map(option => option.value);
+        const all = presentOrigins().every(origin => values.includes(origin.id));
+        refineScope({ origins: all ? undefined : filterState.originValue(values) ?? undefined });
+    });
     $("clearPromptAuthorFilter").addEventListener("click", () => {
         ux.hideTooltip();
         ux.restoreFocus($("promptAuthorFilter-control"));
@@ -11468,6 +11659,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         event.preventDefault();
         const target = readRoute(node.getAttribute("href"), null);
         const changes = { section: target.section, setting: target.setting, issues: undefined };
+        if (target.view === "analyze" && target.origins) Object.assign(changes, { origins: target.origins, page: undefined });
         const mode = new URLSearchParams(node.search).get("mode");
         if (target.view === "analyze" && ["calls", "interactions"].includes(mode)) {
             changes.page = undefined;
@@ -11502,6 +11694,16 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     $("reportPromptAuthorFilter").addEventListener("change", () => {
         if (exportWriting || periodReport) return;
         reportAuthors = authorship.selection([...$("reportPromptAuthorFilter").selectedOptions].map(option => option.value));
+        const prepared = reportJourney.snapshot().step === 3;
+        invalidatePreview(undefined, { preserveFileView: true });
+        draft.change({ reportNotes: [], overrides: [] });
+        renderReports();
+        if (prepared) void previewExport({ focus: false });
+    });
+    $("reportOriginFilter").addEventListener("change", () => {
+        if (exportWriting || periodReport) return;
+        const values = [...$("reportOriginFilter").selectedOptions].map(option => option.value);
+        reportOrigins = presentOrigins().every(origin => values.includes(origin.id)) ? null : values;
         const prepared = reportJourney.snapshot().step === 3;
         invalidatePreview(undefined, { preserveFileView: true });
         draft.change({ reportNotes: [], overrides: [] });
@@ -11895,6 +12097,11 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             queueMicrotask(refreshInventoryControls);
         },
         decorateOption: (node, { id, value, label }) => {
+            if (id === "wireSearchScope") {
+                const glyph = { everywhere: "search-everywhere", analysis: "search-analysis" }[value];
+                if (glyph) replacePrivateChoices(node, ux.icon(glyph), el("span", "", label));
+                return;
+            }
             if (id === "comparisonQuickChoice") {
                 node.classList.add("comparison-preset-option");
                 node.dataset.preset = value;
@@ -11909,6 +12116,13 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                     text.append(part);
                 });
                 replacePrivateChoices(node, text);
+                return;
+            }
+            if (["originFilter", "reportOriginFilter"].includes(id)) {
+                if (filterState.origins.some(origin => origin.id === value)) {
+                    node.classList.add("author-option-value");
+                    replacePrivateChoices(node, ux.icon("source-github"), el("span", "", label));
+                }
                 return;
             }
             if (["promptAuthorFilter", "reportPromptAuthorFilter"].includes(id)) {
@@ -11932,7 +12146,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         },
     });
     collectionSettings = mountCollectionSettings({
-        api, ux, collectionStatus: historyStatus,
+        api, ux, collectionStatus: historyStatus, validBookmark: paths.validBookmark,
         sourceCollection,
         createNativeConfigurationState: assessmentFactories.createNativeConfigurationState,
         write: writeCollection,
@@ -11974,7 +12188,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     firstConnection = assessmentFactories.mountFirstConnection({ api, ux, reviewSource: reviewFirstConnection, collectionStatus: historyStatus });
     const privateContentIds = [
         "activityList", "activityListSummary", "activityListScope", "activityPager", "analyzeUsageContent", "sessionAnalysis", "homeInsights", "homeFindings",
-        "requestContent", "contextSidebarFooter", "contextSidebarTitle", "savedReportReader", "bundleList", "savedReportCount",
+        "requestContent", "contextSidebarFooter", "contextSidebarTitle", "contextSidebarOrigin", "savedReportReader", "bundleList", "savedReportCount",
         "detail", "reportList", "reportReviewBody", "reportSaveBody", "reportMatchingContext", "scopeExclusions",
         "pageTitle", "pageIdentity", "pageIntro", "pageProject", "breadcrumbs", "viewingContext", "serviceEvidenceSummary",
         "contextReturn", "filterChips", "serviceFocusScope", "resultFilterScope", "promptAuthorFilterHelp",

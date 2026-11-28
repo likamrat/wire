@@ -274,6 +274,25 @@ async function captureReport(page, name) {
     await page.screenshot({ path: path.join(proofs, name + ".png") });
 }
 
+// The frozen report's own nav hover must not paint a full-height slab or a second arrow box in WIRE.
+async function assertSectionHover(page, link) {
+    const expected = await page.evaluate(() => {
+        const probe = document.body.appendChild(document.createElement("i"));
+        probe.style.color = "var(--hover)";
+        const color = getComputedStyle(probe).color; probe.remove(); return color;
+    });
+    await link.hover();
+    await expect.poll(() => link.evaluate(node => getComputedStyle(node, "::before").backgroundColor)).toBe(expected);
+    const paint = await link.evaluate(node => {
+        const face = getComputedStyle(node, "::before"), arrow = node.querySelector("[data-icon-role=forward]");
+        return { fill: getComputedStyle(node).backgroundColor, decoration: getComputedStyle(node).textDecorationLine,
+            height: node.getBoundingClientRect().height, faceHeight: node.getBoundingClientRect().height - parseFloat(face.top) - parseFloat(face.bottom),
+            radius: parseFloat(face.borderTopLeftRadius), arrow: arrow ? getComputedStyle(arrow).backgroundColor : "rgba(0, 0, 0, 0)" };
+    });
+    assert.deepEqual([paint.fill, paint.arrow, paint.decoration], ["rgba(0, 0, 0, 0)", "rgba(0, 0, 0, 0)", "none"]);
+    assert.ok(paint.radius > 0 && paint.faceHeight <= paint.height - 12, `Hover face must stay compact: ${JSON.stringify(paint)}`);
+}
+
 test("linked context changes preserve ordinary edited and omitted report copies", { timeout: 60000 }, async t => {
     const source = reviewRecords().slice(0, 2);
     source[1].sourceSessionId = source[0].sourceSessionId;
@@ -1229,6 +1248,8 @@ test("prepared Reports leaves useful first-screen reading space at narrow and en
         assert.ok(top <= height * .7, `Report begins at ${top}px of ${height}px`);
         const opener = page.frameLocator('iframe[title="Prepared report"]').getByRole("link", { name: "Settings", exact: true });
         await expect(opener).toBeInViewport();
+        const frame = page.frameLocator('iframe[title="Prepared report"]');
+        for (const link of [frame.getByRole("link", { name: "Coverage", exact: true }), opener]) await assertSectionHover(page, link);
         await expect(page.locator("#reportExperienceScope")).toContainText("Mask detected details");
         await openReportSettings(page);
         await expect(page.locator("#reportPrivacyChoice")).toBeVisible();

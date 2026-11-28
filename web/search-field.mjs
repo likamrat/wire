@@ -51,10 +51,18 @@ export const searchFieldStyles = `
 :root input.search-capsule-input:is(:hover,[aria-expanded=true]) {background-position:0 0,65% 50%;box-shadow:0 0 14px color-mix(in srgb,var(--search-ring-middle) 24%,transparent),var(--surface-shadow)}
 :root input.search-capsule-input:focus-visible {outline:2px solid var(--search-ring-focus);outline-offset:-2px;background-position:0 0,100% 50%;box-shadow:0 0 16px color-mix(in srgb,var(--search-ring-middle) 28%,transparent),var(--surface-shadow)}
 :root input.search-capsule-input::-webkit-search-cancel-button {display:none}
-:root button.search-capsule-clear {grid-area:1/1;align-self:center;justify-self:end;margin-inline-end:2px;border-radius:var(--radius-pill);z-index:1}
+:root button.search-capsule-clear {grid-area:1/1;align-self:center;justify-self:end;margin-inline-end:2px;border-radius:var(--radius-pill);z-index:1;position:relative;isolation:isolate;background:transparent;box-shadow:none}
+/* The 44px target stays; hover, press and focus paint a smaller face inside the capsule border. */
+:root button.search-capsule-clear::before {content:"";position:absolute;inset:6px;z-index:-1;border-radius:inherit;background:transparent;transition:var(--control-paint-transition)}
+:root button.search-capsule-clear:is(:hover,:active):not(:disabled) {background:transparent;box-shadow:none}
+:root button.search-capsule-clear:hover:not(:disabled)::before {background:var(--pill-hover)}
+:root button.search-capsule-clear:active:not(:disabled)::before {background:var(--pill-pressed)}
+:root button.search-capsule-clear:focus-visible {outline:2px solid var(--focus);outline-offset:-6px}
+@media(prefers-reduced-motion:reduce) {:root button.search-capsule-clear::before {transition:none}}
 @media(forced-colors:active) {
  :root input.search-capsule-input {box-shadow:none;border-color:CanvasText;background:Canvas}
  :root input.search-capsule-input:is(:hover,:focus-visible,[aria-expanded=true]) {box-shadow:none}
  :root input.search-capsule-input:focus-visible {outline-color:Highlight}
+ :root button.search-capsule-clear:focus-visible {outline-color:Highlight}
 }
 `;

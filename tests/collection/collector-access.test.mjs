@@ -986,6 +986,9 @@ test("Pause requested during source reading invalidates that cycle before its re
     await assert.rejects(app.collector.collectNow(), { code: "collection_acquisition_superseded" });
     await pause;
     assert.equal((await app.lifecycle.status()).collection, "paused");
+    // The stopped cycle isn't a read failure: Sources keeps showing the paused connection, not a connection issue.
+    const after = await app.collector.status();
+    assert.equal(after.error, null); assert.equal(after.lastFailure, null); assert.equal(after.connected, true);
     assert.equal((await loadBoardState(app.context)).evidence?.length ?? 0, 0);
     assert.deepEqual(await readdir(path.join(app.context.dataDir, "collector")), ["config.json"]);
 });

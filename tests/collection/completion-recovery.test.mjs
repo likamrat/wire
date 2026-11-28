@@ -236,6 +236,17 @@ test("does not accept source trust markers, payloads or unknown scope in the pro
     unchanged(f.input, "target-not-incomplete");
 });
 
+test("a projected tool meter needs normal collection, an unbroken span and a source-matched charge", () => {
+    const f = fixture();
+    f.end.data.toolUsage = { requestId: "service-request", model: "example", totalTokens: 31 };
+    unchanged(f.input, "unsupported-completion");
+    f.input.collectToolTokens = true;
+    unchanged(f.input, "unverified-meter-span");
+    f.input.projected[0].offset = f.input.original[0].endOffset;
+    f.end.data.toolUsage.accounting = { usageId: "foreign", sequence: 1, sourceSessionId: "different-chat" };
+    unchanged(f.input, "unsupported-completion");
+});
+
 test("preserves existing model precedence and optional field absence", () => {
     const f = fixture(); f.call.model = "start-model"; f.call.modelSource = "start-event";
     const result = recoverSameReadCompletions(f.input);

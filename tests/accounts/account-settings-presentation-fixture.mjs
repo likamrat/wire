@@ -6,51 +6,12 @@ import { uxIcons } from "../../web/ux-icons.mjs";
 import { mountCollectionSettings } from "../../web/settings.mjs";
 import { mountThemeControl } from "../../web/theme-control.mjs";
 import { createSelectControls } from "../../web/select-control.mjs";
-import { execFileSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
 
-const hostPin = "9476c3f5c38cf251bb12d5fdc99a3ee75b9c0ab7";
 let bundle;
 function shellBundle() {
-    if (bundle) return bundle;
-    const pin = process.env.WIRE_ACCOUNT_RENDERER_PIN, nonce = "account-presentation-fixture";
-    if (!pin) return bundle = { source: "current-worktree", html: renderHtmlShell("a".repeat(64), nonce),
+    return bundle ??= { source: "current-worktree", html: renderHtmlShell("a".repeat(64), "account-presentation-fixture"),
         ux: createEvidenceUX.toString(), icons: uxIcons, collection: mountCollectionSettings.toString(),
         theme: mountThemeControl.toString(), selects: createSelectControls.toString() };
-    if (pin !== hostPin) throw new Error("Only the coordinator's released immutable host pin is supported.");
-    const root = fileURLToPath(new URL("../../", import.meta.url));
-    const loader = `
-import {registerHooks} from "node:module";
-import {execFileSync} from "node:child_process";
-import {fileURLToPath,pathToFileURL} from "node:url";
-import path from "node:path";
-const root=${JSON.stringify(root)},pin=${JSON.stringify(pin)};
-const local=url=>url.startsWith("file:")&&["lib","web"].some(name=>path.relative(root,fileURLToPath(url)).startsWith(name+path.sep));
-registerHooks({resolve(specifier,context,next) {
-    if(specifier.startsWith(".")||specifier.startsWith("file:")) {
-        const url=new URL(specifier,context.parentURL).href;
-        if(local(url))return {url,shortCircuit:true};
-    }
-    return next(specifier,context);
-},load(url,context,next) {
-    if(!url.startsWith("file:"))return next(url,context);
-    const relative=path.relative(root,fileURLToPath(url));
-    if(!["lib","web"].some(name=>relative.startsWith(name+path.sep)))return next(url,context);
-    return {format:"module",source:execFileSync("git",["show",pin+":"+relative.split(path.sep).join("/")],{cwd:root,encoding:"utf8"}),shortCircuit:true};
-}});
-const load=name=>import(pathToFileURL(path.join(root,name)).href);
-const {renderHtmlShell}=await load("lib\\\\render.mjs");
-const {createEvidenceUX}=await load("web\\\\ux.mjs");
-const {uxIcons}=await load("web\\\\ux-icons.mjs");
-const {mountCollectionSettings}=await load("web\\\\settings.mjs");
-const {mountThemeControl}=await load("web\\\\theme-control.mjs");
-const {createSelectControls}=await load("web\\\\select-control.mjs");
-console.log(JSON.stringify({source:pin,html:renderHtmlShell("a".repeat(64),${JSON.stringify(nonce)}),
-    ux:createEvidenceUX.toString(),icons:uxIcons,collection:mountCollectionSettings.toString(),
-    theme:mountThemeControl.toString(),selects:createSelectControls.toString()}));`;
-    return bundle = JSON.parse(execFileSync(process.execPath, ["--input-type=module", "-e", loader], {
-        cwd: root, encoding: "utf8", maxBuffer: 16 * 1024 * 1024,
-    }));
 }
 
 export const unavailableGitHubProfile = {
@@ -124,7 +85,7 @@ export function renderAccountSettingsFixture(section = "connection") {
     const shell = shellBundle();
     let html = shell.html;
     if (!html.includes('id="wireAccountEntry" hidden') || !html.includes('id="microsoftConnectionHost" hidden')) {
-        throw new Error("The actual renderer does not yet contain the coordinator-owned hosts. Explicitly use the released renderer pin for staging.");
+        throw new Error("The actual renderer does not contain the account and connection hosts.");
     }
     html = html.slice(0, html.lastIndexOf(`<script nonce="${nonce}">`)) + "</body></html>";
     html = html.replace(/<link rel="icon"[^>]*>/, "");
@@ -151,7 +112,7 @@ if ($("wireFeedback")) {
 }
 $("navigationToggle").replaceChildren(ux.icon("menu"));
 const accountSlot = $("wireAccountEntry"), connectionSlot = $("microsoftConnectionHost");
-if (!accountSlot || !connectionSlot) throw new Error("The coordinator's real shell host pin is required.");
+if (!accountSlot || !connectionSlot) throw new Error("The shell's account and connection hosts are required.");
 mountNavigation(ux);
 (${shell.theme})(evidenceTheme, ux);
 evidenceTheme.setPreference("light");

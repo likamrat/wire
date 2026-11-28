@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { chromium, expect } from "@playwright/test";
+import { collectorFor } from "../../lib/collector.mjs";
 import { startServer } from "../../lib/server.mjs";
 import { createExportController } from "../../lib/export.mjs";
 import { loadBoardState } from "../../lib/store.mjs";
@@ -13,7 +14,7 @@ import { contrast } from "../support/color-measurements.mjs";
 const proofs = process.env.WIRE_COMPACT_SETTINGS_PROOFS;
 const categories = ["connection", "privacy", "regional"];
 
-async function setup(t) {
+async function setup(t, { running = false } = {}) {
     const cleanups = [], denied = [], errors = [];
     const f = await evaluationFixture({ after: action => cleanups.push(action) });
     await materializeEvaluationSource(f);
@@ -25,6 +26,7 @@ async function setup(t) {
             readSource: async () => { denied.push("evaluation source"); throw new Error("No evaluation source read allowed."); },
         },
     });
+    if (running) { await collectorFor(f.context).setEnabled(true, (await collectorFor(f.context).status()).configVersion); await collectorFor(f.context).collectNow(); }
     const browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
     const before = await loadBoardState(f.context);
@@ -293,4 +295,24 @@ test("a failed connection status read labels last-known settings and recovers by
     await page.locator("#cancelSource").click();
     await expect(page.locator("#collectionWindow")).toHaveValue("30");
     await expect(page.locator("#pauseCollection")).toBeEnabled();
+});
+
+test("a failed status read marks each running source as last known, then shows Running again after a successful read", { timeout: 30000 }, async t => {
+    const page = await setup(t, { running: true });
+    await expect(page.locator("#connectionStatus")).toHaveText("Running");
+    await expect(page.locator("#appRunState")).toHaveText("Running");
+    let failing = true;
+    await page.route("**/api/collection/status", route => failing
+        ? route.fulfill({ status: 503, json: { error: "Invented collection status unavailable." } }) : route.continue());
+    await page.waitForResponse(response => response.url().endsWith("/api/collection/status") && response.status() === 503);
+    await expect(page.locator("#connectionStatus")).toHaveText("Last known: Running");
+    await expect(page.locator("#appRunState")).toHaveText("Last known: Running");
+    const appSwitch = page.getByRole("switch", { name: "GitHub Copilot app" });
+    await expect(appSwitch).toBeChecked();
+    await expect(appSwitch).toBeDisabled();
+    failing = false;
+    await page.locator("#reloadSettings").click();
+    await expect(page.locator("#connectionStatus")).toHaveText("Running");
+    await expect(page.locator("#appRunState")).toHaveText("Running");
+    await expect(appSwitch).toBeEnabled();
 });
