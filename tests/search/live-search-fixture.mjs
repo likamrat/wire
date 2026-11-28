@@ -29,7 +29,7 @@ export function searchRecords(count = 3) {
         return row;
     });
 }
-export async function searchFixture(t, { records = searchRecords(), formats = [], reportTitles = [], search, reply = true, sessionTtlMs, frontend, copilotAccess = false, documentation } = {}) {
+export async function searchFixture(t, { records = searchRecords(), formats = [], reportTitles = [], search, reply = true, sessionTtlMs, frontend, copilotAccess = false, documentation, cliDetection } = {}) {
     await using setup = new AsyncDisposableStack();
     let providerCalls = 0;
     setup.defer(() => assert.equal(providerCalls, 0));
@@ -52,7 +52,7 @@ export async function searchFixture(t, { records = searchRecords(), formats = []
     const exports = createExportController(context);
     const access = copilotAccess ? await createCopilotRuntimeAccess(context) : undefined;
     if (access) setup.defer(() => access.close());
-    const runtime = await startServer(context, exports, { port: 0, frontend, access, collector: { timers: false },
+    const runtime = await startServer(context, exports, { port: 0, frontend, access, collector: { timers: false, ...(cliDetection ? { cliDetection } : {}) },
         ...(copilotAccess ? { githubProfile: { fetch() { providerCalls++; throw Error("No profile network in the documentation fixture."); } } } : {}),
         search: typeof search === "function" ? search(root) : search, sessionTtlMs, documentation,
         evaluation: {

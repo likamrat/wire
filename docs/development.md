@@ -458,6 +458,7 @@ Starting the server and accessing Copilot history are separate requirements:
 | --- | --- |
 | Supported local metadata on the same OS as WIRE | Read access to the approved metadata database and history folder; WIRE opens SQLite read-only |
 | Windows-owned live metadata read from WSL | Readable Windows source paths and an existing Windows Node 24+ available as `node.exe` through WSL interop, in addition to Linux Node running WIRE |
+| GitHub Copilot CLI on Windows or in WSL | Read access to that CLI's chat history folder (`session-state`). WIRE on Windows reads a WSL CLI only while its distribution is running and never starts it |
 
 For the WSL case, WIRE runs the same bounded metadata reader in a short-lived
 Windows helper. It isn't another WIRE server or daemon and doesn't copy the

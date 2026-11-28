@@ -86,7 +86,8 @@ For other installations, see [Updating WIRE](docs/development.md#updating-wire).
 Choose **Review and connect**, check the local paths and history window, then
 approve collection. The **Token records** switch starts on; reading those
 records uses no tokens and costs nothing. **Not now** leaves the prompt in Analyze.
-See [Connect local history](docs/user-guide.md#connect-local-history) to connect later.
+See [Connect local history](docs/user-guide.md#connect-local-history) to connect later,
+or [Connect a Copilot CLI](docs/user-guide.md#connect-a-copilot-cli) to add the GitHub Copilot CLI.
 
 ### Your data
 
@@ -106,13 +107,13 @@ for inspection and reports.
 <a href="docs/images/wire-evidence-flow-dark.png#gh-dark-mode-only">
   <picture>
     <source media="(max-width: 767px)" srcset="docs/images/wire-evidence-flow-narrow-dark.png">
-    <img src="docs/images/wire-evidence-flow-dark.png" alt="The GitHub Copilot app and CLI call Work IQ and record the results. WIRE reads approved local history into its own evidence store for Analyze, Trends and locally saved reports." width="800">
+    <img src="docs/images/wire-evidence-flow-dark.png" alt="Data sources, the GitHub Copilot app and the GitHub Copilot CLI, call Work IQ and record the results. WIRE reads each approved source read-only into its local evidence store, which Analyze, Trends and Reports use." width="800">
   </picture>
 </a>
 <a href="docs/images/wire-evidence-flow.png#gh-light-mode-only">
   <picture>
     <source media="(max-width: 767px)" srcset="docs/images/wire-evidence-flow-narrow.png">
-    <img src="docs/images/wire-evidence-flow.png" alt="The GitHub Copilot app and CLI call Work IQ and record the results. WIRE reads approved local history into its own evidence store for Analyze, Trends and locally saved reports." width="800">
+    <img src="docs/images/wire-evidence-flow.png" alt="Data sources, the GitHub Copilot app and the GitHub Copilot CLI, call Work IQ and record the results. WIRE reads each approved source read-only into its local evidence store, which Analyze, Trends and Reports use." width="800">
   </picture>
 </a>
 

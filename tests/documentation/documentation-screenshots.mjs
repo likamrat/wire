@@ -136,7 +136,9 @@ test("capture documentation through the normal renderer with isolated light-them
     });
     app = await searchFixture({ after: cleanup => cleanups.push(cleanup) }, { records, reply: false, frontend: "react", copilotAccess: true,
         // The guides of this checkout, without checking GitHub for newer ones.
-        documentation: { sourceOptions: { fixtureRemote: null } } });
+        documentation: { sourceOptions: { fixtureRemote: null } },
+        // Invented detection: no Copilot CLI found, so this computer's profile and WSL never reach the images.
+        cliDetection: { "cli-windows": { sessionRoot: null, available: false, reason: "not-found" }, "cli-wsl": { sessionRoot: null, available: false, reason: "not-found" } } });
     receipt = {
         sourceCommit: git("rev-parse", "HEAD"), sourceTree: git("rev-parse", "HEAD^{tree}"),
         sourceChanges: git("diff", "HEAD", "--name-only", "--", "lib", "web", "assets", "package.json", "package-lock.json"),

@@ -3,7 +3,7 @@
 Editable source for ../images/wire-evidence-flow*.png. No runtime data.
 Capture each SVG at 2x its viewBox dimensions after document.fonts.ready.
 Use #light or #dark, display only .wide or .narrow, and release clipping on
-ancestors. Capture the SVG only: wide 1600x912, narrow 704x1568 pixels.
+ancestors. Capture the SVG only: wide 1600x912, narrow 704x1552 pixels.
 Keep mirrored branch paths, clear boundary labels, and the embedded font license.
 WIRE lockup: assets/wire-lockup.svg and assets/wire-lockup-dark.svg.
 
@@ -207,12 +207,13 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     <figure>
       <div class="diagram-container" tabindex="0" aria-label="Evidence-flow diagram; scroll horizontally on a narrow screen">
         <svg class="wide" viewBox="0 0 800 456" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="wire-evidence-flow-title wire-evidence-flow-desc">
-          <title id="wire-evidence-flow-title">From recorded activity to useful evidence</title>
-          <desc id="wire-evidence-flow-desc">The GitHub Copilot app and CLI call Work IQ remotely and record the results; WIRE collects approved local history into its own evidence store for Analyze, Trends, Compare, literal Search and locally saved reports.</desc>
+          <title id="wire-evidence-flow-title">WIRE architecture overview</title>
+          <desc id="wire-evidence-flow-desc">Work IQ activity starts in WIRE's data sources, the GitHub Copilot app and the GitHub Copilot CLI, which call Work IQ and record the results. WIRE reads each approved source read-only into its local evidence store, which Analyze, Trends and Reports use. WIRE doesn't call Work IQ.</desc>
           <defs>
             <marker id="wire-flow-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><path d="M0 0 8 3 0 6Z" fill="var(--line)"/></marker>
             <marker id="wire-flow-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><path d="M0 0 8 3 0 6Z" fill="var(--accent)"/></marker>
             <marker id="wire-flow-arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><path d="M0 0 8 3 0 6Z" fill="var(--line)"/></marker>
+            <symbol id="wire-flow-github" viewBox="0 0 24 24" fill="none" stroke="var(--ink)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4"/><path d="M9 18c-4.51 2-5-2-7-2"/></symbol>
             <symbol id="wire-flow-analyze" viewBox="0 0 24 24" fill="none" stroke="var(--ink)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/>
             </symbol>
@@ -234,49 +235,48 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
             </symbol>
           </defs>
           <rect class="paper" width="800" height="456"/>
-          <rect x="344" y="140" width="448" height="256" rx="8" fill="none" stroke="var(--rule)" stroke-dasharray="4 4"/>
-          <use href="#wire-flow-brand" x="364" y="156" width="100" height="24" aria-hidden="true"/>
 
-          <path class="edge" d="M256 68H392"/>
-          <path class="edge" d="M392 92H256"/>
-          <rect x="284" y="44" width="80" height="16" class="paper"/>
-          <text x="324" y="56" class="edge-label" text-anchor="middle">CALLS</text>
-          <rect x="284" y="100" width="80" height="16" class="paper"/>
-          <text x="324" y="112" class="edge-label" text-anchor="middle">RESULTS</text>
-          <path class="edge" d="M132 120V236"/>
-          <rect x="56" y="164" width="68" height="16" class="paper"/>
-          <text x="90" y="176" class="edge-label" text-anchor="middle">RECORDS</text>
-          <path class="edge" d="M240 276H360"/>
-          <rect x="260" y="252" width="80" height="16" class="paper"/>
-          <text x="300" y="264" class="edge-label" text-anchor="middle">READ-ONLY</text>
-          <path class="edge" data-branch="wide-explore" d="M568 260H592Q600 260 600 252V236Q600 228 608 228H640"/>
-          <path class="edge" data-branch="wide-select" d="M568 292H592Q600 292 600 300V316Q600 324 608 324H640"/>
-          <rect x="572" y="204" width="64" height="16" class="paper"/>
-          <text x="604" y="216" class="edge-label" text-anchor="middle">EXPLORE</text>
-          <rect x="572" y="332" width="64" height="16" class="paper"/>
-          <text x="604" y="344" class="edge-label" text-anchor="middle">SELECT</text>
+          <rect x="8" y="40" width="264" height="48" rx="6" fill="var(--surface)" stroke="var(--line)"/>
+          <text x="24" y="70" class="name">Work IQ</text>
+          <path class="edge" d="M104 160V88"/>
+          <path class="edge" d="M176 88V160"/>
+          <rect x="44" y="116" width="52" height="16" class="paper"/>
+          <text x="92" y="128" class="edge-label" text-anchor="end">CALLS</text>
+          <rect x="184" y="116" width="64" height="16" class="paper"/>
+          <text x="188" y="128" class="edge-label">RESULTS</text>
 
-          <rect x="8" y="40" width="248" height="80" rx="6" fill="var(--surface)" stroke="var(--line)"/>
-          <text x="24" y="68" class="name">GitHub Copilot app + CLI</text>
-          <text x="24" y="96" class="body">Human + agent prompts</text>
-          <rect x="392" y="40" width="184" height="80" rx="6" fill="var(--surface)" stroke="var(--line)"/>
-          <text x="408" y="68" class="name">Work IQ</text>
-          <text x="408" y="96" class="body">Remote tool execution</text>
-          <path d="M24 236H220L240 256V316H24Z" fill="var(--surface)" stroke="var(--line)"/>
-          <path d="M220 236V256H240" fill="none" stroke="var(--line)"/>
-          <text x="40" y="264" class="name">Approved history</text>
-          <text x="40" y="292" class="body">Metadata + history files</text>
+          <rect x="8" y="160" width="264" height="172" rx="8" fill="var(--surface)" stroke="var(--line)"/>
+          <text x="24" y="184" class="eyebrow">DATA SOURCES</text>
+          <rect x="24" y="200" width="232" height="52" rx="6" fill="var(--paper)" stroke="var(--line)"/>
+          <use href="#wire-flow-github" x="40" y="217" width="18" height="18" aria-hidden="true"/>
+          <text x="68" y="231" class="body">GitHub Copilot app</text>
+          <rect x="24" y="264" width="232" height="52" rx="6" fill="var(--paper)" stroke="var(--line)"/>
+          <use href="#wire-flow-github" x="40" y="281" width="18" height="18" aria-hidden="true"/>
+          <text x="68" y="295" class="body">GitHub Copilot CLI</text>
 
-          <rect x="360" y="236" width="208" height="80" rx="6" fill="var(--accent-tint)" stroke="var(--accent)" stroke-width="1.5"/>
-          <text x="380" y="264" class="name" style="fill:var(--accent)">Local evidence store</text>
-          <text x="380" y="292" class="body">Prompts / calls / results</text>
-          <rect x="640" y="188" width="144" height="80" rx="6" fill="var(--paper)" stroke="var(--line)"/>
-          <use href="#wire-flow-analyze" x="686" y="204" width="18" height="18" aria-hidden="true"/>
-          <use href="#wire-flow-trends" x="720" y="204" width="18" height="18" aria-hidden="true"/>
-          <text x="712" y="244" class="name" text-anchor="middle">Analyze + Trends</text>
-          <rect x="640" y="284" width="144" height="80" rx="6" fill="var(--paper)" stroke="var(--line)"/>
-          <use href="#wire-flow-reports" x="703" y="300" width="18" height="18" aria-hidden="true"/>
-          <text x="712" y="340" class="name" text-anchor="middle">Reports</text>
+          <rect x="352" y="112" width="440" height="284" rx="8" fill="none" stroke="var(--rule)" stroke-dasharray="4 4"/>
+          <use href="#wire-flow-brand" x="372" y="128" width="100" height="24" aria-hidden="true"/>
+          <path class="edge" d="M272 246H372"/>
+          <rect x="276" y="222" width="72" height="16" class="paper"/>
+          <text x="312" y="234" class="edge-label" text-anchor="middle">READ-ONLY</text>
+
+          <path d="M374 196V296A96 14 0 0 0 566 296V196" fill="var(--accent-tint)" stroke="var(--accent)" stroke-width="1.5"/>
+          <ellipse cx="470" cy="196" rx="96" ry="14" fill="var(--accent-tint)" stroke="var(--accent)" stroke-width="1.5"/>
+          <text x="470" y="246" class="name" text-anchor="middle" style="fill:var(--accent)">Local evidence store</text>
+          <text x="470" y="270" class="small" text-anchor="middle">Prompts / calls / results</text>
+
+          <path class="edge" d="M566 246H600Q608 246 608 238V178Q608 170 616 170H640"/>
+          <path class="edge" d="M566 246H640"/>
+          <path class="edge" d="M566 246H600Q608 246 608 254V314Q608 322 616 322H640"/>
+          <rect x="640" y="140" width="144" height="60" rx="6" fill="var(--paper)" stroke="var(--line)"/>
+          <use href="#wire-flow-analyze" x="656" y="161" width="18" height="18" aria-hidden="true"/>
+          <text x="684" y="175" class="name">Analyze</text>
+          <rect x="640" y="216" width="144" height="60" rx="6" fill="var(--paper)" stroke="var(--line)"/>
+          <use href="#wire-flow-trends" x="656" y="237" width="18" height="18" aria-hidden="true"/>
+          <text x="684" y="251" class="name">Trends</text>
+          <rect x="640" y="292" width="144" height="60" rx="6" fill="var(--paper)" stroke="var(--line)"/>
+          <use href="#wire-flow-reports" x="656" y="313" width="18" height="18" aria-hidden="true"/>
+          <text x="684" y="327" class="name">Reports</text>
 
           <line x1="8" y1="420" x2="792" y2="420" stroke="var(--rule)"/>
           <path class="edge" d="M8 440H36"/>
@@ -284,13 +284,14 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <rect x="240" y="432" width="24" height="16" rx="2" fill="none" stroke="var(--line)" stroke-dasharray="4 4"/>
           <text x="276" y="444" class="small">Instance boundary</text>
         </svg>
-        <svg class="narrow" viewBox="0 0 352 784" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="wire-evidence-flow-narrow-title wire-evidence-flow-narrow-desc">
-          <title id="wire-evidence-flow-narrow-title">From recorded activity to useful evidence</title>
-          <desc id="wire-evidence-flow-narrow-desc">The GitHub Copilot app and CLI call Work IQ remotely and record the results; WIRE collects approved local history into its own evidence store for Analyze, Trends, Compare, literal Search and locally saved reports.</desc>
+        <svg class="narrow" viewBox="0 0 352 776" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="wire-evidence-flow-narrow-title wire-evidence-flow-narrow-desc">
+          <title id="wire-evidence-flow-narrow-title">WIRE architecture overview</title>
+          <desc id="wire-evidence-flow-narrow-desc">Work IQ activity starts in WIRE's data sources, the GitHub Copilot app and the GitHub Copilot CLI, which call Work IQ and record the results. WIRE reads each approved source read-only into its local evidence store, which Analyze, Trends and Reports use. WIRE doesn't call Work IQ.</desc>
           <defs>
             <marker id="wire-narrow-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><path d="M0 0 8 3 0 6Z" fill="var(--line)"/></marker>
             <marker id="wire-narrow-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><path d="M0 0 8 3 0 6Z" fill="var(--accent)"/></marker>
             <marker id="wire-narrow-arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><path d="M0 0 8 3 0 6Z" fill="var(--line)"/></marker>
+            <symbol id="wire-narrow-github" viewBox="0 0 24 24" fill="none" stroke="var(--ink)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4"/><path d="M9 18c-4.51 2-5-2-7-2"/></symbol>
             <symbol id="wire-narrow-analyze" viewBox="0 0 24 24" fill="none" stroke="var(--ink)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/>
             </symbol>
@@ -311,55 +312,55 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
               <path transform="translate(110 1.7761194) scale(1.08955224)" d="M1.1 1 H20.1 Q21.3 1 21.7 2.4 L32.8 41.6 L44.6 4 Q45.5 1 48 1 H59.4 Q61.9 1 62.8 3.8 L74.5 41.6 L85.6 2.4 Q86 1 87.6 1 H106.7 Q107.6 1 107.3 2 L85.5 69.6 Q85 71 83.5 71 H67 Q65.6 71 65.1 69.4 L53.6 33.3 L42 69.4 Q41.5 71 40 71 H23.5 Q22 71 21.5 69.5 L0.3 2.2 Q0 1 1.1 1 Z M114.2 0.6 H131.8 Q133 0.6 133 1.8 V70.2 Q133 71.4 131.8 71.4 H114.2 Q113 71.4 113 70.2 V1.8 Q113 0.6 114.2 0.6 Z M145 0.5 H177.5 C194.7 0.5 205 8.5 205 23.2 C205 34.5 199.7 41.8 190 45.3 L207 70.1 Q207.8 71.5 205.8 71.5 H187 Q185 71.5 184 70.2 L168.5 48.5 H163 V70 Q163 71.5 161.5 71.5 H145 Q143.5 71.5 143.5 70 V2 Q143.5 0.5 145 0.5 Z M164 17 H176 C182 17 185.5 19.5 185.5 24.6 C185.5 29.3 182 32 176 32 H164 Q163 32 163 31 V18 Q163 17 164 17 Z M214.2 0.5 H266.3 Q267.5 0.5 267.5 1.7 V16.2 Q267.5 17.4 266.3 17.4 H233 V27 H260.8 Q262 27 262 28.2 V41.8 Q262 43 260.8 43 H233 V55 H266.8 Q268 55 268 56.2 V70.3 Q268 71.5 266.8 71.5 H214.2 Q213 71.5 213 70.3 V1.7 Q213 0.5 214.2 0.5 Z" fill="var(--brand-ink)" fill-rule="evenodd"/>
             </symbol>
           </defs>
-          <rect class="paper" width="352" height="784"/>
-          <rect x="8" y="368" width="336" height="356" rx="8" fill="none" stroke="var(--rule)" stroke-dasharray="4 4"/>
-          <use href="#wire-narrow-brand" x="32" y="384" width="100" height="24" aria-hidden="true"/>
-          <path class="edge" d="M176 96V144"/>
-          <path class="edge" d="M252 144V96"/>
-          <rect x="112" y="112" width="56" height="16" class="paper"/>
-          <text x="140" y="124" class="edge-label" text-anchor="middle">CALLS</text>
-          <rect x="260" y="112" width="56" height="16" class="paper"/>
-          <text x="288" y="124" class="edge-label" text-anchor="middle">RESULTS</text>
-          <path class="edge" d="M100 96V112Q100 120 92 120H80Q72 120 72 128V248"/>
-          <rect x="4" y="172" width="60" height="16" class="paper"/>
-          <text x="34" y="184" class="edge-label" text-anchor="middle">RECORDS</text>
-          <path class="edge" d="M176 328V424"/>
-          <rect x="184" y="344" width="80" height="16" class="paper"/>
-          <text x="192" y="356" class="edge-label">READ-ONLY</text>
-          <path class="edge" data-branch="narrow-explore" d="M124 512V552Q124 560 116 560H96Q88 560 88 568V616"/>
-          <path class="edge" data-branch="narrow-select" d="M228 512V552Q228 560 236 560H256Q264 560 264 568V616"/>
-          <rect x="8" y="580" width="72" height="16" class="paper"/>
-          <text x="44" y="592" class="edge-label" text-anchor="middle">EXPLORE</text>
-          <rect x="272" y="580" width="72" height="16" class="paper"/>
-          <text x="308" y="592" class="edge-label" text-anchor="middle">SELECT</text>
+          <rect class="paper" width="352" height="776"/>
 
-          <rect x="24" y="24" width="304" height="72" rx="6" fill="var(--surface)" stroke="var(--line)"/>
-          <text x="40" y="56" class="name">GitHub Copilot app + CLI</text>
-          <text x="40" y="80" class="body">Human + agent prompts</text>
-          <rect x="100" y="144" width="228" height="64" rx="6" fill="var(--surface)" stroke="var(--line)"/>
-          <text x="214" y="172" class="name" text-anchor="middle">Work IQ</text>
-          <text x="214" y="192" class="small" text-anchor="middle">Remote tool execution</text>
-          <path d="M24 248H308L328 268V328H24Z" fill="var(--surface)" stroke="var(--line)"/>
-          <path d="M308 248V268H328" fill="none" stroke="var(--line)"/>
-          <text x="40" y="280" class="name">Approved history</text>
-          <text x="40" y="304" class="body">Metadata + history files</text>
+          <rect x="24" y="40" width="304" height="48" rx="6" fill="var(--surface)" stroke="var(--line)"/>
+          <text x="176" y="70" class="name" text-anchor="middle">Work IQ</text>
+          <path class="edge" d="M136 136V88"/>
+          <path class="edge" d="M216 88V136"/>
+          <rect x="68" y="104" width="60" height="16" class="paper"/>
+          <text x="124" y="116" class="edge-label" text-anchor="end">CALLS</text>
+          <rect x="224" y="104" width="64" height="16" class="paper"/>
+          <text x="228" y="116" class="edge-label">RESULTS</text>
 
-          <rect x="24" y="424" width="304" height="88" rx="6" fill="var(--accent-tint)" stroke="var(--accent)" stroke-width="1.5"/>
-          <text x="176" y="456" class="name" style="fill:var(--accent)" text-anchor="middle">Local evidence store</text>
-          <text x="176" y="484" class="body" text-anchor="middle">Prompts / calls / results</text>
-          <rect x="16" y="616" width="144" height="88" rx="6" fill="var(--paper)" stroke="var(--line)"/>
-          <use href="#wire-narrow-analyze" x="62" y="632" width="18" height="18" aria-hidden="true"/>
-          <use href="#wire-narrow-trends" x="96" y="632" width="18" height="18" aria-hidden="true"/>
-          <text x="88" y="684" class="name" text-anchor="middle">Analyze + Trends</text>
-          <rect x="192" y="616" width="144" height="88" rx="6" fill="var(--paper)" stroke="var(--line)"/>
-          <use href="#wire-narrow-reports" x="255" y="632" width="18" height="18" aria-hidden="true"/>
-          <text x="264" y="684" class="name" text-anchor="middle">Reports</text>
+          <rect x="24" y="136" width="304" height="172" rx="8" fill="var(--surface)" stroke="var(--line)"/>
+          <text x="40" y="160" class="eyebrow">DATA SOURCES</text>
+          <rect x="40" y="176" width="272" height="52" rx="6" fill="var(--paper)" stroke="var(--line)"/>
+          <use href="#wire-narrow-github" x="56" y="193" width="18" height="18" aria-hidden="true"/>
+          <text x="84" y="207" class="body">GitHub Copilot app</text>
+          <rect x="40" y="240" width="272" height="52" rx="6" fill="var(--paper)" stroke="var(--line)"/>
+          <use href="#wire-narrow-github" x="56" y="257" width="18" height="18" aria-hidden="true"/>
+          <text x="84" y="271" class="body">GitHub Copilot CLI</text>
 
-          <line x1="8" y1="748" x2="344" y2="748" stroke="var(--rule)"/>
-          <path class="edge" d="M8 768H32"/>
-          <text x="44" y="772" class="small">Labeled flow</text>
-          <rect x="152" y="760" width="24" height="16" rx="2" fill="none" stroke="var(--line)" stroke-dasharray="4 4"/>
-          <text x="188" y="772" class="small">Instance boundary</text>
+          <rect x="8" y="392" width="336" height="320" rx="8" fill="none" stroke="var(--rule)" stroke-dasharray="4 4"/>
+          <use href="#wire-narrow-brand" x="32" y="408" width="100" height="24" aria-hidden="true"/>
+          <path class="edge" d="M176 308V432"/>
+          <rect x="184" y="352" width="80" height="16" class="paper"/>
+          <text x="192" y="364" class="edge-label">READ-ONLY</text>
+
+          <path d="M56 448V528A120 14 0 0 0 296 528V448" fill="var(--accent-tint)" stroke="var(--accent)" stroke-width="1.5"/>
+          <ellipse cx="176" cy="448" rx="120" ry="14" fill="var(--accent-tint)" stroke="var(--accent)" stroke-width="1.5"/>
+          <text x="176" y="494" class="name" text-anchor="middle" style="fill:var(--accent)">Local evidence store</text>
+          <text x="176" y="518" class="small" text-anchor="middle">Prompts / calls / results</text>
+
+          <path class="edge" d="M176 542V560Q176 568 168 568H80Q72 568 72 576V600"/>
+          <path class="edge" d="M176 542V600"/>
+          <path class="edge" d="M176 542V560Q176 568 184 568H272Q280 568 280 576V600"/>
+          <rect x="24" y="600" width="96" height="88" rx="6" fill="var(--paper)" stroke="var(--line)"/>
+          <use href="#wire-narrow-analyze" x="63" y="618" width="18" height="18" aria-hidden="true"/>
+          <text x="72" y="668" class="name" text-anchor="middle">Analyze</text>
+          <rect x="128" y="600" width="96" height="88" rx="6" fill="var(--paper)" stroke="var(--line)"/>
+          <use href="#wire-narrow-trends" x="167" y="618" width="18" height="18" aria-hidden="true"/>
+          <text x="176" y="668" class="name" text-anchor="middle">Trends</text>
+          <rect x="232" y="600" width="96" height="88" rx="6" fill="var(--paper)" stroke="var(--line)"/>
+          <use href="#wire-narrow-reports" x="271" y="618" width="18" height="18" aria-hidden="true"/>
+          <text x="280" y="668" class="name" text-anchor="middle">Reports</text>
+
+          <line x1="8" y1="736" x2="344" y2="736" stroke="var(--rule)"/>
+          <path class="edge" d="M8 756H32"/>
+          <text x="44" y="760" class="small">Labeled flow</text>
+          <rect x="152" y="748" width="24" height="16" rx="2" fill="none" stroke="var(--line)" stroke-dasharray="4 4"/>
+          <text x="188" y="760" class="small">Instance boundary</text>
         </svg>
       </div>
       <figcaption class="note">Analyze, Trends, Compare and literal Search read retained evidence locally. Reports freeze selected evidence into local files. WIRE does not rerun Work IQ calls. Microsoft Copilot and Microsoft 365 source integration are not supported.</figcaption>

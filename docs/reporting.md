@@ -492,8 +492,8 @@ calls, Human prompts and Agent prompts.
   focus, and the menu names the combined choice. All activity clears those
   menu choices.
 - **Filters** narrows the comparison by tool, service, author, outcome,
-  project, chat or other available evidence. WIRE omits the source picker when
-  the Copilot app is the only source.
+  project, chat or other available evidence. **Source** appears when two or
+  more sources have activity; the chosen sources apply to both periods.
 - **Use Analyze view** imports Analyze's non-date filters and authorized Search
   selection. It replaces only the dates.
 
