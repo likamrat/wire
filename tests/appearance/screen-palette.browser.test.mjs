@@ -9,6 +9,7 @@ import { chooseTheme, navigateMain, navigateSettings, openAnalyzeFilters, closeA
 import { prepareLandingReport, openReportSettings } from "../reports/report-journey-helpers.mjs";
 import { contrast, rgb, measureChartPaint, measureControlSurface, visibleInk } from "../support/color-measurements.mjs";
 import { loadBoardState } from "../../lib/store.mjs";
+import { searchTypeLabels } from "../../web/search-types.mjs";
 
 test("purpose, identity and selection glyphs keep their meaning on each palette", { timeout: 180000 }, async t => {
     const app = await searchFixture(t, { records: reviewRecords(), reply: false, frontend: "react" });
@@ -64,17 +65,21 @@ test("purpose, identity and selection glyphs keep their meaning on each palette"
         await trigger.press("Escape"); await expect(trigger).toBeFocused();
         await page.locator("#wireSearch").fill("Mail");
         const mail = page.locator('.wire-search-hit[data-search-type=service] [data-icon-role="service:mail"]').first();
-        try { await expect(mail).toBeVisible(); } catch (error) {
-            // Failure detail only: Search's public state and result counts by type, never query text or hits.
-            const state = JSON.stringify(await page.evaluate(() => {
-                const panel = document.getElementById("wireSearchPanel"), types = {};
-                for (const hit of document.querySelectorAll(".wire-search-hit")) types[hit.dataset.searchType] = (types[hit.dataset.searchType] ?? 0) + 1;
-                return { state: panel?.dataset.searchState ?? null, panelHidden: panel?.hidden ?? null, hitTypes: types,
-                    retryShown: document.getElementById("wireSearchRetry")?.hidden === false };
-            }).catch(() => "unavailable"));
+        try { await paint(mail,"--chart-service-mail-label","search"); } catch (error) {
+            // Failure detail only: Search's public state and result counts by type, from fixed labels; never query text or hits.
+            const state = JSON.stringify(await page.evaluate(({ states, types }) => {
+                const panel = document.getElementById("wireSearchPanel"), counts = {};
+                for (const hit of document.querySelectorAll(".wire-search-hit")) {
+                    const type = types.includes(hit.dataset.searchType) ? hit.dataset.searchType : "other";
+                    counts[type] = (counts[type] ?? 0) + 1;
+                }
+                const current = panel?.dataset.searchState;
+                return { state: current === undefined ? null : states.includes(current) ? current : "other", panelHidden: panel?.hidden ?? null,
+                    hitTypes: counts, retryShown: document.getElementById("wireSearchRetry")?.hidden === false };
+            }, { states: ["queued", "ready", "refreshing", "building", "searching", "partial", "stale", "changing", "unavailable",
+                "disconnected", "closed", "superseded", "incomplete", "no-match"], types: Object.keys(searchTypeLabels) }).catch(() => "unavailable"));
             throw new Error(`${error.message}\nSearch state: ${state}`, { cause: error });
         }
-        await paint(mail,"--chart-service-mail-label","search");
     }
     if (output) await writeFile(path.join(output,"glyphs.json"),JSON.stringify(rows,null,2));
 });
