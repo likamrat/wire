@@ -928,6 +928,12 @@ unavailable. With automatic checks off,
 choose **Check for updates** in General instead. The button shows **Checking**
 while it looks.
 
+If an earlier version saved your permission to install automatically, General
+says **Automatic installation is on** beneath the switch. WIRE then waits for
+unfinished edits, installs the verified release and reopens each tab at its own
+address. Turning automatic checks off stops both; turning them back on restores
+only the checks.
+
 New update checks need the updated launcher, not only an updated tab.
 **Update and restart** replaces the app and keeps the launcher that started
 WIRE. A v0.1.1 or v0.1.2 launcher still checks once a day, and a launcher
