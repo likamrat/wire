@@ -85,10 +85,12 @@ async function workspace(t, { renderer = "react", automatic = false, supported =
 
 test("What's new opens the offered version's notes in WIRE without installing or following preview branches", async t => {
     const {page,state,actions} = await workspace(t,{offer:null});
-    Object.assign(state,{phase:"available",candidate:next,
+    Object.assign(state,{phase:"available",candidate:next,installWhenSafeV1:false,
         installedRelease:{tag:"v1.0.0",commit:old,notes:"### Added\n- Installed release notes.",url:"https://github.com/likamrat/wire/releases/tag/v1.0.0"},
         availableRelease:{tag:"v1.2.0",commit:next,notes:"## What's new in v1.2.0\n\n### Fixed\n- Saved reports reopen.",url:"https://github.com/likamrat/wire/releases/tag/v1.2.0"}});
     await page.getByRole("button",{name:"Check for updates",exact:true}).click();
+    await expect(page.locator("#availableReleaseNotes")).toBeVisible();
+    await expect(page.locator('[data-settings-section="general"]').getByRole("switch")).toHaveCount(1);
     const proof = process.env.WIRE_SETTINGS_GENERAL_PROOFS;
     if (proof) await mkdir(proof, { recursive: true });
     const capture = async name => { if (proof) await page.screenshot({path:path.join(proof, `release-links-${name}.png`)}); };
@@ -114,7 +116,7 @@ test("What's new opens the offered version's notes in WIRE without installing or
         await expect(github).toBeFocused();
         assert.equal(await github.evaluate(n => getComputedStyle(n, "::before").outlineStyle), "solid");
         await capture(`${theme}-reader`);
-        await back.click(); await expect(installed).toBeVisible();
+        await back.focus(); await page.keyboard.press("Enter"); await expect(installed).toBeFocused();
     }
     await page.locator("#availableReleaseNotes").click();
     await expect(page).toHaveURL(/section=release-notes&release=v1\.2\.0/);
@@ -124,7 +126,33 @@ test("What's new opens the offered version's notes in WIRE without installing or
     await expect(page.locator("#releaseReaderApply")).toBeVisible();
     assert.equal(actions.some(r=>r.action==="apply"),false);
     await page.goBack();
-    await expect(page.locator("#availableReleaseNotes")).toBeVisible();
+    await expect(page.locator("#availableReleaseNotes")).toBeFocused();
+    state.availableRelease.notes = "";
+    await page.goto(origin+"/");
+    const noticeNotes = page.locator("#noticeReleaseNotes");
+    await noticeNotes.focus(); await page.keyboard.press("Enter");
+    await expect(page.locator("#releaseNotesHeading")).toBeFocused();
+    const restart = page.locator("#releaseReaderApply"), version = page.locator("#releaseReaderVersion");
+    const exactNotes = page.getByRole("link",{name:"Read v1.2.0 release notes on GitHub"});
+    await expect(exactNotes).toHaveAttribute("href",state.availableRelease.url);
+    await expect(page.locator(".release-reader")).not.toContainText("aren't available");
+    await expect(page.locator(".release-reader a[target=_blank]")).toHaveCount(1);
+    const [a,v] = await Promise.all([restart.boundingBox(),version.boundingBox()]);
+    assert.ok(a.x > v.x+v.width && v.y+v.height/2 >= a.y && v.y+v.height/2 <= a.y+a.height,"restart beside version");
+    for (const theme of ["light", "dark"]) {
+        await chooseTheme(page,theme); await restart.hover(); await capture(`${theme}-available-missing`);
+    }
+    await page.setViewportSize({width:540,height:800});
+    await page.evaluate(()=>document.documentElement.style.fontSize="200%");
+    await restart.scrollIntoViewIfNeeded(); await capture("narrow-enlarged-reader");
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth),true);
+    const back = page.locator("#releaseReaderBack");
+    await back.focus(); await page.keyboard.press("Tab"); await expect(restart).toBeFocused();
+    await page.keyboard.press("Tab"); await expect(exactNotes).toBeFocused();
+    await back.focus(); await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(origin+"/");
+    await expect(noticeNotes).toBeFocused();
+    assert.equal(actions.some(r=>r.action==="apply"),false);
 });
 
 test("a first public release can follow a higher development package label without reinstalling the same commit", async t => {

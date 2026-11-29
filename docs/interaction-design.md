@@ -1113,10 +1113,12 @@ While waiting:
 Settings opens in **General**. One card shows the running package version, the
 update result and the time of the last successful check when known.
 
-- **Check for updates** sits beside the result; the automatic-check switch is
-  below it. On a capable stable-release launcher, the separate **Install stable
-  releases automatically** switch starts off. Waiting for edits to finish must
-  leave Save and Cancel available.
+- **Check for updates** sits beside the result. The single **Automatically check
+  for updates** switch below it controls background checks, not permission to
+  install. If an earlier version saved explicit permission to install, the switch
+  explains that automatic installation is on. Turning it off stops both;
+  turning it back on enables checks only. Waiting for edits to finish must leave
+  Save and Cancel available.
 - When an update is available, **Update and restart** replaces Check and matches
   the action in the notification above the account on desktop.
 - The notification glides in without moving the page or taking focus. Dismiss
@@ -1124,7 +1126,10 @@ update result and the time of the last successful check when known.
   without sliding.
 - **Installed release notes** and **What's new** are navigation actions. Use
   the same arrows, hover tint and keyboard focus as other directional links.
-  In the reader, **General** points back and **View on GitHub** opens a new tab.
+  The reader puts **Update and restart** beside the offered version. It keeps
+  the release notes when available and has one link to the exact release on
+  GitHub. Back returns focus to the link that opened the reader. A direct
+  reader address links to General.
 - Keep restart progress to one line. If the restart can't be confirmed, show
   the reason and recovery action in full.
 - After the restarted page verifies the build, show the confirmed version on

@@ -48,12 +48,9 @@ export const settingsMarkup = `
         <a id="appUpdateGuide" class="button-link" href="https://github.com/likamrat/wire/blob/main/docs/development.md#updating-wire" target="_blank" rel="noopener noreferrer" hidden>Update instructions</a>
         <button id="settingsAppUpdate" class="primary app-update-action" type="button" hidden>Update and restart</button></div>
     </div>
-    <div class="settings-task-row" id="appUpdateAutoRow" hidden><div class="settings-row-copy"><h3><label for="appUpdateAuto">Automatically check for updates</label></h3></div>
-      <label class="settings-switch"><input id="appUpdateAuto" type="checkbox" role="switch" disabled><span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span></label>
-    </div>
-    <div class="settings-task-row" id="appInstallAutoRow" hidden><div class="settings-row-copy"><h3><label for="appInstallAuto">Install stable releases automatically</label></h3>
-      <p id="appInstallHelp">With automatic checks on, WIRE restarts when every tab is ready and reopens your pages.</p></div>
-      <label class="settings-switch"><input id="appInstallAuto" type="checkbox" role="switch" aria-describedby="appInstallHelp" disabled><span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span></label>
+    <div class="settings-task-row" id="appUpdateAutoRow" hidden><div class="settings-row-copy"><h3><label for="appUpdateAuto">Automatically check for updates</label></h3>
+      <p id="appUpdateAutoHelp">Check in the background. You can still check manually when this is off.</p></div>
+      <label class="settings-switch"><input id="appUpdateAuto" type="checkbox" role="switch" aria-describedby="appUpdateAutoHelp" disabled><span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span></label>
     </div>
     <section class="general-appearance" aria-labelledby="generalThemeTitle">
       <h3 id="generalThemeTitle">Current theme</h3>
@@ -71,12 +68,12 @@ export const settingsMarkup = `
     </a>
   </section>
   <article class="settings-section release-reader" data-settings-section="release-notes" aria-labelledby="releaseNotesHeading" hidden>
-    <a class="navigation-action" href="/settings" data-settings-link>${uxIcons.back} General</a>
+    <a id="releaseReaderBack" class="navigation-action" href="/settings" data-settings-link>${uxIcons.back} <span>General</span></a>
     <header><img src="/favicon.svg" width="32" height="32" alt=""><h2 id="releaseNotesHeading" tabindex="-1">What's new in WIRE</h2></header>
-    <div class="release-meta"><strong id="releaseReaderVersion"></strong><span id="releaseReaderStatus" role="status"></span>
-      <a id="releaseReaderGitHub" class="navigation-action" target="_blank" rel="noopener noreferrer" hidden>View on GitHub ${uxIcons["doc-external"]}</a></div>
+    <div class="release-meta"><div><strong id="releaseReaderVersion"></strong><span id="releaseReaderStatus" role="status"></span></div>
+      <button type="button" class="primary app-update-action" id="releaseReaderApply" hidden>Update and restart</button></div>
     <div id="releaseNotesBody"></div>
-    <button type="button" class="primary app-update-action" id="releaseReaderApply" hidden>Update and restart</button>
+    <a id="releaseReaderGitHub" class="navigation-action" target="_blank" rel="noopener noreferrer" hidden><span></span> ${uxIcons["doc-external"]}</a>
   </article>
   <section class="settings-section" data-settings-section="privacy" aria-labelledby="dataManagementTitle" hidden>
     <h2 id="dataManagementTitle" tabindex="-1">Privacy &amp; saved data</h2>
