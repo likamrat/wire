@@ -24,7 +24,10 @@ test("account presentation hosts are real, empty and hidden before activation", 
     assert.equal(await page.locator("#wireAccountEntry").evaluate(node =>
         node.parentElement.id === "navigationFooter" && node.parentElement.firstElementChild === node
         && node.closest("#navigationContent") !== null), true);
-    assert.equal(await page.locator("#microsoftConnectionHost").evaluate(node =>
-        node.parentElement.dataset.settingsSection === "connection" && node.nextElementSibling.id === "connectionPreferences"), true);
+    assert.deepEqual(await page.locator('[data-settings-section="connection"]').evaluate(section =>
+        [...section.querySelectorAll(":scope > :is(#settingsRefreshSlot, #microsoftConnectionHost, #sourceFoldControls, #connectionSource, #connectionPreferences)")]
+            .map(node => node.id)),
+    ["settingsRefreshSlot", "microsoftConnectionHost", "sourceFoldControls", "connectionSource", "connectionPreferences"],
+    "Microsoft 365 follows the one-time check and stays outside Local sources and the shared schedule.");
     assert.deepEqual(requests, []);
 });
