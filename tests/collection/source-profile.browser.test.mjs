@@ -56,7 +56,7 @@ for (const scenario of ["current", "expired", ...(process.platform === "win32" ?
     browser = await chromium.launch({ channel: process.platform === "win32" ? "msedge" : undefined });
     const page = await browser.newPage();
     page.on("pageerror", error => errors.push(error.message));
-    let profileReads = 0;
+    let profileReads = 0, renewals = 0, leaseExpiresAt = null;
     await page.route("**/api/profile/github", async route => {
         const response = await route.fetch(), profile = await response.json();
         // Shorten the actual lease, keeping the ordinary client/scheduler/image path.
@@ -67,6 +67,7 @@ for (const scenario of ["current", "expired", ...(process.platform === "win32" ?
         if (expires) profile.identity.expiresAt = profile.refreshAt;
         if (++profileReads === 2) { renewStarted.resolve(); await releaseRenew.promise; }
         await route.fulfill({ response, json: profile });
+        if (profile.identity.state === "verified") { leaseExpiresAt = profile.identity.expiresAt; renewals++; }
     });
     await page.goto(runtime.url + "#settings?section=connection");
     await expect(page.locator("#wireAccountTrigger img")).toBeVisible();
@@ -100,7 +101,13 @@ for (const scenario of ["current", "expired", ...(process.platform === "win32" ?
         return;
     }
     releaseRenew.resolve();
-    await expect.poll(() => profileReads).toBeGreaterThanOrEqual(4);
+    // Each renewal must complete before the identity lease it replaces would expire; helper speed sets only how soon.
+    while (renewals < 4) {
+        const completed = renewals, remaining = leaseExpiresAt - Date.now();
+        assert.ok(remaining > 0, `Profile renewal ${completed + 1} did not complete before the identity lease expired.`);
+        await expect.poll(() => renewals, { timeout: remaining,
+            message: `Profile renewal ${completed + 1} completes before the identity lease expires` }).toBeGreaterThan(completed);
+    }
     await expect(page.locator("#wireAccountTrigger .wire-account-copy")).toHaveText("Morgan Rivera");
     assert.deepEqual(await page.evaluate(() => ({
         sameImage: document.querySelector("#wireAccountTrigger img") === originalAvatar,
