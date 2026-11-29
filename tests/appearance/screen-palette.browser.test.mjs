@@ -10,11 +10,32 @@ import { prepareLandingReport, openReportSettings } from "../reports/report-jour
 import { contrast, rgb, measureChartPaint, measureControlSurface, visibleInk } from "../support/color-measurements.mjs";
 import { loadBoardState } from "../../lib/store.mjs";
 import { searchTypeLabels } from "../../web/search-types.mjs";
+import { serviceIconSources } from "../../web/icon-roles.mjs";
 
-test("purpose, identity and selection glyphs keep their meaning on each palette", { timeout: 180000 }, async t => {
+const glyphTestTimeout = 180000;
+const searchStates = ["queued", "ready", "refreshing", "building", "searching", "partial", "stale", "changing", "unavailable",
+    "disconnected", "closed", "superseded", "incomplete", "no-match"];
+
+test("purpose, identity and selection glyphs keep their meaning on each palette", { timeout: glyphTestTimeout }, async t => {
+    // Leave the test runner time to report a stuck Search as the Mail step's own failure.
+    const searchDeadline = Date.now() + glyphTestTimeout - 2000;
     const app = await searchFixture(t, { records: reviewRecords(), reply: false, frontend: "react" });
     const browser = await chromium.launch(); t.after(() => browser.close());
     const page = await browser.newPage({ viewport: {width:1360, height:960}, reducedMotion:"reduce" });
+    // The visible failure with Retry is an outcome even when the internal state hook still says queued.
+    const searchOutcome = () => page.evaluate(() => document.getElementById("wireSearchRetry")?.hidden === false ? "failed"
+        : document.getElementById("wireSearchPanel")?.dataset.searchState ?? null);
+    // Failure detail only: Search's public state and result counts by type, from fixed labels; never query text or hits.
+    const searchState = async () => JSON.stringify(await page.evaluate(({ states, types }) => {
+        const panel = document.getElementById("wireSearchPanel"), counts = {};
+        for (const hit of document.querySelectorAll(".wire-search-hit")) {
+            const type = types.includes(hit.dataset.searchType) ? hit.dataset.searchType : "other";
+            counts[type] = (counts[type] ?? 0) + 1;
+        }
+        const current = panel?.dataset.searchState;
+        return { state: current === undefined ? null : states.includes(current) ? current : "other", panelHidden: panel?.hidden ?? null,
+            hitTypes: counts, retryShown: document.getElementById("wireSearchRetry")?.hidden === false };
+    }, { states: searchStates, types: Object.keys(searchTypeLabels) }).catch(() => "unavailable"));
     await page.clock.setFixedTime(new Date("2026-11-18T16:00:00Z"));
     const rows = [], output = process.env.WIRE_GLYPH_PROOFS;
     if (output) await mkdir(output, { recursive:true });
@@ -64,22 +85,20 @@ test("purpose, identity and selection glyphs keep their meaning on each palette"
             await chosen.locator(glyph("select-check")).getAttribute("data-lucide-icon"));
         await trigger.press("Escape"); await expect(trigger).toBeFocused();
         await page.locator("#wireSearch").fill("Mail");
-        const mail = page.locator('.wire-search-hit[data-search-type=service] [data-icon-role="service:mail"]').first();
-        try { await paint(mail,"--chart-service-mail-label","search"); } catch (error) {
-            // Failure detail only: Search's public state and result counts by type, from fixed labels; never query text or hits.
-            const state = JSON.stringify(await page.evaluate(({ states, types }) => {
-                const panel = document.getElementById("wireSearchPanel"), counts = {};
-                for (const hit of document.querySelectorAll(".wire-search-hit")) {
-                    const type = types.includes(hit.dataset.searchType) ? hit.dataset.searchType : "other";
-                    counts[type] = (counts[type] ?? 0) + 1;
-                }
-                const current = panel?.dataset.searchState;
-                return { state: current === undefined ? null : states.includes(current) ? current : "other", panelHidden: panel?.hidden ?? null,
-                    hitTypes: counts, retryShown: document.getElementById("wireSearchRetry")?.hidden === false };
-            }, { states: ["queued", "ready", "refreshing", "building", "searching", "partial", "stale", "changing", "unavailable",
-                "disconnected", "closed", "superseded", "incomplete", "no-match"], types: Object.keys(searchTypeLabels) }).catch(() => "unavailable"));
-            throw new Error(`${error.message}\nSearch state: ${state}`, { cause: error });
+        // Search has no latency contract. Wait for this query's own outcome, up to the test's deadline, then require a
+        // usable Mail result whose service row carries the canonical Mail glyph.
+        let outcome = null;
+        try {
+            await expect.poll(async () => outcome = await searchOutcome(), { timeout: Math.max(1, searchDeadline - Date.now()) })
+                .not.toMatch(/^(?:queued|searching|building|refreshing)$/);
+        } catch (error) {
+            throw new Error(`${palette}/${mode}: the Mail search was still "${outcome}" at the test deadline. Search: ${await searchState()}`, { cause: error });
         }
+        const mail = page.locator('.wire-search-hit[data-search-type=service] [data-icon-role="service:mail"]').first();
+        assert.ok(["ready", "partial"].includes(outcome) && await page.locator("#wireSearch").inputValue() === "Mail" && await mail.count() === 1,
+            `${palette}/${mode}: the Mail search ended "${outcome}" without a usable Mail service result. Search: ${await searchState()}`);
+        assert.equal(await mail.getAttribute("data-lucide-icon"), serviceIconSources.Mail, `${palette}/${mode}: the Mail service result shows another glyph`);
+        await paint(mail,"--chart-service-mail-label","search");
     }
     if (output) await writeFile(path.join(output,"glyphs.json"),JSON.stringify(rows,null,2));
 });
