@@ -30,8 +30,9 @@ async function setup(t, { frontend = "react", width = 752, reducedMotion = "redu
 }
 const heading = (page, id) => page.locator(`#documentationView [id="user-content-${id}"]`);
 async function inView(page, id) {
-    await expect.poll(async () => (await heading(page, id).boundingBox())?.y ?? -1).toBeGreaterThan(0);
-    assert.ok((await heading(page, id).boundingBox()).y < 260, `${id} is at the top of the reading area`);
+    // Same-guide links scroll from WIRE's hashchange handler, a task after the click; wait for that position.
+    await expect.poll(async () => { const y = (await heading(page, id).boundingBox())?.y ?? -1; return y > 0 && y < 260; },
+        { message: `${id} is at the top of the reading area` }).toBe(true);
 }
 
 test("Documentation keeps installed guides pinned, preserves ordinary Back, and previews a pushed branch on demand", async t => {
