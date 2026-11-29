@@ -393,21 +393,26 @@ test("enforced Copilot history review reads an approved scope and separately com
         const date = new Date(Date.now() - 1000).toISOString().slice(0, 10);
         const selected = { sourceSessionIds: [app.sourceId], from: date, to: date, timeContext: { timeZone: "UTC", locale: "en-US" }, restorePrompts: false };
         assert.equal((await post("/api/recollection/preview", { ...selected, restorePrompts: true }, panel)).status, 422);
-        // An external attribute change (scanner, backup, indexer) alters only data.db's ctime during the read.
+        // A metadata-only change to data.db during the read: its ctime moves, its content, size and mtime do not.
         const realStat = nativeFs.statSync;
         let touched = 0;
         const touch = t.mock.method(nativeFs, "statSync", (file, ...args) => {
             const info = realStat(file, ...args);
             if (!touched && args[0]?.bigint && String(file).toLowerCase() === app.config.appDbPath.toLowerCase()) {
-                touched++; nativeFs.chmodSync(file, 0o444); nativeFs.chmodSync(file, 0o666);
+                touched++;
+                const mode = realStat(file).mode & 0o7777;
+                try { nativeFs.chmodSync(file, mode & ~0o222); }
+                finally { nativeFs.chmodSync(file, mode); }
             }
             return info;
         });
         syncBuiltinESMExports();
+        const dbMode = nativeFs.statSync(app.config.appDbPath).mode;
         let changed;
         try { changed = await post("/api/recollection/preview", selected, panel); }
         finally { touch.mock.restore(); syncBuiltinESMExports(); }
         assert.equal(touched, 1);
+        assert.equal(nativeFs.statSync(app.config.appDbPath).mode, dbMode);
         assert.equal(changed.status, 409, JSON.stringify(changed.body));
         assert.equal(changed.body.code, "COLLECTION_SOURCE_CHANGED");
         assert.equal(changed.body.operationId, undefined);
@@ -469,7 +474,12 @@ test("enforced recovery withholds retired previews and resolves an ambiguous pub
         const scope = { sourceSessionIds: [app.sourceId], from: today, to: today, timeContext: { timeZone: "UTC", locale: "en-US" }, restorePrompts: false };
         const status = receipt => post("/api/recollection/status", { operationId: receipt.operationId, receiptToken: receipt.receiptToken }, control);
         await app.append(interaction("new-event"));
-        async function heldRead(run, change) {
+        const refusalCodes = new Set(["COLLECTION_SOURCE_CHANGED", "RECOLLECTION_SELECTION_CHANGED", "RECOLLECTION_EFFECTS_CHANGED",
+            "RECOLLECTION_BASIS_CHANGED", "RECOLLECTION_PREVIEW_EXPIRED", "source_paths_invalid", "source_mapping_unsupported",
+            "source_metadata_unavailable", "host_path_unavailable", "wire_access_invalid_request", "wire_access_invalid_owner",
+            "wire_access_revoked", "wire_access_state_invalid", "wire_access_collector_configuration_required"]);
+        const refusal = value => !value.code ? "uncoded" : refusalCodes.has(value.code) ? value.code : "other";
+        async function heldRead(operation, run, change) {
             const entered = Promise.withResolvers(), resume = Promise.withResolvers(), realOpen = fs.open;
             let held = false;
             const hook = t.mock.method(fs, "open", async (file, ...args) => {
@@ -479,31 +489,54 @@ test("enforced recovery withholds retired previews and resolves an ambiguous pub
             syncBuiltinESMExports();
             const pending = run();
             try {
-                await Promise.race([entered.promise, pending.then(value => { throw Error(`Source did not reach hold: ${value.status} ${value.code ?? "no-code"} ${value.error ?? ""}`); })]);
+                await Promise.race([entered.promise, pending.then(value => {
+                    throw Error(`Source did not reach hold: ${operation} ${value.status} ${refusal(value)}`);
+                })]);
                 await change();
             } finally { resume.resolve(); hook.mock.restore(); syncBuiltinESMExports(); }
             return pending;
         }
+        async function sourceOpens(work) {
+            const realOpen = fs.open;
+            let opened = 0;
+            const counter = t.mock.method(fs, "open", (file, ...args) => {
+                if (file === app.sourceFile) opened++;
+                return realOpen(file, ...args);
+            });
+            syncBuiltinESMExports();
+            try { await work(); } finally { counter.mock.restore(); syncBuiltinESMExports(); }
+            return opened;
+        }
+        const before = await loadBoardState(app.context);
+        for (const invalid of [{ ...scope, restorePrompts: true }, { ...scope, from: "2000-01-01", to: "2000-01-01" }]) {
+            let refused;
+            assert.equal(await sourceOpens(async () => { refused = await post("/api/recollection/preview", invalid, control); }), 0);
+            assert.equal(refused.status, 422);
+            assert.equal(refused.operationId, undefined);
+        }
+        const unchanged = await loadBoardState(app.context);
+        assert.equal(unchanged.revision, before.revision);
+        assert.deepEqual(unchanged.evidence ?? [], before.evidence ?? []);
         const abandoned = await createPanel();
-        const stale = await heldRead(() => post("/api/recollection/preview", scope, abandoned),
+        const stale = await heldRead("abandoned-preview", () => post("/api/recollection/preview", scope, abandoned),
             () => post("/api/session/release", {}, abandoned));
         assert.ok(stale.status >= 400 && !stale.operationId);
-        const staleState = await heldRead(() => post("/api/recollection/preview", scope, control),
+        const staleState = await heldRead("stale-state-preview", () => post("/api/recollection/preview", scope, control),
             () => exclusiveBoard(app.context, async (state, save) => { state.revision++; await save(state); }));
         assert.equal(staleState.status, 409);
         assert.equal(staleState.operationId, undefined);
         const retiring = await createPanel();
         let preview = await post("/api/recollection/preview", scope, retiring);
         const confirm = (p, panel) => post("/api/recollection/confirm", { operationId: p.operationId, confirmed: true }, panel);
-        const retired = await heldRead(() => confirm(preview, retiring), () => post("/api/session/release", {}, retiring));
+        const retired = await heldRead("retired-confirm", () => confirm(preview, retiring), () => post("/api/session/release", {}, retiring));
         assert.ok(retired.status >= 400);
         assert.equal((await status(preview)).phase, "not-started");
         preview = await post("/api/recollection/preview", scope, control);
-        const changedSource = await heldRead(() => confirm(preview, control), () => appendFile(app.sourceFile, "\n"));
+        const changedSource = await heldRead("changed-source-confirm", () => confirm(preview, control), () => appendFile(app.sourceFile, "\n"));
         assert.equal(changedSource.status, 409);
         assert.equal((await status(preview)).phase, "not-started");
         preview = await post("/api/recollection/preview", scope, control);
-        const expired = await heldRead(() => confirm(preview, control), () => { advance += 120001; });
+        const expired = await heldRead("expired-confirm", () => confirm(preview, control), () => { advance += 120001; });
         assert.equal(expired.status, 409);
         assert.equal((await status(preview)).phase, "not-started");
         advance = 0;
@@ -526,23 +559,15 @@ test("enforced recovery withholds retired previews and resolves an ambiguous pub
         assert.equal((await status(preview)).phase, "complete");
         assert.deepEqual((await loadBoardState(app.context)).evidence.flatMap(r => r.toolCalls).map(c => c.toolCallId), ["new-event"]);
         const source = await post("/api/collection/sources/status", {}, control);
-        const paused = await heldRead(() => post("/api/recollection/preview", scope, control), async () => {
+        const paused = await heldRead("paused-preview", () => post("/api/recollection/preview", scope, control), async () => {
             const result = await post("/api/collection/global/enabled", { schemaVersion: 1, enabled: false, generation: source.generation,
                 authorizationRevision: source.authorizationRevision, expectedRevision: source.global.revision }, control);
             assert.equal(result.status, 200);
         });
         assert.ok(paused.status >= 400 && !paused.operationId);
-        const realOpen = fs.open;
-        let originalsRead = 0;
-        const pausedRead = t.mock.method(fs, "open", (file, ...args) => {
-            if (file === app.sourceFile) originalsRead++;
-            return realOpen(file, ...args);
-        });
-        syncBuiltinESMExports();
-        try {
+        assert.equal(await sourceOpens(async () => {
             for (const [route, input] of [["sources", {}], ["preview", scope]]) assert.ok((await post("/api/recollection/" + route, input, control)).status >= 400);
-        } finally { pausedRead.mock.restore(); syncBuiltinESMExports(); }
-        assert.equal(originalsRead, 0);
+        }), 0);
         assert.equal((await status(preview)).phase, "complete");
     } finally { await runtime?.close(); await access?.close(); }
 });
