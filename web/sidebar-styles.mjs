@@ -71,8 +71,9 @@ html {scroll-padding-top:calc(var(--app-header-height,76px) + 16px);scrollbar-gu
 .wire-feedback-panel :is(input,textarea):focus {outline:2px solid var(--focus);outline-offset:-1px}
 .wire-feedback-panel :is(input,textarea)::placeholder {color:var(--muted);opacity:1}
 .wire-feedback-panel p {margin:10px 0;color:var(--muted)}
-.wire-feedback-actions {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,10em),1fr));grid-auto-rows:1fr;gap:var(--space-sm)}
+.wire-feedback-actions {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,11em),1fr));grid-auto-rows:1fr;gap:var(--space-sm)}
 .wire-feedback-actions button {overflow-wrap:anywhere}
+.wire-feedback-actions .wire-icon {width:1rem;height:1rem}
 .navigation-collapse {position:relative;z-index:1;display:flex;grid-area:1/2;flex:none;align-items:center;justify-content:center;width:44px;height:44px;min-height:44px;margin:0;padding:0;border:1px solid transparent;border-radius:var(--radius-control);background:transparent;color:var(--muted);box-shadow:none}
 .navigation-collapse:hover:not(:disabled) {--pill-hover-border:transparent;--utility-cue:var(--hover);background:transparent;border-color:transparent;color:var(--ink)}
 .navigation-collapse:active:not(:disabled) {--utility-cue:var(--pill-pressed);background:transparent;border-color:transparent}

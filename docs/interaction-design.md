@@ -1213,7 +1213,8 @@ Settings icons. The icons have accessible names and on-demand tooltips.
   feature suggestion, not a rating of a recorded interaction. **Open on GitHub**
   prefills the same two fields on the new issue form; posting is a separate
   action on GitHub. Give **Cancel** and **Open on GitHub** equal-sized buttons
-  aligned with the fields. Stack them when the labels need more room.
+  aligned with the fields. Center the shared GitHub mark beside the **Open on
+  GitHub** label. Stack the buttons when they need more room.
 - The account menu shows the complete bound identity even if the name is
   clipped.
 - Keep static explanations of counts and recorded tool outcomes in Help. Coverage

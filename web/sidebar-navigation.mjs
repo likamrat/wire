@@ -279,9 +279,10 @@ export function mountSidebarNavigation(ux, preference) {
         <textarea id="wireFeedbackText" placeholder="Add details about the bug or feature"></textarea>
         <p id="wireFeedbackNotice">Review on GitHub. The issue is public only after you submit it.</p>
         <p id="wireFeedbackError" role="alert" hidden></p>
-        <div class="wire-feedback-actions"><button type="button" id="wireFeedbackCancel">Cancel</button><button type="button" id="wireFeedbackOpen" class="primary" aria-describedby="wireFeedbackNotice" disabled>Open on GitHub</button></div>`;
+        <div class="wire-feedback-actions"><button type="button" id="wireFeedbackCancel">Cancel</button><button type="button" id="wireFeedbackOpen" class="primary icon-action" aria-describedby="wireFeedbackNotice" disabled>Open on GitHub</button></div>`;
     feedback.parentElement.after(panel);
     const title = $("wireIssueTitle"), description = $("wireFeedbackText"), openIssue = $("wireFeedbackOpen"), error = $("wireFeedbackError");
+    openIssue.prepend(ux.icon("source-github"));
     let toggling = false;
     for (const node of content.querySelectorAll(".footer-utilities > *")) {
         ux.tooltip(node, () => !toggling && !panel.matches(":popover-open") ? node.getAttribute("aria-label") : "", {

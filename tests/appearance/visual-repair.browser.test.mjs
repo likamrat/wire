@@ -115,7 +115,7 @@ test(`${frontend}: sidebar feedback prefills the GitHub new issue title and opti
     const panel = page.getByRole("dialog", { name: "Report a bug or suggest a feature" });
     const title = panel.getByRole("textbox", { name: "Title", exact: true });
     const description = panel.getByRole("textbox", { name: "Description (optional)" });
-    const openIssue = panel.getByRole("button", { name: "Open on GitHub" });
+    const openIssue = panel.getByRole("button", { name: "Open on GitHub", exact: true });
     const proof = process.env.WIRE_FEEDBACK_PROOF;
     if (proof) await mkdir(proof, { recursive: true });
     const summary = "Remember filters & dates #2";
@@ -138,6 +138,8 @@ test(`${frontend}: sidebar feedback prefills the GitHub new issue title and opti
         }
         await feedback.focus(); await page.keyboard.press("Enter");
         await expect(title).toBeFocused(); await expect(openIssue).toBeDisabled();
+        const mark = openIssue.locator("svg[data-lucide-icon=github][aria-hidden=true]");
+        await expect(mark).toBeVisible();
         const bounds = await panel.boundingBox(), anchor = await feedback.boundingBox();
         const viewportWidth = await page.evaluate(() => document.body.clientWidth);
         assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= viewportWidth + 1,
@@ -145,15 +147,19 @@ test(`${frontend}: sidebar feedback prefills the GitHub new issue title and opti
         assert.ok(Math.abs(anchor.y - bounds.y - bounds.height - 6) < 2, JSON.stringify({ bounds, anchor }));
         const [cancel, open] = await panel.getByRole("button").evaluateAll(nodes => nodes.map(node => {
             const { x, y, width, height } = node.getBoundingClientRect(), face = getComputedStyle(node, "::before");
-            const label = document.createRange(); label.selectNodeContents(node);
+            const label = document.createRange(); label.selectNodeContents(node.lastChild);
             const text = label.getBoundingClientRect();
             return { x, y, width, height, faceWidth: face.width, faceHeight: face.height, labelTop: text.top - y,
-                fits: text.left >= x && text.right <= x + width };
+                textLeft: text.left, textRight: text.right, fits: text.left >= x && text.right <= x + width };
         }));
         assert.ok(Math.abs(cancel.width - open.width) < 1 && cancel.height === open.height && open.height >= 44,
             `Feedback hit areas: Cancel ${cancel.width}x${cancel.height}, Open on GitHub ${open.width}x${open.height}`);
         assert.deepEqual([cancel.faceWidth, cancel.faceHeight, cancel.labelTop], [open.faceWidth, open.faceHeight, open.labelTop]);
         assert.ok(cancel.fits && open.fits);
+        const icon = await mark.boundingBox();
+        assert.ok(icon.x + icon.width < open.textLeft);
+        assert.ok(Math.abs((icon.x + open.textRight) / 2 - (open.x + open.width / 2)) < 1);
+        assert.ok(Math.abs(icon.y + icon.height / 2 - (open.y + open.height / 2)) < 1);
         assert.ok(layout === "drawer" ? cancel.x === open.x && cancel.y + cancel.height < open.y
             : cancel.y === open.y && cancel.x + cancel.width < open.x);
         if (proof && frontend === "bundled" && theme === "dark") {
