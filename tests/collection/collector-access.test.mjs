@@ -1665,7 +1665,10 @@ async function waitForNativeRecords(app, expected) {
                 if (error.code !== "ENOENT") throw error;
             }
         }
-        assert.ok(performance.now() < until, "Native scheduling must acquire and commit the expected actual fixture records.");
+        const code = status.lastFailure?.code;
+        assert.ok(performance.now() < until, "Native scheduling must acquire and commit the expected actual fixture records. Collector: "
+            + JSON.stringify({ state: status.state, backlogBytes: status.metrics?.backlogBytes ?? null, visitedSources: status.backfill?.visitedSources ?? null,
+                committed: ids.length, expected: expected.length, failureCode: typeof code === "string" && /^[A-Za-z_]{1,64}$/.test(code) ? code : null }));
         await nativeWait(5);
     }
 }

@@ -64,6 +64,16 @@ test("purpose, identity and selection glyphs keep their meaning on each palette"
         await trigger.press("Escape"); await expect(trigger).toBeFocused();
         await page.locator("#wireSearch").fill("Mail");
         const mail = page.locator('.wire-search-hit[data-search-type=service] [data-icon-role="service:mail"]').first();
+        try { await expect(mail).toBeVisible(); } catch (error) {
+            // Failure detail only: Search's public state and result counts by type, never query text or hits.
+            const state = JSON.stringify(await page.evaluate(() => {
+                const panel = document.getElementById("wireSearchPanel"), types = {};
+                for (const hit of document.querySelectorAll(".wire-search-hit")) types[hit.dataset.searchType] = (types[hit.dataset.searchType] ?? 0) + 1;
+                return { state: panel?.dataset.searchState ?? null, panelHidden: panel?.hidden ?? null, hitTypes: types,
+                    retryShown: document.getElementById("wireSearchRetry")?.hidden === false };
+            }).catch(() => "unavailable"));
+            throw new Error(`${error.message}\nSearch state: ${state}`, { cause: error });
+        }
         await paint(mail,"--chart-service-mail-label","search");
     }
     if (output) await writeFile(path.join(output,"glyphs.json"),JSON.stringify(rows,null,2));
