@@ -83,9 +83,8 @@ with the usual port and data folder, without development flags.
 1. Automatic checks are on by default. To check now, open **Settings > General**
    and choose **Check for updates**. This works even if you turned automatic
    checks off.
-2. To install future stable releases without a click, turn on **Install stable
-   releases automatically**. Otherwise choose **Update and restart** in General
-   or in the notification above the account on desktop.
+2. When a release is available, choose **Update and restart** in General or in
+   the notification above the account on desktop.
 
 **Dismiss** hides the notification; the update stays available in General.
 
@@ -137,7 +136,9 @@ GitHub hasn't set a limit.
 
 The v0.1.6 release launcher keeps a separate, versioned automatic-install
 preference in the original installation journal. Existing automatic checks
-never grant installation. With an awake browser tab, WIRE checks unfinished
+never grant installation. General identifies a previously enabled automatic
+installation beneath the checks switch. Turning the switch off withdraws both
+choices; turning it on enables only background checks. With an awake browser tab, WIRE checks unfinished
 work across the installation before using the same staged restart as a
 manual update. A failed build or unconfirmed install isn't retried
 automatically for the same commit. The `main` development channel and
@@ -463,6 +464,7 @@ address and verifies its bytes. It doesn't update your installation.
 | `legacy-handoff` | A genuine v0.1.1 launcher serving v0.1.2 cannot reverify v0.1.3. Checks that an external stage cannot activate, then starts the unchanged slot under a reviewed owner and installs v0.1.3 through the user's explicit Update action. |
 | `release` | On Windows with Edge Stable and Playwright Chromium, installs a simulated public docs-only release on an already-updated clone, across three pages in two browsers. Checks the unchanged second instance, release notes, guide image, saved report and settings. No GitHub writes. |
 | `release-sleep` | Three open tabs lose their check and status replies. They must reconnect without repeating the check. One click in the release reader updates them and the other ready pages; a clean frozen Guide catches up at its original address on wake. A frozen tab with an unfinished Settings edit blocks the next restart and keeps the edit. |
+| `release-upgrade` | Original v0.1.7 launcher and browser, with background checks on. A local fixture publishes the committed candidate as v0.1.8 after the first check. The notice must arrive unprompted; one reader click must reopen the reader and saved report on the verified candidate. |
 | `1` | **Update and restart** in Settings, then verifies that the reloaded browser runs the new build. Needs Microsoft Edge Stable on Windows, or Playwright Chromium on WSL. |
 | `reloaded` | Settings and Analyze in two windows of the same browser profile. It replaces the disposable starter, reloads Analyze during a read, checks a missing readiness acknowledgment in both windows, then verifies each window's original destination after one restart. |
 | `manual` | Lets you try the update yourself on Windows or WSL. |

@@ -7,8 +7,12 @@ export const settingsStyles = `
 #usageCountReasons li+li{margin-top:4px}
 .release-reader>header,.release-meta{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap}
 .release-reader>header{margin:16px 0 8px}
-.release-meta{color:var(--muted);font-size:var(--type-small);border-bottom:1px solid var(--surface-divider);padding-bottom:16px}
+.release-meta{justify-content:space-between;color:var(--muted);font-size:var(--type-small);border-bottom:1px solid var(--surface-divider);padding-bottom:var(--space-md);margin-bottom:var(--space-sm)}
+.release-meta>div{display:flex;align-items:baseline;gap:4px var(--space-md);flex-wrap:wrap}
+.release-meta strong{color:var(--ink)}
+.release-meta button{display:inline-grid;place-items:center;text-align:center}
 #releaseNotesBody{max-width:68ch;margin:20px 0;overflow-wrap:anywhere}
+#releaseNotesBody:empty{display:none}
 #releaseNotesBody h3{margin:20px 0 6px}
 #releaseNotesBody ul{padding-inline-start:1.4em}
 :is(.release-reader,.app-version-card,.app-update-copy) .navigation-action{display:inline-flex;align-items:center;gap:var(--pill-gap);min-height:44px;max-width:100%;color:var(--ink);font:var(--weight-medium) var(--type-control)/var(--leading-control) var(--font);overflow-wrap:anywhere}
@@ -53,6 +57,7 @@ button.app-update-action {--pill-fill:var(--update-fill);--pill-ink:var(--update
 [data-settings-section=general] .settings-actions {margin-top:0}
 [data-settings-section=general] .settings-task-row.app-version-card {display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-md);padding:var(--space-md);border:1px solid var(--surface-edge);border-radius:var(--radius)}
 .app-version-card .settings-row-copy {flex:1 1 12rem}
+#appUpdateAutoRow.settings-task-row{grid-template-columns:minmax(0,1fr) auto;align-items:center}
 #appUpdateFence {box-sizing:border-box;width:min(21rem,calc(100vw - 2rem));padding:var(--space-lg);border:1px solid var(--rule);border-radius:var(--radius-dialog);color:var(--ink);background:var(--paper)}
 #appUpdateFence:focus-visible {outline:2px solid var(--focus);outline-offset:-2px}
 @media(forced-colors:active) {#appUpdateFence:focus-visible {outline-color:Highlight}}

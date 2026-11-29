@@ -24,18 +24,20 @@ const hash = bytes => createHash("sha256").update(bytes).digest("hex");
 const handsOn = process.env.WIRE_UPDATE_BROWSER === "manual";
 const sleepingGuide = process.env.WIRE_UPDATE_BROWSER === "release-sleep";
 const discoveryOnly = process.env.WIRE_UPDATE_BROWSER === "release-discovery";
+const previousRelease = process.env.WIRE_UPDATE_BROWSER === "release-upgrade";
 const automaticInstall = process.env.WIRE_UPDATE_BROWSER === "release-install";
 const serviceRestart = process.env.WIRE_UPDATE_BROWSER === "release-service-restart";
 const feedLimit = process.env.WIRE_UPDATE_BROWSER === "release-limit";
 const resilience = process.env.WIRE_UPDATE_BROWSER === "release-resilience";
 const launcherRollout = process.env.WIRE_UPDATE_BROWSER === "launcher-rollout";
 const legacyHandoff = process.env.WIRE_UPDATE_BROWSER === "legacy-handoff";
-const releaseJourney = sleepingGuide || discoveryOnly || automaticInstall || serviceRestart || feedLimit || resilience || process.env.WIRE_UPDATE_BROWSER === "release";
+const releaseJourney = sleepingGuide || discoveryOnly || previousRelease || automaticInstall || serviceRestart || feedLimit || resilience || process.env.WIRE_UPDATE_BROWSER === "release";
 const adapterBridge = process.env.WIRE_UPDATE_BROWSER === "adapter-bridge";
 const adapterBase = "83a6040065072acdf5e8984d8450bd3b4b8cf42e";
 const rolloutBase = "4d700dbf0d5efd16f4f1a78de0d4bc6c47d893da"; // v0.1.2
 const legacyBase = "0529f452449f7eba74548905097f96733587b8e6"; // v0.1.1
 const publishedTarget = "a34036404d7dcc6e6041fc6e4abfb30a6f2faea6"; // v0.1.3
+const noticeBase = "ad215d6b40a90929b376e711ddff7870eff13f1d"; // v0.1.7
 
 // An oversized binary attachment is not a missing model round. The new journal
 // collector counts the two receipts; the old collector withheld the whole total.
@@ -71,13 +73,14 @@ async function seedAdapterJournal({ appDbPath, sessionRoot }) {
 // Slow by design: install locked dependencies and build two full copies of WIRE,
 // not a replacement server or mock health endpoint. Use only a synthetic source.
 test(discoveryOnly ? "open WIRE tabs discover a stable release published after their first automatic check"
+    : previousRelease ? "v0.1.7 notifies already-open tabs and installs the candidate from its release reader"
     : automaticInstall ? "open WIRE tabs defer automatic installation until work is finished and return to the verified release"
     : serviceRestart ? "an awake original WIRE document discovers a release after an operator restarts the same instance"
     : resilience ? "a failed recheck preserves verified notes; only a newly verified Latest release can be installed"
     : feedLimit ? "a manual release check explains a shared GitHub limit until the next permitted check"
     : launcherRollout ? "a clean v0.1.2 installation starts its verified updated launcher without losing Automatic Off"
     : legacyHandoff ? "a supervised ordinary v0.1.2 start installs reviewed v0.1.3 without adopting an external stage"
-    : "full WIRE clone updates on the original address and reopens the same saved report", { timeout: handsOn ? 25 * 60000 : automaticInstall ? 10 * 60000 : discoveryOnly || serviceRestart ? 8 * 60000 : 300000 }, async t => {
+    : "full WIRE clone updates on the original address and reopens the same saved report", { timeout: handsOn ? 25 * 60000 : automaticInstall || previousRelease ? 10 * 60000 : discoveryOnly || serviceRestart ? 8 * 60000 : 300000 }, async t => {
     const temp = await mkdtemp(path.join(os.tmpdir(), "wire-full-update-"));
     const origin = path.join(temp, "origin"), store = path.join(temp, "store");
     // A nested Windows install puts Git's pack-<hash>.keep beyond MAX_PATH in the stage.
@@ -104,19 +107,19 @@ test(discoveryOnly ? "open WIRE tabs discover a stable release published after t
     await mkdir(origin);
     const guideText = title => `# Fixture guide\n\n## Reading updates\n\n${title}\n\n![Release illustration](images/example.svg)\n`;
     const guideImage = width => `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="16"><rect width="${width}" height="16" fill="teal"/></svg>`;
-    if (releaseJourney) {
+    if (releaseJourney && !previousRelease) {
         await mkdir(path.join(origin,"docs","images"),{recursive:true});
         await writeFile(path.join(origin,"docs","README.md"),guideText("Installed guide before update."));
         await writeFile(path.join(origin,"docs","images","example.svg"),guideImage(32));
     }
     // Only committed source is an eligible integration input. No ignored assets,
     // working directories, Git credentials, node_modules, or private data.
-    const targetCommit = legacyHandoff ? publishedTarget : (adapterBridge || launcherRollout) && await git(project, "rev-parse", "HEAD^{commit}");
-    if (adapterBridge || launcherRollout || legacyHandoff) {
+    const targetCommit = legacyHandoff ? publishedTarget : (adapterBridge || launcherRollout || previousRelease) && await git(project, "rev-parse", "HEAD^{commit}");
+    if (adapterBridge || launcherRollout || legacyHandoff || previousRelease) {
         // Transfer only the candidate ancestry into the private origin. No live remote or branch is changed.
         await git(origin, "init", "-qb", "main");
         await git(origin, "fetch", "--quiet", "--no-tags", project, targetCommit);
-        const from = legacyHandoff ? legacyBase : launcherRollout ? rolloutBase : adapterBase;
+        const from = previousRelease ? noticeBase : legacyHandoff ? legacyBase : launcherRollout ? rolloutBase : adapterBase;
         await git(origin, "merge-base", "--is-ancestor", from, targetCommit);
         await git(origin, "merge", "--ff-only", from);
     } else {
@@ -136,7 +139,7 @@ test(discoveryOnly ? "open WIRE tabs discover a stable release published after t
     await exec(process.execPath, [npm, "run", "build"], { cwd: root, env });
 
     const context = { dataDir: store };
-    if (launcherRollout || legacyHandoff || automaticInstall) {
+    if (launcherRollout || legacyHandoff || automaticInstall || previousRelease) {
         Object.assign(env, { HOME: temp, USERPROFILE: temp, LOCALAPPDATA: temp, APPDATA: temp, GIT_ALLOW_PROTOCOL: "file" });
         await sessionStorage(context).write({ ...initialSessionState(), wire: "signed-in" });
     }
@@ -370,8 +373,7 @@ test(discoveryOnly ? "open WIRE tabs discover a stable release published after t
             page.on("request", r => { if (r.url() === url + "api/app-update") actions.push(r.postDataJSON().action); });
             await page.goto(url + "settings"); await expect(page.locator("#appUpdateCheck")).toBeEnabled();
             await expect(page.locator("#appUpdateAuto")).not.toBeChecked();
-            await expect(page.locator("#appInstallAuto")).toBeVisible();
-            await expect(page.locator("#appInstallAuto")).toBeDisabled();
+            await expect(page.locator('[data-settings-section="general"]').getByRole("switch")).toHaveCount(1);
             assert.ok(await page.evaluate(entry => performance.getEntriesByName(location.origin + entry).length > 0, after.clientEntry));
             const start = Date.now(), response = page.waitForResponse(r => r.url() === url + "api/app-update" && r.request().postDataJSON().action === "check");
             await page.locator("#appUpdateCheck").click();
@@ -543,7 +545,10 @@ test(discoveryOnly ? "open WIRE tabs discover a stable release published after t
                 // Staging confirms the offer initially, but publication changes during the build.
                 await writeFile(feed, JSON.stringify({...release,withdrawAfterRead:"https://github.com/likamrat/wire/releases/tag/v1.0.0",apiBlocked:true}));
                 await page.locator("#appUpdateAuto").check();
-                await page.locator("#appInstallAuto").check();
+                await expect(page.locator("#appUpdateAuto")).toBeEnabled();
+                cap = await getPage();
+                assert.equal((await update("install-preference-v1",{enabled:true})).installWhenSafeV1,true);
+                await post("api/app-update/release-panel",{});
                 await expect(page.locator("#appUpdateHeading")).toHaveText("Update not installed",{timeout:90000});
                 await expect(page.locator("#appUpdateStatus")).toContainText(/changed/i);
                 assert.equal((await health()).build,base);
@@ -555,7 +560,7 @@ test(discoveryOnly ? "open WIRE tabs discover a stable release published after t
                 await writeFile(feed, JSON.stringify({...JSON.parse(await readFile(feed,"utf8")),apiBlocked:true}));
                 await check.click(); await expect(page.locator("#appUpdateStatus")).toHaveText("WIRE v1.0.2 is available.");
                 await page.locator("#availableReleaseNotes").click();
-                await expect(page.locator("#releaseNotesBody")).toContainText("Release notes aren't available in WIRE.");
+                await expect(page.locator("#releaseNotesBody")).toBeEmpty();
                 await expect(page.locator("#releaseReaderGitHub")).toHaveAttribute("href","https://github.com/likamrat/wire/releases/tag/v1.0.2");
                 await page.locator("#releaseReaderApply").click();
                 await expect(page.locator("#appUpdateHeading")).toHaveText("WIRE updated to v1.0.2",{timeout:90000});
@@ -566,8 +571,14 @@ test(discoveryOnly ? "open WIRE tabs discover a stable release published after t
             } finally { await browser.close(); }
             return;
         }
-        if (discoveryOnly || feedLimit || automaticInstall) {
-            await publish("v1.0.0", base, "Installed fixture release.");
+        if (discoveryOnly || feedLimit || automaticInstall || previousRelease) {
+            const installedTag = previousRelease ? "v0.1.7" : "v1.0.0", offeredTag = previousRelease ? "v0.1.8" : "v1.0.1";
+            await publish(installedTag, base, "Installed fixture release.");
+            // Seed the consent an earlier WIRE version explicitly saved.
+            if (automaticInstall) {
+                assert.equal((await update("install-preference-v1",{enabled:true})).installWhenSafeV1,true);
+                await post("api/app-update/release-panel",{});
+            }
             const browser = await chromium.launch({ channel: process.platform === "win32" ? "msedge" : undefined });
             try {
                 const settings = await browser.newPage(feedLimit ? { timezoneId: "America/Los_Angeles", locale: "en-US" } : {}),
@@ -579,7 +590,7 @@ test(discoveryOnly ? "open WIRE tabs discover a stable release published after t
                 });
                 await Promise.all([settings.goto(url + "settings"), peer.goto(url + "settings")]);
                 for (const page of [settings, peer]) {
-                    await expect(page.locator("#appUpdateVersion")).toHaveText("WIRE v1.0.0");
+                    await expect(page.locator("#appUpdateVersion")).toHaveText(`WIRE ${installedTag}`);
                     await expect(page.locator("#appUpdateStatus")).toContainText("Up to date. Last checked");
                     await expect(page.locator("#appUpdateNotice")).toBeHidden();
                 }
@@ -588,9 +599,8 @@ test(discoveryOnly ? "open WIRE tabs discover a stable release published after t
                 const identity = automaticInstall && await storeIdentity(store);
                 const reportUrl = url + "reports?bundle=" + bundle.bundleId, sourceUrl = url + "settings?section=connection";
                 if (automaticInstall) {
-                    await expect(settings.locator("#appInstallAuto")).not.toBeChecked();
-                    await settings.getByRole("switch", {name:"Install stable releases automatically"}).check();
-                    await expect(peer.locator("#appInstallAuto")).toBeChecked();
+                    await expect(settings.locator("#appUpdateAuto")).toBeChecked();
+                    await expect(peer.locator("#appUpdateAutoHelp")).toContainText("Automatic installation is on.");
                     await Promise.all([settings.goto(sourceUrl), peer.goto(reportUrl)]);
                     await expect(peer.locator("#savedReportReader h1")).toBeVisible();
                     await settings.locator("#collectionWindow-control").click();
@@ -617,17 +627,45 @@ test(discoveryOnly ? "open WIRE tabs discover a stable release published after t
                     assert.equal((await update("auto-check")).lastChecked, last);
                     assert.equal(await readFile(path.join(temp, "feed-reads"), "utf8"), "read\nread\n");
                 }
-                await writeFile(path.join(origin, "docs", "README.md"), guideText("Next stable guide."));
-                if (automaticInstall) await appendFile(path.join(origin, "web", "browser-entry.mjs"), '\ndocument.documentElement.dataset.wireFixtureBuild = "updated";\n');
-                await git(origin, "commit", "-qam", "Fixture release change");
+                if (previousRelease) {
+                    await peer.goto(reportUrl);
+                    await expect(peer.locator("#savedReportReader h1")).toBeVisible();
+                    await git(origin, "merge", "--ff-only", targetCommit);
+                } else {
+                    await writeFile(path.join(origin, "docs", "README.md"), guideText("Next stable guide."));
+                    if (automaticInstall) await appendFile(path.join(origin, "web", "browser-entry.mjs"), '\ndocument.documentElement.dataset.wireFixtureBuild = "updated";\n');
+                    await git(origin, "commit", "-qam", "Fixture release change");
+                }
                 const target = await git(origin, "rev-parse", "HEAD");
-                await publish("v1.0.1", target, "Revised release guidance.");
+                await publish(offeredTag, target, "Revised release guidance.");
                 const published = performance.now();
                 if (feedLimit) {
                     await delay(Math.max(0, retryAt - Date.now()));
                     await settings.locator("#appUpdateCheck").click();
                 }
                 await expect(settings.locator("#appUpdateNotice")).toBeVisible({ timeout: 310000 });
+                if (previousRelease) {
+                    assert.equal(base,noticeBase); assert.equal(target,targetCommit);
+                    await expect(peer.locator("#appUpdateHeading")).toHaveText(`WIRE ${offeredTag} is available`);
+                    assert.ok(actions.every(action=>["status","auto-check"].includes(action)));
+                    const discoveryMs = Math.round(performance.now()-published), starts = stdout.match(/WIRE ready at /g).length;
+                    await settings.locator("#noticeReleaseNotes").click();
+                    await expect(settings.locator("#releaseNotesBody")).toContainText("Revised release guidance.");
+                    const readerUrl = settings.url();
+                    await settings.locator("#releaseReaderApply").click();
+                    for (const page of [settings,peer]) await expect(page.locator("#appUpdateHeading")).toHaveText(`WIRE updated to ${offeredTag}`,{timeout:120000});
+                    const running = await health();
+                    assert.equal(running.build,target); assert.notEqual(running.runtimeId,original.runtimeId);
+                    assert.notEqual(running.clientEntry,original.clientEntry);
+                    assert.deepEqual([settings.url(),peer.url()],[readerUrl,reportUrl]);
+                    await expect(settings.locator("#releaseReaderVersion")).toHaveText(offeredTag);
+                    await expect(peer.locator("#savedReportReader h1")).toBeVisible();
+                    assert.deepEqual(actions.filter(action=>!["status","auto-check"].includes(action)),["apply"]);
+                    assert.equal(stdout.match(/WIRE ready at /g).length,starts+1);
+                    await verifyPreserved();
+                    t.diagnostic(JSON.stringify({fixtureOnly:true,base,target,offeredTag,discoveryMs,manualChecks:0,manualApplies:1,reportPreserved:true}));
+                    return;
+                }
                 if (automaticInstall) {
                     const discoveryMs = Math.round(performance.now()-published);
                     for (const page of [settings,peer]) await expect(page.locator("#appUpdateHeading")).toHaveText("WIRE v1.0.1 is available");
@@ -650,14 +688,18 @@ test(discoveryOnly ? "open WIRE tabs discover a stable release published after t
                     await Promise.all([settings.goto("about:blank"),peer.goto("about:blank")]);
                     app.disconnect(); assert.equal(await ended,0,stderr);
                     launch(new URL(url).port); await until(()=>stdout.includes("ready at "+url));
-                    await settings.goto(url+"settings"); await expect(settings.locator("#appInstallAuto")).toBeChecked();
+                    await settings.goto(url+"settings"); await expect(settings.locator("#appUpdateAutoHelp")).toContainText("Automatic installation is on.");
                     await expect(settings.locator("#appUpdateVersion")).toHaveText("WIRE v1.0.1");
                     await peer.goto(reportUrl); await expect(peer.locator("#savedReportReader h1")).toBeVisible();
                     const restarted = await health(); assert.equal(restarted.build,target); assert.notEqual(restarted.runtimeId,switched.runtimeId);
                     await verifyPreserved(); assert.equal(await storeIdentity(store),identity);
                     assert.equal((await sessionStorage(context).read()).wire,"signed-in");
-                    await settings.locator("#appUpdateAuto").uncheck(); await expect(settings.locator("#appInstallAuto")).not.toBeChecked();
-                    await expect(settings.locator("#appInstallAuto")).toBeDisabled();
+                    await settings.locator("#appUpdateAuto").uncheck(); await expect(settings.locator("#appUpdateAuto")).toBeEnabled();
+                    await expect(settings.locator("#appUpdateAutoHelp")).not.toContainText("Automatic installation is on.");
+                    cap = await getPage();
+                    assert.equal((await update("status")).installWhenSafeV1,false);
+                    await settings.locator("#appUpdateAuto").check(); await expect(settings.locator("#appUpdateAuto")).toBeEnabled();
+                    assert.equal((await update("status")).installWhenSafeV1,false);
                     t.diagnostic(JSON.stringify({fixtureOnly:true,discoveryMs,port:new URL(url).port,base,target,client:switched.clientEntry,
                         automaticInstalls:1,manualChecks:0,manualApplies:0,dirtyEditResolved:true,normalRestart:true,reportAndGrantsPreserved:true}));
                     return;

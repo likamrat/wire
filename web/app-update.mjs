@@ -47,7 +47,7 @@ export function mountAppUpdate({ capability, blocked, loadedEntry, runtimeId, fo
     let panelVerified = false, unfinishedAtSuspension = false, restoredReceipt = false, lifetime = 0;
     let parked = false, presenceSequence = 0, checkingWake = false, wakeTimer;
     let originalBuild, discoveryTicket, observer, observedToken, deferredAccess, locallyDismissed;
-    let probing = false, nextProbe = 0, installWait = "", attemptedHere, pendingInstall, announced;
+    let probing = false, nextProbe = 0, installWait = "", attemptedHere, announced;
     const automaticOffer = () => !observer && coordination && state?.automatic && state.installWhenSafeV1 === true
         && state.phase === "available" && state.availableRelease?.commit === state.candidate && sha(state.candidate)
         && !state.autoAttempted && attemptedHere !== state.candidate;
@@ -77,11 +77,13 @@ export function mountAppUpdate({ capability, blocked, loadedEntry, runtimeId, fo
             $("releaseReaderStatus").textContent = record ? record === installed ? "Installed version" : unconfirmed ? "Previously verified release" : "Available update"
                 : !state || state.phase === "checking" ? "Reading release information…" : "These notes are not available for this installation.";
             const github = $("releaseReaderGitHub"); github.hidden = !record;
-            if (record) github.href = record.url; else github.removeAttribute("href");
+            if (record) {
+                github.href = record.url;
+                github.querySelector("span").textContent = `Read ${record.tag} release notes on GitHub`;
+            } else github.removeAttribute("href");
             const body = $("releaseNotesBody");
             if (notesText !== record?.notes) {
                 body.replaceChildren(); notesText = record?.notes;
-                if (record && !notesText) body.textContent = "Release notes aren't available in WIRE. View the official release on GitHub.";
                 let list;
                 for (const line of (notesText ?? "").split(/\r?\n/)) {
                     if (!line.trim() || /^## What's new in v[\d.]+\s*$/i.test(line)) continue;
@@ -123,10 +125,10 @@ export function mountAppUpdate({ capability, blocked, loadedEntry, runtimeId, fo
         manual.disabled = Boolean(observer) || busy || Boolean(expected) || updating || manualMode;
         automatic.disabled = manual.disabled || !state?.supported;
         automatic.checked = !manualMode && (pendingPreference ?? state?.automatic === true);
-        $("appInstallAutoRow").hidden = !state?.supported || manualMode || typeof state.installWhenSafeV1 !== "boolean";
-        const install = $("appInstallAuto");
-        install.disabled = automatic.disabled || !state?.automatic;
-        install.checked = !manualMode && (pendingInstall ?? state?.installWhenSafeV1 === true);
+        const checkHelp = state?.automatic && state.installWhenSafeV1 === true
+            ? "Automatic installation is on. Turn this off to stop background checks and automatic installs."
+            : "Check in the background. You can still check manually when this is off.";
+        if ($("appUpdateAutoHelp").textContent !== checkHelp) $("appUpdateAutoHelp").textContent = checkHelp;
         const checking = feedback === checkingMessage || state?.phase === "checking";
         manual.setAttribute("aria-busy", String(manualChecking));
         manual.querySelector(".check-action-pending").hidden = !manualChecking;
@@ -233,10 +235,9 @@ export function mountAppUpdate({ capability, blocked, loadedEntry, runtimeId, fo
         const returnFocus = action === "check" && document.activeElement === manual;
         const previousCandidate = state?.candidate;
         manualChecking = action === "check";
-        changingPreferences = action === "preferences" || action === "install-preference-v1";
+        changingPreferences = action === "preferences";
         busy = true; feedback = ["check", "auto-check"].includes(action) ? checkingMessage : "";
         if (action === "preferences") { pendingPreference = fields.enabled; feedback = "Saving update preferences…"; }
-        if (action === "install-preference-v1") { pendingInstall = fields.enabled; feedback = "Saving update preferences…"; }
         clearTimeout(scheduleTimer); render();
         const minimum = manualChecking && new Promise(resolve => {
             const timer = setTimeout(resolve, minManualCheckMs);
@@ -278,7 +279,7 @@ export function mountAppUpdate({ capability, blocked, loadedEntry, runtimeId, fo
                 ? Math.min(15000, Math.max(1000, statusRetryDelay * 2)) : 0;
             feedback = error.refused ? error.message : "Update status could not be confirmed. Check again when WIRE is available.";
         } finally {
-            pendingPreference = pendingInstall = undefined;
+            pendingPreference = undefined;
             endCheckFeedback = undefined; manualChecking = changingPreferences = false;
             if (feedback === checkingMessage || feedback === "Saving update preferences…") feedback = "";
             busy = false;
@@ -618,7 +619,10 @@ export function mountAppUpdate({ capability, blocked, loadedEntry, runtimeId, fo
         if (e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
         e.preventDefault();
         const record = id === "installedReleaseNotes" ? state?.installedRelease : state?.availableRelease;
-        if (record && !expected) openNotes(record.tag);
+        if (record && !expected) {
+            $(id).focus({preventScroll:true});
+            openNotes(record.tag, id);
+        }
     });
     $("appUpdateRecover").addEventListener("click", () => void recover(0, "", true));
     $("appUpdateDismiss").addEventListener("click", () => {
@@ -642,7 +646,6 @@ export function mountAppUpdate({ capability, blocked, loadedEntry, runtimeId, fo
         else void run(state?.supported ? "check" : "status");
     });
     automatic.addEventListener("change", () => void run("preferences", { enabled: automatic.checked }));
-    $("appInstallAuto").addEventListener("change", () => void run("install-preference-v1", { enabled: $("appInstallAuto").checked }));
     try {
         const saved = sessionStorage.getItem(receiptKey);
         if (saved) {

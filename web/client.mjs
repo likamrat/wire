@@ -1876,6 +1876,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     function renderSettingsNavigation() {
         const section = workspaceState.route.view === "settings" ? settingsNavigation.resolve(workspaceState.route).section : "connection";
         appUpdate?.showNotes(section === "release-notes" ? workspaceState.route.release ?? "" : null);
+        if (section === "release-notes") setText($("releaseReaderBack").querySelector("span"),
+            releaseNotesTrigger() === "noticeReleaseNotes" ? "Back" : "General");
         $("settingsGeneralBack").hidden = workspaceState.route.view !== "settings"
             || history.state?.evidenceView?.generalShortcut !== section || history.state?.wireAccess?.owner !== historyOwner;
         collectionSettings?.setSection(workspaceState.route.view === "settings" ? section : null, workspaceState.route.setting);
@@ -3284,7 +3286,10 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         analysisNavigations.set(key, { query, publication });
         return key;
     }
-    function rememberRoute(next, replace = false, generalShortcut) {
+    function releaseNotesTrigger() {
+        return history.state?.wireAccess?.owner === historyOwner ? history.state.evidenceView?.releaseNotesTrigger : undefined;
+    }
+    function rememberRoute(next, replace = false, { generalShortcut, notesTrigger } = {}) {
         const publication = api.publicationToken();
         if (!publication || clearingAccess) return;
         const analysisQuery = Object.hasOwn(next, "analysisQuery") ? next.analysisQuery : semanticQuery;
@@ -3317,6 +3322,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const navigationState = { ...history.state, wireAccess: { owner: historyOwner, epoch: publication.epoch, runtimeId: api.accessState().runtimeId, generation: publication.generation },
             evidenceView: { url, privateKey, analysisKey, position: historyPosition, viewScope: safeScope ? viewScope : undefined, unavailableSelection: incomingNavigationError ? true : undefined,
             generalShortcut: next.view === "settings" && !next.setting && (generalShortcut || previousShortcut === next.section) ? next.section : undefined,
+            releaseNotesTrigger: next.view === "settings" && next.section === "release-notes" ? notesTrigger ?? (replace ? releaseNotesTrigger() : undefined) : undefined,
             sidebarEntry: next.view === "request" ? (next.sidebarEntry ?? history.state?.evidenceView?.sidebarEntry) : undefined,
             sidebarRestoration: next.view === "request" || next.inspect ? sidebarHistoryMode ?? history.state?.evidenceView?.sidebarRestoration : undefined,
             savedEntry: next.savedEntry, savedAuthority: next.savedAuthority } };
@@ -3361,7 +3367,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 next = { ...next, returnToResults: workspaceState.route.returnToResults };
         }
         const originPosition = historyPosition;
-        rememberRoute(next, replace, options.generalShortcut);
+        rememberRoute(next, replace, options);
         return applyRoute(next, { ...options, originPosition });
     }
     function link(label, view, changes = {}, cls = "") {
@@ -4456,6 +4462,11 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             ? { position, navigation, intent } : null;
         const finishNavigation = (loaded = true) => {
             if (!loaded || navigation !== workspaceState.navigationGeneration || intent !== workspaceState.readingIntent) return;
+            if (restorePosition && previousRoute.section === "release-notes" && ["noticeReleaseNotes","availableReleaseNotes","installedReleaseNotes"].includes(position?.focus?.id)
+                && $(position.focus.id).checkVisibility()) {
+                restoreReading(position);
+                return;
+            }
             if (trendReturn && workspaceState.route.view === "analyze" && semanticQuery === trendReturn.origin.analysisQuery
                 && readingKey(workspaceState.route) === readingKey(trendReturn.origin)) {
                 restoreReading(trendReturn.reading);
@@ -11657,6 +11668,10 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     document.querySelectorAll("[data-settings-link]").forEach(node => node.addEventListener("click", event => {
         if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
         event.preventDefault();
+        if (node.id === "releaseReaderBack" && releaseNotesTrigger()) {
+            if (!appUpdate?.locked()) history.back();
+            return;
+        }
         const target = readRoute(node.getAttribute("href"), null);
         const changes = { section: target.section, setting: target.setting, issues: undefined };
         if (target.view === "analyze" && target.origins) Object.assign(changes, { origins: target.origins, page: undefined });
@@ -12553,7 +12568,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     const formatChecked = (value, exact = false) => (exact ? time.formatTime : time.formatMoment)(new Date(value).toISOString(), viewerTime);
     appUpdate = assessmentFactories.mountAppUpdate?.({ capability, formatChecked,
         readDiscovery: input => api("/api/app-update/discovery", input),
-        openNotes: tag => navigate({view:"settings", section:"release-notes", release:tag}), blocked(automatic) {
+        openNotes: (tag, notesTrigger) => navigate({view:"settings", section:"release-notes", release:tag}, false, {notesTrigger}), blocked(automatic) {
         const report = reportJourney?.snapshot();
         if (collectionSettings?.hasDraft() || sourceSettings?.hasDraft() || assessmentUI?.hasUnfinishedChange()) {
             return { kind: "settings", message: "Save or cancel your Settings changes and resolve any unconfirmed changes before updating." };
