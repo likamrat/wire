@@ -99,6 +99,8 @@ home directory of the user running WIRE: `data.db` and `session-state`.
 - In WSL, these defaults don't automatically locate a Windows user's source.
   Enter the actual paths in **Settings > Sources**; WSL can qualify Windows drive paths
   or their mounted equivalents.
+  If WIRE confirms that `data.db` is missing from the distribution's own filesystem,
+  Settings keeps the path editable. Correct it and approve again.
 - **Browse** asks the WIRE host to open its own chooser: a file for **Metadata
   database**, filtered to `data.db` on Windows, and a folder for **Chat history
   folder**. The browser sends only which field to fill, never a path to list.

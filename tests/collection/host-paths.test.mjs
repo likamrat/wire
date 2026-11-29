@@ -68,3 +68,22 @@ test("ordinary WSL Linux files stay POSIX and cannot adopt Windows registrations
     assert.equal(paths.same("/home/example/report.html", "C:\\store\\report.html"), false);
     assert.deepEqual(calls, []);
 });
+
+test("WSL source review distinguishes an absent local file from a dangling link or unverified mount", () => {
+    const file = "/home/example/data.db";
+    const fail = (syscall, code) => { throw Object.assign(new Error("Fixture error"), { code, syscall, path: file }); };
+    const directory = dev => ({ dev, isDirectory: () => true });
+    for (const [type, parentDevice, entry, expected, code = "ENOENT"] of [
+        [0xef53, 1, undefined, true], [0xef53, 1, { isSymbolicLink: () => true }, false],
+        [0xef53, 2, undefined, false], [0x01021997, 1, undefined, false], [0xef53, 1, undefined, false, "EACCES"],
+    ]) {
+        const { paths } = wsl({ realpath: value => value === file ? fail("realpath", code) : value,
+            statfs: value => value === file ? fail("statfs", code) : { type },
+            lstat: value => value === file ? entry : directory(value === "/" ? 1 : parentDevice) });
+        assert.throws(() => paths.windowsSource(file), error => {
+            assert.equal(error.code, "host_path_unavailable");
+            assert.equal(paths.missingLocalSource(file, error), expected);
+            return true;
+        });
+    }
+});

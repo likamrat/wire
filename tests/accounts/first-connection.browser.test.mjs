@@ -1502,16 +1502,19 @@ test("an interrupted first approval stays in Settings for read-current recovery 
     });
 
     test("packaged source review keeps pre-write refusal editable; recorder status never offers a blocked write", { timeout: 30000 }, async t => {
-        const { page, runtime, mutations } = await setup(t, { frontend: "react" });
+        const { page, context, runtime, mutations } = await setup(t, { frontend: "react" });
         await page.goto(runtime.url); await ready(page);
         await page.locator("#welcomeReviewSource").click();
         await expect(page.locator("#connectionSourceToggle")).toBeFocused();
         const database = page.locator("#sourceDatabase"), selected = await database.inputValue();
-        await database.fill(path.join(path.dirname(selected), "absent", "data.db"));
+        const missing = path.join(path.dirname(selected), "absent", "data.db");
+        await database.fill(missing);
         await page.locator("#connectCollection").click();
         await expect(page.locator("#settingsMessage")).toContainText("Settings were not saved.");
         await expect(page.locator("#reloadSettings")).toBeHidden();
+        await expect(database).toHaveValue(missing);
         assert.equal((await runtime.collector.status()).config, null);
+        await assert.rejects(fs.access(path.join(context.dataDir, "collector", "config.json")), { code: "ENOENT" });
         await database.fill(selected);
         await page.locator("#connectCollection").click();
         await expect(page.locator("#firstCollectionActivity")).toBeVisible();
