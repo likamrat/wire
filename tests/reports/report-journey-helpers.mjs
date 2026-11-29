@@ -26,6 +26,8 @@ export async function chooseLandingReportDates(page, label) {
 
 export async function openReportSettings(page) {
     if (await page.locator("#reportSettingsDrawer[open]").count()) return;
+    // The drawer opens before its preview renders; only then does the report's own Settings link replace the fallback.
+    await page.locator("iframe[title='Prepared report']").waitFor({ state: "attached" });
     const mode = page.locator("#preparedReportView");
     if (await mode.count() && await mode.inputValue() === "report")
         await page.frameLocator("iframe[title='Prepared report']").getByRole("link", { name: "Settings", exact: true }).click();

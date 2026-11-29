@@ -1200,7 +1200,7 @@ test("enforced React activity caps the home preview while keeping the full reque
     await page.goto(runtime.url); await ready(page);
     await expect(page.locator("#welcomeReviewSource")).toBeVisible();
     await page.locator("#welcomeReviewSource").click(); await page.locator("#connectCollection").click();
-    await expect(page.locator("#settingsMessage")).toHaveText("Source approved.");
+    await expect(page.locator("#settingsMessage")).toHaveText("Source connected. Token records are off because WIRE couldn't identify the Copilot account.");
     await navigateMain(page, "analyze"); await ready(page);
     assert.equal(mutations.filter(m => m.path === "/api/collection/configure").length, 1);
     await expect(page.locator("#activityList .request-row")).toHaveCount(2);
