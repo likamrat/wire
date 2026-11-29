@@ -116,6 +116,8 @@ test(`${frontend}: sidebar feedback prefills the GitHub new issue title and opti
     const title = panel.getByRole("textbox", { name: "Title", exact: true });
     const description = panel.getByRole("textbox", { name: "Description (optional)" });
     const openIssue = panel.getByRole("button", { name: "Open on GitHub" });
+    const proof = process.env.WIRE_FEEDBACK_PROOF;
+    if (proof) await mkdir(proof, { recursive: true });
     const summary = "Remember filters & dates #2";
     const example = "Please keep the filter visible.\nA&B #1 + 👋";
     const opens = [];
@@ -131,17 +133,42 @@ test(`${frontend}: sidebar feedback prefills the GitHub new issue title and opti
         if (layout === "collapsed") await page.getByRole("button", { name: "Collapse navigation" }).click();
         if (layout === "drawer") {
             await page.setViewportSize({ width: 375, height: 800 });
+            await page.evaluate(() => document.documentElement.style.fontSize = "150%");
             await page.locator("#navigationToggle").click();
         }
         await feedback.focus(); await page.keyboard.press("Enter");
         await expect(title).toBeFocused(); await expect(openIssue).toBeDisabled();
         const bounds = await panel.boundingBox(), anchor = await feedback.boundingBox();
-        assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= page.viewportSize().width + 1);
+        const viewportWidth = await page.evaluate(() => document.body.clientWidth);
+        assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= viewportWidth + 1,
+            `Dialog edges ${bounds.x}..${bounds.x + bounds.width} exceed the ${viewportWidth}px available width`);
         assert.ok(Math.abs(anchor.y - bounds.y - bounds.height - 6) < 2, JSON.stringify({ bounds, anchor }));
+        const [cancel, open] = await panel.getByRole("button").evaluateAll(nodes => nodes.map(node => {
+            const { x, y, width, height } = node.getBoundingClientRect(), face = getComputedStyle(node, "::before");
+            const label = document.createRange(); label.selectNodeContents(node);
+            const text = label.getBoundingClientRect();
+            return { x, y, width, height, faceWidth: face.width, faceHeight: face.height, labelTop: text.top - y,
+                fits: text.left >= x && text.right <= x + width };
+        }));
+        assert.ok(Math.abs(cancel.width - open.width) < 1 && cancel.height === open.height && open.height >= 44,
+            `Feedback hit areas: Cancel ${cancel.width}x${cancel.height}, Open on GitHub ${open.width}x${open.height}`);
+        assert.deepEqual([cancel.faceWidth, cancel.faceHeight, cancel.labelTop], [open.faceWidth, open.faceHeight, open.labelTop]);
+        assert.ok(cancel.fits && open.fits);
+        assert.ok(layout === "drawer" ? cancel.x === open.x && cancel.y + cancel.height < open.y
+            : cancel.y === open.y && cancel.x + cancel.width < open.x);
+        if (proof && frontend === "bundled" && theme === "dark") {
+            await panel.screenshot({ path: path.join(proof, `${layout}-dialog.png`) });
+            await page.screenshot({ path: path.join(proof, `${layout}-screen.png`) });
+        }
         await title.fill("   "); await expect(openIssue).toBeDisabled();
         if (layout === "expanded") await description.fill(example);
         await expect(openIssue).toBeDisabled();
         await title.fill(summary); await expect(openIssue).toBeEnabled();
+        const enabled = await openIssue.boundingBox();
+        assert.deepEqual([enabled.width, enabled.height], [open.width, open.height]);
+        if (proof && frontend === "bundled" && layout === "collapsed") {
+            await panel.screenshot({ path: path.join(proof, "enabled-dialog.png") });
+        }
         if (layout !== "drawer") {
             const [tab] = await Promise.all([page.context().waitForEvent("page"), openIssue.click()]);
             await expect(tab).toHaveTitle("Intercepted new issue");
