@@ -6751,10 +6751,11 @@ test("account-only production gate covers cross-origin documents, static redirec
     authBase = `http://localhost:${server.address().port}`;
     browser = await chromium.launch({ headless: true, chromiumSandbox: true });
     for (const next of ["return", "origin-commits", "auth-data", "static-data", "post-303", "post-307", "child", "coverage", "token-error", "token-redirect",
-        "self-preflight", "self-preflight-redirect", "self-manual-options", "soft-block",
+        "self-preflight", "self-preflight-late", "self-preflight-redirect", "self-manual-options", "soft-block",
         "allowed-before-headers", "allowed-after-headers", "allowed-http-failure", "soft-then-allowed-failure", "streamed-static"]) {
-        await t.test(next, async () => {
+        await t.test(next, async t => {
             mode = next; visits.length = 0;
+            const selfRead = mode === "self-preflight" || mode === "self-preflight-late";
             const context = await browser.newContext({ serviceWorkers: "block" }), page = await context.newPage();
             const tokenEndpoint = "https://login.microsoftonline.com/example-tenant/oauth2/v2.0/token";
             const scope = { abort: new AbortController(), firstPolicyBlock: null,
@@ -6813,6 +6814,17 @@ test("account-only production gate covers cross-origin documents, static redirec
                 for (const event of ["Network.loadingFailed", "Network.loadingFinished"]) protocol.on(event, ({ requestId, type }) => {
                     protocolTrace.push({ event, requestId, type });
                 });
+                if (["self-preflight-late", "self-preflight-redirect"].includes(mode)) {
+                    // Deliver Chromium's unchanged OPTIONS metadata only after the gate sees the request pause.
+                    const paused = Promise.withResolvers();
+                    protocol.on("Fetch.requestPaused", ({ request }) => {
+                        if (request.method === "OPTIONS" && new URL(request.url).pathname === "/me") paused.resolve();
+                    });
+                    const on = protocol.on.bind(protocol);
+                    t.mock.method(protocol, "on", (name, listener) => on(name, name !== "Network.requestWillBeSent" ? listener
+                        : event => event.request.method === "OPTIONS" && new URL(event.request.url).pathname === "/me"
+                            ? paused.promise.then(() => listener(event)) : listener(event)));
+                }
                 gate = await guardAccountOnlyRequests(protocol, { mainFrameId, getScope: () => scope, admit, stop,
                     observeResponse(_owner, entry) {
                         if (mode === "post-303" && entry.url === base + "/chat") {
@@ -6929,7 +6941,7 @@ test("account-only production gate covers cross-origin documents, static redirec
                             }
                             catch { return null; }
                         }, { url: authBase + "/me?$select=id", manual: mode === "self-manual-options" });
-                        assert.equal(status, mode === "self-preflight" ? 200 : null, JSON.stringify({ denied, seen, routed }));
+                        assert.equal(status, selfRead ? 200 : null, JSON.stringify({ denied, seen, routed }));
                     }
                 }
                 await page.waitForLoadState("networkidle", { timeout: 2000 });
@@ -6953,7 +6965,7 @@ test("account-only production gate covers cross-origin documents, static redirec
                     assert.deepEqual(denied, []);
                     const response = protocolTrace.find(row => row.path === "/fixture-stream.gif" && row.responseStatusCode === 200);
                     assert.ok(protocolTrace.some(row => row.event === "Network.loadingFinished" && row.requestId === response.networkId));
-                } else if (mode === "self-preflight") {
+                } else if (selfRead) {
                     assert.deepEqual(denied, [], JSON.stringify(protocolTrace));
                     assert.deepEqual(scope.accountSelfPreflight, { consumed: true, associated: true, requestContinued: true, responseContinued: true });
                     assert.deepEqual(scope.accountSelf, { routed: true, protocolConsumed: true, continued: true });
