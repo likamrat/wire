@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -74,20 +74,42 @@ test("the GUI Windows host keeps a managed release after its caller leaves and s
     const app = async (route, input, cap) => {
         const res = await fetch(origin + route, { signal: AbortSignal.timeout(2000), ...(input && { method: "POST", body: JSON.stringify(input),
             headers: { Origin: origin, "Content-Type": "application/json", "X-Board-Capability": cap } }) });
-        assert.ok(res.ok, `${route}: ${res.status}`);
+        if (!res.ok) {
+            const failure = await res.json();
+            assert.fail(`${route}: ${res.status}: ${failure.code ?? ""} ${failure.error ?? ""}`);
+        }
         return route === "/" ? res.text() : res.json();
     };
+    const optional = async work => {
+        try { return await work; } catch (error) { if (error.code !== "ENOENT") throw error; return null; }
+    };
     const boot = async () => {
+        const host = path.dirname(exe);
+        const previous = await optional(readFile(path.join(host, "owner"), "utf8"));
         // ShellExecute is the same GUI entry as a shortcut. This caller exits before the assertions.
         const pid = Number(await run(powershell, ["-NoProfile", "-NonInteractive", "-Command",
             "$i=New-Object Diagnostics.ProcessStartInfo; $i.FileName=$env:WIRE_TEST_GUI; $i.UseShellExecute=$true; [Diagnostics.Process]::Start($i).Id"]));
         assert.ok(pid > 0); started = true;
-        const deadline = Date.now() + 12000;
-        for (;;) {
-            try { if ((await app("/health")).build === revision) break; }
-            catch (e) { if (!["ECONNREFUSED", "ECONNRESET"].includes(e.cause?.code) && !e.message.includes("503")) throw e; }
-            assert.ok(Date.now() < deadline, "Managed service did not start"); await delay(80);
+        try {
+            // Writer health is visible before the launcher has verified the bundle and store.
+            await run(powershell, ["-NoProfile", "-NonInteractive", "-File", path.join(project, "tests", "release", "windows-host-readiness.ps1"),
+                "-OwnerPid", String(pid), "-HostDirectory", host, "-DeadlineMs", String(Date.now() + 12000),
+                ...(previous ? ["-PreviousGeneration", previous] : [])]);
+        } catch (error) {
+            const exists = async file => Boolean(await optional(stat(file)));
+            const journal = path.join(root, ".git", "wire-updates");
+            const [installation, child, collector, session, refusal] = await Promise.all([
+                exists(path.join(journal, "installation.sqlite")), exists(path.join(journal, "child.sqlite")),
+                exists(path.join(store, "collector.lock")), exists(path.join(store, "microsoft-session", "collector.lock")),
+                optional(readFile(path.join(host, "last-error.txt"), "utf8")),
+            ]);
+            let health;
+            try { health = (await app("/health")).build ?? "unmanaged"; }
+            catch (e) { health = e.cause?.code ?? e.message; }
+            t.diagnostic(`Host startup: ${JSON.stringify({ installation, child, collector, session, health, refusal })}`);
+            throw error;
         }
+        assert.equal((await app("/health")).build, revision);
         const capability = JSON.parse((await app("/")).match(/id="wireBootstrap"[^>]*>([^<]+)<\/script>/)[1]).capability;
         const status = await app("/api/app-update", { action: "status" }, capability);
         assert.equal(status.supported, true); assert.equal(status.installed, revision);
