@@ -168,6 +168,10 @@ test(discoveryOnly ? "open WIRE tabs discover a stable release published after t
         fetcher:async(url, init)=>{const api=new URL(url).hostname==="api.github.com";
         ${discoveryOnly || serviceRestart || launcherRollout || feedLimit || automaticInstall ? `if(!api || ${launcherRollout}) await appendFile(${JSON.stringify(path.join(temp, "feed-reads"))},${JSON.stringify(launcherRollout ? installation + "\n" : "read\n")});` : ""}
         try{const record=JSON.parse(await readFile(${JSON.stringify(feed)},'utf8'));
+        ${resilience ? `if(record.resetAfterSeconds) {
+            record.reset=Math.ceil(Date.now()/1000)+record.resetAfterSeconds;
+            await writeFile(${JSON.stringify(path.join(temp,"issued-reset"))},String(record.reset));
+        }` : ""}
         ${resilience ? `await appendFile(${JSON.stringify(path.join(temp, "discovery-log"))},(api?(record.apiBlocked?"notes:403":"notes:200"):(record.reset?"latest:403":"latest:302"))+"\\n");` : ""}
         if(record.reset || api && record.apiBlocked) return new Response(null,{status:403,headers:{'x-ratelimit-remaining':'0','x-ratelimit-reset':String(record.reset || Math.floor(Date.now()/1000)+3600)}});
         if(!api) {
@@ -521,7 +525,11 @@ test(discoveryOnly ? "open WIRE tabs discover a stable release published after t
                 await page.goto(url + "settings"); await check.click();
                 await expect(page.locator("#appUpdateHeading")).toHaveText("WIRE v1.0.1 is available");
                 const last = (await update("status")).lastChecked;
-                await writeFile(feed, JSON.stringify({...release, reset:Math.floor(Date.now()/1000)+6, apiBlocked:true}));
+                // The simulated service issues its future reset on response, after Git's
+                // preflight. Compare its actual header, not a deadline set before the click.
+                const blockFeed = () => writeFile(feed,JSON.stringify({...release,resetAfterSeconds:2,apiBlocked:true}));
+                const issuedReset = async () => Number(await readFile(path.join(temp,"issued-reset"),"utf8"))*1000;
+                await blockFeed();
                 // A second check in the same installation fails while the release API is blocked.
                 await update("check"); await post("api/app-update/release-panel",{});
                 await expect(page.locator("#appUpdateStatus")).toContainText(/previously verified.*v1\.0\.1/i);
@@ -529,18 +537,17 @@ test(discoveryOnly ? "open WIRE tabs discover a stable release published after t
                 await expect(page.locator("#releaseNotesBody")).toContainText("Reviewed guide correction.");
                 await expect(page.locator("#releaseReaderApply")).toBeHidden();
                 await page.goBack(); await expect(check).toBeVisible();
-                await delay(6100);
-                const reset = Math.floor(Date.now()/1000)+2;
-                await writeFile(feed, JSON.stringify({...release,reset,apiBlocked:true}));
+                await delay(Math.max(0, await issuedReset()-Date.now()));
                 const secondFailure = page.waitForResponse(r => r.url() === url+"api/app-update" && r.request().postDataJSON().action === "check");
                 await check.click();
                 const second = await (await secondFailure).json();
-                assert.equal(second.retryAt, reset*1000); assert.equal(second.lastChecked,last);
+                const resetAt = await issuedReset();
+                assert.equal(second.retryAt, resetAt); assert.equal(second.lastChecked,last);
                 await expect(page.locator("#appUpdateStatus")).toContainText(/previously verified.*v1\.0\.1/i);
                 cap = await getPage();
                 assert.equal((await update("status")).lastChecked,last); await post("api/app-update/release-panel",{});
                 await writeFile(feed, JSON.stringify({...release,apiBlocked:true}));
-                await delay(Math.max(0, reset*1000-Date.now())); await check.click();
+                await delay(Math.max(0, resetAt-Date.now())); await check.click();
                 await expect(apply).toBeEnabled(); await expect(page.locator("#appUpdateStatus")).toHaveText("WIRE v1.0.1 is available.");
                 // Staging confirms the offer initially, but publication changes during the build.
                 await writeFile(feed, JSON.stringify({...release,withdrawAfterRead:"https://github.com/likamrat/wire/releases/tag/v1.0.0",apiBlocked:true}));
