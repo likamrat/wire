@@ -982,11 +982,11 @@ for (const [frontend, matching] of [["react", true], ["bundled", false]]) test(`
     if (!matching) { await open(); await check.focus(); }
     await pause.click(); await expect(peer.locator("#settingsMessage")).toHaveText("Collection paused.");
     if (matching) await open();
-    await page.bringToFront(); await expect(page.locator("#pauseCollection")).toHaveText("Resume collection", { timeout: 15000 });
+    await page.bringToFront(); await expect(page.locator("#pauseCollection")).not.toBeChecked({ timeout: 15000 });
     await expect(reader).toContainText("Chat log checks are paused."); await expect(check).toBeHidden();
     if (!matching) await expect(reader.locator("h2")).toBeFocused();
     await pause.click(); await expect(peer.locator("#settingsMessage")).toHaveText("Collection resumed."); await page.bringToFront();
-    await expect(page.locator("#pauseCollection")).toHaveText("Pause collection", { timeout: 15000 });
+    await expect(page.locator("#pauseCollection")).toBeChecked({ timeout: 15000 });
     await expect(check).toBeVisible(); await expect(reader).not.toContainText("Chat log checks are paused.");
     assert.deepEqual(attempts, [], "Neither Pause nor Resume starts a check or Save");
     await check.click();
