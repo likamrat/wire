@@ -9,6 +9,7 @@ const manualOnly = state => state && (!state.supported || state.phase === "manua
 const checkingMessage = "Checking for updates";
 const updatingMessage = "Updating WIRE. Back shortly.";
 const minManualCheckMs = 3000;
+const transportLost = error => error instanceof TypeError || ["AbortError", "TimeoutError"].includes(error.name);
 const validRelease = (release, commit) => release == null || release.commit === commit && sha(commit)
     && /^v\d{1,9}\.\d{1,9}\.\d{1,9}$/.test(release.tag) && release.url === `https://github.com/likamrat/wire/releases/tag/${release.tag}`
     && typeof release.notes === "string" && release.notes.length <= 64000;
@@ -39,7 +40,7 @@ export function mountAppUpdate({ capability, blocked, loadedEntry, runtimeId, fo
     const entry = new URL(loadedEntry);
     const fixed = { mode: "same-origin", credentials: "same-origin", redirect: "error", cache: "no-store" };
     let state, busy = false, expected, checkingRestart = false, allowReload = false, storageAvailable = true;
-    let scheduleTimer, recoveryTimer, pendingPreference, restoring = false, feedback = "", result = "", success = "";
+    let scheduleTimer, recoveryTimer, statusRetryDelay = 0, pendingPreference, restoring = false, feedback = "", result = "", success = "";
     let manualChecking = false, endCheckFeedback, openingStatusOnly = false, changingPreferences = false;
     let notesTag = null, notesText;
     let coordination = false, peerWatch, peerTimer, peerStatus;
@@ -158,6 +159,10 @@ export function mountAppUpdate({ capability, blocked, loadedEntry, runtimeId, fo
     function schedule() {
         if (observer) return;
         clearTimeout(scheduleTimer);
+        if (statusRetryDelay && !parked && !expected) {
+            scheduleTimer = setTimeout(() => void run("status"), statusRetryDelay);
+            return;
+        }
         if (parked || !state?.supported || expected || manualOnly(state)) return;
         if (coordination) watchPeers();
         if (["checking", "preparing", "restarting"].includes(state.phase)) scheduleTimer = setTimeout(() => void run("status"), 2500);
@@ -215,12 +220,15 @@ export function mountAppUpdate({ capability, blocked, loadedEntry, runtimeId, fo
             scheduleTimer = setTimeout(() => void readOpeningStatus(attempt + 1), (attempt + 1) * 1000);
         }
     }
-    function retryOpeningStatus() {
-        if (openingStatusOnly && !state && !busy && !parked && !expected) void readOpeningStatus();
+    function retryStatus() {
+        if (state || busy || parked || expected) return;
+        if (openingStatusOnly) void readOpeningStatus();
+        else if (statusRetryDelay) void run("status");
     }
     async function run(action, fields, opening = false) {
         if (observer || parked || busy || expected || action === "auto-check" && (!state?.supported || !state.automatic || manualOnly(state))) return;
         const generation = lifetime;
+        const previouslyVerified = panelVerified || statusRetryDelay > 0;
         openingStatusOnly = opening;
         const returnFocus = action === "check" && document.activeElement === manual;
         const previousCandidate = state?.candidate;
@@ -239,6 +247,7 @@ export function mountAppUpdate({ capability, blocked, loadedEntry, runtimeId, fo
             if (minimum) await minimum;
             if (generation !== lifetime) return;
             openingStatusOnly = false;
+            statusRetryDelay = 0;
             state = next;
             if (state.candidate !== previousCandidate || changingPreferences) installWait = "";
             if (next.supported && sha(next.installed)) originalBuild ??= next.installed;
@@ -252,15 +261,21 @@ export function mountAppUpdate({ capability, blocked, loadedEntry, runtimeId, fo
             if (generation !== lifetime) return;
             // Navigation may cancel the opening fetch before pagehide runs. A
             // refused/unreadable response, unlike transport loss, remains unverified.
-            openingStatusOnly &&= error instanceof TypeError || ["AbortError", "TimeoutError"].includes(error.name);
+            openingStatusOnly &&= transportLost(error);
             // Read back current state; never repeat a lost command.
             state = null;
             panelVerified = false;
+            let readError = error;
             if (action !== "status") try {
                 const next = await post("status");
                 if (generation !== lifetime) return;
                 state = next; panelVerified = true;
-            } catch { /* No usable current status. */ }
+            } catch (failure) { readError = failure; }
+            if (generation !== lifetime) return;
+            // A registered view still owes a fresh vote after transport returns.
+            // Retry only its status read, with its original grant, never the command.
+            statusRetryDelay = !state && previouslyVerified && transportLost(readError)
+                ? Math.min(15000, Math.max(1000, statusRetryDelay * 2)) : 0;
             feedback = error.refused ? error.message : "Update status could not be confirmed. Check again when WIRE is available.";
         } finally {
             pendingPreference = pendingInstall = undefined;
@@ -362,9 +377,9 @@ export function mountAppUpdate({ capability, blocked, loadedEntry, runtimeId, fo
     }
     document.addEventListener("freeze", onFreeze, { capture: true });
     document.addEventListener("resume", onWake, { capture: true });
-    document.addEventListener("resume", retryOpeningStatus);
-    document.addEventListener("visibilitychange", () => { if (!document.hidden) retryOpeningStatus(); });
-    window.addEventListener("online", retryOpeningStatus);
+    document.addEventListener("resume", retryStatus);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) retryStatus(); });
+    window.addEventListener("online", retryStatus);
     // Reconsider on the existing panel watch, not a second release poll. This
     // probe does not fence any view; Save, Cancel and in-flight work stay usable.
     async function considerInstall() {
