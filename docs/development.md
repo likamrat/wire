@@ -83,9 +83,8 @@ with the usual port and data folder, without development flags.
 1. Automatic checks are on by default. To check now, open **Settings > General**
    and choose **Check for updates**. This works even if you turned automatic
    checks off.
-2. To install future stable releases without a click, turn on **Install stable
-   releases automatically**. Otherwise choose **Update and restart** in General
-   or in the notification above the account on desktop.
+2. When a release is available, choose **Update and restart** in General or in
+   the notification above the account on desktop.
 
 **Dismiss** hides the notification; the update stays available in General.
 

@@ -77,8 +77,7 @@ The default browser address is `localhost:4000`. Keep the terminal running with
 `npm start`, or use the [Windows launcher without a terminal](docs/development.md#start-wire-on-windows-without-a-terminal).
 
 On Windows or WSL, a clean `main` clone checks for updates by default.
-In **Settings > General**, turn on **Install stable releases automatically** to
-let WIRE restart when your tabs are ready. Leave it off to choose **Update and restart** yourself.
+When WIRE offers a release, choose **Update and restart** in the notice or in **Settings > General**.
 For other installations, see [Updating WIRE](docs/development.md#updating-wire).
 
 ### Connect your history
