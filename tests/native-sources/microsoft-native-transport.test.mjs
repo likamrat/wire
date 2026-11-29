@@ -2751,6 +2751,7 @@ test(`normal native UI originals preserve the whole source contract: ${scenario}
     const capacityPreflight = scenario.startsWith("bootstrap-capacity-preflight");
     const capacityPreflightFailure = capacityPreflight && !["bootstrap-capacity-preflight", "bootstrap-capacity-preflight-late"].includes(scenario);
     const preflightMetadata = { delayed: 0, delivered: 0, fetchBeforeMetadata: false };
+    const preflightNetwork = Promise.withResolvers();
     const capacityPreflightUrl = scenario === "bootstrap-capacity-preflight-unqualified"
         ? "https://example.invalid/fixture-unqualified" : "https://config.edge.skype.com/config/v1/CHILL/0.0.14";
     const automaticEnable = cspScenario || bootstrapCapacity || bootstrapAncillary || d6 && scenario === "cowork-membership-background";
@@ -3427,6 +3428,8 @@ test(`normal native UI originals preserve the whole source contract: ${scenario}
                     loaderPresent: Boolean(event.loaderId), loaderEmpty: event.loaderId === "",
                     documentMatched: event.documentURL === context.pages()[0].url(), initiator: event.initiator?.type,
                     linkedRequestPresent: typeof event.initiator?.requestId === "string" });
+                const methods = capacityPreflightEvents.filter(row => row.event === "network").map(row => row.method);
+                if (methods.includes("GET") && methods.includes("OPTIONS")) preflightNetwork.resolve();
             });
             if (["bootstrap-capacity-preflight-duplicate-original", "bootstrap-capacity-preflight-late"].includes(scenario)) {
                 const on = session.on.bind(session);
@@ -4369,6 +4372,9 @@ test(`normal native UI originals preserve the whole source contract: ${scenario}
             assert.equal(pressure.aborted.size, 0);
             assert.equal(pressure.forwarded.has(pressure.waiter.requestId), false);
             if (capacityPreflight) {
+                // Fetch can pause the preflight before Network describes it; collection waits for that metadata, and so must this check.
+                const ended = await Promise.race([preflightNetwork.promise.then(() => null), automaticCollection.promise.then(result => ({ result }))]);
+                assert.equal(ended, null, "Collection ended before the preflight's Network metadata arrived: " + JSON.stringify(ended?.result?.error ?? null));
                 assert.deepEqual(capacityPreflightEvents.filter(row => row.event === "network").map(row => ({
                     method: row.method, type: row.type, framePresent: row.framePresent, root: row.root,
                     loaderPresent: row.loaderPresent, loaderEmpty: row.loaderEmpty,
