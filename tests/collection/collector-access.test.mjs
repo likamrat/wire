@@ -1641,12 +1641,19 @@ function shortenNativePolling(t) {
         nativeTimeout(work, delay === 5000 ? 25 : delay, ...args));
 }
 async function waitForNativeRecords(app, expected) {
-    const until = performance.now() + 5000;
+    // Automatic scheduling drains its backlog in bounded steps. Allow 5 s without durable progress, not 5 s in total.
+    let until = performance.now() + 5000, lowestBacklog = Infinity, mostCommitted = -1;
     while (true) {
         const status = await app.collector.status(), state = await loadBoardState(app.context);
         assert.doesNotMatch(status.error ?? "", /wire_access_reentrant_call/, "A native timer must not run in a lifecycle callback's context.");
         const ids = (state.evidence ?? []).flatMap(record => record.toolCalls.map(call => call.toolCallId)).sort();
-        if (JSON.stringify(ids) === JSON.stringify([...expected].sort()) && status.metrics.backlogBytes === 0) {
+        assert.equal(ids.filter(id => !expected.includes(id)).length, 0, "Native scheduling committed a record that was not in the source.");
+        const backlog = status.metrics.backlogBytes;
+        if (backlog < lowestBacklog || ids.length > mostCommitted) {
+            lowestBacklog = Math.min(lowestBacklog, backlog); mostCommitted = Math.max(mostCommitted, ids.length);
+            until = performance.now() + 5000;
+        }
+        if (JSON.stringify(ids) === JSON.stringify([...expected].sort()) && backlog === 0) {
             try {
                 // Observe committed files without a Windows read handle blocking their atomic rename.
                 const committed = await app.collector.exclusiveActivity(async () => {
@@ -1667,7 +1674,7 @@ async function waitForNativeRecords(app, expected) {
         }
         if (performance.now() >= until) {
             const known = ["stopped", "disconnected", "error", "collecting", "collecting-on-interval", "paused"];
-            assert.fail("Native scheduling must acquire and commit the expected actual fixture records. Collector: "
+            assert.fail("Native scheduling made no durable progress for 5 s before committing the expected records. Collector: "
                 + JSON.stringify({ state: known.includes(status.state) ? status.state : "other",
                     backlogBytes: status.metrics?.backlogBytes ?? null, visitedSources: status.backfill?.visitedSources ?? null,
                     committed: ids.length, expected: expected.length }));
