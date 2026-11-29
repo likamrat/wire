@@ -745,6 +745,28 @@ test(discoveryOnly ? "open WIRE tabs discover a stable release published after t
         const tip=await git(origin,"rev-parse","HEAD");
         const check=settings.getByRole("button",{name:"Check for updates",exact:true});
         await check.click(); await expect(settings.locator("#appUpdateStatus")).toContainText("Up to date.");
+        const reconnected = [];
+        if (sleepingGuide) {
+            const departed = await first.newPage();
+            await departed.goto(url+"settings"); await expect(departed.locator("#appUpdateCheck")).toBeEnabled();
+            await departed.goto("about:blank"); await departed.close();
+            // These documents were already registered. Lose a check and its status
+            // readback, then restore transport without reloading or touching the tabs.
+            await Promise.all(Array.from({length:3}, async () => {
+                const tab = await edge.newPage(), requests = [];
+                reconnected.push({tab, requests});
+                tab.on("request", r => { if (r.url() === url+"api/app-update") requests.push(r.postDataJSON().action); });
+                await tab.goto(url+"settings");
+                await expect(tab.locator("#appUpdateCheck")).toBeEnabled();
+                const drop = ["check", "status"];
+                await tab.route("**/api/app-update", async route => {
+                    assert.equal(route.request().postDataJSON().action,drop.shift());
+                    await route.fetch(); await route.abort("connectionreset");
+                }, {times:2});
+                await tab.locator("#appUpdateCheck").click();
+                await expect(tab.locator("#appUpdateStatus")).toContainText("Update status could not be confirmed");
+            }));
+        }
         await publish("v1.1.1",tip,"## What's new in v1.1.1\n\n### Changed\n- Revised release guidance.");
         await writeFile(path.join(origin,"docs","README.md"),guideText("Not released yet."));
         await git(origin,"commit","-qam","Unreleased next edit");
@@ -752,8 +774,10 @@ test(discoveryOnly ? "open WIRE tabs discover a stable release published after t
         await settings.locator("#noticeReleaseNotes").click();
         await expect(settings.locator("#releaseNotesBody")).toContainText("Revised release guidance.");
         await expect(settings.locator("#releaseReaderGitHub")).toHaveAttribute("href","https://github.com/likamrat/wire/releases/tag/v1.1.1");
-        await settings.goBack(); await settings.locator("#appUpdateDismiss").click();
-        await expect(settings.locator("#appUpdateNotice")).toBeHidden();
+        if (!sleepingGuide) {
+            await settings.goBack(); await settings.locator("#appUpdateDismiss").click();
+            await expect(settings.locator("#appUpdateNotice")).toBeHidden();
+        }
         const destinations=participants.map(p=>p.url()), starts=stdout.match(/WIRE ready at /g).length;
         const awake = sleepingGuide ? [settings,reports] : participants;
         let wakeNavigation;
@@ -765,13 +789,13 @@ test(discoveryOnly ? "open WIRE tabs discover a stable release published after t
             await freezeGuide();
         }
         const applied = settings.waitForResponse(r=>r.url()===url+"api/app-update" && r.request().postDataJSON()?.action==="apply");
-        await settings.locator("#settingsAppUpdate").click();
+        await settings.locator(sleepingGuide ? "#releaseReaderApply" : "#settingsAppUpdate").click();
         await Promise.all(awake.map(p=>expect(p.getByRole("dialog",{name:"Updating WIRE. Back shortly."})).toBeVisible()));
         await expect(separate.locator("#appUpdateFence")).toBeHidden();
         try {
             const decision=await applied;
             assert.equal(decision.status(),200,await decision.text());
-            await Promise.all(awake.map(p=>expect(p.locator("#appUpdateHeading")).toHaveText("WIRE updated to v1.1.1",{timeout:120000})));
+            await Promise.all([...awake,...reconnected.map(({tab})=>tab)].map(p=>expect(p.locator("#appUpdateHeading")).toHaveText("WIRE updated to v1.1.1",{timeout:120000})));
         } finally {
             if (lifecycle) {
                 await lifecycle.send("Page.setWebLifecycleState",{state:"active"});
@@ -797,6 +821,12 @@ test(discoveryOnly ? "open WIRE tabs discover a stable release published after t
         await expect(settings.locator("#appUpdateVersion")).toHaveText("WIRE v1.1.1");
         await verifyPreserved();
         if (sleepingGuide) {
+            for (const {tab,requests} of reconnected) {
+                assert.equal(tab.url(),url+"settings");
+                assert.deepEqual(requests.filter(action=>action!=="status"),["check"]);
+                await tab.goto("about:blank"); await tab.close();
+            }
+            await settings.locator(".release-reader a[href='/settings']").click();
             await publish("v1.1.2",await git(origin,"rev-parse","HEAD"),"### Changed\n- Another guide change.");
             await guide.bringToFront();
             await guide.goto(url+"settings?section=connection");
@@ -819,7 +849,7 @@ test(discoveryOnly ? "open WIRE tabs discover a stable release published after t
             await expect(guide.locator("#cancelSource")).toBeVisible();
             await verifyPreserved();
         }
-        t.diagnostic(`Edge and Chromium: one docs-only release restart across three pages${sleepingGuide ? ", including a natively frozen Guide verified after wake" : ""}, same browser bundle, unchanged second instance and saved report.`);
+        t.diagnostic(`Edge and Chromium: one docs-only release restart across ${sleepingGuide ? "six pages, including three reconnected views and a natively frozen Guide verified after wake" : "three pages"}, same browser bundle, unchanged second instance and saved report.`);
         return;
     }
     if (process.env.WIRE_UPDATE_BROWSER === "reloaded") {
