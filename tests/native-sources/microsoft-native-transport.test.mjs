@@ -4323,6 +4323,14 @@ test(`normal native UI originals preserve the whole source contract: ${scenario}
                 } else if (["bootstrap-capacity-preflight-unqualified", "bootstrap-capacity-preflight-write"].includes(scenario)) {
                     const row = [...pressure.pauses.values()].find(row => pressure.routes.has(row.url));
                     pressure.routes.get(row.url).resolve();
+                    if (scenario === "bootstrap-capacity-preflight-unqualified") {
+                        // Its refusal is the bootstrap document's 15 s provenance wait expiring. Once both denied
+                        // dependency requests have failed, move the clock past it instead of spending the test budget.
+                        while (capacityPreflightEvents.filter(event => event.event === "failed").length < 2) await new Promise(resolve => setTimeout(resolve, 10));
+                        await new Promise(setImmediate);
+                        const expired = Date.now() + 15001;
+                        t.mock.method(Date, "now", () => expired);
+                    }
                 }
                 const outcome = await automaticCollection.promise;
                 await host.access.stopNativeCollection();

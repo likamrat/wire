@@ -771,6 +771,10 @@ for (const failedRead of [false, true]) test(`first connected Microsoft account 
     t.after(() => { finish.resolve(); releaseRead.resolve(); });
     const page = await app.panel(async page => {
         await enrollmentRoutes(page, app);
+        // Sign-in starts with the Connect command; its snapshot can be read before the provider reaches connect().
+        page.on("request", request => {
+            if (new URL(request.url()).pathname === "/api/access/command" && request.postDataJSON()?.action === "microsoft-connect") signingIn = true;
+        });
         await page.route("**/api/access/watch", async route => {
             if (signInWatchObserved) return route.continue();
             const response = await route.fetch(), status = await response.json();
