@@ -1157,13 +1157,27 @@ test("JSON-only saved reports open as readable reports independently of their fi
     assert.deepEqual(errors, []);
 });
 
-test("withdrawal clears a hidden cached report while an original file is being viewed", { timeout: 30000 }, async t => {
-    const { page, runtime, errors } = await setup(t, { enforced: true });
+test("withdrawal clears a hidden cached report while an original file is being viewed; sign-in reopens the same frozen report", { timeout: 45000 }, async t => {
+    const { page, runtime, context, source, errors } = await setup(t, { enforced: true });
     await prepare(page);
     await page.getByRole("button", { name: "Save report", exact: true }).click();
     await expect(page.locator("#reportsView")).toHaveAttribute("data-report-phase", "saved");
     await page.getByRole("button", { name: "Open saved report", exact: true }).click();
-    await expect(page.locator("#savedReportReader .saved-brief")).toBeVisible();
+    const reader = page.locator("#savedReportReader");
+    await expect(reader.locator(".saved-brief")).toBeVisible();
+    const rendered = async () => {
+        await selectActivityOption(page, "savedReaderFormat", "report");
+        const brief = await reader.locator(".saved-brief").innerText();
+        await selectActivityOption(page, "savedReaderFormat", "html");
+        const html = reader.frameLocator("iframe");
+        await expect(html.locator("h1")).toBeVisible();
+        return { brief, title: await html.locator("h1").innerText(),
+            members: await html.locator("[data-report-scenario]").evaluateAll(nodes => nodes.map(node => node.dataset.reportScenario)) };
+    };
+    const saved = await rendered();
+    assert.equal(saved.members.length, 2);
+    assert.match(saved.brief, /2 of 8 interactions had recorded errors\./, "Only the two failed interactions are members.");
+    await selectActivityOption(page, "savedReaderFormat", "report");
     await page.evaluate(() => { window.heldBrief = document.querySelector("#savedReportReader .saved-brief"); });
     await selectActivityOption(page, "savedReaderFormat", "html");
     assert.equal(await page.evaluate(() => heldBrief.isConnected && !heldBrief.checkVisibility()), true);
@@ -1174,6 +1188,22 @@ test("withdrawal clears a hidden cached report while an original file is being v
     await controller.locator("#wireAccountGate").click();
     await expect(page.locator("#workspace")).toBeHidden();
     assert.deepEqual(await page.evaluate(() => [heldBrief.isConnected, heldBrief.textContent]), [false, ""]);
+    await page.goto(runtime.url + "#reports");
+    await expect(page.locator("#workspace")).toBeHidden();
+    await expect(page.locator(".saved-report-name")).toHaveCount(0);
+    // A failure that arrives while signed out would match the same focus if the saved report were rebuilt.
+    const late = fixture("report-first-late"), state = await loadBoardState(context);
+    late.capturedAt = new Date().toISOString(); late.toolCalls[0].startedAt = late.capturedAt;
+    Object.assign(late.toolCalls[0], { toolSucceeded: false, reportedOutcome: "failed", apiResults: [{ index: 0, statusCode: 403 }] });
+    await replaceEvidence(context, () => ({ records: [...source, late], importCoverage: state.importCoverage }));
+    await controller.locator("#wireAccountTrigger").click();
+    await expect(controller.locator("#wireAccountGate")).toHaveText("Sign in to WIRE");
+    await controller.locator("#wireAccountGate").click();
+    await page.goto(runtime.url + "#reports");
+    await expect(page.locator('#workspace[aria-busy="false"]')).toBeVisible();
+    await page.getByRole("button", { name: `View report: ${saved.title}`, exact: true }).click();
+    await expect(reader.locator(".saved-brief")).toBeVisible();
+    assert.deepEqual(await rendered(), saved, "The same account reopens the same frozen brief, title and members.");
     assert.deepEqual(errors, []);
 });
 
