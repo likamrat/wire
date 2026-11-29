@@ -1500,30 +1500,6 @@ test("an interrupted first approval stays in Settings for read-current recovery 
         assert.equal(response.status(), 200);
         await route.abort("connectionreset");
     });
-
-    test("packaged source review keeps pre-write refusal editable; recorder status never offers a blocked write", { timeout: 30000 }, async t => {
-        const { page, context, runtime, mutations } = await setup(t, { frontend: "react" });
-        await page.goto(runtime.url); await ready(page);
-        await page.locator("#welcomeReviewSource").click();
-        await expect(page.locator("#connectionSourceToggle")).toBeFocused();
-        const database = page.locator("#sourceDatabase"), selected = await database.inputValue();
-        const missing = path.join(path.dirname(selected), "absent", "data.db");
-        await database.fill(missing);
-        await page.locator("#connectCollection").click();
-        await expect(page.locator("#settingsMessage")).toContainText("Settings were not saved.");
-        await expect(page.locator("#reloadSettings")).toBeHidden();
-        await expect(database).toHaveValue(missing);
-        assert.equal((await runtime.collector.status()).config, null);
-        await assert.rejects(fs.access(path.join(context.dataDir, "collector", "config.json")), { code: "ENOENT" });
-        await database.fill(selected);
-        await page.locator("#connectCollection").click();
-        await expect(page.locator("#firstCollectionActivity")).toBeVisible();
-        assert.equal((await runtime.collector.status()).config.approved, true);
-        assert.equal(mutations.filter(row => row.path === "/api/collection/configure").length, 2);
-        await page.goto(runtime.url + "#collection-status?setting=network-diagnostic");
-        await expect(page.locator("#recorderStatus")).toContainText("cannot start a network test");
-        await expect(page.locator("#recordBtn")).toBeHidden();
-    });
     await page.locator("#connectCollection").click();
     await expect(page.locator("#settingsMessage")).toContainText("unconfirmed");
     await expect(page.locator("#firstCollectionWait")).toBeHidden();
@@ -1535,6 +1511,30 @@ test("an interrupted first approval stays in Settings for read-current recovery 
     await page.locator("#reloadSettings").click();
     await expect(page.locator("#settingsMessage")).toContainText("earlier change unconfirmed");
     assert.equal(mutations.filter(row => row.path === "/api/collection/configure").length, 1);
+});
+
+test("packaged source review keeps pre-write refusal editable; recorder status never offers a blocked write", { timeout: 30000 }, async t => {
+    const { page, context, runtime, mutations } = await setup(t, { frontend: "react" });
+    await page.goto(runtime.url); await ready(page);
+    await page.locator("#welcomeReviewSource").click();
+    await expect(page.locator("#connectionSourceToggle")).toBeFocused();
+    const database = page.locator("#sourceDatabase"), selected = await database.inputValue();
+    const missing = path.join(path.dirname(selected), "absent", "data.db");
+    await database.fill(missing);
+    await page.locator("#connectCollection").click();
+    await expect(page.locator("#settingsMessage")).toContainText("Settings were not saved.");
+    await expect(page.locator("#reloadSettings")).toBeHidden();
+    await expect(database).toHaveValue(missing);
+    assert.equal((await runtime.collector.status()).config, null);
+    await assert.rejects(fs.access(path.join(context.dataDir, "collector", "config.json")), { code: "ENOENT" });
+    await database.fill(selected);
+    await page.locator("#connectCollection").click();
+    await expect(page.locator("#firstCollectionActivity")).toBeVisible();
+    assert.equal((await runtime.collector.status()).config.approved, true);
+    assert.equal(mutations.filter(row => row.path === "/api/collection/configure").length, 2);
+    await page.goto(runtime.url + "#collection-status?setting=network-diagnostic");
+    await expect(page.locator("#recorderStatus")).toContainText("cannot start a network test");
+    await expect(page.locator("#recordBtn")).toBeHidden();
 });
 
 // One invented chat the Copilot app's own records can count: two model rounds, 11,400 tokens in all.
