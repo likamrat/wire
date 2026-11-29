@@ -1175,7 +1175,9 @@ and examples stay in the Analyze and Trends guides.
 Use **Feedback** beside Help to report a WIRE bug or suggest a feature:
 
 1. Enter a title and, optionally, a description.
-2. Choose **Open on GitHub** to fill in those fields on WIRE's new issue form.
+2. Choose **Open on GitHub**. GitHub opens WIRE's new issue form with those
+   fields filled in.
+3. Review the issue on GitHub and submit it there.
 
 The issue is public only after you submit it.
 

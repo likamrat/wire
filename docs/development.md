@@ -57,7 +57,9 @@ node .\scripts\windows-host\install.mjs --installation "C:\apps\wire" --data-dir
 
 The installer prints an absolute path to `WIRE.exe` under your local app data.
 Create a **Start WIRE** shortcut targeting that executable, and a **Stop WIRE**
-shortcut with the same quoted target followed by `stop`. Use the GUI executable
+shortcut with the same quoted target followed by `stop`. For example, right-click
+the desktop, choose **New > Shortcut**, and paste the quoted path (add ` stop`
+after it for Stop WIRE). Use the GUI executable
 itself, not `cmd`, PowerShell or `node.exe`, as the shortcut target.
 If replacing a running launcher, first use **its** normal clean-stop path;
 do not close a shared Windows Terminal or kill the writer. Double-click Start
@@ -281,7 +283,8 @@ Before you start:
 
 - Finish an unsaved report or Settings edit in its original view.
 - Resolve unconfirmed saves or deletions.
-- Keep the terminal open while WIRE prepares its replacement.
+- Leave WIRE running while it prepares its replacement: keep its terminal
+  open, or don't use **Stop WIRE** if you started it with the Windows host.
 
 While it runs:
 
