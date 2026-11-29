@@ -393,6 +393,24 @@ test("enforced Copilot history review reads an approved scope and separately com
         const date = new Date(Date.now() - 1000).toISOString().slice(0, 10);
         const selected = { sourceSessionIds: [app.sourceId], from: date, to: date, timeContext: { timeZone: "UTC", locale: "en-US" }, restorePrompts: false };
         assert.equal((await post("/api/recollection/preview", { ...selected, restorePrompts: true }, panel)).status, 422);
+        // An external attribute change (scanner, backup, indexer) alters only data.db's ctime during the read.
+        const realStat = nativeFs.statSync;
+        let touched = 0;
+        const touch = t.mock.method(nativeFs, "statSync", (file, ...args) => {
+            const info = realStat(file, ...args);
+            if (!touched && args[0]?.bigint && String(file).toLowerCase() === app.config.appDbPath.toLowerCase()) {
+                touched++; nativeFs.chmodSync(file, 0o444); nativeFs.chmodSync(file, 0o666);
+            }
+            return info;
+        });
+        syncBuiltinESMExports();
+        let changed;
+        try { changed = await post("/api/recollection/preview", selected, panel); }
+        finally { touch.mock.restore(); syncBuiltinESMExports(); }
+        assert.equal(touched, 1);
+        assert.equal(changed.status, 409, JSON.stringify(changed.body));
+        assert.equal(changed.body.code, "COLLECTION_SOURCE_CHANGED");
+        assert.equal(changed.body.operationId, undefined);
         const p = await post("/api/recollection/preview", selected, panel);
         assert.equal(p.status, 200, JSON.stringify(p.body));
         assert.equal(p.body.counts.newRecords, 1);
@@ -461,7 +479,7 @@ test("enforced recovery withholds retired previews and resolves an ambiguous pub
             syncBuiltinESMExports();
             const pending = run();
             try {
-                await Promise.race([entered.promise, pending.then(value => { throw Error(`Source did not reach hold: ${value.status}`); })]);
+                await Promise.race([entered.promise, pending.then(value => { throw Error(`Source did not reach hold: ${value.status} ${value.code ?? "no-code"} ${value.error ?? ""}`); })]);
                 await change();
             } finally { resume.resolve(); hook.mock.restore(); syncBuiltinESMExports(); }
             return pending;
