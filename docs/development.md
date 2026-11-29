@@ -38,6 +38,40 @@ npm start
 Open `http://127.0.0.1:4000/` and keep the terminal running. Use **Ctrl+C** in
 that terminal to stop WIRE; closing the browser tab leaves it running.
 
+### Start WIRE on Windows without a terminal
+
+Use the Windows host for a clean, built `main` installation of the official
+repository. It starts the same managed launcher as `npm start`, so
+**Settings > General > Check for updates** remains available. Closing the browser or the
+shell that opened the shortcut does not stop WIRE. This is a per-user app,
+not a Windows service, login task or crash restarter.
+
+Run the installer once with native Windows Node, Git for Windows and the
+in-box .NET Framework 4 compiler. Use your existing installation, local data
+folder and port. For a new store, create the empty directory first. Installing
+the host only prepares its files; it does not start WIRE or stop another owner.
+
+```powershell
+node .\scripts\windows-host\install.mjs --installation "C:\apps\wire" --data-dir "$env:LOCALAPPDATA\WorkIQEvidence\data" --port 4000
+```
+
+The installer prints an absolute path to `WIRE.exe` under your local app data.
+Create a **Start WIRE** shortcut targeting that executable, and a **Stop WIRE**
+shortcut with the same quoted target followed by `stop`. Use the GUI executable
+itself, not `cmd`, PowerShell or `node.exe`, as the shortcut target.
+If replacing a running launcher, first use **its** normal clean-stop path;
+do not close a shared Windows Terminal or kill the writer. Double-click Start
+and open `http://127.0.0.1:4000/`. Stop waits for that host to confirm a clean
+close; use Start again to return to the same installation. A refused start
+displays its reason; after a failed running session, check `last-error.txt`
+beside the executable before restarting.
+
+`--git` accepts an absolute `git.exe` if the intended Git is not first on PATH.
+Use `--start-installed` **only** for an existing installation already qualified
+for the [installed-launcher transition](#updating-wire), not for a fresh clone.
+The installer can be run from a separate reviewed checkout for an existing
+managed v0.1.6 installation; it does not change the selected release or its store.
+
 ### Updating WIRE
 
 On Windows or WSL, in-app updates need a clean standalone clone of the official

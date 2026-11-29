@@ -73,8 +73,8 @@ npm run build
 npm start
 ```
 
-The default browser address is `localhost:4000`. Keep the terminal running
-while you use WIRE.
+The default browser address is `localhost:4000`. Keep the terminal running with
+`npm start`, or use the [Windows launcher without a terminal](docs/development.md#start-wire-on-windows-without-a-terminal).
 
 On Windows or WSL, a clean `main` clone checks for updates by default.
 In **Settings > General**, turn on **Install stable releases automatically** to
