@@ -171,6 +171,8 @@ test("mobile drawer keeps desktop choice, modal containment and focus across poi
             await page.keyboard.press("Tab");
             assert.equal(await page.evaluate(() => document.activeElement === document.body || !!document.activeElement.closest("#navigationDrawer")), true, "Tab visits the drawer or browser chrome, never hidden/background controls");
         }
+        await nav(page, "analyze").focus();
+        assert.equal(await page.getByRole("tooltip").isVisible(), false, "Labelled drawer links never inherit the collapsed rail's name tooltip");
         const close = page.getByRole("button", { name: "Close navigation", exact: true });
         await close.focus();
         const help = page.getByRole("tooltip");

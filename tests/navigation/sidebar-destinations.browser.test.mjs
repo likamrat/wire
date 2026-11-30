@@ -130,37 +130,6 @@ for (const width of [1840, 390]) test(`review, saved inspection and scoped reade
     await expect(page.locator("#requestView")).not.toBeVisible();
 });
 
-for (const theme of ["light", "dark"]) test(`all destinations fit enlarged narrow navigation (${theme})`, async t => {
-    const { page, url } = await setup(t, 390);
-    await page.goto(url + "#reports"); await ready(page);
-    await chooseTheme(page, theme);
-    await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
-    await page.setViewportSize({ width: 390, height: 600 });
-    await revealNavigation(page);
-    for (const selector of ['nav [data-nav="analyze"]', 'nav [data-nav="trends"]', 'nav [data-nav="reports"]', "#comparePeriods", 'nav [data-nav="settings"]']) {
-        const target = page.locator(selector);
-        await target.focus();
-        await target.scrollIntoViewIfNeeded();
-        const measured = await target.evaluate(node => {
-            const box = node.getBoundingClientRect();
-            return { x: box.x, right: box.right, top: box.top, bottom: box.bottom, height: box.height,
-                visible: node.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)) };
-        });
-        assert.ok(measured.height >= 44 && measured.x >= 0 && measured.right <= 390 && measured.top >= 0 && measured.bottom <= 600 && measured.visible,
-            `${selector}: ${JSON.stringify(measured)}`);
-    }
-    const analyze = page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Analyze", exact: true });
-    await analyze.focus();
-    await expect(analyze).toBeFocused();
-    await expect(page.getByRole("tooltip")).toBeHidden();
-    if (process.env.WIRE_SIDEBAR_DESTINATION_PROOFS) {
-        await page.screenshot({ path: path.join(process.env.WIRE_SIDEBAR_DESTINATION_PROOFS, `drawer-${theme}-390-200.png`) });
-    }
-    await page.keyboard.press("Escape");
-    await expect(page.locator("#navigationDrawer")).not.toBeVisible();
-    await expect(page.locator("#navigationToggle")).toBeFocused();
-});
-
 for (const reducedMotion of ["reduce", "no-preference"]) test(`Analyze closes the reader using its existing transition (${reducedMotion})`, async t => {
     const { page, url } = await setup(t, 1840);
     await page.emulateMedia({ reducedMotion });

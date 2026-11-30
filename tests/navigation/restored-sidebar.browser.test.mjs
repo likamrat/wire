@@ -110,7 +110,7 @@ test("sidebar groups remain scroll-reachable without overlap at narrow and 200% 
                 await control.focus();
                 const metrics = await control.evaluate(node => {
                     const rect = node.getBoundingClientRect(), surface = node.closest("dialog,aside").getBoundingClientRect();
-                    return { top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.right, surface: surface.toJSON(),
+                    return { top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.right, height: rect.height, surface: surface.toJSON(),
                         visibleHit: node.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)),
                         labelFits: node.scrollWidth <= node.clientWidth + 1 };
                 });
@@ -118,6 +118,7 @@ test("sidebar groups remain scroll-reachable without overlap at narrow and 200% 
                 assert.ok(metrics.left >= metrics.surface.left && metrics.right <= metrics.surface.right,
                     `${width}/${height}/${scale}/${theme}/${selector}: ${JSON.stringify(metrics)}`);
                 assert.equal(metrics.visibleHit, true, `${selector}: not covered by another group`);
+                assert.ok(metrics.height >= 44, `${width}/${height}/${scale}/${theme}/${selector}: short viewports keep the full target`);
                 assert.equal(metrics.labelFits, true, `${selector}: no horizontal clipping`);
             }
             const layout = await page.evaluate(() => {
