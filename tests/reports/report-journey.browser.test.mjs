@@ -195,7 +195,7 @@ test("the selected report survives picker browsing; replacing its choice with a 
     const {page,context,sent} = await setup(t,[collected("scope-a","FIRST_ONLY"),collected("scope-b","SECOND_ONLY")]);
     await pick(page,["scope-a"]); const initial = await prepare(page);
     assert.equal(initial.records.length,1); assert.match(JSON.stringify(initial.records),/FIRST_ONLY/);
-    await button(page,"Change what's included").click(); await button(page,"Change activity selection").click();
+    await clickReportOption(page,"Change what's included"); await button(page,"Change activity selection").click();
     const picker = page.locator("#reportActivityOptions"); await picker.locator("#reportRequestSearch").fill("SECOND_ONLY");
     await expect(picker.locator("input[data-report-request=scope-a]")).toHaveCount(0);
     await picker.locator("input[data-report-request=scope-b]").check();

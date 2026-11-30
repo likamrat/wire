@@ -6,6 +6,7 @@ import { startServer } from "../../lib/server.mjs";
 import { createExportController } from "../../lib/export.mjs";
 import { loadBoardState, updateBoardState } from "../../lib/store.mjs";
 import { reportContextFixture } from "./report-context-fixture.mjs";
+import { selectActivityOption } from "../support/helpers.mjs";
 import { selectReportFocus, clickReportOption } from "./report-journey-helpers.mjs";
 
 for (const action of ["recover", "revoke", "late-preview"]) test(`selected report with linked reply: ${action}`, async t => {
@@ -59,6 +60,10 @@ for (const action of ["recover", "revoke", "late-preview"]) test(`selected repor
         await expect(page.locator("#reportsView")).toHaveAttribute("data-report-phase", "saved");
         await page.getByRole("button", { name: "Open saved report" }).click();
         await expect(page.locator("#savedReportReader")).toBeVisible();
+        await selectActivityOption(page, "savedReaderFormat", "html");
+        const savedHtml = page.frameLocator("#savedReportReader .saved-file-preview:visible iframe").locator("body");
+        await expect(savedHtml).toContainText("Here are three synthetic documents");
+        await expect(savedHtml).not.toContainText("UNRELATED_CONTEXT_MUST_NOT_APPEAR");
         assert.equal(await readFile(saved.files["product-report.html"], "utf8"), prepared.files["product-report.html"]);
         assert.deepEqual(posts.filter(r => r.path === "/api/export").map(r => r.body.previewId), [prepared.previewId]);
     } else {
