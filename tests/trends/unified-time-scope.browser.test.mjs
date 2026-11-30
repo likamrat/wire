@@ -95,6 +95,13 @@ test("one visible calendar range changes every widget, headline, row and current
             .toHaveText(`${total} Work IQ tool call${total === 1 ? "" : "s"}`);
         await expect(page.locator('[data-percentage-card="models"]')).toHaveAttribute("data-total", String(interactions));
         assert.equal(await page.locator(".flat-time-column").evaluateAll(nodes => nodes.reduce((n, node) => n + Number(node.dataset.total), 0)), total - undated);
+        // Each drawn column must be the accepted read's bucket, not an equal-sized column left from another period.
+        const columns = await page.locator("#chart").evaluate(chart => {
+            const dates = [...chart.querySelectorAll("[data-view-key^='chart:time:date:']")].map(node => node.dataset.viewKey.split(":").at(-1));
+            const totals = [...chart.querySelectorAll(".time-slot")].map(slot => Number(slot.querySelector(".flat-time-column")?.dataset.total ?? 0));
+            return dates.length === totals.length ? dates.map((date, index) => [date, totals[index]]).filter(([, count]) => count) : { dates, totals };
+        });
+        assert.deepEqual(columns, app.snapshot().analytics.timeSeries.points.filter(point => point.total).map(point => [point.date, point.total]));
         assert.deepEqual(sorted(app.snapshot().analytics.rows.map(row => row.toolCallId)), sorted(ids));
         if (interactions <= 8) {
             const shown = await page.locator("#activityList .request-row").evaluateAll(nodes => nodes.map(node => node.dataset.viewKey.slice(8)));
