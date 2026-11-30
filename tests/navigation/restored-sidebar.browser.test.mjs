@@ -138,74 +138,76 @@ test("sidebar groups remain scroll-reachable without overlap at narrow and 200% 
     if (proofs) await writeFile(path.join(proofs, "sidebar-reachability.json"), JSON.stringify(measurements, null, 2));
 });
 
-for (const [theme, width, textScale, motion] of [
-    ["light", 1440, 1, "no-preference"], ["dark", 1440, 1, "reduce"],
-    ["light", 768, 2, "reduce"], ["dark", 768, 2, "no-preference"],
-]) test(`Analyze tool labels stay on one line throughout collapse, expansion and reversal (${theme}/${width}/${textScale}x)`, async t => {
+test("Analyze tool labels stay on one line throughout collapse, expansion and reversal", async t => {
     const { page } = await setup(t);
-    await page.setViewportSize({ width, height: 1000 });
-    await chooseTheme(page, theme);
-    await page.emulateMedia({ reducedMotion: motion });
-    await page.evaluate(scale => { document.documentElement.style.fontSize = `${scale * 100}%`; }, textScale);
-    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-    const trace = await page.evaluate(async () => {
-        const rail = document.getElementById("sidebar"), toggle = document.getElementById("navigationCollapse");
-        const frame = () => new Promise(resolve => requestAnimationFrame(resolve)), samples = [];
-        let phase = "initial", running = true;
-        function sample() {
-            const rows = [...document.querySelectorAll("#analyzeTools .analyze-tool-action")].filter(node => node.checkVisibility()).map(node => {
-                const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT), lines = new Set();
-                while (walker.nextNode()) {
-                    if (!walker.currentNode.textContent.trim()) continue;
-                    const range = document.createRange(); range.selectNodeContents(walker.currentNode);
-                    for (const rect of range.getClientRects()) if (rect.width > 0 && rect.height > 0) lines.add(Math.round(rect.y));
+    for (const [theme, width, textScale, motion] of [
+        ["light", 1440, 1, "no-preference"], ["dark", 1440, 1, "reduce"],
+        ["light", 768, 2, "reduce"], ["dark", 768, 2, "no-preference"],
+    ]) {
+        await page.setViewportSize({ width, height: 1000 });
+        await chooseTheme(page, theme);
+        await page.emulateMedia({ reducedMotion: motion });
+        await page.evaluate(scale => { document.documentElement.style.fontSize = `${scale * 100}%`; }, textScale);
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        const trace = await page.evaluate(async () => {
+            const rail = document.getElementById("sidebar"), toggle = document.getElementById("navigationCollapse");
+            const frame = () => new Promise(resolve => requestAnimationFrame(resolve)), samples = [];
+            let phase = "initial", running = true;
+            function sample() {
+                const rows = [...document.querySelectorAll("#analyzeTools .analyze-tool-action")].filter(node => node.checkVisibility()).map(node => {
+                    const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT), lines = new Set();
+                    while (walker.nextNode()) {
+                        if (!walker.currentNode.textContent.trim()) continue;
+                        const range = document.createRange(); range.selectNodeContents(walker.currentNode);
+                        for (const rect of range.getClientRects()) if (rect.width > 0 && rect.height > 0) lines.add(Math.round(rect.y));
+                    }
+                    return { id: node.id, lines: lines.size, height: node.getBoundingClientRect().height };
+                });
+                samples.push({ phase, width: rail.getBoundingClientRect().width, rows });
+                if (running) requestAnimationFrame(sample);
+            }
+            async function settle() {
+                for (let i = 0; i < 120; i++) {
+                    await frame();
+                    if (i > 1 && !rail.hasAttribute("data-navigation-moving")) return;
                 }
-                return { id: node.id, lines: lines.size, height: node.getBoundingClientRect().height };
+                throw new Error("Sidebar motion did not settle");
+            }
+            sample();
+            for (const next of ["collapse", "expand"]) { phase = next; toggle.click(); await settle(); }
+            phase = "reverse-collapse"; toggle.click();
+            for (let i = 0; i < 4; i++) await frame();
+            phase = "reverse-expand"; toggle.click(); await settle();
+            running = false; await frame();
+            return samples;
+        });
+        const label = `${theme}-${width}-${textScale}x-${motion}`;
+        if (proofs) {
+            await writeFile(path.join(proofs, `tool-label-motion-${label}.json`), JSON.stringify(trace, null, 2));
+            await collapse(page).click(); await settled(page);
+            await collapse(page).click();
+            await page.evaluate(async () => {
+                for (const selector of ["#sidebar", "#shellBrand"]) for (const animation of document.querySelector(selector).getAnimations({ subtree: true })) {
+                    animation.pause(); animation.currentTime = 40;
+                }
+                await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
             });
-            samples.push({ phase, width: rail.getBoundingClientRect().width, rows });
-            if (running) requestAnimationFrame(sample);
+            await page.screenshot({ path: path.join(proofs, `tool-label-expand-40ms-${label}.png`) });
+            await page.evaluate(() => {
+                for (const selector of ["#sidebar", "#shellBrand"]) for (const animation of document.querySelector(selector).getAnimations({ subtree: true })) animation.play();
+            });
+            await settled(page);
         }
-        async function settle() {
-            for (let i = 0; i < 120; i++) {
-                await frame();
-                if (i > 1 && !rail.hasAttribute("data-navigation-moving")) return;
+        for (const phase of ["collapse", "expand", "reverse-collapse", "reverse-expand"]) {
+            const samples = trace.filter(frame => frame.phase === phase);
+            assert.ok(new Set(samples.map(frame => Math.round(frame.width))).size > 1, `${phase}: actual intermediate widths`);
+            const wrapped = samples.find(frame => frame.rows.some(row => row.lines > 1));
+            assert.equal(wrapped, undefined, `${label}/${phase}: tool labels must not reflow during the glide: ${JSON.stringify(wrapped)}`);
+            for (const row of samples.flatMap(sample => sample.rows)) {
+                const endpoints = [trace[0], trace.filter(sample => sample.phase === "collapse").at(-1), trace.at(-1)];
+                const height = Math.max(...endpoints.flatMap(sample => sample.rows.filter(item => item.id === row.id).map(item => item.height)));
+                assert.ok(row.height <= height, `${label}/${phase}/${row.id}: no transient height growth`);
             }
-            throw new Error("Sidebar motion did not settle");
-        }
-        sample();
-        for (const next of ["collapse", "expand"]) { phase = next; toggle.click(); await settle(); }
-        phase = "reverse-collapse"; toggle.click();
-        for (let i = 0; i < 4; i++) await frame();
-        phase = "reverse-expand"; toggle.click(); await settle();
-        running = false; await frame();
-        return samples;
-    });
-    const label = `${theme}-${width}-${textScale}x-${motion}`;
-    if (proofs) {
-        await writeFile(path.join(proofs, `tool-label-motion-${label}.json`), JSON.stringify(trace, null, 2));
-        await collapse(page).click(); await settled(page);
-        await collapse(page).click();
-        await page.evaluate(async () => {
-            for (const selector of ["#sidebar", "#shellBrand"]) for (const animation of document.querySelector(selector).getAnimations({ subtree: true })) {
-                animation.pause(); animation.currentTime = 40;
-            }
-            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-        });
-        await page.screenshot({ path: path.join(proofs, `tool-label-expand-40ms-${label}.png`) });
-        await page.evaluate(() => {
-            for (const selector of ["#sidebar", "#shellBrand"]) for (const animation of document.querySelector(selector).getAnimations({ subtree: true })) animation.play();
-        });
-        await settled(page);
-    }
-    for (const phase of ["collapse", "expand", "reverse-collapse", "reverse-expand"]) {
-        const samples = trace.filter(frame => frame.phase === phase);
-        assert.ok(new Set(samples.map(frame => Math.round(frame.width))).size > 1, `${phase}: actual intermediate widths`);
-        const wrapped = samples.find(frame => frame.rows.some(row => row.lines > 1));
-        assert.equal(wrapped, undefined, `${label}/${phase}: tool labels must not reflow during the glide: ${JSON.stringify(wrapped)}`);
-        for (const row of samples.flatMap(sample => sample.rows)) {
-            const endpoints = [trace[0], trace.filter(sample => sample.phase === "collapse").at(-1), trace.at(-1)];
-            const height = Math.max(...endpoints.flatMap(sample => sample.rows.filter(item => item.id === row.id).map(item => item.height)));
-            assert.ok(row.height <= height, `${label}/${phase}/${row.id}: no transient height growth`);
         }
     }
 });
@@ -501,70 +503,70 @@ test("Calendar service drilldown and browser Back restore the original interacti
     }
 });
 
-for (const width of [1440, 940, 768]) for (const theme of ["light", "dark"]) {
-test(`normal-root repeated sidebar motion is vertically stable at ${width}px in ${theme}`, async t => {
+for (const width of [1440, 940, 768]) test(`normal-root repeated sidebar motion is vertically stable at ${width}px in both themes`, async t => {
     const { page } = await setup(t, { viewport: { width, height: 1000 } });
-    await chooseTheme(page, theme);
-    const trace = await page.evaluate(async () => {
-        const samples = [];
-        const sidebar = document.querySelector("#sidebar");
-        const toggle = document.querySelector("#navigationCollapse");
-        const rect = selector => document.querySelector(selector).getBoundingClientRect().toJSON();
-        let phase = "initial", running = true;
-        function sample() {
-            const artwork = document.querySelector(`.brand-logo[data-brand-theme=${document.documentElement.dataset.evidenceTheme}]`);
-            samples.push({ phase, at: performance.now(), header: rect(".app-header"), main: rect("#main"),
-                brand: rect("#shellBrand"), logo: rect(".brand-home"),
-                artwork: { ...artwork.getBoundingClientRect().toJSON(), layoutWidth: artwork.clientWidth, layoutHeight: artwork.clientHeight },
-                sidebar: rect("#sidebar"), search: rect(".wire-search-entry"), scrollY });
-            if (running) requestAnimationFrame(sample);
-        }
-        const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
-        async function settle() {
-            for (let i = 0; i < 120; i++) {
-                await frame();
-                if (i > 1 && !sidebar.hasAttribute("data-navigation-moving")) return;
+    for (const theme of ["light", "dark"]) {
+        await chooseTheme(page, theme);
+        const trace = await page.evaluate(async () => {
+            const samples = [];
+            const sidebar = document.querySelector("#sidebar");
+            const toggle = document.querySelector("#navigationCollapse");
+            const rect = selector => document.querySelector(selector).getBoundingClientRect().toJSON();
+            let phase = "initial", running = true;
+            function sample() {
+                const artwork = document.querySelector(`.brand-logo[data-brand-theme=${document.documentElement.dataset.evidenceTheme}]`);
+                samples.push({ phase, at: performance.now(), header: rect(".app-header"), main: rect("#main"),
+                    brand: rect("#shellBrand"), logo: rect(".brand-home"),
+                    artwork: { ...artwork.getBoundingClientRect().toJSON(), layoutWidth: artwork.clientWidth, layoutHeight: artwork.clientHeight },
+                    sidebar: rect("#sidebar"), search: rect(".wire-search-entry"), scrollY });
+                if (running) requestAnimationFrame(sample);
             }
-            throw new Error("Sidebar did not settle");
+            const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+            async function settle() {
+                for (let i = 0; i < 120; i++) {
+                    await frame();
+                    if (i > 1 && !sidebar.hasAttribute("data-navigation-moving")) return;
+                }
+                throw new Error("Sidebar did not settle");
+            }
+            sample();
+            for (let cycle = 0; cycle < 3; cycle++) {
+                phase = `collapse-${cycle}`; toggle.click(); await settle();
+                phase = `expand-${cycle}`; toggle.click(); await settle();
+            }
+            phase = "rapid-collapse"; toggle.click();
+            for (let i = 0; i < 4; i++) await frame();
+            phase = "rapid-expand"; toggle.click();
+            for (let i = 0; i < 3; i++) await frame();
+            phase = "rapid-collapse-again"; toggle.click(); await settle();
+            phase = "final-expand"; toggle.click(); await settle();
+            running = false;
+            await frame();
+            return samples;
+        });
+        if (proofs) await writeFile(path.join(proofs, `normal-root-repeated-${width}-${theme}.json`), JSON.stringify(trace, null, 2));
+        const extent = read => {
+            const values = trace.map(read);
+            return { min: Math.min(...values), max: Math.max(...values) };
+        };
+        const header = extent(frame => frame.header.height), main = extent(frame => frame.main.y);
+        t.diagnostic(JSON.stringify({ theme, samples: trace.length, header, main }));
+        assert.ok(header.max - header.min < 1, `Header bounces during sidebar motion: ${JSON.stringify(header)}`);
+        assert.ok(main.max - main.min < 1, `Main bounces during sidebar motion: ${JSON.stringify(main)}`);
+        const initial = trace[0].artwork;
+        assert.ok(initial.layoutWidth > 0 && initial.layoutHeight > 0);
+        assert.ok(trace.every(frame => frame.artwork.layoutWidth === initial.layoutWidth && frame.artwork.layoutHeight === initial.layoutHeight),
+            "The wordmark retains its layout geometry while its paint transforms without reflow");
+        assert.ok(trace.every(frame => Math.abs(frame.artwork.width / frame.artwork.height - 402 / 82) < .01),
+            "Logo motion scales uniformly, never distorting the approved artwork");
+        assert.ok(trace.every(frame => Math.abs(frame.search.x + frame.search.width / 2 - frame.main.x - frame.main.width / 2) < 1),
+            "Search stays centered on the moving content, not on the whole viewport");
+        for (const phase of ["collapse-0", "expand-0", "rapid-collapse", "rapid-expand", "rapid-collapse-again"]) {
+            assert.ok(new Set(trace.filter(frame => frame.phase === phase).map(frame => Math.round(frame.sidebar.width))).size > 1,
+                `${phase} includes real intermediate lateral positions`);
         }
-        sample();
-        for (let cycle = 0; cycle < 3; cycle++) {
-            phase = `collapse-${cycle}`; toggle.click(); await settle();
-            phase = `expand-${cycle}`; toggle.click(); await settle();
-        }
-        phase = "rapid-collapse"; toggle.click();
-        for (let i = 0; i < 4; i++) await frame();
-        phase = "rapid-expand"; toggle.click();
-        for (let i = 0; i < 3; i++) await frame();
-        phase = "rapid-collapse-again"; toggle.click(); await settle();
-        phase = "final-expand"; toggle.click(); await settle();
-        running = false;
-        await frame();
-        return samples;
-    });
-    if (proofs) await writeFile(path.join(proofs, `normal-root-repeated-${width}-${theme}.json`), JSON.stringify(trace, null, 2));
-    const extent = read => {
-        const values = trace.map(read);
-        return { min: Math.min(...values), max: Math.max(...values) };
-    };
-    const header = extent(frame => frame.header.height), main = extent(frame => frame.main.y);
-    t.diagnostic(JSON.stringify({ samples: trace.length, header, main }));
-    assert.ok(header.max - header.min < 1, `Header bounces during sidebar motion: ${JSON.stringify(header)}`);
-    assert.ok(main.max - main.min < 1, `Main bounces during sidebar motion: ${JSON.stringify(main)}`);
-    const initial = trace[0].artwork;
-    assert.ok(initial.layoutWidth > 0 && initial.layoutHeight > 0);
-    assert.ok(trace.every(frame => frame.artwork.layoutWidth === initial.layoutWidth && frame.artwork.layoutHeight === initial.layoutHeight),
-        "The wordmark retains its layout geometry while its paint transforms without reflow");
-    assert.ok(trace.every(frame => Math.abs(frame.artwork.width / frame.artwork.height - 402 / 82) < .01),
-        "Logo motion scales uniformly, never distorting the approved artwork");
-    assert.ok(trace.every(frame => Math.abs(frame.search.x + frame.search.width / 2 - frame.main.x - frame.main.width / 2) < 1),
-        "Search stays centered on the moving content, not on the whole viewport");
-    for (const phase of ["collapse-0", "expand-0", "rapid-collapse", "rapid-expand", "rapid-collapse-again"]) {
-        assert.ok(new Set(trace.filter(frame => frame.phase === phase).map(frame => Math.round(frame.sidebar.width))).size > 1,
-            `${phase} includes real intermediate lateral positions`);
     }
 });
-}
 
 test("normal-root narrow drawer motion leaves header and main stationary in both themes", async t => {
     const { page } = await setup(t, { viewport: { width: 375, height: 900 } });
