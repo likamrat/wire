@@ -277,15 +277,22 @@ test("account, Settings and narrow navigation retain their real owners and full 
     await capture(page, "account");
     await page.keyboard.press("Escape");
     await expect(page.locator("#wireAccountTrigger")).toBeFocused();
-    await page.locator("#navigationCollapse").click(); await page.waitForTimeout(350);
+    await page.locator("#navigationCollapse").click();
+    await expect(page.locator("#navigationCollapse")).toHaveAttribute("aria-expanded", "false");
+    await page.waitForFunction(() => !document.querySelector("#sidebar").hasAttribute("data-navigation-moving"));
     await expect(page.locator("#wireAccountTrigger")).toBeVisible();
     assert.ok((await page.locator("#wireAccountTrigger").boundingBox()).width >= 44);
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.locator("#navigationToggle").click(); await page.waitForTimeout(350);
+    await page.locator("#navigationToggle").click();
+    await page.waitForFunction(() => {
+        const drawer = document.querySelector("#navigationDrawer");
+        return drawer.open && !drawer.getAnimations().length;
+    });
     await expect(page.locator('#navigationDrawer [data-nav=settings]')).toBeVisible();
     await expect(page.locator("#wireAccountTrigger")).toBeVisible();
     await capture(page, "navigation-narrow");
-    await page.keyboard.press("Escape"); await page.waitForTimeout(350);
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#navigationDrawer")).toBeHidden();
     await expect(page.locator("#navigationToggle")).toBeFocused();
     assert.deepEqual(await page.evaluate(() => window.fixtureWrites), []);
 });
