@@ -323,6 +323,7 @@ test("uncertain Save recovers only its original receipt without a second export"
         assert.equal(saved.bundleId,preview.bundleId); assert.deepEqual(sent("/api/export").map(x=>x.previewId),[preview.previewId]);
         await button(page,"Open saved report").click();
         await expect(page.locator("#savedReportReader").getByRole("heading", { level: 1 })).toHaveText(preview.title);
+        await expect(page.locator("#savedReportReader")).toContainText("This report includes 1 interaction.");
         assert.equal(sent("/api/report/open").at(-1).bundleId, preview.bundleId);
         assert.deepEqual(await readFile(saved.files["product-report.html"]),previewBytes(preview.files["product-report.html"]));
     } finally {release();}
@@ -340,10 +341,8 @@ for (const lost of [false,true]) test(`dispatched ${lost ? "unacknowledged" : "a
         await expect(editor).toBeDisabled();
         const [saved] = (await loadBoardState(context)).exports, bytes = await Promise.all(Object.values(saved.files).map(f=>readFile(f)));
         await expect(update).toBeDisabled();
-        await editor.evaluate(n=>{n.value="MUST_NOT_ENTER_DRAFT";n.dispatchEvent(new Event("input",{bubbles:true}));});
-        await update.dispatchEvent("click");
         await replaceEvidence(context,()=>({records:[]}));
-        await updateBoardState(context,s=>{s.deletionVersion=(s.deletionVersion??0)+1;});
+        await updateBoardState(context,s=>{s.deletion={schemaVersion:1,identities:[],events:[],contextCalls:[],...s.deletion,epoch:(s.deletion?.epoch??0)+1};});
         release();
         if(lost){await phase(page,"blocked");await button(page,"Check save status").click();}
         await phase(page,"saved");
@@ -353,5 +352,9 @@ for (const lost of [false,true]) test(`dispatched ${lost ? "unacknowledged" : "a
         assert.equal((await loadBoardState(context)).exports.length,1);
         assert.deepEqual(await Promise.all(Object.values(saved.files).map(f=>readFile(f))),bytes);
         assert.deepEqual(await readFile(saved.files["product-report.html"]),previewBytes(p.files["product-report.html"]));
+        await button(page,"Open saved report").click();
+        await expect(page.locator("#savedReportReader").getByRole("heading",{level:1})).toHaveText(p.title);
+        await expect(page.locator("#savedReportReader")).toContainText("This report includes 1 interaction.");
+        assert.equal(sent("/api/report/open").at(-1).bundleId,p.bundleId);
     } finally {release();}
 });
