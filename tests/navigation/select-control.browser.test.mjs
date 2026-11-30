@@ -25,7 +25,6 @@ const records = ["/me/events", "/me/messages", "/me/drive"].map((endpoint, index
     record.toolCalls[0].requestedApiPath = endpoint;
     return record;
 });
-const isolated = process.env.WORKIQ_SELECT_ISOLATED === "1";
 test("select pointer choices remain owned by ordinary, modal and popover surfaces", async t => {
     const browser = await chromium.launch();
     t.after(() => browser.close());
@@ -157,14 +156,11 @@ test("shipped icons and chart primitives retire without attribute parser errors"
 async function setup(run, options = {}) {
     const errors = [], rejected = [], requests = [];
     const shell = renderHtmlShell("a".repeat(64), "select-proof", UNBOUND_FIXTURE_BOOTSTRAP);
-    const before = process.env.WORKIQ_SELECT_BEFORE ? await readFile(process.env.WORKIQ_SELECT_BEFORE, "utf8") : shell;
     const server = createServer(async (req, res) => {
-        if (req.method === "GET" && ["/", "/before"].includes(req.url)) {
+        if (req.method === "GET" && req.url === "/") {
             res.setHeader("Content-Type", "text/html");
             res.setHeader("Content-Security-Policy", "default-src 'none'; script-src 'nonce-select-proof'; style-src 'unsafe-inline'; font-src data:; connect-src 'self'; base-uri 'none'");
-            return res.end(req.url === "/before" ? before : isolated
-                ? shell.replace("</body>", `<style>${selectStyles}</style><script nonce="select-proof">window.testControls=(${createSelectControls.toString()})((${createEvidenceUX.toString()})(${JSON.stringify(uxIcons)}));</script></body>`)
-                : shell);
+            return res.end(shell);
         }
         if (req.method === "GET" && req.url === "/favicon.ico") return res.writeHead(204).end();
         if (req.method === "GET" && req.url === "/assets/marked.mjs") {
@@ -208,7 +204,7 @@ async function setup(run, options = {}) {
             page.on("request", (request) => { if (new URL(request.url()).origin !== origin) rejected.push(request.url()); });
         });
         if (proofDir) await mkdir(proofDir, { recursive: true });
-        await run({ context, origin, requests, shell });
+        await run({ context, origin, requests });
         assert.deepEqual(errors, [], "No browser errors");
         assert.deepEqual(rejected, [], "No external traffic, private evidence reads, mutations, import, export or clipboard");
     } finally {
@@ -377,23 +373,11 @@ test("select fields share label/value insets and baselines through themes, wrapp
     if (proofDir) await writeFile(path.join(proofDir, "field-geometry.json"), JSON.stringify(measurements, null, 2));
 }));
 
-test("Activity uses an actual rounded popup and proportionate closed control in both themes and three widths", { timeout: 60000 }, async () => setup(async ({ context, origin, shell }) => {
+test("Activity uses an actual rounded popup and proportionate closed control in both themes and three widths", { timeout: 60000 }, async () => setup(async ({ context, origin }) => {
     const measurements = [];
-    if (proofDir && isolated) await writeFile(path.join(proofDir, "before-shell.html"), shell);
     for (const theme of ["light", "dark"]) for (const width of [375, 820, 1200]) {
         const page = await context.newPage();
         await page.setViewportSize({ width, height: 1000 });
-        if (isolated || process.env.WORKIQ_SELECT_BEFORE) {
-            await page.goto(origin + "/before#activity");
-            await ready(page);
-            await chooseTheme(page, theme);
-            await openFields(page);
-            await capture(page, `before-${theme}-${width}-closed`);
-            await page.locator("#layerFilter").click();
-            await capture(page, `before-${theme}-${width}-native-open`);
-            assert.equal(await page.locator(".select-popup:visible").count(), 0, "Native popup has no themeable DOM surface");
-            await page.keyboard.press("Escape");
-        }
         await page.goto(origin + "/#activity");
         await ready(page);
         await chooseTheme(page, theme);
