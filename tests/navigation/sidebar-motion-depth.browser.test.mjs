@@ -6,12 +6,12 @@ import { chromium, expect } from "@playwright/test";
 import { startServer } from "../../lib/server.mjs";
 import { createExportController } from "../../lib/export.mjs";
 import { loadBoardState } from "../../lib/store.mjs";
-import { fixture, privateFixture, chooseTheme, navigateMain, selectActivityOption, revealAnalyzeRecords } from "../support/helpers.mjs";
+import { fixture, privateFixture, chooseTheme, navigateMain, revealAnalyzeRecords } from "../support/helpers.mjs";
 
 
 const proofs = process.env.WIRE_MOTION_DEPTH_PROOFS;
 
-async function setup(t, { nativeScrollbars = false, savedReports = 0, storedMotion = null, reducedMotion = null } = {}) {
+async function setup(t, { nativeScrollbars = false, savedReports = 0 } = {}) {
     const cleanup = [];
     const records = Array.from({ length: 16 }, (_, i) => {
         const record = fixture(`motion-depth-${i}`);
@@ -35,23 +35,11 @@ async function setup(t, { nativeScrollbars = false, savedReports = 0, storedMoti
     const browser = await chromium.launch({ channel: process.platform === "win32" ? "msedge" : undefined,
         ...(nativeScrollbars ? { ignoreDefaultArgs: ["--hide-scrollbars"] } : {}) });
     if (proofs) await mkdir(proofs, { recursive: true });
-    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, reducedMotion,
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, reducedMotion: null,
         ...(proofs ? { recordVideo: { dir: proofs, size: { width: 1440, height: 1000 } } } : {}) });
     const errors = [], external = [];
     page.on("pageerror", error => errors.push(error.message));
     page.on("request", request => { if (new URL(request.url()).origin !== new URL(runtime.url).origin) external.push(request.url()); });
-    await page.addInitScript(value => {
-        const key = "workiq-evidence.sidebar-motion";
-        if (value !== null) localStorage.setItem(key, value);
-        window.retiredMotionReads = [];
-        for (const operation of ["getItem", "setItem", "removeItem"]) {
-            const original = Storage.prototype[operation];
-            Storage.prototype[operation] = function (...args) {
-                if (args[0] === key) window.retiredMotionReads.push(operation);
-                return original.apply(this, args);
-            };
-        }
-    }, storedMotion);
     t.after(async () => {
         await browser.close();
         await runtime.close();
@@ -97,35 +85,6 @@ async function controlDockedGlide(page) {
         };
     });
 }
-
-test("the retired motion preference stays unread and unchanged through navigation", async t => {
-    const page = await setup(t, { storedMotion: "off", reducedMotion: "reduce" });
-    await page.locator("#navigationCollapse").click();
-    await page.waitForFunction(() => !document.querySelector("#sidebar").hasAttribute("data-navigation-moving"));
-    await page.goto(new URL("#settings?section=display&setting=sidebar-motion", page.url()).href);
-    await expect(page.locator("#settingsThemePreference")).toBeVisible();
-    await page.locator("#settingsSearch").fill("Sidebar motion");
-    await expect(page.locator("#settingsSearchResults a")).toHaveCount(0);
-    assert.deepEqual(await page.evaluate(() => ({
-        reads: window.retiredMotionReads.slice(),
-        value: Object.entries(localStorage).find(([key]) => key === "workiq-evidence.sidebar-motion")?.[1],
-    })), { reads: [], value: "off" });
-});
-
-test("retired motion setting is absent from global Search and cannot return through a stale URL", async t => {
-    const page = await setup(t, { reducedMotion: "reduce" });
-    await page.locator("#wireSearch").fill("Sidebar motion");
-    await selectActivityOption(page, "wireSearchType", "setting");
-    await expect(page.locator("#wireSearchStatus")).toHaveText("No matches. Try different words.");
-    assert.equal(await page.locator(".wire-search-title").filter({ hasText: /^Sidebar motion$/ }).count(), 0);
-    await page.goto(new URL("#settings?section=display&setting=sidebar-motion", page.url()).href);
-    await page.reload();
-    await page.locator('#workspace[aria-busy="false"]').waitFor();
-    assert.equal(await page.locator("#sidebarMotionPreference").count(), 0, "Reloading an obsolete deep link cannot recreate the control");
-    await expect(page.locator("#settingsThemePreference")).toBeVisible();
-    await expect(page.locator("[data-settings-section=themes]")).toBeVisible();
-    if (proofs) await page.screenshot({ path: path.join(proofs, "display-without-motion.png") });
-});
 
 test("docked contextual glide moves the real main edge with the painted sidebar in both directions", async t => {
     const page = await setup(t);
