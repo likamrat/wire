@@ -521,21 +521,27 @@ test("late older paired reads cannot replace newer accepted restrictions or ordi
     }, { times: 1 });
     await page.locator("#openAnalyzeFilters").click();
     const pending = page.waitForRequest(request => request.url().endsWith("/api/period-comparison"));
-    await toggleChoice(page, "comparisonServices", "Files"); await pending;
+    await toggleChoice(page, "toolFilter", "workiq-fetch"); await pending;
     await expect(page.locator("#comparisonAcceptedScope")).toHaveCount(0);
     await noOrdinaryAuthority(page);
-    await toggleChoice(page, "toolFilter", "workiq-fetch"); await ready(page);
+    const newer = page.waitForResponse(response => response.url().endsWith("/api/period-comparison") && response.ok()
+        && (response.request().postDataJSON().options.filters.services ?? []).includes("Files"));
+    await toggleChoice(page, "comparisonServices", "Files"); await ready(page);
     await expect(page.locator("#periodComparisonStatus")).toHaveText("Comparison ready.");
     const caption = page.locator("#comparisonAcceptedScope");
     await expect(caption).toContainText("Tool: workiq-fetch");
     const accepted = await caption.textContent();
     const key = await caption.getAttribute("data-pair-key");
+    const results = await page.locator("#periodComparisonResults").innerText();
     const stale = page.waitForResponse(response => response.url().endsWith("/api/period-comparison")
-        && response.request().postDataJSON().options.filters.services.includes("Files") && !response.request().postDataJSON().options.filters.tools);
-    release(); await stale;
+        && !(response.request().postDataJSON().options.filters.services ?? []).includes("Files") && response.request().postDataJSON().options.filters.tools);
+    release();
+    const rows = value => ["baseline", "later"].map(side => value.periods[side].analytics.rows.map(row => row.toolCallId));
+    assert.notDeepEqual(rows(await (await stale).json()), rows(await (await newer).json()), "The older reply must carry different records");
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     await expect(caption).toHaveText(accepted);
     await expect(caption).toHaveAttribute("data-pair-key", key);
+    assert.equal(await page.locator("#periodComparisonResults").innerText(), results, "The older reply cannot replace the accepted paired results");
     await noOrdinaryAuthority(page, 2);
     await ordinary(page);
     await expect(caption).toHaveCount(0);
