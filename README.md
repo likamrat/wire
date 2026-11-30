@@ -106,13 +106,10 @@ for inspection and reports.
 ### Supported coding agent harnesses
 
 - GitHub Copilot app
-- GitHub Copilot CLI on Windows
-- GitHub Copilot CLI in Windows Subsystem for Linux (WSL)
-
-Coming soon:
-
-- Claude Code
-- Codex
+- GitHub Copilot CLI (Windows)
+- GitHub Copilot CLI (WSL)
+- Claude Code (coming soon)
+- Codex (coming soon)
 
 <a href="docs/images/wire-evidence-flow-dark.png#gh-dark-mode-only">
   <picture>
