@@ -84,9 +84,20 @@ test("Call details shows a shared model receipt without making it a tool charge"
     const cleanup=[]; t.after(async()=>{for(const close of cleanup.reverse()) await close();});
     const {runtime}=await usagePreview({after:f=>cleanup.push(f)}, "bundled");
     const browser=await chromium.launch(); cleanup.push(()=>browser.close());
-    const page=await browser.newPage();
+    const page=await browser.newPage({viewport:{width:1440,height:1000},colorScheme:"dark"});
     await page.goto(runtime.url);
-    await page.locator("#activityList article").filter({hasText:"Launch notes"}).locator(".request-card-open").first().click();
+    const card=page.locator("#activityList article").filter({hasText:"Launch notes"});
+    const tokens=card.getByRole("link",{name:/^Model tokens:/});
+    await expect(tokens).toBeVisible();
+    const [target,operation,usage]=await Promise.all(["Target","Operation","Model tokens"].map(async name=>
+        (await card.getByText(name,{exact:true}).and(card.locator("dt")).boundingBox()).y));
+    assert.ok(Math.abs((usage-operation)-(operation-target))<=1,
+        `Operation to Model tokens (${usage-operation}px) should not add space compared with Target to Operation (${operation-target}px)`);
+    assert.ok((await tokens.boundingBox()).height>=44);
+    await tokens.press("Enter");
+    await expect(page.locator(".usage-headline")).toContainText("30,000 tokens");
+    await page.keyboard.press("Escape");await expect(tokens).toBeFocused();
+    await card.locator(".request-card-open").first().click();
     const calls=page.locator("[data-reader-section=activity] .reader-call-row");
     for (const [ordinal,service] of [[2,"27 tokens (0 input, 27 output)"],[3,"No verified count for this call."]]) {
         const call=calls.filter({has:page.locator(".reader-entry-label",{hasText:`Call #${ordinal}`})});

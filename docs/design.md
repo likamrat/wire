@@ -142,6 +142,8 @@ Layout:
 - In the card and call reader, align field labels with their first value and
   list targets vertically, one icon and name per line. In the reader the outcome
   belongs to the call, not to its targets.
+- Keep **Model tokens** at the same reading interval as adjacent facts. Its
+  44px link extends below the value toward the card actions.
 - Keep the card's two actions with these facts, not beneath the taller of the
   prompt and metadata columns.
 - Use the same text scale for labels, targets and operations.
