@@ -103,6 +103,17 @@ WIRE reads recorded Work IQ activity from the **GitHub Copilot app** and the
 **GitHub Copilot CLI** without rerunning their calls, then keeps local evidence
 for inspection and reports.
 
+### Supported coding agent harnesses
+
+- GitHub Copilot app
+- GitHub Copilot CLI on Windows
+- GitHub Copilot CLI in Windows Subsystem for Linux (WSL)
+
+Coming soon:
+
+- Claude Code
+- Codex
+
 <a href="docs/images/wire-evidence-flow-dark.png#gh-dark-mode-only">
   <picture>
     <source media="(max-width: 767px)" srcset="docs/images/wire-evidence-flow-narrow-dark.png">

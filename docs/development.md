@@ -265,7 +265,10 @@ advancing.
 Add `--draft` only when you intend to create a draft in `likamrat/wire` with
 the signed-in GitHub CLI account. Review the version, target and wording on
 GitHub, then publish explicitly. Prefer short `Highlights`, `Added`, `Changed`,
-`Fixed` or `Removed` sections as applicable. The reviewed GitHub body supplies
+`Fixed` or `Removed` sections as applicable. Starting with v0.1.8, every
+release also has a short `Known issues` section. Review it for each release:
+keep each limitation that still applies, describe what WIRE does today, and
+remove an entry only when that release actually fixes it. The reviewed GitHub body supplies
 the in-app notes. After an uncertain create or a conflicting tag, inspect the
 existing draft and its target; do not re-tag or publish blindly.
 
