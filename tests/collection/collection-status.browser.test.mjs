@@ -125,15 +125,22 @@ test("Analyze explains one refused metadata check and clears it after a successf
             runtime = await startServer(context, createExportController(context), { port: 0, frontend, collector: { timers: false } });
             await runtime.collector.configure(config);
             const retained = await loadBoardState(context);
-            const log = await refuseMetadataRead(t, runtime.collector, db);
             browser = await chromium.launch();
             const page = await browser.newPage({ viewport: { width: frontend === "react" ? 1280 : 780, height: 900 } });
             await page.goto(runtime.url);
             await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
             const notice = page.locator("#collectionNotice"), action = page.getByRole("link", { name: "View collection status", exact: true });
+            const [record] = retained.evidence;
+            const savedPrompt = page.locator(`#activityList [data-view-key="request:${record.scenarioId}"]`)
+                .getByText(record.userPrompt.text, { exact: true });
+            await expect(savedPrompt).toBeVisible();
+            await expect(notice).toBeHidden();
+            const log = await refuseMetadataRead(t, runtime.collector, db);
+            await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
             await expect(notice).toBeVisible();
             await expect(page.locator("#periodResult")).toContainText(/Work IQ tool calls?/i);
-            await expect(page.locator("#activityList")).toContainText("SYNTHETIC_PRIVATE_PROMPT");
+            await expect(savedPrompt).toBeVisible();
+            assert.deepEqual((await loadBoardState(context)).evidence, retained.evidence);
             const retainedNotice = notice.locator("[role=status]");
             await expect(page.getByText(await retainedNotice.innerText(), { exact: true }).filter({ visible: true })).toHaveCount(1);
             await expect(retainedNotice).toContainText(/Copilot.*changed/i);
@@ -156,6 +163,7 @@ test("Analyze explains one refused metadata check and clears it after a successf
             await runtime.collector.collectNow();
             await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
             await expect(notice).toBeHidden();
+            await expect(savedPrompt).toBeVisible();
             await expect(page.locator("#analyzeScopeError")).toBeHidden();
             await expect(filters).toBeFocused();
             if (process.env.WIRE_COLLECTION_WARNING_PROOFS) await page.screenshot({
@@ -165,6 +173,9 @@ test("Analyze explains one refused metadata check and clears it after a successf
             const { lastFailure, lastCheck } = await runtime.collector.status();
             assert.deepEqual(lastFailure, { ...log[0][1], failedAt: log[0][2], nextCompletedAt: lastCheck.completedAt });
             assert.ok(Date.parse(lastFailure.failedAt) <= Date.parse(lastFailure.nextCompletedAt));
+            await page.goForward();
+            await expect(page).toHaveURL(new URL("/collection-status", runtime.url).href);
+            await expect(page.locator("#collectionStatus")).toHaveText("Collection active");
         } finally {
             await browser?.close(); await runtime?.close();
             for (const work of cleanup) await work();
