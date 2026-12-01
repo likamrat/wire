@@ -431,7 +431,7 @@ In this example, the first mail fetch timed out and the second call completed.
 The card shows the recorded reason under **Problem**; the reader adds WIRE's
 interpretation of the timeout.
 
-![An interaction card with a 747-character prompt, 15,000 model tokens and the timeout for call 1. The reader shows the recorded reason, WIRE's interpretation and the completed call 2.](images/interaction.png)
+![An interaction card with a 747-character prompt, 14,200 input and 800 output model tokens, and the timeout for call 1. The reader shows the recorded reason, WIRE's interpretation and the completed call 2.](images/interaction.png)
 
 ### Calls and results
 
