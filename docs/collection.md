@@ -719,13 +719,20 @@ WIRE still shows no total until it verifies the complete exchange.
 
 Ordinary collection doesn't reread a chat that hasn't changed. When a WIRE
 release can count interactions it previously left without a total, it rereads
-each unchanged chat that still has one in the approved window from its start,
-once, under the same source approval and read limits. That reread uses only the
-chat log's own token records, not the Token records file, and never changes a
-total an interaction already has. A chat read once under the current rules says
-**WIRE hasn't counted tokens for this interaction since it read this chat**
-until it changes or counting improves again. Developers bump
-`USAGE_QUALIFICATION_VERSION` in `lib/usage-receipts.mjs` with such a change.
+each unchanged chat that still has one in the approved window from byte 0,
+once, under the same source approval and read limits. Only a chat log of at
+most 64 MiB that WIRE last read completely from its start, with no invalid
+entries, qualifies; a larger log or one read only from its end keeps its
+missing totals rather than being credited from part of its history. The reread
+continues in 4 MiB parts, also after a restart, and the chat counts as read
+under the current rules only once the reread reaches the end. It uses only the
+chat log's own token records, not the Token records file. While the log is
+unchanged, it never changes a total an interaction already has unless a recorded
+charge contradicts it; if new entries arrive, the ordinary rules apply. A chat
+read once under the current rules says **WIRE hasn't counted tokens for this
+interaction since it read this chat** until it changes or counting improves
+again. Developers bump `USAGE_QUALIFICATION_VERSION` in
+`lib/usage-receipts.mjs` with such a change.
 
 #### Model display names
 

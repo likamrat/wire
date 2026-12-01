@@ -85,7 +85,7 @@ function usageReading(el, host, scenario, formatTime, callLabel, resolveName = m
             "index-calls-changed":"Copilot's token records no longer match the model calls previously counted for this interaction.",
             "index-missing-requests":"Copilot's token file has fewer recorded model calls than the chat log for one round.",
             "index-call-before-prompt":"Copilot's token file dates a model call before this prompt.",
-            "not-counted-since-read":"WIRE hasn't counted tokens for this interaction since it read this chat. The chat hasn't changed since, so collection reads it again on its own only after WIRE's counting improves.",
+            "not-counted-since-read":"WIRE hasn't counted tokens for this interaction since it read this chat. The chat hasn't changed since, so collection reads it again on its own only after WIRE's counting improves, and only if the chat log is 64 MiB or smaller.",
         };
         const progress = scenario?.usageProgress, clock = progress && formatTime(progress.at);
         host.append(el("p", "", progress?.state === "writing"

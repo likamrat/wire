@@ -855,7 +855,9 @@ test("history compatibility: an unchanged chat says why a saved interaction has 
     await f.collector().collectNow();
     assert.notEqual((await f.read()).usageGap, "not-counted-since-read", "Reading the chat again replaces the reason");
 });
-for (const padded of [false, true]) test(`history compatibility: an unchanged chat read before counting improved is counted once from its own receipts${padded ? " across read parts" : ""}`, async t => {
+// An invented chat with two exchanges and their own model receipts, read and counted by the current collector.
+// `padding` earlier entries of 800 KiB each come before either prompt.
+async function chatReadBeforeCounting(t, padding = 0) {
     const app = await installation(t), id = app.session(), model = "example";
     const exchange = (label, input) => {
         const run = randomUUID(), msg = randomUUID(), turnId = `${label}-turn`, apiCallId = `${label}-api`, start = call(`${label}-fetch`);
@@ -869,57 +871,114 @@ for (const padded of [false, true]) test(`history compatibility: an unchanged ch
             event("assistant.message", { ...data, apiCallId: `${label}-final`, phase: "final_answer", toolRequests: [] }),
             event("assistant.turn_end", { turnId })];
     };
-    const batch = [...exchange("budget", 73), ...exchange("travel", 40),
+    const filler = "x".repeat(800 * 1024);
+    const batch = [...Array.from({ length: padding }, () => event("session.info", { infoType: "note", message: filler })),
+        ...exchange("budget", 73), ...exchange("travel", 40),
         event("user.message", { content: "Separate invented note.", interactionId: randomUUID(), messageId: randomUUID(), delivery: "queued" })];
-    batch.forEach((e, n) => { e.timestamp = new Date(Date.now() - 20000 + n * 100).toISOString(); });
+    batch.forEach((e, n) => { e.timestamp = new Date(Date.now() - 60000 + n * 10).toISOString(); });
     const file = await logFor(app, id, batch);
     let collector = await createCollector(app.context, { timers: false });
     app.cleanup.push(() => collector.close());
     await collector.configure({ ...app.config, approved: true, enabled: true, windowDays: 30, pollSeconds: 5 });
-    await collector.collectNow();
+    const dir = path.join(app.context.dataDir, "collector"), indexFile = path.join(dir, "index.json");
+    const sourceIndex = async () => JSON.parse(await readFile(indexFile, "utf8")).sources[id];
+    const settle = async () => { do await collector.collectNow(); while ((await sourceIndex()).cursor.backlogBytes); };
+    await settle();
     const records = async () => (await loadBoardState(app.context)).evidence.filter(r => r.sourceSessionId === id);
-    const budget = r => r.userPrompt.text.includes("budget");
+    const budget = r => r.userPrompt.text.includes("budget"), travel = r => r.userPrompt.text.includes("travel");
+    // What Analyze reads for each interaction.
+    const shown = async match => (await currentStatePayload(app.context, await loadBoardState(app.context))).scenarios
+        .find(s => s.sourceSessionId === id && match(s));
     const counted = await records();
     assert.equal(counted.length, 2);
     assert.deepEqual(counted.map(r => r.usageCalls.reduce((n, c) => n + c.tokens.input + c.tokens.output, 0)), [98, 65]);
-    const dir = path.join(app.context.dataDir, "collector"), indexFile = path.join(dir, "index.json");
-    const stamp = (await stat(file)).mtimeMs;
-    // Model a chat WIRE read before it kept model receipts: the budget prompt has no total and no reason,
-    // the checkpoint has no receipts and the chat was never qualified for counting. The journal is untouched.
-    const beforeCounting = async () => {
-        await collector.close();
-        const index = JSON.parse(await readFile(indexFile, "utf8"));
-        delete index.sources[id].usageQualification;
-        await writeFile(indexFile, JSON.stringify(index));
-        const checkpointFile = path.join(dir, index.fingerprint, `${id}.json`), checkpoint = JSON.parse(await readFile(checkpointFile, "utf8"));
-        checkpoint.events = checkpoint.events.filter(e => e.type !== "session.usage_record");
-        await writeFile(checkpointFile, JSON.stringify(checkpoint));
-        await replaceEvidence(app.context, (evidence, importCoverage) => ({ importCoverage, records: evidence.map(r => {
-            if (!budget(r)) return r;
-            const { usageCalls, usageGap, ...rest } = r;
-            return rest;
-        }) }));
-        collector = await createCollector(app.context, { timers: false });
-    };
-    await beforeCounting();
-    await collector.collectNow();
-    assert.equal((await stat(file)).mtimeMs, stamp, "Nothing new was written to the chat");
-    const requalified = await records();
-    assert.deepEqual(requalified.find(budget).usageCalls, counted.find(budget).usageCalls, "The same receipts, counted once");
-    assert.equal(requalified.find(budget).usageGap, null);
-    assert.deepEqual(requalified.find(r => !budget(r)).usageCalls, counted.find(r => !budget(r)).usageCalls, "An existing total is unchanged");
-    await collector.collectNow();
-    assert.deepEqual(await records(), requalified, "A second unchanged check changes nothing");
-    // Once qualified under the current counting rules, an unchanged chat is not read again.
-    await replaceEvidence(app.context, (evidence, importCoverage) => ({ importCoverage, records: evidence.map(r => {
+    const forget = () => replaceEvidence(app.context, (evidence, importCoverage) => ({ importCoverage, records: evidence.map(r => {
         if (!budget(r)) return r;
         const { usageCalls, usageGap, ...rest } = r;
         return rest;
     }) }));
-    await collector.collectNow();
-    const settled = (await records()).find(budget);
-    assert.equal(settled.usageCalls, undefined);
+    const journal = async () => { const info = await stat(file); return [info.size, info.mtimeMs]; };
+    const before = await journal();
+    // Model a chat WIRE read before it kept model receipts: the budget prompt has no total and no reason, the checkpoint
+    // has no receipts and the chat was never qualified for counting. The chat log itself is untouched.
+    await collector.close();
+    const index = JSON.parse(await readFile(indexFile, "utf8"));
+    delete index.sources[id].usageQualification;
+    await writeFile(indexFile, JSON.stringify(index));
+    const checkpointFile = path.join(dir, index.fingerprint, `${id}.json`), checkpoint = JSON.parse(await readFile(checkpointFile, "utf8"));
+    checkpoint.events = checkpoint.events.filter(e => e.type !== "session.usage_record");
+    await writeFile(checkpointFile, JSON.stringify(checkpoint));
+    await forget();
+    collector = await createCollector(app.context, { timers: false });
+    return { app, file, model, counted, records, budget, travel, shown, forget, sourceIndex, settle, before, journal,
+        collector: () => collector,
+        reopen: async () => { await collector.close(); collector = await createCollector(app.context, { timers: false }); } };
+}
+test("history compatibility: an unchanged chat read before counting improved is counted once from its own receipts", async t => {
+    const f = await chatReadBeforeCounting(t);
+    await f.collector().collectNow();
+    assert.deepEqual(await f.journal(), f.before, "Nothing was written to the chat log");
+    const requalified = await f.records();
+    assert.deepEqual(requalified.find(f.budget).usageCalls, f.counted.find(f.budget).usageCalls, "The same receipts, counted once");
+    assert.equal(requalified.find(f.budget).usageGap, null);
+    assert.deepEqual(requalified.find(f.travel).usageCalls, f.counted.find(f.travel).usageCalls, "An existing total is unchanged");
+    assert.equal((await f.shown(f.budget)).usage.total, 98);
+    assert.equal((await f.shown(f.travel)).usage.total, 65);
+    assert.equal((await f.sourceIndex()).usageQualification, 1);
+    await f.collector().collectNow();
+    assert.deepEqual(await f.records(), requalified, "A second unchanged check changes nothing");
+    // Once qualified under the current counting rules, an unchanged chat is not read again.
+    await f.forget();
+    await f.collector().collectNow();
+    const settled = await f.shown(f.budget);
+    assert.equal(settled.usage, null);
     assert.equal(settled.usageGap, "not-counted-since-read");
+});
+test("history compatibility: counting an unchanged chat again continues across read parts and a restart", async t => {
+    const f = await chatReadBeforeCounting(t, 6);
+    await f.collector().collectNow();
+    const pending = await f.sourceIndex();
+    assert.ok(pending.cursor.backlogBytes > 0 && pending.cursor.droppedBytes === 0, "The first part starts at byte 0 and stops before the prompts");
+    assert.equal(pending.usageQualification, undefined, "A partial reread doesn't qualify the chat");
+    assert.equal(pending.usageQualifying?.version, 1);
+    const partial = await f.records();
+    assert.equal(partial.find(f.budget).usageCalls, undefined, "No count before its exchange is read");
+    assert.deepEqual(partial.find(f.travel).usageCalls, f.counted.find(f.travel).usageCalls);
+    await f.reopen();
+    await f.settle();
+    const done = await f.sourceIndex();
+    assert.equal(done.usageQualification, 1);
+    assert.equal(done.usageQualifying, undefined);
+    assert.deepEqual((await f.records()).find(f.budget).usageCalls, f.counted.find(f.budget).usageCalls);
+    assert.deepEqual((await f.records()).find(f.travel).usageCalls, f.counted.find(f.travel).usageCalls);
+    assert.equal((await f.shown(f.budget)).usage.total, 98);
+    assert.deepEqual(await f.journal(), f.before);
+});
+test("history compatibility: a chat that changes while it's counted again follows the ordinary rules", async t => {
+    const f = await chatReadBeforeCounting(t, 6);
+    await f.collector().collectNow();
+    assert.ok((await f.sourceIndex()).usageQualifying?.stamp, "Existing totals are protected only while the log is unchanged");
+    // A later charge for the travel request that disagrees with the one already counted.
+    await appendFile(f.file, JSON.stringify(event("session.usage_record", { usage: { model: f.model, apiCallId: "travel-api",
+        interactionId: randomUUID(), inputTokens: 900, outputTokens: 7 } })) + "\n");
+    await f.settle();
+    const travel = await f.shown(f.travel);
+    assert.equal(travel.usage, null, "A contradicted total is not kept");
+    assert.equal(travel.usageGap, "conflicting-receipt");
+    assert.equal((await f.shown(f.budget)).usage.total, 98);
+});
+test("history compatibility: a chat log over the first-read limit is not counted again from part of its history", async t => {
+    const f = await chatReadBeforeCounting(t, 82);
+    const before = await f.sourceIndex();
+    assert.ok(before.cursor.droppedBytes > 0);
+    await f.collector().collectNow();
+    const after = await f.sourceIndex();
+    assert.deepEqual(after.cursor, before.cursor, "The log is not read again");
+    assert.equal(after.usageQualifying, undefined);
+    const budget = await f.shown(f.budget);
+    assert.equal(budget.usage, null);
+    assert.equal(budget.usageGap, "not-counted-since-read");
+    assert.equal((await f.shown(f.travel)).usage.total, 65);
 });
 test("history compatibility: a stopped exchange keeps its recorded usage after the next indexed prompt and restart", async t => {
     const f = await readChatsWithoutTotals(t, { stopped: true }), next = "Check a different invented request.";
