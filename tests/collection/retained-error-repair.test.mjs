@@ -50,6 +50,7 @@ async function fixture(t, { formats = ["json"], taggedFetches = false } = {}) {
     db.exec("PRAGMA user_version=156; CREATE TABLE sessions(id TEXT PRIMARY KEY,title TEXT,session_type TEXT,archived_at TEXT,execution_location TEXT); CREATE TABLE projects(id TEXT PRIMARY KEY,name TEXT); CREATE TABLE workspaces(id TEXT PRIMARY KEY,session_id TEXT,project_id TEXT,name TEXT,archived_at TEXT,host_id TEXT,workspace_type TEXT);");
     for (const source of sources) db.prepare("INSERT INTO sessions VALUES(?,?,?,?,?)").run(source, "Invented retained source", "chat", null, "local");
     if (taggedFetches) {
+        db.exec("CREATE INDEX idx_workspaces_session ON workspaces(session_id)");
         db.exec(`CREATE TABLE session_managed_mcp_event_display_names(session_id TEXT NOT NULL, event_id TEXT NOT NULL,
             display_name TEXT NOT NULL, PRIMARY KEY(session_id,event_id))`);
         for (const n of [5, 6, 7]) db.prepare("INSERT INTO session_managed_mcp_event_display_names VALUES(?,?,?)")
@@ -236,7 +237,12 @@ test("read-only inspection distinguishes two mapped fetch completions and reject
             /Bound source completion identity, outcome or error shape changed/);
     }
     const db = new DatabaseSync(f.config.appDbPath);
-    try { db.prepare("DELETE FROM session_managed_mcp_event_display_names WHERE event_id=?").run(targets[0].call.startEventId); }
+    try {
+        db.exec("DROP INDEX idx_workspaces_session");
+        await assert.rejects(inspect(targets), /indexed local chat/);
+        db.exec("CREATE INDEX idx_workspaces_session ON workspaces(session_id)");
+        db.prepare("DELETE FROM session_managed_mcp_event_display_names WHERE event_id=?").run(targets[0].call.startEventId);
+    }
     finally { db.close(); }
     await assert.rejects(inspect(targets), /start is not currently mapped to Work IQ/);
     assert.deepEqual((await loadBoardState(f.context)).evidence, f.state.evidence);

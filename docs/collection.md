@@ -944,6 +944,21 @@ check. The result contains counts and hashes, not the original error text.
 This comparison does not enable managed-call writes or discover original
 records from a card.
 
+Newly collected, unambiguously matched managed `fetch` failures can also carry
+a private location for the original error: the source generation and byte
+ranges and hashes of the startup, start and completion. These are not report
+or Analyze fields. WIRE records them during its ordinary bounded source read;
+it does not scan an older chat to reconstruct missing locations.
+
+An explicit original diagnostic read for one retained completion requires an
+active approved app source and the current evidence revision. It uses an
+indexed lookup for that chat and start event and checks the sealed original
+bytes. Without a local indexed mapping, it refuses rather than enumerating
+other chats. It returns screened diagnostic facts with returned-entry positions,
+not the original payload, and does not change saved evidence. Calls saved
+without a location remain readable as before, but this operation cannot recover
+their original reason.
+
 ### Prompt authorship
 
 Prompt authorship comes from supported host provenance, not the `user.message`
