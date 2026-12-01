@@ -106,6 +106,10 @@ try {
     }
     const options = startupOptions(process.argv.slice(2));
     const context = { dataDir: options.contributor ? contributorDataDir() : process.env.WORKIQ_EVIDENCE_DATA_DIR || defaultDataDir(), sessionId: null };
+    if (managed) context.waitForWriterActivation = () => {
+        if (!runtime || stopping) throw Object.assign(new Error("The managed writer is not active."), { code: "WIRE_LAUNCH" });
+        return runtime.waitForWriterActivation();
+    };
     const inspection = process.env.WIRE_CHAT_COUNT_INSPECTION;
     const collector = { timers: inspection === undefined && !options.developmentMicrosoft };
     startupMayOwnStorage = true;

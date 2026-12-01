@@ -353,6 +353,16 @@ build running. Updated launchers name the target and the reason they received;
 an older launcher's “busy or access changed” message does not identify a cause.
 Finish the named work or check its original result before a fresh attempt.
 
+On managed startup, serving a page is not permission to write a new report
+or publish new evidence. Before those writes the child checks its own launcher.
+An updated launcher confirms that its durable activation is settled. With a
+stock v0.1.8/v0.1.9 launcher the child uses a fresh reply on the owning fork:
+the launcher must identify that child build and its verified client entry and
+must have left the replacement phase. The old launcher stays in `restarting`
+until after it clears the transition. A successful health read, a timer, or
+an absent update offer alone can't confirm this. An in-flight Save waits
+without sending a second Save; a failed handoff does not replay it.
+
 Store read/write protocol 2 includes the explicit agent-authored origin. The
 managed updater refuses a protocol-1/protocol-2 transition before stopping the
 current writer. Qualify both the primary and fallback for the new retained and
