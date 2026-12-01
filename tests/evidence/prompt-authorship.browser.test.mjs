@@ -341,68 +341,86 @@ test("a sub-agent's Work IQ call stays with the prompt whose request spawned it,
         e.data.transformedContent = `<current_datetime>${e.timestamp}</current_datetime>\n\n${sender}${content}${sender ? "" : directMessageReference()}`;
         return e;
     };
-    // The root reply requests a task call; each sub-agent's turn names the task call that spawned it.
-    const spawn = (requester, agentId, parent = requester.agentId) => {
+    // The root reply requests a task call (and possibly direct calls); each sub-agent's turn names the task call that spawned it.
+    const spawn = (requester, agentId, parent = requester.agentId, direct = []) => {
         const task = randomUUID(), turnId = randomUUID();
         const request = event("assistant.message", { originatingMessageId: requester.data.messageId ?? requester.data.originatingMessageId,
-            turnId: requester.data.turnId ?? randomUUID(), toolRequests: [{ toolCallId: task }] }, parent);
-        return { request, turnId, events: [request, event("subagent.started", { toolCallId: task, agentName: "explore", agentDisplayName: "Explore", agentDescription: "Invented." }),
+            turnId: requester.data.turnId ?? randomUUID(), toolRequests: [{ toolCallId: task }, ...direct.map(toolCallId => ({ toolCallId }))] }, parent);
+        return { request, task, turnId, events: [request, event("subagent.started", { toolCallId: task, agentName: "explore", agentDisplayName: "Explore", agentDescription: "Invented." }),
             event("assistant.turn_start", { turnId, parentToolCallId: task }, agentId)] };
     };
-    const workiq = (agentId, turnId, origin) => {
-        const toolCallId = randomUUID();
-        return { toolCallId, events: [event("assistant.message", { originatingMessageId: origin, turnId, toolRequests: [{ toolCallId }] }, agentId),
-            event("tool.execution_start", { toolName: "workiq-ask", mcpServerName: "workiq", mcpToolName: "ask", toolCallId, turnId, arguments: { question: "Invented." } }, agentId),
-            event("tool.execution_complete", { toolCallId, success: true }, agentId)] };
-    };
-    const human = prompt("Invented request a sub-agent answers.");
-    const direct = spawn(human, "explore-1"), directCall = workiq("explore-1", direct.turnId, human.data.messageId);
+    const workiq = (agentId, turnId, origin, { toolCallId = randomUUID(), replyTurn = turnId, reply = true } = {}) => ({ toolCallId, events: [
+        ...(reply ? [event("assistant.message", { originatingMessageId: origin, turnId: replyTurn, toolRequests: [{ toolCallId }] }, agentId)] : []),
+        event("tool.execution_start", { toolName: "workiq-ask", mcpServerName: "workiq", mcpToolName: "ask", toolCallId, turnId, arguments: { question: "Invented." } }, agentId),
+        event("tool.execution_complete", { toolCallId, success: true }, agentId)] });
+    const human = prompt("Invented request answered directly and by a sub-agent.");
+    const directId = randomUUID(), delegated = spawn(human, "explore-1", undefined, [directId]);
+    const directCall = workiq(undefined, delegated.request.data.turnId, human.data.messageId, { toolCallId: directId, reply: false });
+    const delegatedCall = workiq("explore-1", delegated.turnId, human.data.messageId);
     const relayed = prompt("Invented relayed request.", `<cross_session_message>\nfrom_session_id: ${app.parent}\n</cross_session_message>\n\n`);
     const agentSpawn = spawn(relayed, "explore-2"), agentCall = workiq("explore-2", agentSpawn.turnId, relayed.data.messageId);
     const nestedHuman = prompt("Invented request a nested sub-agent answers.");
     const outer = spawn(nestedHuman, "task-3");
     const inner = spawn({ ...outer.request, agentId: "task-3", data: { ...outer.request.data, turnId: outer.turnId } }, "explore-4", "task-3");
     const nestedCall = workiq("explore-4", inner.turnId, nestedHuman.data.messageId);
+    // Controls: no recorded spawn keeps the earlier handling; recorded contradictions refuse without an order fallback.
     const unbound = prompt("Invented request whose sub-agent turn names no task call.");
     const unboundCall = workiq("explore-5", randomUUID(), unbound.data.messageId);
-    const disputed = prompt("Invented request whose sub-agent turn names two task calls.");
-    const first = spawn(disputed, "explore-6"), second = spawn(disputed, "explore-6");
+    const twoParents = prompt("Invented request whose sub-agent turn names two task calls.");
+    const first = spawn(twoParents, "explore-6"), second = spawn(twoParents, "explore-6");
     second.events[2].data.turnId = first.turnId;
-    const disputedCall = workiq("explore-6", first.turnId, disputed.data.messageId);
-    await writeFile(file, [startup, prompt("Invented first message from the creator."), human, ...direct.events, ...directCall.events, relayed, ...agentSpawn.events, ...agentCall.events,
-        nestedHuman, ...outer.events, ...inner.events, ...nestedCall.events, unbound, ...unboundCall.events,
-        disputed, ...first.events, ...second.events, ...disputedCall.events].map(e => JSON.stringify(e) + "\n").join(""));
+    const twoParentsCall = workiq("explore-6", first.turnId, twoParents.data.messageId);
+    const otherTurn = prompt("Invented request whose leaf reply is a different sub-agent turn.");
+    const otherSpawn = spawn(otherTurn, "explore-7"), otherTurnCall = workiq("explore-7", otherSpawn.turnId, otherTurn.data.messageId, { replyTurn: randomUUID() });
+    const competing = prompt("Invented request whose task call two replies requested.");
+    const competingSpawn = spawn(competing, "explore-8");
+    const rival = event("assistant.message", { originatingMessageId: competing.data.messageId, turnId: randomUUID(), toolRequests: [{ toolCallId: competingSpawn.task }] });
+    const competingCall = workiq("explore-8", competingSpawn.turnId, competing.data.messageId);
+    await writeFile(file, [startup, prompt("Invented first message from the creator."), human, ...delegated.events, ...directCall.events, ...delegatedCall.events,
+        relayed, ...agentSpawn.events, ...agentCall.events, nestedHuman, ...outer.events, ...inner.events, ...nestedCall.events, unbound, ...unboundCall.events,
+        twoParents, ...first.events, ...second.events, ...twoParentsCall.events, otherTurn, ...otherSpawn.events, ...otherTurnCall.events,
+        competing, ...competingSpawn.events, rival, ...competingCall.events].map(e => JSON.stringify(e) + "\n").join(""));
     await app.runtime().collector.collectNow();
     const owner = (state, call) => state.evidence.find(r => r.sourceSessionId === app.child && r.toolCalls.some(c => c.toolCallId === call.toolCallId));
+    const callOf = (state, call) => owner(state, call).toolCalls.find(c => c.toolCallId === call.toolCallId);
     const before = await loadBoardState(app.context);
-    for (const [call, origin, request, author] of [[directCall, human, direct.request, { actor: "user", basis: "host-direct-input" }],
-        [agentCall, relayed, agentSpawn.request, { actor: "agent", basis: "host-agent-envelope" }],
-        [nestedCall, nestedHuman, outer.request, { actor: "user", basis: "host-direct-input" }]]) {
+    const mixed = owner(before, delegatedCall);
+    assert.equal(owner(before, directCall), mixed, "The direct call and the sub-agent's call share the prompt's interaction");
+    assert.equal(mixed.promptAssociationEvidence.method, "delegated-task");
+    assert.deepEqual(callOf(before, directCall).promptLink, { version: 1, promptEventId: human.id, requestEventId: delegated.request.id });
+    for (const [call, origin, author] of [[delegatedCall, human, { actor: "user", basis: "host-direct-input" }],
+        [agentCall, relayed, { actor: "agent", basis: "host-agent-envelope" }], [nestedCall, nestedHuman, { actor: "user", basis: "host-direct-input" }]]) {
         const record = owner(before, call);
         assert.equal(record.userPrompt.sourceEventId, origin.id);
         assert.deepEqual(record.userPrompt.authorship, author);
-        assert.deepEqual(record.toolCalls.find(c => c.toolCallId === call.toolCallId).promptLink,
-            { version: 1, promptEventId: origin.id, requestEventId: request.id });
+        assert.equal(record.promptAssociationEvidence.method, "delegated-task");
+        assert.equal(callOf(before, call).promptLink, undefined, "A delegated call is never recorded as directly linked");
     }
-    for (const call of [unboundCall, disputedCall]) {
+    for (const [call, reason] of [[unboundCall, "unlinked"], [twoParentsCall, "ambiguous-link"], [otherTurnCall, "ambiguous-link"], [competingCall, "ambiguous-link"]]) {
         const record = owner(before, call);
-        assert.equal(record.userPrompt.sourceEventId, undefined, "Without one recorded spawning task call the original stays unresolved");
-        assert.equal(record.userPrompt.capture.reason, "unlinked");
+        assert.equal(record.userPrompt.sourceEventId, undefined, "No original is chosen without one consistent recorded spawn");
+        assert.equal(record.userPrompt.capture.reason, reason);
     }
     await appendFile(file, JSON.stringify(event("session.info", { message: "Invented later activity." })) + "\n");
     await app.restart(); await app.runtime().collector.collectNow();
     const after = await loadBoardState(app.context);
-    for (const call of [directCall, agentCall, nestedCall, unboundCall, disputedCall]) assert.deepEqual(owner(after, call), owner(before, call));
+    for (const call of [directCall, delegatedCall, agentCall, nestedCall, unboundCall, twoParentsCall, otherTurnCall, competingCall]) {
+        assert.deepEqual(owner(after, call), owner(before, call));
+    }
     const page = await browser.newPage({ viewport: { width: 1200, height: 950 }, reducedMotion: "reduce" });
     await page.goto(app.runtime().url); await ready(page);
-    const row = card(page, owner(after, directCall).scenarioId), link = row.locator(".request-card-open");
-    if (!await row.count()) await nextPage(page);
-    await expect(row.locator(".request-card-author")).toHaveText("Human prompt");
-    await link.press("Enter");
-    await expect(page.locator('[data-reader-section="prompt"] .request-original pre')).toHaveText(human.data.content);
-    await page.keyboard.press("Escape"); await expect(link).toBeFocused();
+    for (const [record, name, note] of [
+        [owner(after, delegatedCall), "Human prompt", "Copilot linked 1 of 2 tool calls directly to the prompt. Copilot recorded that this prompt's request started the sub-agent that made the others."],
+        [owner(after, agentCall), "Agent prompt", "Copilot recorded that this prompt's request started the sub-agent that made this tool call."]]) {
+        const row = card(page, record.scenarioId), link = row.locator(".request-card-open");
+        if (!await row.count()) await nextPage(page);
+        await expect(row.locator(".request-card-author")).toHaveText(name);
+        await link.press("Enter");
+        await expect(page.locator('[data-reader-section="prompt"] .request-original pre')).toHaveText(record.userPrompt.text);
+        await expect(page.locator(`.reader-source-record[data-context-group="${record.scenarioId}"] .reader-record-limits p`).first()).toHaveText(note);
+        await page.keyboard.press("Escape"); await expect(link).toBeFocused();
+    }
 });
-
 test("a sender-less Copilot delivery joins an agent's request only while a recorded receipt proves the request was open", async t => {
     const browser = await chromium.launch(); t.after(() => browser.close());
     const app = await promptInstallation(t), file = app.sourceFiles[1];

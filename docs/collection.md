@@ -963,12 +963,18 @@ initiating request.
   that sub-agent. The [session event schema](https://github.com/microsoft/copilot-sdk/blob/2dfe56f7a205e0a4f13b6c02fc36afeb035650eb/nodejs/src/generated/session-events.ts)
   marks the call with the sub-agent's `agentId`; the sub-agent's own
   `assistant.turn_start` with that `agentId` and the call's `turnId` names
-  the spawning task call (`parentToolCallId`); and one main-agent reply
-  requested that task call and names the original message. Nested sub-agents
-  repeat the step. The request reference is that main-agent reply. If any step
-  is missing or disagrees, the call keeps its earlier handling. Order, timing
-  and shared runs aren't used. Calls saved before this was supported keep
-  their saved interaction until a reviewed recollection links them.
+  the spawning task call (`parentToolCallId`); and exactly one main-agent
+  reply requested that task call and names the original message. Nested
+  sub-agents repeat the step. Any reply that requested the call itself must
+  be the same sub-agent turn. The interaction records the link as
+  `delegated-task`, and the call gets no direct prompt link, because the
+  main-agent reply requested the task, not the call. Source details says a
+  sub-agent the prompt's request started made the call. With no recorded
+  spawn the call keeps its earlier handling; disagreeing or competing records
+  leave the original unresolved. Order, timing and shared runs aren't used.
+  Calls saved before this was supported keep their saved interaction:
+  **Read history again** adds only missing calls and never changes a saved
+  call's prompt or author.
 - Reading old records doesn't reopen history or assign a requester from a skill
   or system message.
 - Two distinct retained starts for the same invocation can't prove a direct
