@@ -936,6 +936,14 @@ rollback command.
 maintenance protocol. `inspectRetainedErrorRepair` is a read-only projection
 check, not Prepare, approval or permission to apply it.
 
+For managed calls, the read-only check can compare a sealed original completion
+with a proposed diagnostic. The approved app must still map its exact start to
+Work IQ, and the original start, envelope and retained aliases must agree on
+the connector. A different completion or a changed mapping invalidates the
+check. The result contains counts and hashes, not the original error text.
+This comparison does not enable managed-call writes or discover original
+records from a card.
+
 ### Prompt authorship
 
 Prompt authorship comes from supported host provenance, not the `user.message`
