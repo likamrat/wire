@@ -715,6 +715,18 @@ Sending a follow-up into the same running request doesn't discard that receipt
 when another prompt starts. A separately saved prompt remains a separate owner.
 WIRE still shows no total until it verifies the complete exchange.
 
+#### Chats read before counting improved
+
+Ordinary collection doesn't reread a chat that hasn't changed. When a WIRE
+release can count interactions it previously left without a total, it rereads
+each unchanged chat that still has one in the approved window from its start,
+once, under the same source approval and read limits. That reread uses only the
+chat log's own token records, not the Token records file, and never changes a
+total an interaction already has. A chat read once under the current rules says
+**WIRE hasn't counted tokens for this interaction since it read this chat**
+until it changes or counting improves again. Developers bump
+`USAGE_QUALIFICATION_VERSION` in `lib/usage-receipts.mjs` with such a change.
+
 #### Model display names
 
 WIRE reads `copilot-available-models-v2` from the approved app database for
