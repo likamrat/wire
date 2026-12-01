@@ -857,7 +857,7 @@ test("history compatibility: an unchanged chat says why a saved interaction has 
 });
 // An invented chat with two exchanges and their own model receipts, read and counted by the current collector.
 // `padding` earlier entries of 800 KiB each come before either prompt.
-async function chatReadBeforeCounting(t, padding = 0, conflictAfterPadding = false, paddingAfter = conflictAfterPadding, budgetDaysAgo = 0) {
+async function chatReadBeforeCounting(t, padding = 0, conflictAfterPadding = false, paddingAfter = conflictAfterPadding, budgetDaysAgo = 0, rewrite = null) {
     const app = await installation(t), id = app.session(), model = "example";
     const exchange = (label, input) => {
         const run = randomUUID(), msg = randomUUID(), turnId = `${label}-turn`, apiCallId = `${label}-api`, start = call(`${label}-fetch`);
@@ -883,6 +883,7 @@ async function chatReadBeforeCounting(t, padding = 0, conflictAfterPadding = fal
     // An earlier day for the budget exchange lets a date-range deletion select it alone.
     if (budgetDaysAgo) budgetExchange.forEach((e, n) => { e.timestamp = new Date(Date.now() - budgetDaysAgo * 86400000 + n * 10).toISOString(); });
     const file = await logFor(app, id, batch);
+    if (rewrite) await writeFile(file, rewrite(await readFile(file, "utf8"), budgetExchange));
     let collector = await createCollector(app.context, { timers: false });
     app.cleanup.push(() => collector.close());
     await collector.configure({ ...app.config, approved: true, enabled: true, windowDays: 30, pollSeconds: 5 });
@@ -897,7 +898,7 @@ async function chatReadBeforeCounting(t, padding = 0, conflictAfterPadding = fal
         .find(s => s.sourceSessionId === id && match(s));
     const counted = await records();
     assert.equal(counted.length, 2);
-    if (conflictAfterPadding)
+    if (conflictAfterPadding || rewrite)
         assert.equal(counted.find(travel).usageCalls.reduce((n, c) => n + c.tokens.input + c.tokens.output, 0), 65);
     else assert.deepEqual(counted.map(r => r.usageCalls.reduce((n, c) => n + c.tokens.input + c.tokens.output, 0)), [98, 65]);
     const forget = () => replaceEvidence(app.context, (evidence, importCoverage) => ({ importCoverage, records: evidence.map(r => {
@@ -996,6 +997,35 @@ test("admission: deleting an interaction during an idle reread removes what was 
     assert.deepEqual((await f.records()).map(r => r.scenarioId), [travel.scenarioId]);
     assert.equal((await f.shown(f.travel)).usage.total, 65);
     assert.deepEqual(await f.journal(), f.before);
+});
+test("history compatibility: counting an unchanged chat again follows the live originals' log conditions", async t => {
+    // The budget exchange's tool result rewritten with different JSON spacing and 400 KiB of content, as Copilot can write it.
+    const spaced = (text, exchange) => text.split("\n").map(line => line.includes(`"id":"${exchange[3].id}"`)
+        ? line.replace('"content":"INVENTED"', `"content" :  "${"r".repeat(400 * 1024)}"`).replace(',"data":', ',  "data" : ') : line).join("\n");
+    // An entry over 1 MiB WIRE can't identify, before the budget prompt or inside its exchange.
+    const large = position => (text, exchange) => {
+        const entry = JSON.stringify({ id: randomUUID(), type: "assistant.message", timestamp: exchange[0].timestamp,
+            data: { content: "x".repeat(1100 * 1024) } });
+        const at = position === "inside" ? exchange[3].id : exchange[0].id;
+        return text.split("\n").flatMap(line => line.includes(`"id":"${at}"`) ? position === "inside" ? [line, entry] : [entry, line] : [line]).join("\n");
+    };
+    const outcome = {};
+    for (const [name, rewrite] of [["reformatted", spaced], ["large-before", large("before")], ["large-inside", large("inside")]]) {
+        const f = await chatReadBeforeCounting(t, 0, false, false, 0, rewrite);
+        const before = await f.shown(f.budget);
+        await f.settle();
+        const after = await f.shown(f.budget);
+        outcome[name] = { before: [before.usage?.total ?? null, before.usageGap ?? null], after: [after.usage?.total ?? null, after.usageGap ?? null],
+            sibling: (await f.shown(f.travel)).usage?.total ?? null, qualified: (await f.sourceIndex()).usageQualification ?? null };
+        assert.deepEqual(await f.journal(), f.before);
+    }
+    t.diagnostic(JSON.stringify(outcome));
+    assert.deepEqual(outcome.reformatted, { before: [null, null], after: [98, null], sibling: 65, qualified: 1 },
+        "A differently spelled long line doesn't stop ordinary counting");
+    assert.deepEqual(outcome["large-before"], { before: [null, null], after: [98, null], sibling: 65, qualified: 1 },
+        "A large entry outside the exchange doesn't stop it");
+    assert.equal(outcome["large-inside"].after[0], null, "A large unidentified entry inside the exchange still prevents a total");
+    assert.notEqual(outcome["large-inside"].after[1], "not-counted-since-read", "The reason now names the gap");
 });
 test("history compatibility: an unchanged chat read before counting improved is counted once from its own receipts", async t => {
     const f = await chatReadBeforeCounting(t);
