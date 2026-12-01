@@ -966,12 +966,17 @@ initiating request.
   the spawning task call (`parentToolCallId`); and exactly one main-agent
   reply requested that task call and names the original message. Nested
   sub-agents repeat the step. Any reply that requested the call itself must
-  be the same sub-agent turn. The interaction records the link as
-  `delegated-task`, and the call gets no direct prompt link, because the
-  main-agent reply requested the task, not the call. Source details says a
-  sub-agent the prompt's request started made the call. With no recorded
-  spawn the call keeps its earlier handling; disagreeing or competing records
-  leave the original unresolved. Order, timing and shared runs aren't used.
+  be the same sub-agent turn. The call gets no direct prompt link, because
+  the main-agent reply requested the task, not the call. Instead it keeps its
+  own `delegation` fact: the prompt, the task call that spawned its sub-agent
+  and, when exactly one is recorded, the sub-agent reply that requested it.
+  A later read can't erase that fact or add it to a call linked another way,
+  and it never carries the main agent's model charge. Source details
+  describes each call from its own fact, so calls added later keep accurate
+  wording. Older readers that don't know the fact say only what the direct
+  links show. With no recorded spawn the call keeps its earlier handling;
+  disagreeing or competing records leave the original unresolved. Order,
+  timing and shared runs aren't used.
   Calls saved before this was supported keep their saved interaction:
   **Read history again** adds only missing calls and never changes a saved
   call's prompt or author.

@@ -396,6 +396,12 @@ test("a sub-agent's Work IQ call stays with the prompt whose request spawned it,
         assert.equal(record.promptAssociationEvidence.method, "delegated-task");
         assert.equal(callOf(before, call).promptLink, undefined, "A delegated call is never recorded as directly linked");
     }
+    // Each delegated call keeps its own fact: the task call that spawned its sub-agent and its single requesting sub-agent reply.
+    for (const [call, task] of [[delegatedCall, delegated.task], [agentCall, agentSpawn.task], [nestedCall, inner.task]]) {
+        assert.deepEqual(callOf(before, call).delegation, { version: 1, promptEventId: owner(before, call).userPrompt.sourceEventId,
+            taskCallId: task, leafRequestEventId: call.events[0].id });
+    }
+    assert.equal(callOf(before, directCall).delegation, undefined);
     for (const [call, reason] of [[unboundCall, "unlinked"], [twoParentsCall, "ambiguous-link"], [otherTurnCall, "ambiguous-link"], [competingCall, "ambiguous-link"]]) {
         const record = owner(before, call);
         assert.equal(record.userPrompt.sourceEventId, undefined, "No original is chosen without one consistent recorded spawn");
@@ -420,6 +426,63 @@ test("a sub-agent's Work IQ call stays with the prompt whose request spawned it,
         await expect(page.locator(`.reader-source-record[data-context-group="${record.scenarioId}"] .reader-record-limits p`).first()).toHaveText(note);
         await page.keyboard.press("Escape"); await expect(link).toBeFocused();
     }
+    const appendCycle = async (rows, restart = false) => {
+        await appendFile(file, rows.map(e => JSON.stringify(e) + "\n").join(""));
+        if (restart) await app.restart();
+        await app.runtime().collector.collectNow();
+        return loadBoardState(app.context);
+    };
+    const observe = async (record, requiredCalls) => {
+        const fresh = page.waitForResponse(r => r.url().endsWith("/api/snapshot") && r.ok());
+        await page.goto(app.runtime().url); const snap = await (await fresh).json(); await ready(page);
+        const shown = snap.scenarios.find(s => s.scenarioId === record.scenarioId);
+        const row = card(page, record.scenarioId), link = row.locator(".request-card-open");
+        for (let n = 0; !await row.count() && n < 4; n++) await nextPage(page);
+        const author = await row.locator(".request-card-author").innerText();
+        await link.press("Enter");
+        const note = await page.locator(`.reader-source-record[data-context-group="${record.scenarioId}"] .reader-record-limits p`).first().innerText();
+        await page.keyboard.press("Escape"); await expect(link).toBeFocused();
+        return {author, method: record.promptAssociationEvidence?.method, note,
+            calls: requiredCalls.map(c => {
+                const item = shown.toolCalls.find(a => a.toolCallId === c.toolCallId);
+                assert.ok(item);
+                return {direct:!!item.promptLink,rootCharge:!!item.requestingModelCharge};
+            })};
+    };
+    const a=prompt("Invented direct-first checkpoint admission."), aid=randomUUID(), as=spawn(a,"late-worker-a",undefined,[aid]);
+    const ad=workiq(undefined,as.request.data.turnId,a.data.messageId,{toolCallId:aid,reply:false});
+    const ac=workiq("late-worker-a",as.turnId,a.data.messageId);
+    let s=await appendCycle([a,...as.events,...ad.events]);
+    const directBefore=await observe(owner(s,ad),[ad]);
+    s=await appendCycle(ac.events,true);
+    assert.equal(owner(s,ad),owner(s,ac));
+    const directAfter=await observe(owner(s,ad),[ad,ac]);
+
+    const b=prompt("Invented delegated-first checkpoint admission."),bs=spawn(b,"worker-b");
+    const bc=workiq("worker-b",bs.turnId,b.data.messageId);
+    s=await appendCycle([b,...bs.events,...bc.events]);
+    const delegatedBefore=await observe(owner(s,bc),[bc]);
+    // A root call with no requesting reply, sub-agent, or spawning relation, after the same prompt.
+    const orderOnly=workiq(undefined,randomUUID(),b.data.messageId,{reply:false});
+    s=await appendCycle(orderOnly.events,true);
+    const afterOrder=owner(s,orderOnly);
+    const delegatedAfter=await observe(afterOrder,afterOrder.scenarioId===owner(s,bc).scenarioId?[bc,orderOnly]:[orderOnly]);
+
+    const absent=prompt("Invented sub-agent turn with no leaf requester."),abs=spawn(absent,"worker-c");
+    const absentLeaf=workiq("worker-c",abs.turnId,absent.data.messageId,{reply:false});
+    s=await appendCycle([absent,...abs.events,...absentLeaf.events],true);
+    const leaf=await observe(owner(s,absentLeaf),[absentLeaf]);
+    t.diagnostic(JSON.stringify({directBefore,directAfter,delegatedBefore,delegatedAfter,leaf}));
+    assert.equal(directAfter.calls[0].direct,true);
+    assert.deepEqual(directAfter.calls[1],{direct:false,rootCharge:false});
+    assert.deepEqual(leaf.calls,[{direct:false,rootCharge:false}]);
+    assert.deepEqual(Object.keys(owner(s, absentLeaf).toolCalls.find(c => c.toolCallId === absentLeaf.toolCallId).delegation).sort(),
+        ["promptEventId", "taskCallId", "version"], "With no recorded leaf reply, no leaf request is claimed");
+    assert.equal(delegatedAfter.note, "Copilot recorded that this prompt's request started the sub-agent that made 1 of 2 tool calls. No link to the prompt was retained for the other tool call.");
+    assert.equal(directAfter.note, "Copilot linked 1 of 2 tool calls directly to the prompt. Copilot recorded that this prompt's request started the sub-agent that made the others.");
+    assert.doesNotMatch(delegatedAfter.note,/sub-agent that made (these tool calls|the others|this tool call)/,
+        "A root order-only call is not a call made by the prior sub-agent");
+    assert.match(directAfter.note,/sub-agent/,"A late qualifying delegated path should remain visible alongside the exact direct fact");
 });
 test("a sender-less Copilot delivery joins an agent's request only while a recorded receipt proves the request was open", async t => {
     const browser = await chromium.launch(); t.after(() => browser.close());
