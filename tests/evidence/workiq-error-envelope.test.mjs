@@ -276,6 +276,9 @@ test("error envelopes require bounded, qualified Work IQ JSON and never mine pro
         `MCP server 'workiq': ${JSON.stringify({ results: "HTTP/1.1 500" })}`,
         envelope([{ ...failedResult(), data: "Bearer " + "a".repeat(40) }]),
         `MCP server 'workiq': ${JSON.stringify({ example: true, results: [failedResult()] })}`,
+        ...[{ sessionId: { message: "PRIVATE_BODY" } }, { sessionId: "PRIVATE_SESSION", other: true },
+            { sessionId: "PRIVATE_SESSION", note: {} }].map(extra =>
+            `MCP server 'workiq': ${JSON.stringify({ results: [failedResult()], ...extra })}`),
     ]) {
         const retained = events(message).map(event => retainEvent(event, { credentialExclusions: 0 }));
         const call = extract(retained)[0].toolCalls[0];

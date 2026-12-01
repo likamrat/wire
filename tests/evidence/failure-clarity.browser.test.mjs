@@ -1,5 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { DatabaseSync } from "node:sqlite";
+import { mkdir, writeFile } from "node:fs/promises";
+import path from "node:path";
 import { chromium, expect } from "@playwright/test";
 import { startServer } from "../../lib/server.mjs";
 import { createExportController } from "../../lib/export.mjs";
@@ -19,6 +23,69 @@ const cases = [
     ["format", "unsupported-format", null, "WIRE could not extract a readable reason from the recorded error"],
     ["legacy", "unqualified", null, "Failure reason unavailable"],
 ];
+
+test("Analyze opens each fetch's own returned error when its batch includes a session ID", async t => {
+    const app = await searchFixture(t, { records: [], frontend: "react", reply: false });
+    const sourceId = randomUUID(), connector = "cc-invented", db = new DatabaseSync(app.config.appDbPath);
+    try {
+        db.prepare("INSERT INTO sessions VALUES(?,?,?,?,?)").run(sourceId, "Invented file lookups", "chat", null, "local");
+        db.exec(`CREATE TABLE session_managed_mcp_event_display_names(session_id TEXT NOT NULL, event_id TEXT NOT NULL,
+            display_name TEXT NOT NULL, PRIMARY KEY(session_id,event_id))`);
+        for (const n of [1, 6]) db.prepare("INSERT INTO session_managed_mcp_event_display_names VALUES(?,?,?)")
+            .run(sourceId, `start-${n}`, "Work IQ");
+    } finally { db.close(); }
+    const prompt = "Find the invented workshop files.", now = Date.now() - 15000;
+    const event = (id, type, data, offset) => ({ id, type, data, timestamp: new Date(now + offset).toISOString() });
+    const errors = new Map([
+        [1, { code: "ItemNotFound", message: "The workshop folder does not contain this file." }],
+        [6, { code: "VersionNotFound", message: "The requested file version is unavailable." }],
+    ]);
+    const events = [event("session", "session.start", { version: 1, sessionId: sourceId }, 0),
+        event("prompt", "user.message", { content: prompt }, 1)];
+    for (let n = 1; n <= 6; n++) {
+        const error = errors.get(n), toolCallId = `lookup-${n}`;
+        events.push(event(`start-${n}`, "tool.execution_start", error ? {
+            toolCallId, toolName: `${connector}-fetch`, mcpServerName: connector, mcpToolName: "fetch",
+            arguments: { entityUrls: ["/me/drive/root/children", "/me/drive/items/invented"] },
+        } : { toolCallId, toolName: "workiq-retrieve", arguments: { query: "Workshop files" } }, 2 * n),
+        event(`end-${n}`, "tool.execution_complete", { toolCallId, success: !error, ...(error ? { error: { code: "failure",
+            message: `MCP server '${connector}': ` + JSON.stringify({ results: [
+                { statusCode: 200, data: { text: "EXCLUDED_FILE_BODY" } }, { statusCode: 404, error: { error } },
+            ], sessionId: "EXCLUDED_SESSION", requestId: "EXCLUDED_REQUEST" }),
+        } } : {}) }, 2 * n + 1));
+    }
+    const dir = path.join(app.config.sessionRoot, sourceId);
+    await mkdir(dir);
+    await writeFile(path.join(dir, "events.jsonl"), events.map(e => JSON.stringify(e) + "\n").join(""));
+    await app.runtime.collector.collectNow();
+
+    await using browser = await chromium.launch();
+    const page = await browser.newPage();
+    await page.goto(app.runtime.url);
+    const card = page.locator("#activityList article").filter({ hasText: prompt });
+    const open = card.getByRole("link", { name: "2 tool calls failed" });
+    await expect(open).toBeVisible();
+    for (const { message } of errors.values()) await expect(card).toContainText(message);
+    await open.press("Enter");
+    for (const [n, { message, code }] of errors) {
+        const row = page.locator(`[data-tool-call-id="lookup-${n}"]`);
+        await expect(row.locator(".reader-entry-label")).toHaveText(`Call #${n}`);
+        const toggle = row.locator(".reader-call-toggle");
+        if (await toggle.getAttribute("aria-expanded") !== "true") await toggle.click();
+        await expect(row).toContainText("workiq-fetch");
+        await expect(row).toContainText("Returned entry 2");
+        await expect(row).toContainText(message);
+        await expect(row).toContainText(code);
+        await expect(row).toContainText("404");
+        await expect(row).not.toContainText(errors.get(n === 1 ? 6 : 1).message);
+    }
+    const { evidence } = await loadBoardState(app.context);
+    assert.doesNotMatch(JSON.stringify(evidence), /EXCLUDED_/);
+    for (const call of evidence[0].toolCalls.filter(c => !c.toolSucceeded)) {
+        assert.equal(call.resultEvidence.statusCode, null, "The 404 belongs to the entry, not the invocation.");
+        assert.deepEqual(call.apiResults.map(e => e.statusCode), [200, 404]);
+    }
+});
 
 test("Analyze and Call #1 show a managed retrieval's nested reason and code", async t => {
     const message = "The search service could not complete the request.";

@@ -862,6 +862,8 @@ The decoder also recognizes:
 
 - the `ask` failure envelope with a null response and separate
   `error`/`errorCode`;
+- a complete `fetch` results batch with a session ID. Each returned error stays
+  with its own entry; WIRE does not keep the batch's session or request ID;
 - an empty `fetch_blob` response carrying a nested error and status;
 - a retrieval that stopped with `stoppedReason: "error"` and no hits. If the
   retrieval includes `error` and `errorCode`, WIRE keeps the screened reason
