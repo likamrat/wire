@@ -498,7 +498,9 @@ test("capture documentation through the normal renderer with isolated light-them
     await page.getByRole("navigation", { name: "Trend measures" }).getByRole("button", { name: "Prompt size", exact: true }).click();
     const promptSize = page.locator('.trends-panel[data-family="prompt-size"]');
     await expect(promptSize).toContainText("12 of 12 prompts measured");
-    const humanDay = promptSize.getByRole("button", { name: "Nov 26, 2026: Human, 63 bytes" });
+    // The day before the capture day always has two Human prompts, 63 bytes at their lower median.
+    const yesterday = new Date(Date.parse(at(1))).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+    const humanDay = promptSize.getByRole("button", { name: `${yesterday}: Human, 63 bytes`, exact: true });
     await humanDay.focus(); await humanDay.press("Enter");
     await expect(promptSize.getByRole("button", { name: "View 2 prompts", exact: true })).toBeVisible();
     await promptSize.evaluate(n => scrollBy(0, n.getBoundingClientRect().top - document.querySelector(".app-header").getBoundingClientRect().bottom - 24));
