@@ -1027,6 +1027,21 @@ test("history compatibility: counting an unchanged chat again follows the live o
     assert.equal(outcome["large-inside"].after[0], null, "A large unidentified entry inside the exchange still prevents a total");
     assert.notEqual(outcome["large-inside"].after[1], "not-counted-since-read", "The reason now names the gap");
 });
+test("history compatibility: counting an unchanged chat again isn't blocked by a credential withheld from the next prompt", async t => {
+    // A separate prompt carrying an invented credential right after the budget exchange, before the travel prompt.
+    const withheld = (text, exchange) => {
+        const entry = JSON.stringify({ id: randomUUID(), type: "user.message", timestamp: exchange.at(-1).timestamp,
+            data: { content: "Use ghp_" + "a".repeat(36) + " for the invented repository.", interactionId: randomUUID(), messageId: randomUUID(), delivery: "idle" } });
+        return text.split("\n").flatMap(line => line.includes(`"id":"${exchange.at(-1).id}"`) ? [line, entry] : [line]).join("\n");
+    };
+    const f = await chatReadBeforeCounting(t, 0, false, false, 0, withheld);
+    assert.equal((await f.shown(f.budget)).usage, null);
+    await f.settle();
+    assert.equal((await f.shown(f.budget)).usage?.total, 98, "The withheld prompt bounds the exchange without hiding its calls");
+    assert.equal((await f.shown(f.travel)).usage?.total, 65);
+    assert.doesNotMatch(JSON.stringify(await loadBoardState(f.app.context)), /ghp_/);
+    assert.deepEqual(await f.journal(), f.before);
+});
 test("history compatibility: an unchanged chat read before counting improved is counted once from its own receipts", async t => {
     const f = await chatReadBeforeCounting(t);
     await f.collector().collectNow();
