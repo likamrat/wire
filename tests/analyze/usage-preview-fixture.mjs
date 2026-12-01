@@ -9,7 +9,7 @@ import { createCopilotRuntimeAccess } from "../../lib/runtime-access.mjs";
 import { createProfileSource } from "../collection/source-profile-fixture.mjs";
 
 // One source installation and one independent WIRE store; all text is invented.
-export async function usagePreview(t, frontend = "react", {offline = false, paginated = false, sparse = false, measuredZero = false, catalogModels = false} = {}) {
+export async function usagePreview(t, frontend = "react", {offline = false, paginated = false, sparse = false, measuredZero = false, catalogModels = false, adjacent = null} = {}) {
     const root = await mkdtemp(path.join(tmpdir(), "wire-token-preview-"));
     t.after(() => rm(root, {recursive:true,force:true}));
     const config = { appDbPath: path.join(root,"data.db"), sessionRoot: path.join(root,"session-state") };
@@ -73,6 +73,33 @@ export async function usagePreview(t, frontend = "react", {offline = false, pagi
             for(const [i,[fresh,read,write,out]] of calls.entries()) event("session.usage_record",{usage:{apiCallId:receipts[i],interactionId,model,initiator:i?"agent":"user",
                 inputTokens:fresh+read+write,cacheReadTokens:read,cacheWriteTokens:write,outputTokens:out,
                 accounting:{sourceSessionId:id,sequence:i+1,usageId:receipts[i]}}});
+            const dir=path.join(config.sessionRoot,id);await mkdir(dir);await writeFile(path.join(dir,"events.jsonl"),events.map(e=>JSON.stringify(e)).join("\n")+"\n");
+        }
+        // One chat, consecutive prompts. Each receipt is written as the producer reports it: inputTokens already
+        // includes any cache fields, and a cache field may be absent.
+        if (adjacent) {
+            const id=randomUUID(), events=[], midnight=new Date(); midnight.setUTCHours(0,0,0,0);
+            let clock=midnight.getTime()-86400000+9*3600000;
+            const event=(type,data)=>events.push({type,data,id:randomUUID(),timestamp:new Date(clock+=900).toISOString()});
+            db.prepare("INSERT INTO sessions(id,title,session_type) VALUES(?,?,'chat')").run(id,adjacent[0].title);
+            event("session.start",{sessionId:id,version:1});
+            let seq=0;
+            for (const prompt of adjacent) {
+                const messageId=randomUUID(), interactionId=randomUUID(), turnId=randomUUID(), link={model:prompt.model,originatingMessageId:messageId};
+                event("user.message",{content:prompt.title,messageId,interactionId,source:"user"});
+                const ids=prompt.receipts.map(()=>randomUUID());
+                prompt.receipts.forEach((_,r)=>{
+                    const last=r===prompt.receipts.length-1, toolCallId=randomUUID();
+                    event("assistant.message",{...link,apiCallId:ids[r],turnId,...(last?{phase:"final_answer",content:"Invented completion."}:{}),toolRequests:last?[]:[{toolCallId}]});
+                    if (!last) {
+                        event("tool.execution_start",{toolName:"workiq-fetch",mcpToolName:"fetch",mcpServerName:"workiq",toolCallId,turnId,arguments:{entityUrls:["/me/messages"]}});
+                        event("tool.execution_complete",{toolCallId,success:true,result:{content:"a".repeat(400)}});
+                    }
+                });
+                event("assistant.turn_end",{turnId});
+                prompt.receipts.forEach((u,r)=>event("session.usage_record",{usage:{apiCallId:ids[r],interactionId,model:prompt.model,initiator:r?"agent":"user",
+                    ...u,accounting:{sourceSessionId:id,sequence:++seq,usageId:ids[r]}}}));
+            }
             const dir=path.join(config.sessionRoot,id);await mkdir(dir);await writeFile(path.join(dir,"events.jsonl"),events.map(e=>JSON.stringify(e)).join("\n")+"\n");
         }
     } finally {db.close();}

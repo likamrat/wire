@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { promptAuthorship } from "../../lib/prompt-authorship.mjs";
+import { retainedPromptSize, promptSizeMembers, promptSizeStats } from "../../lib/prompt-size.mjs";
 import { createTextAccess } from "../../web/text-access.mjs";
 import { projectPrompts } from "../../lib/prompt-projection.mjs";
 import { fixture, privateFixture } from "../support/helpers.mjs";
@@ -17,6 +18,33 @@ const automatic = {
     text: "", status: "full", authorship: { actor: "unknown", basis: "conflicting-source" },
     capture: { version: 1, kind: "automatic-continuation", original: "empty", hostContext: "not-collected", reason: null },
 };
+
+test("original prompt size preserves Unicode, whitespace and the difference between zero and missing", () => {
+    const label = (text, status = "full", extra = {}) => retainedPromptSize({ text, status, ...extra }).label;
+    assert.equal(label("Résumé ✅ for Zoë — 東京 👍🏽"), "24 characters (41 bytes)");
+    assert.equal(label("a".repeat(9198)), "9,198 characters (9.2 kB)");
+    const message = { capture: { ...automatic.capture, kind: "message" } };
+    assert.equal(label(" \n ", "full", message), "3 characters (3 bytes)");
+    assert.equal(label("", "full", message), "0 characters (empty message)");
+    assert.equal(label("👍🏽", "partial"), "At least 2 characters");
+    assert.equal(label("", "full"), "Not measured");
+    assert.equal(label("excluded", "unavailable"), "Not measured");
+    assert.equal(retainedPromptSize(automatic).label, "No new message");
+});
+
+test("daily and frozen prompt statistics count each original once and exclude incomplete sizes", () => {
+    const record = (id, text, status = "full") => ({ scenarioId:id, sourceSessionId:"sample", userPrompt:{sourceEventId:id,text,status} });
+    const a=record("a","東京"), b=record("b","smaller");
+    const rows=[a, {...a,scenarioId:"a-copy"}, b, record("partial","longer than either","partial"), record("missing",null,"unavailable")];
+    const sizes=promptSizeMembers(rows).map(m=>m.size);
+    const reading=promptSizeStats(sizes);
+    assert.deepEqual([reading.measured,reading.eligible,reading.partial,reading.unavailable],[2,4,1,1]);
+    assert.deepEqual(reading.bytes,{median:6,p95:7,smaller:0,larger:1});
+    assert.equal(reading.characters.median,2);
+    assert.equal(promptSizeStats(sizes.slice(0,1)).bytes.p95,null);
+    const conflict={...a,userPrompt:{...a.userPrompt,text:"another copy"}};
+    for (const pair of [[a,conflict],[conflict,a]]) assert.equal(promptSizeMembers(pair)[0].size.state,"unavailable");
+});
 
 test("automatic activity is not a recording failure or a claim of verified agent authorship", () => {
     const access = createTextAccess({}, {}, promptAuthorship, {});

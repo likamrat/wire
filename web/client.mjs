@@ -2034,6 +2034,13 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         items.append(value); field.append(el("dt", "", label), items);
         return field;
     }
+    function promptSizeValue(size) {
+        const value = el("span", "prompt-size-value", size.label);
+        value.tabIndex = 0;
+        value.setAttribute("aria-description", size.notice);
+        ux.tooltip(value, size.notice);
+        return value;
+    }
     const sourceFoundNames = { "cli-windows": sourceFullNames["cli-windows"], "cli-wsl": sourceFullNames["cli-wsl"] };
     const sourceFoundDismissed = origin => { try { return localStorage.getItem("wire.sourceFound." + origin) === "dismissed"; } catch { return false; } };
     let sourceFoundOrigin = null;
@@ -2789,14 +2796,14 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             if (from && from.position < historyPosition) history.go(from.position - historyPosition);
         },
         reload: () => load(),
-        recordLink: row => {
-            const node = link(row.tool, "request", { request: row.scenarioId, call: row.id }, "text-link");
+        recordLink: (row, promptReading = false) => {
+            const node = link(promptReading ? "Open interaction" : row.tool, "request", { request: row.scenarioId, ...(promptReading ? {} : { call: row.id }) }, "text-link");
             const scenario = workspaceState.evidence?.scenarios.find(item => item.scenarioId === row.scenarioId);
             const call = fullRowsFor(row.scenarioId, "tool")?.find(item => item.id === row.id);
             const prompt = scenario && textAccess.describePrompt(scenario.userPrompt).hasText
                 ? textAccess.excerpt(scenario.userPrompt, 160) : scenario?.title || "Retained interaction";
-            node.append(el("span", "trends-evidence-context", prompt),
-                el("span", "trends-evidence-time", "Call started: " + time.formatTime(call ? sourceCallFor(call)?.startedAt : null, viewerTime)));
+            node.append(el("span", "trends-evidence-context", prompt), el("span", "trends-evidence-time", promptReading
+                ? scenario?.promptSize?.label : "Call started: " + time.formatTime(call ? sourceCallFor(call)?.startedAt : null, viewerTime)));
             return node;
         },
     });
@@ -6296,8 +6303,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         if (widget) scenarios = group?.interactionIds ? scenarios.filter(record => members.delete(percentageMath.interactionIdentity(record))) : [];
         const orphaned = widget ? [] : selectionRows().filter(row => !slice.scenarioIds.includes(row.scenarioId));
         let ordered = presentation.ordered("interactions:" + sliceKey(), scenarios, item => item.scenarioId);
-        if (usageSort === "tokens") {
-            const score = s => s.usage?.total ?? -1;
+        if (usageSort === "tokens" || usageSort === "prompt-size") {
+            const score = s => usageSort === "tokens" ? s.usage?.total ?? -1 : s.promptSize?.state === "measured" ? s.promptSize.bytes : -1;
             ordered = scenarios.toSorted((a, b) => score(b) - score(a));
         }
         const allItems = [...ordered
@@ -6774,14 +6781,30 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         }
         lead.push(cardIdentity(moment.label === "Message recorded" ? "Recorded" : moment.label, recorded));
         identities.prepend(...lead);
+        if (!reportPicker && scenario.promptSize) identities.append(cardIdentity("Prompt size", promptSizeValue(scenario.promptSize)));
         if (!reportPicker && (scenario.usage || ["copilot-app", "copilot-app-chat"].includes(scenario.sourceHost))) {
-            const value = scenario.usage ? count(scenario.usage.total) : "Unavailable";
-            const link = open(value, "usage", target, "card-evidence-link usage-chip" + (scenario.usage ? "" : " usage-missing"));
-            const help = scenario.usage ? "Interaction total\nInput and output tokens recorded for this interaction's model requests, not for an individual tool call."
+            const u = scenario.usage, input = u && u.total - u.tokens.output, progress = !u ? scenario.usageProgress : null;
+            const writing = progress?.state === "writing", seen = progress?.state === "seen", clock = progress ? time.formatTime(progress.at, workspaceState.scope.timeContext) : "";
+            const label = u ? "" : writing ? "Response in progress" : seen ? "No count yet" : "Unavailable";
+            const link = open(label, "usage", target, "card-evidence-link usage-chip" + (u ? "" : progress ? " usage-pending" : " usage-missing"));
+            const help = u ? "Model tokens for this interaction\nInput counts everything the model read across this interaction's model requests, including context reused from its cache. Output counts everything it generated."
+                : writing ? `Response in progress\nWIRE saw Copilot writing this response at ${clock}, when it last checked. WIRE checks its token count after the response ends.`
+                : seen ? `No count yet\nWIRE last saw Copilot writing this response at ${clock} and hasn't seen it end. There's no token count to show yet.`
                 : "Tokens unavailable\nNo model token total was verified for this interaction. This is not a measured zero.";
-            link.setAttribute("aria-label", `Model tokens: ${value}. Show token details`);
+            const k = scenario.usageSubagentCalls;
+            // Chat-log totals evidence only the main chat's requests; app usage records include any sub-agent rows.
+            const coverage = !u ? null : scenario.usageBasis === "copilot-usage-index"
+                ? k ? `Includes ${count(k)} sub-agent ${k === 1 ? "request" : "requests"}` : null : "Main chat requests only";
+            link.setAttribute("aria-label", u ? `Model tokens: input ${count(input)}, output ${count(u.tokens.output)}${coverage ? `. ${coverage}` : ""}. Show token details`
+                : `Model tokens: ${label}. Show token details`);
             link.setAttribute("aria-description", help);
-            link.append(ux.icon("forward"));
+            if (u) {
+                const line = el("span", "usage-chip-line");
+                line.append(assessmentFactories.tokenPair(el, input, u.tokens.output), ux.icon("forward"));
+                const body = el("span", "usage-chip-body"); body.append(line);
+                if (coverage) body.append(" ", el("span", "usage-chip-note", coverage));
+                link.append(body);
+            } else link.append(ux.icon("forward"));
             ux.tooltip(link, help, { tone: "chart" });
             const field = el("div", "card-identity-field"), items = el("dd", "card-identity-values");
             items.append(link); field.append(el("dt", "", "Model tokens"), items); identities.append(field);
@@ -7516,6 +7539,11 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             const recorded = requestTiming.entry(scenario, timeContext);
             requestText.append(el("p", "reader-recorded-at reader-interaction-time",
                 (recorded.label === "Message recorded" ? "" : recorded.label + ": ") + recorded.value));
+            if (scenario.promptSize) {
+                const line = el("p", "reader-recorded-at reader-interaction-time", "Prompt size: ");
+                line.append(promptSizeValue(scenario.promptSize));
+                requestText.append(line);
+            }
         }
         const modelFact = el("dl", "reader-fields interaction-model-fact"), model = originalModelFact(scenario);
         model.firstElementChild.textContent = model.firstElementChild.textContent.replace(/:$/, "");

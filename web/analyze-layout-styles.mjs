@@ -41,13 +41,13 @@ export const analyzeLayoutStyles = `
 .usage-switch,.usage-sort {display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .usage-switch {grid-column:1/-1;grid-row:3;gap:var(--space-sm)}
 .usage-sort {justify-self:end}.usage-sort.select-field {display:inline-flex;flex-direction:row;align-items:center;gap:8px}
-@media(min-width:761px){
- #activityView>#activityListContext:has(.usage-sort){grid-template-columns:minmax(0,1fr) auto auto;align-items:center}
- #activityListContext>.usage-sort {grid-column:3;grid-row:1}
-}
 .usage-reading {font-variant-numeric:tabular-nums}
 .usage-table-wrap {max-width:100%;overflow:auto}
 .usage-table {width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}.usage-table :is(th,td){padding:6px;text-align:end;border-bottom:1px solid var(--rule)}.usage-table :first-child:is(th,td){text-align:start}
+.usage-table .usage-group :is(th,td) {font-weight:var(--weight-medium)}
+.usage-table .usage-part th {padding-inline-start:1.5em;font-weight:var(--weight-regular);color:var(--muted)}
+.usage-reading>.usage-headline {margin-block-end:2px}
+.usage-scope {margin-block:0 var(--space-md);color:var(--muted)}
 .usage-context {padding:10px;background:var(--paper);border-radius:6px}
 .usage-timeline {padding-inline-start:1.5em;overflow-wrap:anywhere}.usage-timeline li {padding-block:5px}
 .usage-timeline li>span,.usage-timeline li>time{display:block}.usage-timeline time{font-size:var(--type-small)}
@@ -199,14 +199,10 @@ ${navigationAction}:focus-visible::before {outline:2px solid var(--focus);outlin
 .analyze-widget[data-collapsed=true] :is(.chart-panel,#outcomeChart>.percentage-card),
 .analyze-widget[data-collapsed=true]:is(.percentage-card) {padding-bottom:var(--widget-heading-inset)}
 .analyze-widget[data-collapsed=true] .analyze-widget-heading {margin-bottom:0!important}
-#activityView>#activityListContext:has(>.analyze-widget-toggle:not([hidden])) {grid-template-columns:minmax(0,1fr) auto 44px}
-#activityListContext.analyze-widget-heading>.usage-sort {grid-column:2;grid-row:1}
 @container (max-width:30rem) {
  .analyze-widget-heading:has(>.analyze-widget-toggle:not([hidden])) {grid-template-columns:minmax(0,1fr) var(--chart-actions-width,44px)}
  .analyze-widget-heading>.analyze-widget-toggle {grid-area:1/2}
  .analyze-widget-heading>.analyze-trend-link:not([hidden]) {grid-area:2/1;justify-self:start}
- #activityView>#activityListContext:has(>.analyze-widget-toggle:not([hidden])) {grid-template-columns:minmax(0,1fr) 44px}
- #activityListContext.analyze-widget-heading>.usage-sort {grid-column:1/-1;grid-row:3;justify-self:start}
 }
 #homeView #chart>.empty-state {padding:8px 0 12px;background:none;border:0;border-radius:0;text-align:start}
 #homeView #chart>.empty-state>h3 {font:inherit;color:var(--muted)}
@@ -292,12 +288,25 @@ ${navigationAction}:focus-visible::before {outline:2px solid var(--focus);outlin
 .response-timing data {font-variant-numeric:tabular-nums}
 #activityView>.section-heading {padding-bottom:8px;border-bottom:1px solid transparent;gap:8px 16px}
 #activityView .analyze-result-actions {margin-block:8px}
-#activityView>#activityListContext {display:grid;grid-template-columns:minmax(0,1fr);align-items:start;gap:8px 16px;margin:0 0 16px;padding:0;border:0}
+#activityView>#activityListContext {display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;align-items:center;gap:var(--space-sm) 0;margin:0 0 16px;padding:0;border:0}
 #activityListContext>#activityTitle {position:absolute}
+#activityListContext>.card-visibility-actions {grid-column:2}
+#activityListContext>.usage-sort {grid-column:3}
+#activityListContext>.analyze-widget-toggle {grid-column:4;align-self:center}
+#activityListContext>:is(.card-visibility-actions,.usage-sort,.analyze-widget-toggle) {grid-row:1;margin-inline-start:var(--space-sm)}
 #activityListSummary {grid-column:1;grid-row:1;align-self:center;justify-self:start;max-width:80ch;font:var(--weight-strong) var(--type-section)/var(--leading-section) var(--font);color:var(--ink)}
 #activityListSummary:focus-visible {outline:2px solid var(--focus);outline-offset:4px;border-radius:2px}
-.activity-list-scope {grid-column:1/-1;grid-row:2;max-width:90ch;font-size:var(--type-small);line-height:1.5;color:var(--muted)}
+.activity-list-scope {grid-column:1/-1;order:1;max-width:90ch;font-size:var(--type-small);line-height:1.5;color:var(--muted)}
 #activityListContext>.filter-field {grid-column:1/-1;margin-inline-start:0}
+@container (max-width:44rem) {
+ #activityListSummary {grid-column:1/-1}
+ #activityListContext>:is(.card-visibility-actions,.usage-sort,.analyze-widget-toggle) {grid-row:auto}
+}
+@container (max-width:30rem) {
+ #activityListContext>:is(.card-visibility-actions,.usage-sort) {justify-content:flex-end}
+ #activityView:not([data-collapsed=true])>#activityListContext>.card-visibility-actions {grid-column:1/-1;margin-inline-start:0}
+ #activityListContext>.analyze-widget-toggle {align-self:end}
+}
 @container analyze-view (min-width:44rem) {
  #percentageCharts [data-breakdown=models] {grid-column:1/-1}
  #homeView .flat-comparison {max-block-size:44rem;overflow-y:auto;scrollbar-gutter:stable;overscroll-behavior:contain;padding:4px}

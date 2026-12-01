@@ -4,7 +4,7 @@ import { appendFile, readFile, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { chromium, expect } from "@playwright/test";
-import { promptInstallation } from "../analyze/prompt-authorship-fixture.mjs";
+import { directMessageReference, promptInstallation } from "../analyze/prompt-authorship-fixture.mjs";
 import { loadBoardState, replaceEvidence } from "../../lib/store.mjs";
 import { navigateMain, selectActivityOption, closeAnalyzeFilters } from "../support/helpers.mjs";
 import { prepareReportPreview, clickReportOption } from "../reports/report-journey-helpers.mjs";
@@ -59,7 +59,7 @@ test("collecting the original event repairs an unverified human prompt without r
     await expect(row.locator(".request-card-author")).toHaveText("Sender unclear");
     await row.locator(".request-card-open").press("Enter");
     await inspectOriginal(page, human, "Sender unclear");
-    await expect(page.locator(".request-original .reader-state")).toHaveText("Recorded sender details could not be verified");
+    await expect(page.locator(".request-original .reader-state")).toHaveText("WIRE couldn't verify the sender details Copilot saved.");
     await app.runtime().collector.collectNow();
     await page.goto(app.runtime().url); await ready(page);
     if (!await row.count()) await nextPage(page);
@@ -97,8 +97,8 @@ test("Analyze, the reader and a saved report preserve the recorded author and ex
             await link.press("Enter"); await inspectOriginal(page, item, label(item));
             const reason = page.locator(".request-original .reader-state");
             if (item.actor !== "unknown") await expect(reason).toHaveCount(0);
-            else await expect(reason).toHaveText(item.basis === "conflicting-source"
-                ? "Origin details could not be reconciled" : "Who sent this was not recorded");
+            else await expect(reason).toHaveText(item.issue ? "WIRE can't tell from this record whether a person or an agent sent this prompt." : item.basis === "conflicting-source"
+                ? "WIRE can't tell from this record whether a person or an agent sent this prompt." : "Copilot didn't record whether a person or an agent sent this.");
             if (selected.includes(item)) await page.getByRole("button", { name: "Add to report", exact: true }).click();
             await page.goBack(); await expect(link).toBeFocused();
         }
@@ -152,6 +152,262 @@ test("Analyze, the reader and a saved report preserve the recorded author and ex
     assert.deepEqual(await sources(), originalFiles);
 });
 
+test("a system-delivered prompt keeps its delivery separate from a verified sender in Analyze and the reader", async t => {
+    const browser = await chromium.launch(); t.after(() => browser.close());
+    const app = await promptInstallation(t), file = app.sourceFiles[1];
+    const startup = JSON.parse((await readFile(file, "utf8")).split("\n")[0]);
+    let clock = Date.parse(startup.timestamp);
+    const event = (type, data) => ({ type, id: randomUUID(), timestamp: new Date(++clock).toISOString(), data });
+    const prompt = (content, fields, sender = "") => {
+        const e = event("user.message", { content, messageId: randomUUID(), delivery: "idle", ...fields });
+        e.data.transformedContent = `<current_datetime>${e.timestamp}</current_datetime>\n\n${sender}${content}`;
+        return e;
+    };
+    const call = () => {
+        const toolCallId = randomUUID();
+        return [event("tool.execution_start", { toolName: "workiq-fetch", mcpServerName: "workiq", mcpToolName: "fetch", toolCallId, arguments: { url: "invented" } }),
+            event("tool.execution_complete", { toolCallId, success: false, error: { message: "Invented service failure." } })];
+    };
+    const frame = `<cross_session_message>\nfrom_session_id: ${app.parent}\n</cross_session_message>\n\n`;
+    const relayed = prompt("Invented relayed request from another chat.", { source: "system" }, frame);
+    const delivered = prompt("Invented system-delivered request.", { source: "system" });
+    const marked = prompt("Invented agent-written request delivered by Copilot.", { source: "system", agentAuthored: true });
+    const scheduled = prompt("Invented scheduled request.", { source: "schedule-42" });
+    const automated = prompt("Invented automation request.", { source: "automation-invented" });
+    const command = prompt("Invented command request.", { source: "command-invented" });
+    const fields = prompt("Invented request with disagreeing sender fields.", { source: "user", agentAuthored: true });
+    const human = prompt("Invented direct request.", {});
+    // A hidden skill injection between the request and its call is host context, not the prompt that started the work.
+    const skill = event("user.message", { content: "Invented skill instructions.", source: "skill-invented", messageId: randomUUID(), delivery: "queued" });
+    const unclear = event("user.message", { content: "Invented request without sender details.", messageId: randomUUID(), delivery: "idle" });
+    await writeFile(file, [startup, relayed, ...call(), delivered, ...call(), marked, ...call(), scheduled, ...call(), automated, ...call(),
+        command, ...call(), fields, ...call(), human, skill, ...call(), unclear, ...call()].map(e => JSON.stringify(e) + "\n").join(""));
+    await app.runtime().collector.collectNow();
+    const state = await loadBoardState(app.context);
+    assert.equal(state.evidence.some(r => r.userPrompt.sourceEventId === skill.id), false);
+    const page = await browser.newPage({ viewport: { width: 1200, height: 950 }, reducedMotion: "reduce" });
+    await page.goto(app.runtime().url); await ready(page);
+    for (const [e, actor, basis, name, why, issue] of [
+        [relayed, "agent", "host-agent-envelope", "Agent prompt", null],
+        [delivered, "unknown", "system-source", "Sender unclear", "Copilot delivered this without saying whether a person or an agent wrote it."],
+        [marked, "agent", "host-agent-authored", "Agent prompt", null],
+        [scheduled, "agent", "host-automation", "Agent prompt", null],
+        [automated, "agent", "host-automation", "Agent prompt", null],
+        [command, "unknown", "unsupported-source", "Sender unclear",
+            "A Copilot command created this prompt, and the record doesn't say whether a person or an agent ran it.", "command-source-v1"],
+        [fields, "unknown", "conflicting-source", "Sender unclear",
+            "WIRE can't tell from this record whether a person or an agent sent this prompt.", "sender-fields-v1"],
+        [human, "user", "host-direct-input", "Human prompt", null],
+        [unclear, "unknown", "missing-source", "Sender unclear", "Copilot didn't record whether a person or an agent sent this."]].reverse()) {
+        const record = state.evidence.find(r => r.sourceSessionId === app.child && r.userPrompt.sourceEventId === e.id);
+        assert.deepEqual(record.userPrompt.authorship, { actor, basis, ...(issue ? { issue } : {}) });
+        const row = card(page, record.scenarioId), link = row.locator(".request-card-open");
+        if (!await row.count()) await nextPage(page);
+        await expect(row.locator(".request-card-author")).toHaveText(name);
+        if (why) await expect(row.locator(".request-card-origin-reason")).toHaveText(why);
+        else await expect(row.locator(".request-card-origin-reason")).toHaveCount(0);
+        await link.press("Enter");
+        const original = page.locator('[data-reader-section="prompt"] .request-original');
+        await expect(original.locator("[data-prompt-actor]").first()).toHaveAttribute("data-prompt-actor", actor);
+        await expect(original.locator("pre")).toHaveText(e.data.content);
+        if (why) await expect(original.locator(".reader-state")).toHaveText(why);
+        else await expect(original.locator(".reader-state")).toHaveCount(0);
+        await page.keyboard.press("Escape"); await expect(link).toBeFocused();
+    }
+});
+
+test("host blocks appended after a prompt keep its verified sender, and an unrecognized layout names why the sender is unclear", async t => {
+    const browser = await chromium.launch(); t.after(() => browser.close());
+    const app = await promptInstallation(t), file = app.sourceFiles[1];
+    const startup = JSON.parse((await readFile(file, "utf8")).split("\n")[0]);
+    let clock = Date.parse(startup.timestamp);
+    const event = (type, data) => ({ type, id: randomUUID(), timestamp: new Date(++clock).toISOString(), data });
+    const prompt = (content, suffix, delivery = "idle", sender = "") => {
+        const e = event("user.message", { content, messageId: randomUUID(), delivery });
+        e.data.transformedContent = `${delivery === "steering" ? "" : `<current_datetime>${e.timestamp}</current_datetime>\n\n`}${sender}${content}${suffix}`;
+        return e;
+    };
+    const call = () => {
+        const toolCallId = randomUUID();
+        return [event("tool.execution_start", { toolName: "workiq-fetch", mcpServerName: "workiq", mcpToolName: "fetch", toolCallId, arguments: { url: "invented" } }),
+            event("tool.execution_complete", { toolCallId, success: true })];
+    };
+    const notice = "\n\n<system_notification>\n<copilot_pr_assessment_preference>Invented host notice.</copilot_pr_assessment_preference>\n</system_notification>";
+    const canvas = "\n\n<canvas-context>Invented canvas quoting <app_user_message_source_json> and </system_notification>.</canvas-context>";
+    const relay = `\n\n<cross_session_message>\nfrom_session_id: ${app.parent}\n</cross_session_message>`;
+    const referent = "WIRE can't tell from this record whether a person or an agent sent this prompt.";
+    const cases = [
+        [prompt("Invented request followed by a sender frame.", relay + directMessageReference()), "unknown", "conflicting-source", "Sender unclear", referent, "origin-referent-v1"],
+        [prompt("Invented request typed with a canvas open.", canvas + notice + directMessageReference()), "user", "host-direct-input", "Human prompt", null],
+        [prompt("Invented request with a canvas, notice, reference and image reminder.", canvas + notice + directMessageReference()
+            + "\n\n<system_reminder>\nThe user mentioned images and they have been attached to this message in the order they were mentioned.\n</system_reminder>"),
+        "user", "host-direct-input", "Human prompt", null],
+        [prompt("Invented request typed with a host notice.", notice + directMessageReference()), "user", "host-direct-input", "Human prompt", null],
+        [prompt("Invented request typed while Copilot was working.", notice + directMessageReference(), "steering"), "user", "host-direct-input", "Human prompt", null],
+        [prompt("Invented relayed request with a host notice.", notice, "idle", relay.trim() + "\n\n"), "agent", "host-agent-envelope", "Agent prompt", null],
+        [prompt("Invented request with peer sender guidance after the reference.",
+            directMessageReference() + "\n\n<sender_guidance_json>\n{\"guidance\":\"Invented.\"}\n</sender_guidance_json>"),
+        "unknown", "conflicting-source", "Sender unclear", referent, "origin-referent-v1"],
+        [prompt("Invented request with an unrecognized frame after the reference.", directMessageReference() + "\n\n<invented_frame>Invented.</invented_frame>"),
+            "unknown", "unsupported-source", "Sender unclear",
+            "Copilot added something after the prompt that WIRE doesn't recognize, so it can't confirm the sender.", "host-suffix-v1"],
+        [prompt("Invented request with unrecognized canvas framing.", canvas + "\n\nInvented trailing host text."), "unknown", "unsupported-source", "Sender unclear",
+            "Copilot attached canvas content in a layout WIRE can't check for a sender.", "canvas-layout-v1"],
+        [prompt("Invented request with large canvas context.", `\n\n<canvas-context>${"x".repeat(70000)}</canvas-context>`), "unknown", "unsupported-source", "Sender unclear",
+            "Copilot added more context than WIRE checks for a sender.", "host-context-bound-v1"]];
+    await writeFile(file, [startup, ...cases.flatMap(([e]) => [e, ...call()])].map(e => JSON.stringify(e) + "\n").join(""));
+    await app.runtime().collector.collectNow();
+    const state = await loadBoardState(app.context);
+    const page = await browser.newPage({ viewport: { width: 1200, height: 950 }, reducedMotion: "reduce" });
+    await page.goto(app.runtime().url); await ready(page);
+    for (const [e, actor, basis, name, why, issue] of [...cases].reverse()) {
+        const record = state.evidence.find(r => r.sourceSessionId === app.child && r.userPrompt.sourceEventId === e.id);
+        assert.deepEqual(record.userPrompt.authorship, { actor, basis, ...(issue ? { issue } : {}) });
+        const row = card(page, record.scenarioId), link = row.locator(".request-card-open");
+        if (!await row.count()) await nextPage(page);
+        await expect(row.locator(".request-card-author")).toHaveText(name);
+        if (why) await expect(row.locator(".request-card-origin-reason")).toHaveText(why);
+        else await expect(row.locator(".request-card-origin-reason")).toHaveCount(0);
+        await link.press("Enter");
+        const original = page.locator('[data-reader-section="prompt"] .request-original');
+        await expect(original.locator("[data-prompt-actor]").first()).toHaveAttribute("data-prompt-actor", actor);
+        await expect(original.locator("pre")).toHaveText(e.data.content);
+        if (why) await expect(original.locator(".reader-state")).toHaveText(why);
+        else await expect(original.locator(".reader-state")).toHaveCount(0);
+        await page.keyboard.press("Escape"); await expect(link).toBeFocused();
+    }
+});
+
+test("a reply naming hidden skill context opens the run's own prompt, or no original when the run doesn't prove one", async t => {
+    const browser = await chromium.launch(); t.after(() => browser.close());
+    const app = await promptInstallation(t), file = app.sourceFiles[1];
+    const startup = JSON.parse((await readFile(file, "utf8")).split("\n")[0]);
+    let clock = Date.parse(startup.timestamp);
+    const event = (type, data) => ({ type, id: randomUUID(), timestamp: new Date(++clock).toISOString(), data });
+    const run = (name, { named = "skill", skillRun = true } = {}) => {
+        const interactionId = randomUUID(), toolCallId = randomUUID(), turnId = randomUUID();
+        const human = event("user.message", { content: `Invented ${name} request.`, messageId: randomUUID(), delivery: "idle", interactionId });
+        human.data.transformedContent = `<current_datetime>${human.timestamp}</current_datetime>\n\n${human.data.content}`;
+        const skill = event("user.message", { content: `Invented ${name} skill instructions.`, source: "skill-pdf", messageId: randomUUID(),
+            delivery: "idle", ...(skillRun ? { interactionId } : {}) });
+        const reply = event("assistant.message", { originatingMessageId: (named === "skill" ? skill : human).data.messageId, interactionId,
+            toolRequests: [{ toolCallId }], turnId });
+        return { human, skill, events: [human, skill, reply,
+            event("tool.execution_start", { toolName: "workiq-fetch", mcpServerName: "workiq", mcpToolName: "fetch", toolCallId, turnId, interactionId, arguments: { url: "invented" } }),
+            event("tool.execution_complete", { toolCallId, success: true })] };
+    };
+    const proven = run("skill-named"), control = run("human-named", { named: "human" }), unproven = run("unproven", { skillRun: false });
+    await writeFile(file, [startup, ...unproven.events, ...control.events, ...proven.events].map(e => JSON.stringify(e) + "\n").join(""));
+    await app.runtime().collector.collectNow();
+    const state = await loadBoardState(app.context), records = state.evidence.filter(r => r.sourceSessionId === app.child);
+    for (const r of [proven, control, unproven]) assert.ok(!records.some(record => record.userPrompt.sourceEventId === r.skill.id
+        || record.userPrompt.text === r.skill.data.content), "Hidden skill context never becomes the original");
+    const unresolved = records.find(r => r.toolCalls.some(c => unproven.events.at(-2).data.toolCallId === c.toolCallId));
+    assert.equal(unresolved.userPrompt.sourceEventId, undefined);
+    const page = await browser.newPage({ viewport: { width: 1200, height: 950 }, reducedMotion: "reduce" });
+    await page.goto(app.runtime().url); await ready(page);
+    for (const r of [control, proven]) {
+        const record = records.find(x => x.userPrompt.sourceEventId === r.human.id);
+        assert.deepEqual(record.userPrompt.authorship, { actor: "user", basis: "host-direct-input" });
+        const row = card(page, record.scenarioId), link = row.locator(".request-card-open");
+        if (!await row.count()) await nextPage(page);
+        await expect(row.locator(".request-card-author")).toHaveText("Human prompt");
+        await link.press("Enter");
+        const original = page.locator('[data-reader-section="prompt"] .request-original');
+        await expect(original.locator("pre")).toHaveText(r.human.data.content);
+        await page.keyboard.press("Escape"); await expect(link).toBeFocused();
+    }
+});
+
+test("a sender-less Copilot delivery joins an agent's request only while a recorded receipt proves the request was open", async t => {
+    const browser = await chromium.launch(); t.after(() => browser.close());
+    const app = await promptInstallation(t), file = app.sourceFiles[1];
+    const startup = JSON.parse((await readFile(file, "utf8")).split("\n")[0]);
+    let clock = Date.parse(startup.timestamp);
+    const event = (type, data) => ({ type, id: randomUUID(), timestamp: new Date(++clock).toISOString(), data });
+    const stamp = e => `<current_datetime>${e.timestamp}</current_datetime>\n\n`;
+    const workiq = (originating, interactionId, { graph = false } = {}) => {
+        const toolCallId = randomUUID(), graphCallId = randomUUID(), turnId = randomUUID();
+        return [event("assistant.message", { originatingMessageId: originating.data.messageId, interactionId,
+            toolRequests: [{ toolCallId }, ...(graph ? [{ toolCallId: graphCallId }] : [])], turnId }),
+            event("tool.execution_start", { toolName: "workiq-fetch", mcpServerName: "workiq", mcpToolName: "fetch", toolCallId, turnId, interactionId, arguments: { url: "invented" } }),
+            event("tool.execution_complete", { toolCallId, success: true }),
+            ...(graph ? [event("tool.execution_start", { toolName: "graph-request", toolCallId: graphCallId, turnId, interactionId, arguments: { url: "/v1.0/me/messages", method: "GET" } }),
+                event("tool.execution_complete", { toolCallId: graphCallId, success: true })] : [])];
+    };
+    const receipt = (start, end) => event("session.completion_receipt", { schemaVersion: 1, stopReason: "natural",
+        eventRange: { startEventId: start.id, endEventId: end.id }, sourceEventId: end.id });
+    // Copilot shows a short label while the model receives different text, so no body boundary exists.
+    const run = name => {
+        const interactionId = randomUUID();
+        const agent = event("user.message", { content: `Invented ${name} agent request.`, source: `agent-${randomUUID()}`, messageId: randomUUID(), delivery: "idle", interactionId });
+        agent.data.transformedContent = stamp(agent) + agent.data.content;
+        const delivered = event("user.message", { content: `Invented ${name} label.`, source: "system", messageId: randomUUID(), delivery: "idle", interactionId });
+        delivered.data.transformedContent = stamp(delivered) + `Invented ${name} delivered instructions.`;
+        return { agent, delivered, interactionId };
+    };
+    const open = run("open"), closed = run("closed"), unproven = run("unproven"), late = run("late");
+    const openCalls = workiq(open.delivered, open.interactionId, { graph: true }), openEnd = event("assistant.message", { content: "Invented final answer.", interactionId: open.interactionId });
+    const lateEnd = event("assistant.message", { content: "Invented final answer.", interactionId: late.interactionId });
+    const lateCalls = workiq(late.delivered, late.interactionId, { graph: true });
+    const closedEnd = event("assistant.message", { content: "Invented final answer.", interactionId: closed.interactionId });
+    const closedCalls = workiq(closed.delivered, closed.interactionId), unprovenCalls = workiq(unproven.delivered, unproven.interactionId);
+    // A person starts another run between the delivery and the reply that names it; the reply still belongs to the open request.
+    const mixed = run("interleaved"), person = event("user.message", { content: "Invented person request.", messageId: randomUUID(), delivery: "idle", interactionId: randomUUID() });
+    person.data.transformedContent = stamp(person) + person.data.content;
+    const mixedCalls = workiq(mixed.delivered, mixed.interactionId, { graph: true }), mixedEnd = event("assistant.message", { content: "Invented final answer.", interactionId: mixed.interactionId });
+    const filler = event("user.message", { content: "Invented first message.", messageId: randomUUID(), delivery: "idle" });
+    await writeFile(file, [startup, filler,
+        mixed.agent, mixed.delivered, person, ...mixedCalls, mixedEnd, receipt(mixed.agent, mixedEnd),
+        open.agent, open.delivered, ...openCalls, openEnd, receipt(open.agent, openEnd),
+        closed.agent, closedEnd, event("assistant.turn_end", { turnId: randomUUID() }), receipt(closed.agent, closedEnd), closed.delivered, ...closedCalls,
+        unproven.agent, unproven.delivered, ...unprovenCalls,
+        // The delivery falls inside the request, but its reply and calls come after the request's natural close.
+        late.agent, late.delivered, lateEnd, receipt(late.agent, lateEnd), ...lateCalls].map(e => JSON.stringify(e) + "\n").join(""));
+    await app.runtime().collector.collectNow();
+    const records = (await loadBoardState(app.context)).evidence.filter(r => r.sourceSessionId === app.child);
+    const owner = calls => records.find(r => r.toolCalls.some(c => c.toolCallId === calls[1].data.toolCallId));
+    const request = owner(openCalls);
+    assert.equal(request.userPrompt.sourceEventId, open.agent.id, "An open request keeps the delivery inside it");
+    assert.deepEqual(request.userPrompt.authorship, { actor: "agent", basis: "source-agent" });
+    assert.deepEqual(request.followUpPrompts.filter(p => p.sourceEventId === open.delivered.id).map(p => [p.association, p.authorship.basis]),
+        [["Copilot delivered this into the same request without saying who wrote it.", "system-source"]]);
+    assert.deepEqual(request.toolCalls[0].promptLink, { version: 1, promptEventId: open.agent.id, requestEventId: openCalls[0].id });
+    // Work IQ and Graph use the same decision, so the reply's two calls share one interaction.
+    assert.equal(request.graphActivities?.length, 1, "The Graph call stays with the same request");
+    assert.equal(records.some(r => r.userPrompt.sourceEventId === open.delivered.id), false);
+    const interleaved = owner(mixedCalls);
+    assert.equal(interleaved.userPrompt.sourceEventId, mixed.agent.id, "A later person's request doesn't take a reply naming an earlier delivery");
+    assert.equal(interleaved.graphActivities?.length, 1, "Graph resolves the named delivery to the same request");
+    assert.ok(interleaved.followUpPrompts.some(p => p.sourceEventId === mixed.delivered.id));
+    assert.equal(records.some(r => [mixed.delivered.id, person.id].includes(r.userPrompt.sourceEventId)), false);
+    for (const [calls, delivered, graph] of [[closedCalls, closed.delivered, 0], [unprovenCalls, unproven.delivered, 0], [lateCalls, late.delivered, 1]]) {
+        const record = owner(calls);
+        assert.equal(record.userPrompt.sourceEventId, delivered.id, "A closed, unproven or out-of-interval request doesn't absorb a later delivery");
+        assert.deepEqual(record.userPrompt.authorship, { actor: "unknown", basis: "system-source" });
+        assert.equal(record.graphActivities?.length ?? 0, graph);
+    }
+    assert.equal(records.filter(r => [late.agent.id, late.delivered.id].includes(r.userPrompt.sourceEventId)).length, 1, "No second interaction for the late calls");
+    const page = await browser.newPage({ viewport: { width: 1200, height: 950 }, reducedMotion: "reduce" });
+    await page.goto(app.runtime().url); await ready(page);
+    for (const [record, actor, name, text, why] of [
+        [owner(unprovenCalls), "unknown", "Sender unclear", unproven.delivered.data.content, "Copilot delivered this without saying whether a person or an agent wrote it."],
+        [owner(closedCalls), "unknown", "Sender unclear", closed.delivered.data.content, "Copilot delivered this without saying whether a person or an agent wrote it."],
+        [request, "agent", "Agent prompt", open.agent.data.content, null],
+        [interleaved, "agent", "Agent prompt", mixed.agent.data.content, null]]) {
+        const row = card(page, record.scenarioId), link = row.locator(".request-card-open");
+        if (!await row.count()) await nextPage(page);
+        await expect(row.locator(".request-card-author")).toHaveText(name);
+        if (why) await expect(row.locator(".request-card-origin-reason")).toHaveText(why);
+        else await expect(row.locator(".request-card-origin-reason")).toHaveCount(0);
+        await link.press("Enter");
+        const original = page.locator('[data-reader-section="prompt"] .request-original');
+        await expect(original.locator("[data-prompt-actor]").first()).toHaveAttribute("data-prompt-actor", actor);
+        await expect(original.locator("pre")).toHaveText(text);
+        await page.keyboard.press("Escape"); await expect(link).toBeFocused();
+    }
+});
+
 test("marked agent kickoffs and incremental shell inputs survive the compact checkpoint and reach the correct Analyze reader", async t => {
     const browser = await chromium.launch(); t.after(() => browser.close());
     const app = await promptInstallation(t), file = app.sourceFiles[1];
@@ -187,10 +443,10 @@ test("marked agent kickoffs and incremental shell inputs survive the compact che
     const index = JSON.parse(await readFile(path.join(dir, "index.json"), "utf8"));
     const checkpoint = JSON.parse(await readFile(path.join(dir, index.fingerprint, app.child + ".json"), "utf8"));
     const page = await browser.newPage(); await page.goto(app.runtime().url); await ready(page);
-    for (const [e, actor, basis, label] of [[agent, "agent", "host-agent-authored", "Agent prompt"],
-        [human, "user", "host-direct-input", "Human prompt"], [disputed, "unknown", "conflicting-source", "Sender unclear"]]) {
+    for (const [e, actor, basis, label, issue] of [[agent, "agent", "host-agent-authored", "Agent prompt"],
+        [human, "user", "host-direct-input", "Human prompt"], [disputed, "unknown", "conflicting-source", "Sender unclear", "sender-fields-v1"]]) {
         const record = state.evidence.find(r => r.sourceSessionId === app.child && r.userPrompt.sourceEventId === e.id);
-        assert.deepEqual(record.userPrompt.authorship, { actor, basis });
+        assert.deepEqual(record.userPrompt.authorship, { actor, basis, ...(issue ? { issue } : {}) });
         const compact = checkpoint.events.find(row => row.id === e.id).data;
         assert.deepEqual(compact.wirePromptAuthorship, record.userPrompt.authorship);
         assert.equal(compact.wirePromptAuthorshipVersion, record.userPrompt.authorshipVersion);

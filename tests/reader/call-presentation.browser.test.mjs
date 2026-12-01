@@ -4,7 +4,7 @@ import { chromium, expect } from "@playwright/test";
 import { startServer } from "../../lib/server.mjs";
 import { createExportController } from "../../lib/export.mjs";
 import { loadBoardState } from "../../lib/store.mjs";
-import { fixture, privateFixture } from "../support/helpers.mjs";
+import { fixture, privateFixture, tokenPairTotal } from "../support/helpers.mjs";
 
 test("overlapping interactions list a shared call once and keep the other parent's full context", async t => {
     const owner = fixture("a-owner"), other = fixture("b-overlap");
@@ -33,7 +33,8 @@ test("overlapping interactions list a shared call once and keep the other parent
     const closed = detail.locator('.reader-call-toggle[aria-expanded="false"]');
     if (await closed.count()) await closed.click();
     await expect(detail.locator("dd").filter({ hasText: "included in the interaction total" })).toHaveText("23 tokens (included in the interaction total)");
-    await expect(page.locator("[data-reader-section=usage]")).toContainText("23 tokens · 1 model call");
+    await expect.poll(() => tokenPairTotal(page.locator("[data-reader-section=usage] .usage-headline"))).toBe(23);
+    await expect(page.locator("[data-reader-section=usage] .usage-scope")).toContainText(/Across 1 model request(?!s)/);
 });
 
 test("Analyze does not count the same saved model receipt under two different prompts", async t => {
@@ -60,7 +61,8 @@ test("Analyze does not count the same saved model receipt under two different pr
     await day.press("Home"); await expect(day).toHaveAttribute("aria-valuetext", /23 tokens \(partial\) · 1 of 2 measured$/);
     await day.press("End"); await expect(day).toHaveAttribute("aria-valuetext", /Token count unavailable · 0 of 1 measured$/);
     await expect(cards.getByRole("link", { name: /^Model tokens: Unavailable/ })).toHaveCount(2);
-    await expect(cards.filter({ hasText: "invented separate-chat note" }).getByRole("link", { name: /^Model tokens: 23/ })).toBeVisible();
+    const measured = cards.filter({ hasText: "invented separate-chat note" }).getByRole("link", { name: /^Model tokens: input/ });
+    await expect(measured).toBeVisible(); await expect.poll(() => tokenPairTotal(measured)).toBe(23);
     await cards.filter({ hasText: "invented shipping note" }).getByRole("link", { name: /^Model tokens:/ }).click();
     await expect(page.locator("[data-reader-section=usage]")).toContainText("Different prompts in this chat claim the same model charge.");
     assert.deepEqual((await loadBoardState(context)).evidence, before, "Withholding a disputed reading must not rewrite either retained claim");

@@ -193,6 +193,32 @@ test("empty retrieval error envelopes distinguish an explicit stop from an absen
     assert.doesNotMatch(JSON.stringify(retained), /retrievalHits|PRIVATE_|markdown/);
 });
 
+test("retrieval failure decoding stays inside the empty error envelope and the diagnostic text limit", () => {
+    const empty = { results: [], resultCount: 0, stoppedReason: "error", errorCode: "InternalError", error: "PRIVATE_REASON" };
+    for (const [patch, status, siblings] of [
+        [{ stoppedReason: "complete" }, "unsupported-format"],
+        [{ results: [{ message: "PRIVATE_HIT" }], resultCount: 1 }, "unsupported-format"],
+        [{ recoveryAction: { hint: "PRIVATE_ACTION" } }, "unsupported-format"],
+        [{ error: "x".repeat(8193) }, "size-excluded"],
+        [{ error: "Bearer " + "a".repeat(40) }, "sensitive-excluded"],
+        [{}, "sensitive-excluded", { statusCode: 503, details: [{ message: "Bearer " + "a".repeat(40) }] }],
+        [{ error: "The search could not finish." }, "recorded", { statusCode: 503 }],
+    ]) {
+        const source = events("MCP server 'workiq': " + JSON.stringify({
+            "application/vnd.ms-workiq.retrieval": { ...empty, ...patch },
+        }));
+        source[1].data.toolName = "workiq-retrieve";
+        Object.assign(source[2].data.error, siblings);
+        const retained = source.map(e => retainEvent(e, {}));
+        const call = extract(retained)[0].toolCalls[0];
+        assert.equal(call.failureEvidence.diagnostic.status, status);
+        assert.equal(call.failureEvidence.diagnostic.message, status === "recorded" ? patch.error : undefined);
+        assert.equal(call.failureEvidence.diagnostic.statusCode, siblings?.statusCode);
+        assert.deepEqual(call.apiResults, []);
+        assert.doesNotMatch(JSON.stringify(retained), /PRIVATE_|Bearer|x{100}/);
+    }
+});
+
 test("ask envelope qualification never mines response bodies or relaxes diagnostic privacy and bounds", () => {
     const value = { response: null, error: "Invented policy unavailable.", errorCode: "SourcePolicyUnavailable" };
     const retainedCall = value => {

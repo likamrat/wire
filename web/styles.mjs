@@ -596,10 +596,6 @@ ${reportJourneyStyles}
 #activityList .card-reading-actions>.card-hide-action{flex:none}
 @container(max-width:13rem){#activityList .card-reading-actions:has(.card-hide-action){flex-wrap:wrap}}
 .card-visibility-actions,.hidden-card-row{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-sm)}
-#activityView>#activityListContext:has(>.card-visibility-actions:not([hidden])){display:flex;flex-flow:row wrap;align-items:center}
-#activityListContext:has(>.card-visibility-actions:not([hidden]))>#activityListSummary{flex:1 1 16rem}
-#activityListContext:has(>.card-visibility-actions:not([hidden]))>.activity-list-scope{order:1;flex-basis:100%}
-#activityListContext:has(>.card-visibility-actions:not([hidden]))>.analyze-widget-toggle{margin-inline-start:auto}
 .hidden-cards-dialog{width:min(30rem,calc(100% - 24px))}
 .hidden-cards-dialog .dialog-body{padding-block:var(--space-sm)}
 .hidden-card-list{list-style:none;margin:0;padding:0}
@@ -815,6 +811,7 @@ ${textAction}.quiet:disabled::before {border-color:transparent}
 /* The final token link includes the gutter before the card actions in its hit area. */
 .card-reading-details:has(.usage-chip) {--call-key-width:5.75rem;row-gap:0}
 .card-reading-details .usage-chip {align-items:flex-start;padding-block-end:12px}
+.card-reading-details .prompt-size-value {min-block-size:1.75em}
 :is(.card-reading-details,.reader-call-services) .card-identity-field {grid-template-columns:var(--call-key-width) minmax(0,1fr);gap:var(--call-key-gap)}
 .card-reading-details .card-identity-field+.card-identity-field {margin-top:6px}
 :is(.card-reading-details,.reader-call-services) .card-targets .card-identity-values {flex-flow:column nowrap;align-items:flex-start;gap:2px}
@@ -827,10 +824,20 @@ ${textAction}.quiet:disabled::before {border-color:transparent}
 .card-reading-actions {display:flex;align-items:center;flex-wrap:wrap;gap:0 12px;padding:2px 18px 5px;color:var(--muted);font:var(--type-small)/1.5 var(--font)}
 .card-evidence-link {display:inline-flex;align-items:center;gap:.3em;min-height:44px;max-width:100%;overflow-wrap:anywhere;color:var(--ink)}
 .request-row .card-evidence-link:any-link {background:transparent;text-decoration:none}
-.card-evidence-link>[data-icon-role=forward] {flex:none;width:1.55em;height:1.55em;padding:.22em;border-radius:4px}
-.card-evidence-link:is(:hover,:focus-visible)>[data-icon-role=forward] {background:color-mix(in srgb,currentColor 12%,transparent)}
-.card-evidence-link:active>[data-icon-role=forward] {background:color-mix(in srgb,currentColor 24%,transparent)}
-@media(forced-colors:active) {.card-evidence-link:is(:hover,:active)>[data-icon-role=forward] {outline:1px solid LinkText}}
+:is(.card-evidence-link,.usage-chip-line)>[data-icon-role=forward] {flex:none;width:1.55em;height:1.55em;padding:.22em;border-radius:4px}
+.card-evidence-link:is(:hover,:focus-visible)>[data-icon-role=forward],.card-evidence-link:is(:hover,:focus-visible) .usage-chip-line>[data-icon-role=forward] {background:color-mix(in srgb,currentColor 12%,transparent)}
+.card-evidence-link:active>[data-icon-role=forward],.card-evidence-link:active .usage-chip-line>[data-icon-role=forward] {background:color-mix(in srgb,currentColor 24%,transparent)}
+@media(forced-colors:active) {.card-evidence-link:is(:hover,:active)>[data-icon-role=forward],.card-evidence-link:is(:hover,:active) .usage-chip-line>[data-icon-role=forward] {outline:1px solid LinkText}}
+/* Input and output read as one fact: label-then-value pairs with the card's list spacing, no glyph divider.
+   Real spaces keep the text readable when copied or announced. */
+.token-pair {display:inline;min-width:0}
+.token-pair-unit {display:inline-block;white-space:nowrap}
+.token-pair-unit:not(:last-child) {margin-inline-end:.75em}
+.token-pair-label {color:var(--muted)}
+.token-pair-value {color:var(--ink);font-variant-numeric:tabular-nums}
+.usage-chip-body {display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:0}
+.usage-chip-line {display:inline-flex;align-items:center;gap:.3em;min-width:0}
+.usage-chip-note {color:var(--muted)}
 .card-reading-actions .request-card-open-label {margin-inline-start:auto}
 .card-reading-actions .card-panel-link {min-height:44px;gap:8px;padding-inline:6px;border-radius:4px;color:var(--ink);text-decoration:none}
 .card-reading-actions .card-panel-link:is(:hover,:active) {background:none;text-decoration:none}

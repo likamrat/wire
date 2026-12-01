@@ -1,17 +1,25 @@
 const topics = [
     ["reports", "Prepare a report", `<p>A preview lets you check the included activity and text before you save any files.</p>
-        <ol><li>In <strong>Reports</strong>, choose the activity and dates under <strong>New report</strong>. <strong>All retained dates</strong> includes every date WIRE has saved for that activity.</li>
-        <li>Choose your file formats and whether to keep, mask or leave out chat details.</li>
-        <li>Select <strong>Prepare preview</strong>. Review the result, then select <strong>Save report</strong> to keep it.</li></ol>
+        <ol><li>In <strong>Reports</strong>, choose a report under <strong>New report</strong>, such as <strong>Errors &amp; failures</strong>. Its preview opens with your default dates, formats and text choice. Set the default dates and formats in <strong>Settings → Reports</strong>. To choose them for one report, select <strong>Custom report</strong>, then <strong>Prepare preview</strong>.</li>
+        <li>In the preview, you can still change the dates, included activity, text and formats. <strong>Mask detected details</strong> is the default. You can also keep chat details or leave out prompts and replies.</li>
+        <li>Read the finding and its examples, then select <strong>Save report</strong>. If you kept chat details, Save asks you to confirm.</li></ol>
+        <h3>Report on chosen interactions</h3><p>In Analyze, choose <strong>Add to report</strong> on a card and pick or create a named draft. In <strong>Reports</strong>, choose that draft under <strong>Drafts</strong>, then select <strong>Prepare preview</strong>.</p>
         <h3>Where does it go?</h3><p>Save writes the files on this device. Open <strong>Reports → Saved library</strong> to find them again.</p>`],
     ["history", "Find missing activity", `<ol><li>In <strong>Analyze → Filters</strong>, choose <strong>All dates</strong> and clear other restrictions. This shows more saved activity without reading more history.</li>
         <li>Scroll across the time chart for more days. On long timelines, choose <strong>First dates</strong> to reach the earliest days.</li>
         <li>If you hid a card, open <strong>Hidden cards</strong> above the interaction list and choose <strong>Restore</strong> beside it.</li>
-        <li>If the interaction is still missing from the list, check the approved source in <strong>Settings → Source access</strong> and the history window in <strong>Collection</strong>.</li></ol>
+        <li>If the interaction is still missing, open <strong>Settings → Sources</strong>. Check the approved source and <strong>History to include</strong> under <strong>Schedule</strong>. <strong>Collection status</strong> shows which history is pending, blocked, missing or only partly checked.</li></ol>
         <h3>Missing text in Search</h3><p>Search looks in saved activity and reports. It can’t find reply text that wasn’t retained.</p>`],
     ["counts", "Understand activity counts", `<p>One interaction can include several calls. Not every saved call identifies the prompt that started it.</p>
         <h3>Example</h3><p>If the records link three matching calls to the same originating prompt, Analyze counts <strong>1 interaction</strong> and <strong>3 matching tool calls</strong>. The totals include matches across all pages.</p>
         <h3>Token usage</h3><p>Open a card to see its token breakdown. The Analyze total counts each matching interaction once, even if it used several tools. Interactions without a recorded token count stay out of the total.</p>
+        <p><strong>Response in progress</strong> means WIRE saw Copilot writing the response when it last checked. WIRE checks the token count after the response ends. Finished tool calls don't end the response.</p>
+        <p><strong>No count yet</strong> means a later check found nothing new for the response, and WIRE hasn't seen it end. It doesn't mean Copilot is still running or that a count will appear.</p>
+        <p><strong>Unavailable</strong> means WIRE has no verified count, and some counts stay that way. To look for one, select <strong>Unavailable</strong> under <strong>Model tokens</strong> on the card, then <strong>Check this chat log</strong>. Checking saves nothing. Choose <strong>Save count</strong> to add the total.</p>
+        <h3>Prompt size</h3><p>WIRE counts the characters and UTF-8 bytes in the original message, including spaces and Markdown. For example, “東京” is 2 characters (6 bytes). Attachments, instructions added by the host and tool results aren't part of the message.</p>
+        <p><strong>At least</strong> means only part of the text was retained. <strong>Not measured</strong> means the original wasn't available. <strong>No new message</strong> means work continued without one. A recorded empty message counts as zero.</p>
+        <p>Choose <strong>Largest prompt</strong> in <strong>Sort</strong> above the interaction list to see the largest measured prompts first.</p>
+        <p>Reports show the original prompt length, even when you leave out the words or edit the report copy.</p>
         <h3>Reading a particular chart</h3><p>Use <strong>Guide</strong> in Analyze or Trends for the measure, its scope and a worked example.</p>`],
     ["results", "Read tool results", `<p>A completed call means the tool reported success. It does not establish that the whole task finished or that the answer was correct.</p>
         <h3>If a call failed</h3><p>Open the interaction and expand the affected call to read the recorded reason, if available. A call with no recorded result is not a failed call.</p>

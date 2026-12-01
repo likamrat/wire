@@ -435,7 +435,7 @@ export function mountChartReference({ host, root, trigger, createState, ux, resu
                 }
             }
             list.append(definition("Human prompts", "A person sent the prompt."),
-                definition("Agent prompts", "An agent sent the prompt or continued automatically."),
+                definition("Agent prompts", "An agent sent the prompt, or Copilot sent it automatically for a schedule, automation or autopilot continuation."),
                 definition("Sender unclear", "WIRE can't tell from the saved record whether a person or an agent sent the prompt. The card shows why."),
                 definition("Missing prompt text", "Text availability does not determine authorship. Stored aliases count once."));
         } else if (topic === "tools") {

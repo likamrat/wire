@@ -142,8 +142,12 @@ Layout:
 - In the card and call reader, align field labels with their first value and
   list targets vertically, one icon and name per line. In the reader the outcome
   belongs to the call, not to its targets.
-- Keep **Model tokens** at the same reading interval as adjacent facts. Its
-  44px link extends below the value toward the card actions.
+- Keep **Model tokens** at the same reading interval as adjacent facts. Show
+  input and output as label-then-value pairs (`Input 66,500  Output 870`) with
+  the card's list spacing, never a combined total or a glyph divider. A quiet
+  line below states coverage: **Main chat requests only** for chat-log totals,
+  or **Includes N sub-agent requests** when the app's usage records include
+  them. Its 44px link extends below the value toward the card actions.
 - Keep the card's two actions with these facts, not beneath the taller of the
   prompt and metadata columns.
 - Use the same text scale for labels, targets and operations.
@@ -186,6 +190,9 @@ Use one restrained screen hierarchy throughout the application.
 The heading and controls, chart group, list heading and interaction list use the
 same workspace edges as the sidebars resize.
 
+- Keep Hidden cards, Sort and the fold control together at the trailing edge of
+  the list heading. When they wrap below the count, keep Sort beside the fold
+  control and leave the full row available for the applied restrictions.
 - The charts and the list each have one rounded surface. A single divider
   separates adjacent rows, without individual card borders or shadows.
 - The prompt leads and keeps its shorter reading measure. An adjacent identity

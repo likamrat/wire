@@ -3,6 +3,7 @@ export function createTrendPairModel() {
     function choices(data) {
         const result = [];
         for (const [family, definitions] of Object.entries(data.definitions)) for (const { id, label } of definitions) {
+            if (family === "prompt-size") continue;
             const interaction = ["problems", "authors", "models"].includes(family);
             const name = family === "rhythm" ? "Tool calls" : family === "timing" ? "Call duration" : label;
             const add = (mode, measure, basis) => result.push({ family, id, mode, basis,

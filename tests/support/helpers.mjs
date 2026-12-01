@@ -7,6 +7,12 @@ import { collectorFor } from "../../lib/collector.mjs";
 import { AUTOMATIC_SCORE_METHOD, planAutomaticScore } from "../../lib/automatic-score-policy.mjs";
 import { createUpdateBridge } from "../../lib/update-bridge.mjs";
 
+// Sum of a rendered Input/Output token pair, so tests can keep asserting the interaction total.
+export async function tokenPairTotal(locator) {
+    const values = await locator.locator(".token-pair-value").allTextContents();
+    return values.length === 2 ? values.reduce((n, v) => n + Number(v.replace(/\D/g, "")), 0) : null;
+}
+
 // Exercise the normal startup status read without connecting a fixture to an updater.
 const unmanagedUpdates = createUpdateBridge({ channel: {} });
 export async function fulfillFixtureUpdateStatus(route, origin) {

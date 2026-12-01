@@ -5,6 +5,7 @@ using System.Runtime.Serialization.Json;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -13,6 +14,7 @@ public sealed class Binding {
     public string git { get; set; }
     public string root { get; set; }
     public string store { get; set; }
+    public bool developmentMain { get; set; }
 }
 
 internal static class WireHost {
@@ -53,12 +55,14 @@ internal static class WireHost {
         return 0;
     }
 
-    static int Start(Binding b) {
+    static int Start(Binding b, string selectedMain) {
+        if (selectedMain != null && !b.developmentMain) throw new IOException("Selecting main requires an explicitly enrolled development host.");
         FileStream claim;
         try { claim = new FileStream(GenerationFile, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.Read); }
         catch (IOException e) {
             // A second click must not start another launcher or replace its control.
             if ((e.HResult & 0xffff) == 32) {
+                if (selectedMain != null) throw new IOException("Cleanly stop the original development host before selecting a revision. Nothing was changed.");
                 using (var ready = EventWaitHandle.OpenExisting(EventName(ReadGeneration(), "ready"), EventWaitHandleRights.Synchronize)) {
                     if (ready.WaitOne(0)) return 0;
                 }
@@ -77,14 +81,14 @@ internal static class WireHost {
             var bytes = Encoding.ASCII.GetBytes(generation);
             claim.SetLength(0); claim.Write(bytes, 0, bytes.Length); claim.Flush(true);
             File.Delete(ErrorFile);
-            child.StartInfo = new ProcessStartInfo(b.node, "\"" + Path.Combine(Home, "managed.mjs") + "\"") {
+            child.StartInfo = new ProcessStartInfo(b.node, "\"" + Path.Combine(Home, "managed.mjs") + "\"" + (selectedMain == null ? "" : " " + selectedMain)) {
                 WorkingDirectory = b.root, UseShellExecute = false, CreateNoWindow = true,
                 RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true
             };
             var env = child.StartInfo.EnvironmentVariables;
             env["PATH"] = Path.GetDirectoryName(b.git) + ";" + Path.GetDirectoryName(b.node) + ";" + env["PATH"];
             env["WORKIQ_EVIDENCE_DATA_DIR"] = b.store;
-            env["WIRE_UPDATE_CHANNEL"] = "release";
+            env["WIRE_UPDATE_CHANNEL"] = b.developmentMain ? "main" : "release";
             env.Remove("NODE_OPTIONS"); env.Remove("NODE_PATH");
             string error = null;
             bool ready = false;
@@ -112,10 +116,12 @@ internal static class WireHost {
     static int Main(string[] args) {
         try {
             if (args.Length == 1 && args[0] == "stop") return Stop();
-            if (args.Length != 0) throw new ArgumentException("Start WIRE with no arguments, or use stop for a clean shutdown.");
+            string selected = null;
+            if (args.Length == 2 && args[0] == "start-main" && Regex.IsMatch(args[1], @"\A(?:[0-9a-f]{40}|[0-9a-f]{64})\z")) selected = args[1];
+            else if (args.Length != 0) throw new ArgumentException("Start WIRE with no arguments, use stop for a clean shutdown, or use start-main FULL_COMMIT on a development host.");
             using (var stream = File.OpenRead(Path.Combine(Home, "binding.json"))) {
                 var b = (Binding)new DataContractJsonSerializer(typeof(Binding)).ReadObject(stream);
-                return Start(b);
+                return Start(b, selected);
             }
         } catch (WaitHandleCannotBeOpenedException) {
             MessageBox.Show("No running WIRE Windows host owns this generation.", "WIRE");

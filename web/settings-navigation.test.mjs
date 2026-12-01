@@ -60,7 +60,7 @@ test("operational destinations leave Settings and preserve named legacy targets"
 test("settings search finds control descriptions and synonyms across categories without private paths", () => {
     const model = createSettingsNavigation(createLocalSearch());
     assert.ok(model.find("GitHub Copilot app").some(entry => entry.id === "source"));
-    for (const [query, id] of [["TIME-zone", "time-zone"], ["city", "time-zone"], ["pause", "collection-state"], ["resume", "collection-state"], ["permission", "source"], ["cadence", "cadence"], ["window", "history-window"], ["missing history", "issues"]]) {
+    for (const [query, id] of [["TIME-zone", "time-zone"], ["city", "time-zone"], ["pause", "collection-state"], ["resume", "collection-state"], ["permission", "source"], ["cadence", "cadence"], ["window", "history-window"], ["missing history", "issues"], ["largest prompt", "analyze-sort"]]) {
         assert.ok(model.find(query).some(entry => entry.id === id), query);
     }
     assert.equal(model.find("").length, 0);

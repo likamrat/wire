@@ -136,6 +136,22 @@ test("a JSON-only saved marked Agent prompt stays Agent after live evidence is r
     assert.deepEqual(await readFile(bundle.files["product-report.json"]), bytes);
 });
 
+test("a screen-only sender layout code is saved as the established unsupported reading", async t => {
+    const record = fixture("layout-origin");
+    record.userPrompt.authorship = { actor: "unknown", basis: "unsupported-source", issue: "canvas-layout-v1" };
+    record.userPrompt.authorshipVersion = 17;
+    record.followUpPrompts = [];
+    const { context } = await privateFixture(t, [record]), controller = createExportController(context);
+    const bundle = await save(controller, context, { formats: ["json"], promptMode: "original" });
+    const bytes = await readFile(bundle.files["product-report.json"]);
+    const [origin] = JSON.parse(bytes).records[0].prompts.filter(p => p.kind === "origin");
+    assert.deepEqual(origin.authorship, { actor: "unknown", basis: "unsupported-source" });
+    assert.doesNotMatch(bytes.toString("utf8"), /canvas-layout-v1/);
+    const view = await readSavedReportView(context, await loadBoardState(context), bundle.bundleId);
+    assert.match(view.text, /Author not verified\. The recorded source does not identify a supported User or Agent author\./);
+    assert.deepEqual(await readFile(bundle.files["product-report.json"]), bytes);
+});
+
 test("JSON-only activity, period and comparison reports render their frozen saved facts without writes", async t => {
     const { records, input } = periodFixture();
     records[0].toolCalls.find(call => call.toolCallId === "period-calendar").requestArgs = { entityUrls: ["/me/calendarView"] };

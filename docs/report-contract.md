@@ -87,6 +87,8 @@ unknown actor/basis pair. It can distinguish an unmatched message boundary,
 unrecognized host framing, workspace details without verified origin, or an
 unsupported sender value. It does not identify an author or a tool failure. The reason is carried
 from retained metadata through normalized facts and included prompt copies.
+Screen-only layout codes (`canvas-layout-v1`, `host-context-bound-v1`) are not
+carried; those prompts keep the established `unsupported-source` reading.
 Older records without it remain readable and gain no inferred issue. Readers
 predating this extension cannot validate new normalized facts containing it;
 keep a compatible reader. Saved files, manifests and hashes are never rewritten.

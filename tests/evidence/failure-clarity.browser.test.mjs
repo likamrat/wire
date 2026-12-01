@@ -4,6 +4,9 @@ import { chromium, expect } from "@playwright/test";
 import { startServer } from "../../lib/server.mjs";
 import { createExportController } from "../../lib/export.mjs";
 import { loadBoardState } from "../../lib/store.mjs";
+import { retainEvent } from "../../lib/collector.mjs";
+import { extractScenarios, managedErrorServers } from "../../lib/history.mjs";
+import { searchFixture } from "../search/live-search-fixture.mjs";
 import { fixture, privateFixture } from "../support/helpers.mjs";
 
 const cases = [
@@ -16,6 +19,52 @@ const cases = [
     ["format", "unsupported-format", null, "WIRE could not extract a readable reason from the recorded error"],
     ["legacy", "unqualified", null, "Failure reason unavailable"],
 ];
+
+test("Analyze and Call #1 show a managed retrieval's nested reason and code", async t => {
+    const message = "The search service could not complete the request.";
+    const envelope = { "application/vnd.ms-workiq.retrieval": {
+        results: [], resultCount: 0, stoppedReason: "error", error: message,
+        errorCode: "InternalError", recoveryAction: "None",
+    }, sessionId: "PRIVATE_SESSION", requestId: "PRIVATE_REQUEST" };
+    const events = [
+        { id: "prompt", type: "user.message", timestamp: "2026-10-01T12:00:00.000Z",
+            data: { content: "Find the workshop notes." } },
+        { id: "start", type: "tool.execution_start", timestamp: "2026-10-01T12:00:01.000Z",
+            data: { toolCallId: "workshop-search", toolName: "cc-invented-retrieve", mcpServerName: "cc-invented",
+                mcpToolName: "retrieve", arguments: { query: "Workshop notes" } } },
+        { id: "end", type: "tool.execution_complete", timestamp: "2026-10-01T12:00:02.000Z",
+            data: { toolCallId: "workshop-search", success: false,
+                error: { code: "failure", message: `MCP server 'cc-invented': ${JSON.stringify(envelope)}` } } },
+    ];
+    const ids = new Set(["start"]), servers = managedErrorServers(events, [], ids);
+    const retained = events.map(e => retainEvent(e, {}, { managedWorkIqEventIds: ids, managedErrorServers: servers }));
+    const { scenarios } = extractScenarios(retained, { sessionId: "invented-session", managedWorkIqEventIds: [...ids] },
+        events[0].timestamp, events.at(-1).timestamp);
+    const app = await searchFixture(t, { records: scenarios, frontend: "react", reply: false });
+    const browser = await chromium.launch(); t.after(() => browser.close());
+    const page = await browser.newPage();
+    await page.goto(app.runtime.url);
+    const card = page.locator("#activityList article").filter({ hasText: "Find the workshop notes." });
+    const link = card.getByRole("link", { name: "1 tool call failed", exact: true });
+    await expect(link).toBeVisible();
+    await expect(card).toContainText("Search requested");
+    const reason = `${message} (InternalError)`;
+    await expect(card.locator(".request-card-cause")).toContainText(reason);
+    await link.press("Enter");
+    const row = page.locator('[data-tool-call-id="workshop-search"]');
+    await expect(row.locator(".reader-entry-label")).toHaveText("Call #1");
+    const toggle = row.locator(".reader-call-toggle");
+    if (await toggle.getAttribute("aria-expanded") !== "true") await toggle.click();
+    await expect(row).toContainText("workiq-retrieve");
+    await expect(row).toContainText("Search requested");
+    await expect(row).toContainText(reason);
+    const call = scenarios[0].toolCalls[0];
+    assert.equal(call.resultEvidence.statusCode, null);
+    assert.equal(call.resultEvidence.resultCount, null);
+    assert.equal(call.resultEvidence.contentStatus, "recorded-empty");
+    assert.deepEqual(call.apiResults, []);
+    assert.doesNotMatch(JSON.stringify(retained), /PRIVATE_|recoveryAction/);
+});
 
 function record([id, status, signal]) {
     const value = fixture("failure-" + id);

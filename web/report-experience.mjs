@@ -404,12 +404,13 @@ export function createReportExperience({ root, time, ux, read, choose, changeDat
             const authors = usage.querySelector('[aria-label="Prompt author breakdown"]');
             if (authors) authors.id = "reading-token-authors";
             const ranked = usage.querySelector('[aria-label="Interaction breakdown"]');
-            if (ranked && authors) authors.after(ranked);
+            if (ranked && authors) (usage.querySelector("#prompt-size") ?? authors).after(ranked);
             for (const [table, label] of [[authors, "Prompt authors"], [ranked, "Ranked interactions"]]) if (table) {
                 const heading = source.createElement("h3"); heading.className = "reading-table-title"; heading.textContent = label;
                 table.prepend(heading);
             }
             const destinations = [[usage, "Overview", "section-overview"], [authors, "Prompt authors", "prompt-authors"],
+                [source.getElementById("prompt-size"), "Prompt size", "section-charts"],
                 [ranked, "Ranked interactions", "search-interaction"], [source.getElementById("coverage"), "Coverage", "report-all"]];
             nav.replaceChildren();
             for (const [target, label, role] of destinations) if (target?.id) {
@@ -665,7 +666,7 @@ export function createReportExperience({ root, time, ux, read, choose, changeDat
         privacyHint.textContent = value.preparing ? "Updating the report. Save is unavailable."
             : ({ masked: "Masking can miss names and sensitive wording.",
                 original: "Personal details may be included. Detected credentials are still removed.",
-                none: "Calls and counts stay. Notes and error messages may still contain personal details." })[mode];
+                none: "Prompt lengths are still shown, without the words. Notes and error messages may still contain personal details." })[mode];
         const formatSummary = [...formatOptions.querySelectorAll("label")].filter(row =>
             value.options.formats.includes(row.querySelector("input").value)).map(row => row.textContent.trim()).join(", ") || "None";
         formatLabel.data = value.prepared ? "Formats: " + formatSummary : formatSummary;

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { firstUsageDays, recordedUsage, usageSummary, usageQuestionGroups } from "../../lib/interaction-usage.mjs";
 import { createUsageReading } from "../../web/usage-reading.mjs";
-import { modelRequestKey, retainedReceiptContext, retainedUsage, retainToolTokens, retainUsageReceipt, revisitsUsage, toolTokenReadings, usageMatcherEvents } from "../../lib/usage-receipts.mjs";
+import { modelRequestKey, responseProgress, retainedReceiptContext, retainedUsage, retainToolTokens, retainUsageReceipt, revisitsUsage, toolTokenReadings, usageMatcherEvents } from "../../lib/usage-receipts.mjs";
 import { retainInteractionModelMetadata } from "../../lib/interaction-model.mjs";
 import { qualifiedResultPaths } from "../../lib/history.mjs";
 import { indexedUsage, indexedTurnChange, readUsageIndex } from "../../lib/copilot-usage-index.mjs";
@@ -428,6 +428,14 @@ test("replies to a later prompt that repeat the first prompt's message id belong
     const gapped = [...events]; gapped.splice(gapped.findIndex(x => x.id === "start-2"),0,{ id:"wire-gap-x", type:"wire.history_gap", data:{ reason:"oversized-line", offset:1 } });
     assert.equal(retainedUsage(gapped,{...record,toolCalls:[...record.toolCalls,{startEventId:"tool-9",toolCallId:"later-tool"}]},false,r=>r),"conflicting-link",
         "Known foreign membership is a conflict even when a gap would otherwise preserve a total");
+    // Without its delivery or run, the later prompt can't be shown to be a separate request; that is unverified, not a rival.
+    const unstated = gapped.map(x => x.id !== "next" ? x : { ...x, data: { content: x.data.content, messageId: "next" } });
+    const withLater = {...record,toolCalls:[...record.toolCalls,{startEventId:"tool-9",toolCallId:"later-tool"}]};
+    assert.equal(retainedUsage(unstated,withLater,false,r=>r),"follow-up-link-unverified");
+    const reasons = [];
+    createUsageReading({}).usageReading((tag, cls, text) => { const n = { textContent: text ?? "", append() {}, classList: { add() {} } }; reasons.push(n.textContent); return n; },
+        { append() {}, classList: { add() {} } }, { usageGap: "follow-up-link-unverified", toolCalls: [] }, String, () => "");
+    assert.match(reasons.join(" "), /doesn't record whether it continued this request/);
     events.find(x => x.id === "reply-9").data.wireUsageOrigin = "run";
     assert.equal(retainedUsage(events,record,false),null,"A reply under the first run after the next prompt still conflicts");
 });
@@ -575,4 +583,37 @@ for (const kind of ["subagent", "nested-tool", "orphan-nested-completion"]) test
     const calls = retainedUsage(usageMatcherEvents(continuingUsageContext(events, [record], "s", { contextEvictions: 0 })), record, false, r => { reason = r; return null; });
     assert.equal(calls, null, `Incorrect exact total: ${calls && recordedUsage(calls).total}`);
     assert.ok(["history-gap", "incomplete-or-nested"].includes(reason), reason);
+});
+
+test("only an entry for this response's own open turn shows it being written, never another prompt's explicit reply or charge", () => {
+    let n = 0;
+    const e = (type, data) => ({ id: `e${n++}`, type, timestamp: new Date(1800000000000 + n * 1000).toISOString(), data });
+    const run = (b, a) => {
+        const A = e("user.message", { messageId: "a", wireUsageOrigin: a, wireDelivery: "idle" }), B = e("user.message", { messageId: "b", wireUsageOrigin: b, wireDelivery: "idle" });
+        const reply = (message, origin, turnId, apiCallId) => e("assistant.message", { originatingMessageId: message, wireUsageOrigin: origin, turnId, wireOriginalModel: { apiCallId, model: "m" } });
+        const aTurn = e("assistant.turn_start", { turnId: "ta" }), aReply = reply("a", a, "ta", "req-a"), aEnd = e("assistant.turn_end", { turnId: "ta" });
+        return { A, B, reply, earlier: [A, aTurn, aReply, aEnd, B, e("assistant.turn_start", { turnId: "tb" }), reply("b", b, "tb", "req-b")],
+            record: { userPrompt: { sourceEventId: B.id, sourceTimestamp: B.timestamp } } };
+    };
+    const progress = (s, added) => responseProgress([...s.earlier, ...added], s.record, new Set(added.map(x => x.id)));
+    const distinct = run("run-b", "run-a");
+    const lateTurn = [e("assistant.turn_start", { turnId: "ta2" }), distinct.reply("a", "run-a", "ta2", "req-a2")];
+    assert.equal(progress(distinct, lateTurn).writtenAt, null, "Another prompt's reply on its own later turn is not this response being written");
+    const shared = run("shared", "shared");
+    assert.equal(progress(shared, [e("session.usage_record", { origin: "shared", apiCallId: "req-a", model: "m" })]).writtenAt, null,
+        "A shared run doesn't let the other prompt's known charge mark this response");
+    for (const s of [distinct, shared]) {
+        const own = s.reply("b", s === shared ? "shared" : "run-b", "tb", "req-b2");
+        assert.equal(progress(s, [own]).writtenAt, own.timestamp, "This response's own reply still shows it being written");
+    }
+    // A's reply before B names turn ta-x and tool-a; B's own turn then ends. A delayed start of A's turn and A's tool result can't reopen B.
+    const A = e("user.message", { messageId: "a", wireUsageOrigin: "run-a", wireDelivery: "idle" });
+    const aReply = e("assistant.message", { originatingMessageId: "a", wireUsageOrigin: "run-a", turnId: "ta-x", wireToolRequestIds: ["tool-a"], wireOriginalModel: { apiCallId: "req-ax", model: "m" } });
+    const B = e("user.message", { messageId: "b", wireUsageOrigin: "run-b", wireDelivery: "idle" });
+    const ended = [A, aReply, B, e("assistant.turn_start", { turnId: "tb-x" }),
+        e("assistant.message", { originatingMessageId: "b", wireUsageOrigin: "run-b", turnId: "tb-x", wireOriginalModel: { apiCallId: "req-bx", model: "m" } }),
+        e("assistant.turn_end", { turnId: "tb-x" })];
+    const late = [e("assistant.turn_start", { turnId: "ta-x" }), e("tool.execution_complete", { toolCallId: "tool-a", success: true })];
+    assert.deepEqual(responseProgress([...ended, ...late], { userPrompt: { sourceEventId: B.id, sourceTimestamp: B.timestamp } }, new Set(late.map(x => x.id))),
+        { open: false, writtenAt: null }, "Late activity owned by another prompt can't reopen this response's ended turn");
 });

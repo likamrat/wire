@@ -56,6 +56,12 @@ async function refuseMetadataRead(t, collector, db) {
     return diagnostics;
 }
 
+async function configureCheckedSource(collector, config) {
+    await collector.configure(config);
+    // Let ordinary collection finish annotating the seeded record before measuring recovery.
+    await collector.collectNow();
+}
+
 async function statusFixture(t) {
     const cleanup = [];
     let runtime, access, browser, collector;
@@ -64,8 +70,8 @@ async function statusFixture(t) {
         for (const work of cleanup) await work();
     });
     const { context, db, config } = await statusSource(cleanup);
-    collector = await createCollector(context, { timers: false });
-    await collector.configure(config);
+    collector = await createCollector(context, { timers: false, cliDetection: {} });
+    await configureCheckedSource(collector, config);
     const before = await loadBoardState(context), diagnostics = await refuseMetadataRead(t, collector, db);
     const failed = collectionSummary(await collector.status());
     assert.equal(failed.state, "error");
@@ -76,7 +82,7 @@ async function statusFixture(t) {
     assert.deepEqual((await loadBoardState(context)).evidence, before.evidence);
     await collector.close();
     access = await createCopilotRuntimeAccess(context);
-    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false }, access });
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false, cliDetection: {} }, access });
     browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     page.setDefaultTimeout(5000);
@@ -122,8 +128,8 @@ test("Analyze explains one refused metadata check and clears it after a successf
         let runtime, browser;
         try {
             const { context, db, config } = await statusSource(cleanup);
-            runtime = await startServer(context, createExportController(context), { port: 0, frontend, collector: { timers: false } });
-            await runtime.collector.configure(config);
+            runtime = await startServer(context, createExportController(context), { port: 0, frontend, collector: { timers: false, cliDetection: {} } });
+            await configureCheckedSource(runtime.collector, config);
             const retained = await loadBoardState(context);
             const log = await refuseMetadataRead(t, runtime.collector, db);
             browser = await chromium.launch();
@@ -136,7 +142,9 @@ test("Analyze explains one refused metadata check and clears it after a successf
             await expect(page.locator("#activityList")).toContainText("SYNTHETIC_PRIVATE_PROMPT");
             const retainedNotice = notice.locator("[role=status]");
             await expect(page.getByText(await retainedNotice.innerText(), { exact: true }).filter({ visible: true })).toHaveCount(1);
-            await expect(retainedNotice).toContainText(/Copilot.*changed/i);
+            await expect(retainedNotice).toContainText(/Copilot database changed again.*chat list/i);
+            await expect(retainedNotice).toContainText(/showing saved activity/i);
+            await expect(retainedNotice).toContainText(/check again automatically/i);
             await expect(action).toBeVisible();
             if (process.env.WIRE_COLLECTION_WARNING_PROOFS) {
                 await mkdir(process.env.WIRE_COLLECTION_WARNING_PROOFS, { recursive: true });

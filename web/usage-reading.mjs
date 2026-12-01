@@ -1,6 +1,16 @@
 export function createUsageReading({ firstUsageDays, tokenKinds, usageSummary, usageQuestions, usageThresholds, usageTools, modelName }) {
 const number = new Intl.NumberFormat().format;
-const names = { freshInput: "Uncached input", cacheRead: "Input reused from cache", cacheWrite: "Input saved to cache", output: "Generated output" };
+const names = { freshInput: "Not cached", cacheRead: "Read from cache", cacheWrite: "Written to cache" };
+// Label-then-value pairs share the card's fact rhythm; no glyph separates them.
+function tokenPair(el, input, output, { labels = ["Input", "Output"], className = "" } = {}) {
+    const line = el("span", ("token-pair " + className).trim());
+    for (const [i, [label, value]] of [[labels[0], input], [labels[1], output]].entries()) {
+        const unit = el("span", "token-pair-unit");
+        unit.append(el("span", "token-pair-label", label), " ", el("span", "token-pair-value", number(value)));
+        line.append(...(i ? [" ", unit] : [unit]));
+    }
+    return line;
+}
 function questionControls(doc, prefix, change, { filters = false } = {}) {
     const host = doc.createElement("div"), controls = new Map();
     host.className = "usage-question-controls";
@@ -59,6 +69,7 @@ function usageReading(el, host, scenario, formatTime, callLabel, resolveName = m
             "history-gap":"Part of this exchange's saved history could not be read.",
             "incomplete-or-nested":"A history gap or nested agent work prevents a complete count.",
             "conflicting-link":"More than one request may own these calls.",
+            "follow-up-link-unverified":"A later prompt in this chat doesn't record whether it continued this request, so WIRE can't verify which request owns these calls.",
             "unverified-model-call":"A model call could not be identified.",
             "invalid-receipt":"A model receipt has invalid counts or conflicting source details.",
             "conflicting-receipt":"The model token records disagree for this request.",
@@ -74,13 +85,19 @@ function usageReading(el, host, scenario, formatTime, callLabel, resolveName = m
             "index-calls-changed":"Copilot's token records no longer match the model calls previously counted for this interaction.",
             "index-missing-requests":"Copilot's token file has fewer recorded model calls than the chat log for one round.",
             "index-call-before-prompt":"Copilot's token file dates a model call before this prompt.",
+            "not-counted-since-read":"WIRE hasn't counted tokens for this interaction since it read this chat. The chat hasn't changed since, so collection won't count it again on its own.",
         };
-        host.append(el("p", "", reasons[scenario?.usageGap] ?? "No token counts have been verified for this interaction."));
+        const progress = scenario?.usageProgress, clock = progress && formatTime(progress.at);
+        host.append(el("p", "", progress?.state === "writing"
+            ? `WIRE saw Copilot writing this response at ${clock}, when it last checked. WIRE checks its token count after the response ends.`
+            : progress?.state === "seen" ? `WIRE last saw Copilot writing this response at ${clock} and hasn't seen it end. There's no token count to show yet.`
+            : reasons[scenario?.usageGap] ?? "No token counts have been verified for this interaction."));
     } else {
-        renderModelCounts(el, host, u);
-        if (scenario.usageBasis === "copilot-usage-index") host.append(el("p", "usage-context",
-            `Counted from the Copilot app's own per-call usage records for this prompt${scenario.usageSubagentCalls
-                ? `, including ${number(scenario.usageSubagentCalls)} sub-agent ${scenario.usageSubagentCalls === 1 ? "call" : "calls"}` : ""}.`));
+        const k = scenario.usageSubagentCalls, n = u.steps.length, requests = `${number(n)} model ${n === 1 ? "request" : "requests"}`;
+        renderModelCounts(el, host, u, scenario.usageBasis === "copilot-usage-index"
+            ? `Across ${requests}${k ? `, including ${number(k)} by ${k === 1 ? "a sub-agent" : "sub-agents"}` : ""}, counted from the Copilot app's own usage records.`
+            : `Across ${requests} in this chat. Sub-agent requests aren't included.`);
+        host.append(el("p", "usage-context", "The original prompt's share of these tokens isn't recorded."));
         if (scenario.usageUnfinished) host.append(el("p", "usage-context", "This exchange stopped before a final answer. The count covers every model call it recorded."));
     }
     host.classList.add("usage-reading");
@@ -90,24 +107,31 @@ function usageReading(el, host, scenario, formatTime, callLabel, resolveName = m
             : "No returned-text size was saved for this interaction."));
     }
     if (!u && !sized.length) return;
-    const steps = [...(u?.steps ?? []).map(s => ({ at: s.at, label: s.model, model: true, detail: `${number(s.total - s.tokens.output)} in / ${number(s.tokens.output)} out` })),
-        ...sized.map(c => ({ at: c.completedAt, label: `${callLabel(c)} · ${c.tool}`, detail: `${textSize(c.returnedTextBytes)} of returned text` }))];
+    const steps = [...(u?.steps ?? []).map(s => ({ at: s.at, label: s.model, model: true, detail: tokenPair(el, s.total - s.tokens.output, s.tokens.output) })),
+        ...sized.map(c => ({ at: c.completedAt, label: `${callLabel(c)} · ${c.tool}`, detail: el("span", "", `${textSize(c.returnedTextBytes)} of returned text`) }))];
     const timeline = el("ol", "usage-timeline");
     for (const step of steps.sort((a, b) => Date.parse(a.at) - Date.parse(b.at))) {
-        const row = el("li"), label = step.model ? modelLabel(el, "strong", step.label, resolveName) : el("strong", "", step.label), detail = el("span", "", step.detail);
+        const row = el("li"), label = step.model ? modelLabel(el, "strong", step.label, resolveName) : el("strong", "", step.label), detail = step.detail;
         const clock = el("time", "muted", formatTime(step.at)); clock.dateTime = step.at;
         row.append(label, detail, clock); timeline.append(row);
     }
     host.append(el("h3", "", u && sized.length ? "Model receipts and tool completions" : u ? "Model receipts" : "Tool completions"), timeline);
 }
-function renderModelCounts(el, host, u) {
-    host.append(el("p", "usage-headline", `${number(u.total)} tokens · ${u.steps.length} model ${u.steps.length === 1 ? "call" : "calls"}`));
+function renderModelCounts(el, host, u, scope) {
+    const input = u.total - u.tokens.output;
+    const headline = el("p", "usage-headline");
+    headline.append(tokenPair(el, input, u.tokens.output, { labels: ["Input tokens", "Output tokens"] }));
+    host.append(headline, el("p", "usage-scope", scope));
     const table = el("table", "usage-table"), head = table.createTHead().insertRow();
     for (const label of ["Token type", "Tokens"]) head.append(el("th", "", label));
     const body = table.createTBody();
-    for (const key of tokenKinds) {
-        const tr = body.insertRow(); tr.append(el("th", "", names[key]), el("td", "", u.tokens[key] === null ? "Not recorded" : number(u.tokens[key])));
-    }
+    const row = (label, value, cls) => {
+        const tr = body.insertRow(); tr.className = cls;
+        tr.append(el("th", "", label), el("td", "", value === null ? "Not recorded" : number(value)));
+    };
+    row("Input", input, "usage-group");
+    for (const key of tokenKinds.filter(k => k !== "output")) row(names[key], u.tokens[key], "usage-part");
+    row("Output", u.tokens.output, "usage-group");
     host.append(table);
 }
 function modelLabel(el, tag, id, resolveName) {
@@ -175,5 +199,5 @@ function usageCalendar(scenarios,rows,identity,dayOf) {
     }
     return {range,days:[...days.values()].sort((a,b) => (b.date ?? "").localeCompare(a.date ?? ""))};
 }
-return { usageReading, toolTokenFields, modelShareReading, usageCalendar, usageSummary, questionControls };
+return { usageReading, tokenPair, toolTokenFields, modelShareReading, usageCalendar, usageSummary, questionControls };
 }

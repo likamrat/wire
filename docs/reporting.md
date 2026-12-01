@@ -163,7 +163,8 @@ message when available.
 2. Choose a Work IQ call to read its completion and returned API entries.
 3. **Back** returns to the same row.
 
-**Coverage** holds counts, timing and preparation details.
+**Prompt size**, when present, shows the saved size table. **Coverage** holds
+counts, timing and preparation details.
 
 Choose **Viewing > Full report** for the continuous saved reading, or a file
 format to inspect its original. If **Viewing** is already open when
@@ -206,8 +207,8 @@ supply the frozen reference count, not more disclosed text.
 
 ![An Errors & failures preview: 4 of 12 interactions had recorded errors, with its patterns, one recorded example, text masking and Save report.](images/report-preview.png)
 
-- Use the section links to jump to patterns, interactions, timing, token
-  breakdown or coverage.
+- Use the section links to jump to patterns, interactions, timing, prompt
+  size, token breakdown or coverage.
 - Open a section or interaction to read its full evidence.
 - **Expand sections** opens everything. Collapsing changes only the view, not
   the report's contents.
@@ -217,7 +218,13 @@ supply the frozen reference count, not more disclosed text.
   room; **Restore** returns to the previous size.
 - **Coverage** holds the preparation and time-zone metadata.
 
-![An expanded report interaction with its prompt and recorded calls below the section navigation.](images/report-expanded.png)
+**Prompt size** gives each author's median and 95th percentile prompt size,
+with how many prompts were measured. Each interaction also shows its
+**Original prompt size**. Sizes describe the original prompt when the report
+was prepared, not the masked or edited copy. Partial or missing prompts and
+continuations without a new message stay out of the median.
+
+![An expanded report interaction with its prompt, original prompt size and recorded calls below the section navigation.](images/report-expanded.png)
 
 Changing choices in **Custom report** does not prepare a report until you select **Prepare preview**.
 Reopening the same unfinished report keeps its frozen activity.
@@ -309,7 +316,7 @@ step doesn't change original chats.
 
 | Choice | Effect |
 | --- | --- |
-| Leave out prompts and replies | Omits originating request, follow-up, tool-question and linked reply text. Notes and selected error messages remain, with detected personal details hidden. |
+| Leave out prompts and replies | Omits originating request, follow-up, tool-question and linked reply text. Prompt lengths are still shown, without the words. Notes and selected error messages remain, with detected personal details hidden. |
 | Mask detected details | Uses retained wording with local masking. This is the default; WIRE may miss names or sensitive context. |
 | Keep chat details | Retains recorded wording in the report and saved files. Detected credentials are still removed. |
 | Include linked requests and replies | Adds available, authorized context up to one linked request before and after each included interaction. It is not the whole chat or a reply-saving permission. |
@@ -539,6 +546,14 @@ shows **Not recorded**, not zero, and has no change value.
 interactions with at least 30,000 or 60,000 tokens, or by model and cache
 reuse. An interaction can appear under several tools; its tokens aren't
 multiplied.
+
+### Prompt size
+
+**Prompt size** follows Token usage when either period has prompts. For Human,
+Agent and Sender unclear, it shows each period's median size of complete
+original prompts in bytes, how many were measured, and the change in bytes. If
+either period has no measured prompt for that author, the change is **Not
+comparable**.
 
 ### Report on a comparison
 

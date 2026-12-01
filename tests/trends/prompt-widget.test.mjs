@@ -80,8 +80,8 @@ test("unverified reasons count each origin once and never choose one alias's rea
         authorship: { actor: "unknown", basis }, authorshipVersion: version } });
     const a = example("missing-source", 8), b = example("missing-source", 10), c = example("system-source", 10);
     const reasons = items => charts.authorUsage([...items, records[0]]).unverifiedReasons;
-    assert.deepEqual(reasons([a, a]), [{ reason: "Who sent this was not recorded", version: 8, count: 1 }]);
-    assert.deepEqual(reasons([b, a]), [{ reason: "Who sent this was not recorded", version: "mixed", count: 1 }]);
+    assert.deepEqual(reasons([a, a]), [{ reason: "Copilot didn't record whether a person or an agent sent this.", version: 8, count: 1 }]);
+    assert.deepEqual(reasons([b, a]), [{ reason: "Copilot didn't record whether a person or an agent sent this.", version: "mixed", count: 1 }]);
     assert.deepEqual(reasons([c, a]), [{ reason: "Saved copies give different sender details", version: "mixed", count: 1 }]);
     assert.deepEqual(reasons([a, c]), reasons([c, a]));
 });

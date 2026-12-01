@@ -1,12 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync, fork } from "node:child_process";
+import { execFile, execFileSync, fork, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { copyFile, mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { release, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
+import { promisify } from "node:util";
 
 const project = fileURLToPath(new URL("../../", import.meta.url));
 const activationTest = process.platform === "win32" || process.platform === "linux" && /microsoft/i.test(release()) ? test : test.skip;
@@ -64,7 +65,7 @@ export async function startServer({dataDir}, controller, options) {
     }};
 }`;
 
-async function fixture(t, host, releaseFeed = false) {
+async function fixture(t, host, releaseFeed = false, development = false) {
     const base = await mkdtemp(path.join(tmpdir(), "wire-lch-"));
     const origin = path.join(base, "origin"), root = path.join(base, "user clone"), store = path.join(base, "store");
     const children = new Set();
@@ -85,6 +86,15 @@ async function fixture(t, host, releaseFeed = false) {
         "lib/update-launch-child.mjs", "lib/update-launch-state.mjs", "lib/update-source.mjs", "lib/wire-release.mjs", "lib/update-compatibility.json",
         "lib/update-bridge.mjs", "lib/paths.mjs", "lib/search-model-assets.mjs", "lib/search-linguistics-assets.mjs", "lib/runtime-endpoint.mjs"]) {
         await copyFile(path.join(project, file), path.join(origin, file));
+    }
+    if (development && process.platform === "win32") {
+        // The real GUI strips NODE_OPTIONS. Put the existing local source fixture in
+        // the invented repository instead; retain production channel and Git checks.
+        await rename(path.join(origin, "lib", "update-source.mjs"), path.join(origin, "lib", "fixture-source.mjs"));
+        await writeFile(path.join(origin, "lib", "update-source.mjs"), `import {createUpdateSource} from "./fixture-source.mjs";
+            export {createUpdateSource}; export const {inspectInstallation, checkMain, stageMain, channel}
+                = createUpdateSource({fixtureRemote:${JSON.stringify(origin)}});`);
+        env.GIT_ALLOW_PROTOCOL = "file";
     }
     const scripts = JSON.parse(await readFile(path.join(project, "package.json"), "utf8")).scripts;
     for (const [file, text] of Object.entries({
@@ -131,14 +141,15 @@ async function fixture(t, host, releaseFeed = false) {
       if(c.parentURL===${JSON.stringify(pathToFileURL(path.join(root,"lib","update-launch.mjs")).href)} && s==="./update-source.mjs")
         return {url:${JSON.stringify("data:text/javascript," + encodeURIComponent(source))},shortCircuit:true};return next(s,c);}});`);
     env.NODE_OPTIONS = "--import=" + pathToFileURL(hook).href;
-    await writeFile(path.join(store, "evidence"), "invented preserved bytes");
-    function launch({ dataDir = store, npm = false, args = [] } = {}) {
+    if (!development) await writeFile(path.join(store, "evidence"), "invented preserved bytes");
+    function launch({ dataDir = store, npm = false, args = [], port = 0, selectedMain, development = false } = {}) {
         const entry = npm ? [process.env.npm_execpath, path.join(path.dirname(process.execPath), "node_modules/npm/bin/npm-cli.js"),
             path.resolve(path.dirname(process.execPath), "../lib/node_modules/npm/bin/npm-cli.js")].find(file => file && existsSync(file))
             : path.join(root, "scripts", "launch.mjs");
         const childEnv = { ...env, WORKIQ_EVIDENCE_DATA_DIR: dataDir };
         if (dataDir === null) delete childEnv.WORKIQ_EVIDENCE_DATA_DIR;
-        const child = fork(entry, [...(npm ? ["start", "--"] : []), "--port", "0", ...args], { cwd: root, execArgv: [],
+        const child = fork(entry, [...(npm ? ["start", "--"] : []), ...(selectedMain ? ["--start-main", selectedMain] : development ? ["--development-main"] : []),
+            "--port", String(port), ...args], { cwd: root, execArgv: [],
             stdio: ["ignore", "pipe", "pipe", "ipc"], env: childEnv });
         const app = { child, stdout: "", stderr: "", exit: null };
         child.stdout.on("data", chunk => { app.stdout += chunk; });
@@ -164,7 +175,7 @@ async function fixture(t, host, releaseFeed = false) {
         return git(origin, "rev-parse", "HEAD");
     }
     const events = async () => (await readFile(path.join(store, "events"), "utf8")).trim().split("\n").map(JSON.parse);
-    return { original, root, store, origin, commit, launch, events, git, stageLog,
+    return { original, root, store, origin, commit, launch, events, git, stageLog, env,
         offer: (commit,tag) => writeFile(path.join(base,"offer.json"),JSON.stringify({ commit,tag,notes:"Test baseline.",url:`https://github.com/likamrat/wire/releases/tag/${tag}` })) };
 }
 async function request(url, action, args) {
@@ -196,6 +207,64 @@ async function assertRefused(app, reason) {
     assert.equal(app.exit?.code, 1, app.stdout + app.stderr);
     assert.match(app.stderr, reason);
 }
+
+activationTest("a development operator starts only the selected official main tip after the original clean stop", { timeout: 90000 }, async t => {
+    const native = process.platform === "win32";
+    const f = await fixture(t, undefined, false, true), occupied = f.store + "-occupied";
+    await mkdir(occupied); await writeFile(path.join(occupied, "existing-report"), "from another installation");
+    await assertRefused(f.launch({ development: true, dataDir: occupied }), /existing store cannot be adopted/i);
+    const initial = f.launch({ development: true }), url = await initial.ready(), port = Number(new URL(url).port);
+    await writeFile(path.join(f.store, "evidence"), "invented preserved bytes");
+    await request(url, "preferences", { enabled: false });
+    const stale = await f.commit("first main push"), selectedMain = await f.commit("approved main push");
+    await stop(initial);
+    await assertRefused(f.launch({ selectedMain: stale, port }), /selected.*not.*official main/i);
+    await assertRefused(f.launch({ selectedMain, port, dataDir: occupied }), /original enrolled development store/i);
+    assert.equal(existsSync(f.stageLog), false);
+    const ordinary = f.launch({ port });
+    assert.equal(await ordinary.ready(), url);
+    assert.equal((await request(url, "status")).installed, f.original);
+    await stop(ordinary);
+    let close;
+    try {
+        if (native) {
+            const options = { cwd: f.root, env: f.env, windowsHide: true, timeout: 45000 };
+            const run = (file, args) => promisify(execFile)(file, args, options);
+            const { stdout } = await run(process.execPath, [path.join(project, "scripts", "windows-host", "install.mjs"),
+                "--development-main", "--installation", f.root, "--data-dir", f.store, "--port", String(port)]);
+            const exe = stdout.trim(), gui = spawn(exe, ["start-main", selectedMain], { ...options, timeout: 0, stdio: "ignore" });
+            const ended = new Promise(resolve => gui.once("exit", resolve));
+            const ps = path.join(process.env.SystemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+            try {
+                await run(ps, ["-NoProfile", "-NonInteractive", "-File", path.join(project, "tests", "release", "windows-host-readiness.ps1"),
+                    "-OwnerPid", String(gui.pid), "-HostDirectory", path.dirname(exe), "-DeadlineMs", String(Date.now() + 35000)]);
+            } catch (error) {
+                // This PID is the fixture's own GUI, possibly showing a refusal dialog;
+                // releasing its pipe also requests a clean stop of its own bridge.
+                if (gui.exitCode === null) gui.kill();
+                await ended;
+                throw error;
+            }
+            close = async () => { await run(exe, ["stop"]); assert.equal(await ended, 0); };
+        } else {
+            const selected = f.launch({ selectedMain, port });
+            close = () => stop(selected);
+            assert.equal(await selected.ready(), url);
+        }
+        const health = await (await fetch(url + "health")).json();
+        assert.equal(health.build, selectedMain);
+        assert.equal((await fetch(new URL(health.clientEntry, url))).status, 200);
+        const status = await request(url, "status");
+        assert.equal(status.phase, "current"); assert.equal(status.installed, selectedMain); assert.equal(status.automatic, false);
+        assert.equal(await readFile(path.join(f.store, "evidence"), "utf8"), "invented preserved bytes");
+    } finally { await close?.(); }
+    await f.commit("unselected later push");
+    const retained = f.launch({ port });
+    assert.equal(await retained.ready(), url);
+    assert.equal((await request(url, "status")).installed, selectedMain);
+    await stop(retained);
+    assert.equal(f.git(f.root, "rev-parse", "HEAD"), f.original);
+});
 
 activationTest("first public identity uses the checked commit, then a lower or reused public version cannot replace it", async t => {
     const f = await fixture(t, undefined, true), app = f.launch(), url = await app.ready();

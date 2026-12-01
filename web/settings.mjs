@@ -1332,6 +1332,10 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
         "shared-model-charge": "Different prompts in this chat claim the same model charge",
         "chat-account-unavailable": "This chat could not be matched to the currently approved Copilot account.",
         "chat-not-ready": "The complete chat log could not be checked within the read limit.",
+        "chat-not-fully-read": "WIRE is still reading this chat, so the log wasn't opened. Check again once it has caught up; each Refresh in Analyze reads more.",
+        "saved-reading-unavailable": "WIRE has no usable saved reading of this chat to check the log against, so the log wasn't opened.",
+        "chat-log-too-large": "This chat log is larger than the 64 MiB WIRE reads for one chat, so it can't be checked. It wasn't opened.",
+        "unidentified-chat-entry": "A large entry in the chat log couldn't be identified, so WIRE can't verify a count.",
         "chat-needs-refresh": "The chat log changed since WIRE last read it. Refresh in Analyze, then check again.",
         "unfinished-chat-entry": "The chat log ends partway through an entry. Check again after Copilot finishes writing it.",
         "checkpoint-not-stable": "WIRE would need to change other saved history to keep this count.",
@@ -1340,6 +1344,7 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
         "no-end-after-tool-request": "The log shows the tool request, but not where the interaction ended.",
         "tool-request-after-start": "The model request was recorded after the Work IQ call started.",
         "tool-request-turn": "The model request and the Work IQ call were recorded in different turns.",
+        "follow-up-link-unverified": "A later prompt in this chat doesn't record whether it continued this request, so WIRE can't verify which request owns these calls.",
         "partial-receipts": "Some model calls have no recorded token count.",
         "changed-model-receipt": "Two versions of the same model token record disagree.",
         "saved-receipt-disagreement": "The chat log and WIRE's saved history disagree about a model token record for this interaction.",
@@ -1413,7 +1418,9 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
         $("usageCountTarget").hidden = !chat || !count.label;
         setText("usageCountTarget", chat ? count.label : "");
         $("usageCountCalls").hidden = !chat || !preview?.steps?.length;
-        setText("usageCountBoundary", chat ? "WIRE reads this interaction's approved chat log for model token counts. It won't open Copilot's separate token records file." : sourceCountBoundary);
+        setText("usageCountBoundary", !chat ? sourceCountBoundary : count.origin === "app" && grantedRecords(latest)
+            ? "WIRE reads this interaction's approved chat log for model token counts. If the log can't establish this prompt's total, it reads only this chat's rows in Copilot's approved token records file."
+            : "WIRE reads this interaction's approved chat log for model token counts. It won't open Copilot's separate token records file.");
         setText("usageCountKept", chat ? "Saving fills only this missing total. Other interactions, saved reports and Copilot's files stay unchanged." : sourceCountKept);
         setText("usageCountTitle", phase === "checking" ? "Checking chats..."
             : phase === "preview" ? `Count tokens for ${plural(counts.interactions, "interaction")}?`
@@ -1757,13 +1764,15 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
             const pending = storedCount(chatKey);
             if (pending === unreadableCountReceipt) return { label: "Check count receipt" };
             if (pending) return { label: sameChatReceipt(pending, scenario.interactionBookmark) ? "Check saved count" : "Check earlier save" };
-            if (scenario.usage || scenario.usageGap === "shared-model-charge" || !scenario.toolCalls?.length || scenario.sample || scenario.isLegacy || !scenario.userPrompt?.sourceEventId
+            if (scenario.usage || scenario.usageProgress || scenario.usageGap === "shared-model-charge" || !scenario.toolCalls?.length || scenario.sample || scenario.isLegacy || !scenario.userPrompt?.sourceEventId
                 || !latest?.config?.approved) return null;
             if (origin !== "app" && !latest.config.cliSources?.[origin]) return null;
             if (latest.config.enabled === false || (origin === "app" ? latest.config.appPaused === true : latest.config.cliSources[origin].paused) || sourceView()?.status?.global.paused === true)
                 return { help: "Chat log checks are paused. Resume collection to check this interaction." };
             if (!countAvailable(true, origin) || dirty() || busy) return null;
-            return { label: "Check this chat log", help: "Reads this chat for a missing token count. Checking doesn't save anything." };
+            return { label: "Check this chat log", help: origin === "app" && grantedRecords(latest)
+                ? "Reads this chat, and if needed its rows in Copilot's approved token records, for a missing token count. Checking doesn't save anything."
+                : "Reads this chat for a missing token count. Checking doesn't save anything." };
         },
         openChatLog: (trigger, scenario, syncReaderAction) => {
             const text = scenario.userPrompt?.text ?? "";

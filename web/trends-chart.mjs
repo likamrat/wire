@@ -17,10 +17,12 @@ export function mountTrendsChart({ root, tooltip, color, authorIcon, onSelect, o
         return node;
     };
     const metric = (value, family, mode) => family.startsWith("pair-") ? value.amount : family === "timing" ? value.id === "p95" ? value.p95Ms : value.medianMs
+        : family === "prompt-size" ? value[mode].median
         : family === "usage" ? value.total : family === "tools" && mode === "reach" ? value.reach : mode === "count" ? value.count : value.percent;
     const unitFor = (family, mode) => family === "usage" || family === "pair-tokens" ? "tokens" : mode === "reach" || ["authors", "models", "problems", "pair-interactions"].includes(family) ? "interactions" : "calls";
     const quantity = (n, plural) => `${number(n)} ${n === 1 ? plural.slice(0, -1) : plural}`;
     const reading = (amount, family, mode) => amount === null ? "Unavailable" : family === "timing" || family === "pair-ms" ? `${milliseconds(amount)} ms`
+        : family === "prompt-size" ? mode === "characters" ? quantity(amount, "characters") : amount < 1000 ? quantity(amount, "bytes") : `${(amount / 1000).toFixed(1)} kB`
         : mode === "count" || unitFor(family, mode) === "tokens" ? quantity(amount, unitFor(family, mode)) : rate(amount);
     function erase(node) {
         const walker = doc.createTreeWalker(node, NodeFilter.SHOW_TEXT);
@@ -95,7 +97,7 @@ export function mountTrendsChart({ root, tooltip, color, authorIcon, onSelect, o
         erase(tooltip);
         const heading = element("div", "trends-tip-heading");
         const label = element("span", "trends-tip-series", value.label);
-        if (scene.family === "authors") label.prepend(authorIcon(point.id));
+        if (["authors", "prompt-size"].includes(scene.family)) label.prepend(authorIcon(point.id));
         else {
             const sample = svgNode("svg", { class: "trends-sample", viewBox: "0 0 36 16", "aria-hidden": "true" });
             sample.append(svgNode("line", { x1: 1, x2: 35, y1: 8, y2: 8, stroke: color(point.id, scene.family), "stroke-width": 3 }));
@@ -114,6 +116,9 @@ export function mountTrendsChart({ root, tooltip, color, authorIcon, onSelect, o
             if (value.context !== point.missingLabel) detail.append(element("div", "trends-tip-caption", value.context));
         } else if (scene.family === "usage") {
             if (value.eligible) detail.append(element("div", "trends-tip-caption", `${value.metered} of ${quantity(value.eligible,"interactions")} metered`));
+        } else if (scene.family === "prompt-size") {
+            detail.append(element("div", "trends-tip-caption", `${number(value.measured)} of ${quantity(value.eligible, "prompts")} measured`));
+            if (value.measured) facts(detail, [["Smaller", value[scene.mode].smaller], ["Larger", value[scene.mode].larger]]);
         }
         else if ((scene.family !== "rhythm" || scene.mode === "share") && !(scene.family === "timing" && !day.calls))
             detail.append(element("div", "trends-tip-caption", `${number(numerator)} of ${quantity(denominator, unit)}${scene.family === "timing" ? " timed" : ""}`));
@@ -140,7 +145,7 @@ export function mountTrendsChart({ root, tooltip, color, authorIcon, onSelect, o
             if (day.timedCalls) facts(detail, [[point.id === "p95" ? "Median" : "95th percentile",
                 reading(point.id === "p95" ? value.medianMs : value.p95Ms, "timing", scene.mode)]]);
         }
-        else if (scene.family !== "usage" && !scene.family.startsWith("pair-")) facts(detail, [["Interactions", value.interactions]]);
+        else if (!["usage", "prompt-size"].includes(scene.family) && !scene.family.startsWith("pair-")) facts(detail, [["Interactions", value.interactions]]);
         if (point.amount !== null && coincident(point).length > 1) detail.append(element("div", "trends-tip-caption", "Several series have this value. Select the point again to inspect the next series."));
         if (detail.childElementCount) point.node.setAttribute("aria-describedby", detail.id);
         const at = new DOMPoint(point.x, point.y).matrixTransform(point.node.getScreenCTM());
@@ -210,9 +215,9 @@ export function mountTrendsChart({ root, tooltip, color, authorIcon, onSelect, o
         const context = doc.createElement("canvas").getContext("2d");
         context.font = `${14 * scale}px ${getComputedStyle(root).fontFamily}`;
         const definitions = data.definitions[family], series = definitions.filter(row => !hidden.has(row.id));
-        const pair = family.startsWith("pair-"), bars = chartType !== "lines", shares = !["timing", "pair-ms","usage","pair-tokens"].includes(family) && mode !== "count";
+        const pair = family.startsWith("pair-"), bars = chartType !== "lines", shares = !["timing", "prompt-size", "pair-ms","usage","pair-tokens"].includes(family) && mode !== "count";
         const maximum = Math.max(1, options.sharedMaximum ?? 0, ...data.days.map(day => Math.max(0, ...day.values[family].map(value => metric(value, family, mode) ?? 0))));
-        const occupiesColumn = amount => amount > 0 || family === "timing" && amount === 0;
+        const occupiesColumn = amount => amount > 0 || (family === "timing" || family === "prompt-size") && amount === 0;
         const valueWidth = amount => context.measureText(shares ? rate(amount) : number(amount)).width;
         // Size the date window for actual columns, not empty legend slots.
         // Use the unfiltered series here so toggling a checkbox keeps dates in place.
@@ -238,7 +243,7 @@ export function mountTrendsChart({ root, tooltip, color, authorIcon, onSelect, o
         const magnitude = 10 ** Math.floor(Math.log10(maximum / 4));
         const step = Math.max(1, [1, 2, 5, 10].find(value => value * magnitude >= maximum / 4) * magnitude);
         const max = shares ? 100 : Math.ceil(maximum / step) * step;
-        const axisText = value => `${number(value)}${shares ? "%" : ""}`;
+        const axisText = value => family === "prompt-size" && mode === "bytes" ? `${milliseconds(value / 1000)} kB` : `${number(value)}${shares ? "%" : ""}`;
         const ticks = shares ? 4 : Math.round(max / step);
         const axisWidth = Math.max(...Array.from({length:ticks+1}, (_, i) => context.measureText(axisText(max*i/ticks)).width)) + 20*scale;
         const left = Math.max((pair || family === "timing" ? 78 : 56) * scale, axisWidth);
@@ -269,7 +274,7 @@ export function mountTrendsChart({ root, tooltip, color, authorIcon, onSelect, o
         }
         const x = index => left + pitch * (index + .5), y = value => bottom - value * (bottom - top) / max;
         const tickStride = () => compact ? Math.ceil((tickWidth + 8 * scale) / pitch) : 1;
-        const svg = place(svgNode("svg", { role: "group", "aria-label": `Daily ${bars ? "columns" : "lines"} · ${shares ? "percent" : ["timing", "pair-ms"].includes(family) ? "milliseconds" : unitFor(family, mode)}`,
+        const svg = place(svgNode("svg", { role: "group", "aria-label": `Daily ${bars ? "columns" : "lines"} · ${family === "prompt-size" ? "median prompt size in " + (mode === "bytes" ? "kilobytes" : "characters") : shares ? "percent" : ["timing", "pair-ms"].includes(family) ? "milliseconds" : unitFor(family, mode)}`,
             "data-time-axis": family, "data-chart-type": bars ? "columns" : "lines" }),
             () => ({ viewBox: `0 0 ${width} ${height}`, width, height }));
         svg.style.width = `${width}px`; svg.style.height = `${height}px`;
@@ -337,7 +342,7 @@ export function mountTrendsChart({ root, tooltip, color, authorIcon, onSelect, o
                 const point = { index, id, column, columns, value, amount, rect: bars && amount > 0 ? {} : null };
                 const usageGap = amount === null && (family === "usage" || value.tokenGap);
                 const timingGap = amount === null && (family === "timing" || family === "pair-ms");
-                point.missingLabel = usageGap ? (value.tokenGap || missingTokens?.(day,value))
+                point.missingLabel = family === "prompt-size" && amount === null ? value.eligible ? "Not measured" : "No matching prompts" : usageGap ? (value.tokenGap || missingTokens?.(day,value))
                     : timingGap ? day.calls ? "No recorded duration" : "No matching calls" : null;
                 position(point);
                 const n = scene.points.push(point) - 1;
@@ -346,6 +351,8 @@ export function mountTrendsChart({ root, tooltip, color, authorIcon, onSelect, o
                     role: "button", "aria-pressed": "false", "aria-label": `${formatDate(day.date)}: ${value.label}, ${point.missingLabel || reading(amount, family, mode)}${noActivity ? ", no matching dated calls" : ""}` });
                 if (grouped && column < 0 && amount === 0 && columns && !allZero) node.setAttribute("pointer-events","none");
                 const paint = svgNode("g", { "aria-hidden": "true", stroke: "none" }); node.append(paint); svg.append(node);
+                if (bars && family === "prompt-size" && amount === 0) paint.append(place(svgNode("circle", { r: 3 * scale, fill: ink }),
+                    () => ({ cx: point.x, cy: point.y })));
                 if (point.rect) paint.append(place(svgNode("rect", { fill: ink, "data-trend-bar": "", "data-series": id }), () => point.rect));
                 if (!bars && amount !== null) {
                     const from = last.get(id);
@@ -371,7 +378,7 @@ export function mountTrendsChart({ root, tooltip, color, authorIcon, onSelect, o
                 // drifts sideways to fit, and coincident gaps get just one dash.
                 if (amount === null ? !labeledMissing && (!timingGap || day.calls) && (!usageGap || day.calls && (value.eligible || id === "usage" || value.tokenActivity))
                     : bars && (column >= 0 || !labeledZero && (!columns || allZero) && !compact)) {
-                    const text = amount === null ? "—" : shares ? rate(amount) : number(amount);
+                    const text = amount === null ? "—" : family === "prompt-size" && mode === "bytes" ? reading(amount, family, mode) : shares ? rate(amount) : number(amount);
                     const labelWidth = context.measureText(text).width;
                     paint.append(place(svgNode("text", { "text-anchor": "middle" }, text), () => {
                         const stride = slotWidth(), half = labelWidth / 2 + 2 * scale;

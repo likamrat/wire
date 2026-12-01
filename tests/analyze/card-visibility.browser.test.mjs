@@ -146,6 +146,28 @@ for (const frontend of ["react", "bundled"]) test(`card visibility keeps the rea
     assert.deepEqual(errors, []);
 });
 
+test("the interaction list keeps Hidden cards, Sort and fold together", async t => {
+    const { runtime } = await searchFixture(t, { copilotAccess: true, frontend: "react", reply: false });
+    const browser = await chromium.launch(); t.after(() => browser.close());
+    const page = await browser.newPage({ viewport: { width: 2300, height: 1000 } });
+    await page.goto(runtime.url);
+    await page.locator("#activityList").getByRole("button", { name: "Hide", exact: true }).first().click();
+    await page.reload();
+    const hidden = page.getByRole("button", { name: "Hidden cards (1)" });
+    await expect(hidden).toBeVisible();
+    const sort = page.locator("#activityListContext .usage-sort"), fold = page.locator("#analyzeCollapse-interactions");
+    const gap = await page.locator("#analyzeToolbar").evaluate(n => parseFloat(getComputedStyle(n).columnGap));
+    for (const width of [2300, 390]) {
+        await page.setViewportSize({ width, height: 900 });
+        const [h, s, f, header] = await Promise.all([hidden, sort, fold, page.locator("#activityListContext")].map(n => n.boundingBox()));
+        assert.ok(Math.abs(f.x - (s.x + s.width) - gap) <= 1, `Sort to fold: ${f.x - s.x - s.width}px; expected ${gap}px`);
+        assert.ok(Math.abs(s.y + s.height / 2 - f.y - f.height / 2) <= 1);
+        assert.ok(Math.abs(f.x + f.width - header.x - header.width) <= 1);
+        if (width === 2300) assert.ok(Math.abs(s.x - (h.x + h.width) - gap) <= 1);
+        else assert.ok(h.y + h.height <= s.y && h.x >= header.x && s.x >= header.x);
+    }
+});
+
 test("Hide stays aligned with Add to report across states, text sizes and palettes", { timeout: 120000 }, async t => {
     const { runtime } = await searchFixture(t, { copilotAccess: true, frontend: "react", reply: false });
     const browser = await chromium.launch(); t.after(() => browser.close());

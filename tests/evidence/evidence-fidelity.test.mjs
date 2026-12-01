@@ -160,7 +160,7 @@ test("image references are neutral only when they match original attachment meta
     }).actor, "user", "User-typed tags are content, not host provenance");
     const agent = events("agent");
     agent[0].data.source = "user";
-    assert.deepEqual(collect(agent).userPrompt.authorship, { actor: "unknown", basis: "conflicting-source" });
+    assert.deepEqual(collect(agent).userPrompt.authorship, { actor: "unknown", basis: "conflicting-source", issue: "origin-referent-v1" });
     assert.equal(promptAuthorship.fromEvent(events()[0], { agentCreatedFirstMessage: true }).actor, "unknown");
 });
 
@@ -182,7 +182,7 @@ test("literal image-reference samples remain content before supported host attac
             }
             if (actor === "agent") {
                 data.source = "user";
-                assert.deepEqual(collect(source).userPrompt.authorship, { actor: "unknown", basis: "conflicting-source" });
+                assert.deepEqual(collect(source).userPrompt.authorship, { actor: "unknown", basis: "conflicting-source", issue: "origin-referent-v1" });
             }
         }
     }

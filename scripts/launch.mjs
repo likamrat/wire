@@ -2,12 +2,13 @@ import { fileURLToPath } from "node:url";
 import { launchInstallation } from "../lib/update-launch.mjs";
 
 let service, stopping = false;
-function stop() { stopping = true; void service?.stop(); }
+const stoppingStart = new AbortController();
+function stop() { stopping = true; stoppingStart.abort(); void service?.stop(); }
 process.once("SIGINT", stop);
 process.once("SIGTERM", stop);
 if (process.connected) process.once("disconnect", stop);
 try {
-    service = await launchInstallation(fileURLToPath(new URL("../", import.meta.url)), process.argv.slice(2));
+    service = await launchInstallation(fileURLToPath(new URL("../", import.meta.url)), process.argv.slice(2), { signal: stoppingStart.signal });
     if (service) {
         if (stopping) await service.stop();
         process.exitCode = await service.finished;

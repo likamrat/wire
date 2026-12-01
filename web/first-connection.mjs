@@ -7,9 +7,9 @@ export const firstConnectionMarkup = `
 </section>
 <p id="firstConnectionProgress" class="settings-help" role="status" hidden>More history is still being read. You can explore the activity already collected.</p>
 <dialog id="firstConnectionWelcome" class="first-connection-welcome" aria-labelledby="firstConnectionWelcomeTitle" aria-describedby="firstConnectionWelcomeDescription">
-  <div class="first-connection-heading"><h2 id="firstConnectionWelcomeTitle">Connect your Copilot history</h2><button id="closeFirstConnection" type="button" class="quiet icon-only" aria-label="Close welcome"></button></div>
+  <div class="first-connection-heading"><h2 id="firstConnectionWelcomeTitle" tabindex="-1" autofocus>Connect your Copilot history</h2><button id="closeFirstConnection" type="button" class="quiet icon-only" aria-label="Close welcome"></button></div>
   <p id="firstConnectionWelcomeDescription">WIRE needs local Copilot history to show Work IQ activity.</p>
-  <div class="first-connection-actions"><button id="welcomeReviewSource" type="button" class="primary" autofocus>Review and connect</button><button id="dismissFirstConnection" type="button" class="quiet">Not now</button></div>
+  <div class="first-connection-actions"><button id="welcomeReviewSource" type="button" class="primary">Review and connect</button><button id="dismissFirstConnection" type="button" class="quiet">Not now</button></div>
 </dialog>`;
 
 export const firstConnectionStyles = `
@@ -19,6 +19,11 @@ export const firstConnectionStyles = `
 .first-connection>p {margin-top:12px}
 .first-connection-actions {display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-top:20px}
 .first-connection-actions a {display:inline-flex;align-items:center;min-height:44px}
+.first-connection-actions button:focus-visible {outline:none}
+.first-connection-actions button:focus-visible::before {outline:2px solid var(--focus);outline-offset:2px}
+@media(forced-colors:active) {
+ .first-connection-actions button:focus-visible::before {outline-color:Highlight}
+}
 .first-connection-welcome {width:min(560px,calc(100% - 32px));padding:24px;scroll-padding-top:24px}
 .first-connection-heading {display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:12px}
 .first-connection-heading h2 {font-size:var(--type-dialog);line-height:var(--leading-dialog);padding-top:7px}

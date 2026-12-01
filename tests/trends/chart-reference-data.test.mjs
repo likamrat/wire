@@ -50,7 +50,7 @@ test("the guide receives immutable display facts, not private payloads or member
     assert.equal(result.model.separateUnits, true, "Source-defined units must survive the immutable guide projection");
     assert.deepEqual(result.facts.categories, analytics.workloadGroups.map(group => group.label));
     assert.equal(result.model.models.total, 1);
-    assert.deepEqual(result.model.authors.unverifiedReasons, [{ reason: "This older record has no sender details", version: null, count: 1 }]);
+    assert.deepEqual(result.model.authors.unverifiedReasons, [{ reason: "This older record doesn't say whether a person or an agent sent it.", version: null, count: 1 }]);
     assert.ok(Object.isFrozen(result.model.authors.unverifiedReasons[0]));
     assert.equal(Object.isFrozen(result.model.services.recordedRows), true);
     assert.doesNotMatch(JSON.stringify(result), /EXCLUDED_PRIVATE|drilldownIds|interactionIds|scenarioId|sourceSessionId/);

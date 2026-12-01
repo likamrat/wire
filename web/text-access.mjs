@@ -29,6 +29,9 @@ export function createTextAccess(ux, presentation, authorship, metadata, message
             automatic: display?.automatic ?? false };
         const author = authorship?.read(source), empty = source?.status === "full"
             && typeof source.text === "string" && !source.text.trim();
+        if (empty && source.text.length && !authorship?.capture?.(source)?.reason && !source.capture?.conflict) {
+            return { hasText: false, automatic: false, label: caption(source), notice: "The recorded prompt contains only whitespace." };
+        }
         const automatic = availability ? availability.state === "automatic" : empty && author?.basis === "autopilot";
         return {
             hasText: false, automatic,

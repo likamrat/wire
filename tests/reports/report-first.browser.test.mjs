@@ -708,6 +708,7 @@ test("creation text choice applies before a preset preview without writing a rep
     await choice.click();
     await expect(page.locator('#promptOptions [value=masked]')).toBeChecked();
     await expect(page.locator("#additionalMasking")).toBeHidden();
+    await expect(page.locator("label.prompt-choice").filter({hasText:"Leave out prompts and replies"})).toContainText("Prompt lengths are still shown, without the words.");
     await page.locator('[name=promptMode][value=none]').check();
     await page.locator("#reportPrivacyOptions").getByRole("button", { name: "Done", exact: true }).click();
     assert.equal(requests.filter(request => request.path === "/api/preview").length, 0);
@@ -715,6 +716,9 @@ test("creation text choice applies before a preset preview without writing a rep
     const initial = await prepare(page);
     assert.equal(initial.promptMode, "none");
     assert.ok(initial.records.every(record => record.prompts.every(copy => copy.text === null)));
+    assert.match(initial.previewHtml, /<strong>Prompt text is left out of this report<\/strong>/);
+    await expect(page.frameLocator(".report-frame").locator("[data-report-scenario]").first()).toContainText(
+        "The words aren't shown, but the prompt was 63 characters (63 bytes) long.");
     assert.equal(initial.snapshot.reportPopulation.reference.length, 8);
     assert.equal(initial.records.length, 2);
     await expect(choice).toHaveAttribute("data-prompt-mode", "none");
@@ -730,6 +734,8 @@ test("creation text choice applies before a preset preview without writing a rep
     await page.getByRole("button", { name: "Open saved report", exact: true }).click();
     await expect(page.locator("#savedReportReader").getByRole("heading", { level: 1 })).toHaveText(initial.title);
     await expect(page.getByRole("article", { name: "Report brief" })).toBeVisible();
+    await page.locator("#savedReportReader").getByRole("button",{name:"Prompt size",exact:true}).click();
+    await expect(page.locator(".saved-brief")).toContainText("Prompt text is left out of this report");
     assert.equal(requests.filter(request => request.path === "/api/report/open").at(-1).body.bundleId, initial.bundleId);
     assert.equal(requests.filter(request => request.path === "/api/export").length, 1);
     assert.deepEqual(errors, []);
@@ -865,6 +871,8 @@ test("changing privacy on the landing resumes frozen facts and keeps edited copi
     await replaceEvidence(context, () => ({ records: [...source, added], importCoverage: state.importCoverage }));
     const omitted = await prepare(page);
     assert.deepEqual(omitted.snapshot.reportPopulation, initial.snapshot.reportPopulation);
+    assert.deepEqual(edited.snapshot.promptSizeFacts, initial.snapshot.promptSizeFacts);
+    assert.deepEqual(omitted.snapshot.promptSizeFacts, initial.snapshot.promptSizeFacts);
     assert.equal(omitted.promptMode, "none");
     await clickReportOption(page, /^Report text:/);
     const unmaskedResponse = page.waitForResponse(response => response.url().endsWith("/api/preview"));

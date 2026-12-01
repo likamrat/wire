@@ -538,6 +538,9 @@ read-only for the same approved chat.
 - Approval applies when collection next reads a chat. Chats WIRE already read
   in full aren't recounted until they change, unless you
   [count them explicitly](#count-tokens-in-chats-already-read).
+  An interaction in such a chat that has no total and no recorded reason says
+  WIRE hasn't counted it since reading the chat. Reading the chat again
+  replaces that reason.
 - Turning it off stops every read of the file. Totals already counted stay
   until the journal extends that exchange.
 - A stored indexed total is retired when the app changes that turn's calls,
@@ -577,8 +580,15 @@ is needed.
 For a **single blank interaction**, its **Token usage** reader has a different
 action: **Check this chat log**. It rereads only the named, currently approved
 Copilot chat, with collection active and within the approved window. It does
-not require **Token records** to be on and never opens the per-call accounting
-file. Checking shows a proposed model total and its calls without saving.
+not require **Token records** to be on. If the log can't establish the total
+for a GitHub Copilot app prompt and **Token records** is approved for the current
+account, it reads only that chat's rows from the per-call accounting file and
+applies the same qualification as ordinary collection; otherwise it never opens
+that file. Checking shows a proposed model total and its calls without saving.
+A chat log WIRE read to its end that is larger than 64 MiB is refused as too
+large without being opened. The log is also left unopened when WIRE hasn't
+finished reading it, when only an unfinished last entry remains or when WIRE has
+no usable saved reading of the chat; the check names which applies.
 
 **Save count** rereads and verifies the same source, prompt, Work IQ calls and
 model receipts. It fills only the still-missing count. A change to the account,
@@ -608,7 +618,10 @@ A large result from another tool does not hide model receipts if WIRE can
 verify that entire entry is a main-agent tool completion. Its body and its
 own service charge are not part of the model total. If that other tool failed,
 WIRE can still check the model count without reconstructing the tool's error.
-An unidentified entry still blocks Save.
+An unidentified entry still blocks Save of a count from the log's own token
+records, and the check says a large entry couldn't be identified. A count from
+Copilot's approved token records, like one from ordinary collection, keeps such
+an entry as a gap instead.
 If several large results arrive together, each must match its own saved
 successful call in this interaction. Saving the model count leaves each tool's
 outcome and charge unchanged. A model request shared by two calls counts once.
@@ -675,7 +688,9 @@ hides it and retires an open check.
    saved reading. For each chat (up to 128, 32 MiB
    of reading, the last 64 MiB per file and 20,000 saved records) it rereads the
    original journal, rechecks the approval, reads only that chat's index rows and
-   applies the same qualification as ordinary collection. It shows how many
+   applies the same qualification as ordinary collection. A chat larger than the
+   reading still left is refused as too large without being read, so the
+   remaining chats are still checked. It shows how many
    interactions in how many chats can be counted, their tokens, and how many
    can't, by reason. If the chat log itself has model token records, Settings
    points to **Analyze > Model tokens > Check this chat log**. That is a
@@ -848,9 +863,9 @@ The decoder also recognizes:
 - the `ask` failure envelope with a null response and separate
   `error`/`errorCode`;
 - an empty `fetch_blob` response carrying a nested error and status;
-- an empty retrieval envelope with `stoppedReason: "error"`, which establishes
-  that retrieval stopped but supplies no cause. WIRE says so instead of
-  treating it as unreadable.
+- a retrieval that stopped with `stoppedReason: "error"` and no hits. If the
+  retrieval includes `error` and `errorCode`, WIRE keeps the screened reason
+  and code. If it only records the stop, WIRE says the source supplied no reason.
 
 It keeps the screened diagnostic, not conversation IDs, request IDs, recovery
 instructions or encoded file contents. Unknown shapes stay unsupported; the
@@ -1003,6 +1018,12 @@ an author, and raw host context stays excluded.
 | `host-wrapper-v1` | The host-added prefix was not recognized. |
 | `source-value-v1` | An unsupported source value. WIRE saves neither the value nor the host text. |
 | `workspace-origin-v1` | Workspace details without verified origin. |
+| `canvas-layout-v1` | Canvas context whose end, boundaries or following host text WIRE doesn't recognize, including an image notice without the direct-message reference. |
+| `host-context-bound-v1` | More host-added context than WIRE checks for sender details (over 65,536 characters). |
+| `sender-fields-v1` | Diagnostic: a `user` source sits beside the agent-authored or continuation flag. The screen says WIRE can't tell who sent the prompt. |
+| `origin-referent-v1` | Diagnostic: host-added sender details sit beside another sender claim, and no contract says which describes this prompt. The screen says WIRE can't tell who sent the prompt. |
+| `command-source-v1` | A Copilot command created the prompt; the record doesn't say whether a person or an agent ran it. |
+| `host-suffix-v1` | A frame after the original, beside the direct-message reference, that isn't a known neutral host frame. |
 
 A layout rejection can't be turned into a claim of contradictory sender records.
 Separate qualified origin evidence can establish an author without making the
@@ -1025,12 +1046,26 @@ need a separately approved, source-qualified repair.
 | 13 | Reads the Copilot journal's `user.message.data.agentAuthored: true` as an explicit Agent origin, including a kickoff with no separate sender envelope. A false or absent flag doesn't identify a Human. An explicit user or system source that contradicts the flag stays unverified. `shell` is a supported execution mode, not a sender. |
 | 14 | An older idle original with no logical send ID. It needs a valid journal event ID, the matching timestamp and exact original display boundary, plus either the validated app direct-input reference or an explicit host-added cross-chat sender. An ID, plain timestamped text or a marker typed in the prompt isn't enough, and WIRE doesn't invent a logical message ID or attach a tool call to a message by order. |
 | 15 | A system-delivered message carrying the [SDK's per-message continuation flag](https://github.com/microsoft/copilot-sdk/blob/2dfe56f7a205e0a4f13b6c02fc36afeb035650eb/nodejs/src/generated/session-events.ts#L7321-L7323) becomes **Agent prompt (automatic continuation)** when there's no competing sender evidence or unresolved kickoff guard. See [reader compatibility](#prompt-origin-reader-compatibility). |
+| 16 | A `system` source records that Copilot delivered the message, not who wrote it. A system-delivered message with a valid host-added cross-chat sender frame becomes **Agent prompt**, as the same frame does without a source. An agent-authored flag or continuation flag still competes with that frame and keeps the sender unclear. Without a frame, the card says **Copilot delivered this without saying whether a person or an agent wrote it.** |
+| 17 | Saves `canvas-layout-v1` or `host-context-bound-v1` with an unsupported layout, so the card and reader say which layout stopped the sender check. The sender stays unclear; nothing new is accepted as Human or Agent. Reports and interaction facts keep the established `unsupported-source` without these codes, so existing saved-report readers open them unchanged. |
+| 18 | Known neutral host frames appended after the original (`system_notification`, `system_reminder`, `canvas-context`, and the validated image notice) no longer hide positive origin evidence. With the app's validated direct-message reference, or a verified cross-chat sender frame before the original, WIRE reads whole frames from the end in any order and keeps their contents opaque. Beside the reference, a sender-bearing frame (cross-chat, forwarded, coordinator or peer sender guidance) makes the origin conflicting, and any other frame or a second reference keeps the sender unclear with `host-suffix-v1`. Without that evidence, only the exact earlier layouts qualify. Steering input with no timestamp qualifies only with the validated reference. This covers the Copilot app layout that places a notice between the prompt or canvas and the reference. |
+| 19 | Reads Copilot's documented send provenance tags ([`SessionSendParams.source`](https://github.com/microsoft/copilot-sdk/blob/2dfe56f7a205e0a4f13b6c02fc36afeb035650eb/java/sdk/src/generated/java/com/microsoft/copilot/generated/rpc/SessionSendParams.java)). `schedule-<id>` and `automation-<id>` turns are sent automatically, not by a person at the time, and become **Agent prompt**; saved reports record them as another agent's prompt. `command-<id>` names a command without saying who ran it and keeps the sender unclear with `command-source-v1`. A `system` source names only the delivery, so Copilot's agent-authored mark on a system-delivered message identifies an **Agent prompt** instead of conflicting. A hidden skill injection (`skill-<name>`) is host context inside the current request: it no longer becomes the prompt for the calls that follow it, and compact checkpoints keep a closed mark so rescans agree. Interactions already saved under an injection keep their identity. |
+| 20 | Separates a proven mismatch from an unverified referent. A `user` source beside the agent-authored or continuation flag saves the diagnostic `sender-fields-v1`; these fields describe dispatch and writing, so WIRE doesn't call them a contradiction. A host-added sender frame beside another sender claim (for example a direct-message reference with a relay or peer guidance frame) saves `origin-referent-v1`, because no documented producer contract binds either frame to this message rather than to quoted or forwarded words. The screen gives the same sentence for both and for other unreconciled evidence: WIRE can't tell from this record whether a person or an agent sent the prompt. All three keep the saved-report reading unchanged. A reply naming hidden skill context names no original: WIRE uses the run's single qualified prompt only when the reply and the injection record that same run, otherwise the original stays unresolved. Saved anchors keep their identity. |
+| 20 (grouping) | A message Copilot delivers itself without a named sender continues an earlier qualified prompt's request only when that request's single completion receipt ends after the delivery and after every reply naming it and every call those replies requested or that follows it before the next prompt. Work IQ and Graph evidence use the same decision. It must also share the prompt's interaction ID with no other prompt between. The delivery then appears as a follow-up whose author is unrecorded, and calls whose replies name it stay with the request's initiating prompt. A shared interaction ID alone isn't proof: Copilot can reuse it after a request completes, and older versions recorded no receipt. Then the delivery stays its own interaction marked Sender unclear. Saved interactions keep their identity: neither origin review nor recollection regroups an interaction already saved under the delivery. |
 
 Both version 13 fields are defined in the
 [Copilot session event schema](https://github.com/microsoft/copilot-sdk/blob/2dfe56f7a205e0a4f13b6c02fc36afeb035650eb/nodejs/src/generated/session-events.ts#L7281).
 Older versioned `missing-source` entries are eligible for the bounded review
-below. A review that still finds no supported sender proposes no change. The
+below, and so are older `system-source` entries from version 16. A review that
+still finds no supported sender proposes no change. The
 creator/kickoff and competing-source checks apply to version 14 too.
+
+The review's private output also gives each unresolved original's closed layout
+`observation.envelope` value, such as `canvas-image-without-reference` or
+`host-suffix-over-bound`. Records saved before version 17 keep only the general
+reason "WIRE can't read the sender details Copilot saved", so this review is how
+to tell those causes apart. A review that still finds no supported sender doesn't
+add the newer code to them.
 
 For example, a prompt already marked unverified by version 10 keeps that label
 after an upgrade, even when every call links directly to it: the links identify

@@ -1076,7 +1076,8 @@ report.
 ### First connection
 
 A fresh Copilot-only instance offers a short welcome after access, source status
-and retained activity are known.
+and retained activity are known. Initial focus goes to the welcome heading.
+Tabbing to an action outlines the visible button, not its larger hit area.
 
 - **Review and connect** opens **Settings > Sources** with the suggested source
   ready to check. It doesn't approve the source.

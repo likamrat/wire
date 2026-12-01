@@ -13,7 +13,7 @@ test("missing and conflicting host senders remain distinct without hiding either
     const page = await browser.newPage({ viewport: { width: 375, height: 1000 }, reducedMotion: "reduce" });
     await page.goto(app.runtime.url + "#analyze"); await ready(page);
     await page.evaluate(() => document.documentElement.style.fontSize = "200%");
-    for (const [name, gap] of [["unverified", "Who sent this was not recorded"], ["conflicting", "Origin details could not be reconciled"]]) {
+    for (const [name, gap] of [["unverified", "Copilot didn't record whether a person or an agent sent this."], ["conflicting", "WIRE can't tell from this record whether a person or an agent sent this prompt."]]) {
         const record = app.cases[name];
         const row = page.locator(`#activityList [data-view-key="request:${record.scenarioId}"]`);
         await expect(row.locator("[data-prompt-actor]")).toHaveAttribute("data-prompt-actor", "unknown");

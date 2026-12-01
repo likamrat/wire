@@ -140,8 +140,8 @@ test("tool and target labels stay with their values without overlapping or clipp
         await page.setViewportSize({ width, height: 1000 }); await chooseTheme(page, theme);
         await page.evaluate(size => { document.documentElement.style.fontSize = `${size}%`; }, size);
         const card = interaction(page, "multiple"), facts = card.locator(".card-identities");
-        await expect(facts.getByRole("term")).toHaveText(["Source", "Recorded", "Tools", "Targets", "Model tokens"]);
-        await expect(facts.getByRole("definition")).toHaveCount(5);
+        await expect(facts.getByRole("term")).toHaveText(["Source", "Recorded", "Tools", "Targets", "Prompt size", "Model tokens"]);
+        await expect(facts.getByRole("definition")).toHaveCount(6);
         const targets = await facts.locator("[data-service]").evaluateAll(nodes => nodes.map(node => {
             const { left, top, bottom } = node.getBoundingClientRect();
             return { left, top, bottom };
@@ -282,11 +282,15 @@ test("the prompt reader keeps exact text, Copy and keyboard return separate from
     await expect(interaction(page, "missing").locator(".full-text-toggle,.ux-copy")).toHaveCount(0);
     const route = page.url();
     const reader = page.locator('#contextSidebar [data-reader-section="prompt"]');
+    const size = `${[...longPrompt].length.toLocaleString("en-US")} characters (${(Buffer.byteLength(longPrompt) / 1000).toFixed(1)} kB)`;
+    await expect(card.locator(".prompt-size-value")).toHaveText(size);
+    await expect(interaction(page, "missing").locator(".prompt-size-value")).toHaveText("Not measured");
     await open.press("Enter");
     await page.getByRole("navigation", { name: "In this interaction" }).getByRole("button", { name: "Prompt", exact: true }).click();
     const original = reader.locator(".full-text-content");
     await expect(reader.locator(".reader-section-heading")).toBeFocused();
     assert.equal(await original.textContent(), longPrompt);
+    await expect(reader.getByText(`Prompt size: ${size}`, { exact: true })).toBeVisible();
     await reader.getByRole("button", { name: "Copy prompt", exact: true }).tap();
     assert.equal(await page.evaluate(() => window.copiedHierarchyText), longPrompt);
     const selected = await original.evaluate(node => {
@@ -303,7 +307,7 @@ test("the prompt reader keeps exact text, Copy and keyboard return separate from
     await toggle.focus(); await page.keyboard.press("Space");
     await expect(toggle).toHaveAttribute("aria-expanded", "false"); await expect(toggle).toBeFocused();
     await toggle.tap(); await expect(toggle).toHaveAttribute("aria-expanded", "true");
-    await page.goBack(); await expect(open).toBeFocused();
+    await page.keyboard.press("Escape"); await expect(open).toBeFocused();
     assert.equal(page.url(), route);
     await expect(card.getByRole("button", { name: "Add to report", exact: true })).toBeVisible();
     const partial = interaction(page, "archive");

@@ -208,7 +208,8 @@ try again.
 pages.
 
 - **Human prompts** came from a person.
-- **Agent prompts** came from an agent.
+- **Agent prompts** came from an agent, or Copilot sent them automatically for
+  a schedule, automation or autopilot continuation.
 - **Sender unclear** means WIRE can't tell from the saved record which one sent
   the prompt. Select that row to see the reason on each card. These prompts
   still count.
@@ -356,15 +357,20 @@ Trends. Choose **View by day** for the whole period.
 For a missing reading, select the date, then the counted action in Trends
 (for example, **View 2 calls**) and open the affected call. You can also select
 **Unavailable** under **Model tokens** on its Analyze card. **Check this chat log**
-reads only that interaction's approved Copilot app chat. It saves nothing and
-doesn't open the separate accounting file. Review the total and **View model calls**,
+reads only that interaction's approved Copilot app chat and saves nothing. It
+isn't offered while the card shows **Response in progress** or **No count yet**. If
+the chat log can't establish the total and **Token records** is approved, it
+also reads that chat's rows in Copilot's token records file, and nothing else
+from that file. Review the total and **View model calls**,
 then choose **Save count** if you want to add it. Cancel leaves it blank. A timed-out tool
 can still have model usage. If a model call has no count, or the log stops at
 a tool request without showing where the interaction ended, WIRE explains why
 it can't save a total.
 
-Choose **Most tokens** in **Sort** above the Analyze list to find the
-interactions that used the most. Each metered card shows its total.
+Choose **Most tokens** in **Sort** above the Analyze list to put the largest
+input and output total first. Interactions without a token count come last.
+Each card shows input and output separately; see
+[Tokens and returned text](#tokens-and-returned-text).
 In **Response models**, choose **Token share** to compare each model's share
 of the recorded tokens. Select a model to see only the interactions with token
 counts for that model. **Interactions** also includes uses without token counts.
@@ -425,7 +431,7 @@ In this example, the first mail fetch timed out and the second call completed.
 The card shows the recorded reason under **Problem**; the reader adds WIRE's
 interpretation of the timeout.
 
-![An interaction card with 15,000 model tokens and the timeout for call 1. The reader shows the recorded reason, WIRE's interpretation and the completed call 2.](images/interaction.png)
+![An interaction card with a 747-character prompt, 15,000 model tokens and the timeout for call 1. The reader shows the recorded reason, WIRE's interpretation and the completed call 2.](images/interaction.png)
 
 ### Calls and results
 
@@ -497,10 +503,26 @@ does not restore previously omitted replies.
 
 ### Tokens and returned text
 
-Alongside **Tools** and **Targets**, **Model tokens** shows the interaction's
-recorded total or **Unavailable**. Hover or focus the value for its meaning. Select it,
-or choose **Tokens** in the reader, for the breakdown or the known reason.
-The breakdown separates fresh input, cache reads, cache writes and output.
+Alongside **Tools** and **Targets**, **Model tokens** shows the input and output
+tokens the model used for the interaction, for example `Input 66,500  Output 870`,
+**Response in progress**, **No count yet** or **Unavailable**. Input counts everything the model read across the
+interaction's model requests, including context reused from its cache. Output
+counts everything it generated. A line below says what the count covers:
+**Main chat requests only** when it comes from the chat log, or **Includes N
+sub-agent requests** when the Copilot app's usage records include them. Hover
+or focus the value for its meaning. Select
+it, or choose **Tokens** in the reader, for the breakdown or the known reason.
+The reader lists how much input wasn't cached, was read from cache or was
+written to cache, and the input and output of each model request.
+
+**Response in progress** means WIRE saw Copilot writing the response when it
+last checked; WIRE checks its token count after the response ends. Finished
+tool calls don't end the response. If a later check finds nothing new for it,
+the card shows **No count yet**: WIRE hasn't seen the response end. That doesn't
+mean Copilot is still running or that a count will appear. Hover over either
+label for the time WIRE last saw Copilot writing. Once the response ends, the
+card shows the verified count or **Unavailable**. **Unavailable** means no total
+was verified. It isn't a measured zero, and some counts stay unavailable.
 
 To inspect one invocation, open **Call details** for its numbered row:
 
@@ -514,6 +536,21 @@ To inspect one invocation, open **Call details** for its numbered row:
   stays unavailable, even when the response model's token count is known.
 
 Don't add tool operation tokens or the returned-text estimate to the model total.
+
+**Prompt size** on the card, and the line under the prompt's date in the
+reader, counts the characters and UTF-8 bytes of the retained original prompt,
+including spaces and Markdown. For example, `東京` is 2 characters (6 bytes).
+Attachments, text the host adds and tool results aren't counted, so prompt
+size isn't a token count, and the prompt's share of the model tokens isn't
+recorded.
+
+- **At least** means only part of the prompt was retained.
+- **Not measured** means the original prompt wasn't available.
+- **No new message** means work continued without a new prompt.
+- A recorded empty message shows **0 characters**.
+
+Choose **Largest prompt** in **Sort** above the Analyze list to put the largest
+measured prompts first. Prompts without a complete measurement come last.
 
 To report on one interaction, choose **Add to report** on its card and add it
 to a new draft. Open that draft in Reports to save the same total. Adding more
@@ -550,7 +587,7 @@ details** on that row to inspect its evidence.
 **Restore reader width** keeps your place. **Close interaction** returns to the
 previous view.
 
-![Maximized reader with the full prompt, the timed-out mail fetch with its recorded reason, and Call details on each row.](images/interaction-maximized.png)
+![Maximized reader with the full prompt and its size, the timed-out mail fetch with its recorded reason, and Call details on each row.](images/interaction-maximized.png)
 
 ### Add to a report
 
@@ -599,7 +636,7 @@ matching dated calls.
 
 ![Trends reading for November 22: two interactions, no failed tool calls and no calls with API errors.](images/trends-overview.png)
 
-**Charts** lists eight measures. **Chart guide** explains their units.
+**Charts** lists nine measures. **Chart guide** explains their units.
 
 **Token usage** shows how many tokens the metered interactions used.
 
@@ -732,6 +769,7 @@ series hidden in the chart.
 | --- | --- |
 | Tool usage | **Interactions %** shows the share of matching interactions that used a tool at least once (its reach). **Calls %** shows the tool's share of matching calls; **Calls** shows the count. Several tools can reach the same interaction. |
 | Prompt authors | Matching originating interactions, split into Human prompts, Agent prompts and Sender unclear. Prompts with an unclear sender still count. |
+| Prompt size | Each author's median prompt size per day, in **kB** or **Characters**. Each original prompt counts once, on its first matching call date in the period. Only complete prompts count toward the median; the coverage line counts partial, unmeasured and no-new-message prompts separately. Prompt size isn't available in **Compare measures**. |
 | Tool calls | Matching tool calls per day. **Share within week** uses the matching calls in that calendar week within the selected dates. Point context names that week and denominator; a short rule along the date axis marks partial weeks. |
 | Services | Matching calls involving each service, as a share of all matching calls. One call can involve several services, so shares can overlap. Missing service detail and preparation calls remain separate. |
 | Errors & failures | Matching interactions with a failed call or recorded application/API error, as a share of all matching interactions. Unknown call outcomes are separate; a tool can complete while its result contains an error. |
@@ -744,6 +782,9 @@ More on specific charts:
 - **Prompt authors** counts interactions with activity that day, not every
   message sent in Copilot. One interaction can appear on several days but
   counts once in the whole period.
+- On **Prompt size**, select a day and choose its prompt count (for example,
+  **View 2 prompts**) to list each prompt with its size. **Open interaction**
+  opens it in the reader.
 - **Call duration** shows Median and 95th percentile together. Its header
   buttons are shortcuts for the same series checkboxes. Hiding either series
   leaves the timing sample and coverage unchanged.
@@ -831,7 +872,7 @@ a two-period comparison or a saved copy, use [Compare](#compare) or
 
 Choose **Compare** in the sidebar to compare two periods. To compare two
 measures over *one* period, stay in Trends. See [Compare two periods](reporting.md#compare)
-for baseline and selected dates, missing values, token usage and the calls behind a change.
+for baseline and selected dates, missing values, token usage, prompt size and the calls behind a change.
 
 ## Make a report
 
@@ -1018,7 +1059,7 @@ comparisons start in this browser:
 
 | Category | What you can change |
 | --- | --- |
-| Analyze | Open on All dates (the initial default) or the last 7, 14 or 30 days, including today. **View Analyze** and the sidebar use this range for a fresh view and keep any dates or filters you chose in an existing view. This filters saved activity. Start the list with **Most recent** or **Most tokens**, choose Guide's opening topic, or [reorder the homepage widgets and Interactions](#homepage-layout). |
+| Analyze | Open on All dates (the initial default) or the last 7, 14 or 30 days, including today. **View Analyze** and the sidebar use this range for a fresh view and keep any dates or filters you chose in an existing view. This filters saved activity. Start the list with **Most recent**, **Most tokens** or **Largest prompt**, choose Guide's opening topic, or [reorder the homepage widgets and Interactions](#homepage-layout). |
 | Trends | Choose the trend chart to show on a fresh visit. Changing measures within Charts does not change its address. |
 | Reports | Preselect HTML, PDF, Markdown or JSON (at least one), and the last 7, 14 or 30 days including today. These choices start a fresh draft; they do not prepare or save files. |
 | Compare | Start with the last 7, 14 or 30 complete days, ending yesterday, versus the preceding period of the same length. A comparison from Trends keeps its chosen dates. |
@@ -1104,18 +1145,17 @@ it again.
 If **Collection cannot check history** appears, open **Collection status** for
 the failing operation and reason. Retained activity stays available.
 
-Copilot keeps writing to its database while WIRE reads it. If another chat
-changes during a history check, WIRE rereads the approved chat list and, when
-it can confirm the same list, continues the check. If the database changes
-again during that recheck, Analyze keeps showing saved activity with one
-notice: **WIRE couldn't finish the history check because the Copilot database
-changed.** If the chat list changed or the database was replaced, Analyze shows
-**Collection cannot check history** instead. Either way, the next check
-resumes from the last position WIRE saved, reading any history that's still
-available. Choose **View collection status** for the reason. With collection
-on, WIRE checks again automatically. While it's paused, **Refresh** in Analyze
-checks again without resuming collection. **Technical details** lists the last
-failed check and, once a later check completes, when that happened. A later
+Copilot can update its database while WIRE is checking which chats to read.
+WIRE reads the chat list a second time if that happens. If the database
+changes again before WIRE can verify the list, Analyze keeps showing saved
+activity. WIRE checks again automatically when collection is on. While it's
+paused, **Refresh** in Analyze checks once without resuming collection.
+
+If WIRE detects that the chat mapping changed or the database was replaced,
+Analyze shows **Collection cannot check history** instead. Choose **View
+collection status** for the reason. The next check resumes from the last
+position WIRE saved, reading any history that's still available. **Technical
+details** lists the last failed check and when a later check completed. A later
 completed check doesn't establish that nothing was missed; Collection status
 lists the gaps WIRE knows about.
 

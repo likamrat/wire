@@ -782,7 +782,7 @@ test("history compatibility: Copilot's token records never replace a total the j
     assert.equal(record.usageBasis, undefined);
 });
 // Two invented chats read in full before token records were approved: one the app's records can count, one they can't.
-async function readChatsWithoutTotals(t, { stopped = false } = {}) {
+async function readChatsWithoutTotals(t, { stopped = false, unidentified = false, noncanonical = false } = {}) {
     const app = await installation(t, { profile: true }), id = app.session(), other = app.session();
     const index = new DatabaseSync(path.join(app.root, "session-store.db"));
     app.cleanup.push(() => index.close());
@@ -799,6 +799,8 @@ async function readChatsWithoutTotals(t, { stopped = false } = {}) {
     if (stopped) batch.find(e => e.type === "tool.execution_complete").data = {
         toolCallId: "indexed-fetch", success: false, error: { message: "The request timed out." },
     };
+    // A large entry WIRE can't identify, inside the indexed exchange.
+    if (unidentified) batch.splice(-1, 0, event("assistant.message", { turnId: "b", content: "x".repeat(1100 * 1024) }));
     [...batch, ...unmatched].forEach((e, n) => { e.timestamp = new Date(base + n * 1000).toISOString(); });
     const after = turn => new Date(Date.parse(batch.find(e => e.data.turnId === turn && e.type === "assistant.message").timestamp) + 4).toISOString();
     index.prepare("INSERT INTO turns VALUES (?,0,?,?)").run(id, text, stopped ? null : "Invented answer");
@@ -806,7 +808,15 @@ async function readChatsWithoutTotals(t, { stopped = false } = {}) {
     usage.run(id, 5000, 100, 4000, 500, after("a"));
     usage.run(id, 6000, 300, 5500, 400, after("b"));
     const file = await logFor(app, id, batch);
-    await logFor(app, other, unmatched);
+    const otherFile = await logFor(app, other, unmatched);
+    if (noncanonical) {
+        // Valid but not byte-identical to JSON.stringify, beyond 16 KiB: the indexed reply is unambiguous, the other chat's
+        // answer repeats a key.
+        const pad = (name, match, edit) => readFile(name, "utf8").then(body => writeFile(name, body.split("\n")
+            .map(line => line.includes(match) ? edit(line.replace(',"data":', ", " + " ".repeat(18000) + '"data":')) : line).join("\n")));
+        await pad(file, '"content":"Invented answer"', line => line);
+        await pad(otherFile, '"content":"Invented answer"', line => line.replace('"toolRequests":[]', '"toolRequests":[],"toolRequests":[]'));
+    }
     let collector = await createCollector(app.context, { timers: false });
     app.cleanup.push(() => collector.close());
     const settings = { ...app.config, approved: true, enabled: true, windowDays: 30, pollSeconds: 5 };
@@ -820,6 +830,31 @@ async function readChatsWithoutTotals(t, { stopped = false } = {}) {
     return { app, id, other, unmatched, file, index, usage, text, settings, counting, read, after: ms => new Date(Date.parse(unmatched.at(-1).timestamp) + ms).toISOString(),
         collector: () => collector, restart: async () => { await collector.close(); collector = await createCollector(app.context, { timers: false }); app.cleanup.push(() => collector.close()); } };
 }
+test("history compatibility: an unchanged chat says why a saved interaction has no total, until the chat is read again", async t => {
+    const f = await readChatsWithoutTotals(t);
+    // A record saved without a total or a reason, as WIRE kept interactions before it counted tokens.
+    await replaceEvidence(f.app.context, (evidence, importCoverage) => ({ importCoverage, records: evidence.map(r => {
+        if (r.userPrompt?.text !== f.text) return r;
+        const { usageCalls, usageGap, ...rest } = r;
+        return rest;
+    }) }));
+    assert.equal((await f.read()).usageGap, undefined);
+    await f.collector().collectNow();
+    const unchanged = await f.read();
+    assert.equal(unchanged.usage, null, "Explaining the gap never counts tokens");
+    assert.equal(unchanged.usageGap, "not-counted-since-read");
+    const text = scenario => {
+        const nodes = [], el = (tag, cls, value) => { const node = { textContent: value ?? "", append: (...c) => nodes.push(...c), classList: { add() {} } }; nodes.push(node); return node; };
+        createUsageReading({}).usageReading(el, el("div"), scenario, String, () => "");
+        return nodes.map(n => n.textContent).join(" ");
+    };
+    assert.match(text(unchanged), /hasn't counted tokens for this interaction since it read this chat/);
+    await f.collector().collectNow();
+    assert.equal((await f.read()).usageGap, "not-counted-since-read", "Later unchanged checks keep the same reason");
+    await appendFile(f.file, JSON.stringify({ ...event("session.info", { infoType: "note", message: "invented" }), timestamp: f.after(100) }) + "\n");
+    await f.collector().collectNow();
+    assert.notEqual((await f.read()).usageGap, "not-counted-since-read", "Reading the chat again replaces the reason");
+});
 test("history compatibility: a stopped exchange keeps its recorded usage after the next indexed prompt and restart", async t => {
     const f = await readChatsWithoutTotals(t, { stopped: true }), next = "Check a different invented request.";
     f.index.prepare("INSERT INTO turns VALUES (?,1,?,NULL)").run(f.id, next);
@@ -1014,6 +1049,76 @@ test("history compatibility: counting tokens in chats already read refuses befor
     await assert.rejects(counting.preview("panel"), { code: "USAGE_COUNT_UNAVAILABLE" }, "Records off hides the operation");
     await fixture.collector().configure({ ...fixture.settings, enabled: false, usageRecords: true, expectedConfigVersion: (await fixture.collector().status()).configVersion });
     await assert.rejects(counting.preview("panel"), { code: "USAGE_COUNT_UNAVAILABLE" }, "Pause blocks the operation");
+});
+test("history compatibility: a chat too large to count leaves the check's reading for smaller chats, and its next interaction still counts", async t => {
+    const app = await installation(t, { profile: true }), small = app.session(), large = app.session();
+    const index = new DatabaseSync(path.join(app.root, "session-store.db"));
+    app.cleanup.push(() => index.close());
+    index.exec(`CREATE TABLE turns (session_id TEXT, turn_index INTEGER, user_message TEXT, assistant_response TEXT);
+        CREATE TABLE assistant_usage_events (id INTEGER PRIMARY KEY, session_id TEXT, turn_index INTEGER, agent_id TEXT, model TEXT,
+            input_tokens INTEGER, output_tokens INTEGER, cache_read_tokens INTEGER, cache_write_tokens INTEGER, created_at TEXT);`);
+    const base = Date.now() - 120000;
+    let tick = 0;
+    // Unidentified multi-megabyte entries inside the exchange, as in a chat that generated images; the journal keeps no receipts.
+    const padding = turnId => Array.from({ length: 12 }, () => event("assistant.message", { turnId, content: "x".repeat(3_000_000) }));
+    const exchange = (prompt, callId, [a, b], extra = []) => [event("user.message", { content: prompt, delivery: "idle" }),
+        event("assistant.turn_start", { turnId: a }), event("assistant.message", { turnId: a, toolRequests: [{ toolCallId: callId }] }), call(callId),
+        event("tool.execution_complete", { toolCallId: callId, success: true, result: { content: "INVENTED" } }), event("assistant.turn_end", { turnId: a }),
+        event("assistant.turn_start", { turnId: b }), event("assistant.message", { turnId: b, content: "Invented answer", toolRequests: [] }), ...extra,
+        event("assistant.turn_end", { turnId: b })].map(e => ({ ...e, timestamp: new Date(base + 1000 * tick++).toISOString() }));
+    const indexed = (id, turn, events) => {
+        index.prepare("INSERT INTO turns VALUES (?,?,?,?)").run(id, turn, events[0].data.content, "Invented answer");
+        const [first, second] = events.filter(e => e.type === "assistant.message" && !(e.data.content?.length > 1000));
+        const row = index.prepare(`INSERT INTO assistant_usage_events (session_id,turn_index,agent_id,model,input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,created_at)
+            VALUES (?,?,NULL,'gpt-4.1',?,?,?,?,?)`);
+        row.run(id, turn, 5000, 100, 4000, 500, new Date(Date.parse(first.timestamp) + 4).toISOString());
+        row.run(id, turn, 6000, 300, 5500, 400, new Date(Date.parse(second.timestamp) + 4).toISOString());
+    };
+    const older = exchange("Summarize the invented launch notes.", "small-fetch", ["a", "b"]);
+    const newest = exchange("Sketch the invented team map.", "large-fetch", ["a", "b"], padding("b"));
+    indexed(small, 0, older);
+    indexed(large, 0, newest);
+    await logFor(app, small, older);
+    const largeFile = await logFor(app, large, newest);
+    assert.ok((await stat(largeFile)).size > TAIL_LIMITS.cycleBytes, "The newest chat is larger than one check can read");
+    const collector = await createCollector(app.context, { timers: false });
+    app.cleanup.push(() => collector.close());
+    const settings = { ...app.config, approved: true, enabled: true, windowDays: 30, pollSeconds: 5 };
+    // Each collection pass reads a bounded part of a large chat; keep collecting until the whole chat is read.
+    const drain = async () => {
+        for (let n = 0; n < 40; n++) {
+            await collector.collectNow();
+            const index = JSON.parse(await readFile(path.join(app.context.dataDir, "collector", "index.json"), "utf8"));
+            const cursors = JSON.stringify(index.sources).match(/"backlogBytes":\d+/g) ?? [];
+            if (cursors.length && cursors.every(c => c.endsWith(":0"))) return;
+        }
+        assert.fail("Collection didn't reach the end of the chats");
+    };
+    await collector.configure(settings);
+    await drain();
+    await collector.configure({ ...settings, usageRecords: true, expectedConfigVersion: (await collector.status()).configVersion });
+    await drain();
+    const read = async text => (await currentStatePayload(app.context, await loadBoardState(app.context))).scenarios.find(s => s.userPrompt?.text === text);
+    assert.equal((await read(older[0].data.content)).usage, null);
+    assert.equal((await read(newest[0].data.content)).usage, null);
+
+    const counting = createUsageRecordCountController(app.context), preview = await counting.preview("panel");
+    assert.deepEqual(preview.refusals, [{ reason: "too-large", count: 1 }], "Only the chat that can't fit is refused");
+    assert.deepEqual(preview.counts, { interactions: 1, chats: 1, tokens: 11400, refused: 1 });
+    assert.equal((await counting.confirm("panel", { operationId: preview.operationId, confirmed: true })).phase, "complete");
+    assert.equal((await read(older[0].data.content)).usage?.total, 11400);
+    assert.equal((await read(newest[0].data.content)).usage, null, "The refused chat isn't given a total");
+
+    // A new comparable interaction in the large chat is counted by ordinary collection, and a later read keeps it.
+    const next = exchange("Name the invented reviewers.", "next-fetch", ["c", "d"], padding("d"));
+    indexed(large, 1, next);
+    await appendFile(largeFile, next.map(e => JSON.stringify(e) + "\n").join(""));
+    await drain();
+    assert.equal((await read(next[0].data.content)).usage?.total, 11400);
+    await appendFile(largeFile, JSON.stringify({ ...event("session.info", { infoType: "note", message: "invented" }), timestamp: new Date(base + 1000 * tick++).toISOString() }) + "\n");
+    await drain();
+    assert.equal((await read(next[0].data.content)).usage?.total, 11400, "The later read keeps the new total");
+    assert.equal((await read(older[0].data.content)).usage?.total, 11400, "and the counted older chat");
 });
 test("history compatibility: counting tokens checks the approval immediately before each chat's records are opened", async t => {
     const { app, counting } = await readChatsWithoutTotals(t);
@@ -1583,6 +1688,85 @@ for (const kind of ["linked", "unlinked sibling", "contradicted charge", "contra
         assert.equal(row.usageUnfinished, true);
         assert.equal(row.toolCalls[0].reportedOutcome, "unknown");
         assert.equal(row.toolCalls[0].completionEventId, null);
+    } finally { await runtime.close(); await access?.close(); }
+});
+test("history compatibility: checking one chat log says why it wasn't opened: past the read limit, not fully read or no saved reading", async t => {
+    const fixture = await readChatsWithoutTotals(t), { app } = fixture;
+    await fixture.collector().close();
+    const indexFile = path.join(app.context.dataDir, "collector", "index.json");
+    const pristine = await readFile(indexFile, "utf8"), fingerprint = JSON.parse(pristine).fingerprint;
+    const checkpointFile = path.join(app.context.dataDir, "collector", fingerprint, `${fixture.id}.json`), savedCheckpoint = await readFile(checkpointFile, "utf8");
+    // The same saved cursor in the index and the checkpoint, as collection leaves it.
+    const setCursor = async change => {
+        const index = JSON.parse(pristine), checkpoint = JSON.parse(savedCheckpoint);
+        index.sources[fixture.id].cursor = checkpoint.cursor = { ...checkpoint.cursor, ...change };
+        await writeFile(indexFile, JSON.stringify(index)); await writeFile(checkpointFile, JSON.stringify(checkpoint));
+    };
+    const past = TAIL_LIMITS.initialFileBytes + 1, scenarioId = (await loadBoardState(app.context)).evidence.find(r => r.userPrompt?.text === fixture.text).scenarioId;
+    const opened = [], openFile = fs.open, spy = t.mock.method(fs, "open", (file, ...rest) => { if (path.basename(String(file)) === "events.jsonl") opened.push(file); return openFile(file, ...rest); });
+    syncBuiltinESMExports(); t.after(() => { spy.mock.restore(); syncBuiltinESMExports(); });
+    const check = async (change, prepare) => {
+        await setCursor(change); await prepare?.();
+        let access;
+        const runtime = await startServer(app.context, createExportController(app.context), { port: 0, collector: { timers: false },
+            createAccess: async () => access = await createCopilotRuntimeAccess(app.context) });
+        try {
+            const origin = new URL(runtime.url).origin, headers = { Origin: origin, "Content-Type": "application/json", "X-Wire-Session-Protocol": "1" };
+            const post = async (route, input) => {
+                const res = await fetch(origin + route, { method: "POST", headers, body: JSON.stringify(input) });
+                const data = await res.json(); assert.equal(res.status, 200, data.error); return data;
+            };
+            headers["X-Board-Capability"] = (await post("/api/session", {})).capability;
+            opened.length = 0;
+            const preview = await post("/api/usage-records/preview", { source: "chat-log", scenarioId });
+            assert.deepEqual(opened, [], "The chat log is not opened");
+            assert.equal(preview.operationId, undefined);
+            return preview.refusals;
+        } finally { await runtime.close(); await access?.close(); }
+    };
+    const before = (await loadBoardState(app.context)).evidence;
+    assert.deepEqual(await check({ offset: past, logBytes: past, backlogBytes: 0, partialBytes: 0 }), [{ reason: "chat-log-too-large", count: 1 }],
+        "A log WIRE read to its end but that is past the limit says so");
+    assert.deepEqual(await check({ offset: past, logBytes: past + 10, backlogBytes: 10 }), [{ reason: "chat-not-fully-read", count: 1 }],
+        "A log WIRE hasn't finished reading says so, even past the limit");
+    assert.deepEqual(await check({ offset: past, logBytes: past + 10, backlogBytes: 10, partialBytes: 10 }), [{ reason: "unfinished-chat-entry", count: 1 }],
+        "A log whose only unread bytes are an unfinished last entry says so");
+    assert.deepEqual(await check({}, () => rm(checkpointFile)), [{ reason: "saved-reading-unavailable", count: 1 }],
+        "Without WIRE's saved reading of the chat, the log is not opened");
+    assert.deepEqual((await loadBoardState(app.context)).evidence, before, "Checking saves nothing");
+});
+test("history compatibility: checking one app chat log without token records counts it from Copilot's approved records past a large entry it can't identify or a long reformatted reply", async t => {
+    const fixture = await readChatsWithoutTotals(t, { unidentified: true, noncanonical: true }), { app, read } = fixture;
+    await fixture.collector().close();
+    let access;
+    const runtime = await startServer(app.context, createExportController(app.context), { port: 0, collector: { timers: false },
+        createAccess: async () => access = await createCopilotRuntimeAccess(app.context) });
+    try {
+        const origin = new URL(runtime.url).origin, headers = { Origin: origin, "Content-Type": "application/json", "X-Wire-Session-Protocol": "1" };
+        const post = async (route, input) => {
+            const res = await fetch(origin + route, { method: "POST", headers, body: JSON.stringify(input) });
+            const data = await res.json(); assert.equal(res.status, 200, data.error); return data;
+        };
+        headers["X-Board-Capability"] = (await post("/api/session", {})).capability;
+        const evidence = (await loadBoardState(app.context)).evidence, scenarioId = evidence.find(r => r.userPrompt?.text === fixture.text).scenarioId;
+        // A repeated key can hide a different value, so that chat's log stays unverified.
+        const ambiguous = await post("/api/usage-records/preview", { source: "chat-log",
+            scenarioId: evidence.find(r => r.userPrompt?.text === "Find the invented budget.").scenarioId });
+        assert.deepEqual([ambiguous.refusals, ambiguous.check], [[{ reason: "chat-not-ready", count: 1 }], "reformatted-entry"]);
+        // Copilot's records missing one model round's call: no partial total is offered.
+        const row = fixture.index.prepare("SELECT * FROM assistant_usage_events WHERE session_id = ? ORDER BY id DESC LIMIT 1").get(fixture.id);
+        fixture.index.prepare("DELETE FROM assistant_usage_events WHERE id = ?").run(row.id);
+        const partial = await post("/api/usage-records/preview", { source: "chat-log", scenarioId });
+        assert.equal(partial.operationId, undefined);
+        assert.deepEqual(partial.refusals, [{ reason: "calls-outside-rounds", count: 1 }]);
+        fixture.index.prepare(`INSERT INTO assistant_usage_events (${Object.keys(row)}) VALUES (${Object.keys(row).map(() => "?")})`).run(...Object.values(row));
+        const preview = await post("/api/usage-records/preview", { source: "chat-log", scenarioId });
+        assert.deepEqual(preview.counts, { interactions: 1, chats: 1, tokens: 11400, refused: 0 });
+        assert.equal((await read()).usage, null, "Checking saves nothing");
+        await post("/api/usage-records/confirm", { source: "chat-log", operationId: preview.operationId, confirmed: true });
+        const counted = await read();
+        assert.equal(counted.usage?.total, 11400);
+        assert.equal(counted.usageBasis, "copilot-usage-index");
     } finally { await runtime.close(); await access?.close(); }
 });
 test("context retention uses linear serialization work and keeps late results after eviction", { timeout: 30000 }, async t => {
@@ -2912,4 +3096,149 @@ test("synthetic: approval, schema and stale-write validation never replace the v
     assert.equal((await collector.status()).config.enabled, false);
     await collector.setEnabled(true, status.configVersion);
     assert.equal((await collector.status()).config.enabled, true);
+});
+
+for (const [earlierRun, lead] of [["contested-run", "no prompt"], ["contested-run", "an unrelated exchange"], ["unrelated-run", "no prompt"]])
+test(`a charge read before any prompt starts its run still contests that run's count in a later collection (${earlierRun} after ${lead})`, async t => {
+    const app = await installation(t, { profile: true }), id = app.session(), start = call("contested-retrieve");
+    const run = "contested-run", messageId = "contested-message", turnId = "contested-turn", model = "example", apiCallId = "contested-charge";
+    start.data.turnId = turnId;
+    const base = Date.now() - 600000, at = (e, ms) => ({ ...e, timestamp: new Date(base + ms).toISOString() });
+    // Invented: an earlier, different charge for the same run and model request, or for an unrelated one.
+    const earlier = at(event("session.usage_record", { usage: { interactionId: earlierRun, model, inputTokens: 9000, outputTokens: 900,
+        apiCallId: earlierRun === run ? apiCallId : "unrelated-charge" } }), 1000);
+    const old = lead === "no prompt" ? [] : [at(event("user.message", { interactionId: "old-run", messageId: "old-message", delivery: "idle", content: "An older invented request." }), 0)];
+    const prompt = (n, ms) => at(event("user.message", { interactionId: `next-run-${n}`, messageId: `next-message-${n}`, delivery: "idle", content: `A later invented request ${n}.` }), ms);
+    const batch = [event("user.message", { interactionId: run, messageId, delivery: "idle", content: "Check the invented shipment." }),
+        event("assistant.message", { interactionId: run, originatingMessageId: messageId, turnId, model, apiCallId, toolRequests: [{ toolCallId: start.data.toolCallId }] }),
+        start, event("session.usage_record", { usage: { interactionId: run, apiCallId, model, inputTokens: 150, outputTokens: 7 } }), prompt(1, 0)]
+        .map((e, n) => at(e, 300000 + n * 100));
+    const file = await logFor(app, id, [...old, earlier]);
+    const collector = await createCollector(app.context, { timers: false });
+    const read = async () => (await currentStatePayload(app.context, await loadBoardState(app.context))).scenarios.find(s => s.userPrompt?.text === "Check the invented shipment.");
+    try {
+        await collector.configure({ ...app.config, approved: true, enabled: true, windowDays: 30, pollSeconds: 5 });
+        await collector.collectNow();
+        // A separate exchange closes before the contested prompt arrives.
+        await appendFile(file, JSON.stringify(prompt(0, 2000)) + "\n"); await collector.collectNow();
+        await appendFile(file, batch.map(e => JSON.stringify(e) + "\n").join("")); await collector.collectNow();
+        const counted = await read();
+        if (earlierRun === run) assert.deepEqual([counted.usage, counted.usageGap], [null, "invalid-receipt"], "A contested charge is not shown as a verified count");
+        else assert.equal(counted.usage?.total, 157, "An unrelated earlier charge leaves a verified count unchanged");
+        await appendFile(file, JSON.stringify(prompt(2, 400000)) + "\n"); await collector.collectNow();
+        assert.deepEqual([(await read()).usage, (await read()).usageGap], [counted.usage, counted.usageGap], "A later collection keeps the same result");
+    } finally { await collector.close(); }
+});
+
+for (const excluded of ["earlier prompt", "earlier prompt, checked prompt without a run", "steering prompt in the exchange", "tool request in an earlier exchange", "none"])
+test(`history compatibility: checking one chat log counts an exchange in a chat where a credential was withheld elsewhere (${excluded})`, { timeout: 120000 }, async t => {
+    const app = await installation(t, { profile: true }), id = app.session(), start = call("shipment-retrieve");
+    const run = "shipment-run", messageId = "shipment-message", turnId = "shipment-turn", model = "example", apiCallId = "shipment-charge";
+    start.data.turnId = turnId;
+    const secret = "ghp_" + "z".repeat(36), base = Date.now() - 900000, at = (e, ms) => ({ ...e, timestamp: new Date(base + ms).toISOString() });
+    const earlier = [];
+    if (excluded.startsWith("earlier prompt")) earlier.push(event("user.message", { interactionId: "old-run", messageId: "old-message", delivery: "idle", content: `Use ${secret} for the invented note.` }));
+    if (excluded === "tool request in an earlier exchange") earlier.push(event("user.message", { interactionId: "old-run", messageId: "old-message", delivery: "idle", content: "Open the invented note." }),
+        { ...call("old-retrieve"), data: { ...call("old-retrieve").data, arguments: { entityUrls: [`/me/messages?token=${secret}`] } } });
+    const exchange = [event("user.message", { interactionId: run, messageId, delivery: "idle", content: "Check the invented shipment." }),
+        event("assistant.message", { interactionId: run, originatingMessageId: messageId, turnId, model, apiCallId, toolRequests: [{ toolCallId: start.data.toolCallId }] }),
+        start, event("session.usage_record", { usage: { interactionId: run, apiCallId, model, inputTokens: 150, outputTokens: 7 } })];
+    if (excluded === "earlier prompt, checked prompt without a run") delete exchange[0].data.interactionId;
+    if (excluded === "steering prompt in the exchange") exchange.push(event("user.message", { interactionId: run, messageId: "steer-message", delivery: "steering", content: `Also use ${secret}.` }));
+    const events = [...earlier.map((e, n) => at(e, n * 100)), ...[...exchange,
+        event("user.message", { interactionId: "next-run", messageId: "next-message", delivery: "idle", content: "A later invented request." })].map((e, n) => at(e, 10000 + n * 100))];
+    await logFor(app, id, events);
+    const collector = await createCollector(app.context, { timers: false });
+    try {
+        await collector.configure({ ...app.config, approved: true, enabled: true, windowDays: 30, pollSeconds: 5 });
+        await collector.collectNow();
+    } finally { await collector.close(); }
+    // As an earlier build left it: no saved count for the interaction.
+    await replaceEvidence(app.context, records => ({ records: records.map(({ usageCalls, usageGap, ...r }) => r) }));
+    const serve = async () => {
+        let access;
+        const runtime = await startServer(app.context, createExportController(app.context), { port: 0, collector: { timers: false },
+            createAccess: async () => access = await createCopilotRuntimeAccess(app.context) });
+        const origin = new URL(runtime.url).origin, headers = { Origin: origin, "Content-Type": "application/json", "X-Wire-Session-Protocol": "1" };
+        const post = async (route, input) => {
+            const res = await fetch(origin + route, { method: "POST", headers, body: JSON.stringify(input) });
+            const data = await res.json(); assert.equal(res.status, 200, data.error); return data;
+        };
+        headers["X-Board-Capability"] = (await post("/api/session", {})).capability;
+        return { post, close: async () => { await runtime.close(); await access?.close(); } };
+    };
+    const read = async () => (await currentStatePayload(app.context, await loadBoardState(app.context))).scenarios.find(s => s.userPrompt?.text === "Check the invented shipment.");
+    const before = (await loadBoardState(app.context)).evidence, scenarioId = (await read()).scenarioId;
+    let server = await serve();
+    try {
+        const preview = await server.post("/api/usage-records/preview", { source: "chat-log", scenarioId });
+        if (excluded === "earlier prompt" || excluded === "none") {
+            assert.deepEqual([preview.refusals, preview.counts], [[], { interactions: 1, chats: 1, tokens: 157, refused: 0 }]);
+            assert.deepEqual((await loadBoardState(app.context)).evidence, before, "Checking saves nothing");
+            await server.post("/api/usage-records/confirm", { source: "chat-log", operationId: preview.operationId, confirmed: true });
+        } else {
+            assert.equal(preview.operationId, undefined, "No count is offered to save");
+            assert.deepEqual([preview.refusals, preview.check], [[{ reason: "chat-not-ready", count: 1 }],
+                excluded === "tool request in an earlier exchange" ? "fence-or-prompt" : "credential"]);
+            assert.deepEqual((await loadBoardState(app.context)).evidence, before);
+            return;
+        }
+    } finally { await server.close(); }
+    server = await serve();
+    try { assert.equal((await read()).usage?.total, 157, "The saved count reopens"); }
+    finally { await server.close(); }
+});
+
+for (const spelling of ["plainly", "differently", "differently with a repeated key"])
+test(`history compatibility: checking one chat log verifies a large structured entry spelled ${spelling}`, { timeout: 120000 }, async t => {
+    const app = await installation(t, { profile: true }), id = app.session(), start = call("shipment-retrieve");
+    const run = "shipment-run", messageId = "shipment-message", turnId = "shipment-turn", model = "example", apiCallId = "shipment-charge";
+    start.data.turnId = turnId;
+    const base = Date.now() - 900000, at = (e, ms) => ({ ...e, timestamp: new Date(base + ms).toISOString() });
+    // An invented earlier tool result with many small fields, about 400 KiB.
+    const results = Array.from({ length: 6000 }, (_, n) => ({ id: `item-${n}`, subject: "Caf\u00e9 invented note", size: n, read: true }));
+    const dense = at(event("tool.execution_complete", { toolCallId: "other-call", success: true, result: { content: "", structuredContent: { results } } }), 0);
+    let line = JSON.stringify(dense);
+    if (spelling !== "plainly") line = line.replace(/\u00e9/g, "\\u00e9");
+    if (spelling === "differently with a repeated key") line = line.replace('"read":true}', '"read":true,"read":false}');
+    const exchange = [event("user.message", { interactionId: run, messageId, delivery: "idle", content: "Check the invented shipment." }),
+        event("assistant.message", { interactionId: run, originatingMessageId: messageId, turnId, model, apiCallId, toolRequests: [{ toolCallId: start.data.toolCallId }] }),
+        start, event("session.usage_record", { usage: { interactionId: run, apiCallId, model, inputTokens: 150, outputTokens: 7 } }),
+        event("user.message", { interactionId: "next-run", messageId: "next-message", delivery: "idle", content: "A later invented request." })].map((e, n) => at(e, 10000 + n * 100));
+    const file = await logFor(app, id);
+    await appendFile(file, line + "\n" + exchange.map(e => JSON.stringify(e) + "\n").join(""));
+    const collector = await createCollector(app.context, { timers: false });
+    try {
+        await collector.configure({ ...app.config, approved: true, enabled: true, windowDays: 30, pollSeconds: 5 });
+        await collector.collectNow();
+    } finally { await collector.close(); }
+    await replaceEvidence(app.context, records => ({ records: records.map(({ usageCalls, usageGap, ...r }) => r) }));
+    const serve = async () => {
+        let access;
+        const runtime = await startServer(app.context, createExportController(app.context), { port: 0, collector: { timers: false },
+            createAccess: async () => access = await createCopilotRuntimeAccess(app.context) });
+        const origin = new URL(runtime.url).origin, headers = { Origin: origin, "Content-Type": "application/json", "X-Wire-Session-Protocol": "1" };
+        const post = async (route, input) => {
+            const res = await fetch(origin + route, { method: "POST", headers, body: JSON.stringify(input) });
+            const data = await res.json(); assert.equal(res.status, 200, data.error); return data;
+        };
+        headers["X-Board-Capability"] = (await post("/api/session", {})).capability;
+        return { post, close: async () => { await runtime.close(); await access?.close(); } };
+    };
+    const read = async () => (await currentStatePayload(app.context, await loadBoardState(app.context))).scenarios.find(s => s.userPrompt?.text === "Check the invented shipment.");
+    const before = (await loadBoardState(app.context)).evidence, scenarioId = (await read()).scenarioId;
+    let server = await serve();
+    try {
+        const preview = await server.post("/api/usage-records/preview", { source: "chat-log", scenarioId });
+        if (spelling === "differently with a repeated key") {
+            assert.deepEqual([preview.refusals, preview.check, preview.operationId], [[{ reason: "chat-not-ready", count: 1 }], "reformatted-entry", undefined]);
+            assert.deepEqual((await loadBoardState(app.context)).evidence, before);
+            return;
+        }
+        assert.deepEqual([preview.refusals, preview.counts], [[], { interactions: 1, chats: 1, tokens: 157, refused: 0 }]);
+        await server.post("/api/usage-records/confirm", { source: "chat-log", operationId: preview.operationId, confirmed: true });
+    } finally { await server.close(); }
+    server = await serve();
+    try { assert.equal((await read()).usage?.total, 157, "The saved count reopens"); }
+    finally { await server.close(); }
 });

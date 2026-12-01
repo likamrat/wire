@@ -102,7 +102,7 @@ test("legacy provenance and forwarded wording cannot supply a verified author on
         await card.locator(".request-card-open").press("Enter");
         const section = page.locator('[data-reader-section="prompt"]');
         await expect(section.getByRole("heading")).toContainText("Sender unclear");
-        await expect(section).toContainText("This older record has no sender details");
+        await expect(section).toContainText("This older record doesn't say whether a person or an agent sent it.");
         if (source.userPrompt.text === null) {
             await expect(section).toContainText("Prompt text unavailable");
             await expect(section.getByRole("button", { name: "Copy prompt" })).toHaveCount(0);

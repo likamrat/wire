@@ -130,7 +130,7 @@ See [Architecture](docs/architecture.md) for the local runtime and storage bound
 
 Follow changes in daily tool use, errors or timing. Select a day to inspect
 the calls behind it, or compare two measures over the same dates.
-See [Trends](docs/user-guide.md#trends) for the eight measures and what each counts.
+See [Trends](docs/user-guide.md#trends) for the nine measures and what each counts.
 
 [![Trends shows a day with two interactions and no recorded errors.](docs/images/trends-overview.png)](docs/user-guide.md#trends)
 

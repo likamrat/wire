@@ -54,7 +54,8 @@ export function mountSavedReportBrief(host, value, { icon, isCurrent }) {
     let disposed = false, stack = [], showing;
     const live = () => !disposed && host.isConnected && isCurrent() && !disposed;
     const sections = [["findings", "Findings", "section-guide"], ["interactions", "Interactions", "search-interaction"],
-        ["calls", "Tool results", "search-tool"], ["coverage", "Coverage", "report-all"]];
+        ["calls", "Tool results", "search-tool"], ...(main.querySelector("section#prompt-size") ? [["prompt-size", "Prompt size", "section-charts"]] : []),
+        ["coverage", "Coverage", "report-all"]];
     const jump = (caption, glyph, next) => action(caption, frozenFinding ? "forward" : glyph, trigger => {
         // Keep the actual origin nodes: open follow-ups, focus and reading position survive Back.
         stack.push({ nodes: [...panel.childNodes], showing, trigger, top: host.scrollTop, windowY: doc.defaultView.scrollY });
@@ -175,13 +176,17 @@ export function mountSavedReportBrief(host, value, { icon, isCurrent }) {
         showing = route; mark(); panel.replaceChildren(); host.scrollTop = 0;
         if (stack.length) panel.append(action("Back", "back", back));
         const { type, id } = route;
-        if (type === "findings" && usageFinding) {
-            heading(text(usageFinding,"h2"));
-            panel.append(el("p",text(usageFinding,":scope>p")));
-            const original = usageFinding.querySelector("table");
+        if (type === "prompt-size" || type === "findings" && usageFinding) {
+            const reading = type === "prompt-size" ? main.querySelector("section#prompt-size") : usageFinding;
+            heading(text(reading,"h2"));
+            for (const p of type === "prompt-size" ? elements(reading, ":scope>p") : [reading.querySelector(":scope>p")]) {
+                if (p) panel.append(el("p",p.textContent));
+            }
+            const original = reading.querySelector("table");
             if (original) {
+                const label = type === "prompt-size" ? "Original prompt sizes by author" : "Group breakdown";
                 const table = el("table",undefined,"usage-table");
-                table.append(el("caption","Group breakdown","visually-hidden"));
+                table.append(el("caption",label,"visually-hidden"));
                 const head = table.createTHead().insertRow(), body = table.createTBody();
                 for (const cell of original.tHead.rows[0].cells) { const th=el("th",cell.textContent); th.scope="col"; head.append(th); }
                 for (const r of original.tBodies[0].rows) {
@@ -193,7 +198,7 @@ export function mountSavedReportBrief(host, value, { icon, isCurrent }) {
                     }
                 }
                 const wrap=el("div",undefined,"usage-table-wrap"); wrap.tabIndex=0;
-                wrap.setAttribute("role","region"); wrap.setAttribute("aria-label","Group breakdown");
+                wrap.setAttribute("role","region"); wrap.setAttribute("aria-label",label);
                 wrap.append(table); panel.append(wrap);
             }
         } else if (type === "findings" && frozenFinding) {

@@ -92,6 +92,7 @@ test("saved v2 formats stay byte-identical when a new report is saved", async t 
     const { context } = await privateFixture(t, [record()]);
     const bundle = await buildSanitizedBundle([record()], key, { promptMode: "none", formats: ["html", "markdown", "json"] });
     bundle.snapshot.presentation = { schemaVersion: 2 };
+    delete bundle.snapshot.promptSizeFacts;
     bundle.privacy.reviewerConfirmed = true;
     bundle.files["product-report.html"] = renderHtmlReport(bundle.records, { snapshot: bundle.snapshot });
     bundle.files["product-report.md"] = renderMarkdownReport(bundle.records, { snapshot: bundle.snapshot });

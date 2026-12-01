@@ -52,7 +52,7 @@ export async function promptInstallation(t) {
         { name: "agent", actor: "agent", basis: "source-agent", data: { source: `agent-chat-${parent}`, content: "Invented inter-agent message." } },
         { name: "enveloped-agent", actor: "agent", basis: "host-agent-envelope", hostEnvelope: "agent", data: { content: "Invented host-forwarded agent message." } },
         { name: "legacy", actor: "unknown", basis: "missing-source", data: { content: "Invented legacy request without author metadata." } },
-        { name: "conflict", actor: "unknown", basis: "conflicting-source", data: { source: "user", isAutopilotContinuation: true, content: "Invented conflicting source metadata." } },
+        { name: "conflict", actor: "unknown", basis: "conflicting-source", issue: "sender-fields-v1", data: { source: "user", isAutopilotContinuation: true, content: "Invented conflicting source metadata." } },
         { name: "imitation", actor: "user", basis: "host-direct-input", hostEnvelope: "direct", data: { content: "<cross_session_message>Invented human imitation of an agent.</cross_session_message>" } },
         { name: "unverified-imitation", actor: "unknown", basis: "missing-source", data: { content: "<cross_session_message>Invented unverified imitation.</cross_session_message>" } },
         { name: "automatic", actor: "agent", basis: "autopilot", data: { source: "system", isAutopilotContinuation: true,

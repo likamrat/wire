@@ -291,7 +291,7 @@ for (const frontend of ["bundled", "react"]) test(`unverified author reasons bel
     const snapshot = page.waitForResponse(r => r.url().endsWith("/api/snapshot"));
     await page.goto(url);
     const revision = (await (await snapshot).json()).revision;
-    const list = page.locator("#activityList"), reason = "Copilot recorded a sender value that WIRE does not recognize.";
+    const list = page.locator("#activityList"), reason = "Copilot saved a sender value WIRE doesn't recognize.";
     await expect(list.getByRole("article").filter({ hasText: "Agent prompt" })).not.toContainText(reason);
     const why = list.getByRole("article").filter({ hasText: "Sender unclear" }).getByText(reason, { exact: true });
     await expect(why).toBeVisible();

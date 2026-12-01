@@ -37,9 +37,37 @@ async function setup(t, variant = "direct", { checkpointCompanion = false, absen
     const plan = variant === "plan-agent", mode = variant === "mode-user", attachment = variant === "attachment-user";
     const legacy = ["legacy-agent", "archived-agent"].includes(variant), linkedPair = variant === "v10-linked-pair", senderPair = variant === "v12-sender-pair";
     const legacyIdle = variant === "legacy-idle-reference", guardedFirst = variant === "guarded-first";
-    const systemContinuation = variant === "system-continuation";
-    const app = await promptInstallation(t), item = app.cases.find(row => row.name === (systemContinuation ? "automatic" : guardedFirst ? "kickoff" : legacy || variant === "explicit-agent" ? "agent" : plan ? "enveloped-agent" : "human"));
+    const systemContinuation = variant === "system-continuation", systemSender = variant === "v15-system-sender";
+    const hostNotice = variant === "v17-host-notice";
+    const app = await promptInstallation(t), item = app.cases.find(row => row.name === (systemContinuation ? "automatic" : guardedFirst ? "kickoff" : legacy || variant === "explicit-agent" ? "agent" : plan || systemSender ? "enveloped-agent" : "human"));
     const repairItems = [item];
+    let unsupportedId;
+    if (hostNotice) {
+        // The Copilot app added a notice between an open canvas and its direct-message reference; the control lacks the reference.
+        const control = app.cases.find(row => row.name === "legacy");
+        repairItems.push(control);
+        unsupportedId = control.promptId;
+        const events = (await readFile(app.sourceFiles[1], "utf8")).trim().split("\n").map(JSON.parse);
+        const canvas = "\n\n<canvas-context>\nInvented canvas.\n</canvas-context>";
+        const notice = "\n\n<system_notification>\n<copilot_pr_assessment_preference>Invented host notice.</copilot_pr_assessment_preference>\n</system_notification>";
+        for (const [id, tail] of [[item.promptId, canvas + notice + directMessageReference()], [control.promptId, canvas + notice]]) {
+            const original = events.find(event => event.id === id);
+            original.data.transformedContent = `<current_datetime>${original.timestamp}</current_datetime>\n\n${original.data.content}${tail}`;
+        }
+        await writeFile(app.sourceFiles[1], events.map(event => JSON.stringify(event) + "\n").join(""));
+    }
+    if (systemSender) {
+        // Copilot delivered two messages itself; only one has a host-added sender frame. A third uses an unsupported canvas layout.
+        const silent = app.cases.find(row => row.name === "legacy"), framed = app.cases.find(row => row.name === "human");
+        repairItems.push(silent, framed);
+        unsupportedId = framed.promptId;
+        const events = (await readFile(app.sourceFiles[1], "utf8")).trim().split("\n").map(JSON.parse);
+        for (const id of [item.promptId, silent.promptId]) events.find(event => event.id === id).data.source = "system";
+        const original = events.find(event => event.id === framed.promptId);
+        original.data.transformedContent = `<current_datetime>${original.timestamp}</current_datetime>\n\n${original.data.content}`
+            + "\n\n<canvas-context>\nInvented canvas.\n</canvas-context>\n\n<system_reminder>\nThe user mentioned images and they have been attached to this message in the order they were mentioned.\n</system_reminder>";
+        await writeFile(app.sourceFiles[1], events.map(event => JSON.stringify(event) + "\n").join(""));
+    }
     if (senderPair) {
         const marked = app.cases.find(row => row.name === "legacy");
         repairItems.push(marked);
@@ -163,9 +191,11 @@ async function setup(t, variant = "direct", { checkpointCompanion = false, absen
     }
     const checkpointFile = path.join(app.context.dataDir, "collector", index.fingerprint, `${app.child}.json`);
     let checkpoint = JSON.parse(await readFile(checkpointFile, "utf8"));
-    const older = { actor: "unknown", basis: linkedPair ? "unsupported-source" : plan || systemContinuation ? "conflicting-source" : "invalid-source" };
-    const olderVersion = systemContinuation ? 4 : legacyIdle || guardedFirst ? 13 : senderPair ? 12 : linkedPair ? 10 : 6;
-    const beforeOrigin = id => senderPair && id !== item.promptId ? { actor: "unknown", basis: "missing-source" } : older;
+    const older = hostNotice ? { actor: "unknown", basis: "unsupported-source", issue: "canvas-layout-v1" }
+        : { actor: "unknown", basis: systemSender ? "system-source" : linkedPair ? "unsupported-source" : plan || systemContinuation ? "conflicting-source" : "invalid-source" };
+    const olderVersion = hostNotice ? 17 : systemSender ? 15 : systemContinuation ? 4 : legacyIdle || guardedFirst ? 13 : senderPair ? 12 : linkedPair ? 10 : 6;
+    const beforeOrigin = id => senderPair && id !== item.promptId ? { actor: "unknown", basis: "missing-source" }
+        : id === unsupportedId ? { actor: "unknown", basis: "unsupported-source" } : older;
     const selectedIds = new Set(repairItems.map(item => item.promptId));
     for (const event of checkpoint.events.filter(event => selectedIds.has(event.id))) {
         if (legacy) { delete event.data.wirePromptAuthorship; delete event.data.wirePromptAuthorshipVersion; }
@@ -397,6 +427,111 @@ test("an origin review explicitly excludes known and unverified authors without 
     assert.equal(unchanged.status, "nothing-qualified");
     assert.deepEqual(unchanged.targets, []);
     assert.deepEqual((await loadBoardState(f.app.context)).evidence, f.state.evidence);
+});
+
+test("a saved v15 system-delivered prompt with a verified sender frame is repaired through review while unverified controls stay unchanged", async t => {
+    const f = await setup(t, "v15-system-sender"), scope = { dataDir: f.app.context.dataDir };
+    const [target, silent, unsupported] = f.origins.map(origin => f.state.evidence.find(r => r.userPrompt.sourceEventId === origin.sourceEventId));
+    assert.deepEqual([target, silent, unsupported].map(r => [r.userPrompt.authorship.basis, r.userPrompt.authorshipVersion]),
+        [["system-source", 15], ["system-source", 15], ["unsupported-source", 15]]);
+    const cli = (...args) => {
+        const reply = spawnSync(process.execPath, [path.resolve("scripts/maintain-prompt-origins.mjs"), "--data-dir", scope.dataDir, ...args], { encoding: "utf8" });
+        assert.equal(reply.status, 0, reply.stderr);
+        return JSON.parse(reply.stdout);
+    };
+    const before = cli("--mode", "list", "--counts-only");
+    assert.deepEqual(Object.fromEntries(before.unverifiedReasons.filter(r => r.version === 15).map(r => [r.reason, r.count])),
+        { "Copilot delivered this without saying whether a person or an agent wrote it.": 2, "WIRE can't read the sender details Copilot saved.": 1 });
+    const catalog = cli("--mode", "list"), batch = catalog.batches.find(b => b.origins.includes(target.userPrompt.sourceEventId));
+    assert.ok(batch, "A saved v15 system-delivered origin is reviewable under the current classifier");
+    assert.deepEqual([...batch.origins].sort(), f.origins.map(o => o.sourceEventId).sort(), "Saved v15 system and format gaps are reviewable");
+    const review = cli("--mode", "review", "--batch", batch.batch);
+    assert.equal(review.authorized, false);
+    assert.deepEqual(review.targets.map(row => [row.prompt.sourceEventId, row.prompt.authorship]),
+        [[target.userPrompt.sourceEventId, { actor: "agent", basis: "host-agent-envelope" }]]);
+    assert.deepEqual(review.unresolved.map(row => [row.sourceEventId, row.authorship.basis, row.observation.source, row.observation.envelope]).sort(), [
+        [silent.userPrompt.sourceEventId, "system-source", "system", "not-recorded"],
+        [unsupported.userPrompt.sourceEventId, "unsupported-source", "not-recorded", "canvas-image-without-reference"]].sort());
+    for (const item of f.app.cases) assert.ok(!JSON.stringify([catalog, review]).includes(item.data.content));
+    assert.deepEqual(await loadBoardState(f.app.context), f.state, "Listing and review write nothing");
+    f.plan.targets = review.targets;
+    await writeFile(f.options.planFile, JSON.stringify(f.plan));
+    f.options.planSha256 = digest(f.plan);
+    const prepared = await runPromptOriginRepair({ ...f.options, mode: "prepare" });
+    assert.deepEqual((await loadBoardState(f.app.context)).evidence, f.state.evidence);
+    await runPromptOriginRepair({ ...f.options, mode: "apply", reviewSha256: prepared.reviewSha256 });
+    const expected = structuredClone(f.state.evidence);
+    for (const alias of review.targets[0].aliases) {
+        const r = expected.find(record => record.scenarioId === alias.scenarioId);
+        Object.assign(alias.field === "origin" ? r.userPrompt : r.followUpPrompts[alias.index],
+            { authorship: { actor: "agent", basis: "host-agent-envelope" }, authorshipVersion: promptAuthorship.version });
+    }
+    await f.app.restart(); await f.app.runtime().collector.collectNow();
+    const after = await loadBoardState(f.app.context);
+    assert.deepEqual(after.evidence, expected);
+    assert.deepEqual(after.exports, f.state.exports);
+    for (const pin of f.plan.preservedFiles) assert.equal(hash(await readFile(path.join(scope.dataDir, pin.path))), pin.sha256);
+    assert.deepEqual(await Promise.all(f.app.sourceFiles.map(file => readFile(file))), f.sourceBytes);
+    const counts = cli("--mode", "list", "--counts-only");
+    assert.deepEqual([counts.interactions, counts.calls], [before.interactions, before.calls]);
+    assert.deepEqual(counts.authors, { ...before.authors, agent: before.authors.agent + 1, unknown: before.authors.unknown - 1 });
+    const browser = await chromium.launch();
+    try {
+        const page = await browser.newPage();
+        for (const [record, label, reason] of [[target, "Agent prompt", null],
+            [silent, "Sender unclear", "Copilot delivered this without saying whether a person or an agent wrote it."],
+            [unsupported, "Sender unclear", "WIRE can't read the sender details Copilot saved."]]) {
+            await page.goto(f.app.runtime().url + "#request?request=" + encodeURIComponent(record.scenarioId));
+            const region = page.locator("#contextSidebar").getByRole("region", { name: label, exact: true });
+            await expect(region.getByLabel("Exact recorded prompt text")).toHaveText(record.userPrompt.text);
+            if (reason) await expect(region.locator(".reader-state")).toHaveText(reason);
+            else await expect(region.locator(".reader-state")).toHaveCount(0);
+        }
+    } finally { await browser.close(); }
+});
+
+test("a saved v17 human prompt hidden by a host notice is repaired through review while a canvas without the direct reference stays unclear", async t => {
+    const f = await setup(t, "v17-host-notice"), scope = { dataDir: f.app.context.dataDir };
+    const [target, control] = f.origins.map(origin => f.state.evidence.find(r => r.userPrompt.sourceEventId === origin.sourceEventId));
+    assert.deepEqual([target, control].map(r => [r.userPrompt.authorship, r.userPrompt.authorshipVersion]),
+        [[{ actor: "unknown", basis: "unsupported-source", issue: "canvas-layout-v1" }, 17], [{ actor: "unknown", basis: "unsupported-source" }, 17]]);
+    const cli = (...args) => {
+        const reply = spawnSync(process.execPath, [path.resolve("scripts/maintain-prompt-origins.mjs"), "--data-dir", scope.dataDir, ...args], { encoding: "utf8" });
+        assert.equal(reply.status, 0, reply.stderr);
+        return JSON.parse(reply.stdout);
+    };
+    const before = cli("--mode", "list", "--counts-only");
+    const catalog = cli("--mode", "list"), batch = catalog.batches.find(b => b.origins.includes(target.userPrompt.sourceEventId));
+    assert.deepEqual([...batch.origins].sort(), f.origins.map(o => o.sourceEventId).sort());
+    const review = cli("--mode", "review", "--batch", batch.batch);
+    assert.equal(review.authorized, false);
+    assert.deepEqual(review.targets.map(row => [row.prompt.sourceEventId, row.prompt.authorship]),
+        [[target.userPrompt.sourceEventId, { actor: "user", basis: "host-direct-input" }]]);
+    assert.deepEqual(review.unresolved.map(row => [row.sourceEventId, row.authorship.basis, row.observation.envelope]),
+        [[control.userPrompt.sourceEventId, "unsupported-source", "canvas-tail-unrecognized"]]);
+    for (const item of f.app.cases) assert.ok(!JSON.stringify([catalog, review]).includes(item.data.content));
+    assert.deepEqual(await loadBoardState(f.app.context), f.state, "Listing and review write nothing");
+    f.plan.targets = review.targets;
+    await writeFile(f.options.planFile, JSON.stringify(f.plan));
+    f.options.planSha256 = digest(f.plan);
+    const prepared = await runPromptOriginRepair({ ...f.options, mode: "prepare" });
+    assert.deepEqual((await loadBoardState(f.app.context)).evidence, f.state.evidence);
+    await runPromptOriginRepair({ ...f.options, mode: "apply", reviewSha256: prepared.reviewSha256 });
+    const expected = structuredClone(f.state.evidence);
+    for (const alias of review.targets[0].aliases) {
+        const r = expected.find(record => record.scenarioId === alias.scenarioId);
+        Object.assign(alias.field === "origin" ? r.userPrompt : r.followUpPrompts[alias.index],
+            { authorship: { actor: "user", basis: "host-direct-input" }, authorshipVersion: promptAuthorship.version });
+    }
+    await f.app.restart(); await f.app.runtime().collector.collectNow();
+    const after = await loadBoardState(f.app.context);
+    assert.deepEqual(after.evidence, expected);
+    assert.deepEqual(after.exports, f.state.exports);
+    for (const pin of f.plan.preservedFiles) assert.equal(hash(await readFile(path.join(scope.dataDir, pin.path))), pin.sha256);
+    assert.deepEqual(await Promise.all(f.app.sourceFiles.map(file => readFile(file))), f.sourceBytes);
+    const counts = cli("--mode", "list", "--counts-only");
+    assert.deepEqual([counts.interactions, counts.calls], [before.interactions, before.calls]);
+    assert.deepEqual(counts.authors, { ...before.authors, user: before.authors.user + 1, unknown: before.authors.unknown - 1 });
 });
 
 test("operators can discover and review a mixed historical author cohort without supplying original-event pins", async t => {

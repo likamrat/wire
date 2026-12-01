@@ -1,11 +1,13 @@
 export function mountTrends({ root, api, time, ux, authorship, modelName, questionControls, createCalendar, mountChart, createTrendPairModel, mountTrendPair, chartDownload, getContext, recordLink, reload, returnToAnalyze, onScopeChange, onSectionChange, onComparePeriods, onUsageReport, hiddenInteraction = () => false }) {
     const doc = root.ownerDocument, ns = "http://www.w3.org/2000/svg";
-    const order = ["problems", "rhythm", "tools", "services", "timing", "authors", "models", "usage"];
+    const order = ["problems", "rhythm", "tools", "services", "timing", "authors", "prompt-size", "models", "usage"];
     const modelDetails = [
         ["partial", "Partial model history"], ["unavailable", "No model recorded"],
         ["unverified", "Model not verified"], ["conflicting", "Conflicting model records"],
     ];
     const families = {
+        "prompt-size": { label: "Prompt size", modes: [["bytes", "kB"], ["characters", "Characters"]],
+            help: "Each author has one daily median. WIRE counts each original prompt once, on its first matching call date in the period. Only complete text counts, including recorded empty messages. A dash means no measurement. For an even number of prompts, the lower middle size is shown." },
         usage: { label: "Token usage", modes: [["tokens", "Tokens"]],
             help: "Each interaction contributes its tokens once, on its first matching call date in this period. A dash means activity without a token count. A tool group includes the whole interaction." },
         authors: { label: "Prompt authors", modes: [["share", "Interactions %"], ["count", "Interactions"]],
@@ -61,7 +63,7 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
     function color(id, family) {
         if (family === "usage" && id === "usage") return "var(--outcome-quantity)";
         if (family === "usage" && id.startsWith("author:")) return authorColors[({"Human":"user","Agent":"agent","Sender unclear":"unknown"})[id.slice(7)]];
-        if (family === "authors") return authorColors[id];
+        if (family === "authors" || family === "prompt-size") return authorColors[id];
         if (family === "services") return `var(--chart-service-${id.toLowerCase()}-label)`;
         if (family === "problems") return "var(--tool-negative-mark)";
         if (family === "rhythm") return "var(--outcome-quantity)";
@@ -97,7 +99,7 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
         return node;
     }
     function sample(id, family) {
-        if (family === "authors") return authorIcon(id);
+        if (family === "authors" || family === "prompt-size") return authorIcon(id);
         const svg = svgNode("svg", { viewBox: "0 0 36 16", class: "trends-sample", "aria-hidden": "true" });
         svg.append(svgNode("line", { x1: 1, x2: 35, y1: 8, y2: 8, stroke: color(id, family), "stroke-width": 3 }));
         return svg;
@@ -142,9 +144,11 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
         ["Dates and evidence", "Which calls contributed to this point?", "Select a date, then open its matching calls. The reader shows the full interaction, which may contain other calls.", "Calls are dated by their recorded start. An undated call cannot be placed on the graph."],
         ["Filters and series", "Why did the total change?", "Filters change which calls are counted. Showing or hiding a line changes only the drawing.", "No matching calls gives a count of zero. With nothing to divide by, a percentage is unavailable."],
         ...order.map(id => [families[id].label, {
+            "prompt-size":"How long were the original prompts each day?",
             problems:"How many interactions had a recorded error?",rhythm:"How many calls started each day?",tools:"How widely or often was a tool used?",
             services:"Which services appeared in calls?",timing:"How long did measured calls take?",authors:"Who wrote the originating prompts?",models:"Which models were recorded?",usage:"How many tokens did these interactions use?",
         }[id],families[id].help,{
+            "prompt-size":"For three prompts of 12, 30 and 90 bytes, the daily size is 30 bytes. Partial or missing prompts stay in the coverage count, not the median.",
             problems:"Two failed calls in one interaction count as one affected interaction that day.",rhythm:"Three calls on Monday and one on Tuesday make Monday’s share 75% if those were the week’s only matching calls.",
             tools:"Three uses of one tool in a single interaction count as three calls but one interaction reached.",services:"One call naming both Mail and Files contributes to both series, but is still one call.",
             timing:"With no qualified interval, the duration is unavailable, not zero milliseconds.",authors:"A human prompt followed by three calls counts as one originating interaction that day.",
@@ -402,7 +406,7 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
         if (id !== "timing" && id !== "usage") {
             const units = el("div", "trends-switch");
             units.setAttribute("role", "group"); units.setAttribute("aria-label", `${spec.label} units`);
-            for (const [value, label] of [["count", "Count"], ["share", id === "rhythm" ? "Share within week" : "Percentage"]]) {
+            for (const [value, label] of id === "prompt-size" ? spec.modes : [["count", "Count"], ["share", id === "rhythm" ? "Share within week" : "Percentage"]]) {
                 const control = button(label, () => {
                     if (!current()) return;
                     card.mode = value === "share" && id === "tools" ? card.percentMode : value;
@@ -456,7 +460,8 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
         });
         const fold = button("Collapse chart", () => toggleCollapsed(card));
         fold.setAttribute("aria-controls",content.id);
-        actions.append(comparison, numbers); titleGroup.append(fold,remove);
+        if (id !== "prompt-size") actions.append(comparison);
+        actions.append(numbers); titleGroup.append(fold,remove);
         const reportQuestion = id === "usage" ? directionButton("Preview this report", () => {
             if (!current() || root.getAttribute("aria-busy") === "true" || failedRead) return;
             onUsageReport({ revision:data.revision, range:{...range}, filters:{...filters}, question:data.usageQuestion, threshold:data.usageThreshold,
@@ -487,7 +492,7 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
         const card = { id, panel, title, periodLabel, expand, collapse, download, content, modes, body, summary, totals, legend, plot, limits,
             point, pointDate, pointScope, pointText, pointSpace, pointActions, evidence, pointKey: "", empty, emptyTitle, emptyDetail, showWeek, visibleDays,
             types, indexModes, indexScope, basis, actions, numbers, remove, fold, gapCalls, indexCollapsed:false, type: id === "usage" ? "lines" : "columns", percentMode: "share",
-            mode: id === "usage" ? "tokens" : id === "timing" ? "both" : "count", hidden: new Set(), selection: null, collapsed: false, key: "", width: 0, height: 0 };
+            mode: id === "prompt-size" ? "bytes" : id === "usage" ? "tokens" : id === "timing" ? "both" : "count", hidden: new Set(), selection: null, collapsed: false, key: "", width: 0, height: 0 };
         card.questions = questions; card.reportQuestion = reportQuestion; cards.set(id, card);
         panel.addEventListener("click", event => {
             // Painting can replace the clicked glyph before this event reaches the row.
@@ -738,12 +743,20 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
     }
     function valueText(value, card) {
         const amount = card.chart.metric(value, card.id, card.mode);
+        if (card.id === "prompt-size") return amount === null ? "–" : card.mode === "characters" ? quantity(amount,"character")
+            : amount < 1000 ? quantity(amount,"byte") : `${(amount / 1000).toFixed(1)} kB`;
         if (card.id === "usage") return amount === null ? "Unavailable" : `${number(amount)} tokens`;
         return amount === null ? "Unavailable" : card.id === "timing" ? `${number(amount)} ms`
             : card.mode === "count" ? number(amount) : `${rate(amount)} (${number(card.id === "tools" && card.mode === "reach" ? value.interactions : value.count)})`;
     }
     function usageCoverage(value) {
         return `${number(value.metered)} of ${number(value.eligible)} ${value.eligible === 1 ? "interaction" : "interactions"} metered`;
+    }
+    function sizeCoverage(values) {
+        const sum = key => values.reduce((n, v) => n + v[key], 0);
+        return [`${number(sum("measured"))} of ${quantity(sum("eligible"), "prompt")} measured`,
+            ...[["partial", "partial"], ["unavailable", "not measured"], ["automatic", "no new message"]]
+                .filter(([key]) => sum(key)).map(([key, label]) => `${number(sum(key))} ${label}`)].join("; ");
     }
     function missingTokens(day,value) {
         if (value.eligible) return "No token count available";
@@ -823,7 +836,7 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
         card.actions.hidden = allCharts;
         card.types.hidden = allCharts || unavailable;
         card.periodLabel.hidden = !allCharts && !collapsed;
-        const unit = mode === "count" ? "count" : "share";
+        const unit = id === "prompt-size" ? mode : mode === "count" ? "count" : "share";
         for (const control of card.indexModes.querySelectorAll("[data-unit]")) control.setAttribute("aria-pressed", String(control.dataset.unit === unit));
         if (card.basis) { card.basis.host.hidden = mode === "count"; card.basis.field.value = mode === "reach" ? "reach" : "share"; }
         for (const control of card.types.children) control.setAttribute("aria-pressed", String(control.dataset.chartType === card.type));
@@ -846,7 +859,7 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
         const key = JSON.stringify(definitions);
         if (card.key !== key) {
             scrub(card.legend); card.key = key;
-            if (["tools", "authors", "services", "models", "timing"].includes(id) || id === "usage" && source.usageQuestion !== "all" && source.usageQuestion) for (const definition of definitions) {
+            if (["tools", "authors", "prompt-size", "services", "models", "timing"].includes(id) || id === "usage" && source.usageQuestion !== "all" && source.usageQuestion) for (const definition of definitions) {
                 const row = el("div", "trends-legend-row"), label = el("label", "trends-series"), check = el("input");
                 label.style.setProperty("--series-color", color(definition.id, id));
                 check.type = "checkbox"; check.dataset.series = definition.id; check.setAttribute("aria-label", `Show ${definition.label}`);
@@ -866,7 +879,7 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
                 card.legend.append(row);
             }
         }
-        const usageMaximum = id === "usage" ? Math.max(.000001, ...definitions.map(amount)) : null;
+        const usageMaximum = ["usage", "prompt-size"].includes(id) ? Math.max(.000001, ...definitions.map(amount)) : null;
         for (const row of card.legend.children) {
             const check = row.querySelector("input"), value = totals.values[id].find(value => value.id === check.dataset.series);
             check.checked = !hidden.has(value.id); row.dataset.hidden = String(!check.checked);
@@ -897,7 +910,8 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
             : id === "models" && totals.missingModels ? `${number(population - totals.missingModels)} of ${quantity(population,"originating interaction")} with a verified model`
             : quantity(population,unitIsInteraction ? "originating interaction" : "dated call");
         if (allCharts && id === "models" && totals.missingModels) limits.push(summary);
-        if (id !== "usage") captions.push(summary + " in this period");
+        if (id === "prompt-size") scopeNotes.push(sizeCoverage(totals.values[id]));
+        else if (id !== "usage") captions.push(summary + " in this period");
         if (id === "problems" && totals.values.problems[0].unknownCalls) scopeNotes.push(unknownOutcomes(totals));
         if (id === "timing" && totals.calls && source.window.count === source.window.totalDays && source.days.length > 1) {
             const active = source.days.filter(d=>d.calls);
@@ -954,7 +968,7 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
     function dayScope(day, card) {
         const usage = day.usagePopulation ?? day.values.usage?.[0];
         const scope = card.id === "usage" ? (usage.eligible ? usageCoverage(usage) : missingTokens(day,{...usage,id:data.usageQuestion === "all" ? "usage" : null}))
-            : card.id === "timing" ? timingScope(day)
+            : card.id === "prompt-size" ? sizeCoverage(day.values[card.id]) : card.id === "timing" ? timingScope(day)
             : ["authors", "models", "problems"].includes(card.id) || card.mode === "reach" ? `${day.interactions} interactions` : `${day.calls} calls`;
         const measure = card.id === "timing" ? "" : `${families[card.id].modes.find(([id]) => id === card.mode)[1]} · `;
         if (card.id === "rhythm" && card.mode === "share") {
@@ -977,6 +991,7 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
             let measure = quantity(ids.size,"matching call");
             if (selected) {
                 if (card.id === "usage") measure = selected.total === null ? missingTokens(day,selected) : `${valueText(selected, card)} · ${usageCoverage(selected)}`;
+                else if (card.id === "prompt-size") measure = `${valueText(selected,card)} · ${sizeCoverage([selected])}`;
                 else if (card.id === "timing") measure = day.timedCalls ? `${valueText(selected, card)} · ${timingScope(day)}` : timingScope(day);
                 else if (card.mode === "count") measure = quantity(selected.count,card.id === "problems" ? "affected interaction" : unit);
                 else {
@@ -989,7 +1004,7 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
             const subject = card.id === "rhythm" || selected?.id === "usage" || card.id === "problems" && card.mode === "count" ? null : selected?.label;
             card.pointText.textContent = [subject, measure,
                 selected && card.hidden.has(selected.id) ? "Hidden in chart" : ""].filter(Boolean).join(" · ");
-            card.evidence.firstChild.textContent = `View ${number(ids.size)} ${ids.size === 1 ? "call" : "calls"}`;
+            card.evidence.firstChild.textContent = `View ${quantity(ids.size, card.id === "prompt-size" ? "prompt" : "call")}`;
             card.evidence.disabled = ids.size === 0;
             card.evidence.hidden = card.id === "usage" && !ids.size;
             return;
@@ -1054,11 +1069,12 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
         if (gap === "unmetered" || gap === "continued" && !day.usagePopulation.activeMetered) detail = "Open a call to see why its interaction has no token count.";
         else if (gap === "continued") detail = day.usagePopulation.activeMetered < day.interactions
             ? "Only some of these interactions have a token count on an earlier date." : "These calls belong to interactions counted on an earlier date.";
-        dialogBody.append(el("p", "muted", `${count} ${detail}`));
+        dialogBody.append(el("p", "muted", subject === "prompt-size" ? `${quantity(ids.size, "original prompt")}.` : `${count} ${detail}`));
         let returnLink = null;
         for (const member of data.members.filter(row => ids.has(row.id))) {
             if (hiddenInteraction(member.scenarioId)) { dialogBody.append(el("p", "trends-evidence-row", "Hidden card")); continue; }
-            const row = el("div", "trends-evidence-row"), link = recordLink(member);
+            const promptReading = subject === "prompt-size";
+            const row = el("div", "trends-evidence-row"), link = recordLink(member, promptReading);
             if (!current()) { for (const attribute of [...link.attributes]) { attribute.value = ""; link.removeAttributeNode(attribute); } scrub(link); return; }
             link.append(ux.icon("forward"));
             const open = event => {
@@ -1072,7 +1088,9 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
             link.addEventListener("click", open, { capture: true });
             link.addEventListener("auxclick", open, { capture: true });
             if (member.id === saved?.member) returnLink = link;
-            row.append(link, el("span", "muted", member.operation)); dialogBody.append(row);
+            row.append(link);
+            if (!promptReading) row.append(el("span", "muted", member.operation));
+            dialogBody.append(row);
         }
         if (returnLink) { dialogBody.scrollTop = saved.top; returnLink.focus({ preventScroll: true }); }
     }
@@ -1111,7 +1129,7 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
         const windowLabel = source.window.count < source.window.totalDays ? ` · Daily rows: ${dayPage()}` : "";
         table.append(el("caption", "", `${families[family].label} · ${formatRange()}${windowLabel}`));
         for (const label of ["Date", ...source.definitions[family].map(value => family === "usage" && value.id === "usage" ? "Tokens" : value.label),
-            ...(family === "usage" ? ["Interactions metered"] : family === "timing" ? ["Calls timed"] : []), "Interactions", "Calls",
+            ...(family === "usage" ? ["Interactions metered"] : family === "prompt-size" ? ["Prompt coverage"] : family === "timing" ? ["Calls timed"] : []), "Interactions", "Calls",
             ...coverage.map(([, label]) => `${label} (interactions)`)]) {
             const cell = el("th");
             if (header.children.length) cell.append(el("span", "trends-column-label", label));
@@ -1125,6 +1143,7 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
                 : family === "timing" && !day.timedCalls ? timingScope(day)
                 : !day.date && family === "rhythm" && card.mode === "share" ? "Not a daily share" : valueText(value, card)));
             if (family === "usage") row.append(el("td","",`${number(day.usagePopulation.metered)} of ${number(day.usagePopulation.eligible)}`));
+            if (family === "prompt-size") row.append(el("td","",sizeCoverage(day.values[family])));
             if (family === "timing") row.append(el("td","",number(day.timedCalls)));
             row.append(el("td", "", number(day.interactions)), el("td", "", number(day.calls)));
             for (const [status, label] of coverage) row.append(modelCoverageCell(card, source, day, status, label, includePeriod));
@@ -1276,7 +1295,7 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
         for (const card of cards.values()) {
             card.chart.withdrawAccess(); card.drawing = null; card.hidden.clear(); card.selection = null; card.key = ""; card.collapsed = card.indexCollapsed = false;
             card.download.hidden = true;
-            card.mode = card.id === "usage" ? "tokens" : card.id === "timing" ? "both" : "count"; card.type = card.id === "usage" ? "lines" : "columns"; card.percentMode = "share";
+            card.mode = card.id === "prompt-size" ? "bytes" : card.id === "usage" ? "tokens" : card.id === "timing" ? "both" : "count"; card.type = card.id === "usage" ? "lines" : "columns"; card.percentMode = "share";
             if (card.gapCalls) {card.gapCalls.hidden=true;scrub(card.gapCalls.firstChild);}
             card.pointKey = "";
             for (const node of [card.periodLabel, card.totals, card.indexScope, card.legend, card.limits, card.pointDate, card.pointText, card.pointSpace, card.evidence.firstChild,
@@ -1550,7 +1569,7 @@ export const trendsStyles = `
 #trendsView[data-layout=index] .trends-series{padding:4px 8px;max-width:100%;width:auto;min-height:44px;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:6px}
 #trendsView[data-layout=index] .trends-series input{accent-color:var(--series-color,var(--toggle-on));margin:0}#trendsView[data-layout=index] .trends-series .trends-sample{display:none}
 #trendsView[data-layout=index] .trends-series-label{white-space:normal;overflow-wrap:anywhere}
-#trendsView[data-layout=index] [data-family=authors] .trends-series{grid-template-columns:auto auto minmax(0,1fr)}
+#trendsView[data-layout=index] :is([data-family=authors],[data-family=prompt-size]) .trends-series{grid-template-columns:auto auto minmax(0,1fr)}
 #trendsView[data-layout=index] .trends-point{display:flex;flex-wrap:wrap;gap:6px 12px;margin:6px 0;padding:4px 8px;background:var(--canvas);border-radius:var(--radius-small)}
 #trendsView[data-layout=index] .trends-point-actions{margin-left:auto}#trendsView[data-layout=index] .trends-point-space{display:none}
 .trends-secondary{border-top:1px solid var(--surface-divider);padding-top:4px;margin-top:8px}.trends-secondary>button{--pill-border:transparent;--pill-fill:transparent;color:var(--muted)}

@@ -42,7 +42,7 @@ test("the app direct-message reference suffix preserves qualified origin without
     assert.deepEqual(extract({ ...metadata, transformedContent: stamp + sender + content + directMessageReference() }).userPrompt.authorship,
         { actor: "agent", basis: "host-agent-envelope" });
     assert.deepEqual(extract({ ...metadata, source: "user", transformedContent: stamp + sender + content + directMessageReference() }).userPrompt.authorship,
-        { actor: "unknown", basis: "conflicting-source" });
+        { actor: "unknown", basis: "conflicting-source", issue: "origin-referent-v1" });
     for (const [source, actor] of [["agent-invented", "agent"], ["system", "unknown"], ["autopilot", "agent"]]) {
         assert.equal(extract({ ...metadata, source, transformedContent }).userPrompt.authorship.actor, actor);
     }
@@ -91,18 +91,26 @@ test("qualified direct messages survive neutral workspace and image framing with
     for (const suffix of [reference, reference + imageReminder, reference + images]) {
         assert.deepEqual(origin(workspace, suffix), { actor: "user", basis: "host-direct-input" });
         assert.deepEqual(origin(sender + workspace, suffix), { actor: "agent", basis: "host-agent-envelope" });
-        assert.deepEqual(origin(sender + workspace, suffix, { source: "user" }), { actor: "unknown", basis: "conflicting-source" });
+        assert.deepEqual(origin(sender + workspace, suffix, { source: "user" }), { actor: "unknown", basis: "conflicting-source", issue: "origin-referent-v1" });
         assert.deepEqual(origin(workspace, suffix, { isAutopilotContinuation: true }), { actor: "agent", basis: "autopilot" });
         assert.deepEqual(origin(workspace, suffix, { source: "unrecognized" }),
             { actor: "unknown", basis: "unsupported-source", issue: "source-value-v1" });
     }
     for (const [prefix, tail, extra] of [
-        [workspace, ""], [workspace, imageReminder], [workspace, reference + imageReminder + imageReminder],
+        [workspace, ""], [workspace, imageReminder],
         [workspace, reference + " altered" + imageReminder], [workspace, reference + images, { attachments: [] }],
         [workspace + workspace, reference], ["<other>Unknown</other>\n\n", reference], [workspace, reference, { messageId: [data.messageId] }],
         [workspace.replace("Invented workspace.", sender), reference],
         [workspace, reference + imageReminder, { content: content + reference }], // Reference is displayed text.
+        [workspace, reference + reference], [workspace, "\n\n" + sender.trim() + reference],
     ]) assert.equal(origin(prefix, tail, extra).actor, "unknown");
+    // Repeated neutral notices beside the app's direct-message reference are framing, not sender evidence.
+    assert.deepEqual(origin(workspace, reference + imageReminder + imageReminder), { actor: "user", basis: "host-direct-input" });
+    // A verified sender frame is not vetoed by host blocks after the original; without origin evidence those blocks stay unsupported.
+    const reminder = "\n\n<system_reminder>\nInvented host reminder.\n</system_reminder>";
+    assert.deepEqual(origin(sender + workspace, reminder), { actor: "agent", basis: "host-agent-envelope" });
+    assert.deepEqual(origin(sender, reminder + "\n\n" + sender.trim()), { actor: "unknown", basis: "invalid-source", issue: "body-boundary-v1" });
+    assert.deepEqual(origin("", reminder), { actor: "unknown", basis: "invalid-source", issue: "body-boundary-v1" });
     assert.deepEqual(origin(workspace, ""), { actor: "unknown", basis: "unsupported-source", issue: "workspace-origin-v1" });
     assert.equal(promptAuthorship.fromEvent({ type: "user.message", timestamp: "2026-10-06T12:00:00Z",
         data: { ...data, transformedContent: stamp + workspace + content + reference } }, { agentCreatedFirstMessage: true }).actor, "unknown");
@@ -123,13 +131,18 @@ test("a canvas before the direct reference and image notice preserves the exact 
         assert.equal(prompt.text, data.content);
         if (actor === "agent") {
             data.source = "user";
-            assert.deepEqual(collectFidelity(events).userPrompt.authorship, { actor: "unknown", basis: "conflicting-source" });
+            assert.deepEqual(collectFidelity(events).userPrompt.authorship, { actor: "unknown", basis: "conflicting-source", issue: "origin-referent-v1" });
             delete data.source;
         }
-        for (const tail of [canvas + canvas + ref + image, ref + canvas + image, canvas + ref + ref + image,
-            canvas.replace("</canvas-context>", "") + ref + image, canvas + ref + image.replace('"attachment":1', '"attachment":2')]) {
+        for (const tail of [canvas + ref + ref + image, canvas.replace("</canvas-context>", "") + ref + image,
+            canvas + ref + image.replace('"attachment":1', '"attachment":2')]) {
             data.transformedContent = body + tail;
             assert.equal(collectFidelity(events).userPrompt.authorship.actor, "unknown");
+        }
+        // With the app's direct-message reference, the order and repetition of opaque canvas blocks are not sender evidence.
+        for (const tail of [canvas + canvas + ref + image, ref + canvas + image]) {
+            data.transformedContent = body + tail;
+            assert.deepEqual(collectFidelity(events).userPrompt.authorship, { actor, basis });
         }
     }
 });
@@ -284,7 +297,7 @@ for (const agentMode of [undefined, "interactive", "plan", "autopilot", "shell"]
     ]) assert.equal(extract({ ...base, transformedContent }).userPrompt.authorship.actor, "unknown");
     assert.equal(extract({ content, transformedContent: stamp + content }).userPrompt.authorship.actor, "unknown", "A typed-looking prefix without host metadata is insufficient");
     assert.deepEqual(extract({ ...base, source: "user", transformedContent: stamp + sender + content }).userPrompt.authorship,
-        { actor: "unknown", basis: "conflicting-source" });
+        { actor: "unknown", basis: "conflicting-source", issue: "origin-referent-v1" });
     assert.equal(extract({ ...base, source: "autopilot", transformedContent: stamp + content }).userPrompt.authorship.actor, "agent");
     assert.equal(extract({ ...base, source: "system", transformedContent: stamp + content }).userPrompt.authorship.actor, "unknown");
     assert.equal(promptAuthorship.fromEvent({ type: "user.message", timestamp: "2026-10-06T12:00:00Z",
@@ -301,10 +314,16 @@ test("a host agent-authored mark identifies the sender, not the user role or the
     for (const data of [{ content }, direct, { ...direct, transformedContent: stamp + content + directMessageReference() }]) {
         assert.deepEqual(read({ ...data, agentAuthored: true }), { actor: "agent", basis: "host-agent-authored" });
     }
-    for (const source of ["system", "user"]) assert.deepEqual(read({ ...direct, agentAuthored: true, source }),
-        { actor: "unknown", basis: "conflicting-source" });
-    assert.deepEqual(read({ ...direct, agentAuthored: true, source: "skill-invented" }),
-        { actor: "unknown", basis: "unsupported-source", issue: "source-value-v1" });
+    // A user source and the agent mark are two origin claims that disagree; a system source only names the delivery.
+    assert.deepEqual(read({ ...direct, agentAuthored: true, source: "user" }), { actor: "unknown", basis: "conflicting-source", issue: "sender-fields-v1" });
+    assert.deepEqual(read({ ...direct, agentAuthored: true, source: "system" }), { actor: "agent", basis: "host-agent-authored" });
+    // Documented SDK send provenance: schedules and automations aren't sent by a person; a command doesn't say who ran it.
+    for (const source of ["schedule-42", "automation-invented"]) assert.deepEqual(read({ ...direct, source }), { actor: "agent", basis: "host-automation" });
+    assert.deepEqual(read({ ...direct, source: "command-invented" }), { actor: "unknown", basis: "unsupported-source", issue: "command-source-v1" });
+    assert.deepEqual(promptAuthorship.portable({ authorship: { actor: "agent", basis: "host-automation" } }), { actor: "agent", basis: "source-agent" });
+    const skill = { type: "user.message", timestamp: "2026-10-06T12:00:00Z", data: { ...direct, agentAuthored: true, source: "skill-invented" } };
+    assert.deepEqual(promptAuthorship.fromEvent(skill), { actor: "unknown", basis: "unsupported-source", issue: "source-value-v1" });
+    assert.equal(extract(skill.data).userPrompt.sourceEventId, undefined, "A hidden skill injection is not the call's prompt");
     assert.deepEqual(read({ ...direct, agentAuthored: "true" }), { actor: "unknown", basis: "invalid-source" });
     assert.deepEqual(read({ content, agentAuthored: false }), { actor: "unknown", basis: "missing-source" });
     assert.deepEqual(read({ ...direct, agentAuthored: false, source: "user" }), { actor: "user", basis: "source-user" });
@@ -383,7 +402,7 @@ test("a timestamp-free steering sender frame identifies only the recorded agent,
     const transformedContent = sender + content;
     assert.deepEqual(extract({ ...data, transformedContent }).userPrompt.authorship, { actor: "agent", basis: "host-agent-envelope" });
     assert.deepEqual(extract({ ...data, source: "user", transformedContent }).userPrompt.authorship,
-        { actor: "unknown", basis: "conflicting-source" });
+        { actor: "unknown", basis: "conflicting-source", issue: "origin-referent-v1" });
     for (const invalid of [
         content, sender + sender + content, sender.replace("00000000-0000-4000-8000-000000000002", "not-an-id") + content,
         "<unknown_context>Invented.</unknown_context>" + transformedContent,
@@ -405,7 +424,7 @@ test("the runtime plan marker is neutral only at the independently observed host
     assert.deepEqual(extract({ ...metadata, transformedContent: stamp + "[[PLAN]] " + sender + content }).userPrompt.authorship,
         { actor: "agent", basis: "host-agent-envelope" });
     assert.deepEqual(extract({ ...metadata, source: "user", transformedContent: stamp + "[[PLAN]] " + sender + content }).userPrompt.authorship,
-        { actor: "unknown", basis: "conflicting-source" });
+        { actor: "unknown", basis: "conflicting-source", issue: "origin-referent-v1" });
     for (const prefix of ["[[PLAN]]\n", "[[PLAN]]", "[PLAN] ", "[[PLAN]] [[PLAN]] ", "Invented: [[PLAN]] "]) {
         assert.equal(extract({ ...metadata, transformedContent: stamp + prefix + sender + content }).userPrompt.authorship.actor, "unknown");
     }
@@ -470,7 +489,7 @@ test("an autopilot mode transition does not hide the recorded agent sender or tu
     const transformedContent = stamp + notice + sender + content;
     assert.deepEqual(extract({ ...data, transformedContent }).userPrompt.authorship, { actor: "agent", basis: "host-agent-envelope" });
     assert.deepEqual(extract({ ...data, source: "user", transformedContent }).userPrompt.authorship,
-        { actor: "unknown", basis: "conflicting-source" });
+        { actor: "unknown", basis: "conflicting-source", issue: "origin-referent-v1" });
     assert.equal(promptAuthorship.fromEvent({ type: "user.message", timestamp: "2026-10-06T12:00:00Z",
         data: { ...data, transformedContent } }, { agentCreatedFirstMessage: true }).actor, "agent");
     assert.deepEqual(extract({ ...data, transformedContent: stamp + notice + content }).userPrompt.authorship,
@@ -577,8 +596,24 @@ test("explicit system context explains unverified author without guessing from h
     const prompt = extract({ source: "system", content: "Invented handoff-style request.",
         transformedContent: "<current_datetime>2026-10-06T12:00:00Z</current_datetime>\nDifferent injected context." }).userPrompt;
     assert.deepEqual(prompt.authorship, { actor: "unknown", basis: "system-source" });
-    assert.match(promptAuthorship.reason(prompt), /system-supplied context/);
+    assert.match(promptAuthorship.reason(prompt), /delivered this message itself.*whether a person or an agent wrote it/);
     assert.match(promptAuthorship.reason({ authorship: { actor: "unknown", basis: "invalid-source" } }), /host message format/);
+});
+
+test("system delivery keeps a verified host sender frame and still yields to competing origin evidence", () => {
+    const content = "Invented relayed request.", stamp = "<current_datetime>2026-10-06T12:00:00Z</current_datetime>\n\n";
+    const frame = "<cross_session_message>\nfrom_session_id: 00000000-0000-4000-8000-000000000002\n</cross_session_message>\n\n";
+    const data = { source: "system", content, messageId: "00000000-0000-4000-8000-000000000001", delivery: "idle",
+        transformedContent: stamp + frame + content };
+    assert.deepEqual(extract(data).userPrompt.authorship, { actor: "agent", basis: "host-agent-envelope" });
+    assert.deepEqual(extract({ ...data, transformedContent: stamp + content }).userPrompt.authorship, { actor: "unknown", basis: "system-source" });
+    assert.deepEqual(extract({ ...data, content: frame + content, transformedContent: stamp + frame + content }).userPrompt.authorship,
+        { actor: "unknown", basis: "system-source" }, "A typed frame inside the displayed text is not sender evidence");
+    // System names the delivery; Copilot's agent-authored mark names the writer, which agrees with the frame.
+    assert.deepEqual(extract({ ...data, agentAuthored: true }).userPrompt.authorship, { actor: "agent", basis: "host-agent-authored" });
+    assert.deepEqual(extract({ ...data, transformedContent: stamp + content, agentAuthored: true }).userPrompt.authorship,
+        { actor: "agent", basis: "host-agent-authored" });
+    assert.deepEqual(extract({ ...data, isAutopilotContinuation: true }).userPrompt.authorship, { actor: "unknown", basis: "conflicting-source" });
 });
 
 test("a system-injected continuation identifies the agent loop, not an idle delivery or a human-looking body", () => {
@@ -586,7 +621,9 @@ test("a system-injected continuation identifies the agent loop, not an idle deli
     const read = extra => extract({ ...data, ...extra }).userPrompt.authorship;
     assert.deepEqual(read({}), { actor: "agent", basis: "autopilot" });
     assert.deepEqual(read({ isAutopilotContinuation: false }), { actor: "unknown", basis: "system-source" });
-    for (const extra of [{ source: "user" }, { agentAuthored: true }, { causalDependencies: [randomUUID()] }, { messageId: randomUUID(),
+    // Two documented fields on the same message disagree; the other combinations can't be reconciled into one sender.
+    assert.deepEqual(read({ source: "user" }), { actor: "unknown", basis: "conflicting-source", issue: "sender-fields-v1" });
+    for (const extra of [{ agentAuthored: true }, { causalDependencies: [randomUUID()] }, { messageId: randomUUID(),
         transformedContent: "<current_datetime>2026-10-06T12:00:00Z</current_datetime>\n\n" + data.content }]) {
         assert.deepEqual(read(extra), { actor: "unknown", basis: "conflicting-source" });
     }
@@ -608,23 +645,25 @@ test("kickoff qualification preserves an uninterpretable envelope instead of inv
 
 test("normalized interaction reading preserves precise parsed author gaps without changing membership", () => {
     let membership, fingerprint;
-    for (const [data, basis] of [
+    for (const [data, basis, issue = basis === "unsupported-source" ? "source-value-v1" : undefined, retainedIssue = issue] of [
         [{ source: "system" }, "system-source"],
         [{}, "missing-source"],
         [{ source: "unsupported-invented-source" }, "unsupported-source"],
-        [{ source: "user", isAutopilotContinuation: true }, "conflicting-source"],
+        [{ source: "user", isAutopilotContinuation: true }, "conflicting-source", null, "sender-fields-v1"],
         [{ isAutopilotContinuation: "true" }, "invalid-source"],
+        [{ messageId: randomUUID(), delivery: "idle", transformedContent: "<current_datetime>2026-10-06T12:00:00Z</current_datetime>\n\n"
+            + "<cross_session_message>Invented copied tag, not author evidence.</cross_session_message>\n\n<canvas-context>unclosed" },
+        "unsupported-source", null, "canvas-layout-v1"],
     ]) {
         const record = extract({ ...data, content: "<cross_session_message>Invented copied tag, not author evidence.</cross_session_message>" });
         const state = { revision: 1, pseudonymKey: "a".repeat(64), evidence: [record], exports: [] };
         const before = structuredClone(state), model = buildAssessmentModel(state);
-        const detail = [...model.details.values()][0];
-        assert.deepEqual(promptAuthorship.read(detail.interaction.message), { actor: "unknown", basis,
-            ...(basis === "unsupported-source" ? { issue: "source-value-v1" } : {}) });
-        assert.equal(promptAuthorship.reason(detail.interaction.message), promptAuthorship.reason(record.userPrompt));
+        const detail = [...model.details.values()][0], saved = { authorship: { actor: "unknown", basis, ...(issue ? { issue } : {}) } };
+        assert.deepEqual(promptAuthorship.read(record.userPrompt), { actor: "unknown", basis, ...(retainedIssue ? { issue: retainedIssue } : {}) });
+        assert.deepEqual(promptAuthorship.read(detail.interaction.message), saved.authorship);
+        assert.equal(promptAuthorship.reason(detail.interaction.message), promptAuthorship.reason(saved));
         if (basis === "unsupported-source") {
-            assert.equal(reportPromptOriginReason(record.userPrompt, { presentation: { originExplanationVersion: 1 } }),
-                promptAuthorship.reason(record.userPrompt));
+            assert.equal(reportPromptOriginReason(saved, { presentation: { originExplanationVersion: 1 } }), promptAuthorship.reason(saved));
             assert.doesNotMatch(JSON.stringify(record), /unsupported-invented-source/);
         }
         assert.equal(detail.interaction.message.origin, "recorded-unverified");
@@ -1252,7 +1291,7 @@ test("real collector retains author evidence, qualifies kickoffs and survives re
     for (const item of app.cases) {
         const record = state.evidence.find(record => record.scenarioId === item.scenarioId);
         assert.ok(record, item.name);
-        assert.deepEqual(record.userPrompt.authorship, { actor: item.actor, basis: item.basis }, item.name);
+        assert.deepEqual(record.userPrompt.authorship, { actor: item.actor, basis: item.basis, ...(item.issue ? { issue: item.issue } : {}) }, item.name);
         assert.equal(record.userPrompt.text, item.data.content, item.name);
         assert.equal(record.toolCalls[0].toolCallId, item.callId);
     }
@@ -1261,8 +1300,8 @@ test("real collector retains author evidence, qualifies kickoffs and survives re
         const detail = model.details.get(item.interactionRef);
         const prompt = state.evidence.find(record => record.scenarioId === item.scenarioId).userPrompt;
         assert.ok(["user", "agent", "recorded-unverified"].includes(detail.interaction.message.origin));
-        assert.deepEqual(detail.interaction.message.authorship, prompt.authorship);
-        assert.equal(promptAuthorship.reason(detail.interaction.message), promptAuthorship.reason(prompt));
+        assert.deepEqual(detail.interaction.message.authorship, promptAuthorship.portable(prompt));
+        assert.equal(promptAuthorship.reason(detail.interaction.message), promptAuthorship.reason({ authorship: promptAuthorship.portable(prompt) }));
         assert.equal(detail.interaction.message.association, "nearest-preceding");
     }
     await app.restart();

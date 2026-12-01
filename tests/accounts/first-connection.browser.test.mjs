@@ -18,7 +18,7 @@ import { createCollector } from "../../lib/collector.mjs";
 import { buildAssessmentModel } from "../../lib/assessment-read-model.mjs";
 import { metadata174Schema } from "../collection/copilot-metadata-fixture.mjs";
 import { createProfileSource, profilePNG } from "../collection/source-profile-fixture.mjs";
-import { privateFixture, navigateMain, navigateSettings, chooseTheme, openSourceEditor, selectActivityOption } from "../support/helpers.mjs";
+import { privateFixture, navigateMain, navigateSettings, chooseTheme, openSourceEditor, selectActivityOption, tokenPairTotal } from "../support/helpers.mjs";
 import { prepareLandingReport, clickReportOption } from "../reports/report-journey-helpers.mjs";
 
 const proofs = process.env.WIRE_FIRST_CONNECTION_PROOFS;
@@ -221,7 +221,8 @@ for (const origin of ["cli-windows", "cli-wsl"]) test(`repair one already-consum
     await expect(dialog).toContainText("Token count saved");
     assert.deepEqual(await pins(), before);
     await page.goto("about:blank"); await restart(); await page.goto(runtime.url); await ready(page); await open();
-    await expect(reader).toContainText(`${expected} tokens · 2 model calls`);
+    await expect.poll(() => tokenPairTotal(reader.locator(".usage-headline"))).toBe(expected);
+    await expect(reader.locator(".usage-scope")).toContainText("Across 2 model requests");
     const [measured] = (await loadBoardState(context)).evidence;
     assert.equal(measured.sourceOrigin, origin);
     // Saving model tokens did not repair the call. Only the separate saved-call review may do that.
@@ -418,7 +419,7 @@ for (const frontend of ["react", "bundled"]) test(`one interaction checks its ap
         await page.locator("#usageCountCheck").click();
     }
     await expect(page.locator("#usageCountTitle")).toHaveText("Token count saved"); await close.click();
-    await expect(reading).toContainText("1,198,219 tokens");
+    await expect.poll(() => tokenPairTotal(reading.locator(".usage-headline"))).toBe(1198219);
     const stale = await otherPanel("/api/usage-records/confirm", { source: "chat-log", operationId: other.operationId, confirmed: true });
     assert.equal(stale.status(), 409);
     assert.equal((await stale.json()).recollection.outcome, "not-saved");
@@ -431,7 +432,7 @@ for (const frontend of ["react", "bundled"]) test(`one interaction checks its ap
     await appendFile(log, JSON.stringify(later) + "\n");
     const again = page.waitForResponse(r => new URL(r.url()).pathname === "/api/collection/now");
     await page.locator("#analyzeRefresh").click(); await again; await ready(page);
-    await expect(await open(text)).toContainText("1,198,219 tokens");
+    const reopened = await open(text); await expect.poll(() => tokenPairTotal(reopened.locator(".usage-headline"))).toBe(1198219);
     await expect(reading.getByRole("button", { name: "Check this chat log" })).toHaveCount(0);
     const saved = await loadBoardState(context);
     assert.equal(saved.evidence.find(r => r.userPrompt.text === text).usageCalls.length, 14);
@@ -455,7 +456,7 @@ for (const frontend of ["react", "bundled"]) test(`one interaction checks its ap
         const unknown = await open("A distinct invented request.");
         await unknown.getByRole("button", { name: "Check this chat log" }).click();
         await expect(page.locator("#usageCountTitle")).toHaveText("No count to save");
-        await expect(page.locator("#usageCountReasons")).toContainText("complete chat log could not be checked");
+        await expect(page.locator("#usageCountReasons")).toContainText("A large entry in the chat log couldn't be identified");
         await expect(save).toBeHidden();
         const old = (await loadBoardState(context)).evidence.find(r => r.userPrompt.text === text);
         assert.equal(old.usageCalls?.length, 14, "An unrelated missing region does not refute an already verified total");
@@ -619,7 +620,7 @@ for (const frontend of ["react", "bundled"]) test(`the interaction reader contin
         await page.goto("about:blank"); await restart(); await page.goto(runtime.url); await ready(page);
         await appendFile(log, JSON.stringify(event("session.info", {})) + "\n");
         await navigateMain(page, "analyze"); await refresh();
-        await oldLink.click(); await expect(page.locator("[data-reader-section=usage]")).toContainText("94 tokens");
+        await oldLink.click(); await expect.poll(() => tokenPairTotal(page.locator("[data-reader-section=usage] .usage-headline"))).toBe(94);
         await page.locator("#closeContextSidebar").click();
         // The same reply delivered past the recorded close is not evidence that the earlier exchange stayed unchanged.
         await appendFile(log, JSON.stringify(activityEvents.find(e => e.type === "assistant.message")) + "\n");
@@ -633,7 +634,7 @@ for (const frontend of ["react", "bundled"]) test(`the interaction reader contin
     const result = await click(finish, "confirm");
     assert.equal(result.phase, "complete"); assert.equal(result.operationId, part.operationId);
     await dialog.getByRole("button", { name: "Close", exact: true }).click();
-    await expect(page.locator("[data-reader-section=usage]")).toContainText("94 tokens");
+    await expect.poll(() => tokenPairTotal(page.locator("[data-reader-section=usage] .usage-headline"))).toBe(94);
     const saved = await read();
     assert.equal(Object.keys(saved.usageRecordCounts.operations).length, 1);
     assert.deepEqual(saved.evidence.find(r => r.scenarioId === sibling.scenarioId), sibling);
@@ -754,7 +755,8 @@ test(`Check this chat log ${kind} a saved large Work IQ result`, { timeout: 3000
     if (consecutive || anotherStep) {
         if (anotherStep) {
             await page.goto("about:blank"); await restart(); await page.goto(runtime.url); await ready(page); await navigateMain(page, "analyze");
-            await expect(page.locator("#activityList").getByRole("link", { name: /^Model tokens: 45/ })).toHaveCount(1);
+            const counted = page.locator("#activityList").getByRole("link", { name: /^Model tokens: input/ });
+            await expect(counted).toHaveCount(1); await expect.poll(() => tokenPairTotal(counted)).toBe(45);
         }
         const [after] = (await loadBoardState(context)).evidence;
         assert.deepEqual(after.toolCalls, before.toolCalls);
@@ -771,7 +773,7 @@ test(`Check this chat log ${kind} a saved large Work IQ result`, { timeout: 3000
         const snapshot = page.waitForResponse(r => new URL(r.url()).pathname === "/api/snapshot" && r.ok());
         await page.locator("#analyzeRefresh").click(); assert.equal((await refreshed).status(), 200); await (await snapshot).finished(); await ready(page);
         await page.locator("#activityList").getByRole("link", { name: "workiq-retrieve: open call" }).click();
-        await expect(page.locator("[data-reader-section=usage]")).toContainText("45 tokens");
+        await expect.poll(() => tokenPairTotal(page.locator("[data-reader-section=usage] .usage-headline"))).toBe(45);
         const closed = callDetails.locator('.reader-call-toggle[aria-expanded="false"]');
         if (await closed.count()) await closed.click();
         await expect(callDetails.locator(".technical-detail")).toContainText(expected);
@@ -830,7 +832,8 @@ for (const duplicateEnd of [false, true]) test(`Check the model receipts around 
     assert.deepEqual((await loadBoardState(context)).evidence, before.evidence);
     await dialog.getByRole("button", { name: "Save count", exact: true }).click(); await expect(dialog).toContainText("Token count saved");
     await page.goto("about:blank"); await restart(); await open();
-    await expect(page.locator("[data-reader-section=usage]")).toContainText("75 tokens · 2 model calls");
+    await expect.poll(() => tokenPairTotal(page.locator("[data-reader-section=usage] .usage-headline"))).toBe(75);
+    await expect(page.locator("[data-reader-section=usage] .usage-scope")).toContainText("Across 2 model requests");
     const [saved] = (await loadBoardState(context)).evidence;
     assert.deepEqual(saved.toolCalls, before.evidence[0].toolCalls);
     assert.equal(saved.toolCalls[0].toolTokenReceipt, undefined); assert.doesNotMatch(JSON.stringify(saved), /OMITTED_RESPONSE_/);
@@ -997,11 +1000,12 @@ for (const [frontend, matching] of [["react", true], ["bundled", false]]) test(`
     }
     await expect(dialog).toContainText("67 tokens across 1 model call"); await save.click(); await expect(dialog).toContainText("Token count saved");
     await page.goto("about:blank"); await restart(); await open();
-    await expect(page.locator("[data-reader-section=usage]")).toContainText("67 tokens · 1 model call");
+    await expect.poll(() => tokenPairTotal(page.locator("[data-reader-section=usage] .usage-headline"))).toBe(67);
+    await expect(page.locator("[data-reader-section=usage] .usage-scope")).toContainText(/Across 1 model request(?!s)/);
     assert.deepEqual((await loadBoardState(context)).evidence.find(r => r.scenarioId === sibling.scenarioId), sibling);
 });
 
-for (const kind of ["matching", "different saved reply", "different recorded model", "additional request in sparse history", "conflicting saved copy"]) test(`Check the last answered turn without a separate completion receipt (${kind})`, { timeout: 30000 }, async t => {
+for (const kind of ["matching", "different saved reply", "different recorded model", "additional request in sparse history", "conflicting saved copy", "unfinished saved reading"]) test(`Check the last answered turn without a separate completion receipt (${kind})`, { timeout: 30000 }, async t => {
     const text = "Find the invented shipping manifest.", model = "example", interactionId = "shipping-run", messageId = "shipping-prompt";
     const reply = (apiCallId, turnId, data) => ({ type: "assistant.message", data: { apiCallId, turnId, model, interactionId, originatingMessageId: messageId, ...data } });
     const receipt = (apiCallId, inputTokens) => ({ type: "session.usage_record", data: { usage: { model, interactionId, apiCallId, inputTokens, outputTokens: 2 } } });
@@ -1050,6 +1054,10 @@ for (const kind of ["matching", "different saved reply", "different recorded mod
                 checkpoint.events.splice(checkpoint.events.findIndex(e => e.id === final.id), 0, extra);
                 delete checkpoint.events.find(e => e.id === activityEvents[1].id).data.wireOriginalModel;
             }
+            if (kind === "unfinished saved reading") {
+                checkpoint.cursor = index.sources[id].cursor = { ...checkpoint.cursor, offset: checkpoint.cursor.offset - 1, backlogBytes: 1 };
+                await writeFile(path.join(dir, "index.json"), JSON.stringify(index));
+            }
             await writeFile(file, JSON.stringify(checkpoint));
         } });
     const open = async () => {
@@ -1076,12 +1084,14 @@ for (const kind of ["matching", "different saved reply", "different recorded mod
         if (kind === "additional request in sparse history") await expect(dialog).toContainText("another model request");
         if (kind === "different recorded model") await expect(dialog).toContainText("different models");
         if (kind === "conflicting saved copy") await expect(dialog).toContainText("Saved copies of this interaction don't agree");
+        if (kind === "unfinished saved reading") await expect(dialog).toContainText("WIRE is still reading this chat, so the log wasn't opened.");
         assert.deepEqual((await loadBoardState(context)).evidence, before.evidence); return;
     }
     await expect(dialog).toContainText("95 tokens across 2 model calls");
     await dialog.getByRole("button", { name: "Save count", exact: true }).click(); await expect(dialog).toContainText("Token count saved");
     await page.goto("about:blank"); await restart(); await page.goto(runtime.url); await ready(page); await open();
-    await expect(reader).toContainText("95 tokens · 2 model calls");
+    await expect.poll(() => tokenPairTotal(reader.locator(".usage-headline"))).toBe(95);
+    await expect(reader.locator(".usage-scope")).toContainText("Across 2 model requests");
     const saved = await loadBoardState(context);
     const changed = saved.evidence.filter(r => r.usageCalls?.length);
     assert.deepEqual(changed.map(r => r.scenarioId), ["a-shipping-copy"], "One-chat Save changes only the opened copy");
@@ -1302,8 +1312,10 @@ test("enforced React activity caps the home preview while keeping the full reque
 test("fresh enforced entry dismisses once and reaches real retained activity through the existing source approval", { timeout: 60000 }, async t => {
     const { page, runtime, context, mutations } = await setup(t, { frontend: "react" });
     await page.goto(runtime.url); await ready(page);
-    await expect(page.locator("#firstConnectionWelcome")).toBeVisible();
-    await expect(page.locator("#welcomeReviewSource")).toBeFocused();
+    const welcome = page.getByRole("dialog", { name: "Connect your Copilot history" });
+    const review = welcome.getByRole("button", { name: "Review and connect" });
+    await expect(welcome.getByRole("heading", { name: "Connect your Copilot history" })).toBeFocused();
+    await expect(review).toHaveCSS("outline-style", "none");
     await expect(page.locator("#homeView")).toBeHidden();
     assert.equal((await runtime.collector.status()).config, null);
     assert.equal(mutations.length, 0);
@@ -1313,6 +1325,13 @@ test("fresh enforced entry dismisses once and reaches real retained activity thr
         return [...range.getClientRects()].filter(rect => rect.width).length;
     }), 1, "The welcome sentence fits one desktop line without clipping or smaller type.");
     await capture(page, "welcome-desktop");
+    await page.keyboard.press("Tab");
+    await expect(welcome.getByRole("button", { name: "Close welcome" })).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(review).toBeFocused();
+    assert.deepEqual(await review.evaluate(button => [getComputedStyle(button).outlineStyle,
+        getComputedStyle(button, "::before").outlineStyle]), ["none", "solid"],
+    "Keyboard focus outlines the painted button rather than its larger hit area.");
     await page.keyboard.press("Escape");
     await expect(page.locator("#firstConnectionReview")).toBeFocused();
     await expect(page.locator("#firstConnectionTitle")).toHaveText("Not connected");
@@ -1585,13 +1604,16 @@ async function tokenRecordChat(t, { repeatedSteering = false, twoRequestsInRound
         await page.locator("#analyzeRefresh").click(); await collected; await ready(page);
     };
     // Refresh, wait for the card's own value, then read the reader: card links go stale mid-refresh.
-    const tokens = async card => {
+    // A number is the interaction total: the card's and reader's Input + Output must both add up to it.
+    const tokens = async total => {
         await refresh();
         const field = page.locator("#activityList").getByRole("link", { name: /^Model tokens:/ });
-        await expect(field).toHaveText(card);
+        if (total === "Unavailable") await expect(field).toHaveText(total);
+        else await expect.poll(() => tokenPairTotal(field)).toBe(total);
         await field.click();
         const reading = page.getByRole("dialog", { name: "Interaction" }).getByRole("region", { name: "Token usage" });
         await expect(reading).toBeVisible();
+        if (total !== "Unavailable") assert.equal(await tokenPairTotal(reading.locator(".usage-headline")), total);
         const shown = (await reading.innerText()).replace(/\s+/g, " ");
         await page.locator("#closeContextSidebar").click();
         return shown;
@@ -1659,12 +1681,16 @@ test("Copilot's token records start on for a new source but stay unread until ap
     await expect(page.locator("#sourceUsageRecordsState")).toHaveText("On");
     await expect(page.locator("#sourceUsageRecordsFile")).toHaveText(recordsFile);
     await expect(page.locator("#sourceCommit")).toBeHidden();
-    assert.equal(await tokens("Unavailable"), unread, "A chat WIRE already read is not recounted until it changes");
+    // Only the Check this chat log help changes once the records are approved; the chat isn't recounted.
+    assert.equal(await tokens("Unavailable"), unread.replace("Reads this chat for", "Reads this chat, and if needed its rows in Copilot's approved token records, for"),
+        "A chat WIRE already read is not recounted until it changes");
 
     await later(20000);
-    const counted = await tokens(/11,400/);
-    assert.match(counted, /11,400/);
-    assert.match(counted, /Counted from the Copilot app's own per-call usage records/);
+    const counted = await tokens(11400);
+    assert.match(counted, /^Input tokens 11,000 Output tokens 400 Across 2 model requests/);
+    await expect(page.locator("#activityList .usage-chip .token-pair")).toHaveText("Input 11,000 Output 400");
+    await expect(page.locator("#activityList .usage-chip-note")).toHaveCount(0, { message: "App usage records with no sub-agent rows need no coverage note" });
+    assert.match(counted, /counted from the Copilot app's own usage records/);
 
     await navigateMain(page, "settings"); await openSourceEditor(page);
     await swtch.click(); await expect(swtch).not.toBeChecked();
@@ -1685,8 +1711,8 @@ test("Copilot's token records start on for a new source but stay unread until ap
     await expect(page.getByRole("button", { name: "Approve token records", exact: true })).toBeHidden();
     indexed(index => usage(index, 0, 7000, 50, 6000, 0, reply(activityEvents, "b")));
     await later(30000);
-    const kept = await tokens(/11,400/);
-    assert.match(kept, /11,400/, "Turning records off neither rereads the changed file nor removes the counted total");
+    const kept = await tokens(11400);
+    assert.equal(kept, counted, "Turning records off neither rereads the changed file nor removes the counted total");
 });
 
 test("leaving token records on at first connection binds the grant to the identified account and file", { timeout: 60000 }, async t => {
@@ -1833,7 +1859,8 @@ test("Call details attributes model usage only to tools the model could have sta
         } });
     await page.goto(runtime.url); await ready(page); await navigateMain(page, "analyze");
     await page.locator("#activityList .request-row").filter({ hasText: text }).getByRole("link", { name: /^Model tokens:/ }).click();
-    await expect(page.locator("[data-reader-section=usage]")).toContainText("48 tokens · 2 model calls");
+    await expect.poll(() => tokenPairTotal(page.locator("[data-reader-section=usage] .usage-headline"))).toBe(48);
+    await expect(page.locator("[data-reader-section=usage] .usage-scope")).toContainText("Across 2 model requests");
     for (const [id, service] of [["earlier", 3], ["same-turn", 5], ["other-turn", 7]]) {
         const row = page.locator(`.reader-call-row[data-tool-call-id="${id}"]`);
         const closed = row.locator('.reader-call-toggle[aria-expanded="false"]');
@@ -1892,11 +1919,46 @@ test("Check chats does not offer a subtotal while Copilot is still writing a mod
     assert.deepEqual((await loadBoardState(context)).evidence, afterRefresh.evidence);
     await dialog.getByRole("button", { name: "Count 1 interaction", exact: true }).click();
     await expect(dialog).toContainText("Tokens counted"); await dialog.getByRole("button", { name: "Close", exact: true }).click();
-    assert.match(await tokens(/11,900/), /11,900 tokens · 3 model calls/);
+    assert.match(await tokens(11900), /Across 3 model requests/);
     const saved = (await loadBoardState(context)).evidence[0];
     await appendFile(journal, line("session.info", 23000, { message: "Later status" }) + '\n{"type":');
-    assert.match(await tokens(/11,900/), /11,900 tokens · 3 model calls/);
+    assert.match(await tokens(11900), /Across 3 model requests/);
     assert.deepEqual((await loadBoardState(context)).evidence[0].usageCalls, saved.usageCalls, "An unfinished entry alone doesn't contest a previously verified total");
+});
+
+test("Check this chat log reads Copilot's token records only once approved and saves that count", { timeout: 90000 }, async t => {
+    const { page, context, runtime, refresh, tokens } = await tokenRecordChat(t);
+    await page.goto(runtime.url); await ready(page); await page.locator("#welcomeReviewSource").click();
+    const grant = page.getByRole("switch", { name: "Token records", exact: true });
+    await grant.uncheck(); await page.locator("#connectCollection").click();
+    await expect(page.locator("#settingsMessage")).toHaveText("Source approved.");
+    const dialog = page.locator("#usageCountDialog"), boundary = page.locator("#usageCountBoundary");
+    const opener = async prompt => {
+        await refresh();
+        await page.locator("#activityList .request-row").filter({ hasText: prompt }).getByRole("link", { name: /^Model tokens: Unavailable/ }).click();
+        return page.locator("[data-reader-section=usage]").getByRole("button", { name: "Check this chat log" });
+    };
+    const text = "Summarize the invented launch notes.", before = await loadBoardState(context);
+    let check = await opener(text);
+    await expect(check).toHaveAccessibleDescription("Reads this chat for a missing token count. Checking doesn't save anything.");
+    await check.click();
+    await expect(dialog).toContainText("The log does not establish a complete model count for this interaction.");
+    await expect(boundary).toHaveText(/It won't open Copilot's separate token records file\.$/);
+    await expect(dialog.getByRole("button", { name: "Save count" })).toBeHidden();
+    await dialog.getByRole("button", { name: "Close", exact: true }).click();
+    assert.deepEqual((await loadBoardState(context)).evidence, before.evidence);
+
+    await navigateMain(page, "settings"); await openSourceEditor(page);
+    await grant.check(); await page.locator("#connectCollection").click();
+    await expect(page.locator("#settingsMessage")).toHaveText("Token records approved.");
+    check = await opener(text);
+    await expect(check).toHaveAccessibleDescription(/and if needed its rows in Copilot's approved token records/);
+    await check.click();
+    await expect(dialog).toContainText("11,400 tokens");
+    await expect(boundary).toHaveText(/If the log can't establish this prompt's total, it reads only this chat's rows in Copilot's approved token records file\.$/);
+    await dialog.getByRole("button", { name: "Save count" }).click();
+    await expect(dialog).toContainText("Token count saved"); await dialog.getByRole("button", { name: "Close", exact: true }).click();
+    assert.match(await tokens(/11,400/), /Counted from the Copilot app's own per-call usage records/);
 });
 
 test("Settings counts one original interaction when two saved copies share its accounting rows", async t => {
@@ -1919,7 +1981,7 @@ test("Settings counts one original interaction when two saved copies share its a
     const saved = await loadBoardState(context);
     assert.deepEqual(Object.values(saved.usageRecordCounts.operations).map(op => op.counts), [{ interactions: 1, chats: 1, tokens: 11400, refused: 0 }]);
     assert.deepEqual(saved.evidence[0].usageCalls, saved.evidence[1].usageCalls);
-    assert.match(await tokens(/11,400/), /11,400 tokens · 2 model calls/);
+    assert.match(await tokens(11400), /Across 2 model requests/);
     await replaceEvidence(context, () => ({ records: [saved.evidence[0], copy] }));
     await navigateMain(page, "settings"); await navigateSettings(page, "connection"); await check.click();
     await expect(dialog).toContainText("No interaction without a total was found");
@@ -1964,7 +2026,9 @@ test("a delegated charge cannot be credited to a prompt recorded the following d
     await expect(dialog).toContainText("12,300 tokens"); assert.deepEqual((await loadBoardState(context)).evidence, before.evidence);
     await dialog.getByRole("button", { name: "Count 1 interaction", exact: true }).click(); await expect(dialog).toContainText("Tokens counted");
     await dialog.getByRole("button", { name: "Close", exact: true }).click();
-    assert.match(await tokens(/12,300/), /12,300 tokens · 3 model calls.*including 1 sub-agent call/);
+    assert.match(await tokens(12300), /^Input tokens 11,800 Output tokens 500 Across 3 model requests, including 1 by a sub-agent, counted from the Copilot app's own usage records/);
+    await expect(page.locator("#activityList .usage-chip .token-pair")).toHaveText("Input 11,800 Output 500");
+    await expect(page.locator("#activityList .usage-chip-note")).toHaveText("Includes 1 sub-agent request");
     setChargeTime(previousDay); await later(40000);
     assert.ok((await tokens("Unavailable")).includes(reason));
     const [after] = (await loadBoardState(context)).evidence;
@@ -1989,7 +2053,7 @@ test("the accounting file must cover both model requests in one round before it 
     assert.deepEqual((await loadBoardState(context)).evidence, [before]);
     await dialog.getByRole("button", { name: "Count 1 interaction", exact: true }).click();
     await expect(dialog).toContainText("Tokens counted"); await dialog.getByRole("button", { name: "Close", exact: true }).click();
-    assert.match(await tokens(/12,250/), /12,250 tokens · 3 model calls/);
+    assert.match(await tokens(12250), /Across 3 model requests/);
     assert.deepEqual((await loadBoardState(context)).evidence[0].toolCalls, before.toolCalls);
     indexed(index => assert.equal(index.prepare("DELETE FROM assistant_usage_events WHERE session_id=? AND created_at=?")
         .run(sessionId, new Date(base + 7504).toISOString()).changes, 1));
@@ -2003,11 +2067,11 @@ test("a saved accounting total no longer belongs to a prompt that Copilot's turn
     const { page, context, runtime, sessionId, indexed, later, tokens, journal, base } = await tokenRecordChat(t);
     await page.goto(runtime.url); await ready(page); await page.locator("#welcomeReviewSource").click();
     await page.locator("#connectCollection").click(); await expect(page.locator("#settingsMessage")).toHaveText("Source approved.");
-    assert.match(await tokens(/11,400/), /Counted from the Copilot app's own per-call usage records/);
+    assert.match(await tokens(11400), /counted from the Copilot app's own usage records/);
     const [before] = (await loadBoardState(context)).evidence;
     await appendFile(journal, JSON.stringify({ type: "assistant.turn_start", id: randomUUID(), ephemeral: true,
         timestamp: new Date(base + 35000).toISOString(), data: { turnId: "observer-turn" } }) + "\n");
-    assert.match(await tokens(/11,400/), /Counted from the Copilot app's own per-call usage records/, "An observer entry cannot reopen an answered model round");
+    assert.match(await tokens(11400), /counted from the Copilot app's own usage records/, "An observer entry cannot reopen an answered model round");
     indexed(db => {
         assert.equal(db.prepare("UPDATE turns SET user_message = ? WHERE session_id = ? AND turn_index = 0").run("An unrelated invented prompt.", sessionId).changes, 1);
     });
@@ -2078,10 +2142,10 @@ test("Count tokens in chats already read checks first, counts only after a separ
     await expect(page.locator("#usageCountTitle")).toHaveText("Tokens counted");
     await expect(page.locator("#usageCountStatus")).toHaveText("Counted 1 interaction in 1 chat · 11,400 tokens. Saved reports are unchanged.");
     await page.locator("#usageCountClose").click();
-    const counted = await tokens(/11,400/);
-    assert.match(counted, /Counted from the Copilot app's own per-call usage records/);
+    const counted = await tokens(11400);
+    assert.match(counted, /counted from the Copilot app's own usage records/);
     await page.reload(); await ready(page);
-    assert.match(await tokens(/11,400/), /Counted from the Copilot app's own per-call usage records/, "Reload and the next collection keep the total");
+    assert.match(await tokens(11400), /counted from the Copilot app's own usage records/, "Reload and the next collection keep the total");
 
     // A second exchange collected while records were off is the next chat already read.
     await records(false);
@@ -2522,7 +2586,76 @@ test("each approved source shows Running or Paused with its own switch; a found 
     await tokens.click(); await ready(page);
     await expect(page.locator("#activityList .request-row")).toHaveCount(1);
     await expect(page.locator("#activityList .request-row")).toContainText("Read the invented CLI schedule.");
-    await expect(page.locator("#activityList").getByRole("link", { name: /^Model tokens: 43/ })).toHaveCount(1);
+    const counted = page.locator("#activityList").getByRole("link", { name: /^Model tokens: input/ });
+    await expect(counted).toHaveCount(1); await expect.poll(() => tokenPairTotal(counted)).toBe(43);
     await page.goBack(); await ready(page);
     await expect(windows.locator(".source-run-state")).toHaveText("Collection paused");
+});
+for (const observed of ["while Copilot writes", "read once", "after another exchange's delayed receipt", "after a shared run's earlier receipt", "after another prompt's later turn"]) test(`Model tokens shows a response in progress only from entries Copilot adds to that response (${observed})`, { timeout: 45000 }, async t => {
+    const text = "Collect the invented vendor links.", model = "example", interactionId = "vendor-run", messageId = "vendor-prompt", turnId = "vendor-turn";
+    const at = (e, n) => ({ ...e, id: randomUUID(), timestamp: new Date(Date.now() - 20000 + n * 100).toISOString() });
+    const reply = (apiCallId, data, run = interactionId, message = messageId, turn = turnId) => ({ type: "assistant.message", data: { apiCallId, turnId: turn, model, interactionId: run, originatingMessageId: message, ...data } });
+    const receipt = (apiCallId, inputTokens, run = interactionId) => ({ type: "session.usage_record", data: { usage: { model, interactionId: run, apiCallId, inputTokens, outputTokens: 5 } } });
+    // An earlier, completed exchange in the same chat; in one case Copilot reused this response's run ID for it.
+    const earlierRun = observed === "after a shared run's earlier receipt" ? interactionId : "roster-run";
+    const earlier = [{ type: "user.message", data: { content: "Open the invented roster.", messageId: "roster-prompt", interactionId: earlierRun, delivery: "idle" } },
+        { type: "assistant.turn_start", data: { turnId: "roster-turn" } }, reply("roster", { phase: "final_answer", toolRequests: [] }, earlierRun, "roster-prompt", "roster-turn"),
+        receipt("roster", 30, earlierRun), { type: "assistant.turn_end", data: { turnId: "roster-turn" } }];
+    const opening = [{ type: "user.message", data: { content: text, messageId, interactionId, delivery: "idle" } }, { type: "assistant.turn_start", data: { turnId } },
+        reply("first", { toolRequests: [{ toolCallId: "first-fetch" }] }), { type: "tool.execution_start", data: { toolCallId: "first-fetch", turnId, toolName: "workiq-fetch", arguments: {} } },
+        { type: "tool.execution_complete", data: { toolCallId: "first-fetch", success: true } }, receipt("first", 40)];
+    const more = [reply("second", { toolRequests: [{ toolCallId: "second-fetch" }] }),
+        { type: "tool.execution_start", data: { toolCallId: "second-fetch", turnId, toolName: "workiq-fetch", arguments: {} } },
+        { type: "tool.execution_complete", data: { toolCallId: "second-fetch", success: true } }, receipt("second", 50)];
+    const end = [reply("answer", { phase: "final_answer", toolRequests: [] }), receipt("answer", 20), { type: "assistant.turn_end", data: { turnId } }];
+    // A late copy of the earlier exchange's charge: it names that run and request, not this response.
+    const unrelated = receipt("roster", 30, earlierRun);
+    const initial = [...earlier, ...(observed === "read once" ? [...opening, ...more] : opening)].map(at);
+    const { page, runtime, sessionRoot, sessionId } = await setup(t, { frontend: "react", profile: true, legacySource: true, activityEvents: initial,
+        beforeStart: async ctx => { const collector = await createCollector(ctx, { timers: false }); try { await collector.collectNow(); } finally { await collector.close(); } } });
+    const log = path.join(sessionRoot, sessionId, "events.jsonl"), reader = page.locator("[data-reader-section=usage]");
+    const chip = () => page.locator("#activityList .request-row").filter({ hasText: text }).getByRole("link", { name: /^Model tokens:/ });
+    const refresh = async () => {
+        const collected = page.waitForResponse(r => new URL(r.url()).pathname === "/api/collection/now");
+        await page.locator("#analyzeRefresh").click(); await collected; await ready(page);
+    };
+    const append = events => appendFile(log, events.map((e, n) => JSON.stringify(at(e, 300 + n))).join("\n") + "\n");
+    const read = async (name, sentence, check) => {
+        await expect(chip()).toHaveAccessibleName(`Model tokens: ${name}. Show token details`);
+        await chip().click();
+        if (sentence) await expect(reader).toContainText(sentence);
+        await expect(reader.getByRole("button", { name: "Check this chat log" })).toHaveCount(check ? 1 : 0);
+        await page.locator("#closeContextSidebar").click();
+    };
+    await page.goto(runtime.url); await ready(page); await navigateMain(page, "analyze");
+    if (observed === "after a shared run's earlier receipt" || observed === "after another prompt's later turn") {
+        await append(observed === "after a shared run's earlier receipt" ? [unrelated]
+            : [{ type: "assistant.turn_start", data: { turnId: "roster-late" } }, reply("roster-late", { toolRequests: [] }, earlierRun, "roster-prompt", "roster-late")]);
+        await refresh();
+        await read("Unavailable", null, true);
+        await append(more); await refresh();
+        await read("Response in progress", "WIRE saw Copilot writing this response at", false);
+        return;
+    }
+    if (observed !== "while Copilot writes") {
+        if (observed === "after another exchange's delayed receipt") await append([unrelated]);
+        await refresh();
+        await read("Unavailable", "The log shows the tool request, but not where the interaction ended.", true);
+        return;
+    }
+    await append(more); await refresh();
+    await expect(chip()).toHaveText("Response in progress");
+    await read("Response in progress", "WIRE saw Copilot writing this response at", false);
+    // Nothing new, or only another exchange's entry, is no evidence that the response ended or that it is still being written.
+    await refresh();
+    await read("No count yet", "hasn't seen it end. There's no token count to show yet.", false);
+    await append([unrelated]); await refresh();
+    await read("No count yet", "hasn't seen it end.", false);
+    await append(more.slice(0, 2).map(e => e.type === "assistant.message" ? reply("third", { toolRequests: [{ toolCallId: "third-fetch" }] })
+        : { ...e, data: { ...e.data, toolCallId: "third-fetch" } })); await refresh();
+    await read("Response in progress", "WIRE saw Copilot writing this response at", false);
+    await append([{ type: "tool.execution_complete", data: { toolCallId: "third-fetch", success: true } }, receipt("third", 10), ...end]); await refresh();
+    await expect.poll(() => tokenPairTotal(chip())).toBe(140);
+    await chip().click();
+    await expect.poll(() => tokenPairTotal(reader.locator(".usage-headline"))).toBe(140);
 });

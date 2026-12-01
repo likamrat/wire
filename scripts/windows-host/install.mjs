@@ -8,7 +8,9 @@ import { parseArgs } from "node:util";
 async function install() {
     if (process.platform !== "win32") throw Error("The WIRE Windows host must be installed on native Windows.");
     const { values } = parseArgs({ options: { installation: { type: "string" }, "data-dir": { type: "string" },
-        git: { type: "string" }, port: { type: "string", default: "4000" }, "start-installed": { type: "boolean" } } });
+        git: { type: "string" }, port: { type: "string", default: "4000" }, "start-installed": { type: "boolean" },
+        "development-main": { type: "boolean" } } });
+    if (values["development-main"] && values["start-installed"]) throw Error("A development binding cannot select an installed release launcher.");
     for (const name of ["installation", "data-dir"]) {
         if (!values[name] || !path.isAbsolute(values[name])) throw Error(`Supply an existing absolute --${name} directory.`);
     }
@@ -21,7 +23,8 @@ async function install() {
     if (!path.isAbsolute(gitPath) || path.basename(gitPath).toLowerCase() !== "git.exe") throw Error("Supply the absolute --git path to Git for Windows.");
     const git = await realpath(gitPath);
     if (!run(git, ["--version"]).startsWith("git version ")) throw Error("Git for Windows could not be verified.");
-    const binding = { root, store, port: Number(values.port), git, node: await realpath(process.execPath), installed: values["start-installed"] === true };
+    const binding = { root, store, port: Number(values.port), git, node: await realpath(process.execPath), installed: values["start-installed"] === true,
+        ...(values["development-main"] && { developmentMain: true }) };
     const bridge = new URL("managed.mjs", import.meta.url), source = new URL("WireHost.cs", import.meta.url);
     const id = createHash("sha256").update(JSON.stringify(binding)).update(await readFile(source)).update(await readFile(bridge)).digest("hex").slice(0, 20);
     const appData = await realpath(process.env.LOCALAPPDATA), base = path.join(appData, "WIRE", "WindowsHost");

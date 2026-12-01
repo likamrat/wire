@@ -1320,6 +1320,16 @@ export function mountPeriodComparison({ root, setup = root, toggle, api, time, s
             section.append(choices.host, findings);
             content.append(section);
         }
+        if (a.promptSizes && b.promptSizes && [a,b].some(side => Object.values(side.promptSizes).some(group => group.eligible))) {
+            const section = panel("Prompt size", "compare-prompt-size");
+            const rows = [["user", "Human"], ["agent", "Agent"], ["unknown", "Sender unclear"]].map(([actor, label]) => {
+                const sides = [a.promptSizes[actor], b.promptSizes[actor]];
+                return [label, ...sides.map(s => `${s.measured ? counted(s.bytes.median, "byte") : "Not measured"} (${number(s.measured)} of ${number(s.eligible)} measured)`),
+                    sides.every(s => s.measured) ? `${signed(sides[1].bytes.median - sides[0].bytes.median)} bytes` : "Not comparable"];
+            });
+            section.append(periodReadings("Median size of retained original prompts", ["Prompt author", "Baseline", "Selected", "Change"], rows));
+            content.append(section);
+        }
         if (!readCurrent(started, publication)) return;
         syncOutcomeChoices(value);
         if (!readCurrent(started, publication)) return;

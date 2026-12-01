@@ -37,6 +37,8 @@ test("new author captions do not rewrite originals or reinterpret historical JSO
     Object.assign(record.userPrompt,{text:"Keep the literal words My prompt in this sentence.",authorship:{actor:"user",basis:"source-user"}});
     const bundle=await buildSanitizedBundle([record], "a".repeat(64), {promptMode:"original",formats:["html","markdown","json"]});
     const current=bundle.snapshot, prior=structuredClone(current);
+    delete prior.promptSizeFacts;
+    delete prior.presentation.promptSizeVersion;
     delete prior.presentation.iconVersion;
     const humanV1=structuredClone(prior);
     delete prior.presentation.authorLabelVersion;

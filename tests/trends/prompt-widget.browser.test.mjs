@@ -128,13 +128,13 @@ test("retained origin causes reach the reader without changing author shares or 
     await page.locator("#openChartReference").click();
     await page.locator('#chartReferenceTopics button[data-reference-topic="authors"]').click();
     const summary = page.getByRole("region", { name: "Why the sender is unclear" });
-    await expect(summary).toContainText("WIRE could not match the original prompt to a supported host message layout.");
+    await expect(summary).toContainText("Copilot saved this message in a layout WIRE can't check for a sender.");
     await expect(summary).toContainText("1 interaction (saved rule v10)");
     await expect(summary).toContainText(`View revision ${await page.locator("#promptAuthorSummary").getAttribute("data-revision")}`);
     await page.locator("#analyzeResultsSection").click();
     for (const [index, reason, width, theme] of [
-        [14, "WIRE could not match the original prompt to a supported host message layout.", 1440, "light"],
-        [11, "WIRE does not recognize the host-added context before the original prompt.", 390, "dark"],
+        [14, "Copilot saved this message in a layout WIRE can't check for a sender.", 1440, "light"],
+        [11, "Copilot added context before the prompt that WIRE can't check for a sender.", 390, "dark"],
     ]) {
         await chooseTheme(page, theme);
         await page.setViewportSize({ width, height: 1100 });

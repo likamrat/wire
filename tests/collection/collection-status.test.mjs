@@ -221,6 +221,11 @@ test("entry notices reserve attention for setup, pause, initial import and curre
     assert.equal(error.severity, "error");
     assert.match(error.text, /cannot check.*Retained evidence/);
     assert.doesNotMatch(error.text, /Synthetic private/);
+    const pausedRead = { ...healthy, state: "error", config: { approved: true, enabled: false },
+        error: "Synthetic read refused", lastFailure: { code: "COLLECTION_SOURCE_CHANGED", stage: "source-read", sourceChange: "metadata-read" } };
+    const pausedNotice = model.entry(pausedRead);
+    assert.match(pausedNotice.text, /paused.*Refresh in Analyze/i);
+    assert.doesNotMatch(pausedNotice.text, /automatically|showing saved activity/i);
     const unreadable = model.entry({ ...healthy, historyCoverage: { ...healthy.historyCoverage, unavailable: 10 } });
     assert.equal(unreadable.severity, "error");
     assert.equal(unreadable.issues, true);

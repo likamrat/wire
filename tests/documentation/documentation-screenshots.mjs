@@ -466,7 +466,7 @@ test("capture documentation through the normal renderer with isolated light-them
     await page.getByRole("button", { name: "Show or hide charts", exact: true }).click();
     await page.getByRole("dialog", { name: "Show or hide charts" }).getByRole("button", { name: "Open all charts" }).click();
     await page.getByRole("button", { name: "Collapse all", exact: true }).click();
-    await expect(page.locator(".trends-panel:visible")).toHaveCount(8);
+    await expect(page.locator(".trends-panel:visible")).toHaveCount(9);
     await page.setViewportSize({ width: 1440, height: 1200 });
     await capture("trends-collapsed", { top: true, region: [page.locator("#pageTitle"), page.locator(".trends-panel:visible").last()], pad: 24 });
     await page.setViewportSize({ width: 1440, height: 1000 });
@@ -549,7 +549,6 @@ test("capture first connection and the new-source review with an invented, unapp
     await chooseTheme(page, "light");
     const welcome = page.getByRole("dialog").filter({ has: page.locator("#welcomeReviewSource") });
     await expect(welcome).toBeVisible();
-    await page.evaluate(() => document.activeElement?.blur());
     await capture("first-connection", { locator: welcome });
 
     await page.locator("#welcomeReviewSource").click();

@@ -74,6 +74,38 @@ for the [installed-launcher transition](#updating-wire), not for a fresh clone.
 The installer can be run from a separate reviewed checkout for an existing
 managed v0.1.6 installation; it does not change the selected release or its store.
 
+#### Start a selected development revision
+
+For a **new, separate development installation**, add `--development-main` to
+the Windows host installer command above, with its own empty data directory
+and port. The original clone must already contain a launcher supporting this
+option. On first Start it verifies the clean checkout against official `main`
+and enrolls that installation. Start never selects a newer commit.
+
+After an approved push, finish open work and use **that host's Stop**. Wait
+for it to confirm a clean close. To start the exact approved revision, use
+the executable printed for that binding:
+
+```powershell
+& "<development host>\WIRE.exe" start-main <full-approved-commit>
+```
+
+WIRE requires the selected commit to equal the fetched official `main` tip.
+It stages and checks the build, verifies the tip again, then starts it on the
+original port and store. Open the usual address. A stale selection doesn't
+switch builds. After a successful switch, an ordinary Stop and Start keeps
+that revision, even if `main` has moved. If refused, read the host's reason;
+use ordinary Start for the previous build only if the handoff is settled.
+
+For a terminal-managed development installation, set `WIRE_UPDATE_CHANNEL=main`
+and `WORKIQ_EVIDENCE_DATA_DIR` (the absolute development store path) in the
+launcher's environment. Use `npm start -- --development-main --port PORT`
+for enrollment and ordinary starts, or `npm start -- --start-main FULL_COMMIT
+--port PORT` for the selection. Keep the same account, store and address.
+Neither interface converts an existing release journal or upgrades its
+launcher. In particular, installing a new shortcut does not add this action
+to a v0.1.8 launcher or authorize moving an existing release store.
+
 ### Updating WIRE
 
 On Windows or WSL, in-app updates need a clean standalone clone of the official
