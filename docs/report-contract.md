@@ -530,6 +530,21 @@ Use a current reader for newly saved JSON-only reports. Older readers that
 require the retired field on timing metrics may refuse the newer snapshot.
 Opening an earlier file in the current reader does not rewrite it.
 
+### Original prompt sizes
+
+New reports with GitHub interactions use `presentation.promptSizeVersion: 1` and
+`promptSizeFacts.version: 1`. The per-interaction sizes and author table
+describe the original prompts at preparation, not the masked, omitted or
+edited words. A reader must not recompute them from those copies or add
+sizes to older reports that never recorded them.
+
+For a reader-first update, qualify both directions on actual JSON-only saves:
+the installed reader must open a report written by the bridge, and the bridge
+must open one written by the new writer. Check the original sizes in the
+verified reading, not just the file inventory or download. A separately built
+reader is not the installation's fallback until the supported updater can
+select it and it is actually in place before the new writer.
+
 ### Finding-first reading
 
 Focused reports prepared with `presentation.findingVersion: 1` or `2` use a
