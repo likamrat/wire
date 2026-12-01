@@ -171,6 +171,9 @@ test("a system-delivered prompt keeps its delivery separate from a verified send
     const frame = `<cross_session_message>\nfrom_session_id: ${app.parent}\n</cross_session_message>\n\n`;
     const relayed = prompt("Invented relayed request from another chat.", { source: "system" }, frame);
     const delivered = prompt("Invented system-delivered request.", { source: "system" });
+    // Copilot delivered it, but WIRE can't match its layout; that is WIRE's limit, not proof no sender was named.
+    const unchecked = prompt("Invented system-delivered request in an unrecognized layout.", { source: "system" });
+    unchecked.data.transformedContent += "\n\nInvented trailing host text.";
     const marked = prompt("Invented agent-written request delivered by Copilot.", { source: "system", agentAuthored: true });
     const scheduled = prompt("Invented scheduled request.", { source: "schedule-42" });
     const automated = prompt("Invented automation request.", { source: "automation-invented" });
@@ -180,7 +183,7 @@ test("a system-delivered prompt keeps its delivery separate from a verified send
     // A hidden skill injection between the request and its call is host context, not the prompt that started the work.
     const skill = event("user.message", { content: "Invented skill instructions.", source: "skill-invented", messageId: randomUUID(), delivery: "queued" });
     const unclear = event("user.message", { content: "Invented request without sender details.", messageId: randomUUID(), delivery: "idle" });
-    await writeFile(file, [startup, relayed, ...call(), delivered, ...call(), marked, ...call(), scheduled, ...call(), automated, ...call(),
+    await writeFile(file, [startup, relayed, ...call(), delivered, ...call(), unchecked, ...call(), marked, ...call(), scheduled, ...call(), automated, ...call(),
         command, ...call(), fields, ...call(), human, skill, ...call(), unclear, ...call()].map(e => JSON.stringify(e) + "\n").join(""));
     await app.runtime().collector.collectNow();
     const state = await loadBoardState(app.context);
@@ -190,6 +193,7 @@ test("a system-delivered prompt keeps its delivery separate from a verified send
     for (const [e, actor, basis, name, why, issue] of [
         [relayed, "agent", "host-agent-envelope", "Agent prompt", null],
         [delivered, "unknown", "system-source", "Sender unclear", "Copilot delivered this without saying whether a person or an agent wrote it."],
+        [unchecked, "unknown", "system-source", "Sender unclear", "Copilot delivered this itself, and WIRE couldn't check what the model received for a sender.", "delivery-layout-v1"],
         [marked, "agent", "host-agent-authored", "Agent prompt", null],
         [scheduled, "agent", "host-automation", "Agent prompt", null],
         [automated, "agent", "host-automation", "Agent prompt", null],
@@ -326,6 +330,79 @@ test("a reply naming hidden skill context opens the run's own prompt, or no orig
     }
 });
 
+test("a sub-agent's Work IQ call stays with the prompt whose request spawned it, through recorded IDs only", async t => {
+    const browser = await chromium.launch(); t.after(() => browser.close());
+    const app = await promptInstallation(t), file = app.sourceFiles[1];
+    const startup = JSON.parse((await readFile(file, "utf8")).split("\n")[0]);
+    let clock = Date.parse(startup.timestamp);
+    const event = (type, data, agentId) => ({ type, id: randomUUID(), timestamp: new Date(++clock).toISOString(), ...(agentId ? { agentId } : {}), data });
+    const prompt = (content, sender = "") => {
+        const e = event("user.message", { content, messageId: randomUUID(), delivery: "idle" });
+        e.data.transformedContent = `<current_datetime>${e.timestamp}</current_datetime>\n\n${sender}${content}${sender ? "" : directMessageReference()}`;
+        return e;
+    };
+    // The root reply requests a task call; each sub-agent's turn names the task call that spawned it.
+    const spawn = (requester, agentId, parent = requester.agentId) => {
+        const task = randomUUID(), turnId = randomUUID();
+        const request = event("assistant.message", { originatingMessageId: requester.data.messageId ?? requester.data.originatingMessageId,
+            turnId: requester.data.turnId ?? randomUUID(), toolRequests: [{ toolCallId: task }] }, parent);
+        return { request, turnId, events: [request, event("subagent.started", { toolCallId: task, agentName: "explore", agentDisplayName: "Explore", agentDescription: "Invented." }),
+            event("assistant.turn_start", { turnId, parentToolCallId: task }, agentId)] };
+    };
+    const workiq = (agentId, turnId, origin) => {
+        const toolCallId = randomUUID();
+        return { toolCallId, events: [event("assistant.message", { originatingMessageId: origin, turnId, toolRequests: [{ toolCallId }] }, agentId),
+            event("tool.execution_start", { toolName: "workiq-ask", mcpServerName: "workiq", mcpToolName: "ask", toolCallId, turnId, arguments: { question: "Invented." } }, agentId),
+            event("tool.execution_complete", { toolCallId, success: true }, agentId)] };
+    };
+    const human = prompt("Invented request a sub-agent answers.");
+    const direct = spawn(human, "explore-1"), directCall = workiq("explore-1", direct.turnId, human.data.messageId);
+    const relayed = prompt("Invented relayed request.", `<cross_session_message>\nfrom_session_id: ${app.parent}\n</cross_session_message>\n\n`);
+    const agentSpawn = spawn(relayed, "explore-2"), agentCall = workiq("explore-2", agentSpawn.turnId, relayed.data.messageId);
+    const nestedHuman = prompt("Invented request a nested sub-agent answers.");
+    const outer = spawn(nestedHuman, "task-3");
+    const inner = spawn({ ...outer.request, agentId: "task-3", data: { ...outer.request.data, turnId: outer.turnId } }, "explore-4", "task-3");
+    const nestedCall = workiq("explore-4", inner.turnId, nestedHuman.data.messageId);
+    const unbound = prompt("Invented request whose sub-agent turn names no task call.");
+    const unboundCall = workiq("explore-5", randomUUID(), unbound.data.messageId);
+    const disputed = prompt("Invented request whose sub-agent turn names two task calls.");
+    const first = spawn(disputed, "explore-6"), second = spawn(disputed, "explore-6");
+    second.events[2].data.turnId = first.turnId;
+    const disputedCall = workiq("explore-6", first.turnId, disputed.data.messageId);
+    await writeFile(file, [startup, prompt("Invented first message from the creator."), human, ...direct.events, ...directCall.events, relayed, ...agentSpawn.events, ...agentCall.events,
+        nestedHuman, ...outer.events, ...inner.events, ...nestedCall.events, unbound, ...unboundCall.events,
+        disputed, ...first.events, ...second.events, ...disputedCall.events].map(e => JSON.stringify(e) + "\n").join(""));
+    await app.runtime().collector.collectNow();
+    const owner = (state, call) => state.evidence.find(r => r.sourceSessionId === app.child && r.toolCalls.some(c => c.toolCallId === call.toolCallId));
+    const before = await loadBoardState(app.context);
+    for (const [call, origin, request, author] of [[directCall, human, direct.request, { actor: "user", basis: "host-direct-input" }],
+        [agentCall, relayed, agentSpawn.request, { actor: "agent", basis: "host-agent-envelope" }],
+        [nestedCall, nestedHuman, outer.request, { actor: "user", basis: "host-direct-input" }]]) {
+        const record = owner(before, call);
+        assert.equal(record.userPrompt.sourceEventId, origin.id);
+        assert.deepEqual(record.userPrompt.authorship, author);
+        assert.deepEqual(record.toolCalls.find(c => c.toolCallId === call.toolCallId).promptLink,
+            { version: 1, promptEventId: origin.id, requestEventId: request.id });
+    }
+    for (const call of [unboundCall, disputedCall]) {
+        const record = owner(before, call);
+        assert.equal(record.userPrompt.sourceEventId, undefined, "Without one recorded spawning task call the original stays unresolved");
+        assert.equal(record.userPrompt.capture.reason, "unlinked");
+    }
+    await appendFile(file, JSON.stringify(event("session.info", { message: "Invented later activity." })) + "\n");
+    await app.restart(); await app.runtime().collector.collectNow();
+    const after = await loadBoardState(app.context);
+    for (const call of [directCall, agentCall, nestedCall, unboundCall, disputedCall]) assert.deepEqual(owner(after, call), owner(before, call));
+    const page = await browser.newPage({ viewport: { width: 1200, height: 950 }, reducedMotion: "reduce" });
+    await page.goto(app.runtime().url); await ready(page);
+    const row = card(page, owner(after, directCall).scenarioId), link = row.locator(".request-card-open");
+    if (!await row.count()) await nextPage(page);
+    await expect(row.locator(".request-card-author")).toHaveText("Human prompt");
+    await link.press("Enter");
+    await expect(page.locator('[data-reader-section="prompt"] .request-original pre')).toHaveText(human.data.content);
+    await page.keyboard.press("Escape"); await expect(link).toBeFocused();
+});
+
 test("a sender-less Copilot delivery joins an agent's request only while a recorded receipt proves the request was open", async t => {
     const browser = await chromium.launch(); t.after(() => browser.close());
     const app = await promptInstallation(t), file = app.sourceFiles[1];
@@ -391,15 +468,16 @@ test("a sender-less Copilot delivery joins an agent's request only while a recor
     for (const [calls, delivered, graph] of [[closedCalls, closed.delivered, 0], [unprovenCalls, unproven.delivered, 0], [lateCalls, late.delivered, 1]]) {
         const record = owner(calls);
         assert.equal(record.userPrompt.sourceEventId, delivered.id, "A closed, unproven or out-of-interval request doesn't absorb a later delivery");
-        assert.deepEqual(record.userPrompt.authorship, { actor: "unknown", basis: "system-source" });
+        assert.deepEqual(record.userPrompt.authorship, { actor: "unknown", basis: "system-source", issue: "delivery-layout-v1" });
         assert.equal(record.graphActivities?.length ?? 0, graph);
     }
     assert.equal(records.filter(r => [late.agent.id, late.delivered.id].includes(r.userPrompt.sourceEventId)).length, 1, "No second interaction for the late calls");
     const page = await browser.newPage({ viewport: { width: 1200, height: 950 }, reducedMotion: "reduce" });
     await page.goto(app.runtime().url); await ready(page);
+    const unchecked = "Copilot delivered this itself, and WIRE couldn't check what the model received for a sender.";
     for (const [record, actor, name, text, why] of [
-        [owner(unprovenCalls), "unknown", "Sender unclear", unproven.delivered.data.content, "Copilot delivered this without saying whether a person or an agent wrote it."],
-        [owner(closedCalls), "unknown", "Sender unclear", closed.delivered.data.content, "Copilot delivered this without saying whether a person or an agent wrote it."],
+        [owner(unprovenCalls), "unknown", "Sender unclear", unproven.delivered.data.content, unchecked],
+        [owner(closedCalls), "unknown", "Sender unclear", closed.delivered.data.content, unchecked],
         [request, "agent", "Agent prompt", open.agent.data.content, null],
         [interleaved, "agent", "Agent prompt", mixed.agent.data.content, null]]) {
         const row = card(page, record.scenarioId), link = row.locator(".request-card-open");
