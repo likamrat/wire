@@ -857,7 +857,7 @@ test("history compatibility: an unchanged chat says why a saved interaction has 
 });
 // An invented chat with two exchanges and their own model receipts, read and counted by the current collector.
 // `padding` earlier entries of 800 KiB each come before either prompt.
-async function chatReadBeforeCounting(t, padding = 0, conflictAfterPadding = false, paddingAfter = conflictAfterPadding) {
+async function chatReadBeforeCounting(t, padding = 0, conflictAfterPadding = false, paddingAfter = conflictAfterPadding, budgetDaysAgo = 0) {
     const app = await installation(t), id = app.session(), model = "example";
     const exchange = (label, input) => {
         const run = randomUUID(), msg = randomUUID(), turnId = `${label}-turn`, apiCallId = `${label}-api`, start = call(`${label}-fetch`);
@@ -880,6 +880,8 @@ async function chatReadBeforeCounting(t, padding = 0, conflictAfterPadding = fal
             usage: { ...budgetExchange[4].data.usage, inputTokens: 900 },
         })] : [])];
     batch.forEach((e, n) => { e.timestamp = new Date(Date.now() - 60000 + n * 10).toISOString(); });
+    // An earlier day for the budget exchange lets a date-range deletion select it alone.
+    if (budgetDaysAgo) budgetExchange.forEach((e, n) => { e.timestamp = new Date(Date.now() - budgetDaysAgo * 86400000 + n * 10).toISOString(); });
     const file = await logFor(app, id, batch);
     let collector = await createCollector(app.context, { timers: false });
     app.cleanup.push(() => collector.close());
@@ -916,7 +918,7 @@ async function chatReadBeforeCounting(t, padding = 0, conflictAfterPadding = fal
     await writeFile(checkpointFile, JSON.stringify(checkpoint));
     await forget();
     collector = await createCollector(app.context, { timers: false });
-    return { app, file, model, counted, records, budget, travel, shown, forget, sourceIndex, settle, before, journal,
+    return { app, id, dir, indexFile, file, model, counted, records, budget, travel, shown, forget, sourceIndex, settle, before, journal,
         collector: () => collector,
         reopen: async () => { await collector.close(); collector = await createCollector(app.context, { timers: false }); } };
 }
@@ -950,7 +952,8 @@ test("admission: an early valid count in an unchanged idle chat is published onc
     const total = async () => (await f.shown(f.budget)).usage?.total ?? null;
     await f.collector().collectNow();
     const pending = await f.sourceIndex();
-    assert.ok(pending.cursor.backlogBytes > 0 && pending.usageQualifying?.targets?.length === 1);
+    assert.ok(pending.cursor.backlogBytes > 0);
+    assert.deepEqual(Object.keys(pending.usageQualifying).sort(), ["stamp", "version"], "The pending marker names no interaction or receipt");
     assert.equal(await total(), null, "Read but not yet published");
     assert.equal((await f.records()).find(f.budget).usageCalls, undefined, "Nothing is saved on the interaction");
     await f.reopen();
@@ -962,6 +965,36 @@ test("admission: an early valid count in an unchanged idle chat is published onc
     const done = await f.sourceIndex();
     assert.equal(done.usageQualification, 1);
     assert.equal(done.usageQualifying, undefined, "Nothing held remains after publication");
+    assert.deepEqual(await f.journal(), f.before);
+});
+test("admission: deleting an interaction during an idle reread removes what was read for it at once, with no later collection", async t => {
+    const f = await chatReadBeforeCounting(t, 6, false, true, 3);
+    await f.collector().collectNow();
+    assert.ok((await f.sourceIndex()).cursor.backlogBytes > 0, "The reread is between parts");
+    const budget = (await f.records()).find(f.budget), travel = (await f.records()).find(f.travel);
+    const checkpointFile = path.join(f.dir, JSON.parse(await readFile(f.indexFile, "utf8")).fingerprint, `${f.id}.json`);
+    assert.match(await readFile(checkpointFile, "utf8"), /budget-api/, "The first part read the budget receipts into the checkpoint");
+    // Collection doesn't run again while the deletion commits.
+    await f.collector().close();
+    const day = new Date(Date.parse(budget.userPrompt.sourceTimestamp)).toISOString().slice(0, 10);
+    const deletion = createDeletionController(f.app.context);
+    const preview = await deletion.preview("panel", { scope: "range", from: day, to: day, timeContext: { timeZone: "UTC", locale: "en-US" } });
+    await deletion.confirm("panel", { operationId: preview.operationId, confirmed: true });
+    const traces = async () => {
+        const stored = [await readFile(f.indexFile, "utf8"), await readFile(checkpointFile, "utf8"), JSON.stringify(await loadBoardState(f.app.context))].join("\n");
+        return ["budget-api", "budget-final", budget.scenarioId, ...f.counted.find(f.budget).usageCalls.map(c => c.receiptId)]
+            .filter(value => stored.includes(value));
+    };
+    assert.deepEqual(await traces(), [], "No identifier read for the deleted interaction survives the deletion commit");
+    assert.deepEqual((await f.records()).map(r => r.scenarioId), [travel.scenarioId]);
+    assert.deepEqual((await f.records())[0].usageCalls, travel.usageCalls, "The unselected interaction keeps its total");
+    assert.match(await readFile(checkpointFile, "utf8"), /travel-api/, "Its receipts stay");
+    // Resuming the reread after a restart doesn't bring it back.
+    await f.reopen();
+    await f.settle();
+    assert.deepEqual(await traces(), []);
+    assert.deepEqual((await f.records()).map(r => r.scenarioId), [travel.scenarioId]);
+    assert.equal((await f.shown(f.travel)).usage.total, 65);
     assert.deepEqual(await f.journal(), f.before);
 });
 test("history compatibility: an unchanged chat read before counting improved is counted once from its own receipts", async t => {

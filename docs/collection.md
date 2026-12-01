@@ -723,16 +723,19 @@ each unchanged chat that still has one in the approved window from byte 0,
 once, under the same source approval and read limits. Only a chat log of at
 most 64 MiB that WIRE last read completely from its start, with no invalid
 entries, qualifies; a larger log or one read only from its end keeps its
-missing totals rather than being credited from part of its history. The reread continues in 4 MiB parts, also after a restart. A count it finds for
-an interaction that had none is held in WIRE's collector index, not on the
-interaction, and is published only when the reread reaches the end of the
-unchanged log. A charge read later that contradicts it withholds the count as
-conflicting. Until then Analyze, reports and exports show no total. It uses only
-the chat log's own token records, not the Token records file. While the log is
-unchanged, it never changes a total an interaction already has unless a recorded
-charge contradicts it. If new entries arrive, the reread is abandoned with its
-held counts and the ordinary rules apply; the chat can be reread once it is
-idle again. A chat
+missing totals rather than being credited from part of its history. The reread continues in 4 MiB parts, also after a restart. During it, an
+interaction that had no total gets none: its count is decided only from the
+part that reaches the end of the unchanged log, using the token records kept in
+the chat's collector checkpoint, which deletion redacts like any other read
+entry. The pending marker in the collector index names no interaction, receipt
+or request, so deleting the interaction mid-reread removes everything read for
+it when the deletion commits. A contradicting charge withholds the count as
+conflicting. Until the end, Analyze, reports and exports show no total. It uses
+only the chat log's own token records, not the Token records file. While the log
+is unchanged, it never changes a total an interaction already has unless a
+recorded charge contradicts it. If new entries arrive, the reread is abandoned
+and the ordinary rules apply; the chat can be reread once it is idle again. A
+chat
 read once under the current rules says **WIRE hasn't counted tokens for this
 interaction since it read this chat** until it changes or counting improves
 again. Developers bump `USAGE_QUALIFICATION_VERSION` in
