@@ -36,7 +36,7 @@ export function createSourceCollectionState({ bootstrap, collectionStatus, creat
             || !revision(github.deletionVersion) || !revision(github.artifactRevision)
             || !(github.config === null && github.configVersion === null
                 || github.config?.approved === true && typeof github.config.enabled === "boolean"
-                    && [7, 30, 90].includes(github.config.windowDays) && [5, 15, 30, 60].includes(github.config.pollSeconds)
+                    && [7, 30, 90, 120].includes(github.config.windowDays) && [5, 15, 30, 60].includes(github.config.pollSeconds)
                     && typeof github.config.appDbPath === "string" && typeof github.config.sessionRoot === "string"
                     && typeof github.configVersion === "string" && /^[a-f0-9]{64}$/.test(github.configVersion))
             || ["sourceAware", "nativeControl", "nativePersistence", "nativeConfigurationOffer"].some(key => Object.hasOwn(github, key))
@@ -153,7 +153,7 @@ export function createSourceCollectionState({ bootstrap, collectionStatus, creat
                     && input.expectedConfigVersion === latest.github.status.configVersion
                     && input.approved === true && typeof input.enabled === "boolean"
                     && typeof input.appDbPath === "string" && typeof input.sessionRoot === "string"
-                    && [7, 30, 90].includes(input.windowDays) && [5, 15, 30, 60].includes(input.pollSeconds)
+                    && [7, 30, 90, 120].includes(input.windowDays) && [5, 15, 30, 60].includes(input.pollSeconds)
                     && latest.github.actions.includes("configure");
             }
             if (!valid) throw unavailable();

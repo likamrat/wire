@@ -2231,6 +2231,42 @@ function journalReads(t, journal) {
     syncBuiltinESMExports();
     return { reads, restore };
 }
+test("choosing 120 days in Settings widens the Copilot history window and a later 90-day choice keeps what it collected", { timeout: 60000 }, async t => {
+    const day = 86400000;
+    const older = exchange("older", 100 * day, [[30, 2], [7, 1]]), recent = exchange("recent", day, [[10, 1]]);
+    const { page, context, runtime, mutations } = await setup(t, { frontend: "react", activityEvents: [...older, ...recent] });
+    const totals = async () => Object.fromEntries((await currentStatePayload(context, await loadBoardState(context))).scenarios
+        .map(row => [row.userPrompt.text.split(" ")[3], row.usage?.total ?? null]));
+    const choose = async days => {
+        await navigateMain(page, "settings"); await openSourceEditor(page);
+        const saves = mutations.length;
+        await selectActivityOption(page, "collectionWindow", String(days));
+        await page.getByRole("button", { name: "Save preferences", exact: true }).click();
+        await expect(page.locator("#settingsMessage")).toHaveText("Preferences saved.");
+        assert.deepEqual(mutations.slice(saves).map(entry => entry.path), ["/api/collection/configure"], "Saving preferences is the only write");
+        assert.equal(mutations.at(-1).body.windowDays, days);
+        assert.equal((await runtime.collector.status()).config.windowDays, days);
+    };
+    const refresh = async () => {
+        await navigateMain(page, "analyze"); await ready(page);
+        const collected = page.waitForResponse(r => new URL(r.url()).pathname === "/api/collection/now");
+        await page.locator("#analyzeRefresh").click(); await collected; await ready(page);
+    };
+    await page.goto(runtime.url); await ready(page);
+    await page.locator("#welcomeReviewSource").click(); await page.locator("#connectCollection").click();
+    await expect(page.locator("#firstCollectionActivity")).toBeVisible();
+    assert.deepEqual(await totals(), { recent: 11 }, "A 100-day-old exchange is outside the 30-day window");
+    await choose(120);
+    await refresh();
+    assert.deepEqual(await totals(), { older: 40, recent: 11 }, "The wider window collects the older exchange with its own receipts");
+    await page.reload(); await ready(page);
+    await navigateMain(page, "settings"); await openSourceEditor(page);
+    await expect(page.locator("#collectionWindow")).toHaveValue("120");
+    await choose(90);
+    await refresh();
+    assert.deepEqual(await totals(), { older: 40, recent: 11 }, "A shorter window keeps what the longer one collected");
+});
+
 test("narrowing the history window in Settings continues from the saved read position and acquires no usage outside the window", { timeout: 60000 }, async t => {
     const day = 86400000;
     const older = exchange("older", 8.5 * day, [[30, 2], [7, 1]]), recent = exchange("recent", day, [[10, 1]]);

@@ -304,7 +304,7 @@ The adapter checks the consumed ordinary `sessions`, `workspaces` and
 | --- | --- |
 | Discovery | 250 mappings/page; at most 10,000 chats and 20,000 workspaces |
 | Reconciliation | Every 30 seconds and on an approved manual check |
-| Approved history window | 7, 30 or 90 days; changing it does not prune older retained evidence |
+| Approved history window | 7, 30, 90 or 120 days for GitHub Copilot sources; changing it does not prune older retained evidence |
 | Initial log region | Last 64 MiB, read in 4 MiB chunks |
 | Per-cycle event budget | 32 MiB, shared by reads and rereads |
 | Ordinary entry | 1 MiB |

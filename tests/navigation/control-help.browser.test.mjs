@@ -223,7 +223,7 @@ test("Settings choices stay concise with field-level limitations and explicit ti
     const page = await context.newPage();
     await page.goto(origin + "/#settings?section=collection"); await ready(page);
     for (const [id, helpId, expected] of [
-        ["collectionWindow", null, ["7 days", "30 days", "90 days"]],
+        ["collectionWindow", null, ["7 days", "30 days", "90 days", "120 days"]],
         ["collectionCadence", null, ["Every 5 seconds", "Every 15 seconds", "Every 30 seconds", "Every 60 seconds"]],
     ]) {
         const trigger = triggerFor(page, id);
