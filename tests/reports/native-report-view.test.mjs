@@ -1,7 +1,7 @@
 import { historicalComparison } from "../comparison/historical-comparison-fixture.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createExportController, takeNativeSaveRefusal, writeBundle } from "../../lib/export.mjs";
+import { createExportController, takeReportSaveRefusal, writeBundle } from "../../lib/export.mjs";
 import { createNativeRetainedViews } from "../../lib/native-retained-views.mjs";
 import { loadBoardState, replaceEvidence, updateBoardState } from "../../lib/store.mjs";
 import { committedNativeReportFixture } from "./native-report-controller-fixture.mjs";
@@ -139,11 +139,11 @@ test("native save refusal is original-owner proof only before entering the publi
     await app.persistence.configure({ expectedRevision: status.configuration.configurationRevision,
         surfaces: ["chat", "cowork"], windowDays: 7 }, app.services.nativeReportAdmission);
     await assert.rejects(controller.confirm(app.owner, preview.previewId, true, undefined, services), error => {
-        assert.equal(takeNativeSaveRefusal(error, controller, app.context, "foreign-owner", preview.previewId), null);
-        assert.equal(takeNativeSaveRefusal(error, controller, app.context, app.owner, "foreign-preview"), null);
-        assert.deepEqual(takeNativeSaveRefusal(error, controller, app.context, app.owner, preview.previewId),
+        assert.equal(takeReportSaveRefusal(error, controller, app.context, "foreign-owner", preview.previewId), null);
+        assert.equal(takeReportSaveRefusal(error, controller, app.context, app.owner, "foreign-preview"), null);
+        assert.deepEqual(takeReportSaveRefusal(error, controller, app.context, app.owner, preview.previewId),
             { outcome: "not-published", kind: "report", previewId: preview.previewId, bundleId: preview.bundleId });
-        assert.equal(takeNativeSaveRefusal(error, controller, app.context, app.owner, preview.previewId), null);
+        assert.equal(takeReportSaveRefusal(error, controller, app.context, app.owner, preview.previewId), null);
         return true;
     });
     const uncertain = createExportController(app.context, async (...args) => {
@@ -153,7 +153,7 @@ test("native save refusal is original-owner proof only before entering the publi
     const next = await prepare(uncertain);
     await assert.rejects(uncertain.confirm(app.owner, next.preview.previewId, true, undefined, next.services), error => {
         assert.equal(error.code, "NATIVE_REPORT_SAVE_UNCONFIRMED");
-        assert.equal(takeNativeSaveRefusal(error, uncertain, app.context, app.owner, next.preview.previewId), null);
+        assert.equal(takeReportSaveRefusal(error, uncertain, app.context, app.owner, next.preview.previewId), null);
         return true;
     });
 });
