@@ -857,7 +857,7 @@ test("history compatibility: an unchanged chat says why a saved interaction has 
 });
 // An invented chat with two exchanges and their own model receipts, read and counted by the current collector.
 // `padding` earlier entries of 800 KiB each come before either prompt.
-async function chatReadBeforeCounting(t, padding = 0) {
+async function chatReadBeforeCounting(t, padding = 0, conflictAfterPadding = false, paddingAfter = conflictAfterPadding) {
     const app = await installation(t), id = app.session(), model = "example";
     const exchange = (label, input) => {
         const run = randomUUID(), msg = randomUUID(), turnId = `${label}-turn`, apiCallId = `${label}-api`, start = call(`${label}-fetch`);
@@ -872,9 +872,13 @@ async function chatReadBeforeCounting(t, padding = 0) {
             event("assistant.turn_end", { turnId })];
     };
     const filler = "x".repeat(800 * 1024);
-    const batch = [...Array.from({ length: padding }, () => event("session.info", { infoType: "note", message: filler })),
-        ...exchange("budget", 73), ...exchange("travel", 40),
-        event("user.message", { content: "Separate invented note.", interactionId: randomUUID(), messageId: randomUUID(), delivery: "queued" })];
+    const pad = Array.from({ length: padding }, () => event("session.info", { infoType: "note", message: filler }));
+    const budgetExchange = exchange("budget", 73);
+    const batch = [...(paddingAfter ? [] : pad), ...budgetExchange, ...exchange("travel", 40),
+        event("user.message", { content: "Separate invented note.", interactionId: randomUUID(), messageId: randomUUID(), delivery: "queued" }),
+        ...(paddingAfter ? pad : []), ...(conflictAfterPadding ? [event("session.usage_record", {
+            usage: { ...budgetExchange[4].data.usage, inputTokens: 900 },
+        })] : [])];
     batch.forEach((e, n) => { e.timestamp = new Date(Date.now() - 60000 + n * 10).toISOString(); });
     const file = await logFor(app, id, batch);
     let collector = await createCollector(app.context, { timers: false });
@@ -891,7 +895,9 @@ async function chatReadBeforeCounting(t, padding = 0) {
         .find(s => s.sourceSessionId === id && match(s));
     const counted = await records();
     assert.equal(counted.length, 2);
-    assert.deepEqual(counted.map(r => r.usageCalls.reduce((n, c) => n + c.tokens.input + c.tokens.output, 0)), [98, 65]);
+    if (conflictAfterPadding)
+        assert.equal(counted.find(travel).usageCalls.reduce((n, c) => n + c.tokens.input + c.tokens.output, 0), 65);
+    else assert.deepEqual(counted.map(r => r.usageCalls.reduce((n, c) => n + c.tokens.input + c.tokens.output, 0)), [98, 65]);
     const forget = () => replaceEvidence(app.context, (evidence, importCoverage) => ({ importCoverage, records: evidence.map(r => {
         if (!budget(r)) return r;
         const { usageCalls, usageGap, ...rest } = r;
@@ -914,6 +920,50 @@ async function chatReadBeforeCounting(t, padding = 0) {
         collector: () => collector,
         reopen: async () => { await collector.close(); collector = await createCollector(app.context, { timers: false }); } };
 }
+test("admission: an unchanged idle chat never shows a total before a later existing conflicting charge is read", async t => {
+    const f = await chatReadBeforeCounting(t, 6, true);
+    const read = async () => {
+        const row = await f.shown(f.budget), sibling = await f.shown(f.travel), source = await f.sourceIndex();
+        return { total: row.usage?.total ?? null, gap: row.usageGap ?? null, sibling: sibling.usage?.total ?? null,
+            offset: source.cursor.offset, backlog: source.cursor.backlogBytes, dropped: source.cursor.droppedBytes,
+            pending: source.usageQualifying?.version ?? null, qualified: source.usageQualification ?? null };
+    };
+    const before = await read();
+    assert.equal(before.total, null); assert.equal(before.offset, f.before[0]); assert.equal(before.backlog, 0);
+    await f.collector().collectNow();
+    const partial = await read();
+    assert.ok(partial.backlog > 0 && partial.pending === 1 && partial.qualified === null);
+    assert.deepEqual(await f.journal(), f.before);
+    await f.reopen();
+    const reopened = await read();
+    await f.settle();
+    const complete = await read();
+    assert.deepEqual(await f.journal(), f.before);
+    t.diagnostic(JSON.stringify({ before, partial, reopened, complete }));
+    assert.deepEqual([before.sibling, partial.sibling, reopened.sibling, complete.sibling], [65, 65, 65, 65]);
+    assert.equal(partial.total, null, "Analyze must not publish the early 98-token reading from an incomplete idle requalification");
+    assert.equal(reopened.total, null);
+    assert.equal(complete.total, null); assert.equal(complete.gap, "conflicting-receipt");
+});
+test("admission: an early valid count in an unchanged idle chat is published once, only after the last part", async t => {
+    const f = await chatReadBeforeCounting(t, 6, false, true);
+    const total = async () => (await f.shown(f.budget)).usage?.total ?? null;
+    await f.collector().collectNow();
+    const pending = await f.sourceIndex();
+    assert.ok(pending.cursor.backlogBytes > 0 && pending.usageQualifying?.targets?.length === 1);
+    assert.equal(await total(), null, "Read but not yet published");
+    assert.equal((await f.records()).find(f.budget).usageCalls, undefined, "Nothing is saved on the interaction");
+    await f.reopen();
+    assert.equal(await total(), null);
+    await f.settle();
+    assert.equal(await total(), 98, "The receipt read in the first part is kept until the end");
+    assert.deepEqual((await f.records()).find(f.budget).usageCalls, f.counted.find(f.budget).usageCalls);
+    assert.equal((await f.shown(f.travel)).usage.total, 65);
+    const done = await f.sourceIndex();
+    assert.equal(done.usageQualification, 1);
+    assert.equal(done.usageQualifying, undefined, "Nothing held remains after publication");
+    assert.deepEqual(await f.journal(), f.before);
+});
 test("history compatibility: an unchanged chat read before counting improved is counted once from its own receipts", async t => {
     const f = await chatReadBeforeCounting(t);
     await f.collector().collectNow();
@@ -965,7 +1015,14 @@ test("history compatibility: a chat that changes while it's counted again follow
     const travel = await f.shown(f.travel);
     assert.equal(travel.usage, null, "A contradicted total is not kept");
     assert.equal(travel.usageGap, "conflicting-receipt");
+    assert.equal((await f.sourceIndex()).usageQualifying, undefined, "The interrupted reread is abandoned and its held results discarded");
+    // The budget exchange was read whole after the change, so the ordinary rules count it.
     assert.equal((await f.shown(f.budget)).usage.total, 98);
+    // Once the chat is idle again, a new reread from byte 0 qualifies it; the contradicted request stays withheld.
+    await f.settle();
+    assert.equal((await f.shown(f.budget)).usage.total, 98);
+    assert.equal((await f.shown(f.travel)).usage, null);
+    assert.equal((await f.sourceIndex()).usageQualification, 1);
 });
 test("history compatibility: a chat log over the first-read limit is not counted again from part of its history", async t => {
     const f = await chatReadBeforeCounting(t, 82);
