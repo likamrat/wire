@@ -254,7 +254,14 @@ test("host blocks appended after a prompt keep its verified sender, and an unrec
         [prompt("Invented request with unrecognized canvas framing.", canvas + "\n\nInvented trailing host text."), "unknown", "unsupported-source", "Sender unclear",
             "Copilot attached canvas content in a layout WIRE can't check for a sender.", "canvas-layout-v1"],
         [prompt("Invented request with large canvas context.", `\n\n<canvas-context>${"x".repeat(70000)}</canvas-context>`), "unknown", "unsupported-source", "Sender unclear",
-            "Copilot added more context than WIRE checks for a sender.", "host-context-bound-v1"]];
+            "Copilot added more context than WIRE checks for a sender.", "host-context-bound-v1"],
+        [prompt("Invented request typed with a large canvas open.", `\n\n<canvas-context>${"x".repeat(70000)}</canvas-context>` + notice + directMessageReference()),
+            "user", "host-direct-input", "Human prompt", null],
+        [prompt("Invented relayed request with a large canvas.", `\n\n<canvas-context>${"x".repeat(70000)}</canvas-context>` + notice, "idle", relay.trim() + "\n\n"),
+            "agent", "host-agent-envelope", "Agent prompt", null],
+        [prompt("Invented request with large host context before it.", directMessageReference(), "idle",
+            `<copilot_tauri_workspace>${"x".repeat(70000)}</copilot_tauri_workspace>\n\n`), "unknown", "unsupported-source", "Sender unclear",
+        "Copilot added more context than WIRE checks for a sender.", "host-context-bound-v1"]];
     await writeFile(file, [startup, ...cases.flatMap(([e]) => [e, ...call()])].map(e => JSON.stringify(e) + "\n").join(""));
     await app.runtime().collector.collectNow();
     const state = await loadBoardState(app.context);
