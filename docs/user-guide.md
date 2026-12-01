@@ -965,81 +965,57 @@ private path values.
 
 ### Update WIRE
 
-On [supported installations](development.md#updating-wire), **Automatically
-check for updates** in **General** is on by default. WIRE checks when it opens
-and, while a tab is awake, looks for a new stable release about every five
-minutes. The notice names the new version. It can take longer if GitHub is
-unavailable. With automatic checks off,
-choose **Check for updates** in General instead. The button shows **Checking**
-while it looks.
-
-If an earlier version saved your permission to install automatically, General
-says **Automatic installation is on** beneath the switch. WIRE then waits for
-unfinished edits, installs the verified release and reopens each tab at its own
-address. Turning automatic checks off stops both; turning them back on restores
-only the checks.
-
-New update checks need the updated launcher, not only an updated tab.
-**Update and restart** replaces the app and keeps the launcher that started
-WIRE. A v0.1.1 or v0.1.2 launcher still checks once a day, and a launcher
-through v0.1.3 still finds releases through GitHub's shared API quota. To use
-the installed version's launcher, switch once to the `--start-installed` start
-command in [When WIRE offers an update](development.md#when-wire-offers-an-update)
-and keep using it. Each later start then runs the launcher from the version
-WIRE installed last.
-
-If GitHub's rate limit for release checks runs out, General says so and shows
-**Earliest retry:** in your local time, with the **Last successful check**. If
-GitHub asks WIRE to wait for another reason, General shows the same retry time
-without mentioning a rate limit. Until then, choosing **Check for updates** in
-any tab doesn't ask GitHub again. Other failures show their HTTP status and no
-retry time; you can check again whenever you like.
-
-If a later check can't reach GitHub, General keeps the version and notes from
-the last verified offer. **Previously verified** means WIRE needs to check
-again before it can install that version.
-
-When one tab finds an update, other connected tabs on the same WIRE instance
-show the offer too. Finding an update doesn't reload a tab or discard an edit.
-**Dismiss** hides the notice only in that tab. Reloading the page or opening
-WIRE in a new tab shows it again while the update is still available.
-
-If an operator restarts the same WIRE build while your tabs stay open, a tab
-with no unfinished work reconnects at its original address. You don't need to
-close it to install the next update. A tab with an unfinished edit or an
-unconfirmed operation stays in place. Finish the edit or check the original
-result; reconnecting doesn't repeat the action.
-
-To install an update:
-
-1. Choose **Update and restart** in the notice, in the update's notes or in
-   General.
-2. Leave your tabs open when **Updating WIRE. Back shortly.** appears.
-   Each tab reloads its own page. Once the page verifies the restart, **WIRE updated**
-   shows the running version when available.
-
-If a window has an unfinished edit, save or cancel it there before updating. If
-a window doesn't confirm it's ready, WIRE stops before restarting. That message
-alone doesn't mean you left an edit unfinished.
+When a new release is available, WIRE shows a notice with its version number.
+Choose **Update and restart** in the notice, in its release notes or in
+**Settings > General**. WIRE installs the verified release and restarts. When
+it's back, **WIRE updated** shows the installed version. Your saved activity,
+reports and settings don't change.
 
 To read what changed first, choose **What's new** in the notice or **What's new
 in this update** in General. The notes open in WIRE, with **Update and restart**
-beside the version. **Read v… release notes on GitHub** opens that exact release.
-If WIRE couldn't get the notes, read them there; WIRE can still verify the
-version and install it. After a confirmed restart, **Installed release
-notes** in General opens the installed version's notes. A single click updates
-the local instance across its browsers; a WIRE instance on a different port
-with its own installation and data is unchanged.
+beside the version. **Read v… release notes on GitHub** opens that exact
+release. If WIRE couldn't get the notes, read them there; WIRE can still verify
+and install the release. After the update, **Installed release notes** in
+General opens the installed version's notes.
 
-A clean tab that tells WIRE its browser is putting it to sleep catches up when
-it wakes, at the same address. If the browser disconnects without confirming
-that the tab is clean, WIRE stops before restarting rather than risking an edit.
+On [supported installations](development.md#updating-wire), **Automatically
+check for updates** in General is on by default. WIRE checks when it opens and
+about every five minutes after that. With automatic checks off, choose **Check
+for updates** in General instead. **Dismiss** hides the notice; it appears again
+the next time WIRE loads while the update is still available.
 
-If a tab loses its update-status reply, it reads the status again in place. It
-doesn't reload, repeat a check or start an update.
+If an earlier version saved your permission to install automatically, General
+says **Automatic installation is on** beneath the switch. WIRE then installs
+each verified release once nothing is in progress. Turning automatic checks off
+stops both; turning them back on restores only the checks.
 
-- If installation fails, General shows **Update not installed** and the
-  reason. Away from General, the notification shows the same message.
+An update applies to this WIRE instance. Another instance with its own port and
+data isn't changed. An older installation may need a one-time change to its
+start command before it checks for updates; see
+[When WIRE offers an update](development.md#when-wire-offers-an-update).
+
+#### If an update stops
+
+- **Something is unfinished.** WIRE doesn't restart while an edit is open or an
+  action's result isn't confirmed. The notice says what's pending. Save or
+  cancel the edit, or check the result of the pending save or deletion where
+  you started it. Then choose **Update and restart** again. If WIRE couldn't
+  confirm whether anything was unfinished, it also stops before restarting;
+  that alone doesn't mean you left an edit open.
+- **Restart not confirmed.** Choose **Check restart status** instead of starting
+  the update again.
+- **Update not installed.** General shows the reason; the notice shows the
+  same message.
+- **Reopen WIRE to install or change update settings.** Open WIRE again at its
+  usual address.
+- **Earliest retry.** GitHub asked WIRE to wait, for example because its rate
+  limit for release checks ran out. General shows the time and the **Last
+  successful check**. Until then, **Check for updates** doesn't ask GitHub
+  again. Other failures show their HTTP status; you can check again whenever
+  you like.
+- **Previously verified.** WIRE couldn't reach GitHub on a later check. General
+  keeps the version and notes from the last verified offer; WIRE checks again
+  before installing it.
 - If your copy can't check for updates, General links to **Update
   instructions** instead.
 

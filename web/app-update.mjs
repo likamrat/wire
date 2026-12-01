@@ -106,7 +106,7 @@ export function mountAppUpdate({ capability, blocked, loadedEntry, runtimeId, fo
                 ? `Previously verified: WIRE ${offered.tag}` : offered ? `WIRE ${offered.tag} is available` : "WIRE update available");
             if (heading.textContent !== title) heading.textContent = title;
             const detail = $("appUpdateDetail");
-            const description = success ? "" : result || feedback || (automaticOffer() ? installWait || "WIRE will restart automatically when every tab is ready."
+            const description = success ? "" : result || feedback || (automaticOffer() ? installWait || "WIRE will install this update automatically once nothing is in progress."
                 : observer ? "Finish your work and reopen WIRE to install the update."
                 : unconfirmed ? "Check again in General before installing." : "Update and restart WIRE. Your saved data won’t change.");
             detail.hidden = !description;
@@ -416,7 +416,7 @@ export function mountAppUpdate({ capability, blocked, loadedEntry, runtimeId, fo
         nextProbe = Date.now() + 5000;
         const candidate = state.candidate, generation = lifetime;
         if (readinessHold(true)) {
-            installWait = reason(true)?.message || "Waiting for this tab to be ready to restart."; render(); return;
+            installWait = reason(true)?.message || "Waiting for unfinished work before installing."; render(); return;
         }
         probing = true;
         try {
@@ -426,7 +426,7 @@ export function mountAppUpdate({ capability, blocked, loadedEntry, runtimeId, fo
             if (!readinessHold(true)) await apply(true);
         } catch (error) {
             if (generation === lifetime && !expected && automaticOffer()) {
-                installWait = error.status === 409 ? "Waiting for WIRE to finish checking open tabs." : "Waiting to confirm that every tab is ready."; render();
+                installWait = error.status === 409 ? "Waiting for WIRE to check for unfinished work." : "Waiting to confirm nothing is unfinished."; render();
             }
         } finally { probing = false; }
     }
