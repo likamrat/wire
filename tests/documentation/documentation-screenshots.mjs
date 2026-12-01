@@ -24,7 +24,9 @@ const cardsOnly = process.env.WIRE_DOC_CAPTURE === "cards";
 const scale = 2;
 const sha256 = value => createHash("sha256").update(value).digest("hex");
 const git = (...args) => execFileSync("git", args, { encoding: "utf8" }).trim();
-const day = new Date().toISOString().slice(0, 10);
+const day = process.env.WIRE_DOC_DAY ?? new Date().toISOString().slice(0, 10);
+// With WIRE_DOC_DAY, the browser's clock starts on that day too, so dated readings match the guides' examples.
+const pinClock = page => process.env.WIRE_DOC_DAY ? page.clock.install({ time: new Date(day + "T18:00:00Z") }) : undefined;
 const at = (days, seconds = 0) => new Date(Date.parse(day + "T12:00:00Z") - days * 86400000 + seconds * 1000).toISOString();
 
 function documentationRecords() {
@@ -175,6 +177,7 @@ test("capture documentation through the normal renderer with isolated light-them
     browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, deviceScaleFactor: scale,
         colorScheme: "light", timezoneId: "UTC", locale: "en-US" });
+    await pinClock(page);
     page.setDefaultTimeout(15000);
     const errors = [], outside = [], mutations = [];
     page.on("pageerror", error => errors.push(error.message));
@@ -236,6 +239,13 @@ test("capture documentation through the normal renderer with isolated light-them
         receipt.images.push({ name, privateOnly, sha256: sha256(bytes), bytes: bytes.length, width, height: pixels,
             cssWidth: width / scale, cssHeight: pixels / scale, deviceScaleFactor: scale, viewport: page.viewportSize() });
     }
+    async function captureComparePromptSize() {
+        const section = page.locator(".compare-prompt-size");
+        await expect(section).toContainText("Median size of retained original prompts");
+        await section.evaluate(n => scrollBy(0, n.getBoundingClientRect().top - document.querySelector(".app-header").getBoundingClientRect().bottom - 32));
+        await capture("compare-prompt-size", { region: [section], pad: 16 });
+        await page.evaluate(() => scrollTo({ top: 0, behavior: "instant" }));
+    }
     async function preparedChange(action) {
         const response = page.waitForResponse(item => item.url().endsWith("/api/preview"));
         await action();
@@ -279,6 +289,14 @@ test("capture documentation through the normal renderer with isolated light-them
         await card.evaluate(n => scrollBy(0, n.getBoundingClientRect().top - document.querySelector(".app-header").getBoundingClientRect().bottom - 64));
         await capture("interaction", { region: "workspace", pad: 0,
             hover: { target: outcome.locator('[data-icon-role="forward"]'), tooltip: "View call details" } });
+        // The same card's Model tokens opens the reader at its token breakdown.
+        const tokens = card.getByRole("link", { name: /^Model tokens: input 14,200, output 800/ });
+        await tokens.click();
+        const usage = page.locator('#contextSidebar [data-reader-section="usage"]');
+        await expect(usage).toContainText("14,200");
+        await usage.evaluate(n => n.closest("#contextSidebarBody").scrollTo({ top: n.offsetTop - 8, behavior: "instant" }));
+        await card.evaluate(n => scrollBy(0, n.getBoundingClientRect().top - document.querySelector(".app-header").getBoundingClientRect().bottom - 64));
+        await capture("interaction-tokens", { region: "workspace", pad: 0, height: 680 });
         if (analyzeOnly) { await finish(); return; }
         await page.getByRole("button", { name: "Maximize interaction", exact: true }).click();
         await expect(page.getByRole("button", { name: "Restore reader width", exact: true })).toBeVisible();
@@ -323,6 +341,7 @@ test("capture documentation through the normal renderer with isolated light-them
             await page.locator("#comparePeriods").click();
             await expect(page.locator("#periodComparisonStatus")).toHaveText("Comparison ready.");
             await capture("compare-periods", compareFrame());
+            await captureComparePromptSize();
             await page.getByRole("button", { name: "By tool", exact: true }).click();
             await capture("compare-by-tool", { privateOnly: true, ...compareFrame() });
             await finish();
@@ -350,6 +369,10 @@ test("capture documentation through the normal renderer with isolated light-them
     await expect(report.locator("h1")).toHaveText("Errors & failures");
     await expect(report.locator("body")).toContainText("4 of 12 interactions had recorded errors.");
     await capture("report-preview", drawerFrame());
+    await report.locator('.report-nav a[href$="#prompt-size"]').click();
+    await expect(report.locator("section#prompt-size")).toBeVisible();
+    await capture("report-prompt-size", { region: [report.locator("section#prompt-size").locator("xpath=..")], pad: 16 });
+    await report.locator('.report-nav a').first().click();
     await expect(report.locator("body")).toContainText("Avery Chen");
     await clickReportOption(page, /^Report text:/);
     await page.locator("#additionalMasking summary").click();
@@ -439,6 +462,7 @@ test("capture documentation through the normal renderer with isolated light-them
     await page.locator("#comparePeriods").click();
     await expect(page.locator("#periodComparisonStatus")).toHaveText("Comparison ready.");
     await capture("compare-periods", compareFrame());
+    await captureComparePromptSize();
     for (const name of ["Timeline", "By tool", "Timing"]) {
         await page.getByRole("button", { name, exact: true }).click();
         await capture("compare-" + name.toLowerCase().replaceAll(" ", "-"), { privateOnly: true, ...compareFrame() });
@@ -470,6 +494,16 @@ test("capture documentation through the normal renderer with isolated light-them
     await page.setViewportSize({ width: 1440, height: 1200 });
     await capture("trends-collapsed", { top: true, region: [page.locator("#pageTitle"), page.locator(".trends-panel:visible").last()], pad: 24 });
     await page.setViewportSize({ width: 1440, height: 1000 });
+    // One chart at a time, as from Trend measures: selecting a day offers its prompts.
+    await page.getByRole("navigation", { name: "Trend measures" }).getByRole("button", { name: "Prompt size", exact: true }).click();
+    const promptSize = page.locator('.trends-panel[data-family="prompt-size"]');
+    await expect(promptSize).toContainText("12 of 12 prompts measured");
+    const humanDay = promptSize.getByRole("button", { name: "Nov 26, 2026: Human, 63 bytes" });
+    await humanDay.focus(); await humanDay.press("Enter");
+    await expect(promptSize.getByRole("button", { name: "View 2 prompts", exact: true })).toBeVisible();
+    await promptSize.evaluate(n => scrollBy(0, n.getBoundingClientRect().top - document.querySelector(".app-header").getBoundingClientRect().bottom - 24));
+    await capture("trends-prompt-size", { region: [promptSize], pad: 16,
+        hover: { target: humanDay, tooltip: "prompts measured" } });
 
     await page.locator('nav [data-nav=settings]').click();
     await expect(page.locator("#settingsSearch")).toBeVisible();

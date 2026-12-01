@@ -515,6 +515,8 @@ it, or choose **Tokens** in the reader, for the breakdown or the known reason.
 The reader lists how much input wasn't cached, was read from cache or was
 written to cache, and the input and output of each model request.
 
+![The card's Model tokens shows Input 14,200 and Output 800 for main chat requests only. Beside it, the same interaction's Token usage lists 4,000 input tokens not cached, 9,000 read from cache, 1,200 written to cache, 800 output and one model receipt.](images/interaction-tokens.png)
+
 **Response in progress** means WIRE saw Copilot writing the response when it
 last checked; WIRE checks its token count after the response ends. Finished
 tool calls don't end the response. If a later check finds nothing new for it,
@@ -785,6 +787,8 @@ More on specific charts:
 - On **Prompt size**, select a day and choose its prompt count (for example,
   **View 2 prompts**) to list each prompt with its size. **Open interaction**
   opens it in the reader.
+
+  ![Prompt size with November 26 selected: Human, 63 bytes, 2 of 2 prompts measured, and View 2 prompts below the chart.](images/trends-prompt-size.png)
 - **Call duration** shows Median and 95th percentile together. Its header
   buttons are shortcuts for the same series checkboxes. Hiding either series
   leaves the timing sample and coverage unchanged.

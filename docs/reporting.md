@@ -224,6 +224,8 @@ with how many prompts were measured. Each interaction also shows its
 was prepared, not the masked or edited copy. Partial or missing prompts and
 continuations without a new message stay out of the median.
 
+![A report's Prompt size section: Human prompts have a 61-byte median and a 747-byte 95th percentile, 3 of 3 measured. Agent prompts have a 60-byte median, 1 of 1 measured.](images/report-prompt-size.png)
+
 ![An expanded report interaction with its prompt, original prompt size and recorded calls below the section navigation.](images/report-expanded.png)
 
 Changing choices in **Custom report** does not prepare a report until you select **Prepare preview**.
@@ -270,7 +272,7 @@ The interaction stays open so you can check the changed copy where you were
 reading. Notes are the report author's context; they don't change recorded
 outcomes or metrics.
 
-<img src="images/report-example.png" alt="An interaction's optional note and editable prompt copy, with separate update controls." width="782">
+![An interaction's optional note and editable prompt copy, with separate update controls.](images/report-example.png)
 
 In **Settings**, **Change what's included** holds author, service and outcome choices and
 optional linked context. **Authors in report** keeps your choices as a draft
@@ -554,6 +556,8 @@ Agent and Sender unclear, it shows each period's median size of complete
 original prompts in bytes, how many were measured, and the change in bytes. If
 either period has no measured prompt for that author, the change is **Not
 comparable**.
+
+![Compare's Prompt size: the Human median is 46 bytes in Baseline and 61 bytes in Selected, +15 bytes. Sender unclear has no measured baseline prompt, so its change is Not comparable.](images/compare-prompt-size.png)
 
 ### Report on a comparison
 

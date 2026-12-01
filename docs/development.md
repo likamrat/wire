@@ -980,7 +980,9 @@ a source, and it shows an ordinary Copilot home in place of the temporary
 fixture paths.
 
 1. Set `WIRE_DOC_OUTPUT` to an owned image directory and `WIRE_DOC_PROOF` to a
-   separate private evidence directory.
+   separate private evidence directory. Set `WIRE_DOC_DAY=2026-11-27` to keep
+   the dates the guides cite; the fixture and the browser's clock then start on
+   that day. Without it, the activity is dated from today.
 2. Run:
 
    ```text
@@ -995,9 +997,9 @@ To capture a subset, set `WIRE_DOC_CAPTURE`:
 
 | Value | Captures |
 | --- | --- |
-| `widgets` | Count/share widgets and the prompt reader only: Analyze, the README overview, the reader and its maximized view, Search over Analyze and live period comparison, without unrelated report journeys or screen captures. One synthetic saved report supplies the Search example. |
-| `reports` | Report choices, reading, copy inspection, file views and Save/Open, without recapturing Analyze, comparisons or Settings. |
-| `analyze` | Analyze, the outcome link and reader, and the README overview, without creating saved-report fixtures or visiting unrelated destinations. |
+| `widgets` | Count/share widgets and the prompt reader only: Analyze, the README overview, the reader with its token breakdown and its maximized view, Search over Analyze and live period comparison with its prompt sizes, without unrelated report journeys or screen captures. One synthetic saved report supplies the Search example. |
+| `reports` | Report choices, reading, prompt sizes, copy inspection, file views and Save/Open, without recapturing Analyze, comparisons or Settings. |
+| `analyze` | Analyze, the outcome link and reader, the token breakdown and the README overview, without creating saved-report fixtures or visiting unrelated destinations. |
 | `cards` | The `analyze` views plus the maximized reader, the draft picker, Search, and the **Hidden cards** list with its restore actions. |
 
 The capture uses the feature checkout's compiled React renderer and needs
