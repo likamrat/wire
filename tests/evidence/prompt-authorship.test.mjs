@@ -595,8 +595,9 @@ test("fixed host image reminder preserves direct-input provenance without accept
 test("explicit system context explains unverified author without guessing from handoff prose", () => {
     const prompt = extract({ source: "system", content: "Invented handoff-style request.",
         transformedContent: "<current_datetime>2026-10-06T12:00:00Z</current_datetime>\nDifferent injected context." }).userPrompt;
-    assert.deepEqual(prompt.authorship, { actor: "unknown", basis: "system-source" });
-    assert.match(promptAuthorship.reason(prompt), /delivered this message itself.*whether a person or an agent wrote it/);
+    assert.deepEqual(prompt.authorship, { actor: "unknown", basis: "system-source", issue: "delivery-layout-v1" });
+    assert.match(promptAuthorship.reason(prompt), /delivered this message itself.*couldn't check what the model received for a sender/);
+    assert.match(promptAuthorship.reason({ authorship: { actor: "unknown", basis: "system-source" } }), /delivered this message itself.*whether a person or an agent wrote it/);
     assert.match(promptAuthorship.reason({ authorship: { actor: "unknown", basis: "invalid-source" } }), /host message format/);
 });
 
@@ -620,7 +621,8 @@ test("a system-injected continuation identifies the agent loop, not an idle deli
     const data = { source: "system", delivery: "idle", isAutopilotContinuation: true, content: "Invented ordinary words.", transformedContent: null };
     const read = extra => extract({ ...data, ...extra }).userPrompt.authorship;
     assert.deepEqual(read({}), { actor: "agent", basis: "autopilot" });
-    assert.deepEqual(read({ isAutopilotContinuation: false }), { actor: "unknown", basis: "system-source" });
+    assert.deepEqual(read({ isAutopilotContinuation: false }), { actor: "unknown", basis: "system-source", issue: "delivery-layout-v1" },
+        "No checkable model text: WIRE says it couldn't check, not that Copilot named no sender");
     // Two documented fields on the same message disagree; the other combinations can't be reconciled into one sender.
     assert.deepEqual(read({ source: "user" }), { actor: "unknown", basis: "conflicting-source", issue: "sender-fields-v1" });
     for (const extra of [{ agentAuthored: true }, { causalDependencies: [randomUUID()] }, { messageId: randomUUID(),
