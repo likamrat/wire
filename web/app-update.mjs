@@ -44,9 +44,9 @@ export function mountAppUpdate({ capability, blocked, loadedEntry, runtimeId, fo
     let manualChecking = false, endCheckFeedback, openingStatusOnly = false, changingPreferences = false;
     let notesTag = null, notesText;
     let coordination = false, peerWatch, peerTimer, peerStatus;
-    let panelVerified = false, unfinishedAtSuspension = false, restoredReceipt = false, lifetime = 0;
+    let panelVerified = false, unfinishedAtSuspension = "", restoredReceipt = false, lifetime = 0;
     let parked = false, presenceSequence = 0, checkingWake = false, wakeTimer;
-    let originalBuild, discoveryTicket, observer, observedToken, deferredAccess, locallyDismissed;
+    let originalBuild, discoveryTicket, observer, observedToken, deferredAccess, locallyDismissed, rejoining = false;
     let probing = false, nextProbe = 0, installWait = "", attemptedHere, announced;
     const automaticOffer = () => !observer && coordination && state?.automatic && state.installWhenSafeV1 === true
         && state.phase === "available" && state.availableRelease?.commit === state.candidate && sha(state.candidate)
@@ -175,12 +175,21 @@ export function mountAppUpdate({ capability, blocked, loadedEntry, runtimeId, fo
         }
     }
     // The ordinary access transport has already qualified this new runtime.
-    // Observe releases with its fresh read grant; never rebind the document's
-    // original updater capability, certify a peer ready or replay a command.
+    // Its read grant cannot manage updates. Only a fresh document at the
+    // original address can join the replacement runtime as a browser panel.
     function observeAccess(value, token) {
         deferredAccess = { value, token };
         if (!readDiscovery || !originalBuild || !discoveryTicket || value.mode !== "enforced" || !uuid(value.runtimeId)
             || value.runtimeId === runtimeId || parked || expected || busy) return;
+        if (rejoining && value.state?.wire === "signed-out") {
+            rejoining = false; document.documentElement.inert = false;
+        }
+        if (rejoining && observer.runtimeId !== value.runtimeId) {
+            // This already-fenced document slept through another replacement.
+            // As on native wake, open a fresh shell, not a successful Apply receipt.
+            if (value.readable && token) reopenParked();
+            return;
+        }
         if (!observer || observer.runtimeId !== value.runtimeId) {
             observer = { runtimeId:value.runtimeId, previousRuntime:runtimeId, build:originalBuild, clientEntry:entry.pathname, ...discoveryTicket };
             coordination = false; peerStatus = undefined;
@@ -195,8 +204,19 @@ export function mountAppUpdate({ capability, blocked, loadedEntry, runtimeId, fo
         const read = async () => {
             let delay = 15000;
             try {
-                const next = decode(await readDiscovery(current));
+                const hold = rejoining ? "" : readinessHold(true);
+                if (!hold) {
+                    rejoining = true;
+                    document.documentElement.inert = true;
+                }
+                const reply = await readDiscovery({ ...current, hold });
                 if (generation !== lifetime) return;
+                if (!hold) {
+                    if (reply?.reopen !== true || reply.runtimeId !== current.runtimeId)
+                        throw new Error("WIRE could not verify the reconnected view.");
+                    reopenParked(); return;
+                }
+                const next = decode(reply);
                 state = next; feedback = "";
                 discoveryTicket = next.discoveryTicket;
                 Object.assign(current,discoveryTicket);
@@ -204,7 +224,10 @@ export function mountAppUpdate({ capability, blocked, loadedEntry, runtimeId, fo
             } catch (error) {
                 if (generation !== lifetime) return;
                 state = null; feedback = error.message;
-                if ([403,404].includes(error.status) || error.reason === "wire_update_observer_ineligible") delay = null;
+                if ([403,404].includes(error.status) || error.reason === "wire_update_observer_ineligible") {
+                    delay = null;
+                    rejoining = false; document.documentElement.inert = false;
+                }
             }
             render();
             if (delay !== null) scheduleTimer = setTimeout(read,delay);
@@ -319,7 +342,7 @@ export function mountAppUpdate({ capability, blocked, loadedEntry, runtimeId, fo
     function readinessHold(auto = false) {
         const hold = reason(auto);
         if (hold) return hold.kind;
-        return !storageAvailable || unfinishedAtSuspension || changingPreferences ? "operation" : "";
+        return unfinishedAtSuspension || (!storageAvailable || changingPreferences ? "operation" : "");
     }
     function showPeerStatus() {
         if (!peerStatus || busy) return;
@@ -336,6 +359,11 @@ export function mountAppUpdate({ capability, blocked, loadedEntry, runtimeId, fo
     const presence = sequence => fetch("/api/app-update/presence", { ...fixed, method: "POST", keepalive: true,
         headers: { "Content-Type": "application/json", "X-Board-Capability": capability },
         body: JSON.stringify({ runtimeId, sequence }), signal: AbortSignal.timeout(5000) });
+    function reopenParked() {
+        rejoining = false; parked = true;
+        clearTimeout(scheduleTimer);
+        void onWake();
+    }
     function onFreeze(event) {
         if (!event.isTrusted || parked || !document.hidden || !panelVerified || !coordination || busy || expected
             || !uuid(runtimeId) || !sha(state?.installed) || readinessHold(true)) return;
@@ -496,6 +524,7 @@ export function mountAppUpdate({ capability, blocked, loadedEntry, runtimeId, fo
                         fence("Update status does not confirm the running build. Check restart status before continuing.", true); return;
                     }
                     state = confirmed; panelVerified = true; coordination ||= confirmed.coordinated === true;
+                    originalBuild = confirmed.installed; discoveryTicket = confirmed.discoveryTicket;
                     finish(confirmed.installedRelease ? `WIRE updated to ${confirmed.installedRelease.tag}` : confirmed.packageVersion ? `WIRE updated to v${confirmed.packageVersion}` : "WIRE updated", true);
                     return;
                 }
@@ -575,7 +604,7 @@ export function mountAppUpdate({ capability, blocked, loadedEntry, runtimeId, fo
     dialog.addEventListener("cancel", event => event.preventDefault());
     for (const type of ["click", "auxclick", "keydown", "pointerdown", "beforeinput", "input", "change", "paste", "drop", "submit"]) {
         window.addEventListener(type, event => {
-            if (parked || expected && !dialog.contains(event.target)) { event.preventDefault(); event.stopImmediatePropagation(); }
+            if (parked || rejoining || expected && !dialog.contains(event.target)) { event.preventDefault(); event.stopImmediatePropagation(); }
         }, true);
     }
     window.addEventListener("beforeunload", event => { if (expected && !allowReload) { event.preventDefault(); event.returnValue = ""; } });
@@ -592,12 +621,12 @@ export function mountAppUpdate({ capability, blocked, loadedEntry, runtimeId, fo
         const unfinished = Boolean(changingPreferences || expected || hold);
         if (observer) {
             observedToken = undefined;
-            if (event.persisted || unfinished || unfinishedAtSuspension) return;
+            if (event.persisted || parked || rejoining || unfinished || unfinishedAtSuspension) return;
             void fetch("/api/app-update/release-panel", { ...fixed, method:"POST", keepalive:true, body:"{}",
                 headers:{"Content-Type":"application/json","X-Board-Capability":observer.observer} }).catch(() => {});
             return;
         }
-        if (event.persisted) { unfinishedAtSuspension ||= unfinished; panelVerified = false; return; }
+        if (event.persisted) { unfinishedAtSuspension ||= hold?.kind || (unfinished ? "operation" : ""); panelVerified = false; return; }
         if ((!opening && (!panelVerified || !state)) || !uuid(runtimeId) || !storageAvailable || unfinished || unfinishedAtSuspension) return;
         // A manual installation has no updater interlock to release.
         const releasePath = opening || state.supported ? "/api/app-update/release-panel" : "/api/session/release";
@@ -663,7 +692,7 @@ export function mountAppUpdate({ capability, blocked, loadedEntry, runtimeId, fo
         render, observeAccess,
         showNotes(tag) { notesTag = tag; if (tag !== null) render(); },
         reconnecting,
-        locked: () => parked || Boolean(expected),
-        beforeOwnerRetirement() { unfinishedAtSuspension ||= Boolean(changingPreferences || reason()); },
+        locked: () => parked || rejoining || Boolean(expected),
+        beforeOwnerRetirement() { unfinishedAtSuspension ||= reason(true)?.kind || (changingPreferences ? "operation" : ""); },
     };
 }

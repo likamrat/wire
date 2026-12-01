@@ -1004,9 +1004,11 @@ show the offer too. Finding an update doesn't reload a tab or discard an edit.
 **Dismiss** hides the notice only in that tab. Reloading the page or opening
 WIRE in a new tab shows it again while the update is still available.
 
-If an operator restarts the same WIRE build while your tab stays open, the tab
-can show new releases once it reconnects. Finish any work in that tab and reopen
-WIRE to install or change update settings.
+If an operator restarts the same WIRE build while your tabs stay open, a tab
+with no unfinished work reconnects at its original address. You don't need to
+close it to install the next update. A tab with an unfinished edit or an
+unconfirmed operation stays in place. Finish the edit or check the original
+result; reconnecting doesn't repeat the action.
 
 To install an update:
 

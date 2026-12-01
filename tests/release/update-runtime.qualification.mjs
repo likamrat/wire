@@ -27,11 +27,13 @@ const discoveryOnly = process.env.WIRE_UPDATE_BROWSER === "release-discovery";
 const previousRelease = process.env.WIRE_UPDATE_BROWSER === "release-upgrade";
 const automaticInstall = process.env.WIRE_UPDATE_BROWSER === "release-install";
 const serviceRestart = process.env.WIRE_UPDATE_BROWSER === "release-service-restart";
+const reconnectInstall = process.env.WIRE_UPDATE_BROWSER === "release-reconnect-install";
+const reconnectBase = reconnectInstall && process.env.WIRE_UPDATE_RECONNECT_BASE;
 const feedLimit = process.env.WIRE_UPDATE_BROWSER === "release-limit";
 const resilience = process.env.WIRE_UPDATE_BROWSER === "release-resilience";
 const launcherRollout = process.env.WIRE_UPDATE_BROWSER === "launcher-rollout";
 const legacyHandoff = process.env.WIRE_UPDATE_BROWSER === "legacy-handoff";
-const releaseJourney = sleepingGuide || discoveryOnly || previousRelease || automaticInstall || serviceRestart || feedLimit || resilience || process.env.WIRE_UPDATE_BROWSER === "release";
+const releaseJourney = sleepingGuide || discoveryOnly || previousRelease || automaticInstall || serviceRestart || reconnectInstall || feedLimit || resilience || process.env.WIRE_UPDATE_BROWSER === "release";
 const adapterBridge = process.env.WIRE_UPDATE_BROWSER === "adapter-bridge";
 const adapterBase = "83a6040065072acdf5e8984d8450bd3b4b8cf42e";
 const rolloutBase = "4d700dbf0d5efd16f4f1a78de0d4bc6c47d893da"; // v0.1.2
@@ -73,6 +75,7 @@ async function seedAdapterJournal({ appDbPath, sessionRoot }) {
 // Slow by design: install locked dependencies and build two full copies of WIRE,
 // not a replacement server or mock health endpoint. Use only a synthetic source.
 test(discoveryOnly ? "open WIRE tabs discover a stable release published after their first automatic check"
+    : reconnectInstall ? "one click installs the selected release with already-open tabs from a prior runtime"
     : previousRelease ? "v0.1.7 notifies already-open tabs and installs the candidate from its release reader"
     : automaticInstall ? "open WIRE tabs defer automatic installation until work is finished and return to the verified release"
     : serviceRestart ? "an awake original WIRE document discovers a release after an operator restarts the same instance"
@@ -107,19 +110,20 @@ test(discoveryOnly ? "open WIRE tabs discover a stable release published after t
     await mkdir(origin);
     const guideText = title => `# Fixture guide\n\n## Reading updates\n\n${title}\n\n![Release illustration](images/example.svg)\n`;
     const guideImage = width => `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="16"><rect width="${width}" height="16" fill="teal"/></svg>`;
-    if (releaseJourney && !previousRelease) {
+    if (releaseJourney && !previousRelease && !reconnectBase) {
         await mkdir(path.join(origin,"docs","images"),{recursive:true});
         await writeFile(path.join(origin,"docs","README.md"),guideText("Installed guide before update."));
         await writeFile(path.join(origin,"docs","images","example.svg"),guideImage(32));
     }
     // Only committed source is an eligible integration input. No ignored assets,
     // working directories, Git credentials, node_modules, or private data.
-    const targetCommit = legacyHandoff ? publishedTarget : (adapterBridge || launcherRollout || previousRelease) && await git(project, "rev-parse", "HEAD^{commit}");
-    if (adapterBridge || launcherRollout || legacyHandoff || previousRelease) {
+    const targetCommit = legacyHandoff ? publishedTarget : (adapterBridge || launcherRollout || previousRelease || reconnectBase) && await git(project, "rev-parse", "HEAD^{commit}");
+    if (adapterBridge || launcherRollout || legacyHandoff || previousRelease || reconnectBase) {
         // Transfer only the candidate ancestry into the private origin. No live remote or branch is changed.
         await git(origin, "init", "-qb", "main");
         await git(origin, "fetch", "--quiet", "--no-tags", project, targetCommit);
-        const from = previousRelease ? noticeBase : legacyHandoff ? legacyBase : launcherRollout ? rolloutBase : adapterBase;
+        const from = reconnectBase ? reconnectBase
+            : previousRelease ? noticeBase : legacyHandoff ? legacyBase : launcherRollout ? rolloutBase : adapterBase;
         await git(origin, "merge-base", "--is-ancestor", from, targetCommit);
         await git(origin, "merge", "--ff-only", from);
     } else {
@@ -139,7 +143,7 @@ test(discoveryOnly ? "open WIRE tabs discover a stable release published after t
     await exec(process.execPath, [npm, "run", "build"], { cwd: root, env });
 
     const context = { dataDir: store };
-    if (launcherRollout || legacyHandoff || automaticInstall || previousRelease) {
+    if (launcherRollout || legacyHandoff || automaticInstall || previousRelease || reconnectInstall || serviceRestart) {
         Object.assign(env, { HOME: temp, USERPROFILE: temp, LOCALAPPDATA: temp, APPDATA: temp, GIT_ALLOW_PROTOCOL: "file" });
         await sessionStorage(context).write({ ...initialSessionState(), wire: "signed-in" });
     }
@@ -148,7 +152,7 @@ test(discoveryOnly ? "open WIRE tabs discover a stable release published after t
         appDbPath: path.join(temp, "empty-source", "data.db"), sessionRoot: path.join(temp, "empty-source", "session-state") };
     await mkdir(path.join(store, "collector"), { recursive: true });
     const cfgPath = path.join(store, "collector", "config.json");
-    await writeFile(cfgPath, JSON.stringify(cfg));
+    if (!reconnectInstall) await writeFile(cfgPath, JSON.stringify(cfg));
     const controller = createExportController(context);
     const preview = await controller.preview("fixture", undefined, { formats: ["html","json"], promptMode: "masked" },
         { kind: "all", revision: (await loadBoardState(context)).revision });
@@ -157,7 +161,7 @@ test(discoveryOnly ? "open WIRE tabs discover a stable release published after t
     const bundle = (await loadBoardState(context)).exports.find(entry => entry.bundleId === result.bundle.bundleId);
     assert.ok(bundle && Object.keys(bundle.files).length);
     const reportHashes = await Promise.all(Object.values(bundle.files).map(async file => [file, hash(await readFile(file))]));
-    const configBytes = await readFile(cfgPath);
+    const configBytes = reconnectInstall ? null : await readFile(cfgPath);
     // The injection substitutes only the repository address for this local qualification.
     async function originHook(installation, name) {
         const sourceURL = pathToFileURL(path.join(installation, "lib", "update-source.mjs")).href;
@@ -221,7 +225,8 @@ test(discoveryOnly ? "open WIRE tabs discover a stable release published after t
     assert.equal(original.build, base);
     async function verifyPreserved() {
         for (const [file, digest] of reportHashes) assert.equal(hash(await readFile(file)), digest);
-        assert.deepEqual(await readFile(cfgPath), configBytes);
+        if (configBytes) assert.deepEqual(await readFile(cfgPath), configBytes);
+        else await assert.rejects(readFile(cfgPath), {code:"ENOENT"});
         assert.equal(await git(root, "rev-parse", "HEAD"), base);
     }
     if (legacyHandoff) {
@@ -443,11 +448,95 @@ test(discoveryOnly ? "open WIRE tabs discover a stable release published after t
             await writeFile(path.join(temp,"release.json"),JSON.stringify({tag_name:tag,html_url:`https://github.com/likamrat/wire/releases/tag/${tag}`,
                 body,published_at:new Date().toISOString(),prerelease:false,draft:false}));
         };
+        if (reconnectInstall) {
+            await publish("v1.0.0",base,"Installed at startup.");
+            const draftList = () => post("api/report-drafts/list",{});
+            const draft = (await post("api/report-drafts/edit",{expected:(await draftList()).version,
+                scenarioId:"invented-update-report",name:"Update handoff",included:true})).catalog;
+            await post("api/app-update/release-panel",{});
+            const browser = await chromium.launch({channel:process.platform==="win32"?"msedge":undefined});
+            const wake = Promise.withResolvers();
+            try {
+                const reportUrl = url+"reports?bundle="+bundle.bundleId;
+                const report = await browser.newPage(), guide = await browser.newPage();
+                const tabs = [report,guide], endpoint = url+"api/app-update", actions = [];
+                const log = page => page.on("request", r => {
+                    if (r.url()===endpoint) actions.push(r.postDataJSON().action);
+                    if (r.url()===url+"api/export") actions.push("save");
+                });
+                tabs.forEach(log);
+                await Promise.all([report.goto(reportUrl),guide.goto(url+"documentation")]);
+                const title = await report.locator("#savedReportReader h1").innerText();
+                for (const p of tabs) await expect(p.locator("#appUpdateVersion")).toHaveText("WIRE v1.0.0");
+                const guideVerified = Promise.withResolvers(), lifecycle = await guide.context().newCDPSession(guide);
+                await guide.route(endpoint+"/discovery", async route=>{
+                    const response = await route.fetch();
+                    guideVerified.resolve({status:response.status(),grant:route.request().headers()["x-board-capability"]}); await wake.promise;
+                    await route.fulfill({ response }).catch(()=>{ /* The retired transport can already have cancelled this read. */ });
+                });
+                const observed = report.waitForResponse(r=>r.url()===endpoint+"/discovery" && r.ok(),{timeout:30000});
+                app.disconnect(); assert.equal(await ended,0,stderr);
+                launch(new URL(url).port); await until(()=>stdout.includes("ready at "+url));
+                const prior = await health(); assert.notEqual(prior.runtimeId,original.runtimeId); assert.equal(prior.build,base);
+                await observed;
+                const {status,grant}=await guideVerified.promise;
+                assert.equal(status,200);
+                const denied = await fetch(endpoint,{method:"POST",headers:{Origin:new URL(url).origin,"Content-Type":"application/json","X-Board-Capability":grant},
+                    body:JSON.stringify({action:"status"})});
+                assert.ok([403,409].includes(denied.status),"the observer cannot use browser update controls");
+                await lifecycle.send("Page.setWebLifecycleState",{state:"frozen"});
+                const settings = await browser.newPage(); log(settings);
+                await settings.goto(url+"settings"); await expect(settings.locator("#appUpdateCheck")).toBeEnabled();
+                if (!targetCommit || base===targetCommit) {
+                    await appendFile(path.join(origin,"docs","README.md"),"\nFixture release.\n");
+                    await git(origin,"commit","-qam","Fixture release");
+                } else await git(origin,"merge","--ff-only",targetCommit);
+                const tip=await git(origin,"rev-parse","HEAD");
+                await publish("v1.0.1",tip,"Revised guidance.");
+                await settings.locator("#appUpdateCheck").click();
+                await expect(settings.locator("#appUpdateHeading")).toHaveText("WIRE v1.0.1 is available");
+                const starts=stdout.match(/WIRE ready at /g).length;
+                const decision=Promise.withResolvers();
+                await settings.route(endpoint, async route=>{
+                    if (route.request().postDataJSON().action!=="apply") return route.continue();
+                    await expect(settings.getByRole("dialog",{name:"Updating WIRE. Back shortly."})).toBeVisible();
+                    const response=await route.fetch();
+                    if (response.ok()) await route.abort("connectionreset");
+                    else await route.fulfill({response});
+                    decision.resolve(response);
+                });
+                await settings.locator("#appUpdateApply").click();
+                const response=await decision.promise;
+                if (!response.ok()) {
+                    await expect(settings.locator("#appUpdateHeading")).toHaveText("Update not installed");
+                    const detail=await settings.locator("#appUpdateDetail").innerText();
+                    assert.deepEqual(await health(),prior);
+                    assert.fail(`${base}: Update not installed: ${detail} (${response.status()}); no replacement`);
+                }
+                await expect(settings.locator("#appUpdateHeading")).toHaveText("WIRE updated to v1.0.1",{timeout:120000});
+                wake.resolve();
+                await lifecycle.send("Page.setWebLifecycleState",{state:"active"});
+                for (const p of tabs) await expect(p.locator("#appUpdateVersion")).toHaveText("WIRE v1.0.1");
+                assert.deepEqual(tabs.map(p=>p.url()),[reportUrl,url+"documentation"]);
+                await expect(report.locator("#savedReportReader h1")).toHaveText(title);
+                const after=await health();
+                assert.equal(after.build,tip); assert.notEqual(after.runtimeId,prior.runtimeId);
+                for (const p of [...tabs,settings]) assert.ok(await p.evaluate(entry=>performance.getEntriesByName(location.origin+entry).length>0,after.clientEntry));
+                assert.equal(stdout.match(/WIRE ready at /g).length,starts+1);
+                assert.deepEqual(actions.filter(a=>a==="apply" || a==="auto-apply-v1" || a==="save"),["apply"]);
+                cap=await getPage(); assert.deepEqual((await draftList()).drafts,draft.drafts);
+                await verifyPreserved();
+                t.diagnostic(`${base} -> ${tip}: one Apply despite its lost reply, one replacement, prior-runtime report and frozen Guide reopened at their original routes; draft membership and report bytes preserved.`);
+            } finally { wake.resolve(); await browser.close(); }
+            return;
+        }
         if (serviceRestart) {
             await publish("v1.0.0",base,"Installed at startup.");
             const browser = await chromium.launch({channel:process.platform==="win32"?"msedge":undefined});
             try {
                 const page = await browser.newPage(), requests = [], rejected = [], documents = [], discovery = [];
+                const pending = "workiq-evidence.source-check.v1";
+                await page.addInitScript(key=>sessionStorage.setItem(key,"pending"),pending);
                 let originalGrant, renewedGrant;
                 const endpoint = url+"api/app-update";
                 page.on("request", r => {
@@ -505,9 +594,10 @@ test(discoveryOnly ? "open WIRE tabs discover a stable release published after t
                 assert.equal(denied.status,403);
                 cap = await getPage(); await update("status");
                 const views = () => post("api/app-update/check-views",{hold:""});
-                assert.match((await views()).message,/Finish its work and reopen or close/);
+                assert.match((await views()).message,/check its original result/);
+                assert.equal(await page.evaluate(key=>sessionStorage.getItem(key),pending),"pending");
                 await page.goto("about:blank");
-                await expect.poll(async ()=>(await views()).registered).toBe(1);
+                assert.equal((await views()).readyToRestart,false,"leaving does not resolve an uncertain operation");
             } finally { await browser.close(); }
             return;
         }
