@@ -971,7 +971,10 @@ initiating request.
   own `delegation` fact: the prompt, the task call that spawned its sub-agent
   and, when exactly one is recorded, the sub-agent reply that requested it.
   A later read can't erase that fact or add it to a call linked another way,
-  and it never carries the main agent's model charge. Source details
+  and it never carries the main agent's model charge. If a later read records
+  evidence that contradicts the chain, such as a second reply requesting the
+  same task call or a requesting reply from another turn, the call's fact
+  becomes `conflict` and no later read restores it. Source details
   describes each call from its own fact, so calls added later keep accurate
   wording. Older readers that don't know the fact say only what the direct
   links show. With no recorded spawn the call keeps its earlier handling;

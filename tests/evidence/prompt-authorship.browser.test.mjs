@@ -6,6 +6,7 @@ import path from "node:path";
 import { chromium, expect } from "@playwright/test";
 import { directMessageReference, promptInstallation } from "../analyze/prompt-authorship-fixture.mjs";
 import { loadBoardState, replaceEvidence } from "../../lib/store.mjs";
+import { atomicJson } from "../../lib/collector-io.mjs";
 import { navigateMain, selectActivityOption, closeAnalyzeFilters } from "../support/helpers.mjs";
 import { prepareReportPreview, clickReportOption } from "../reports/report-journey-helpers.mjs";
 
@@ -483,6 +484,98 @@ test("a sub-agent's Work IQ call stays with the prompt whose request spawned it,
     assert.doesNotMatch(delegatedAfter.note,/sub-agent that made (these tool calls|the others|this tool call)/,
         "A root order-only call is not a call made by the prior sub-agent");
     assert.match(directAfter.note,/sub-agent/,"A late qualifying delegated path should remain visible alongside the exact direct fact");
+
+    const frozenStore=await import("../../copilot-bridge/store.mjs");
+    const frozenOrigin=await import("../../copilot-bridge/prompt-authorship.mjs");
+    const readFrozen=await frozenStore.loadBoardState(app.context,{readOnly:true});
+    const oldMixed=owner(readFrozen,ac),oldLinked=frozenOrigin.promptAuthorship.requestLink(oldMixed);
+    assert.match(oldLinked.note,/1 of 2 tool calls directly/);
+    assert.equal(callOf(readFrozen,ac).promptLink,undefined);
+    assert.notEqual(frozenOrigin.promptAuthorship.requestLink(owner(readFrozen,absentLeaf)).association,"explicit-source-link");
+    const {createExportController}=await import("../../lib/export.mjs");
+    const {readSavedReportView,readSavedArtifactFile}=await import("../../lib/report-artifacts.mjs");
+    const reports=createExportController(app.context);
+    const rpt=await reports.preview("owned-sender-test",undefined,{saveMode:"local",promptMode:"none",formats:["json"]},
+        {kind:"selected",scenarioIds:[oldMixed.scenarioId],revision:readFrozen.revision});
+    const checkPrivate=text=>{
+        for(const raw of [as.task,ac.events[0].id,"leafRequestEventId","taskCallId"]) assert.equal(text.includes(raw),false);
+    };
+    checkPrivate(JSON.stringify(rpt));
+    const {bundle}=await reports.confirm("owned-sender-test",rpt.previewId,true,undefined,
+        {localSave:{...rpt.localSaveRequest,keepChatDetailsConfirmed:false}});
+    const reportState=await loadBoardState(app.context);
+    const saved=await readSavedArtifactFile(app.context,reportState,bundle.bundleId,"report","json");
+    checkPrivate(saved.bytes.toString()); checkPrivate((await readSavedReportView(app.context,reportState,bundle.bundleId)).text);
+
+    // Two distinct prompt/reply pairs claim the same spawning task. The second
+    // requester was recorded before the start but arrives in a later journal slice.
+    const firstRoot=prompt("Invented first root for a delayed contradiction."), rivalRoot=prompt("Invented different root for the same spawning task.");
+    const subtree=spawn(firstRoot,"contradicted-worker");
+    const rivalRequest=event("assistant.message",{originatingMessageId:rivalRoot.data.messageId,turnId:randomUUID(),
+        toolRequests:[{toolCallId:subtree.task}]});
+    const active=workiq("contradicted-worker",subtree.turnId,firstRoot.data.messageId);
+    s=await appendCycle([firstRoot,rivalRoot,...subtree.events,...active.events.slice(0,-1)],true);
+    assert.equal(callOf(s,active).delegation?.promptEventId,firstRoot.id);
+    assert.equal(callOf(s,active).completionEventId,null);
+    const sibling=workiq("contradicted-worker",subtree.turnId,firstRoot.data.messageId);
+    s=await appendCycle([rivalRequest,active.events.at(-1),...sibling.events],true);
+    const projected=await observe(owner(s,active),[active]);
+    const priorCall=callOf(s,active),newRecord=owner(s,sibling);
+    t.diagnostic(JSON.stringify({frozenAndReportPrivacy:"pass",lateContradiction:{
+        earlierStartNowCompleted:priorCall.completionEventId===active.events.at(-1).id,
+        stillNamesFirstRoot:priorCall.delegation?.promptEventId===firstRoot.id,
+        sourceDetails:projected.note,direct:projected.calls[0].direct,rootCharge:projected.calls[0].rootCharge,
+        newlyStartedSibling:newRecord.userPrompt.capture?.reason??null,
+        newSiblingDelegation:!!callOf(s,sibling).delegation}}));
+    assert.equal(priorCall.completionEventId,active.events.at(-1).id);
+    assert.equal(newRecord.userPrompt.capture?.reason,"ambiguous-link","The same checkpoint sees the competing requesters");
+    assert.equal(projected.calls[0].direct,false);
+    assert.equal(projected.calls[0].rootCharge,false);
+    assert.doesNotMatch(projected.note,/this prompt's request started the sub-agent/,
+        "A known competing task requester is not missing context and cannot keep an affirmative attribution");
+    // Same question for an already-completed call: an absent leaf requester
+    // becomes a positively conflicting one after the checkpoint has been saved.
+    const finishedRoot=prompt("Invented completed delegation with later contrary leaf evidence.");
+    const completeSpawn=spawn(finishedRoot,"completed-worker");
+    const wrongLeaf=event("assistant.message",{originatingMessageId:finishedRoot.data.messageId,turnId:randomUUID(),
+        toolRequests:[{toolCallId:randomUUID()}]},"completed-worker");
+    const finished=workiq("completed-worker",completeSpawn.turnId,finishedRoot.data.messageId,{toolCallId:wrongLeaf.data.toolRequests[0].toolCallId,reply:false});
+    s=await appendCycle([finishedRoot,...completeSpawn.events,...finished.events],true);
+    assert.equal(callOf(s,finished).delegation?.promptEventId,finishedRoot.id);
+    assert.equal(callOf(s,finished).delegation?.leafRequestEventId,undefined);
+    s=await appendCycle([wrongLeaf],true);
+    const completedView=await observe(owner(s,finished),[finished]);
+    const snapRead=page.waitForResponse(r=>r.url().endsWith("/api/snapshot")&&r.ok());
+    await page.reload(); const snap=await (await snapRead).json();
+    const shown=(call)=>snap.scenarios.find(r=>r.toolCalls?.some(c=>c.toolCallId===call.toolCallId));
+    const fact=(call)=>shown(call).toolCalls.find(c=>c.toolCallId===call.toolCallId).delegation;
+    t.diagnostic(JSON.stringify({alreadyCompleted:{sourceDetails:completedView.note,priorRootStillNamedInSnapshot:fact(finished)?.promptEventId===finishedRoot.id,
+        oldGroupMarkedAmbiguous:shown(finished).userPrompt.capture?.reason==="ambiguous-link"},
+        lateCompletion:{priorRootStillNamedInSnapshot:fact(active)?.promptEventId===firstRoot.id,groupMarkedAmbiguous:shown(active).userPrompt.capture?.reason==="ambiguous-link"}}));
+    assert.doesNotMatch(completedView.note,/this prompt's request started the sub-agent/,
+        "A known mismatching leaf requester must not leave the completed call positively credited to its old root");
+    assert.ok(!fact(active)||fact(active).conflict===true,"The public per-call fact cannot continue to certify delegation after a concrete competing requester");
+    assert.deepEqual([callOf(s, active).delegation, callOf(s, finished).delegation], [{ version: 1, conflict: true }, { version: 1, conflict: true }]);
+    // Absence is not contradiction. Each call below is saved while still running; its completion arrives in a later read whose
+    // retained context lost evidence: the spawn binding (the proved fact stays) or the rival requester (the withdrawal stays).
+    const indexFile = path.join(app.context.dataDir, "collector", "index.json");
+    const checkpointFile = path.join(app.context.dataDir, "collector", JSON.parse(await readFile(indexFile, "utf8")).fingerprint, `${app.child}.json`);
+    const keptRoot = prompt("Invented running delegation that later loses its binding."), keptSpawn = spawn(keptRoot, "kept-worker");
+    const kept = workiq("kept-worker", keptSpawn.turnId, keptRoot.data.messageId);
+    const heldRoot = prompt("Invented running delegation with a rival requester."), heldRival = prompt("Invented rival root.");
+    const heldSpawn = spawn(heldRoot, "held-worker"), held = workiq("held-worker", heldSpawn.turnId, heldRoot.data.messageId);
+    const heldRivalRequest = event("assistant.message", { originatingMessageId: heldRival.data.messageId, turnId: randomUUID(), toolRequests: [{ toolCallId: heldSpawn.task }] });
+    s = await appendCycle([keptRoot, ...keptSpawn.events, ...kept.events.slice(0, -1), heldRoot, heldRival, ...heldSpawn.events, heldRivalRequest, ...held.events.slice(0, -1)], true);
+    const provedRunning = callOf(s, kept).delegation;
+    assert.equal(provedRunning.promptEventId, keptRoot.id);
+    assert.deepEqual(callOf(s, held).delegation, { version: 1, conflict: true });
+    const checkpoint = JSON.parse(await readFile(checkpointFile, "utf8"));
+    await atomicJson(checkpointFile, { ...checkpoint, events: checkpoint.events.filter(e => e.id !== keptSpawn.events[2].id && e.id !== heldRivalRequest.id) });
+    s = await appendCycle([kept.events.at(-1), held.events.at(-1)], true);
+    assert.equal(callOf(s, kept).completionEventId, kept.events.at(-1).id);
+    assert.deepEqual(callOf(s, kept).delegation, provedRunning, "A shorter read keeps the proved fact");
+    assert.equal(callOf(s, held).completionEventId, held.events.at(-1).id);
+    assert.deepEqual(callOf(s, held).delegation, { version: 1, conflict: true }, "A shorter read cannot restore a withdrawn fact");
 });
 test("a sender-less Copilot delivery joins an agent's request only while a recorded receipt proves the request was open", async t => {
     const browser = await chromium.launch(); t.after(() => browser.close());
