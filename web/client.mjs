@@ -12251,6 +12251,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             ...(accountProfile ? [accountProfile] : []), ...(microsoftProfile ? [microsoftProfile] : []), ...(accountUI ? [accountUI] : [])];
     }
     function withdrawPrivateContent() {
+        appUpdate?.beforeOwnerRetirement();
         messageText?.clear();
         hiddenCards.bind(null); undoCard = null; closeHiddenDialog(); $("cardVisibilityActions")?.remove();
         homepage.leave();
@@ -12258,7 +12259,6 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         analyzeCalendar.clear();
         namedDrafts.withdrawAccess(); namedReport = null;
         trendPeriodVisit = null; periodBackToTrends.hidden = true;
-        appUpdate?.beforeOwnerRetirement();
         const privateNarrowing = Boolean(search.trim() || semanticQuery !== null || incomingNavigation || new URLSearchParams(location.search).has("privateView")
             || workspaceState.route && Object.keys(paths.project(workspaceState.route, publicField).privateFields).some(key => paths.isScope(key) || key === "trendEntry"));
         clearingAccess = true;

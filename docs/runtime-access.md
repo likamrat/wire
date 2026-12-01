@@ -70,9 +70,13 @@ random capabilities, TTL and the 128-panel limit still apply.
   verifies an expiring, page-specific receipt bound to this installation,
   store, port, channel, build and executed client entry. This read uses the
   saved automatic-check preference and shared deadline. It cannot change a
-  preference, install, acknowledge readiness or replay any earlier operation.
-  An observing tab blocks installation until its own clean departure; it is
-  never counted as a ready replacement for an old view.
+  preference, install, acknowledge another view's readiness or replay any
+  earlier operation. A clean document fences interaction before asking to
+  reopen. Once verified, its connection cannot start new work. It uses the
+  parked-page wake path to load its original address, where a fresh browser
+  panel participates normally. No old capability is promoted and no update
+  receipt is invented. A document reporting unfinished work, or an older
+  observer that didn't report its state, still holds installation.
 - On a clean departure, a verified browser page releases only its original
   panel. A verified clean page receiving a native browser freeze can park its
   participation in this instance. It cannot use its capability to resume work
