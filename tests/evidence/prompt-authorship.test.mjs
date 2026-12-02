@@ -1280,10 +1280,13 @@ test("older unclear copies yield to a newer qualified author; current gaps and c
         assert.deepEqual(promptAuthorship.merge(previous, old), previous.authorship);
         assert.deepEqual(promptAuthorship.merge(previous, { ...old, authorshipVersion: promptAuthorship.version }), old.authorship);
     }
-    for (const authorship of [{ actor: "agent", basis: "source-agent" }, { actor: "unknown", basis: "conflicting-source" }]) {
-        assert.deepEqual(promptAuthorship.merge(previous, { authorship, authorshipVersion: 4 }),
-            { actor: "unknown", basis: "conflicting-source" });
-    }
+    // Two known senders disagree; an older rule's conflicting copy yields to the newer qualified sender.
+    assert.deepEqual(promptAuthorship.merge(previous, { authorship: { actor: "agent", basis: "source-agent" }, authorshipVersion: 4 }),
+        { actor: "unknown", basis: "conflicting-source" });
+    assert.deepEqual(promptAuthorship.merge(previous, { authorship: { actor: "unknown", basis: "conflicting-source" }, authorshipVersion: 4 }),
+        previous.authorship);
+    assert.deepEqual(promptAuthorship.merge(previous, { authorship: { actor: "unknown", basis: "conflicting-source" }, authorshipVersion: promptAuthorship.version }),
+        { actor: "unknown", basis: "conflicting-source" });
     const recorded = { ...previous, sourceEventId: "invented-event", sourceTimestamp: "2026-10-06T12:00:00Z", text: "Invented retained message" };
     for (const authorshipVersion of [4, promptAuthorship.version + 1]) {
         for (const changed of [{ sourceTimestamp: "2026-10-06T12:00:01Z" }, { text: "Invented different message" }]) {

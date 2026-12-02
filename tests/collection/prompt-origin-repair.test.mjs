@@ -223,13 +223,7 @@ async function setup(t, variant = "direct", { checkpointCompanion = false, absen
         }
     }
     await replaceEvidence(app.context, () => ({ records, importCoverage: initial.importCoverage }));
-    if (linkedPair) {
-        assert.deepEqual(proposed, { actor: "user", basis: "host-direct-input" }, "A newly collected original qualifies.");
-        await app.restart();
-        await app.runtime().collector.collectNow();
-        assert.equal((await app.runtime().collector.status()).metrics.lastBytesRead, 0);
-        assert.deepEqual((await loadBoardState(app.context)).evidence, records, "Installing a reader is not a historical repair.");
-    }
+    if (linkedPair) assert.deepEqual(proposed, { actor: "user", basis: "host-direct-input" }, "A newly collected original qualifies.");
     const reports = createExportController(app.context), prior = await loadBoardState(app.context);
     const preview = await reports.preview("owned-repair", undefined, { promptMode: linkedPair ? "original" : "none", formats: ["json"] },
         linkedPair ? { kind: "selected", scenarioIds: [item.scenarioId], revision: prior.revision } : { kind: "all", revision: prior.revision });
@@ -315,7 +309,7 @@ test("a reviewed v10 prompt correction preserves both explicitly linked completi
         } finally { await browser.close(); }
     }
     await app.restart();
-    await readPair("Sender unclear");
+    await readPair("Prompt");
     await app.stop();
     const inspection = await inspectPromptOriginRepair({ dataDir: app.context.dataDir, origins });
     assert.equal(inspection.authorized, false);
@@ -418,47 +412,39 @@ test("one original-selector review repairs eighteen origins and every matching c
     for (const file of f.plan.preservedFiles) assert.equal(hash(await readFile(path.join(f.app.context.dataDir, file.path))), file.sha256);
 });
 
-test("an origin review explicitly excludes known and unverified authors without fabricating targets", async t => {
+test("an origin review explicitly excludes already-known authors without fabricating targets", async t => {
     const f = await setup(t);
     const unresolved = f.originFor(f.app.cases.find(item => item.name === "legacy").promptId);
     const known = f.originFor(f.app.cases.find(item => item.name === "agent").promptId);
     const mixed = await inspectPromptOriginRepair({ dataDir: f.app.context.dataDir, origins: [...f.origins, unresolved, known] });
     assert.equal(mixed.targets.length, 1);
-    assert.deepEqual(mixed.unresolved.map(row => row.reason).sort(), ["author-unverified", "known-origin-copy"]);
+    // The current rule reads a sender for the legacy case at collection, so both extra origins are already known.
+    assert.deepEqual(mixed.unresolved.map(row => row.reason).sort(), ["known-origin-copy", "known-origin-copy"]);
     const unchanged = await inspectPromptOriginRepair({ dataDir: f.app.context.dataDir, origins: [unresolved, known] });
     assert.equal(unchanged.status, "nothing-qualified");
     assert.deepEqual(unchanged.targets, []);
     assert.deepEqual((await loadBoardState(f.app.context)).evidence, f.state.evidence);
 });
 
-// Older saved rules name what they couldn't check; the reader then offers the recheck that may settle it.
-const savedV15Reason = "When this was saved, WIRE's sender check couldn't get past the canvas or extra context Copilot attached.";
-const savedV15System = "Copilot delivered this itself, and when it was saved WIRE didn't check such messages for another chat's sender.";
-const recheck = "Help shows how to recheck this prompt against its original chat. The recheck may name the sender and changes only this label.";
+// Older saved rules couldn't read a sender for these originals; the current rule reads one for each.
 
-test("a saved v15 system-delivered prompt with a verified sender frame is repaired through review while unverified controls stay unchanged", async t => {
-    const f = await setup(t, "v15-system-sender"), scope = { dataDir: f.app.context.dataDir };
-    const [target, silent, unsupported] = f.origins.map(origin => f.state.evidence.find(r => r.userPrompt.sourceEventId === origin.sourceEventId));
-    assert.deepEqual([target, silent, unsupported].map(r => [r.userPrompt.authorship.basis, r.userPrompt.authorshipVersion]),
-        [["system-source", 15], ["system-source", 15], ["unsupported-source", 15]]);
+// Review, prepare and apply a listed batch whose every original now names a sender, then reopen each prompt in the reader.
+async function reviewAllSenders(f, expected, label) {
+    const scope = { dataDir: f.app.context.dataDir };
+    const records = f.origins.map(origin => f.state.evidence.find(r => r.userPrompt.sourceEventId === origin.sourceEventId));
     const cli = (...args) => {
         const reply = spawnSync(process.execPath, [path.resolve("scripts/maintain-prompt-origins.mjs"), "--data-dir", scope.dataDir, ...args], { encoding: "utf8" });
         assert.equal(reply.status, 0, reply.stderr);
         return JSON.parse(reply.stdout);
     };
     const before = cli("--mode", "list", "--counts-only");
-    assert.deepEqual(Object.fromEntries(before.unverifiedReasons.filter(r => r.version === 15).map(r => [r.reason, r.count])),
-        { [savedV15System]: 2, [savedV15Reason]: 1 });
-    const catalog = cli("--mode", "list"), batch = catalog.batches.find(b => b.origins.includes(target.userPrompt.sourceEventId));
-    assert.ok(batch, "A saved v15 system-delivered origin is reviewable under the current classifier");
-    assert.deepEqual([...batch.origins].sort(), f.origins.map(o => o.sourceEventId).sort(), "Saved v15 system and format gaps are reviewable");
+    const catalog = cli("--mode", "list"), batch = catalog.batches.find(b => b.origins.includes(records[0].userPrompt.sourceEventId));
+    assert.deepEqual([...batch.origins].sort(), f.origins.map(o => o.sourceEventId).sort());
     const review = cli("--mode", "review", "--batch", batch.batch);
     assert.equal(review.authorized, false);
-    assert.deepEqual(review.targets.map(row => [row.prompt.sourceEventId, row.prompt.authorship]),
-        [[target.userPrompt.sourceEventId, { actor: "agent", basis: "host-agent-envelope" }]]);
-    assert.deepEqual(review.unresolved.map(row => [row.sourceEventId, row.authorship.basis, row.observation.source, row.observation.envelope]).sort(), [
-        [silent.userPrompt.sourceEventId, "system-source", "system", "not-recorded"],
-        [unsupported.userPrompt.sourceEventId, "unsupported-source", "not-recorded", "canvas-image-without-reference"]].sort());
+    assert.deepEqual(review.unresolved, []);
+    assert.deepEqual(review.targets.map(row => [row.prompt.sourceEventId, row.prompt.authorship]).sort(),
+        records.map((r, i) => [r.userPrompt.sourceEventId, expected[i]]).sort());
     for (const item of f.app.cases) assert.ok(!JSON.stringify([catalog, review]).includes(item.data.content));
     assert.deepEqual(await loadBoardState(f.app.context), f.state, "Listing and review write nothing");
     f.plan.targets = review.targets;
@@ -467,97 +453,53 @@ test("a saved v15 system-delivered prompt with a verified sender frame is repair
     const prepared = await runPromptOriginRepair({ ...f.options, mode: "prepare" });
     assert.deepEqual((await loadBoardState(f.app.context)).evidence, f.state.evidence);
     await runPromptOriginRepair({ ...f.options, mode: "apply", reviewSha256: prepared.reviewSha256 });
-    const expected = structuredClone(f.state.evidence);
-    for (const alias of review.targets[0].aliases) {
-        const r = expected.find(record => record.scenarioId === alias.scenarioId);
+    const repaired = structuredClone(f.state.evidence);
+    for (const target of review.targets) for (const alias of target.aliases) {
+        const r = repaired.find(record => record.scenarioId === alias.scenarioId);
         Object.assign(alias.field === "origin" ? r.userPrompt : r.followUpPrompts[alias.index],
-            { authorship: { actor: "agent", basis: "host-agent-envelope" }, authorshipVersion: promptAuthorship.version });
+            { authorship: target.prompt.authorship, authorshipVersion: promptAuthorship.version });
     }
     await f.app.restart(); await f.app.runtime().collector.collectNow();
     const after = await loadBoardState(f.app.context);
-    assert.deepEqual(after.evidence, expected);
+    assert.deepEqual(after.evidence, repaired);
     assert.deepEqual(after.exports, f.state.exports);
     for (const pin of f.plan.preservedFiles) assert.equal(hash(await readFile(path.join(scope.dataDir, pin.path))), pin.sha256);
     assert.deepEqual(await Promise.all(f.app.sourceFiles.map(file => readFile(file))), f.sourceBytes);
     const counts = cli("--mode", "list", "--counts-only");
     assert.deepEqual([counts.interactions, counts.calls], [before.interactions, before.calls]);
-    assert.deepEqual(counts.authors, { ...before.authors, agent: before.authors.agent + 1, unknown: before.authors.unknown - 1 });
+    assert.equal(counts.authors.unknown, before.authors.unknown - records.length);
     const browser = await chromium.launch();
     try {
         const page = await browser.newPage();
-        for (const [record, label, reason] of [[target, "Agent prompt", null],
-            [silent, "Sender unclear", savedV15System],
-            [unsupported, "Sender unclear", savedV15Reason]]) {
+        for (const [i, record] of records.entries()) {
             await page.goto(f.app.runtime().url + "#request?request=" + encodeURIComponent(record.scenarioId));
-            const region = page.locator("#contextSidebar").getByRole("region", { name: label, exact: true });
+            const region = page.locator("#contextSidebar").getByRole("region", { name: label(expected[i]), exact: true });
             await expect(region.getByLabel("Exact recorded prompt text")).toHaveText(record.userPrompt.text);
-            if (reason) {
-                await expect(region.locator(".reader-sender-problem .problem-message-detail")).toHaveText(reason);
-                await expect(region.locator(".reader-sender-problem .problem-message-next")).toHaveText(recheck);
-            }
-            else await expect(region.locator(".reader-sender-problem")).toHaveCount(0);
+            await expect(region.locator(".reader-sender-problem")).toHaveCount(0);
         }
     } finally { await browser.close(); }
+    return records;
+}
+const senderLabel = author => author.actor === "user" ? "Human prompt" : "Agent prompt";
+
+test("a saved v15 system-delivered batch gets a sender for every original through review", async t => {
+    const f = await setup(t, "v15-system-sender");
+    const records = f.origins.map(origin => f.state.evidence.find(r => r.userPrompt.sourceEventId === origin.sourceEventId));
+    assert.deepEqual(records.map(r => [r.userPrompt.authorship.basis, r.userPrompt.authorshipVersion]),
+        [["system-source", 15], ["system-source", 15], ["unsupported-source", 15]]);
+    // The frame names an agent; a system message without one is Copilot's own; a canvas without the reference carries no agent marker.
+    await reviewAllSenders(f, [{ actor: "agent", basis: "host-agent-envelope" }, { actor: "agent", basis: "host-system" },
+        { actor: "user", basis: "host-unmarked-input" }], senderLabel);
 });
 
 for (const [variant, version, saved] of [
     ["v17-host-notice", 17, { actor: "unknown", basis: "unsupported-source", issue: "canvas-layout-v1" }],
-    ["v15-large-canvas", 15, { actor: "unknown", basis: "unsupported-source" }]]) test(`a saved ${variant} human prompt is repaired through review while a canvas without the direct reference stays unclear`, async t => {
-    const f = await setup(t, variant), scope = { dataDir: f.app.context.dataDir };
-    const [target, control] = f.origins.map(origin => f.state.evidence.find(r => r.userPrompt.sourceEventId === origin.sourceEventId));
-    assert.deepEqual([target, control].map(r => [r.userPrompt.authorship, r.userPrompt.authorshipVersion]),
+    ["v15-large-canvas", 15, { actor: "unknown", basis: "unsupported-source" }]]) test(`a saved ${variant} human prompt and a canvas without the direct reference both get a Human sender through review`, async t => {
+    const f = await setup(t, variant);
+    const records = f.origins.map(origin => f.state.evidence.find(r => r.userPrompt.sourceEventId === origin.sourceEventId));
+    assert.deepEqual(records.map(r => [r.userPrompt.authorship, r.userPrompt.authorshipVersion]),
         [[saved, version], [{ actor: "unknown", basis: "unsupported-source" }, version]]);
-    const cli = (...args) => {
-        const reply = spawnSync(process.execPath, [path.resolve("scripts/maintain-prompt-origins.mjs"), "--data-dir", scope.dataDir, ...args], { encoding: "utf8" });
-        assert.equal(reply.status, 0, reply.stderr);
-        return JSON.parse(reply.stdout);
-    };
-    const before = cli("--mode", "list", "--counts-only");
-    const catalog = cli("--mode", "list"), batch = catalog.batches.find(b => b.origins.includes(target.userPrompt.sourceEventId));
-    assert.deepEqual([...batch.origins].sort(), f.origins.map(o => o.sourceEventId).sort());
-    const review = cli("--mode", "review", "--batch", batch.batch);
-    assert.equal(review.authorized, false);
-    assert.deepEqual(review.targets.map(row => [row.prompt.sourceEventId, row.prompt.authorship]),
-        [[target.userPrompt.sourceEventId, { actor: "user", basis: "host-direct-input" }]]);
-    assert.deepEqual(review.unresolved.map(row => [row.sourceEventId, row.authorship.basis, row.observation.envelope]),
-        [[control.userPrompt.sourceEventId, "unsupported-source", "canvas-tail-unrecognized"]]);
-    for (const item of f.app.cases) assert.ok(!JSON.stringify([catalog, review]).includes(item.data.content));
-    assert.deepEqual(await loadBoardState(f.app.context), f.state, "Listing and review write nothing");
-    f.plan.targets = review.targets;
-    await writeFile(f.options.planFile, JSON.stringify(f.plan));
-    f.options.planSha256 = digest(f.plan);
-    const prepared = await runPromptOriginRepair({ ...f.options, mode: "prepare" });
-    assert.deepEqual((await loadBoardState(f.app.context)).evidence, f.state.evidence);
-    await runPromptOriginRepair({ ...f.options, mode: "apply", reviewSha256: prepared.reviewSha256 });
-    const expected = structuredClone(f.state.evidence);
-    for (const alias of review.targets[0].aliases) {
-        const r = expected.find(record => record.scenarioId === alias.scenarioId);
-        Object.assign(alias.field === "origin" ? r.userPrompt : r.followUpPrompts[alias.index],
-            { authorship: { actor: "user", basis: "host-direct-input" }, authorshipVersion: promptAuthorship.version });
-    }
-    await f.app.restart(); await f.app.runtime().collector.collectNow();
-    const after = await loadBoardState(f.app.context);
-    assert.deepEqual(after.evidence, expected);
-    assert.deepEqual(after.exports, f.state.exports);
-    for (const pin of f.plan.preservedFiles) assert.equal(hash(await readFile(path.join(scope.dataDir, pin.path))), pin.sha256);
-    assert.deepEqual(await Promise.all(f.app.sourceFiles.map(file => readFile(file))), f.sourceBytes);
-    const counts = cli("--mode", "list", "--counts-only");
-    assert.deepEqual([counts.interactions, counts.calls], [before.interactions, before.calls]);
-    assert.deepEqual(counts.authors, { ...before.authors, user: before.authors.user + 1, unknown: before.authors.unknown - 1 });
-    const browser = await chromium.launch();
-    try {
-        const page = await browser.newPage();
-        for (const [record, label, reason] of [[target, "Human prompt", null], [control, "Sender unclear", version === 15 ? savedV15Reason : "WIRE can't read the sender details Copilot saved."]]) {
-            await page.goto(f.app.runtime().url + "#request?request=" + encodeURIComponent(record.scenarioId));
-            const region = page.locator("#contextSidebar").getByRole("region", { name: label, exact: true });
-            await expect(region.getByLabel("Exact recorded prompt text")).toHaveText(record.userPrompt.text);
-            if (reason) {
-                await expect(region.locator(".reader-sender-problem .problem-message-detail")).toHaveText(reason);
-                await expect(region.locator(".reader-sender-problem .problem-message-next")).toHaveText(recheck);
-            }
-            else await expect(region.locator(".reader-sender-problem")).toHaveCount(0);
-        }
-    } finally { await browser.close(); }
+    await reviewAllSenders(f, [{ actor: "user", basis: "host-direct-input" }, { actor: "user", basis: "host-unmarked-input" }], senderLabel);
 });
 
 test("operators can discover and review a mixed historical author cohort without supplying original-event pins", async t => {
@@ -573,13 +515,9 @@ test("operators can discover and review a mixed historical author cohort without
     assert.equal(catalog.batches.length, 1);
     assert.equal(catalog.batches[0].origins.length, 4);
     const review = run("--mode", "review", "--batch", catalog.batches[0].batch);
-    assert.deepEqual(review.targets.map(t => t.prompt.authorship.basis).sort(), ["host-agent-envelope", "host-direct-input"]);
-    assert.deepEqual(review.unresolved.map(row => row.authorship.basis).sort(), ["conflicting-source", "missing-source"]);
-    for (const item of review.unresolved) {
-        assert.equal(item.observation.envelope, "not-recorded");
-        assert.equal(item.observation.source, item.authorship.basis === "missing-source" ? "not-recorded" : "user");
-        assert.match(item.sourceEvent.sourceStampSha256, /^[0-9a-f]{64}$/);
-    }
+    // The legacy and continuation cases carry no person marker conflict any more: Copilot's own markers decide them.
+    assert.deepEqual(review.targets.map(t => t.prompt.authorship.basis).sort(), ["autopilot", "host-agent-envelope", "host-direct-input", "host-unmarked-input"]);
+    assert.deepEqual(review.unresolved, []);
     assert.equal(review.authorized, false);
     assert.deepEqual(await loadBoardState(f.app.context), f.state);
     for (const item of f.app.cases) assert.ok(!JSON.stringify([catalog, review]).includes(item.data.content));
@@ -596,7 +534,7 @@ test("operators can discover and review a mixed historical author cohort without
             { authorship: prompt.authorship, authorshipVersion: promptAuthorship.version });
     }
     assert.deepEqual((await loadBoardState(f.app.context)).evidence, expected);
-    assert.deepEqual(run("--mode", "list").batches.map(batch => batch.origins.length), [2]);
+    assert.deepEqual(run("--mode", "list").batches.map(batch => batch.origins.length), [], "Every listed origin now has a sender.");
 });
 
 test("reviewed v12 missing-sender and shell origins repair both actors, copies and checkpoints without changing the calls", async t => {
@@ -610,9 +548,9 @@ test("reviewed v12 missing-sender and shell origins repair both actors, copies a
             "--mode", "list", "--counts-only", "--include-older", "--data-dir", scope.dataDir], { encoding: "utf8" });
         assert.equal(result.status, 0, result.stderr);
         const summary = JSON.parse(result.stdout);
-        assert.deepEqual([summary.interactions, summary.calls, summary.authors], [10, 10, { user: 1, agent: 4, unknown: 5 }]);
-        assert.deepEqual(summary.reviewability, { candidate: 2, "not-older-unqualified": 3 });
-        assert.equal(summary.unverifiedReasons.reduce((sum, entry) => sum + entry.count, 0), 5);
+        assert.deepEqual([summary.interactions, summary.calls, summary.authors], [10, 10, { user: 2, agent: 5, unknown: 3 }]);
+        assert.deepEqual(summary.reviewability, { candidate: 2, "not-older-unqualified": 1 });
+        assert.equal(summary.unverifiedReasons.reduce((sum, entry) => sum + entry.count, 0), 3);
         assert.equal(summary.revision, f.state.revision);
         assert.equal(summary.classifierVersion, promptAuthorship.version);
         for (const item of f.app.cases) {
@@ -655,7 +593,7 @@ test("reviewed v12 missing-sender and shell origins repair both actors, copies a
     assert.deepEqual(after.evidence, expected);
     assert.deepEqual(after.exports, f.state.exports);
     const counts = await reviewPromptOriginClass({ ...scope, countsOnly: true });
-    assert.deepEqual([counts.interactions, counts.calls, counts.authors], [10, 10, { user: 2, agent: 5, unknown: 3 }]);
+    assert.deepEqual([counts.interactions, counts.calls, counts.authors], [10, 10, { user: 3, agent: 6, unknown: 1 }]);
     for (const pin of f.plan.preservedFiles) assert.equal(hash(await readFile(path.join(scope.dataDir, pin.path))), pin.sha256);
 });
 
@@ -761,8 +699,8 @@ test("origin-case inventory joins all canonical unknowns to exact bounded review
     await replaceEvidence(f.app.context, () => ({ records, importCoverage: f.state.importCoverage }));
     const ordinary = await reviewPromptOriginClass(scope), input = { ...scope, originatingOnly: true };
     const inventory = await reviewPromptOriginClass(input);
-    assert.deepEqual([inventory.interactions, inventory.calls, inventory.cases.length, inventory.authors.unknown], [10, 10, 5, 5]);
-    assert.equal(new Set(inventory.cases.map(c => c.caseRef)).size, 5);
+    assert.deepEqual([inventory.interactions, inventory.calls, inventory.cases.length, inventory.authors.unknown], [10, 10, 3, 3]);
+    assert.equal(new Set(inventory.cases.map(c => c.caseRef)).size, 3);
     assert.ok(inventory.cases.some(c => c.qualifications.some(q => q.basis === "missing-source") && c.associations.includes("unavailable")));
     assert.ok(inventory.cases.some(c => c.associations.includes("nearest-preceding")));
     assert.deepEqual(ordinary.batches.flatMap(b => b.origins).length, 3);
@@ -1333,13 +1271,19 @@ for (const interruption of ["checkpoint-1", "board-saved"]) test(
     for (const file of f.plan.preservedFiles) assert.equal(hash(await readFile(path.join(f.app.context.dataDir, file.path))), file.sha256);
 });
 
-test("installing the supported plan parser does not reclassify already-retained v6 origins", async t => {
+test("an already-retained v6 origin gets its sender from the current rule automatically, changing only its sender", async t => {
     const f = await setup(t, "plan-agent");
     await f.app.restart();
     await f.app.runtime().collector.collectNow();
-    assert.deepEqual((await loadBoardState(f.app.context)).evidence, f.state.evidence);
-    assert.equal((await loadBoardState(f.app.context)).evidence.find(record => record.scenarioId === f.target.aliases.find(alias =>
-        alias.field === "origin").scenarioId).userPrompt.authorship.actor, "unknown");
+    const expected = structuredClone(f.state.evidence);
+    for (const alias of f.target.aliases) {
+        const r = expected.find(record => record.scenarioId === alias.scenarioId);
+        Object.assign(alias.field === "origin" ? r.userPrompt : r.followUpPrompts[alias.index],
+            { authorship: f.target.prompt.authorship, authorshipVersion: promptAuthorship.version });
+    }
+    assert.notEqual(f.target.prompt.authorship.actor, "unknown");
+    assert.deepEqual((await loadBoardState(f.app.context)).evidence, expected);
+    assert.deepEqual(await Promise.all(f.app.sourceFiles.map(file => readFile(file))), f.sourceBytes);
 });
 
 test("a named checkpoint-only companion preserves known origins, repaired carriers and prior receipts without creating records", async t => {
