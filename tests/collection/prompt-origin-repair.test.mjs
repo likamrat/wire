@@ -38,7 +38,7 @@ async function setup(t, variant = "direct", { checkpointCompanion = false, absen
     const legacy = ["legacy-agent", "archived-agent"].includes(variant), linkedPair = variant === "v10-linked-pair", senderPair = variant === "v12-sender-pair";
     const legacyIdle = variant === "legacy-idle-reference", guardedFirst = variant === "guarded-first";
     const systemContinuation = variant === "system-continuation", systemSender = variant === "v15-system-sender";
-    const hostNotice = variant === "v17-host-notice";
+    const largeCanvas = variant === "v15-large-canvas", hostNotice = variant === "v17-host-notice" || largeCanvas;
     const app = await promptInstallation(t), item = app.cases.find(row => row.name === (systemContinuation ? "automatic" : guardedFirst ? "kickoff" : legacy || variant === "explicit-agent" ? "agent" : plan || systemSender ? "enveloped-agent" : "human"));
     const repairItems = [item];
     let unsupportedId;
@@ -48,7 +48,8 @@ async function setup(t, variant = "direct", { checkpointCompanion = false, absen
         repairItems.push(control);
         unsupportedId = control.promptId;
         const events = (await readFile(app.sourceFiles[1], "utf8")).trim().split("\n").map(JSON.parse);
-        const canvas = "\n\n<canvas-context>\nInvented canvas.\n</canvas-context>";
+        // The large variant exceeds the 65,536-character host-context bound that v15-v20 also applied to suffix frames.
+        const canvas = `\n\n<canvas-context>\n${"Invented canvas. ".repeat(largeCanvas ? 4500 : 1).trim()}\n</canvas-context>`;
         const notice = "\n\n<system_notification>\n<copilot_pr_assessment_preference>Invented host notice.</copilot_pr_assessment_preference>\n</system_notification>";
         for (const [id, tail] of [[item.promptId, canvas + notice + directMessageReference()], [control.promptId, canvas + notice]]) {
             const original = events.find(event => event.id === id);
@@ -191,9 +192,10 @@ async function setup(t, variant = "direct", { checkpointCompanion = false, absen
     }
     const checkpointFile = path.join(app.context.dataDir, "collector", index.fingerprint, `${app.child}.json`);
     let checkpoint = JSON.parse(await readFile(checkpointFile, "utf8"));
-    const older = hostNotice ? { actor: "unknown", basis: "unsupported-source", issue: "canvas-layout-v1" }
+    const older = largeCanvas ? { actor: "unknown", basis: "unsupported-source" }
+        : hostNotice ? { actor: "unknown", basis: "unsupported-source", issue: "canvas-layout-v1" }
         : { actor: "unknown", basis: systemSender ? "system-source" : linkedPair ? "unsupported-source" : plan || systemContinuation ? "conflicting-source" : "invalid-source" };
-    const olderVersion = hostNotice ? 17 : systemSender ? 15 : systemContinuation ? 4 : legacyIdle || guardedFirst ? 13 : senderPair ? 12 : linkedPair ? 10 : 6;
+    const olderVersion = largeCanvas ? 15 : hostNotice ? 17 : systemSender ? 15 : systemContinuation ? 4 : legacyIdle || guardedFirst ? 13 : senderPair ? 12 : linkedPair ? 10 : 6;
     const beforeOrigin = id => senderPair && id !== item.promptId ? { actor: "unknown", basis: "missing-source" }
         : id === unsupportedId ? { actor: "unknown", basis: "unsupported-source" } : older;
     const selectedIds = new Set(repairItems.map(item => item.promptId));
@@ -490,11 +492,13 @@ test("a saved v15 system-delivered prompt with a verified sender frame is repair
     } finally { await browser.close(); }
 });
 
-test("a saved v17 human prompt hidden by a host notice is repaired through review while a canvas without the direct reference stays unclear", async t => {
-    const f = await setup(t, "v17-host-notice"), scope = { dataDir: f.app.context.dataDir };
+for (const [variant, version, saved] of [
+    ["v17-host-notice", 17, { actor: "unknown", basis: "unsupported-source", issue: "canvas-layout-v1" }],
+    ["v15-large-canvas", 15, { actor: "unknown", basis: "unsupported-source" }]]) test(`a saved ${variant} human prompt is repaired through review while a canvas without the direct reference stays unclear`, async t => {
+    const f = await setup(t, variant), scope = { dataDir: f.app.context.dataDir };
     const [target, control] = f.origins.map(origin => f.state.evidence.find(r => r.userPrompt.sourceEventId === origin.sourceEventId));
     assert.deepEqual([target, control].map(r => [r.userPrompt.authorship, r.userPrompt.authorshipVersion]),
-        [[{ actor: "unknown", basis: "unsupported-source", issue: "canvas-layout-v1" }, 17], [{ actor: "unknown", basis: "unsupported-source" }, 17]]);
+        [[saved, version], [{ actor: "unknown", basis: "unsupported-source" }, version]]);
     const cli = (...args) => {
         const reply = spawnSync(process.execPath, [path.resolve("scripts/maintain-prompt-origins.mjs"), "--data-dir", scope.dataDir, ...args], { encoding: "utf8" });
         assert.equal(reply.status, 0, reply.stderr);
@@ -532,6 +536,17 @@ test("a saved v17 human prompt hidden by a host notice is repaired through revie
     const counts = cli("--mode", "list", "--counts-only");
     assert.deepEqual([counts.interactions, counts.calls], [before.interactions, before.calls]);
     assert.deepEqual(counts.authors, { ...before.authors, user: before.authors.user + 1, unknown: before.authors.unknown - 1 });
+    const browser = await chromium.launch();
+    try {
+        const page = await browser.newPage();
+        for (const [record, label, reason] of [[target, "Human prompt", null], [control, "Sender unclear", "WIRE can't read the sender details Copilot saved."]]) {
+            await page.goto(f.app.runtime().url + "#request?request=" + encodeURIComponent(record.scenarioId));
+            const region = page.locator("#contextSidebar").getByRole("region", { name: label, exact: true });
+            await expect(region.getByLabel("Exact recorded prompt text")).toHaveText(record.userPrompt.text);
+            if (reason) await expect(region.locator(".reader-state")).toHaveText(reason);
+            else await expect(region.locator(".reader-state")).toHaveCount(0);
+        }
+    } finally { await browser.close(); }
 });
 
 test("operators can discover and review a mixed historical author cohort without supplying original-event pins", async t => {

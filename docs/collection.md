@@ -985,6 +985,41 @@ initiating request.
 - A uniquely linked Work IQ call keeps its prompt and assistant-request event
   references. A group-level link from an older record isn't evidence for each
   call in it.
+- A Work IQ call a sub-agent made stays with the prompt whose request spawned
+  that sub-agent. The [session event schema](https://github.com/microsoft/copilot-sdk/blob/2dfe56f7a205e0a4f13b6c02fc36afeb035650eb/nodejs/src/generated/session-events.ts)
+  marks the call with the sub-agent's `agentId`; the sub-agent's own
+  `assistant.turn_start` with that `agentId` and the call's `turnId` names
+  the spawning task call (`parentToolCallId`); and exactly one main-agent
+  reply requested that task call and names the original message. Nested
+  sub-agents repeat the step. Any reply that requested the call itself must
+  be the same sub-agent turn. The call gets no direct prompt link, because
+  the main-agent reply requested the task, not the call. Instead it keeps its
+  own `delegation` fact: the prompt, the task call that spawned its sub-agent
+  and, when exactly one is recorded, the sub-agent reply that requested it.
+  A later read can't erase that fact or add it to a call linked another way,
+  and it never carries the main agent's model charge. If a later read records
+  evidence that contradicts the chain, such as a second reply requesting the
+  same task call or a requesting reply from another turn, the call's fact
+  becomes `conflict` and no later read restores it. Source details
+  describes each call from its own fact, so calls added later keep accurate
+  wording. Older readers that don't know the fact say only what the direct
+  links show. With no recorded spawn the call keeps its earlier handling;
+  disagreeing or competing records leave the original unresolved. Order,
+  timing and shared runs aren't used.
+  Calls saved before this was supported keep their saved interaction:
+  **Read history again** adds only missing calls and never changes a saved
+  call's prompt or author.
+- Each new call also keeps `agentMarkerEvidence`: whether Copilot recorded the
+  sub-agent `agentId` on its start (`recorded`), recorded none
+  (`source-field-absent`) or recorded a value WIRE can't read (`invalid`). The
+  ID itself isn't kept. This answers only who ran the call. It doesn't choose a
+  prompt, author or model charge, so a marked call whose spawn chain wasn't
+  recorded stays without an original, and Source details says the sub-agent's
+  starting request wasn't in the recorded history. An unreadable marker never
+  reads as the main agent's call. Copies of one start that disagree become
+  `conflict`, which also withdraws that call's link and delegation; no later
+  read restores either. A call saved before the marker was kept has no value,
+  a later read doesn't add one, and Source details says the record can't tell.
 - Reading old records doesn't reopen history or assign a requester from a skill
   or system message.
 - Two distinct retained starts for the same invocation can't prove a direct
@@ -1045,11 +1080,12 @@ an author, and raw host context stays excluded.
 | `source-value-v1` | An unsupported source value. WIRE saves neither the value nor the host text. |
 | `workspace-origin-v1` | Workspace details without verified origin. |
 | `canvas-layout-v1` | Canvas context whose end, boundaries or following host text WIRE doesn't recognize, including an image notice without the direct-message reference. |
-| `host-context-bound-v1` | More host-added context than WIRE checks for sender details (over 65,536 characters). |
+| `host-context-bound-v1` | More host-added context than WIRE checks for sender details (over 65,536 characters). From version 21, frames read whole after the original don't count toward the bound once the app's direct-message reference or a verified cross-chat sender frame is present; the host context before the original still does. |
 | `sender-fields-v1` | Diagnostic: a `user` source sits beside the agent-authored or continuation flag. The screen says WIRE can't tell who sent the prompt. |
 | `origin-referent-v1` | Diagnostic: host-added sender details sit beside another sender claim, and no contract says which describes this prompt. The screen says WIRE can't tell who sent the prompt. |
 | `command-source-v1` | A Copilot command created the prompt; the record doesn't say whether a person or an agent ran it. |
 | `host-suffix-v1` | A frame after the original, beside the direct-message reference, that isn't a known neutral host frame. |
+| `delivery-layout-v1` | Copilot delivered the message itself (`system` source) and WIRE couldn't check what the model received for a sender, for example because the timeline shows a label instead of that text. The basis stays `system-source`, so grouping is unchanged. |
 
 A layout rejection can't be turned into a claim of contradictory sender records.
 Separate qualified origin evidence can establish an author without making the
@@ -1078,6 +1114,8 @@ need a separately approved, source-qualified repair.
 | 19 | Reads Copilot's documented send provenance tags ([`SessionSendParams.source`](https://github.com/microsoft/copilot-sdk/blob/2dfe56f7a205e0a4f13b6c02fc36afeb035650eb/java/sdk/src/generated/java/com/microsoft/copilot/generated/rpc/SessionSendParams.java)). `schedule-<id>` and `automation-<id>` turns are sent automatically, not by a person at the time, and become **Agent prompt**; saved reports record them as another agent's prompt. `command-<id>` names a command without saying who ran it and keeps the sender unclear with `command-source-v1`. A `system` source names only the delivery, so Copilot's agent-authored mark on a system-delivered message identifies an **Agent prompt** instead of conflicting. A hidden skill injection (`skill-<name>`) is host context inside the current request: it no longer becomes the prompt for the calls that follow it, and compact checkpoints keep a closed mark so rescans agree. Interactions already saved under an injection keep their identity. |
 | 20 | Separates a proven mismatch from an unverified referent. A `user` source beside the agent-authored or continuation flag saves the diagnostic `sender-fields-v1`; these fields describe dispatch and writing, so WIRE doesn't call them a contradiction. A host-added sender frame beside another sender claim (for example a direct-message reference with a relay or peer guidance frame) saves `origin-referent-v1`, because no documented producer contract binds either frame to this message rather than to quoted or forwarded words. The screen gives the same sentence for both and for other unreconciled evidence: WIRE can't tell from this record whether a person or an agent sent the prompt. All three keep the saved-report reading unchanged. A reply naming hidden skill context names no original: WIRE uses the run's single qualified prompt only when the reply and the injection record that same run, otherwise the original stays unresolved. Saved anchors keep their identity. |
 | 20 (grouping) | A message Copilot delivers itself without a named sender continues an earlier qualified prompt's request only when that request's single completion receipt ends after the delivery and after every reply naming it and every call those replies requested or that follows it before the next prompt. Work IQ and Graph evidence use the same decision. It must also share the prompt's interaction ID with no other prompt between. The delivery then appears as a follow-up whose author is unrecorded, and calls whose replies name it stay with the request's initiating prompt. A shared interaction ID alone isn't proof: Copilot can reuse it after a request completes, and older versions recorded no receipt. Then the delivery stays its own interaction marked Sender unclear. Saved interactions keep their identity: neither origin review nor recollection regroups an interaction already saved under the delivery. |
+| 21 | A large open canvas no longer hides a supported sender. Version 18 reads known frames after the original whole and keeps their contents opaque, but the 65,536-character bound still counted them, so a Copilot app message with the validated direct-message reference and a large canvas stayed **Sender unclear** (`host-context-bound-v1`). Now only the host context before the original is bounded on that path: the reference still makes it a **Human prompt** and a verified cross-chat sender frame still makes it an **Agent prompt**. Without that evidence, a large canvas keeps `host-context-bound-v1`, and system delivery, unrecognized frames and conflicting sender claims are unchanged. |
+| 22 | A system-delivered message whose model text WIRE couldn't check now keeps that reason as `delivery-layout-v1` rather than reading as if Copilot recorded no sender. Earlier versions saved only `system-source`, so the card said **Copilot delivered this without saying whether a person or an agent wrote it.** The author stays unclear and the delivery still joins an open request under the version 20 grouping rule. Saved reports keep the established `system-source` without the code. |
 
 Both version 13 fields are defined in the
 [Copilot session event schema](https://github.com/microsoft/copilot-sdk/blob/2dfe56f7a205e0a4f13b6c02fc36afeb035650eb/nodejs/src/generated/session-events.ts#L7281).

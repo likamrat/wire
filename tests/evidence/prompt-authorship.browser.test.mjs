@@ -6,8 +6,10 @@ import path from "node:path";
 import { chromium, expect } from "@playwright/test";
 import { directMessageReference, promptInstallation } from "../analyze/prompt-authorship-fixture.mjs";
 import { loadBoardState, replaceEvidence } from "../../lib/store.mjs";
+import { atomicJson } from "../../lib/collector-io.mjs";
 import { navigateMain, selectActivityOption, closeAnalyzeFilters } from "../support/helpers.mjs";
 import { prepareReportPreview, clickReportOption } from "../reports/report-journey-helpers.mjs";
+import { promptAuthorship } from "../../lib/prompt-authorship.mjs";
 
 async function setup(t, { reports = false } = {}) {
     const browser = await chromium.launch();
@@ -171,6 +173,9 @@ test("a system-delivered prompt keeps its delivery separate from a verified send
     const frame = `<cross_session_message>\nfrom_session_id: ${app.parent}\n</cross_session_message>\n\n`;
     const relayed = prompt("Invented relayed request from another chat.", { source: "system" }, frame);
     const delivered = prompt("Invented system-delivered request.", { source: "system" });
+    // Copilot delivered it, but WIRE can't match its layout; that is WIRE's limit, not proof no sender was named.
+    const unchecked = prompt("Invented system-delivered request in an unrecognized layout.", { source: "system" });
+    unchecked.data.transformedContent += "\n\nInvented trailing host text.";
     const marked = prompt("Invented agent-written request delivered by Copilot.", { source: "system", agentAuthored: true });
     const scheduled = prompt("Invented scheduled request.", { source: "schedule-42" });
     const automated = prompt("Invented automation request.", { source: "automation-invented" });
@@ -180,7 +185,7 @@ test("a system-delivered prompt keeps its delivery separate from a verified send
     // A hidden skill injection between the request and its call is host context, not the prompt that started the work.
     const skill = event("user.message", { content: "Invented skill instructions.", source: "skill-invented", messageId: randomUUID(), delivery: "queued" });
     const unclear = event("user.message", { content: "Invented request without sender details.", messageId: randomUUID(), delivery: "idle" });
-    await writeFile(file, [startup, relayed, ...call(), delivered, ...call(), marked, ...call(), scheduled, ...call(), automated, ...call(),
+    await writeFile(file, [startup, relayed, ...call(), delivered, ...call(), unchecked, ...call(), marked, ...call(), scheduled, ...call(), automated, ...call(),
         command, ...call(), fields, ...call(), human, skill, ...call(), unclear, ...call()].map(e => JSON.stringify(e) + "\n").join(""));
     await app.runtime().collector.collectNow();
     const state = await loadBoardState(app.context);
@@ -190,6 +195,7 @@ test("a system-delivered prompt keeps its delivery separate from a verified send
     for (const [e, actor, basis, name, why, issue] of [
         [relayed, "agent", "host-agent-envelope", "Agent prompt", null],
         [delivered, "unknown", "system-source", "Sender unclear", "Copilot delivered this without saying whether a person or an agent wrote it."],
+        [unchecked, "unknown", "system-source", "Sender unclear", "Copilot delivered this itself, and WIRE couldn't check what the model received for a sender.", "delivery-layout-v1"],
         [marked, "agent", "host-agent-authored", "Agent prompt", null],
         [scheduled, "agent", "host-automation", "Agent prompt", null],
         [automated, "agent", "host-automation", "Agent prompt", null],
@@ -254,7 +260,14 @@ test("host blocks appended after a prompt keep its verified sender, and an unrec
         [prompt("Invented request with unrecognized canvas framing.", canvas + "\n\nInvented trailing host text."), "unknown", "unsupported-source", "Sender unclear",
             "Copilot attached canvas content in a layout WIRE can't check for a sender.", "canvas-layout-v1"],
         [prompt("Invented request with large canvas context.", `\n\n<canvas-context>${"x".repeat(70000)}</canvas-context>`), "unknown", "unsupported-source", "Sender unclear",
-            "Copilot added more context than WIRE checks for a sender.", "host-context-bound-v1"]];
+            "Copilot added more context than WIRE checks for a sender.", "host-context-bound-v1"],
+        [prompt("Invented request typed with a large canvas open.", `\n\n<canvas-context>${"x".repeat(70000)}</canvas-context>` + notice + directMessageReference()),
+            "user", "host-direct-input", "Human prompt", null],
+        [prompt("Invented relayed request with a large canvas.", `\n\n<canvas-context>${"x".repeat(70000)}</canvas-context>` + notice, "idle", relay.trim() + "\n\n"),
+            "agent", "host-agent-envelope", "Agent prompt", null],
+        [prompt("Invented request with large host context before it.", directMessageReference(), "idle",
+            `<copilot_tauri_workspace>${"x".repeat(70000)}</copilot_tauri_workspace>\n\n`), "unknown", "unsupported-source", "Sender unclear",
+        "Copilot added more context than WIRE checks for a sender.", "host-context-bound-v1"]];
     await writeFile(file, [startup, ...cases.flatMap(([e]) => [e, ...call()])].map(e => JSON.stringify(e) + "\n").join(""));
     await app.runtime().collector.collectNow();
     const state = await loadBoardState(app.context);
@@ -319,6 +332,252 @@ test("a reply naming hidden skill context opens the run's own prompt, or no orig
     }
 });
 
+test("a sub-agent's Work IQ call stays with the prompt whose request spawned it, through recorded IDs only", async t => {
+    const browser = await chromium.launch(); t.after(() => browser.close());
+    const app = await promptInstallation(t), file = app.sourceFiles[1];
+    const startup = JSON.parse((await readFile(file, "utf8")).split("\n")[0]);
+    let clock = Date.parse(startup.timestamp);
+    const event = (type, data, agentId) => ({ type, id: randomUUID(), timestamp: new Date(++clock).toISOString(), ...(agentId ? { agentId } : {}), data });
+    const prompt = (content, sender = "") => {
+        const e = event("user.message", { content, messageId: randomUUID(), delivery: "idle" });
+        e.data.transformedContent = `<current_datetime>${e.timestamp}</current_datetime>\n\n${sender}${content}${sender ? "" : directMessageReference()}`;
+        return e;
+    };
+    // The root reply requests a task call (and possibly direct calls); each sub-agent's turn names the task call that spawned it.
+    const spawn = (requester, agentId, parent = requester.agentId, direct = []) => {
+        const task = randomUUID(), turnId = randomUUID();
+        const request = event("assistant.message", { originatingMessageId: requester.data.messageId ?? requester.data.originatingMessageId,
+            turnId: requester.data.turnId ?? randomUUID(), toolRequests: [{ toolCallId: task }, ...direct.map(toolCallId => ({ toolCallId }))] }, parent);
+        return { request, task, turnId, events: [request, event("subagent.started", { toolCallId: task, agentName: "explore", agentDisplayName: "Explore", agentDescription: "Invented." }),
+            event("assistant.turn_start", { turnId, parentToolCallId: task }, agentId)] };
+    };
+    const workiq = (agentId, turnId, origin, { toolCallId = randomUUID(), replyTurn = turnId, reply = true } = {}) => ({ toolCallId, events: [
+        ...(reply ? [event("assistant.message", { originatingMessageId: origin, turnId: replyTurn, toolRequests: [{ toolCallId }] }, agentId)] : []),
+        event("tool.execution_start", { toolName: "workiq-ask", mcpServerName: "workiq", mcpToolName: "ask", toolCallId, turnId, arguments: { question: "Invented." } }, agentId),
+        event("tool.execution_complete", { toolCallId, success: true }, agentId)] });
+    const human = prompt("Invented request answered directly and by a sub-agent.");
+    const directId = randomUUID(), delegated = spawn(human, "explore-1", undefined, [directId]);
+    const directCall = workiq(undefined, delegated.request.data.turnId, human.data.messageId, { toolCallId: directId, reply: false });
+    const delegatedCall = workiq("explore-1", delegated.turnId, human.data.messageId);
+    const relayed = prompt("Invented relayed request.", `<cross_session_message>\nfrom_session_id: ${app.parent}\n</cross_session_message>\n\n`);
+    const agentSpawn = spawn(relayed, "explore-2"), agentCall = workiq("explore-2", agentSpawn.turnId, relayed.data.messageId);
+    const nestedHuman = prompt("Invented request a nested sub-agent answers.");
+    const outer = spawn(nestedHuman, "task-3");
+    const inner = spawn({ ...outer.request, agentId: "task-3", data: { ...outer.request.data, turnId: outer.turnId } }, "explore-4", "task-3");
+    const nestedCall = workiq("explore-4", inner.turnId, nestedHuman.data.messageId);
+    // Controls: no recorded spawn keeps the earlier handling; recorded contradictions refuse without an order fallback.
+    const unbound = prompt("Invented request whose sub-agent turn names no task call.");
+    const unboundCall = workiq("explore-5", randomUUID(), unbound.data.messageId);
+    const twoParents = prompt("Invented request whose sub-agent turn names two task calls.");
+    const first = spawn(twoParents, "explore-6"), second = spawn(twoParents, "explore-6");
+    second.events[2].data.turnId = first.turnId;
+    const twoParentsCall = workiq("explore-6", first.turnId, twoParents.data.messageId);
+    const otherTurn = prompt("Invented request whose leaf reply is a different sub-agent turn.");
+    const otherSpawn = spawn(otherTurn, "explore-7"), otherTurnCall = workiq("explore-7", otherSpawn.turnId, otherTurn.data.messageId, { replyTurn: randomUUID() });
+    const competing = prompt("Invented request whose task call two replies requested.");
+    const competingSpawn = spawn(competing, "explore-8");
+    const rival = event("assistant.message", { originatingMessageId: competing.data.messageId, turnId: randomUUID(), toolRequests: [{ toolCallId: competingSpawn.task }] });
+    const competingCall = workiq("explore-8", competingSpawn.turnId, competing.data.messageId);
+    await writeFile(file, [startup, prompt("Invented first message from the creator."), human, ...delegated.events, ...directCall.events, ...delegatedCall.events,
+        relayed, ...agentSpawn.events, ...agentCall.events, nestedHuman, ...outer.events, ...inner.events, ...nestedCall.events, unbound, ...unboundCall.events,
+        twoParents, ...first.events, ...second.events, ...twoParentsCall.events, otherTurn, ...otherSpawn.events, ...otherTurnCall.events,
+        competing, ...competingSpawn.events, rival, ...competingCall.events].map(e => JSON.stringify(e) + "\n").join(""));
+    await app.runtime().collector.collectNow();
+    const owner = (state, call) => state.evidence.find(r => r.sourceSessionId === app.child && r.toolCalls.some(c => c.toolCallId === call.toolCallId));
+    const callOf = (state, call) => owner(state, call).toolCalls.find(c => c.toolCallId === call.toolCallId);
+    const before = await loadBoardState(app.context);
+    const mixed = owner(before, delegatedCall);
+    assert.equal(owner(before, directCall), mixed, "The direct call and the sub-agent's call share the prompt's interaction");
+    assert.equal(mixed.promptAssociationEvidence.method, "delegated-task");
+    assert.deepEqual(callOf(before, directCall).promptLink, { version: 1, promptEventId: human.id, requestEventId: delegated.request.id });
+    for (const [call, origin, author] of [[delegatedCall, human, { actor: "user", basis: "host-direct-input" }],
+        [agentCall, relayed, { actor: "agent", basis: "host-agent-envelope" }], [nestedCall, nestedHuman, { actor: "user", basis: "host-direct-input" }]]) {
+        const record = owner(before, call);
+        assert.equal(record.userPrompt.sourceEventId, origin.id);
+        assert.deepEqual(record.userPrompt.authorship, author);
+        assert.equal(record.promptAssociationEvidence.method, "delegated-task");
+        assert.equal(callOf(before, call).promptLink, undefined, "A delegated call is never recorded as directly linked");
+    }
+    // Each delegated call keeps its own fact: the task call that spawned its sub-agent and its single requesting sub-agent reply.
+    for (const [call, task] of [[delegatedCall, delegated.task], [agentCall, agentSpawn.task], [nestedCall, inner.task]]) {
+        assert.deepEqual(callOf(before, call).delegation, { version: 1, promptEventId: owner(before, call).userPrompt.sourceEventId,
+            taskCallId: task, leafRequestEventId: call.events[0].id });
+    }
+    assert.equal(callOf(before, directCall).delegation, undefined);
+    for (const [call, reason] of [[unboundCall, "unlinked"], [twoParentsCall, "ambiguous-link"], [otherTurnCall, "ambiguous-link"], [competingCall, "ambiguous-link"]]) {
+        const record = owner(before, call);
+        assert.equal(record.userPrompt.sourceEventId, undefined, "No original is chosen without one consistent recorded spawn");
+        assert.equal(record.userPrompt.capture.reason, reason);
+    }
+    await appendFile(file, JSON.stringify(event("session.info", { message: "Invented later activity." })) + "\n");
+    await app.restart(); await app.runtime().collector.collectNow();
+    const after = await loadBoardState(app.context);
+    for (const call of [directCall, delegatedCall, agentCall, nestedCall, unboundCall, twoParentsCall, otherTurnCall, competingCall]) {
+        assert.deepEqual(owner(after, call), owner(before, call));
+    }
+    const page = await browser.newPage({ viewport: { width: 1200, height: 950 }, reducedMotion: "reduce" });
+    await page.goto(app.runtime().url); await ready(page);
+    for (const [record, name, note] of [
+        [owner(after, delegatedCall), "Human prompt", "Copilot linked 1 of 2 tool calls directly to the prompt. Copilot recorded that this prompt's request started the sub-agent that made the others."],
+        [owner(after, agentCall), "Agent prompt", "Copilot recorded that this prompt's request started the sub-agent that made this tool call."]]) {
+        const row = card(page, record.scenarioId), link = row.locator(".request-card-open");
+        if (!await row.count()) await nextPage(page);
+        await expect(row.locator(".request-card-author")).toHaveText(name);
+        await link.press("Enter");
+        await expect(page.locator('[data-reader-section="prompt"] .request-original pre')).toHaveText(record.userPrompt.text);
+        await expect(page.locator(`.reader-source-record[data-context-group="${record.scenarioId}"] .reader-record-limits p`).first()).toHaveText(note);
+        await page.keyboard.press("Escape"); await expect(link).toBeFocused();
+    }
+    const appendCycle = async (rows, restart = false) => {
+        await appendFile(file, rows.map(e => JSON.stringify(e) + "\n").join(""));
+        if (restart) await app.restart();
+        await app.runtime().collector.collectNow();
+        return loadBoardState(app.context);
+    };
+    const observe = async (record, requiredCalls) => {
+        const fresh = page.waitForResponse(r => r.url().endsWith("/api/snapshot") && r.ok());
+        await page.goto(app.runtime().url); const snap = await (await fresh).json(); await ready(page);
+        const shown = snap.scenarios.find(s => s.scenarioId === record.scenarioId);
+        const row = card(page, record.scenarioId), link = row.locator(".request-card-open");
+        for (let n = 0; !await row.count() && n < 4; n++) await nextPage(page);
+        const author = await row.locator(".request-card-author").innerText();
+        await link.press("Enter");
+        const note = await page.locator(`.reader-source-record[data-context-group="${record.scenarioId}"] .reader-record-limits p`).first().innerText();
+        await page.keyboard.press("Escape"); await expect(link).toBeFocused();
+        return {author, method: record.promptAssociationEvidence?.method, note,
+            calls: requiredCalls.map(c => {
+                const item = shown.toolCalls.find(a => a.toolCallId === c.toolCallId);
+                assert.ok(item);
+                return {direct:!!item.promptLink,rootCharge:!!item.requestingModelCharge};
+            })};
+    };
+    const a=prompt("Invented direct-first checkpoint admission."), aid=randomUUID(), as=spawn(a,"late-worker-a",undefined,[aid]);
+    const ad=workiq(undefined,as.request.data.turnId,a.data.messageId,{toolCallId:aid,reply:false});
+    const ac=workiq("late-worker-a",as.turnId,a.data.messageId);
+    let s=await appendCycle([a,...as.events,...ad.events]);
+    const directBefore=await observe(owner(s,ad),[ad]);
+    s=await appendCycle(ac.events,true);
+    assert.equal(owner(s,ad),owner(s,ac));
+    const directAfter=await observe(owner(s,ad),[ad,ac]);
+
+    const b=prompt("Invented delegated-first checkpoint admission."),bs=spawn(b,"worker-b");
+    const bc=workiq("worker-b",bs.turnId,b.data.messageId);
+    s=await appendCycle([b,...bs.events,...bc.events]);
+    const delegatedBefore=await observe(owner(s,bc),[bc]);
+    // A root call with no requesting reply, sub-agent, or spawning relation, after the same prompt.
+    const orderOnly=workiq(undefined,randomUUID(),b.data.messageId,{reply:false});
+    s=await appendCycle(orderOnly.events,true);
+    const afterOrder=owner(s,orderOnly);
+    const delegatedAfter=await observe(afterOrder,afterOrder.scenarioId===owner(s,bc).scenarioId?[bc,orderOnly]:[orderOnly]);
+
+    const absent=prompt("Invented sub-agent turn with no leaf requester."),abs=spawn(absent,"worker-c");
+    const absentLeaf=workiq("worker-c",abs.turnId,absent.data.messageId,{reply:false});
+    s=await appendCycle([absent,...abs.events,...absentLeaf.events],true);
+    const leaf=await observe(owner(s,absentLeaf),[absentLeaf]);
+    t.diagnostic(JSON.stringify({directBefore,directAfter,delegatedBefore,delegatedAfter,leaf}));
+    assert.equal(directAfter.calls[0].direct,true);
+    assert.deepEqual(directAfter.calls[1],{direct:false,rootCharge:false});
+    assert.deepEqual(leaf.calls,[{direct:false,rootCharge:false}]);
+    assert.deepEqual(Object.keys(owner(s, absentLeaf).toolCalls.find(c => c.toolCallId === absentLeaf.toolCallId).delegation).sort(),
+        ["promptEventId", "taskCallId", "version"], "With no recorded leaf reply, no leaf request is claimed");
+    assert.equal(delegatedAfter.note, "Copilot recorded that this prompt's request started the sub-agent that made 1 of 2 tool calls. No link to the prompt was retained for the other tool call.");
+    assert.equal(directAfter.note, "Copilot linked 1 of 2 tool calls directly to the prompt. Copilot recorded that this prompt's request started the sub-agent that made the others.");
+    assert.doesNotMatch(delegatedAfter.note,/sub-agent that made (these tool calls|the others|this tool call)/,
+        "A root order-only call is not a call made by the prior sub-agent");
+    assert.match(directAfter.note,/sub-agent/,"A late qualifying delegated path should remain visible alongside the exact direct fact");
+
+    const frozenStore=await import("../../copilot-bridge/store.mjs");
+    const frozenOrigin=await import("../../copilot-bridge/prompt-authorship.mjs");
+    const readFrozen=await frozenStore.loadBoardState(app.context,{readOnly:true});
+    const oldMixed=owner(readFrozen,ac),oldLinked=frozenOrigin.promptAuthorship.requestLink(oldMixed);
+    assert.match(oldLinked.note,/1 of 2 tool calls directly/);
+    assert.equal(callOf(readFrozen,ac).promptLink,undefined);
+    assert.notEqual(frozenOrigin.promptAuthorship.requestLink(owner(readFrozen,absentLeaf)).association,"explicit-source-link");
+    const {createExportController}=await import("../../lib/export.mjs");
+    const {readSavedReportView,readSavedArtifactFile}=await import("../../lib/report-artifacts.mjs");
+    const reports=createExportController(app.context);
+    const rpt=await reports.preview("owned-sender-test",undefined,{saveMode:"local",promptMode:"none",formats:["json"]},
+        {kind:"selected",scenarioIds:[oldMixed.scenarioId],revision:readFrozen.revision});
+    const checkPrivate=text=>{
+        for(const raw of [as.task,ac.events[0].id,"leafRequestEventId","taskCallId"]) assert.equal(text.includes(raw),false);
+    };
+    checkPrivate(JSON.stringify(rpt));
+    const {bundle}=await reports.confirm("owned-sender-test",rpt.previewId,true,undefined,
+        {localSave:{...rpt.localSaveRequest,keepChatDetailsConfirmed:false}});
+    const reportState=await loadBoardState(app.context);
+    const saved=await readSavedArtifactFile(app.context,reportState,bundle.bundleId,"report","json");
+    checkPrivate(saved.bytes.toString()); checkPrivate((await readSavedReportView(app.context,reportState,bundle.bundleId)).text);
+
+    // Two distinct prompt/reply pairs claim the same spawning task. The second
+    // requester was recorded before the start but arrives in a later journal slice.
+    const firstRoot=prompt("Invented first root for a delayed contradiction."), rivalRoot=prompt("Invented different root for the same spawning task.");
+    const subtree=spawn(firstRoot,"contradicted-worker");
+    const rivalRequest=event("assistant.message",{originatingMessageId:rivalRoot.data.messageId,turnId:randomUUID(),
+        toolRequests:[{toolCallId:subtree.task}]});
+    const active=workiq("contradicted-worker",subtree.turnId,firstRoot.data.messageId);
+    s=await appendCycle([firstRoot,rivalRoot,...subtree.events,...active.events.slice(0,-1)],true);
+    assert.equal(callOf(s,active).delegation?.promptEventId,firstRoot.id);
+    assert.equal(callOf(s,active).completionEventId,null);
+    const sibling=workiq("contradicted-worker",subtree.turnId,firstRoot.data.messageId);
+    s=await appendCycle([rivalRequest,active.events.at(-1),...sibling.events],true);
+    const projected=await observe(owner(s,active),[active]);
+    const priorCall=callOf(s,active),newRecord=owner(s,sibling);
+    t.diagnostic(JSON.stringify({frozenAndReportPrivacy:"pass",lateContradiction:{
+        earlierStartNowCompleted:priorCall.completionEventId===active.events.at(-1).id,
+        stillNamesFirstRoot:priorCall.delegation?.promptEventId===firstRoot.id,
+        sourceDetails:projected.note,direct:projected.calls[0].direct,rootCharge:projected.calls[0].rootCharge,
+        newlyStartedSibling:newRecord.userPrompt.capture?.reason??null,
+        newSiblingDelegation:!!callOf(s,sibling).delegation}}));
+    assert.equal(priorCall.completionEventId,active.events.at(-1).id);
+    assert.equal(newRecord.userPrompt.capture?.reason,"ambiguous-link","The same checkpoint sees the competing requesters");
+    assert.equal(projected.calls[0].direct,false);
+    assert.equal(projected.calls[0].rootCharge,false);
+    assert.doesNotMatch(projected.note,/this prompt's request started the sub-agent/,
+        "A known competing task requester is not missing context and cannot keep an affirmative attribution");
+    // Same question for an already-completed call: an absent leaf requester
+    // becomes a positively conflicting one after the checkpoint has been saved.
+    const finishedRoot=prompt("Invented completed delegation with later contrary leaf evidence.");
+    const completeSpawn=spawn(finishedRoot,"completed-worker");
+    const wrongLeaf=event("assistant.message",{originatingMessageId:finishedRoot.data.messageId,turnId:randomUUID(),
+        toolRequests:[{toolCallId:randomUUID()}]},"completed-worker");
+    const finished=workiq("completed-worker",completeSpawn.turnId,finishedRoot.data.messageId,{toolCallId:wrongLeaf.data.toolRequests[0].toolCallId,reply:false});
+    s=await appendCycle([finishedRoot,...completeSpawn.events,...finished.events],true);
+    assert.equal(callOf(s,finished).delegation?.promptEventId,finishedRoot.id);
+    assert.equal(callOf(s,finished).delegation?.leafRequestEventId,undefined);
+    s=await appendCycle([wrongLeaf],true);
+    const completedView=await observe(owner(s,finished),[finished]);
+    const snapRead=page.waitForResponse(r=>r.url().endsWith("/api/snapshot")&&r.ok());
+    await page.reload(); const snap=await (await snapRead).json();
+    const shown=(call)=>snap.scenarios.find(r=>r.toolCalls?.some(c=>c.toolCallId===call.toolCallId));
+    const fact=(call)=>shown(call).toolCalls.find(c=>c.toolCallId===call.toolCallId).delegation;
+    t.diagnostic(JSON.stringify({alreadyCompleted:{sourceDetails:completedView.note,priorRootStillNamedInSnapshot:fact(finished)?.promptEventId===finishedRoot.id,
+        oldGroupMarkedAmbiguous:shown(finished).userPrompt.capture?.reason==="ambiguous-link"},
+        lateCompletion:{priorRootStillNamedInSnapshot:fact(active)?.promptEventId===firstRoot.id,groupMarkedAmbiguous:shown(active).userPrompt.capture?.reason==="ambiguous-link"}}));
+    assert.doesNotMatch(completedView.note,/this prompt's request started the sub-agent/,
+        "A known mismatching leaf requester must not leave the completed call positively credited to its old root");
+    assert.ok(!fact(active)||fact(active).conflict===true,"The public per-call fact cannot continue to certify delegation after a concrete competing requester");
+    assert.deepEqual([callOf(s, active).delegation, callOf(s, finished).delegation], [{ version: 1, conflict: true }, { version: 1, conflict: true }]);
+    // Absence is not contradiction. Each call below is saved while still running; its completion arrives in a later read whose
+    // retained context lost evidence: the spawn binding (the proved fact stays) or the rival requester (the withdrawal stays).
+    const indexFile = path.join(app.context.dataDir, "collector", "index.json");
+    const checkpointFile = path.join(app.context.dataDir, "collector", JSON.parse(await readFile(indexFile, "utf8")).fingerprint, `${app.child}.json`);
+    const keptRoot = prompt("Invented running delegation that later loses its binding."), keptSpawn = spawn(keptRoot, "kept-worker");
+    const kept = workiq("kept-worker", keptSpawn.turnId, keptRoot.data.messageId);
+    const heldRoot = prompt("Invented running delegation with a rival requester."), heldRival = prompt("Invented rival root.");
+    const heldSpawn = spawn(heldRoot, "held-worker"), held = workiq("held-worker", heldSpawn.turnId, heldRoot.data.messageId);
+    const heldRivalRequest = event("assistant.message", { originatingMessageId: heldRival.data.messageId, turnId: randomUUID(), toolRequests: [{ toolCallId: heldSpawn.task }] });
+    s = await appendCycle([keptRoot, ...keptSpawn.events, ...kept.events.slice(0, -1), heldRoot, heldRival, ...heldSpawn.events, heldRivalRequest, ...held.events.slice(0, -1)], true);
+    const provedRunning = callOf(s, kept).delegation;
+    assert.equal(provedRunning.promptEventId, keptRoot.id);
+    assert.deepEqual(callOf(s, held).delegation, { version: 1, conflict: true });
+    const checkpoint = JSON.parse(await readFile(checkpointFile, "utf8"));
+    await atomicJson(checkpointFile, { ...checkpoint, events: checkpoint.events.filter(e => e.id !== keptSpawn.events[2].id && e.id !== heldRivalRequest.id) });
+    s = await appendCycle([kept.events.at(-1), held.events.at(-1)], true);
+    assert.equal(callOf(s, kept).completionEventId, kept.events.at(-1).id);
+    assert.deepEqual(callOf(s, kept).delegation, provedRunning, "A shorter read keeps the proved fact");
+    assert.equal(callOf(s, held).completionEventId, held.events.at(-1).id);
+    assert.deepEqual(callOf(s, held).delegation, { version: 1, conflict: true }, "A shorter read cannot restore a withdrawn fact");
+});
 test("a sender-less Copilot delivery joins an agent's request only while a recorded receipt proves the request was open", async t => {
     const browser = await chromium.launch(); t.after(() => browser.close());
     const app = await promptInstallation(t), file = app.sourceFiles[1];
@@ -384,15 +643,16 @@ test("a sender-less Copilot delivery joins an agent's request only while a recor
     for (const [calls, delivered, graph] of [[closedCalls, closed.delivered, 0], [unprovenCalls, unproven.delivered, 0], [lateCalls, late.delivered, 1]]) {
         const record = owner(calls);
         assert.equal(record.userPrompt.sourceEventId, delivered.id, "A closed, unproven or out-of-interval request doesn't absorb a later delivery");
-        assert.deepEqual(record.userPrompt.authorship, { actor: "unknown", basis: "system-source" });
+        assert.deepEqual(record.userPrompt.authorship, { actor: "unknown", basis: "system-source", issue: "delivery-layout-v1" });
         assert.equal(record.graphActivities?.length ?? 0, graph);
     }
     assert.equal(records.filter(r => [late.agent.id, late.delivered.id].includes(r.userPrompt.sourceEventId)).length, 1, "No second interaction for the late calls");
     const page = await browser.newPage({ viewport: { width: 1200, height: 950 }, reducedMotion: "reduce" });
     await page.goto(app.runtime().url); await ready(page);
+    const unchecked = "Copilot delivered this itself, and WIRE couldn't check what the model received for a sender.";
     for (const [record, actor, name, text, why] of [
-        [owner(unprovenCalls), "unknown", "Sender unclear", unproven.delivered.data.content, "Copilot delivered this without saying whether a person or an agent wrote it."],
-        [owner(closedCalls), "unknown", "Sender unclear", closed.delivered.data.content, "Copilot delivered this without saying whether a person or an agent wrote it."],
+        [owner(unprovenCalls), "unknown", "Sender unclear", unproven.delivered.data.content, unchecked],
+        [owner(closedCalls), "unknown", "Sender unclear", closed.delivered.data.content, unchecked],
         [request, "agent", "Agent prompt", open.agent.data.content, null],
         [interleaved, "agent", "Agent prompt", mixed.agent.data.content, null]]) {
         const row = card(page, record.scenarioId), link = row.locator(".request-card-open");
@@ -460,4 +720,160 @@ test("marked agent kickoffs and incremental shell inputs survive the compact che
         await expect(selected.locator("pre")).toHaveText(e.data.content);
         await page.goBack(); await expect(link).toBeFocused();
     }
+});
+
+test("Copilot's sub-agent marker is kept per call, so a missing spawn chain is told apart from a call with no origin, through append and restart", { timeout: 60000 }, async t => {
+    const browser = await chromium.launch(); t.after(() => browser.close());
+    const app = await promptInstallation(t), file = app.sourceFiles[1];
+    const startup = JSON.parse((await readFile(file, "utf8")).split("\n")[0]);
+    let clock = Date.parse(startup.timestamp);
+    const event = (type, data, agentId) => ({ type, id: randomUUID(), timestamp: new Date(++clock).toISOString(), ...(agentId !== undefined ? { agentId } : {}), data });
+    const prompt = content => {
+        const e = event("user.message", { content, messageId: randomUUID(), delivery: "idle" });
+        e.data.transformedContent = `<current_datetime>${e.timestamp}</current_datetime>\n\n${content}${directMessageReference()}`;
+        return e;
+    };
+    const workiq = (agentId, turnId, origin, reply = true) => {
+        const toolCallId = randomUUID();
+        return { toolCallId, events: [
+            ...(reply ? [event("assistant.message", { originatingMessageId: origin, turnId, toolRequests: [{ toolCallId }] }, agentId)] : []),
+            event("tool.execution_start", { toolName: "workiq-ask", mcpServerName: "workiq", mcpToolName: "ask", toolCallId, turnId, arguments: { question: "Invented." } }, agentId),
+            event("tool.execution_complete", { toolCallId, success: true }, agentId)] };
+    };
+    // 1. A sub-agent's call with the whole recorded chain: root reply requests the task; the sub-agent's turn names that task.
+    const human = prompt("Invented request a sub-agent answers.");
+    const task = randomUUID(), rootTurn = randomUUID(), subTurn = randomUUID();
+    const spawnEvents = [event("assistant.message", { originatingMessageId: human.data.messageId, turnId: rootTurn, toolRequests: [{ toolCallId: task }] }),
+        event("subagent.started", { toolCallId: task, agentName: "explore", agentDisplayName: "Explore", agentDescription: "Invented." }),
+        event("assistant.turn_start", { turnId: subTurn, parentToolCallId: task }, "explore-1")];
+    const chained = workiq("explore-1", subTurn, human.data.messageId);
+    // 2. Copilot marks the call as a sub-agent's, but no recorded turn names the task that started the sub-agent.
+    const orphan = workiq("explore-2", randomUUID(), randomUUID());
+    // 3. No marker and no originating message.
+    const plain = workiq(undefined, randomUUID(), randomUUID(), false);
+    // 4. A marker WIRE can't read stays unlinked; it is never treated as the main agent's call.
+    const malformed = workiq(42, rootTurn, human.data.messageId, false);
+    await writeFile(file, [startup, ...orphan.events, ...plain.events, prompt("Invented first message from the creator."),
+        human, ...spawnEvents, ...chained.events, ...malformed.events].map(e => JSON.stringify(e) + "\n").join(""));
+    await app.runtime().collector.collectNow();
+    const owner = (state, call) => state.evidence.find(r => r.sourceSessionId === app.child && r.toolCalls.some(c => c.toolCallId === call.toolCallId));
+    const callOf = (state, call) => owner(state, call).toolCalls.find(c => c.toolCallId === call.toolCallId);
+    const first = await loadBoardState(app.context);
+    assert.equal(owner(first, chained).userPrompt.sourceEventId, human.id);
+    assert.equal(callOf(first, chained).delegation.taskCallId, task);
+    assert.equal(callOf(first, chained).agentMarkerEvidence, "recorded");
+    for (const [call, marker] of [[orphan, "recorded"], [plain, "source-field-absent"], [malformed, "invalid"]]) {
+        const saved = callOf(first, call), record = owner(first, call);
+        assert.equal(saved.agentMarkerEvidence, marker);
+        assert.equal(saved.promptLink, undefined); assert.equal(saved.delegation, undefined); assert.equal(saved.requestingModelCharge, undefined);
+        assert.equal(record.userPrompt.sourceEventId, undefined, "The marker names who ran the call, not which prompt started it");
+        assert.equal(promptAuthorship.read(record.userPrompt).actor, "unknown");
+    }
+    assert.doesNotMatch(JSON.stringify(first.evidence), /explore-1|explore-2/, "The sub-agent's ID is not kept in saved records");
+    // An older saved copy that never kept the marker stays unknown, and a copy that recorded none disagrees with the source.
+    await replaceEvidence(app.context, records => ({ importCoverage: first.importCoverage, records: records.map(record => ({ ...record,
+        toolCalls: record.toolCalls.map(call => call.toolCallId === orphan.toolCallId ? (({ agentMarkerEvidence: _m, ...older }) => older)(call)
+            : call.toolCallId === chained.toolCallId ? { ...call, agentMarkerEvidence: "source-field-absent" } : call) })) }));
+    const later = prompt("Invented later typed request."), laterCall = workiq(undefined, randomUUID(), later.data.messageId);
+    await appendFile(file, [later, ...laterCall.events].map(e => JSON.stringify(e) + "\n").join(""));
+    await app.runtime().collector.collectNow();
+    await app.restart(); await app.runtime().collector.collectNow();
+    await appendFile(file, JSON.stringify(event("session.info", { message: "Invented later activity." })) + "\n");
+    await app.runtime().collector.collectNow();
+    const after = await loadBoardState(app.context);
+    assert.equal(Object.hasOwn(callOf(after, orphan), "agentMarkerEvidence"), false, "A later read never adds the marker to an older copy");
+    const disputed = callOf(after, chained);
+    assert.equal(disputed.agentMarkerEvidence, "conflict");
+    assert.deepEqual(disputed.delegation, { version: 1, conflict: true });
+    assert.equal(disputed.promptLink, undefined);
+    assert.equal(callOf(after, plain).agentMarkerEvidence, "source-field-absent");
+    assert.equal(callOf(after, malformed).agentMarkerEvidence, "invalid");
+    assert.deepEqual(owner(after, laterCall).userPrompt.authorship, { actor: "user", basis: "host-direct-input" });
+    const page = await browser.newPage({ viewport: { width: 1200, height: 950 }, reducedMotion: "reduce" });
+    await page.goto(app.runtime().url); await ready(page);
+    for (const [call, sentence] of [
+        [orphan, "WIRE saved this tool call before it kept whether a sub-agent made a call, so the record can't say."],
+        [plain, null],
+        [malformed, "Copilot saved a sub-agent marker WIRE can't read for this tool call."],
+        [chained, "The saved copies don't agree on whether a sub-agent made this tool call."]]) {
+        const record = owner(after, call), row = card(page, record.scenarioId), link = row.locator(".request-card-open");
+        for (let n = 0; !await row.count() && n < 4; n++) await nextPage(page);
+        await link.press("Enter");
+        const note = page.locator(`.reader-source-record[data-context-group="${record.scenarioId}"] .reader-record-limits p`).first();
+        if (sentence) await expect(note).toContainText(sentence);
+        else await expect(note).not.toContainText("sub-agent");
+        await page.keyboard.press("Escape"); await expect(link).toBeFocused();
+    }
+    const fresh = await loadBoardState(app.context);
+    assert.equal(promptAuthorship.requestLink(owner(fresh, plain)).note, "The saved record does not establish which request started this activity.");
+    // Give the root a real metered request as the charge oracle. Its reply
+    // names both tool starts, one consistently direct and one later disputed.
+    const root=prompt("Invented receipt-backed marker comparison."), run=randomUUID(), turn=randomUUID(), api=randomUUID(), final=randomUUID();
+    root.data.interactionId=run;
+    const direct=workiq(undefined,turn,root.data.messageId,false), second=workiq(undefined,turn,root.data.messageId,false);
+    const rr=event("assistant.message",{model:"example",originatingMessageId:root.data.messageId,interactionId:run,turnId:turn,apiCallId:api,
+        toolRequests:[{toolCallId:direct.toolCallId},{toolCallId:second.toolCallId}]});
+    rr.timestamp=root.timestamp;
+    const end=event("assistant.message",{model:"example",originatingMessageId:root.data.messageId,interactionId:run,turnId:turn,
+        apiCallId:final,phase:"final_answer",content:"Invented done.",toolRequests:[]});
+    const charge=(key,n)=>event("session.usage_record",{usage:{apiCallId:key,interactionId:run,model:"example",inputTokens:n,outputTokens:7}});
+    const rows=[root,rr,...direct.events,...second.events,end,event("assistant.turn_end",{turnId:turn}),charge(api,73),charge(final,11)];
+    await appendFile(file,rows.map(e=>JSON.stringify(e)+"\n").join(""));
+    await app.runtime().collector.collectNow();
+    const observe=async()=>{
+        const freshRead=page.waitForResponse(r=>r.url().endsWith("/api/snapshot")&&r.ok());
+        await page.goto(app.runtime().url);const {scenarios}=await(await freshRead).json();
+        return [direct,second].map(c=>{const r=scenarios.find(r=>r.toolCalls?.some(x=>x.toolCallId===c.toolCallId));
+            const x=r.toolCalls.find(x=>x.toolCallId===c.toolCallId);return {marker:x.agentMarkerEvidence,direct:!!x.promptLink,
+                rootCharge:x.requestingModelCharge?.total??null,conflict:x.delegation?.conflict===true,origin:r.userPrompt.sourceEventId===root.id};});
+    };
+    const confirmed=await observe();
+    assert.deepEqual(confirmed.map(c=>[c.direct,c.rootCharge]),[[true,80],[true,80]]);
+    const siblingText = async () => {
+        await ready(page);
+        const owned = (await loadBoardState(app.context)).evidence.find(r => r.toolCalls.some(x => x.toolCallId === direct.toolCallId));
+        const row = card(page, owned.scenarioId); for (let n = 0; !await row.count() && n < 4; n++) await nextPage(page);
+        await row.locator(".request-card-open").press("Enter");
+        const callRow = page.locator(`[data-tool-call-id="${direct.toolCallId}"]`), toggle = callRow.locator(".reader-call-toggle");
+        if (await toggle.getAttribute("aria-expanded") !== "true") await toggle.click();
+        return callRow.locator(".technical-detail").innerText();
+    };
+    assert.match(await siblingText(), /80 tokens \(shared by 2 Work IQ calls; counted once\)/, "Two directly linked calls still share the request");
+    // A replacement producer copy of the exact same start has an unreadable marker.
+    const previous=(await readFile(file,"utf8")).trimEnd().split("\n").map(line=>JSON.parse(line));
+    previous[0].id=randomUUID(); previous.find(e=>e.id===second.events[0].id).agentId=42;
+    await writeFile(file,previous.map(e=>JSON.stringify(e)+"\n").join(""));
+    await app.runtime().collector.collectNow();
+    const replaced=await observe();
+    await app.restart();await appendFile(file,JSON.stringify(event("session.info",{message:"Invented post-restart activity."}))+"\n");
+    await app.runtime().collector.collectNow();
+    const reopened=await observe();
+    const savedState=await loadBoardState(app.context),savedOwner=owner(savedState,second),raw=await page.locator("#activityList").innerText();
+    const target=card(page,savedOwner.scenarioId);for(let n=0;!await target.count()&&n<4;n++)await nextPage(page);
+    await target.locator(".request-card-open").press("Enter");
+    const callRow=page.locator(`[data-tool-call-id="${second.toolCallId}"]`),toggle=callRow.locator(".reader-call-toggle");
+    if(await toggle.getAttribute("aria-expanded")!=="true")await toggle.click();
+    const detail=await callRow.locator(".technical-detail").innerText();
+    const leakedRaw=/explore-1|explore-2/.test(JSON.stringify(savedState.evidence)+raw+detail);
+    t.diagnostic(JSON.stringify({confirmed,replaced,reopened,disputedDetailShowsCharge:detail.includes("80 tokens"),leakedRaw}));
+    assert.equal(leakedRaw,false);
+    for (const [unchanged,disputed] of [replaced,reopened]) {
+        assert.equal(unchanged.direct,true);
+        assert.equal(disputed.marker,"conflict");assert.equal(disputed.direct,false);assert.equal(disputed.conflict,true);
+        assert.equal(disputed.rootCharge,null,"A call whose origin link was withdrawn cannot still show the main agent's requesting-model charge");
+    }
+    // The eligible sibling keeps the whole receipt, still named as shared, and the interaction's own total is unchanged.
+    for (const state of [confirmed, replaced, reopened]) assert.equal(state[0].rootCharge, 80);
+    const totals = async () => { const read = page.waitForResponse(r => r.url().endsWith("/api/snapshot") && r.ok()); await page.goto(app.runtime().url);
+        const { scenarios } = await (await read).json(); return scenarios.find(r => r.userPrompt?.sourceEventId === root.id).usage.total; };
+    assert.equal(await totals(), 98);
+    await ready(page);
+    const rootCard = card(page, savedOwner.scenarioId); for (let n = 0; !await rootCard.count() && n < 4; n++) await nextPage(page);
+    await rootCard.locator(".request-card-open").press("Enter");
+    const siblingRow = page.locator(`[data-tool-call-id="${direct.toolCallId}"]`), siblingToggle = siblingRow.locator(".reader-call-toggle");
+    if (await siblingToggle.getAttribute("aria-expanded") !== "true") await siblingToggle.click();
+    assert.match(await siblingRow.locator(".technical-detail").innerText(), /80 tokens \(included in the interaction total\)/,
+        "Once the other named call lost its link, the sibling no longer claims to share the request");
+    assert.doesNotMatch(await siblingRow.locator(".technical-detail").innerText(), /shared by/);
+    assert.equal(detail.includes("80 tokens"), false, "Call details for the disputed call show no main-agent charge");
 });
