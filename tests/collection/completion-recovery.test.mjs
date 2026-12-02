@@ -94,6 +94,24 @@ test("requires the unique original start in this read, not a saved target or rec
     }
 });
 
+test("a Work IQ connector start qualifies only through the app's mapping of that exact start", () => {
+    const managed = () => {
+        const f = fixture();
+        Object.assign(f.start.data, { toolName: "cc-invented-fetch_blob", mcpToolName: "fetch_blob", mcpServerName: "cc-invented" });
+        f.call.tool = "workiq-fetch_blob";
+        return f;
+    };
+    unchanged(managed().input, "start-mismatch");
+    let f = managed(); f.input.managedStartIds = new Set(["other-start"]);
+    unchanged(f.input, "start-mismatch");
+    f = managed(); f.start.data.mcpConfigServerName = "cc-other"; f.input.managedStartIds = new Set(["start"]);
+    unchanged(f.input, "start-mismatch");
+    f = managed(); f.input.managedStartIds = new Set(["start"]);
+    const recovered = recoverSameReadCompletions(f.input).records[0].toolCalls[0];
+    assert.equal(recovered.reportedOutcome, "succeeded");
+    assert.equal(recovered.completionEventId, "end");
+});
+
 test("requires exact observed scope presence/value and matching retained call parent/turn", () => {
     for (const path of [["agentId"], ["data", "parentToolCallId"], ["data", "turnId"]]) {
         const key = path.at(-1);

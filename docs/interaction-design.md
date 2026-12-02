@@ -650,6 +650,12 @@ alone doesn't need to precede a more useful result. The reader keeps both.
 The reader explains completed calls through their recorded completion evidence,
 without claiming the answer was correct or the overall task succeeded.
 
+A call WIRE saved without a completion isn't a failure. Its explanation uses the
+chat's read counters from the last collection to say where the evidence ends:
+history entries WIRE couldn't read, with **Read history again** as the next
+step for larger entries, or a gap-free read in which Copilot recorded no
+result. The counters don't identify which entry held the result.
+
 #### WIRE interpretation
 
 When a terse error needs context, the same **WIRE interpretation** appears beside

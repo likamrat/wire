@@ -294,6 +294,57 @@ test("the reader keeps eight recorded failure reasons distinct without inventing
     }
 });
 
+test("a large Work IQ connector result is collected, and a result WIRE couldn't read says where its evidence ends", { timeout: 120000 }, async t => {
+    const app = await searchFixture(t, { records: [], frontend: "react", reply: false });
+    const connector = "cc-invented", chats = [randomUUID(), randomUUID()], db = new DatabaseSync(app.config.appDbPath);
+    // Invented blob sizes: one completion line between 1 and 4 MiB, one over 4 MiB.
+    const sizes = [600000, 4000000];
+    try {
+        db.exec(`CREATE TABLE session_managed_mcp_event_display_names(session_id TEXT NOT NULL, event_id TEXT NOT NULL,
+            display_name TEXT NOT NULL, PRIMARY KEY(session_id,event_id))`);
+        for (const [i, id] of chats.entries()) {
+            db.prepare("INSERT INTO sessions VALUES(?,?,?,?,?)").run(id, `Invented files ${i}`, "chat", null, "local");
+            for (const n of [0, 1]) db.prepare("INSERT INTO session_managed_mcp_event_display_names VALUES(?,?,?)").run(id, `start-${n}`, "Work IQ");
+        }
+    } finally { db.close(); }
+    const now = Date.now() - 15000, prompts = ["Read the invented workshop files.", "Read the invented budget file."];
+    const event = (id, type, data, offset) => ({ id, type, data, timestamp: new Date(now + offset).toISOString() });
+    const start = (n, arg) => event(`start-${n}`, "tool.execution_start", { toolCallId: `blob-${n}`, toolName: `${connector}-fetch_blob`,
+        mcpServerName: connector, mcpToolName: "fetch_blob", arguments: { path: `/me/drive/items/${arg}/content` } }, 2 + n);
+    const large = sizes.map((size, n) => {
+        const text = JSON.stringify({ statusCode: 200, sizeBytes: size, base64Content: "A".repeat(Math.ceil(size * 4 / 3)) });
+        return event(`end-${n}`, "tool.execution_complete", { toolCallId: `blob-${n}`, success: true, result: { content: text, detailedContent: text } }, 10 + n);
+    });
+    const sources = [[start(0, "workshop"), start(1, "agenda"), ...large], [start(0, "budget")]];
+    for (const [i, id] of chats.entries()) {
+        const dir = path.join(app.config.sessionRoot, id);
+        await mkdir(dir);
+        await writeFile(path.join(dir, "events.jsonl"), [event("session", "session.start", { version: 1, sessionId: id }, 0),
+            event("prompt", "user.message", { content: prompts[i] }, 1), ...sources[i]].map(e => JSON.stringify(e) + "\n").join(""));
+    }
+    for (let n = 0; n < 8 && (await app.runtime.collector.collectNow()).metrics.backlogBytes; n++);
+    const calls = new Map((await loadBoardState(app.context)).evidence.flatMap(r => r.toolCalls.map(c => [`${r.userPrompt.text}:${c.toolCallId}`, c])));
+    assert.equal(calls.get(`${prompts[0]}:blob-0`).reportedOutcome, "succeeded");
+    assert.equal(calls.get(`${prompts[0]}:blob-1`).reportedOutcome, "unknown");
+
+    await using browser = await chromium.launch();
+    const page = await browser.newPage();
+    await page.goto(app.runtime.url);
+    const read = async (prompt, expected) => {
+        const card = page.locator("#activityList article").filter({ hasText: prompt });
+        await card.getByRole("link", { name: /without a recorded result|No result recorded/ }).click();
+        const row = page.locator(`[data-tool-call-id="${prompt === prompts[0] ? "blob-1" : "blob-0"}"]`);
+        const toggle = row.locator(".reader-call-toggle");
+        if (await toggle.getAttribute("aria-expanded") !== "true") await toggle.click();
+        await expect(row).toContainText("workiq-fetch_blob");
+        for (const text of expected) await expect(row).toContainText(text);
+        await expect(row).not.toContainText("The call may have finished");
+        await page.goBack();
+    };
+    await read(prompts[0], ["2 entries over WIRE’s 1 MiB reading limit", "Read history again"]);
+    await read(prompts[1], ["found no result for this call: Copilot hasn’t recorded one"]);
+});
+
 test("current reader keeps succeeded, partial and unknown results with their call ordinals", { timeout: 15000 }, async t => {
     const value = fixture("reader-owned-outcomes"), original = value.toolCalls[0];
     value.userPrompt = { text: "Check the planning notes.", status: "full",

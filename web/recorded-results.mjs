@@ -381,7 +381,29 @@ export function createRecordedResults({ scope = () => null, screen = false } = {
         return validateInterpretation({ version: 2, items: items.filter(item =>
             item.channel !== "result" || !items.some(other => other.channel === "call" && other.kind === item.kind)) });
     }
-    function interpretationItems(value, { includeReturned = true, omitCallKind } = {}) {
+    // The chat's read counters say where WIRE's evidence ends; they don't say which entry held this result.
+    function historyRead(call) {
+        const value = screen && call?.historyRead?.version === 1 ? call.historyRead : null;
+        return value && [value.oversizedEntries, value.unreadableEntries].every(n => Number.isSafeInteger(n) && n >= 0)
+            && typeof value.readToEnd === "boolean" ? value : null;
+    }
+    function missingResultReason(call) {
+        const read = historyRead(call);
+        if (read?.oversizedEntries || read?.unreadableEntries) return "Result not read: this chat has history entries WIRE couldn’t read";
+        return read?.readToEnd ? "Copilot didn’t record a result" : "Completion not recorded";
+    }
+    function missingResultText(call) {
+        const read = historyRead(call), entries = n => `${n.toLocaleString()} ${n === 1 ? "entry" : "entries"}`;
+        if (read?.oversizedEntries || read?.unreadableEntries) {
+            const gaps = [read.oversizedEntries ? `${entries(read.oversizedEntries)} over WIRE’s 1 MiB reading limit` : "",
+                read.unreadableEntries ? `${entries(read.unreadableEntries)} WIRE couldn’t parse` : ""].filter(Boolean).join(" and ");
+            return `WIRE saved this call’s start but not its result. This chat’s Copilot history has ${gaps}, and the result may be in one of them.`
+                + (read.oversizedEntries ? " To look again, use Settings › Read history again and review corrections to saved calls." : "");
+        }
+        if (read?.readToEnd) return "WIRE read all of this chat’s saved history and found no result for this call: Copilot hasn’t recorded one. If the chat is still running, the result appears once Copilot saves it.";
+        return "The call may have finished. Without a saved result, there’s no way to tell.";
+    }
+    function interpretationItems(value, { includeReturned = true, omitCallKind, call } = {}) {
         const groups = new Map();
         for (const item of validateInterpretation(value).items.filter(item => (includeReturned || item.channel !== "returned-entry")
             && !(item.channel === "call" && item.kind === omitCallKind))) {
@@ -395,7 +417,7 @@ export function createRecordedResults({ scope = () => null, screen = false } = {
                 ? ` (returned ${item.indexes.length === 1 ? "entry" : "entries"} ${item.indexes.join(", ")})`
                 : item.channel === "result" ? " (result)" : ""),
             text: screen && item.kind === "missing-completion"
-                ? "The call may have finished. Without a saved result, there’s no way to tell."
+                ? missingResultText(call)
                 : item.text, interpretation: true,
         }));
     }
@@ -416,7 +438,7 @@ export function createRecordedResults({ scope = () => null, screen = false } = {
             }
         }
         if (includeReturned) items.push(...returnedErrorGroups(call));
-        if (screen) items.push(...interpretationItems(interpretation(call, outcome), { includeReturned, omitCallKind }));
+        if (screen) items.push(...interpretationItems(interpretation(call, outcome), { includeReturned, omitCallKind, call }));
         return items;
     }
     function callOperation(row) {
@@ -636,7 +658,7 @@ export function createRecordedResults({ scope = () => null, screen = false } = {
             const groups = new Map();
             for (const row of new Map(rows.filter(row => row.outcome === entry.key).map(row => [row.id, row])).values()) {
                 const call = callFor(row), reason = completionReason(call, row.outcome, contextual, includeReturned)
-                    ?? (row.outcome === "unknown" ? "Completion not recorded" : null);
+                    ?? (row.outcome === "unknown" ? missingResultReason(call) : null);
                 const reportedProblem = call?.resultEvidence?.version === 1 && (call.resultEvidence.statusConflict
                     || call.resultEvidence.statusCode >= 400 || diagnosticSummary(call.resultEvidence.diagnostic ?? {}))
                     || call?.apiResults?.some(result => result.statusCode >= 400 || result.errorCode

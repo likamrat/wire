@@ -25,19 +25,19 @@ const sourceId = "22222222-2222-4222-8222-222222222222";
 const budgets = { maxInputBytes: TAIL_LIMITS.chunkBytes, maxOutputBytes: 16384 };
 const encoded = events => events.map(event => JSON.stringify(event) + "\n").join("");
 
-function sourceEvents({ padding = 0, payload = "EXCLUDED_BODY_" + "x".repeat(1100000) } = {}) {
+function sourceEvents({ padding = 0, payload = "EXCLUDED_BODY_" + "x".repeat(1100000), server = "workiq" } = {}) {
     const now = Date.now() - 10000;
     const event = (id, type, data, offset, parentId) => ({
         id, type, timestamp: new Date(now + offset).toISOString(), data, ...(parentId ? { parentId } : {}),
     });
     const start = event("start", "tool.execution_start", {
-        toolCallId: "call", toolName: "workiq-fetch_blob", mcpToolName: "fetch_blob", mcpServerName: "workiq",
-        mcpConfigServerName: "workiq", mcpTransport: "stdio", mcpConfigSource: "global", toolTitle: "fetch_blob",
+        toolCallId: "call", toolName: `${server}-fetch_blob`, mcpToolName: "fetch_blob", mcpServerName: server,
+        mcpConfigServerName: server, mcpTransport: "stdio", mcpConfigSource: "global", toolTitle: "fetch_blob",
         model: "recorded-model", turnId: "turn", arguments: { path: "/me/drive/items/invented/content" },
     }, 1, "prompt");
     const inputs = [
         { sessionId: sourceId, cwd: "invented", toolCalls: [{ id: "call", name: start.data.toolName, args: start.data.arguments }] },
-        { sessionId: sourceId, cwd: "invented", timestamp: now + 3, toolCallId: "call", serverName: "workiq",
+        { sessionId: sourceId, cwd: "invented", timestamp: now + 3, toolCallId: "call", serverName: server,
             toolName: "fetch_blob", arguments: start.data.arguments },
         { sessionId: sourceId, cwd: "invented", timestamp: now + 5, toolName: start.data.toolName,
             toolArgs: start.data.arguments, toolResult: { content: payload } },
@@ -61,13 +61,18 @@ function sourceEvents({ padding = 0, payload = "EXCLUDED_BODY_" + "x".repeat(110
     };
 }
 
-async function installation(t, source) {
+async function installation(t, source, { managed = false } = {}) {
     const { root, context } = await privateFixture(t, []);
     const config = { appDbPath: path.join(root, "data.db"), sessionRoot: path.join(root, "session-state") };
     const db = new DatabaseSync(config.appDbPath);
     try {
         db.exec("PRAGMA user_version=156; CREATE TABLE sessions(id TEXT PRIMARY KEY,title TEXT,session_type TEXT,archived_at TEXT,execution_location TEXT); CREATE TABLE projects(id TEXT PRIMARY KEY,name TEXT); CREATE TABLE workspaces(id TEXT PRIMARY KEY,session_id TEXT,project_id TEXT,name TEXT,archived_at TEXT,host_id TEXT,workspace_type TEXT);");
         db.prepare("INSERT INTO sessions VALUES(?,?,?,?,?)").run(sourceId, "Invented qualification", "chat", null, "local");
+        if (managed) {
+            db.exec(`CREATE TABLE session_managed_mcp_event_display_names(session_id TEXT NOT NULL, event_id TEXT NOT NULL,
+                display_name TEXT NOT NULL, PRIMARY KEY(session_id,event_id))`);
+            db.prepare("INSERT INTO session_managed_mcp_event_display_names VALUES(?,?,?)").run(sourceId, "start", "Work IQ");
+        }
     } finally { db.close(); }
     const file = path.join(config.sessionRoot, sourceId, "events.jsonl");
     await fs.mkdir(path.dirname(file), { recursive: true });
@@ -200,6 +205,37 @@ test("enforced opt-in correction verifies historical completion and diagnostic m
         assert.deepEqual((await loadBoardState(app.context)).evidence.flatMap(r => r.toolCalls), appended);
         assert.deepEqual(await post("/api/recollection/status", { operationId: p.operationId, receiptToken: p.receiptToken }), completed);
     } finally { await browser?.close(); await runtime?.close(); await access?.close(); }
+});
+
+test("a large Work IQ connector result is qualified through its mapped hook chain, and Read history again restores an older gap", async t => {
+    const app = await installation(t, sourceEvents({ server: "cc-invented" }), { managed: true });
+    const collected = (await finish(app)).call;
+    assert.equal(collected.reportedOutcome, "succeeded");
+    assert.equal(collected.tool, "workiq-fetch_blob");
+    await app.collector.setEnabled(true);
+    await app.collector.close();
+    // An older writer left the same call without its completion.
+    const initial = await loadBoardState(app.context);
+    await replaceEvidence(app.context, records => ({ records: records.map(record => ({ ...record, toolCalls: record.toolCalls.map(call => ({
+        ...call, reportedOutcome: "unknown", toolSucceeded: null, completionEventId: null, completedAt: null, durationMs: null })) })),
+    importCoverage: initial.importCoverage }));
+    let access, runtime;
+    try {
+        runtime = await startServer(app.context, createExportController(app.context), { port: 0, collector: { timers: false },
+            createAccess: async () => access = await createCopilotRuntimeAccess(app.context) });
+        const origin = new URL(runtime.url).origin;
+        const post = async (url, input, auth) => {
+            const res = await fetch(origin + url, { method: "POST", body: JSON.stringify(input), headers: { Origin: origin,
+                "Content-Type": "application/json", "X-Wire-Session-Protocol": "1", ...(auth ? { "X-Board-Capability": auth } : {}) } });
+            const body = await res.json(); assert.equal(res.status, 200, JSON.stringify(body)); return body;
+        };
+        const panel = (await post("/api/session", {})).capability;
+        const preview = await post("/api/recollection/preview", { sourceSessionIds: [sourceId], from: collected.startedAt.slice(0, 10),
+            to: collected.completedAt.slice(0, 10), timeContext: { timeZone: "UTC", locale: "en-US" }, restorePrompts: false, correctExisting: true }, panel);
+        assert.equal(preview.counts.verifiedCompletions, 1);
+        assert.equal((await post("/api/recollection/confirm", { operationId: preview.operationId, confirmed: true }, panel)).phase, "complete");
+        assert.deepEqual((await loadBoardState(app.context)).evidence.flatMap(r => r.toolCalls)[0], collected);
+    } finally { await runtime?.close(); await access?.close(); }
 });
 
 test("ordinary collection qualifies the complete source hook chain without retaining omitted payloads", async t => {
