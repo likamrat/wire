@@ -11,7 +11,8 @@ Evidence definitions and frozen-file requirements remain in the
 
 **Contents:** [Find a screen's behavior](#find-a-screens-behavior) ·
 [One coherent workspace](#one-coherent-workspace) ([dates](#dates)) ·
-[Reading hierarchy](#reading-hierarchy) ([interaction cards](#interaction-cards),
+[Reading hierarchy](#reading-hierarchy) ([problem messages](#problem-messages),
+[interaction cards](#interaction-cards),
 [surfaces and color](#surfaces-and-color), [icons and controls](#icons-and-controls),
 [brand assets](#brand-assets)) ·
 [Chart reading](#chart-reading) ([Trends layout](#trends-layout),
@@ -95,6 +96,40 @@ Keep the label with its value, the explanation with its evidence and the action
 with its task. Missing optional facts need no empty row. Missing or conflicting
 evidence that limits a conclusion must stay explicit. Don't repeat the same fact
 in a badge, paragraph, warning and disclosure.
+
+### Problem messages
+
+Every problem, limitation, missing-evidence or next-step message answers three
+questions in plain words, in this order:
+
+1. **What happened to this item.** Name the call, prompt, chat, report or
+   setting the way WIRE shows it (`Call #4 · workiq-fetch`, a chat title, a
+   date), with its count when there are several.
+2. **Why, as far as the evidence goes.** State the recorded reason and keep its
+   code or status. If WIRE can't tell, say so and list only the possibilities
+   the evidence leaves open. Missing evidence is not a failure.
+3. **What the person can do next.** Name the control and the screen, what it
+   acts on and what they'll see afterwards. Prefer a control scoped to this item
+   over directions to find a feature. If nothing in WIRE can change it, say so.
+
+Write it for someone who doesn't know how WIRE stores data: no internal names
+(`receipt`, `recollection`, `snapshot`), no bare "Try again" or "Read again"
+without its object, and no "unavailable" without a reason or next step. Keep it
+to two or three short sentences; the full diagnostic text stays in the reader.
+
+Build block messages with `ux.problemMessage({ what, why, next, action, tone })`
+from [`web/ux.mjs`](../web/ux.mjs). It shares the card **Problem** area's edge,
+inset and body type. `tone` is an outcome role (`failure`, `returned`,
+`warning`, `unknown` or `neutral`), never a new color. The optional `action` is
+an ordinary WIRE button or link whose words say what it does, for example
+**Check these 7 chats for results**. Status lines and disabled-control reasons
+follow the same three questions in one or two sentences.
+
+An arrow, chevron or icon may only accompany words that say what activating it
+does (**View calls**, **Open call #4**). A status chip, measure or tool name
+followed by an arrow is not a label: add the action words or remove the arrow.
+Icon-only controls keep a visible tooltip and an accessible name that says the
+action, and the same target size and focus as their peers.
 
 ### Interaction cards
 
