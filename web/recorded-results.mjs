@@ -104,11 +104,14 @@ export function createRecordedResults({ scope = () => null, screen = false } = {
             && call.failureEvidence.messageSignal === "response-processing-error" && returnedErrorSummary(call);
         return entrySummary ? null : primaryFailureCause(call, contextual);
     }
-    function failureCause(call, contextual = false, includeReturned = true) {
+    function distinctResultCause(call) {
         const diagnostic = call?.resultEvidence?.version === 1 ? call.resultEvidence.diagnostic : null;
-        const result = diagnostic?.version === 1 && !genericMessage(diagnostic) ? callDiagnosticSummary(call, diagnostic) : "";
-        const duplicate = diagnostic && JSON.stringify(diagnostic) === JSON.stringify(call?.failureEvidence?.diagnostic);
-        return [recordedCallCause(call, contextual), result && !duplicate ? (contextual ? "Result error: " : "Recorded result error: ") + result : null,
+        return diagnostic?.version === 1 && !genericMessage(diagnostic)
+            && JSON.stringify(diagnostic) !== JSON.stringify(call?.failureEvidence?.diagnostic) ? callDiagnosticSummary(call, diagnostic) : "";
+    }
+    function failureCause(call, contextual = false, includeReturned = true) {
+        const result = distinctResultCause(call);
+        return [recordedCallCause(call, contextual), result ? (contextual ? "Result error: " : "Recorded result error: ") + result : null,
             includeReturned ? returnedErrorSummary(call) : null].filter(Boolean).join("\n") || null;
     }
     function reportedStatus(status, subject = "The tool") {
@@ -475,12 +478,21 @@ export function createRecordedResults({ scope = () => null, screen = false } = {
             const reason = failed ? failureReason(call, { contextual: true, includeReturned: false })
                 : resultIssue ? completionReason(call, row.outcome, true, false) : null;
             const recordedCause = failed && Boolean(recordedCallCause(call, true));
-            const key = failed && !entries.length ? JSON.stringify(["reason", row.tool, recordedCause, reason]) : JSON.stringify(["call", row.id]);
             // Omit a code-only parent preview echoed by its own entry. Distinct reasons stay with their calls.
             const redundantCode = recordedCause && reason === parentCode && entries.some(entry => entry.code === parentCode);
-            const group = groups.get(key) ?? { rows: [], detail: redundantCode ? null : shortCue(reason, parentCode)
+            const invocation = call?.failureEvidence?.diagnostic;
+            const separate = screen && recordedCause && ["result-error", "mcp-result-text"].includes(r?.diagnostic?.source)
+                && ["recorded", "redacted"].includes(r.diagnostic.status) && distinctResultCause(call);
+            const genericInvocation = separate && invocation?.source === "completion-error" && invocation.status === "recorded"
+                && invocation.code === "ToolExecutionFailed" && invocation.message === "The tool call did not complete."
+                && invocation.statusCode == null && !invocation.details?.length && !call.failureEvidence.messageSignal
+                && [undefined, null, "failure", invocation.code].includes(call.failureEvidence.code);
+            const resultDetail = separate ? "Result error: " + shortCue(separate, r.diagnostic.code) : null;
+            const key = failed && !entries.length ? JSON.stringify(["reason", row.tool, recordedCause, reason, resultDetail, !!genericInvocation])
+                : JSON.stringify(["call", row.id]);
+            const group = groups.get(key) ?? { rows: [], detail: genericInvocation ? resultDetail : redundantCode ? null : shortCue(reason, parentCode)
                 ?? (failed && entries.length ? "No separate failure reason was recorded." : null),
-                recordedCause, entries, resultIssue };
+                ...(resultDetail && !genericInvocation && { resultDetail }), recordedCause, entries, resultIssue };
             group.rows.push(row); groups.set(key, group);
         }
         return [...groups.values()];

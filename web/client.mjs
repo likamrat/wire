@@ -6855,6 +6855,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 if (group.detail || group.resultIssue) item.append(problemLine(
                     group.detail && callIssueText(group.detail, group.recordedCause),
                     group.resultIssue ? evidenceLink("Tool result", exact(first, "tool")) : null));
+                if (group.resultDetail) item.append(problemLine(group.resultDetail));
                 for (const entry of group.entries) {
                     const services = entry.row.serviceAssociation?.services;
                     const service = services?.length === 1 && services[0] !== "Unknown" ? serviceLabel(services[0]) : null;
