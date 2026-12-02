@@ -20,6 +20,7 @@ import { indexSearchText, rankTextSearch } from "../../lib/search-text.mjs";
 import { chromium, expect } from "@playwright/test";
 import { startServer } from "../../lib/server.mjs";
 import { createExportController } from "../../lib/export.mjs";
+import { createRecordedResults } from "../../web/recorded-results.mjs";
 
 const sourceId = "22222222-2222-4222-8222-222222222222";
 const budgets = { maxInputBytes: TAIL_LIMITS.chunkBytes, maxOutputBytes: 16384 };
@@ -236,6 +237,18 @@ test("a large Work IQ connector result is qualified through its mapped hook chai
         assert.equal((await post("/api/recollection/confirm", { operationId: preview.operationId, confirmed: true }, panel)).phase, "complete");
         assert.deepEqual((await loadBoardState(app.context)).evidence.flatMap(r => r.toolCalls)[0], collected);
     } finally { await runtime?.close(); await access?.close(); }
+});
+
+test("a Work IQ connector failure too large to read keeps its failed outcome, not a missing result", async t => {
+    const source = sourceEvents({ server: "cc-invented" });
+    source.completion.data = { toolCallId: "call", turnId: "turn", success: false, error: { code: "failure",
+        message: "MCP server 'cc-invented': " + JSON.stringify({ results: [{ statusCode: 200, data: "EXCLUDED_BODY_" + "x".repeat(1100000) }] }) } };
+    const app = await installation(t, source, { managed: true });
+    const { call, state } = await finish(app);
+    assert.deepEqual([call.reportedOutcome, call.toolSucceeded, call.completionEventId], ["failed", false, "completion"]);
+    assert.deepEqual(call.apiResults, []);
+    assert.equal(createRecordedResults({ screen: true }).failureReason(call), "Error details exceeded the saving limit");
+    assert.doesNotMatch(JSON.stringify(state.evidence), /EXCLUDED_BODY_/);
 });
 
 test("ordinary collection qualifies the complete source hook chain without retaining omitted payloads", async t => {

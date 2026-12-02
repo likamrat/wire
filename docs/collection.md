@@ -319,9 +319,10 @@ Live tails take priority over bounded earlier-prefix continuation.
 A complete tool-result line up to 4 MiB can supply a supported successful
 completion only with its exact original start in the same verified read. A
 Work IQ connector start qualifies through the app's current mapping of that
-exact start, as for ordinary collection; its name alone doesn't. A larger line,
-or a failed completion over 1 MiB, still leaves the call without a recorded
-result.
+exact start, as for ordinary collection; its name alone doesn't. A verified
+main-agent failure up to 4 MiB keeps its failed outcome and completion time; its
+error wasn't read, so the reader says the details exceeded the saving limit.
+A line over 4 MiB still leaves the call without a recorded result.
 
 - For a newly observed completion split from its start by a chunk boundary or
   restart, WIRE can make one fresh lookbehind ending at that exact completion.
