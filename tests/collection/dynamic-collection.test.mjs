@@ -21,7 +21,7 @@ import { evaluationRecordFingerprint } from "../../lib/evaluation-fingerprint.mj
 import { buildSanitizedRecord, createExportController } from "../../lib/export.mjs";
 import { eventIdentity } from "../../lib/deletion-identities.mjs";
 import { BACKFILL_DIRECTORY, validateBackfillCheckpoint } from "../../lib/collector-backfill.mjs";
-import { TAIL_LIMITS } from "../../lib/collector-io.mjs";
+import { TAIL_LIMITS, contextFits } from "../../lib/collector-io.mjs";
 import fs from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import { appendFileSync } from "node:fs";
@@ -1101,6 +1101,51 @@ for (const mode of ["valid", "late conflict", "deleted"]) test(`admission: an ea
     await f.reopen();
     await f.collector().collectNow();
     assert.deepEqual(await f.records(), settled, "Reopening and collecting again changes nothing");
+    assert.deepEqual(await f.journal(), f.before);
+});
+test("admission: two withheld exchanges do not exceed the checkpoint budget on a partial idle reread", async t => {
+    const rewrite = text => text.split("\n").map(line => {
+        if (!line) return line;
+        const row = JSON.parse(line);
+        if (row.type === "user.message" && row.data.content.startsWith("Read the invented ")) {
+            row.data.content += " Short invented passage.".repeat(13500);
+        }
+        return JSON.stringify(row);
+    }).join("\n");
+    const f = await chatReadBeforeCounting(t, 6, false, true, 0, rewrite);
+    await replaceEvidence(f.app.context, (rows, importCoverage) => ({
+        importCoverage, records: rows.map(({usageCalls, usageGap, ...r}) => r),
+    }));
+    const records=await f.records();
+    assert.equal(records.length,2);
+    assert.ok(records.every(r => Buffer.byteLength(r.userPrompt.text) < TAIL_LIMITS.maxContextBytes));
+    const file=path.join(f.dir,JSON.parse(await readFile(f.indexFile,"utf8")).fingerprint,`${f.id}.json`);
+    const initial=JSON.parse(await readFile(file,"utf8"));
+    assert.equal(contextFits(initial.events),true,"The input checkpoint was within the supported contract");
+    await f.collector().collectNow();
+    const after=JSON.parse(await readFile(file,"utf8")), source=await f.sourceIndex();
+    const latest=after.events.findLast(e=>e.type==="user.message"||e.type==="wire.history_gap");
+    const generalBytes=Buffer.byteLength(JSON.stringify(after.events.filter(e=>e!==latest)));
+    const totals=await Promise.all([f.budget,f.travel].map(async match=>(await f.shown(match)).usage?.total??null));
+    t.diagnostic(JSON.stringify({checkpointFits:contextFits(after.events),generalBytes,limit:TAIL_LIMITS.maxContextBytes,
+        targetPromptsRetained:after.events.filter(e=>records.some(r=>r.userPrompt.sourceEventId===e.id)).length,
+        recordCount:records.length,pending:!!source.usageQualifying,backlog:source.cursor.backlogBytes,totals}));
+    assert.deepEqual(totals,[null,null]);
+    assert.deepEqual(await f.journal(),f.before);
+    assert.ok(contextFits(after.events),"Both proofs must share an enforced bound; don't persist an oversized checkpoint for an idle reread");
+    // Every later part stays within the bound, collection reaches the end and only an exchange that fit is counted.
+    for (let n = 0; n < 6 && (await f.sourceIndex()).cursor.backlogBytes; n++) {
+        await f.collector().collectNow();
+        assert.ok(contextFits(JSON.parse(await readFile(file, "utf8")).events));
+    }
+    const done = await f.sourceIndex();
+    assert.equal(done.cursor.backlogBytes, 0); assert.equal(done.error ?? null, null); assert.equal(done.usageQualification, 1);
+    const budget = await f.shown(f.budget), travel = await f.shown(f.travel);
+    t.diagnostic(JSON.stringify({ budget: [budget.usage?.total ?? null, budget.usageGap ?? null], travel: [travel.usage?.total ?? null, travel.usageGap ?? null] }));
+    // The travel exchange fits; the budget exchange's proof would include the travel prompt that ends it, so it doesn't.
+    assert.equal(travel.usage?.total, 65, "The exchange that fit is counted once");
+    assert.equal(budget.usage, null, "The exchange that didn't fit stays unavailable");
+    assert.ok(budget.usageGap && budget.usageGap !== "not-counted-since-read", "and says why");
     assert.deepEqual(await f.journal(), f.before);
 });
 test("history compatibility: an unchanged chat read before counting improved is counted once from its own receipts", async t => {
