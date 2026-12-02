@@ -839,6 +839,9 @@ ${textAction}.quiet:disabled::before {border-color:transparent}
 .usage-chip-line {display:inline-flex;align-items:center;gap:.3em;min-width:0}
 .usage-chip-note {color:var(--muted)}
 .usage-chip-action {color:var(--accent);font-weight:var(--weight-medium)}
+.usage-measures {display:flex;flex-direction:column;align-items:flex-start;gap:inherit;min-width:0}
+.usage-measures>.usage-measure {display:block;white-space:normal;margin:0}
+.usage-measure-limit {color:var(--ink)}
 .card-reading-actions .request-card-open-label {margin-inline-start:auto}
 .card-reading-actions .card-panel-link {min-height:44px;gap:8px;padding-inline:6px;border-radius:4px;color:var(--ink);text-decoration:none}
 .card-reading-actions .card-panel-link:is(:hover,:active) {background:none;text-decoration:none}

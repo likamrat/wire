@@ -177,14 +177,14 @@ Layout:
 - In the card and call reader, align field labels with their first value and
   list targets vertically, one icon and name per line. In the reader the outcome
   belongs to the call, not to its targets.
-- Keep **Model tokens** at the same reading interval as adjacent facts. Lead
-  with the prompt and answer as label-then-value pairs (`Prompt Not recorded
-  Answer 870`) with the card's list spacing, never a combined total or a glyph
-  divider. Copilot counts tokens per model request, so no count measures the
-  prompt alone; say **Not recorded** rather than relabeling a request total. The
-  answer is the output of the one request that wrote the final answer, or
-  **Not identified** / **No final answer**. A quiet line below gives the summed
-  work of all model requests (`3 model requests: 66,500 input, 870 output`).
+- Keep **Model tokens** at the same reading interval as adjacent facts. Name
+  each measure on its own line: `Prompt tokens: Copilot doesn't report these`
+  and `Answer tokens: 870`. Copilot counts tokens per model request, so no count
+  measures the prompt alone; never relabel a request total as the prompt. When
+  the answer request isn't known, its line says why in a few words instead of a
+  bare label. A quiet line below gives the summed work of all model requests
+  (`3 model requests: 66,500 input, 870 output`), then the worded action
+  **See how these were counted**, following [Problem messages](#problem-messages).
   Its 44px link extends below the value toward the card actions.
 - Keep the card's two actions with these facts, not beneath the taller of the
   prompt and metadata columns.

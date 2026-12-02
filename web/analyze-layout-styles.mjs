@@ -48,6 +48,7 @@ export const analyzeLayoutStyles = `
 .usage-table .usage-part th {padding-inline-start:1.5em;font-weight:var(--weight-regular);color:var(--muted)}
 .usage-reading>.usage-headline {margin-block-end:2px}
 .usage-reading>.usage-prompt-answer {margin-block:0 var(--space-sm);font-size:var(--type-reading)}
+.usage-reading>.problem-message+.problem-message {margin-block-start:var(--space-md)}
 .usage-reading>.usage-processing-heading {margin-block:var(--space-md) var(--space-xs)}
 .usage-timeline li>.usage-answer-mark {display:inline;color:var(--muted)}
 .usage-scope {margin-block:0 var(--space-md);color:var(--muted)}

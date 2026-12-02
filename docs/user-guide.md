@@ -431,7 +431,7 @@ In this example, the first mail fetch timed out and the second call completed.
 The card shows the recorded reason under **Problem**; the reader adds WIRE's
 interpretation of the timeout.
 
-![An interaction card with a 747-character prompt, model tokens with the prompt not recorded and a 680-token answer, and the timeout for call 1. The reader shows the recorded reason, WIRE's interpretation and the completed call 2.](images/interaction.png)
+![An interaction card with a 747-character prompt, model tokens with a 680-token answer, prompt tokens not reported by Copilot, and the timeout for call 1. The reader shows the recorded reason, WIRE's interpretation and the completed call 2.](images/interaction.png)
 
 ### Calls and results
 
@@ -504,32 +504,31 @@ does not restore previously omitted replies.
 ### Tokens and returned text
 
 Alongside **Tools** and **Targets**, **Model tokens** shows tokens for this
-prompt and its answer, for example `Prompt Not recorded  Answer 870`, then a
-line with the work behind the response, such as
-`3 model requests: 66,500 input, 870 output`.
+prompt and its answer, then a line with the work behind the response, for
+example `3 model requests: 66,500 input, 870 output`.
 
-- **Prompt** is always **Not recorded**. Copilot counts tokens per model
-  request, not per message, and every request re-reads the conversation so far,
-  instructions and tool results. No recorded count measures the prompt alone.
-  **Prompt size** shows its length in characters.
-- **Answer** is the output of the model request that wrote the final answer.
-  **Not identified** means WIRE couldn't tell which request that was, for
-  example in counts from the Copilot app's usage records or counts saved before
-  WIRE recorded it. **No final answer** means the exchange stopped early.
+- **Prompt tokens: Copilot doesn't report these.** Copilot counts tokens per
+  model request, not per message, and every request re-reads the conversation
+  so far, instructions and tool results. No setting or check can add a prompt
+  count. **Prompt size** shows how long the prompt is.
+- **Answer tokens** is the output of the model request that wrote the final
+  answer, for example `Answer tokens: 870`. When WIRE can't tell which request
+  that was, the line says why in its place: the saved history doesn't show it,
+  or Copilot's usage file doesn't say. If the exchange stopped early, it says
+  there was no answer.
 - The line below adds up every model request for this prompt. Input there
   includes everything each request re-read, often far more than the prompt.
   Chat-log counts don't include sub-agent requests; counts from the Copilot
   app's usage records include them and say how many.
-
 The card can also show **Response in progress**, **No count yet** or
-**Unavailable**. Hover or focus the value for its meaning. Select it, or choose
+**No verified token count for this prompt**. Hover or focus the value for its meaning. Select it, or choose
 **Tokens** in the reader, for the breakdown or the known reason. The reader
 repeats the prompt and answer counts, then lists how much input across all
 requests wasn't cached, was read from cache or was written to cache, and the
 input and output of each model request, marking the one that wrote the final
 answer.
 
-![The card's Model tokens shows Prompt Not recorded and Answer 680, with 2 model requests: 29,300 input, 800 output below. Beside it, the reader's Token usage repeats the prompt and answer counts, then the input not cached, read from cache and written to cache across both requests, and each request with the final answer marked.](images/interaction-tokens.png)
+![The card's Model tokens shows Prompt tokens: Copilot doesn't report these and Answer tokens: 680, with 2 model requests: 29,300 input, 800 output below. Beside it, the reader's Token usage repeats the prompt and answer counts, then the input not cached, read from cache and written to cache across both requests, and each request with the final answer marked.](images/interaction-tokens.png)
 
 **Response in progress** means WIRE saw Copilot writing the response when it
 last checked; WIRE checks its token count after the response ends. Finished

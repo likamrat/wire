@@ -6789,24 +6789,24 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         if (!reportPicker && (scenario.usage || ["copilot-app", "copilot-app-chat"].includes(scenario.sourceHost))) {
             const u = scenario.usage, input = u && u.total - u.tokens.output, progress = !u ? scenario.usageProgress : null;
             const writing = progress?.state === "writing", seen = progress?.state === "seen", clock = progress ? time.formatTime(progress.at, workspaceState.scope.timeContext) : "";
-            const label = u ? "" : writing ? "Response in progress" : seen ? "No count yet" : "Unavailable";
+            const label = u ? "" : writing ? "Response in progress" : seen ? "No count yet" : "No verified token count for this prompt";
             const link = open(label, "usage", target, "card-evidence-link usage-chip" + (u ? "" : progress ? " usage-pending" : " usage-missing"));
             const k = scenario.usageSubagentCalls, t = u && assessmentFactories.promptAnswer(scenario);
             // The prompt/answer pair leads; the summed work of every model request stays a labeled secondary line.
             const processing = u && `${t.requests}${scenario.usageBasis === "copilot-usage-index" && k ? `, ${count(k)} by ${k === 1 ? "a sub-agent" : "sub-agents"}` : ""}: ${count(input)} input, ${count(u.tokens.output)} output`;
-            const help = u ? `Model tokens for this prompt\nPrompt: Copilot doesn't record a token count for the prompt alone.\nAnswer: ${t.answerShort}\nThe line below adds up all model requests behind this response, mostly re-read context. Select for details.`
+            const help = u ? `Model tokens for this prompt\nPrompt tokens: Copilot counts tokens per model request, not per prompt, so there's no prompt count.\nAnswer tokens: ${t.answerShort}\nThe line below adds up all model requests behind this response, mostly re-read context. Select for details.`
                 : writing ? `Response in progress\nWIRE saw Copilot writing this response at ${clock}, when it last checked. WIRE checks its token count after the response ends.`
                 : seen ? `No count yet\nWIRE last saw Copilot writing this response at ${clock} and hasn't seen it end. There's no token count to show yet.`
-                : "Tokens unavailable\nNo model token total was verified for this interaction. This is not a measured zero.";
+                : "No verified token count\nWIRE couldn't verify the model token total for this prompt. This is not a measured zero. Select to see why and whether a check can find it.";
             // Say what opening the reader shows; an unlabeled arrow doesn't.
-            const next = u ? "See how these were counted" : progress ? "See details" : "See why";
-            link.setAttribute("aria-label", u ? `Model tokens: prompt ${t.prompt.toLowerCase()}, answer ${typeof t.answer === "number" ? `${count(t.answer)} output` : t.answer.toLowerCase()}. ${processing}. ${next}`
+            const next = u ? "See how these were counted" : progress ? "See details" : "See why and what to check";
+            link.setAttribute("aria-label", u ? `Model tokens: prompt tokens, ${t.cardPrompt}; answer tokens, ${typeof t.cardAnswer === "number" ? count(t.cardAnswer) : t.cardAnswer}. ${processing}. ${next}`
                 : `Model tokens: ${label}. ${next}`);
             link.setAttribute("aria-description", help);
             const action = el("span", "usage-chip-line usage-chip-action");
             action.append(el("span", "", next), ux.icon("forward"));
             const body = el("span", "usage-chip-body");
-            const pair = el("span", "usage-chip-line"); if (u) pair.append(assessmentFactories.tokenPair(el, t.prompt, t.answer, { labels: ["Prompt", "Answer"] }));
+            const pair = u && assessmentFactories.cardTokens(el, t);
             if (u) body.append(pair,
                 " ", el("span", "usage-chip-note", processing), " ", action);
             else body.append(el("span", "usage-chip-status", label), " ", action);
@@ -7130,7 +7130,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const selectedScenario = context.groups.find(group => group.relation === "selected").scenario;
         const selectedOrdinals = requestContext.actionOrdinals(selectedScenario);
         assessmentFactories.usageReading(el, usageSection.body, selectedScenario, at => time.formatTime(at, workspaceState.scope.timeContext),
-            call => results.callLabel(selectedOrdinals.get(call)), screenModelName);
+            call => results.callLabel(selectedOrdinals.get(call)), screenModelName, ux.problemMessage);
         if (sourceCollection.copilotOnly && collectionSettings) {
             const help = el("p", "usage-context");
             help.id = "readerChatCountHelp";
@@ -7140,8 +7140,17 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 const lostFocus = !control?.label && document.activeElement === opener;
                 opener.hidden = !control?.label; setText(opener, control?.label ?? "");
                 help.hidden = !control?.help; setText(help, control?.help ?? "");
+                // A missing count's message names the check as its next step, with the check beside it.
+                const missing = usageSection.body.querySelector(".problem-message[data-usage-gap]"), step = missing?.querySelector(".problem-message-next");
+                if (missing) {
+                    step.dataset.fallback ??= step.textContent;
+                    setText(step, control?.help ?? step.dataset.fallback);
+                    help.hidden = true;
+                    if (opener.parentNode !== missing) { opener.classList.add("problem-message-action"); missing.append(opener); }
+                }
                 if (opener.hidden || help.hidden) opener.removeAttribute("aria-describedby");
                 else opener.setAttribute("aria-describedby", help.id);
+                if (step && !opener.hidden && control?.help) opener.setAttribute("aria-describedby", step.id ||= "readerChatCountNext");
                 if (lostFocus) {
                     const heading = usageSection.element.querySelector("h2");
                     heading.tabIndex = -1; heading.focus({ preventScroll: true });
