@@ -1173,9 +1173,9 @@ older rule means the recorded message didn't fit a supported form and the
 failing detail wasn't kept. Before version 16, a `system-source` prompt wasn't
 checked for another chat's sender frame. The screen names each limit. When the
 sender review can recheck a prompt (an unknown origin saved by an older rule),
-the card and reader add **How to recheck it**, which opens
-**Help > Check who sent a prompt**. Otherwise they say there's nothing to do in
-WIRE.
+the card and reader add **Open the recheck steps in Help**, which opens
+**Help > Check who sent a prompt**. Otherwise they say nothing in WIRE can
+change it.
 
 For example, a prompt already marked unverified by version 10 keeps that label
 after an upgrade, even when every call links directly to it: the links identify

@@ -35,9 +35,14 @@ async function setup(t, { reports = false } = {}) {
 }
 
 const ready = page => expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
-// An unclear sender says why, then what the person can do: nothing in WIRE, or a recheck with its Help action.
-const nothingToDo = " There's nothing you can do in WIRE to change this.";
-const recheck = " A recheck against the original chat may settle it. How to recheck it";
+// An unclear sender uses the shared problem message: what WIRE can't tell, why, and what the person can do next.
+const nothingToDo = "Nothing in WIRE can change this.";
+const recheck = "Help shows how to recheck this prompt against its original chat. The recheck may name the sender and changes only this label.";
+async function expectProblem(node, why, next) {
+    await expect(node.locator(".problem-message-what")).toHaveText("WIRE can't tell whether a person or an agent sent this prompt.");
+    await expect(node.locator(".problem-message-detail")).toHaveText(why);
+    await expect(node.locator(".problem-message-next")).toHaveText(next);
+}
 const card = (page, id) => page.locator(`article[data-view-key="request:${id}"]`);
 const nextPage = page => page.locator("#activityPager").getByRole("button", { name: "Next", exact: true }).click();
 const label = item => ({ user: "Human prompt", agent: "Agent prompt", unknown: "Sender unclear" })[item.actor]
@@ -64,14 +69,14 @@ test("collecting the original event repairs an unverified human prompt without r
     await expect(row.locator(".request-card-author")).toHaveText("Sender unclear");
     await row.locator(".request-card-open").press("Enter");
     await inspectOriginal(page, human, "Sender unclear");
-    await expect(page.locator(".request-original .reader-state")).toHaveText("When this was saved, WIRE's sender check didn't support the form Copilot saved this message in, and it didn't note which part." + recheck);
+    await expectProblem(page.locator(".request-original .reader-sender-problem"), "When this was saved, WIRE's sender check didn't support the form Copilot saved this message in, and it didn't note which part.", recheck);
     await app.runtime().collector.collectNow();
     await page.goto(app.runtime().url); await ready(page);
     if (!await row.count()) await nextPage(page);
     await expect(row.locator(".request-card-author")).toHaveText("Human prompt");
     await row.locator(".request-card-open").press("Enter");
     await inspectOriginal(page, human, "Human prompt");
-    await expect(page.locator(".request-original .reader-state")).toHaveCount(0);
+    await expect(page.locator(".request-original .reader-sender-problem")).toHaveCount(0);
     await page.locator("#closeContextSidebar").click();
     if (!await row.count()) await nextPage(page);
     await expect(row.locator(".request-card-author")).toHaveText("Human prompt");
@@ -100,10 +105,10 @@ test("Analyze, the reader and a saved report preserve the recorded author and ex
             await expect(row.locator(".request-card-author")).toHaveText(label(item));
             await expect(row.locator(".request-card-author")).toHaveAttribute("data-prompt-actor", item.actor);
             await link.press("Enter"); await inspectOriginal(page, item, label(item));
-            const reason = page.locator(".request-original .reader-state");
+            const reason = page.locator(".request-original .reader-sender-problem");
             if (item.actor !== "unknown") await expect(reason).toHaveCount(0);
-            else await expect(reason).toHaveText((item.issue ? "Copilot recorded this as sent by a person and also marked it as written or continued by an agent."
-                : item.basis === "conflicting-source" ? "The saved sender details for this prompt disagree." : "Copilot didn't record whether a person or an agent sent this.") + nothingToDo);
+            else await expectProblem(reason, item.issue ? "Copilot recorded this as sent by a person and also marked it as written or continued by an agent."
+                : item.basis === "conflicting-source" ? "The saved sender details for this prompt disagree." : "Copilot didn't record whether a person or an agent sent this.", nothingToDo);
             // Source details says what named a known sender, including that relayed words keep the agent as sender.
             const sender = { "source-agent": "Copilot recorded that an agent sent this prompt. If an agent passes on a person's words, the agent is still the sender.",
                 "host-direct-input": "Copilot recorded this prompt as typed directly into the chat." }[item.basis];
@@ -217,14 +222,14 @@ test("a system-delivered prompt keeps its delivery separate from a verified send
         const row = card(page, record.scenarioId), link = row.locator(".request-card-open");
         if (!await row.count()) await nextPage(page);
         await expect(row.locator(".request-card-author")).toHaveText(name);
-        if (why) await expect(row.locator(".request-card-origin-reason")).toHaveText(why + nothingToDo);
+        if (why) await expectProblem(row.locator(".request-card-origin-reason"), why, nothingToDo);
         else await expect(row.locator(".request-card-origin-reason")).toHaveCount(0);
         await link.press("Enter");
         const original = page.locator('[data-reader-section="prompt"] .request-original');
         await expect(original.locator("[data-prompt-actor]").first()).toHaveAttribute("data-prompt-actor", actor);
         await expect(original.locator("pre")).toHaveText(e.data.content);
-        if (why) await expect(original.locator(".reader-state")).toHaveText(why + nothingToDo);
-        else await expect(original.locator(".reader-state")).toHaveCount(0);
+        if (why) await expectProblem(original.locator(".reader-sender-problem"), why, nothingToDo);
+        else await expect(original.locator(".reader-sender-problem")).toHaveCount(0);
         await page.keyboard.press("Escape"); await expect(link).toBeFocused();
     }
 });
@@ -293,14 +298,14 @@ test("host blocks appended after a prompt keep its verified sender, and an unrec
         const row = card(page, record.scenarioId), link = row.locator(".request-card-open");
         if (!await row.count()) await nextPage(page);
         await expect(row.locator(".request-card-author")).toHaveText(name);
-        if (why) await expect(row.locator(".request-card-origin-reason")).toHaveText(why + nothingToDo);
+        if (why) await expectProblem(row.locator(".request-card-origin-reason"), why, nothingToDo);
         else await expect(row.locator(".request-card-origin-reason")).toHaveCount(0);
         await link.press("Enter");
         const original = page.locator('[data-reader-section="prompt"] .request-original');
         await expect(original.locator("[data-prompt-actor]").first()).toHaveAttribute("data-prompt-actor", actor);
         await expect(original.locator("pre")).toHaveText(e.data.content);
-        if (why) await expect(original.locator(".reader-state")).toHaveText(why + nothingToDo);
-        else await expect(original.locator(".reader-state")).toHaveCount(0);
+        if (why) await expectProblem(original.locator(".reader-sender-problem"), why, nothingToDo);
+        else await expect(original.locator(".reader-sender-problem")).toHaveCount(0);
         await page.keyboard.press("Escape"); await expect(link).toBeFocused();
     }
     // Older saved rules name what they couldn't check, and the card offers the recheck that may settle it.
@@ -319,14 +324,14 @@ test("host blocks appended after a prompt keep its verified sender, and an unrec
         const row = card(page, saved.scenarioId);
         for (let n = 0; !await row.count() && n < 4; n++) await nextPage(page);
         await expect(row.locator(".request-card-author")).toHaveText("Sender unclear");
-        await expect(row.locator(".request-card-origin-reason")).toHaveText(why + recheck);
+        await expectProblem(row.locator(".request-card-origin-reason"), why, recheck);
     }
-    const action = card(page, older[0][0].scenarioId).getByRole("link", { name: "How to recheck it", exact: true });
+    const action = card(page, older[0][0].scenarioId).getByRole("link", { name: "Open the recheck steps in Help", exact: true });
     await action.click();
     await expect(page.getByRole("heading", { name: "Check who sent a prompt", exact: true })).toBeVisible();
     assert.equal(new URL(page.url()).searchParams.get("topic"), "senders");
     await page.goBack(); await ready(page);
-    await expect(card(page, older[0][0].scenarioId).locator(".request-card-origin-reason")).toHaveText(older[0][1] + recheck);
+    await expectProblem(card(page, older[0][0].scenarioId).locator(".request-card-origin-reason"), older[0][1], recheck);
 });
 
 test("a reply naming hidden skill context opens the run's own prompt, or no original when the run doesn't prove one", async t => {
@@ -696,7 +701,7 @@ test("a sender-less Copilot delivery joins an agent's request only while a recor
         const row = card(page, record.scenarioId), link = row.locator(".request-card-open");
         if (!await row.count()) await nextPage(page);
         await expect(row.locator(".request-card-author")).toHaveText(name);
-        if (why) await expect(row.locator(".request-card-origin-reason")).toHaveText(why + nothingToDo);
+        if (why) await expectProblem(row.locator(".request-card-origin-reason"), why, nothingToDo);
         else await expect(row.locator(".request-card-origin-reason")).toHaveCount(0);
         await link.press("Enter");
         const original = page.locator('[data-reader-section="prompt"] .request-original');

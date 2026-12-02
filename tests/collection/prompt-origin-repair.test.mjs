@@ -434,7 +434,7 @@ test("an origin review explicitly excludes known and unverified authors without 
 // Older saved rules name what they couldn't check; the reader then offers the recheck that may settle it.
 const savedV15Reason = "When this was saved, WIRE's sender check couldn't get past the canvas or extra context Copilot attached.";
 const savedV15System = "Copilot delivered this itself, and when it was saved WIRE didn't check such messages for another chat's sender.";
-const recheck = " A recheck against the original chat may settle it. How to recheck it";
+const recheck = "Help shows how to recheck this prompt against its original chat. The recheck may name the sender and changes only this label.";
 
 test("a saved v15 system-delivered prompt with a verified sender frame is repaired through review while unverified controls stay unchanged", async t => {
     const f = await setup(t, "v15-system-sender"), scope = { dataDir: f.app.context.dataDir };
@@ -486,13 +486,16 @@ test("a saved v15 system-delivered prompt with a verified sender frame is repair
     try {
         const page = await browser.newPage();
         for (const [record, label, reason] of [[target, "Agent prompt", null],
-            [silent, "Sender unclear", savedV15System + recheck],
-            [unsupported, "Sender unclear", savedV15Reason + recheck]]) {
+            [silent, "Sender unclear", savedV15System],
+            [unsupported, "Sender unclear", savedV15Reason]]) {
             await page.goto(f.app.runtime().url + "#request?request=" + encodeURIComponent(record.scenarioId));
             const region = page.locator("#contextSidebar").getByRole("region", { name: label, exact: true });
             await expect(region.getByLabel("Exact recorded prompt text")).toHaveText(record.userPrompt.text);
-            if (reason) await expect(region.locator(".reader-state")).toHaveText(reason);
-            else await expect(region.locator(".reader-state")).toHaveCount(0);
+            if (reason) {
+                await expect(region.locator(".reader-sender-problem .problem-message-detail")).toHaveText(reason);
+                await expect(region.locator(".reader-sender-problem .problem-message-next")).toHaveText(recheck);
+            }
+            else await expect(region.locator(".reader-sender-problem")).toHaveCount(0);
         }
     } finally { await browser.close(); }
 });
@@ -544,12 +547,15 @@ for (const [variant, version, saved] of [
     const browser = await chromium.launch();
     try {
         const page = await browser.newPage();
-        for (const [record, label, reason] of [[target, "Human prompt", null], [control, "Sender unclear", (version === 15 ? savedV15Reason : "WIRE can't read the sender details Copilot saved.") + recheck]]) {
+        for (const [record, label, reason] of [[target, "Human prompt", null], [control, "Sender unclear", version === 15 ? savedV15Reason : "WIRE can't read the sender details Copilot saved."]]) {
             await page.goto(f.app.runtime().url + "#request?request=" + encodeURIComponent(record.scenarioId));
             const region = page.locator("#contextSidebar").getByRole("region", { name: label, exact: true });
             await expect(region.getByLabel("Exact recorded prompt text")).toHaveText(record.userPrompt.text);
-            if (reason) await expect(region.locator(".reader-state")).toHaveText(reason);
-            else await expect(region.locator(".reader-state")).toHaveCount(0);
+            if (reason) {
+                await expect(region.locator(".reader-sender-problem .problem-message-detail")).toHaveText(reason);
+                await expect(region.locator(".reader-sender-problem .problem-message-next")).toHaveText(recheck);
+            }
+            else await expect(region.locator(".reader-sender-problem")).toHaveCount(0);
         }
     } finally { await browser.close(); }
 });

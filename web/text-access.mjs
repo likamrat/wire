@@ -172,11 +172,13 @@ export function createTextAccess(ux, presentation, authorship, metadata, message
             root.append(header);
         }
         if (complete && subject === "request" && (authorship?.read(source).actor ?? "unknown") === "unknown") {
-            const author = authorship && !contentFirst ? authorNote(authorGap)
-                : contentFirst && authorship && problemNote ? problemNote(source) : document.createElement("span");
-            author.classList.add("reader-state");
-            if ((contentFirst || !authorship) && !author.textContent) author.textContent = authorship ? authorGap : "Sender unclear";
-            (contentFirst ? qualifiers : header).append(author);
+            if (contentFirst && authorship && problemNote) qualifiers.append(problemNote(source));
+            else {
+                const author = authorship && !contentFirst ? authorNote(authorGap) : document.createElement("span");
+                author.classList.add("reader-state");
+                if (contentFirst || !authorship) author.textContent = authorship ? authorGap : "Sender unclear";
+                (contentFirst ? qualifiers : header).append(author);
+            }
         }
         const reading = document.createElement("p");
         reading.id = "text-excerpt-" + encodeURIComponent(key);

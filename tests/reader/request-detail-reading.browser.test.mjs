@@ -423,7 +423,7 @@ test("normal request page leads with readable content and explicit, scoped reade
         await expect(prompt.locator(".full-text-toggle")).toHaveCount(0);
         assert.ok(await prompt.evaluate(node => Boolean(node.compareDocumentPosition(document.querySelector(".request-intro")) & Node.DOCUMENT_POSITION_FOLLOWING)));
         await expect(page.locator(".interaction-insights,[data-reader-section=reviews]")).toHaveCount(0);
-        if (await prompt.locator(".reader-state", { hasText: "This older record doesn't say whether a person or an agent sent it." }).count() !== 1) failures.push(`${theme}/${width}: Missing sender details are not explained once`);
+        if (await prompt.locator(".reader-sender-problem", { hasText: "This older record doesn't say whether a person or an agent sent it." }).count() !== 1) failures.push(`${theme}/${width}: Missing sender details are not explained once`);
         if (await prompt.locator(".reader-details").count() !== 0) failures.push(`${theme}/${width}: Redundant About disclosure remains`);
         const description = await copy.getAttribute("aria-describedby");
         if (!(await page.locator(`[id="${description}"]`).textContent()).includes("unmasked")) failures.push(`${theme}/${width}: Copy privacy is not concise and explicit`);
@@ -651,7 +651,7 @@ test("composed author helpers give truthful readable source and actor cues on th
         await openSource(page);
         await expect(page.locator(".reader-source dt")).toHaveText("Chat");
         await expect(page.locator(".reader-source dd")).toHaveText("Synthetic planning chat");
-        if (actor === "unknown") await expect(page.locator(".request-original .reader-state", { hasText: "This older record doesn't say whether a person or an agent sent it." })).toHaveCount(1);
+        if (actor === "unknown") await expect(page.locator(".request-original .reader-sender-problem", { hasText: "This older record doesn't say whether a person or an agent sent it." })).toHaveCount(1);
         for (const theme of ["light", "dark"]) for (const { width, scale } of [{ width: 1200, scale: 1 }, { width: 375, scale: 2 }]) {
             await readerTheme(page, theme, width, scale);
             const paint = await heading.evaluate(node => {

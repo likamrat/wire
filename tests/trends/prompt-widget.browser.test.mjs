@@ -142,7 +142,7 @@ test("retained origin causes reach the reader without changing author shares or 
         await expect(card.getByText(reason, { exact: true })).toBeVisible();
         await card.locator(".request-card-open").click();
         await expect(page.locator("#contextSidebar")).toBeVisible();
-        await expect(page.locator("#contextSidebar .reader-state")).toContainText(reason);
+        await expect(page.locator("#contextSidebar .reader-sender-problem .problem-message-detail")).toContainText(reason);
         const firstCall = page.locator("#contextSidebar .reader-call-toggle").first();
         await expect(firstCall).toContainText("Call #1");
         await expect(firstCall).toContainText(index === 14 ? "1 tool call completed" : "1 tool call failed");

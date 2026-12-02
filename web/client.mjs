@@ -709,7 +709,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     }
     let periodReturnReading = null, trendPeriodVisit = null;
     const messageText = assessmentFactories.createMessageMarkdown?.();
-    const textAccess = createTextAccess(ux, presentation, authorship, metadata, messageText, prompt => senderProblemNote("reader-state", prompt, "span"));
+    const textAccess = createTextAccess(ux, presentation, authorship, metadata, messageText, prompt => senderProblemNote("reader-sender-problem", prompt));
     const nativeActivity = assessmentFactories.createNativeActivityPresentation({
         api, ux, presentation, createReaderSections: assessmentFactories.readerSections, sourceLabel: filterState.sourceLabel,
         excerpt: textAccess.excerpt, timing: timingPresentation, results, pagedList, activityIdentities, messageText,
@@ -7635,8 +7635,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             ["Chat ID", scenario.sourceSessionId?.replace(/^cli-(?:windows|wsl)\./, "") ?? "Not recorded"],
         ];
         const limits = el("div", "reader-record-limits");
-        if (association) limits.append(el("p", "", association));
-        if (callLinks?.next) limits.append(el("p", "", callLinks.next));
+        if (callLinks?.next) limits.append(ux.problemMessage({ what: association, next: callLinks.next, tone: "unknown" }));
+        else if (association) limits.append(el("p", "", association));
         if (isSelected && authorship.read(original).actor === "unknown") {
             const version = authorship.savedVersion(original);
             limits.append(el("p", "", `${version === null ? "Author rule version unavailable" : `Saved author rule v${version}`} · View revision ${workspaceState.evidence.revision}`));
@@ -11704,15 +11704,17 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         if (workspaceState.route.view === "help" && (workspaceState.route.section || "reports") === section) return;
         navigate({ view: "help", section, analysisQuery: null });
     }
-    // An unknown sender says why, then what the person can do, with the Help action when one exists.
-    function senderProblemNote(className, prompt, tag = "p") {
-        const problem = authorship.senderProblem(prompt), note = el(tag, className, `${problem.why} ${problem.next}`);
+    // An unclear sender uses the shared problem message: what WIRE can't tell, why, and what the person can do next.
+    function senderProblemNote(className, prompt) {
+        const problem = authorship.senderProblem(prompt);
+        let action;
         if (problem.action) {
-            const link = el("a", "text-link", problem.action.label);
-            link.href = `/help?topic=${problem.action.topic}`; link.dataset.helpTopic = problem.action.topic;
-            link.addEventListener("click", event => openHelpTopic(event, link));
-            note.append(" ", link);
+            action = el("a", "text-link", problem.action.label);
+            action.href = `/help?topic=${problem.action.topic}`; action.dataset.helpTopic = problem.action.topic;
+            action.addEventListener("click", event => openHelpTopic(event, action));
         }
+        const note = ux.problemMessage({ what: problem.what, why: problem.why, next: problem.next, action, tone: "unknown" });
+        note.classList.add(className);
         return note;
     }
     document.querySelectorAll("[data-settings-link]").forEach(node => node.addEventListener("click", event => {
