@@ -35,8 +35,8 @@ export function createTextAccess(ux, presentation, authorship, metadata, message
         const automatic = availability ? availability.state === "automatic" : empty && author?.basis === "autopilot";
         return {
             hasText: false, automatic,
-            label: automatic ? display?.label ?? `${author?.actor === "agent" ? "Agent prompt" : "Sender unclear"} (automatic continuation)`
-                : author?.actor === "user" ? "Human activity" : author?.actor === "agent" ? "Agent activity" : authorship?.unknownLabel ?? "Sender unclear",
+            label: automatic ? display?.label ?? `${author?.actor === "agent" ? "Agent prompt" : "Prompt"} (automatic continuation)`
+                : author?.actor === "user" ? "Human activity" : author?.actor === "agent" ? "Agent activity" : "Activity",
             notice: automatic ? "Work continued without a new message." : availability?.notice ?? (empty ? "No prompt text retained" : "Prompt text unavailable"),
         };
     }
@@ -157,7 +157,7 @@ export function createTextAccess(ux, presentation, authorship, metadata, message
         heading.textContent = headingLabel ?? (subject === "response" ? contentFirst ? "Recorded response" : "Retained response text"
             : complete && text === null ? describePrompt(source).label : promptLabel);
         if (visibility && subject === "request" && authorship?.read(source).actor === "unknown"
-            && !authorship?.display?.(source).automatic) heading.textContent = authorship.unknownLabel;
+            && !authorship?.display?.(source).automatic) heading.textContent = "Prompt";
         if (visibility && subject === "response" && actionsHost) heading.classList.add("visually-hidden");
         if (subject === "request") heading.dataset.promptActor = authorship?.read(source).actor ?? "unknown";
         if (complete) {
@@ -176,7 +176,7 @@ export function createTextAccess(ux, presentation, authorship, metadata, message
             else {
                 const author = authorship && !contentFirst ? authorNote(authorGap) : document.createElement("span");
                 author.classList.add("reader-state");
-                if (contentFirst || !authorship) author.textContent = authorship ? authorGap : "Sender unclear";
+                if (contentFirst || !authorship) author.textContent = authorship ? authorGap : "WIRE couldn't read who sent this prompt.";
                 (contentFirst ? qualifiers : header).append(author);
             }
         }

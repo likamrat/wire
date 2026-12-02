@@ -423,7 +423,7 @@ export function mountChartReference({ host, root, trigger, createState, ux, resu
                 section.append(el("p", `${number(total)} matching ${total === 1 ? "interaction" : "interactions"}. Each belongs to one author category.`));
                 host.append(section);
                 if (context.canOpenData && context.model.authors.unverifiedReasons.length) {
-                    const summary = el("section"), heading = el("h4", "Why the sender is unclear");
+                    const summary = el("section"), heading = el("h4", "Why WIRE couldn't read the sender");
                     heading.id = "guideAuthorReasonsTitle"; summary.setAttribute("aria-labelledby", heading.id);
                     const reasons = el("dl", undefined, "chart-reference-definitions");
                     for (const { reason, count, version } of context.model.authors.unverifiedReasons) {
@@ -436,7 +436,7 @@ export function mountChartReference({ host, root, trigger, createState, ux, resu
             }
             list.append(definition("Human prompts", "A person sent the prompt."),
                 definition("Agent prompts", "An agent sent the prompt, or Copilot sent it automatically for a schedule, automation or autopilot continuation."),
-                definition("Sender unclear", "WIRE can't tell from the saved record whether a person or an agent sent the prompt. The card shows why."),
+                definition("WIRE problem", "WIRE couldn't read who sent the prompt. It isn't a third sender: WIRE counts it as a defect, shows why on the card and rechecks it automatically."),
                 definition("Missing prompt text", "Text availability does not determine authorship. Stored aliases count once."));
         } else if (topic === "tools") {
             list.append(definition("Discovery / preparation", "API, schema or agent lookup, not data-service execution."),

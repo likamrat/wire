@@ -7,7 +7,7 @@ export function createNativeActivityPresentation({ api, ux, presentation, create
     const isNative = record => record?.recordKind === "native-conversation";
     const present = fact => fact?.availability === "recorded";
     const text = fact => present(fact) && typeof fact.value?.text === "string" ? fact.value.text : null;
-    const names = { user: "Recorded user message", assistant: "Assistant reply", tool: "Tool message", unknown: "Sender unclear" };
+    const names = { user: "Recorded user message", assistant: "Assistant reply", tool: "Tool message", unknown: "Message role not recorded" };
     function messagePresentation(message) {
         const author = message.value?.author, representation = message.value?.representation;
         if (author === "user") return { section: "prompt", kind: "prompt", label: representation === "follow-up" ? "Follow-up" : names.user };
@@ -15,12 +15,12 @@ export function createNativeActivityPresentation({ api, ux, presentation, create
             label: representation === "reply-fragment" ? "Assistant reply fragment" : names.assistant };
         if (author === "tool") return { section: "activity", kind: "tool", label: names.tool };
         if (message.reason === "native-thinking-fragment-author-unqualified") {
-            return { section: "activity", kind: "thinking", label: "Thinking fragment (sender unclear)" };
+            return { section: "activity", kind: "thinking", label: "Thinking fragment (role not recorded)" };
         }
         if (message.reason === "native-text-delta-author-unqualified" || representation === "reply-fragment") {
-            return { section: "activity", kind: "text-fragment", label: "Text fragment (sender unclear)" };
+            return { section: "activity", kind: "text-fragment", label: "Text fragment (role not recorded)" };
         }
-        return { section: "activity", kind: "unverified", label: "Recorded text (sender unclear)" };
+        return { section: "activity", kind: "unverified", label: "Recorded text (role not recorded)" };
     }
     const availability = {
         "absent-in-response": "Not in the recorded source", "excluded-by-policy": "Not retained", "credential-excluded": "Excluded for privacy",

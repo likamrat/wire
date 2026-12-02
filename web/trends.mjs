@@ -11,7 +11,7 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
         usage: { label: "Token usage", modes: [["tokens", "Tokens"]],
             help: "Each interaction contributes its tokens once, on its first matching call date in this period. A dash means activity without a token count. A tool group includes the whole interaction." },
         authors: { label: "Prompt authors", modes: [["share", "Interactions %"], ["count", "Interactions"]],
-            help: "Each originating interaction counts once per day with a matching call, even if its sender is unclear. The sender is who asked, not who ran the tool." },
+            help: "Each originating interaction counts once per day with a matching call. The sender is who asked, not who ran the tool. A prompt WIRE couldn't read a sender for isn't a sender; its card says why." },
         tools: { label: "Tool usage", modes: [["reach", "Interactions %"], ["share", "Calls %"], ["count", "Calls"]],
             help: "Reach counts an interaction once per tool. Tools overlap. Call share uses all matching calls; a multi-target call is one call. Hiding a series never changes either denominator." },
         services: { label: "Services", modes: [["share", "Calls %"], ["count", "Calls"]],
@@ -62,7 +62,7 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
         "search_paths", "fetch_blob", "create_entity", "update_entity", "delete_entity", "list_agents"];
     function color(id, family) {
         if (family === "usage" && id === "usage") return "var(--outcome-quantity)";
-        if (family === "usage" && id.startsWith("author:")) return authorColors[({"Human":"user","Agent":"agent","Sender unclear":"unknown"})[id.slice(7)]];
+        if (family === "usage" && id.startsWith("author:")) return authorColors[({"Human":"user","Agent":"agent"})[id.slice(7)]];
         if (family === "authors" || family === "prompt-size") return authorColors[id];
         if (family === "services") return `var(--chart-service-${id.toLowerCase()}-label)`;
         if (family === "problems") return "var(--tool-negative-mark)";

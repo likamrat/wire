@@ -6714,7 +6714,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         }
         const description = textAccess.describePrompt(scenario.userPrompt);
         const actor = authorship.read(scenario.userPrompt).actor;
-        const authorLabel = actor === "unknown" && !description.automatic ? authorship.unknownLabel : description.label;
+        const authorLabel = description.label;
         const moment = requestTiming.entry(scenario, workspaceState.scope.timeContext);
         const openPrompt = text => open(text, "prompt", target, "request-card-open recognition-row");
         const prompt = description.hasText ? textAccess.renderCardPreview(scenario.userPrompt, { openPrompt, home: !reportPicker }) : el("p", "request-card-prompt");
@@ -11695,25 +11695,20 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             else link.removeAttribute("aria-current");
         }
     }
-    for (const link of [$("openEvidenceHelp"), ...$("wireHelpView").querySelectorAll("[data-help-topic]")]) link.addEventListener("click", event => openHelpTopic(event, link));
-    function openHelpTopic(event, link) {
-        if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-        event.preventDefault();
-        if (!api.publicationToken()) { navigateAccessShell("help"); return; }
-        const section = link.dataset.helpTopic || "reports";
-        if (workspaceState.route.view === "help" && (workspaceState.route.section || "reports") === section) return;
-        navigate({ view: "help", section, analysisQuery: null });
+    for (const link of [$("openEvidenceHelp"), ...$("wireHelpView").querySelectorAll("[data-help-topic]")]) {
+        link.addEventListener("click", event => {
+            if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+            event.preventDefault();
+            if (!api.publicationToken()) { navigateAccessShell("help"); return; }
+            const section = link.dataset.helpTopic || "reports";
+            if (workspaceState.route.view === "help" && (workspaceState.route.section || "reports") === section) return;
+            navigate({ view: "help", section, analysisQuery: null });
+        });
     }
-    // An unclear sender uses the shared problem message: what WIRE can't tell, why, and what the person can do next.
+    // A prompt WIRE couldn't read a sender for is a WIRE problem, shown with the shared problem message, never a third sender.
     function senderProblemNote(className, prompt) {
         const problem = authorship.senderProblem(prompt);
-        let action;
-        if (problem.action) {
-            action = el("a", "text-link", problem.action.label);
-            action.href = `/help?topic=${problem.action.topic}`; action.dataset.helpTopic = problem.action.topic;
-            action.addEventListener("click", event => openHelpTopic(event, action));
-        }
-        const note = ux.problemMessage({ what: problem.what, why: problem.why, next: problem.next, action, tone: "unknown" });
+        const note = ux.problemMessage({ what: problem.what, why: problem.why, next: problem.next, tone: "warning" });
         note.classList.add(className);
         return note;
     }
