@@ -806,4 +806,62 @@ test("Copilot's sub-agent marker is kept per call, so a missing spawn chain is t
     }
     const fresh = await loadBoardState(app.context);
     assert.equal(promptAuthorship.requestLink(owner(fresh, plain)).note, "The saved record does not establish which request started this activity.");
+    // Give the root a real metered request as the charge oracle. Its reply
+    // names both tool starts, one consistently direct and one later disputed.
+    const root=prompt("Invented receipt-backed marker comparison."), run=randomUUID(), turn=randomUUID(), api=randomUUID(), final=randomUUID();
+    root.data.interactionId=run;
+    const direct=workiq(undefined,turn,root.data.messageId,false), second=workiq(undefined,turn,root.data.messageId,false);
+    const rr=event("assistant.message",{model:"example",originatingMessageId:root.data.messageId,interactionId:run,turnId:turn,apiCallId:api,
+        toolRequests:[{toolCallId:direct.toolCallId},{toolCallId:second.toolCallId}]});
+    rr.timestamp=root.timestamp;
+    const end=event("assistant.message",{model:"example",originatingMessageId:root.data.messageId,interactionId:run,turnId:turn,
+        apiCallId:final,phase:"final_answer",content:"Invented done.",toolRequests:[]});
+    const charge=(key,n)=>event("session.usage_record",{usage:{apiCallId:key,interactionId:run,model:"example",inputTokens:n,outputTokens:7}});
+    const rows=[root,rr,...direct.events,...second.events,end,event("assistant.turn_end",{turnId:turn}),charge(api,73),charge(final,11)];
+    await appendFile(file,rows.map(e=>JSON.stringify(e)+"\n").join(""));
+    await app.runtime().collector.collectNow();
+    const observe=async()=>{
+        const freshRead=page.waitForResponse(r=>r.url().endsWith("/api/snapshot")&&r.ok());
+        await page.goto(app.runtime().url);const {scenarios}=await(await freshRead).json();
+        return [direct,second].map(c=>{const r=scenarios.find(r=>r.toolCalls?.some(x=>x.toolCallId===c.toolCallId));
+            const x=r.toolCalls.find(x=>x.toolCallId===c.toolCallId);return {marker:x.agentMarkerEvidence,direct:!!x.promptLink,
+                rootCharge:x.requestingModelCharge?.total??null,conflict:x.delegation?.conflict===true,origin:r.userPrompt.sourceEventId===root.id};});
+    };
+    const confirmed=await observe();
+    assert.deepEqual(confirmed.map(c=>[c.direct,c.rootCharge]),[[true,80],[true,80]]);
+    // A replacement producer copy of the exact same start has an unreadable marker.
+    const previous=(await readFile(file,"utf8")).trimEnd().split("\n").map(line=>JSON.parse(line));
+    previous[0].id=randomUUID(); previous.find(e=>e.id===second.events[0].id).agentId=42;
+    await writeFile(file,previous.map(e=>JSON.stringify(e)+"\n").join(""));
+    await app.runtime().collector.collectNow();
+    const replaced=await observe();
+    await app.restart();await appendFile(file,JSON.stringify(event("session.info",{message:"Invented post-restart activity."}))+"\n");
+    await app.runtime().collector.collectNow();
+    const reopened=await observe();
+    const savedState=await loadBoardState(app.context),savedOwner=owner(savedState,second),raw=await page.locator("#activityList").innerText();
+    const target=card(page,savedOwner.scenarioId);for(let n=0;!await target.count()&&n<4;n++)await nextPage(page);
+    await target.locator(".request-card-open").press("Enter");
+    const callRow=page.locator(`[data-tool-call-id="${second.toolCallId}"]`),toggle=callRow.locator(".reader-call-toggle");
+    if(await toggle.getAttribute("aria-expanded")!=="true")await toggle.click();
+    const detail=await callRow.locator(".technical-detail").innerText();
+    const leakedRaw=/explore-1|explore-2/.test(JSON.stringify(savedState.evidence)+raw+detail);
+    t.diagnostic(JSON.stringify({confirmed,replaced,reopened,disputedDetailShowsCharge:detail.includes("80 tokens"),leakedRaw}));
+    assert.equal(leakedRaw,false);
+    for (const [unchanged,disputed] of [replaced,reopened]) {
+        assert.equal(unchanged.direct,true);
+        assert.equal(disputed.marker,"conflict");assert.equal(disputed.direct,false);assert.equal(disputed.conflict,true);
+        assert.equal(disputed.rootCharge,null,"A call whose origin link was withdrawn cannot still show the main agent's requesting-model charge");
+    }
+    // The eligible sibling keeps the whole receipt, still named as shared, and the interaction's own total is unchanged.
+    for (const state of [confirmed, replaced, reopened]) assert.equal(state[0].rootCharge, 80);
+    const totals = async () => { const read = page.waitForResponse(r => r.url().endsWith("/api/snapshot") && r.ok()); await page.goto(app.runtime().url);
+        const { scenarios } = await (await read).json(); return scenarios.find(r => r.userPrompt?.sourceEventId === root.id).usage.total; };
+    assert.equal(await totals(), 98);
+    await ready(page);
+    const rootCard = card(page, savedOwner.scenarioId); for (let n = 0; !await rootCard.count() && n < 4; n++) await nextPage(page);
+    await rootCard.locator(".request-card-open").press("Enter");
+    const siblingRow = page.locator(`[data-tool-call-id="${direct.toolCallId}"]`), siblingToggle = siblingRow.locator(".reader-call-toggle");
+    if (await siblingToggle.getAttribute("aria-expanded") !== "true") await siblingToggle.click();
+    assert.match(await siblingRow.locator(".technical-detail").innerText(), /80 tokens \(shared by 2 Work IQ calls; counted once\)/);
+    assert.equal(detail.includes("80 tokens"), false, "Call details for the disputed call show no main-agent charge");
 });
