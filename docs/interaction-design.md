@@ -650,11 +650,15 @@ alone doesn't need to precede a more useful result. The reader keeps both.
 The reader explains completed calls through their recorded completion evidence,
 without claiming the answer was correct or the overall task succeeded.
 
-A call WIRE saved without a completion isn't a failure. Its explanation uses the
-chat's read counters from the last collection to say where the evidence ends:
-history entries WIRE couldn't read, with **Read history again** as the next
-step for larger entries, or a gap-free read in which Copilot recorded no
-result. The counters don't identify which entry held the result.
+A call WIRE saved without a completion isn't a failure. The card's Problem block
+and the call reader say what happened, why as far as the evidence goes, and
+what the person can do, using the chat's read counters from the last
+collection. When the chat has history entries over 1 MiB, **Look for this
+result again** opens the history review for that chat and day with
+corrections to saved calls selected; Preview lists the results WIRE can
+restore before anything changes. When WIRE read the whole chat and Copilot
+recorded no result, the message says there's nothing more to recover. The
+counters don't identify which entry held the result.
 
 #### WIRE interpretation
 

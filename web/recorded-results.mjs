@@ -145,7 +145,7 @@ export function createRecordedResults({ scope = () => null, screen = false } = {
             if (diagnostic.status === "unsupported-format") return screen && evidence.messageStatus === "text-excluded"
                 && diagnostic.source === "completion-error" && evidence.code === "failure" && !result?.diagnostic
                 && !result?.statusConflict && result?.statusCode == null && !call?.apiResults?.length
-                ? "WIRE couldn’t read the tool’s error message. Only the failure marker was saved."
+                ? "The tool reported a failure, but WIRE couldn’t read the error it sent, so the reason wasn’t saved. It can’t be recovered from what WIRE kept."
                 : "WIRE could not extract a readable reason from the recorded error";
         }
         if (evidence.messageStatus === "sensitive-excluded") return "Error text excluded for privacy";
@@ -387,23 +387,46 @@ export function createRecordedResults({ scope = () => null, screen = false } = {
         return value && [value.oversizedEntries, value.unreadableEntries].every(n => Number.isSafeInteger(n) && n >= 0)
             && typeof value.readToEnd === "boolean" ? value : null;
     }
-    function missingResultReason(call) {
+    function missingResultKind(call) {
         const read = historyRead(call);
-        if (read?.oversizedEntries || read?.unreadableEntries) return "Result not read: this chat has history entries WIRE couldn’t read";
-        return read?.readToEnd ? "Copilot didn’t record a result" : "Completion not recorded";
+        if (read?.oversizedEntries) return "oversized";
+        if (read?.unreadableEntries) return "unparsed";
+        if (read?.readToEnd) return read.responseOpen === true ? "running" : "none";
+        return read ? "reading" : "unknown";
+    }
+    // Only one class has a next step: rereading the chat can restore completed results up to 4 MiB.
+    function missingResultAction(call) {
+        return missingResultKind(call) === "oversized" ? { kind: "recheck-chat" } : null;
+    }
+    function missingResultCue(call, calls = 1) {
+        const one = calls === 1, result = one ? "this call’s result" : "these calls’ results";
+        switch (missingResultKind(call)) {
+        case "oversized": return `WIRE couldn’t read ${result}. ${one ? "It may be in one of" : "They may be in"} this chat’s history entries over 1 MiB, which WIRE skips during normal collection.`;
+        case "unparsed": return `WIRE couldn’t read ${result}. This chat has history entries WIRE can’t parse, so it can’t restore ${one ? "it" : "them"}.`;
+        case "running": return `Copilot is still writing this response. ${one ? "The result appears" : "Results appear"} here once Copilot saves ${one ? "it" : "them"}.`;
+        case "none": return `Copilot didn’t record ${one ? "a result for this call" : "results for these calls"}. WIRE read the whole chat, so there’s nothing more to recover.`;
+        case "reading": return `WIRE hasn’t finished reading this chat. ${one ? "The result appears" : "Results appear"} after a later check if Copilot recorded ${one ? "one" : "them"}.`;
+        default: return `WIRE has no result for ${one ? "this call" : "these calls"} and can’t tell whether ${one ? "it" : "they"} finished. It has no record of how much of this chat it read, so it can’t look again.`;
+        }
+    }
+    function missingResultReason(call) {
+        return { oversized: "Result not read: in a history entry over 1 MiB", unparsed: "Result not read: unparsable history entries",
+            running: "Response still running", none: "Copilot didn’t record a result", reading: "Chat not fully read yet" }[missingResultKind(call)]
+            ?? "Completion not recorded";
     }
     function missingResultText(call) {
         const read = historyRead(call), entries = n => `${n.toLocaleString()} ${n === 1 ? "entry" : "entries"}`;
-        if (read?.oversizedEntries || read?.unreadableEntries) {
-            const gaps = [read.oversizedEntries ? `${entries(read.oversizedEntries)} over WIRE’s 1 MiB reading limit` : "",
-                read.unreadableEntries ? `${entries(read.unreadableEntries)} WIRE couldn’t parse` : ""].filter(Boolean).join(" and ");
-            return `WIRE saved this call’s start but not its result. This chat’s Copilot history has ${gaps}, and the result may be in one of them.`
-                + (read.oversizedEntries ? " To look again, use Settings › Read history again and review corrections to saved calls." : "");
+        switch (missingResultKind(call)) {
+        case "oversized": return `WIRE saved this call’s start but not its result. This chat’s Copilot history has ${entries(read.oversizedEntries)} over 1 MiB, `
+            + "which WIRE skips during normal collection, and the result may be in one of them. "
+            + "Look for this result again rereads this chat for that day and lists the results WIRE can restore, up to 4 MiB each. Nothing changes until you confirm.";
+        case "unparsed": return `WIRE saved this call’s start but not its result. This chat’s Copilot history has ${entries(read.unreadableEntries)} WIRE can’t parse, and the result may be in one of them. WIRE can’t restore it.`;
+        case "running": return "Copilot is still writing this response. WIRE adds the result once Copilot saves it.";
+        case "none": return "WIRE read all of this chat’s saved history. Copilot didn’t record a result for this call, so there’s nothing more for WIRE to recover.";
+        case "reading": return "WIRE hasn’t finished reading this chat’s history. The result appears after a later check if Copilot recorded one.";
+        default: return "WIRE has no result for this call and no record of how much of its chat it read. It can’t tell whether the call finished, and it has nothing it can look through again.";
         }
-        if (read?.readToEnd) return "WIRE read all of this chat’s saved history and found no result for this call: Copilot hasn’t recorded one. If the chat is still running, the result appears once Copilot saves it.";
-        return "The call may have finished. Without a saved result, there’s no way to tell.";
-    }
-    function interpretationItems(value, { includeReturned = true, omitCallKind, call } = {}) {
+    }    function interpretationItems(value, { includeReturned = true, omitCallKind, call } = {}) {
         const groups = new Map();
         for (const item of validateInterpretation(value).items.filter(item => (includeReturned || item.channel !== "returned-entry")
             && !(item.channel === "call" && item.kind === omitCallKind))) {
@@ -433,7 +456,7 @@ export function createRecordedResults({ scope = () => null, screen = false } = {
         for (const diagnostic of [call?.failureEvidence?.diagnostic, call?.resultEvidence?.diagnostic]) {
             const gap = diagnosticGap(diagnostic);
             if (gap && !items.some(item => item.text === gap)
-                && !(reason && /excluded for privacy|exceeded the saving limit|could not extract a readable reason|Only the failure marker was saved/.test(reason))) {
+                && !(reason && /excluded for privacy|exceeded the saving limit|could not extract a readable reason|reason wasn.t saved/.test(reason))) {
                 items.push({ label: null, text: gap });
             }
         }
@@ -495,6 +518,13 @@ export function createRecordedResults({ scope = () => null, screen = false } = {
                     code, detail: entryCue(d, code, parentCode) });
             }
             entries.sort((a,b) => a.offset - b.offset);
+            if (screen && row.outcome === "unknown" && !call?.completionEventId && !call?.completedAt && !entries.length) {
+                // Calls from one chat share its read counters, so their explanation is shared too.
+                const key = JSON.stringify(["missing", row.tool, missingResultKind(call), missingResultAction(call)?.kind ?? null]);
+                const group = groups.get(key) ?? { rows: [], missing: call, entries: [], action: missingResultAction(call) };
+                group.rows.push(row); groups.set(key, group);
+                continue;
+            }
             const resultIssue = !failed && r?.version === 1 && (r.applicationError === true || r.statusConflict || r.statusCode >= 400 || hasDiagnostic(r.diagnostic));
             if (!failed && !resultIssue && !entries.length) continue;
             const reason = failed ? failureReason(call, { contextual: true, includeReturned: false })
@@ -517,7 +547,8 @@ export function createRecordedResults({ scope = () => null, screen = false } = {
                 ...(resultDetail && !genericInvocation && { resultDetail }), recordedCause, entries, resultIssue };
             group.rows.push(row); groups.set(key, group);
         }
-        return [...groups.values()];
+        return [...groups.values()].map(({ missing, ...group }) => missing
+            ? { ...group, detail: missingResultCue(missing, group.rows.length), recordedCause: false, resultIssue: false } : group);
     }
     function returnedCoverage(call) {
         const result = call?.resultEvidence, retained = call?.apiResults?.length ?? 0;
@@ -775,5 +806,5 @@ export function createRecordedResults({ scope = () => null, screen = false } = {
             && callService.services[0] === resultService.services[0]
             && typeof parent.endpoint?.path === "string" && row.endpoint?.id === parent.endpoint.id;
     }
-    return { labels, icon, selection, filterValue, summarize, valid, entries, countedExecution, toolCardOutcome, failureReason, recordedCallCause, diagnosticDetails, resultDetails, explainedEntries, activitySummary, callLabel, callGroupLabel, callReasonItems, cardIssues, entryCue, callOperation, returnedErrorGroups, returnedCoverage, interpretation, interpretationItems, validateInterpretation, unit, populationLabel, columnUnit, canInspect, countLabel, heading, outcomeTitle, pathText, callPaths, returnedResult, returnedEntryLabel, returnedPath, inheritsCallService, layers: Object.keys(units) };
+    return { labels, icon, selection, filterValue, summarize, valid, entries, countedExecution, toolCardOutcome, failureReason, missingResultAction, recordedCallCause, diagnosticDetails, resultDetails, explainedEntries, activitySummary, callLabel, callGroupLabel, callReasonItems, cardIssues, entryCue, callOperation, returnedErrorGroups, returnedCoverage, interpretation, interpretationItems, validateInterpretation, unit, populationLabel, columnUnit, canInspect, countLabel, heading, outcomeTitle, pathText, callPaths, returnedResult, returnedEntryLabel, returnedPath, inheritsCallService, layers: Object.keys(units) };
 }

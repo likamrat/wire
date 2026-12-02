@@ -6673,6 +6673,20 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const label = `${active ? "Close" : "Open"} activity panel: ${node.textContent.trim()}`;
         node.setAttribute("aria-label", label);
     }
+    // Starts the history review for this call's own chat and day. The review previews before it changes anything.
+    function recheckChatButton(scenario, call, calls = 1) {
+        const button = el("button", "card-evidence-link card-recheck", calls === 1 ? "Look for this result again" : "Look for these results again");
+        button.type = "button";
+        button.append(ux.icon("forward"));
+        ux.tooltip(button, "Rereads this chat’s saved Copilot history for that day and shows which missing results WIRE can restore. Nothing changes until you confirm.");
+        button.addEventListener("click", event => {
+            event.preventDefault(); event.stopPropagation();
+            if (!call?.startedAt || !scenario?.sourceSessionId) return;
+            recollectionUI?.open(button, { sourceSessionId: scenario.sourceSessionId,
+                day: time.day(call.startedAt, (workspaceState.scope?.timeContext || viewerTime).timeZone) });
+        });
+        return button;
+    }
     function requestCard(scenario, { reportPicker = false, eventSignal } = {}) {
         const authority = api.publicationToken();
         if (!authority || clearingAccess || !workspaceState.evidence) return null;
@@ -6858,7 +6872,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 item.setAttribute("aria-label", name);
                 if (group.detail || group.resultIssue) item.append(problemLine(
                     group.detail && callIssueText(group.detail, group.recordedCause),
-                    group.resultIssue ? evidenceLink("Tool result", exact(first, "tool")) : null));
+                    group.resultIssue ? evidenceLink("Tool result", exact(first, "tool"))
+                        : group.action ? recheckChatButton(scenario, sourceCallFor(first), group.rows.length) : null));
                 if (group.resultDetail) item.append(problemLine(group.resultDetail));
                 for (const entry of group.entries) {
                     const services = entry.row.serviceAssociation?.services;
@@ -7739,6 +7754,11 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 const interpretation = el("div", "reader-interpretation call-reason-list");
                 interpretation.setAttribute("role", "list"); interpretation.append(...explanations);
                 item.append(interpretation);
+            }
+            if (row?.outcome === "unknown" && results.missingResultAction(tool)) {
+                const next = el("p", "reader-call-evidence reader-next-step");
+                next.append(recheckChatButton(scenario, tool));
+                item.append(next);
             }
             callDetails(item, heading, key, groupVisibility, row?.id, visibility => {
             const expert = el("div");

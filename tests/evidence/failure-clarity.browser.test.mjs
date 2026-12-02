@@ -87,7 +87,7 @@ test("managed error completions and typed retrieval results keep separate reason
         if (messages[i]) {
             await expect(row).toContainText(messages[i]);
             await expect(row).toContainText(`LookupError${i}`);
-        } else if (i === 3) await expect(row.locator(".reader-call-summary")).toContainText("Only the failure marker was saved");
+        } else if (i === 3) await expect(row.locator(".reader-call-summary")).toContainText("WIRE couldn’t read the error it sent");
         if (i >= 5) {
             await expect(row).toContainText(genericInvocation.code);
             await expect(row).toContainText(genericInvocation.message);

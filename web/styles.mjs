@@ -824,6 +824,7 @@ ${textAction}.quiet:disabled::before {border-color:transparent}
 .card-reading-actions {display:flex;align-items:center;flex-wrap:wrap;gap:0 12px;padding:2px 18px 5px;color:var(--muted);font:var(--type-small)/1.5 var(--font)}
 .card-evidence-link {display:inline-flex;align-items:center;gap:.3em;min-height:44px;max-width:100%;overflow-wrap:anywhere;color:var(--ink)}
 .request-row .card-evidence-link:any-link {background:transparent;text-decoration:none}
+button.card-evidence-link {margin:0;padding:0;border:0;background:transparent;font:inherit;text-align:start;cursor:pointer}
 :is(.card-evidence-link,.usage-chip-line)>[data-icon-role=forward] {flex:none;width:1.55em;height:1.55em;padding:.22em;border-radius:4px}
 .card-evidence-link:is(:hover,:focus-visible)>[data-icon-role=forward],.card-evidence-link:is(:hover,:focus-visible) .usage-chip-line>[data-icon-role=forward] {background:color-mix(in srgb,currentColor 12%,transparent)}
 .card-evidence-link:active>[data-icon-role=forward],.card-evidence-link:active .usage-chip-line>[data-icon-role=forward] {background:color-mix(in srgb,currentColor 24%,transparent)}

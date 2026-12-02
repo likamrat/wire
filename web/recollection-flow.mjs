@@ -316,7 +316,7 @@ export function mountRecollection({ api, createCalendar, time, timeContext, sear
             ...(exact ? { mode: exactMode, restorePrompts: false } : { restorePrompts: $("recollectPrompts").checked,
                 ...($("recollectCorrections").checked ? { correctExisting: true } : {}) }) };
     }
-    async function readSources(useExact = false) {
+    async function readSources(useExact = false, preset) {
         const access = publication();
         if (!current(access)) return;
         const version = ++token;
@@ -342,6 +342,7 @@ export function mountRecollection({ api, createCalendar, time, timeContext, sear
             sourcesReady = result.sources.length > 0;
             status(sourcesReady ? (result.skippedSources ? `${result.skippedSources} chats are outside the discovery limit and cannot be selected.` : "")
                 : "No eligible local chats are available from the approved source.");
+            if (sourcesReady && preset) applyPreset(preset);
         } catch (error) {
             if (current(access) && version === token) {
                 if (offerVerifiedRecords?.()) { choosingOperation = exactAvailable = true; chooseOperation(useExact); }
@@ -685,14 +686,33 @@ export function mountRecollection({ api, createCalendar, time, timeContext, sear
             status(blockedMessage, true);
         }
     }
-    async function open(initiator = document.activeElement) {
+    // Opened from a call without a saved result: select only that call's chat and day, and review corrections to
+    // saved calls, so Preview shows whether its result can be restored. Nothing changes until Confirm.
+    function applyPreset({ sourceSessionId, day }) {
+        const source = sources.find(item => item.sourceSessionId === sourceSessionId);
+        if (!source?.available || newOnly && !correctionsAvailable || !/^\d{4}-\d{2}-\d{2}$/.test(day ?? "")) {
+            status(!source ? "This chat isn’t in your approved history now, so WIRE can’t look for its result again."
+                : !source.available ? "This chat’s saved Copilot history isn’t available now, so WIRE can’t look for its result again."
+                : "This WIRE setup can’t review corrections to saved calls, so it can’t restore this result.", true);
+            return;
+        }
+        selectedSources.add(sourceSessionId);
+        $("recollectFrom").value = $("recollectTo").value = day;
+        calendar.reset({ from: day, to: day });
+        $("recollectCorrections").checked = correctionsAvailable;
+        renderSources();
+        status(`Selected “${source.name}” for ${period(day, day, timeContext())}${correctionsAvailable ? ", with corrections to saved calls" : ""}. `
+            + "Choose Preview to see which missing results WIRE can restore. Nothing changes until you confirm.");
+        update();
+    }
+    async function open(initiator = document.activeElement, preset) {
         if (!allowed(["uncertain", "blocked"].includes(phase) ? "receipt" : "open")) return false;
         trigger = initiator;
         if (!locked()) {
             phase = "editing"; preview = undefined; receipt = undefined; result = undefined; viewNeedsRead = false; sourcesReady = false;
             $("recollectPrompts").checked = $("recollectCorrections").checked = false;
             erasePreviewValues(); $("recollectCorrectionList").hidden = true;
-            choosingOperation = exactAvailable = offerVerifiedRecords?.() === true;
+            choosingOperation = exactAvailable = !preset && offerVerifiedRecords?.() === true;
             sources = []; sourceMatches = []; selectedSources.clear(); selectedOnly = false;
             eraseSourceRows($("recollectSources")); $("recollectSources").replaceChildren();
             chooseOperation(false);
@@ -704,7 +724,7 @@ export function mountRecollection({ api, createCalendar, time, timeContext, sear
         if (phase === "uncertain") status("A previous recollection needs checking. Read its saved receipt before starting another operation.", true);
         else if (phase === "blocked") status(blockedMessage, true);
         else if (choosingOperation) status("Choose an operation, then load the eligible chats. No history has been read for this review.");
-        else await readSources();
+        else await readSources(false, preset);
         return true;
     }
     $("recollectActivity").addEventListener("click", event => open(event.currentTarget));
