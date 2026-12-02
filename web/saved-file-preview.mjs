@@ -425,7 +425,7 @@ export function createPreparedFileInspection(host, files, { id, createPreview, i
         mounted = createPreview(preview, { kind: format(name), ...(raw ? { text: value } : { data: value }) }, {
             isCurrent: active, toolbar: fileControls, icon, title, brand,
             onError(error) {
-                if (active()) preview.replaceChildren(el("p", `This file could not be previewed. ${error.message}`, "notice error"));
+                if (active()) preview.replaceChildren(el("p", `WIRE couldn't show this file here: ${error.message.replace(/\.?$/, ".")} The file is unchanged; download it to open it in another app.`, "notice error"));
             },
         });
     }

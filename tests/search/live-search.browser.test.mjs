@@ -224,7 +224,7 @@ test("partial searchable coverage blocks only current-view reports, preserving h
     await page.locator("#wireSearch").fill("PHYS");
     await selectActivityOption(page, "wireSearchScope", "analysis");
     await page.locator("#wireSearch").focus();
-    await expect(page.locator("#wireAnalysisSearchNotice")).toHaveText("Some saved text could not be searched. Counts and Current reports are unavailable.");
+    await expect(page.locator("#wireAnalysisSearchNotice")).toHaveText("Some saved text could not be searched, so counts and Current reports aren't shown. The Search panel lists what it skipped.");
     await expect(page.locator("#homeView")).toBeHidden();
     await expect(page.locator("#activityView")).toBeHidden();
     await page.locator('nav [data-nav="reports"]').click();
@@ -255,7 +255,7 @@ for (const [name, query, hits] of [["nonempty", "physician", 1], ["empty", "NONE
         await page.locator("#wireSearch").fill(query);
         await selectActivityOption(page, "wireSearchScope", "analysis");
         await page.locator("#wireSearch").focus();
-        await expect(page.locator("#wireAnalysisSearchNotice")).toHaveText("Some saved text could not be searched. Counts and Current reports are unavailable.");
+        await expect(page.locator("#wireAnalysisSearchNotice")).toHaveText("Some saved text could not be searched, so counts and Current reports aren't shown. The Search panel lists what it skipped.");
         await expect(page.locator("#wireSearchResults button")).toHaveCount(hits);
         for (const id of ["homeView", "activityView", "periodFeedback", "sessionAnalysis"]) {
             await expect(page.locator("#" + id)).toBeHidden();
@@ -696,7 +696,7 @@ test("joint: partial search cannot dispatch a complete paired population or enab
     await page.locator("#wireSearch").focus();
     await page.locator("#wireSearch").fill("physician");
     await selectActivityOption(page, "wireSearchScope", "analysis");
-    await expect(page.locator("#wireAnalysisSearchNotice")).toHaveText("Some saved text could not be searched. Counts and Current reports are unavailable.");
+    await expect(page.locator("#wireAnalysisSearchNotice")).toHaveText("Some saved text could not be searched, so counts and Current reports aren't shown. The Search panel lists what it skipped.");
     const reads = () => requests.filter(request => new URL(request.url).pathname === "/api/period-comparison").length;
     const prior = reads();
     await page.locator("#wireSearch").press("Escape");

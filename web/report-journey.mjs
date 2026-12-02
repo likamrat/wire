@@ -756,7 +756,7 @@ export function createReportJourney({ root, cancelReview, clearSelection, readCu
                     const name = select.value;
                     control.disabled = select.disabled = true;
                     try { await downloadFile(bundle, name, currentSaved); }
-                    catch (error) { if (currentSaved()) { failure = `Download failed: ${error.message}`; paint(); } }
+                    catch (error) { if (currentSaved()) { failure = `WIRE couldn't download ${fileLabel(name)}: ${error.message.replace(/\.?$/, ".")} The saved report is unchanged. Choose Download to try again.`; paint(); } }
                     finally { if (currentSaved()) control.disabled = select.disabled = false; }
                 });
                 field.append(select); downloads.append(field, control);

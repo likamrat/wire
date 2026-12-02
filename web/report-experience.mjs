@@ -593,7 +593,7 @@ export function createReportExperience({ root, time, ux, read, choose, changeDat
                 entry.dataset.reportDraft = item.id;
                 const copy = el("span", "report-draft-copy");
                 copy.append(el("span", "report-preset-name", item.name), el("span", "report-preset-description",
-                    item.unavailable ? "Selection unavailable" : `${item.scenarioIds.length} selected ${item.scenarioIds.length === 1 ? "interaction" : "interactions"}`));
+                    item.unavailable ? `${item.unavailable} no longer in collected activity` : `${item.scenarioIds.length} selected ${item.scenarioIds.length === 1 ? "interaction" : "interactions"}`));
                 entry.append(ux.icon("report-files"), copy, ux.icon("forward")); row.append(entry); draftRows.append(row);
             }
         }
@@ -645,13 +645,14 @@ export function createReportExperience({ root, time, ux, read, choose, changeDat
         draftMembership.hidden = !value.namedReport;
         prepare.disabled ||= !value.options.formats.length;
         const named = value.namedReport && draftOptions.find(d => d.id === value.namedReport.id);
-        draftMembership.textContent = !value.namedReport ? "" : !named || named.unavailable ? "Draft selection unavailable"
+        draftMembership.textContent = !value.namedReport ? "" : !named ? "This draft was deleted or changed in another WIRE page. Choose it again from your drafts."
+            : named.unavailable ? `${named.unavailable} of this draft's interactions ${named.unavailable === 1 ? "is" : "are"} no longer in collected activity, for example because ${named.unavailable === 1 ? "it was" : "they were"} deleted.`
             : `${named.scenarioIds.length} ${named.scenarioIds.length === 1 ? "interaction" : "interactions"} in this draft`;
         const updated = value.namedReport && named?.revision !== value.namedReport.revision;
         const resume = !updated && value.resumePreset === focus;
         prepareLabel.data = resume ? "Resume preview" : updated ? "Prepare updated draft" : "Prepare preview";
         const scopeIssue = value.hiddenCardIssue || !resume && (value.namedReport ? !named?.scenarioIds.length || named.unavailable
-            ? "This draft has no complete available selection. Choose another draft or update its interactions." : "" : value.explicitScope && value.scopeIssue);
+            ? named?.unavailable ? "WIRE can't prepare this draft while some of its interactions are missing. Choose another draft or New report." : "This draft has no interactions yet. Add some on Analyze with Add to report." : "" : value.explicitScope && value.scopeIssue);
         prepare.disabled ||= Boolean(scopeIssue);
         for (const [id, { control, destination }] of presetControls) {
             control.disabled = prepare.disabled || value.nativeScope && id !== "all";
@@ -677,7 +678,7 @@ export function createReportExperience({ root, time, ux, read, choose, changeDat
         }
         privacyButton.dataset.promptMode = mode;
         privacyButton.setAttribute("aria-label", "Report text: " + privacyButton.textContent);
-        privacyHint.textContent = value.preparing ? "Updating the report. Save is unavailable."
+        privacyHint.textContent = value.preparing ? "Updating the report. Save is unavailable until the update finishes."
             : ({ masked: "Masking can miss names and sensitive wording.",
                 original: "Personal details may be included. Detected credentials are still removed.",
                 none: "Prompt lengths are still shown, without the words. Notes and error messages may still contain personal details." })[mode];

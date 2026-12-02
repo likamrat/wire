@@ -384,7 +384,7 @@ test("UX-001 changing contents blocks stale Save; keeping chat details requires 
     const held = await holdResponse(page, "/api/preview", releases);
     await page.locator("[name=promptMode][value=original]").check();
     await held.wait();
-    await expect(drawer(page)).toContainText("Updating the report. Save is unavailable.");
+    await expect(drawer(page)).toContainText("Updating the report. Save is unavailable until the update finishes.");
     await expect(saveButton(page)).toBeHidden();
     await expect(button(page, "Rebuild preview")).toHaveCount(0);
     await held.release();

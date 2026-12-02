@@ -423,7 +423,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const action = !total ? widgetDefinitionLink("outcomes") : source ? routeLink("", routeFor("activity", { source, page: undefined }), "", { revealReferenceRecords: true }) : widgetRecordsLink("all");
         action.dataset.viewKey = "population:" + (source ?? "current");
         action.classList.add("population-link");
-        const tip = total ? `${label} in the current dates and filters.` : "No records match these dates and filters.";
+        const tip = total ? `${label} in the current dates and filters.` : "No records match these dates and filters. Change the dates or clear a filter to see more.";
         action.setAttribute("aria-description", tip);
         return ux.tooltip(action, tip);
     }
@@ -2555,7 +2555,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             }
             $("wireAnalysisSearchNotice").hidden = update.state === "ready" && current && semanticComplete;
             $("wireAnalysisSearchNotice").textContent = update.state === "ready" && current
-                ? semanticComplete ? "" : "Some saved text could not be searched. Counts and Current reports are unavailable."
+                ? semanticComplete ? "" : "Some saved text could not be searched, so counts and Current reports aren't shown. The Search panel lists what it skipped."
                 : update.state === "pending" ? "Searching saved activity..." : "Search is unavailable. Try again before preparing a Current report.";
             if (!switchingAnalysis) { render(); finishChartReferenceReading(); }
         },
@@ -5668,14 +5668,14 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     }
     function nativeViewRestriction() {
         const reason = acceptedNativeView()?.reason;
-        return workspaceState.stale ? "Microsoft activity changed. Refresh to continue."
-            : search.trim() || workspaceState.route.withinServices ? "Microsoft activity is unavailable for this filter."
+        return workspaceState.stale ? "Microsoft activity changed since this view loaded. Choose Refresh to see it."
+            : search.trim() || workspaceState.route.withinServices ? "WIRE can't apply this search or service filter to Microsoft activity, so it isn't shown. Clear the search or service filter to see it."
                 : nativeAnalysisState && !nativeAnalysisState.value ? nativeAnalysisState.error || "Searching Microsoft activity..."
                     : acceptedNativeView()?.status !== "bounded" ? ({
-                        "microsoft-account-not-configured": "Connect Microsoft 365 in Settings.",
-                        "native-retention-not-configured": "Enable Microsoft collection in Settings.",
-                        "native-retained-source-not-committed": "No saved Microsoft activity is available.",
-                    }[reason] || reason || "Microsoft activity could not be read.") : "";
+                        "microsoft-account-not-configured": "Microsoft 365 isn't connected. Connect it in Settings > Sources to see Microsoft activity.",
+                        "native-retention-not-configured": "Microsoft collection is off. Turn it on in Settings > Sources to collect Microsoft activity.",
+                        "native-retained-source-not-committed": "WIRE hasn't saved any Microsoft activity yet. It appears here after the first Microsoft collection finishes.",
+                    }[reason] || `WIRE couldn't read saved Microsoft activity${reason ? ` (${reason})` : ""}. Choose Refresh to try again.`) : "";
     }
     function seedBoundedNative() {
         const nativeView = acceptedNativeView();
