@@ -506,7 +506,8 @@ export function mountRecollection({ api, createCalendar, time, timeContext, sear
                 $("recollectCorrectionList").replaceChildren(...corrections.map(item => {
                     const li = document.createElement("li");
                     li.textContent = `${item.tool} (${time.formatMoment(item.startedAt, result.scope.timeContext)}): ${item.kind === "completion"
-                        ? "change unknown to verified tool completion" : "add verified result details; outcome unchanged"}. ${item.kind === "completion"
+                        ? item.toOutcome === "failed" ? "change unknown to failed (its error was too large to save)" : "change unknown to verified tool completion"
+                        : "add verified result details; outcome unchanged"}. ${item.kind === "completion"
                         && Number.isSafeInteger(item.durationMs) && Number.isSafeInteger(item.returnedTextBytes)
                         ? `Succeeded at ${time.formatMoment(item.completedAt, result.scope.timeContext)}; ${item.durationMs.toLocaleString()} ms, ${item.returnedTextBytes.toLocaleString()} bytes of returned text. ` : ""}Call: ${item.toolCallId}`;
                     return li;

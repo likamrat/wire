@@ -208,16 +208,22 @@ test("enforced opt-in correction verifies historical completion and diagnostic m
     } finally { await browser?.close(); await runtime?.close(); await access?.close(); }
 });
 
-test("a large Work IQ connector result is qualified through its mapped hook chain, and Read history again restores an older gap", async t => {
-    const app = await installation(t, sourceEvents({ server: "cc-invented" }), { managed: true });
+const largeFailure = source => {
+    source.completion.data = { toolCallId: "call", turnId: "turn", success: false, error: { code: "failure",
+        message: "MCP server 'cc-invented': " + JSON.stringify({ results: [{ statusCode: 200, data: "EXCLUDED_BODY_" + "x".repeat(1100000) }] }) } };
+    return source;
+};
+for (const outcome of ["succeeded", "failed"]) test(`a large ${outcome} Work IQ connector result is qualified through its mapped hook chain, and Read history again restores an older gap`, async t => {
+    const source = sourceEvents({ server: "cc-invented" });
+    const app = await installation(t, outcome === "failed" ? largeFailure(source) : source, { managed: true });
     const collected = (await finish(app)).call;
-    assert.equal(collected.reportedOutcome, "succeeded");
+    assert.equal(collected.reportedOutcome, outcome);
     assert.equal(collected.tool, "workiq-fetch_blob");
     await app.collector.setEnabled(true);
     await app.collector.close();
     // An older writer left the same call without its completion.
     const initial = await loadBoardState(app.context);
-    await replaceEvidence(app.context, records => ({ records: records.map(record => ({ ...record, toolCalls: record.toolCalls.map(call => ({
+    await replaceEvidence(app.context, records => ({ records: records.map(record => ({ ...record, toolCalls: record.toolCalls.map(({ failureEvidence: _f, ...call }) => ({
         ...call, reportedOutcome: "unknown", toolSucceeded: null, completionEventId: null, completedAt: null, durationMs: null })) })),
     importCoverage: initial.importCoverage }));
     let access, runtime;
@@ -240,10 +246,7 @@ test("a large Work IQ connector result is qualified through its mapped hook chai
 });
 
 test("a Work IQ connector failure too large to read keeps its failed outcome, not a missing result", async t => {
-    const source = sourceEvents({ server: "cc-invented" });
-    source.completion.data = { toolCallId: "call", turnId: "turn", success: false, error: { code: "failure",
-        message: "MCP server 'cc-invented': " + JSON.stringify({ results: [{ statusCode: 200, data: "EXCLUDED_BODY_" + "x".repeat(1100000) }] }) } };
-    const app = await installation(t, source, { managed: true });
+    const app = await installation(t, largeFailure(sourceEvents({ server: "cc-invented" })), { managed: true });
     const { call, state } = await finish(app);
     assert.deepEqual([call.reportedOutcome, call.toolSucceeded, call.completionEventId], ["failed", false, "completion"]);
     assert.deepEqual(call.apiResults, []);
@@ -534,9 +537,9 @@ test("qualified completion reaches normal cards, reader, report facts, analytics
         for (const theme of ["light", "dark"]) {
             await chooseTheme(page, theme);
             const card = page.locator("#activityList article").filter({ hasText: "Read the invented file." });
-            await expect(card.locator(".card-outcome")).toHaveText("1 tool call completed");
+            await expect(card.locator(".card-outcome-face")).toHaveText("1 tool call completed");
             const calls = card.locator(".request-card-open");
-            await expect(calls).toHaveAccessibleName("1 tool call completed");
+            await expect(calls).toHaveAccessibleName("1 tool call completed Open call");
             await calls.click();
             const call = page.locator('[data-reader-section=activity] [data-tool-call-id="call"]');
             await expect(call).toBeVisible();
