@@ -70,9 +70,13 @@ async function exact(page, widget, counts, calls) {
         label: node.querySelector(".percentage-label").textContent.trim(),
     })));
     if (total) {
-        assert.deepEqual(rows.map(row => row.actor), ["user", "agent", "unknown"]);
-        assert.deepEqual(rows.map(row => row.count), counts);
-        assert.deepEqual(rows.map(row => row.label), ["Human prompts", "Agent prompts", "Sender unclear"]);
+        // Every prompt is Human or Agent. Prompts WIRE couldn't read are counted as a WIRE problem, never as a third row.
+        assert.deepEqual(rows.map(row => row.actor), ["user", "agent"]);
+        assert.deepEqual(rows.map(row => row.count), counts.slice(0, 2));
+        assert.deepEqual(rows.map(row => row.label), ["Human prompts", "Agent prompts"]);
+        const problem = widget.locator(".problem-message");
+        if (counts[2]) await expect(problem).toContainText(`WIRE couldn't read who sent ${counts[2]} of these prompts.`);
+        else await expect(problem).toHaveCount(0);
         for (const row of rows) {
             assert.equal(row.value, `${Number((row.count / total * 100).toFixed(1))}% (${row.count})`);
             assert.equal(row.fraction, row.count / total);
@@ -83,6 +87,16 @@ async function exact(page, widget, counts, calls) {
     assert.equal(await widget.locator(".percentage-content :is(button,svg:not([aria-hidden=true]))").count(), 0);
     if (total) await expect(widget.getByRole("link", { name: "View trend: Prompt authors" })).toBeVisible();
     return rows;
+}
+async function revealCard(page, index) {
+    const card = page.locator(`[data-view-key="request:prompt-widget-${index}"]`);
+    for (const direction of ["1", "1", "-1", "-1", "-1", "-1"]) {
+        if (await card.count()) break;
+        const button = page.locator(`#activityView [data-page-direction="${direction}"]`);
+        if (await button.isEnabled()) { await button.click(); await settle(page); }
+    }
+    await expect(card).toHaveCount(1);
+    return card;
 }
 async function reset(page) {
     await openAnalyzeFilters(page);
@@ -98,36 +112,30 @@ async function capture(page, name) {
     await page.locator(".analyze-dashboard").screenshot({ path: path.join(proof, name + "-dashboard.png") });
 }
 
-test("a disputed canonical origin stays unknown through filters and the actual reader", { timeout: 45000 }, async t => {
+test("a disputed canonical origin is a WIRE problem through filters and the actual reader, never a third sender", { timeout: 45000 }, async t => {
     const { page, widget } = await setup(t, { disputedOrigin: true });
     await exact(page, widget, [5, 5, 7], 36);
-    await selectActivityOption(page, "promptAuthorFilter", "unknown");
-    await closeAnalyzeFilters(page);
-    await exact(page, widget, [0, 0, 7], 21);
     for (const index of [0, 1]) {
-        const card = page.locator(`[data-view-key="request:prompt-widget-${index}"]`);
-        await expect(card.locator(".request-card-author")).toHaveText("Sender unclear");
+        const card = await revealCard(page, index);
+        await expect(card.locator(".request-card-author")).toHaveText("Prompt");
+        await expect(card.locator(".problem-message")).toContainText("WIRE couldn't read who sent this prompt.");
         await card.locator(".request-card-open").click();
         await expect(page.locator("#contextSidebar")).toBeVisible();
-        await expect(page.locator("#contextSidebar [data-prompt-actor=unknown]:not(.visually-hidden)")).toHaveText("Sender unclear");
+        await expect(page.locator("#contextSidebar [data-prompt-actor=unknown]:not(.visually-hidden)")).toHaveText("Prompt");
         await page.locator("#closeContextSidebar").click();
         await expect(page.locator("#contextSidebar")).toBeHidden();
     }
-    await selectActivityOption(page, "outcomeFilter", "failure");
-    await exact(page, widget, [0, 0, 4], 11);
     await selectActivityOption(page, "promptAuthorFilter", "agent");
+    await selectActivityOption(page, "outcomeFilter", "failure");
     await exact(page, widget, [0, 2, 0], 4);
 });
 
 test("retained origin causes reach the reader without changing author shares or recorded outcomes", { timeout: 45000 }, async t => {
     const { page, widget } = await setup(t, { qualifiedIssues: true });
     await exact(page, widget, [6, 6, 6], 36);
-    await selectActivityOption(page, "promptAuthorFilter", "unknown");
-    await closeAnalyzeFilters(page);
-    await exact(page, widget, [0, 0, 6], 18);
     await page.locator("#openChartReference").click();
     await page.locator('#chartReferenceTopics button[data-reference-topic="authors"]').click();
-    const summary = page.getByRole("region", { name: "Why the sender is unclear" });
+    const summary = page.getByRole("region", { name: "Why WIRE couldn't read the sender" });
     await expect(summary).toContainText("Copilot saved this message in a layout WIRE can't check for a sender.");
     await expect(summary).toContainText("1 interaction (saved rule v10)");
     await expect(summary).toContainText(`View revision ${await page.locator("#promptAuthorSummary").getAttribute("data-revision")}`);
@@ -138,7 +146,7 @@ test("retained origin causes reach the reader without changing author shares or 
     ]) {
         await chooseTheme(page, theme);
         await page.setViewportSize({ width, height: 1100 });
-        const card = page.locator(`[data-view-key="request:prompt-widget-${index}"]`);
+        const card = await revealCard(page, index);
         await expect(card.getByText(reason, { exact: true })).toBeVisible();
         await card.locator(".request-card-open").click();
         await expect(page.locator("#contextSidebar")).toBeVisible();
@@ -157,14 +165,13 @@ test("retained origin causes reach the reader without changing author shares or 
 
 test("a direct link for one call does not verify the sender or the other calls in the group", async t => {
     const { page } = await setup(t, { mixedLinks: true });
-    await selectActivityOption(page, "promptAuthorFilter", "unknown"); await closeAnalyzeFilters(page);
-    await page.locator('[data-view-key="request:prompt-widget-2"] .request-card-open').click();
+    await (await revealCard(page, 2)).locator(".request-card-open").click();
     const reader = page.locator("#contextSidebar");
     await reader.locator(".reader-section-jumps").getByRole("button", { name: "Source", exact: true }).click();
     await expect(reader.locator(".reader-record-limits").first()).toContainText("Copilot linked 1 of 3 tool calls directly to the prompt.");
     await expect(reader.locator(".reader-record-limits").first()).toContainText("No direct link was retained for the others.");
     await page.locator("#closeContextSidebar").click();
-    await expect(page.locator('[data-view-key="request:prompt-widget-2"] .request-card-author')).toHaveText("Sender unclear");
+    await expect(page.locator('[data-view-key="request:prompt-widget-2"] .request-card-author')).toHaveText("Prompt");
 });
 
 test("ordinary Analyze shows complete prompt origins through filters, paging, guide and composed layouts", { timeout: 120000 }, async t => {
@@ -190,11 +197,8 @@ test("ordinary Analyze shows complete prompt origins through filters, paging, gu
     await closeAnalyzeFilters(page);
     await expect(page.locator("#activityList [data-prompt-actor=user]")).toHaveCount(2);
     await reset(page);
-    await selectActivityOption(page, "promptAuthorFilter", "unknown");
-    await exact(page, widget, [0, 0, 6], 18);
-    await closeAnalyzeFilters(page);
+    assert.deepEqual(await page.locator("#promptAuthorFilter option").allTextContents(), ["Human prompts", "Agent prompts"]);
     await capture(page, "unverified-light");
-    await reset(page);
     await page.locator("#openChartReference").click();
     const topic = page.locator('#chartReferenceTopics button[data-reference-topic="authors"]');
     await topic.hover();
@@ -203,8 +207,9 @@ test("ordinary Analyze shows complete prompt origins through filters, paging, gu
     await page.keyboard.press("Enter");
     await expect(page.locator("#chartReferenceExplanation")).toContainText("One originating prompt per matching interaction, across all pages.");
     await page.locator("#chartReferenceShowData").click();
-    await expect(page.locator("#chartReferenceData tbody th")).toHaveText(["Human prompts", "Agent prompts", "Sender unclear"]);
-    await expect(page.locator("#chartReferenceData tbody td")).toHaveText(["6", "33.3%", "6", "33.3%", "6", "33.3%"]);
+    await expect(page.locator("#chartReferenceData tbody th")).toHaveText(["Human prompts", "Agent prompts"]);
+    await expect(page.locator("#chartReferenceData tbody td")).toHaveText(["6", "33.3%", "6", "33.3%"]);
+    await expect(page.locator("#chartReferenceData caption")).toContainText("WIRE couldn't read who sent 6 of them.");
     await page.locator("#chartReferenceData summary").click();
     await expect(page.locator("#chartReferenceData")).toContainText("missing text alone does not change authorship");
     await page.locator("#analyzeResultsSection").click();

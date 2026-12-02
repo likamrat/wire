@@ -85,7 +85,7 @@ test("compact cards retain prompt authorship, selectable text and native reader 
     const { page, browserContext } = await setup(t);
     await revealAnalyzeRecords(page);
     for (const [id, actor] of cases) {
-        const row = card(page, id), label = actor === "user" ? "Human prompt" : actor === "agent" ? "Agent prompt" : "Sender unclear";
+        const row = card(page, id), label = id === "missing" ? "Activity" : actor === "user" ? "Human prompt" : actor === "agent" ? "Agent prompt" : "Prompt";
         await expect(row.locator(".request-card-author")).toHaveText(label);
         await expect(row.locator(".request-card-author")).toHaveAttribute("data-prompt-actor", actor);
         await expect(row.locator(".request-card-open")).toHaveCount(1);
@@ -114,12 +114,13 @@ test("compact cards retain prompt authorship, selectable text and native reader 
     await expect(page.locator(".request-original").getByRole("region", { name: "Human prompt", exact: true })).toBeVisible();
     await page.goBack(); await ready(page);
     await expect(link).toBeFocused();
-    for (const actors of [["user"], ["agent"], ["unknown"], ["user", "agent"], ["user", "unknown"], ["agent", "unknown"], "all"]) {
+    // Prompts whose sender WIRE couldn't read are WIRE defects: they stay in All prompts but are never a sender to filter by.
+    for (const actors of [["user"], ["agent"], ["user", "agent"], "all"]) {
         await selectActivityOption(page, "promptAuthorFilter", actors); await ready(page);
         assert.deepEqual((await page.locator(".request-card-author").evaluateAll(nodes => nodes.map(node => node.dataset.promptActor))).sort(),
-            cases.filter(([, actor]) => actors === "all" || actors.includes(actor)).map(([, actor]) => actor).sort());
+            cases.filter(([, actor]) => actors === "all" || actors.length === 2 || actors.includes(actor)).map(([, actor]) => actor).sort());
     }
-    assert.deepEqual(await page.locator("#promptAuthorFilter option").allTextContents(), ["Human prompts", "Agent prompts", "Sender unclear"]);
+    assert.deepEqual(await page.locator("#promptAuthorFilter option").allTextContents(), ["Human prompts", "Agent prompts"]);
     await page.locator('[data-select-id="promptAuthorFilter"]').click();
     await expect(page.locator('.select-popup:visible [data-value="user"]')).toContainText("Human prompts");
     await page.getByRole("button", { name: "Cancel", exact: true }).click();
@@ -144,13 +145,13 @@ test("the report picker and its reader keep the selected interactions' author an
             await (await next.isEnabled() ? next : dialog.getByRole("button", { name: "Previous report requests", exact: true })).click();
         }
         await entry.getByRole("checkbox").check();
-        const name = { user: "Human prompt", agent: "Agent prompt", unknown: "Sender unclear" }[actor];
+        const name = id === "missing" ? "Activity" : { user: "Human prompt", agent: "Agent prompt", unknown: "Prompt" }[actor];
         await expect(entry.locator(".request-card-author")).toHaveText(name);
         await expect(entry.locator(".request-card-author")).toHaveAttribute("data-prompt-actor", actor);
         await entry.locator(".request-card-open").press("Enter");
         await expect(page.locator("#requestContent")).toHaveAttribute("data-view-key", "request:author-" + id);
         const section = page.locator('[data-reader-section="prompt"]');
-        await expect(section.getByRole("heading")).toContainText(name);
+        await expect(section.getByRole("heading")).toContainText(name === "Activity" ? "Prompt" : name);
         if (id === "partial") await expect(section).toContainText("Partial text");
         if (!text) {
             await expect(section).toContainText("Prompt text unavailable");

@@ -77,7 +77,7 @@ async function ready(page) {
     await page.evaluate(() => document.fonts.ready);
 }
 
-test("actual history attribution never promotes a user role or forwarded wording to verified human identity", () => {
+test("history attribution follows Copilot's sender markers, never the prompt's wording", () => {
     const source = { sessionId: "synthetic-session", appId: "synthetic-app" };
     for (const text of ["The user instructed: artificial coordinator wording.", "<cross_session_message>Artificial forwarded text</cross_session_message>"]) {
         const extracted = extractScenarios([
@@ -86,22 +86,31 @@ test("actual history attribution never promotes a user role or forwarded wording
                 data: { toolName: "workiq-ask", mcpServerName: "workiq", toolCallId: "synthetic-call", arguments: { question: "Artificial agent-to-tool question." } } },
         ], source, "2026-10-06T00:00:00Z", "2026-10-07T00:00:00Z").scenarios[0];
         assert.equal(extracted.userPrompt.provenance, "recorded-user-message-origin-unverified");
-        assert.equal(extracted.userPrompt.authorship.actor, "unknown");
+        assert.deepEqual(extracted.userPrompt.authorship, { actor: "user", basis: "host-unmarked-input" },
+            "Copilot recorded no agent origin; the wording itself decides nothing");
+        const agent = extractScenarios([
+            { id: "prompt", type: "user.message", timestamp: "2026-10-06T12:00:00Z", data: { content: text, source: "agent-synthetic" } },
+            { id: "call", type: "tool.execution_start", timestamp: "2026-10-06T12:00:01Z",
+                data: { toolName: "workiq-ask", mcpServerName: "workiq", toolCallId: "synthetic-call", arguments: { question: "Artificial agent-to-tool question." } } },
+        ], source, "2026-10-06T00:00:00Z", "2026-10-07T00:00:00Z").scenarios[0];
+        assert.deepEqual(agent.userPrompt.authorship, { actor: "agent", basis: "source-agent" });
         assert.equal(extracted.userPrompt.text, text);
         assert.equal(extracted.toolCalls[0].requestArgs.question, "Artificial agent-to-tool question.");
         assert.match(extracted.promptAssociation, /inferred/);
     }
 });
 
-test("legacy provenance and forwarded wording cannot supply a verified author on the card or reader", async t => {
+test("legacy records without a sender show a WIRE problem, never a third sender, on the card and reader", async t => {
     const { page, sources } = await setup(t);
     await page.goto("https://wire.invalid/"); await ready(page);
     for (const source of sources) {
         const card = page.locator(`article[data-view-key="request:${source.scenarioId}"]`);
-        await expect(card.locator(".request-card-author")).toHaveText("Sender unclear");
+        const label = source.userPrompt.text === null ? "Activity" : "Prompt";
+        await expect(card.locator(".request-card-author")).toHaveText(label);
         await card.locator(".request-card-open").press("Enter");
         const section = page.locator('[data-reader-section="prompt"]');
-        await expect(section.getByRole("heading")).toContainText("Sender unclear");
+        await expect(section.getByRole("heading")).toContainText("Prompt");
+        await expect(section.locator(".reader-sender-problem")).toContainText("WIRE couldn't read who sent this prompt");
         await expect(section).toContainText("This older record doesn't say whether a person or an agent sent it.");
         if (source.userPrompt.text === null) {
             await expect(section).toContainText("Prompt text unavailable");

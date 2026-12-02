@@ -420,7 +420,9 @@ export function mountChartReference({ host, root, trigger, createState, ux, resu
             if (showFacts() && context.model.authors) {
                 const section = group();
                 const total = context.model.authors.total;
-                section.append(el("p", `${number(total)} matching ${total === 1 ? "interaction" : "interactions"}. Each belongs to one author category.`));
+                const unread = context.model.authors.unread ?? 0;
+                section.append(el("p", `${number(total)} matching ${total === 1 ? "interaction" : "interactions"}. `
+                    + (unread ? `Each has a Human or Agent sender, except ${number(unread)} WIRE couldn't read.` : "Each has a Human or Agent sender.")));
                 host.append(section);
                 if (context.canOpenData && context.model.authors.unverifiedReasons.length) {
                     const summary = el("section"), heading = el("h4", "Why WIRE couldn't read the sender");
@@ -435,8 +437,8 @@ export function mountChartReference({ host, root, trigger, createState, ux, resu
                 }
             }
             list.append(definition("Human prompts", "A person sent the prompt."),
-                definition("Agent prompts", "An agent sent the prompt, or Copilot sent it automatically for a schedule, automation or autopilot continuation."),
-                definition("WIRE problem", "WIRE couldn't read who sent the prompt. It isn't a third sender: WIRE counts it as a defect, shows why on the card and rechecks it automatically."),
+                definition("Agent prompts", "An agent sent the prompt, or Copilot sent it itself: a schedule, automation, autopilot continuation, skill or system message."),
+                definition("WIRE problem", "WIRE couldn't read who sent the prompt. It isn't a third sender: WIRE counts it as a defect, shows why on the card and rechecks it automatically when the original chat is still available."),
                 definition("Missing prompt text", "Text availability does not determine authorship. Stored aliases count once."));
         } else if (topic === "tools") {
             list.append(definition("Discovery / preparation", "API, schema or agent lookup, not data-service execution."),

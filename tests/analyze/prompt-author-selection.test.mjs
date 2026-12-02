@@ -21,7 +21,7 @@ test("known Both stays distinct from All including unverified", () => {
     assert.equal(promptAuthorship.filterValue(["unknown", "agent", "user"]), undefined);
     assert.equal(promptAuthorship.filterValue(["agent", "user"]), "user,agent");
     const screen = createPromptAuthorship({ screen: true });
-    assert.equal(screen.selectionLabel(["unknown"]), "Sender unclear");
+    assert.equal(screen.selectionLabel(["unknown"]), "All prompts", "A saved third-sender filter selects every prompt on screen");
     assert.equal(screen.selectionLabel(), "All prompts");
     assert.deepEqual(screen.read({}), promptAuthorship.read({}), "Screen wording must not reclassify a record.");
     assert.equal(promptAuthorship.selectionLabel(["unknown"]), "Author unverified", "Saved-report captions remain compatible.");
