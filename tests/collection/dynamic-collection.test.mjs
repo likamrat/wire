@@ -724,6 +724,36 @@ test("history compatibility: a withdrawn total's index bindings stay private, su
     await chat.configure({ enabled: false }); await chat.touch(); await chat.restart(); await chat.touch();
     assert.equal((await evidence()).length, 0); assert.equal(leaks(await stored()), 0);
 });
+test("history compatibility: a legacy indexed total is certified only from its re-read original round, and a refiled legacy row withdraws rather than moves", { timeout: 300000 }, async t => {
+    const out = {};
+    for (const [name, move] of [["legacy unchanged", null], ["legacy sub-agent row refiled", "sub"], ["certify then refile", "after"]]) {
+        const chat = await sameTextIndexedChat(t, { retainedRounds: true });
+        const saved = async () => (await loadBoardState(chat.app.context)).evidence.filter(r => r.sourceSessionId === chat.id)
+            .sort((a, b) => a.userPrompt.sourceTimestamp.localeCompare(b.userPrompt.sourceTimestamp));
+        const shape = async () => (await saved()).map(r => ({ total: r.usageCalls ? r.usageCalls.reduce((n, c) => n + (c.tokens.input ?? (c.tokens.freshInput + c.tokens.cacheRead + c.tokens.cacheWrite)) + c.tokens.output, 0) : null,
+            certified: r.usageCalls?.every(c => Object.hasOwn(c, "indexTurn")) ?? null, turns: r.usageCalls?.map(c => c.indexTurn ?? "-").join(",") ?? null, gap: r.usageGap ?? null, bindings: r.indexBindings?.length ?? 0 }));
+        await replaceEvidence(chat.app.context, (evidence, importCoverage) => ({ importCoverage, records: evidence.map(r => r.usageCalls?.length
+            ? { ...r, usageCalls: r.usageCalls.map(({ indexTurn, ...c }) => c) } : r) }));
+        const legacy = await shape();
+        if (move === "sub") chat.index.prepare("UPDATE assistant_usage_events SET turn_index=1 WHERE session_id=? AND agent_id='invented-worker'").run(chat.id);
+        await chat.touch();
+        const read = await shape();
+        if (move === "after") chat.index.prepare("UPDATE assistant_usage_events SET turn_index=1 WHERE session_id=? AND agent_id='invented-worker'").run(chat.id);
+        await chat.touch();
+        const second = await shape();
+        await chat.restart(); await chat.touch();
+        out[name] = { legacy, read, second, restarted: await shape() };
+    }
+    const legacy = [{ total: 5400, certified: false, turns: "-,-", gap: null, bindings: 0 }, { total: 5100, certified: false, turns: "-", gap: null, bindings: 0 }];
+    const certified = [{ total: 5400, certified: true, turns: "0,0", gap: null, bindings: 0 }, { total: 5100, certified: true, turns: "1", gap: null, bindings: 0 }];
+    const withdrawn = [{ total: null, certified: null, turns: null, gap: "index-calls-changed", bindings: 2 }, { total: null, certified: null, turns: null, gap: "index-calls-changed", bindings: 1 }];
+    for (const r of Object.values(out)) assert.deepEqual(r.legacy, legacy);
+    // The unchanged prompt and its complete round, read again, certify each total by occurrence and round timing.
+    assert.deepEqual(out["legacy unchanged"], { legacy, read: certified, second: certified, restarted: certified });
+    // A legacy row the app refiled under the other same-text turn withdraws both; neither prompt gains it, also after restart.
+    assert.deepEqual(out["legacy sub-agent row refiled"], { legacy, read: withdrawn, second: withdrawn, restarted: withdrawn });
+    assert.deepEqual(out["certify then refile"], { legacy, read: certified, second: withdrawn, restarted: withdrawn });
+});
 test("history compatibility: token-record approval names one Copilot account; a changed account stops the reads until approved again", async t => {
     const root = await mkdtemp(path.join(os.tmpdir(), "workiq-usage-account-")), cleanup = [];
     t.after(async () => { for (const close of cleanup.reverse()) await close(); await rm(root, { recursive: true, force: true }); });
