@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { retainEvent, createCollector } from "../../lib/collector.mjs";
-import { extractScenarios, managedErrorServers } from "../../lib/history.mjs";
+import { extractScenarios, managedErrorServers, qualifiedRetrievalResults } from "../../lib/history.mjs";
 import { loadBoardState, replaceEvidence, mergeEvidenceWithState } from "../../lib/store.mjs";
 import { createRecordedResults } from "../../web/recorded-results.mjs";
 import { privateFixture } from "../support/helpers.mjs";
@@ -216,6 +216,48 @@ test("retrieval failure decoding stays inside the empty error envelope and the d
         assert.equal(call.failureEvidence.diagnostic.statusCode, siblings?.statusCode);
         assert.deepEqual(call.apiResults, []);
         assert.doesNotMatch(JSON.stringify(retained), /PRIVATE_|Bearer|x{100}/);
+    }
+});
+
+test("a typed retrieval result keeps its own screened error without changing the invocation or counting hits as API entries", () => {
+    const body = { results: [], resultCount: 0, stoppedReason: "error", errorCode: "IndexOffline",
+        error: "The workshop index is offline. Contact owner@example.invalid." };
+    const wrap = patch => ({ "application/vnd.ms-workiq.retrieval": { ...body, ...patch }, sessionId: "EXCLUDED_SESSION" });
+    for (const [result, success, expected] of [
+        [{ structuredContent: wrap({}), isError: true }, false, "redacted"],
+        [{ content: [{ type: "text", text: JSON.stringify(wrap({})) }], isError: true }, true, "redacted"],
+        [{ structuredContent: wrap({ error: "x".repeat(8193) }) }, false, "size-excluded"],
+        [{ structuredContent: { ...wrap({}), requestId: "Bearer " + "a".repeat(40) } }, false, "sensitive-excluded"],
+        [{ structuredContent: wrap({ results: [{ message: "EXCLUDED_HIT" }] }) }, false, null],
+        [{ structuredContent: wrap({}) }, true, null],
+    ]) {
+        const source = events(); source[1].data.toolName = "workiq-retrieve";
+        source[2].data = { toolCallId: "invented-call", success, result, ...(!success && { error: { code: "failure", message: "failure" } }) };
+        const retrievalResults = qualifiedRetrievalResults(source);
+        const retained = source.map(e => retainEvent(e, {}, { retrievalResults })), call = extract(retained)[0].toolCalls[0];
+        const direct = extract(source)[0].toolCalls[0];
+        assert.deepEqual(direct.resultEvidence, call.resultEvidence);
+        assert.equal(call.resultEvidence.diagnostic?.status ?? null, expected);
+        assert.equal(call.toolSucceeded, success);
+        assert.equal(call.failureEvidence?.diagnostic?.message, success ? undefined : "failure");
+        assert.deepEqual(call.apiResults, []);
+        assert.equal(call.resultEvidence.statusCode, null);
+        assert.equal(call.resultEvidence.resultCount, null);
+        if (expected) assert.equal(call.resultEvidence.contentStatus, "recorded-empty");
+        if (expected === "redacted") {
+            assert.equal(call.resultEvidence.diagnostic.message, "The workshop index is offline. Contact [redacted].");
+            assert.equal(call.resultEvidence.diagnostic.code, "IndexOffline");
+        }
+        assert.doesNotMatch(JSON.stringify(retained), /owner@example|EXCLUDED_|Bearer|x{100}/);
+    }
+    const [, start, end] = events();
+    Object.assign(end.data, { result: { isError: true, structuredContent: wrap({}) } });
+    const mapped = { ...start, data: { ...start.data, mcpToolName: "retrieve", toolName: "cc-invented-retrieve",
+        mcpServerName: "cc-invented", wireManagedWorkIq: true } };
+    for (const [incoming, prior, ids] of [[[end], [], []], [[end], [start], []], [[end], [mapped], []],
+        [[end, mapped], [], [start.id]], [[end], [mapped, mapped], [start.id]]]) {
+        const qualified = qualifiedRetrievalResults(incoming, prior, new Set(ids));
+        assert.doesNotMatch(JSON.stringify(retainEvent(end, {}, { retrievalResults: qualified })), /workshop index/);
     }
 });
 

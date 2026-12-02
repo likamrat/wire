@@ -870,6 +870,9 @@ The decoder also recognizes:
 - a retrieval that stopped with `stoppedReason: "error"` and no hits. If the
   retrieval includes `error` and `errorCode`, WIRE keeps the screened reason
   and code. If it only records the stop, WIRE says the source supplied no reason.
+  An error returned in a matched retrieval's structured or single-text result
+  stays with that result, separate from the invocation error. Empty retrieval
+  hits aren't returned API entries.
 
 It keeps the screened diagnostic, not conversation IDs, request IDs, recovery
 instructions or encoded file contents. Unknown shapes stay unsupported; the

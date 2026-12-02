@@ -25,10 +25,10 @@ const cases = [
     ["legacy", "unqualified", null, "Failure reason unavailable"],
 ];
 
-test("managed error-only completions keep separate reasons across collection, append and reader restart", async t => {
+test("managed error completions and typed retrieval results keep separate reasons across collection, append and reader restart", async t => {
     const app = await recollectionFixture(t, { collectInitially: false });
     const db = new DatabaseSync(app.dbPath);
-    const tools = ["search_paths", "fetch", "retrieve", "fetch"];
+    const tools = ["search_paths", "fetch", "retrieve", "fetch", "retrieve"];
     try {
         db.exec(`CREATE TABLE session_managed_mcp_event_display_names(session_id TEXT NOT NULL, event_id TEXT NOT NULL,
             display_name TEXT NOT NULL, PRIMARY KEY(session_id,event_id))`);
@@ -37,17 +37,20 @@ test("managed error-only completions keep separate reasons across collection, ap
     } finally { db.close(); }
     const now = Date.now() - 15000, prompt = "Review the invented workshop lookups.";
     const evt = (id, type, data, ms) => ({ id, type, data, timestamp: new Date(now + ms).toISOString() });
-    const messages = ["The catalog version is not supported.", "This file version is stale.", "The search index is not ready."];
+    const messages = ["The catalog version is not supported.", "This file version is stale.", "The search index is not ready.",
+        null, "The selected search source is unavailable."];
     const starts = tools.map((tool, i) => evt(`lookup-start-${i}`, "tool.execution_start", { toolCallId: `lookup-${i}`,
         toolName: `cc-invented-${tool}`, mcpServerName: "cc-invented", mcpToolName: tool,
         arguments: tool === "fetch" ? { entityUrls: ["/me/drive/root/children"] } : { query: "workshop" },
     }, i + 1));
     const ends = tools.map((_, i) => evt(`lookup-end-${i}`, "tool.execution_complete", { toolCallId: `lookup-${i}`, success: false,
-        error: { code: "failure", message: "MCP server 'cc-invented': " + JSON.stringify({
+        ...(i === 4 ? { error: { code: "failure", message: "failure" }, result: { isError: true, structuredContent: {
+            "application/vnd.ms-workiq.retrieval": { results: [], resultCount: 0, stoppedReason: "error", error: messages[i], errorCode: `LookupError${i}` },
+        } } } : { error: { code: "failure", message: "MCP server 'cc-invented': " + JSON.stringify({
             sessionId: "EXCLUDED_SESSION", requestId: "EXCLUDED_REQUEST", ...(i === 3 ? { unexpected: { message: "EXCLUDED_BODY" } }
                 : { error: { code: `LookupError${i}`, message: messages[i], innerError: { id: "EXCLUDED_INNER" } } }),
-        }) },
-    }, i + 5));
+        }) } }),
+    }, i + 6));
     const append = rows => appendFile(app.files[0], rows.map(r => JSON.stringify(r) + "\n").join(""));
     await append([evt("lookup-prompt", "user.message", { content: prompt }, 0), ...starts]);
     await app.collector.collectNow();
@@ -59,19 +62,19 @@ test("managed error-only completions keep separate reasons across collection, ap
     await page.goto(app.runtime.url);
     const card = page.locator("#activityList article").filter({ hasText: prompt });
     await expect(card).toContainText(messages[0]);
-    for (const message of messages.slice(1)) await expect(card).toContainText(message);
-    await card.getByRole("link", { name: "4 tool calls failed" }).click();
+    for (const message of messages.slice(1).filter(Boolean)) await expect(card).toContainText(message);
+    await card.getByRole("link", { name: "5 tool calls failed" }).click();
     for (const [i, tool] of tools.entries()) {
         const row = page.locator(`[data-tool-call-id="lookup-${i}"]`);
         await expect(row.locator(".reader-entry-label")).toHaveText(`Call #${i + 1}`);
         const toggle = row.locator(".reader-call-toggle");
         if (await toggle.getAttribute("aria-expanded") !== "true") await toggle.click();
         await expect(row).toContainText(`workiq-${tool}`);
-        if (i < 3) {
+        if (messages[i]) {
             await expect(row).toContainText(messages[i]);
             await expect(row).toContainText(`LookupError${i}`);
-        } else await expect(row).toContainText(/could not extract/);
-        for (const message of messages.filter(m => m !== messages[i])) await expect(row).not.toContainText(message);
+        } else await expect(row.locator(".reader-call-summary")).toContainText("Only the failure marker was saved");
+        for (const message of messages.filter(m => m && m !== messages[i])) await expect(row).not.toContainText(message);
     }
     const record = (await loadBoardState(app.context)).evidence.find(r => r.userPrompt.text === prompt);
     assert.doesNotMatch(JSON.stringify(record), /EXCLUDED_/);
@@ -141,8 +144,8 @@ test("Analyze opens each fetch's own returned error when its batch includes a se
     }
 });
 
-test("Analyze and Call #1 show a managed retrieval's nested reason and code", async t => {
-    const message = "The search service could not complete the request.";
+test("Analyze explains a generic managed retrieval error and its reader preserves the provider's exact words", async t => {
+    const message = "The retrieval request could not be completed. Contact support if the problem persists.";
     const envelope = { "application/vnd.ms-workiq.retrieval": {
         results: [], resultCount: 0, stoppedReason: "error", error: message,
         errorCode: "InternalError", recoveryAction: "None",
@@ -169,8 +172,9 @@ test("Analyze and Call #1 show a managed retrieval's nested reason and code", as
     const link = card.getByRole("link", { name: "1 tool call failed", exact: true });
     await expect(link).toBeVisible();
     await expect(card).toContainText("Search requested");
-    const reason = `${message} (InternalError)`;
+    const reason = "Work IQ reported InternalError. The saved error doesn’t say why the search stopped.";
     await expect(card.locator(".request-card-cause")).toContainText(reason);
+    await expect(card).not.toContainText("Contact support");
     await link.press("Enter");
     const row = page.locator('[data-tool-call-id="workshop-search"]');
     await expect(row.locator(".reader-entry-label")).toHaveText("Call #1");
@@ -178,7 +182,8 @@ test("Analyze and Call #1 show a managed retrieval's nested reason and code", as
     if (await toggle.getAttribute("aria-expanded") !== "true") await toggle.click();
     await expect(row).toContainText("workiq-retrieve");
     await expect(row).toContainText("Search requested");
-    await expect(row).toContainText(reason);
+    await expect(row.locator(".reader-call-summary")).toContainText(reason);
+    await expect(row.locator(".reader-error-message")).toHaveText(message);
     const call = scenarios[0].toolCalls[0];
     assert.equal(call.resultEvidence.statusCode, null);
     assert.equal(call.resultEvidence.resultCount, null);

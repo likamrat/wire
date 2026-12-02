@@ -68,7 +68,7 @@ export function createRecordedResults({ scope = () => null, screen = false } = {
         if (evidence?.version !== 1) return null;
         if (evidence.diagnostic?.version === 1 && (evidence.diagnostic.message && !genericMessage(evidence.diagnostic)
             || evidence.diagnostic.details?.some(detail => detail.message || detail.code != null || detail.statusCode != null))) {
-            return (contextual ? "" : "Recorded error: ") + diagnosticSummary(evidence.diagnostic);
+            return (contextual ? "" : "Recorded error: ") + callDiagnosticSummary(call, evidence.diagnostic);
         }
         // These signals were qualified at retention. Never re-read error prose or infer from HTTP status.
         if (evidence.messageStatus === "text-excluded") {
@@ -106,7 +106,7 @@ export function createRecordedResults({ scope = () => null, screen = false } = {
     }
     function failureCause(call, contextual = false, includeReturned = true) {
         const diagnostic = call?.resultEvidence?.version === 1 ? call.resultEvidence.diagnostic : null;
-        const result = diagnostic?.version === 1 && !genericMessage(diagnostic) ? diagnosticSummary(diagnostic) : "";
+        const result = diagnostic?.version === 1 && !genericMessage(diagnostic) ? callDiagnosticSummary(call, diagnostic) : "";
         const duplicate = diagnostic && JSON.stringify(diagnostic) === JSON.stringify(call?.failureEvidence?.diagnostic);
         return [recordedCallCause(call, contextual), result && !duplicate ? (contextual ? "Result error: " : "Recorded result error: ") + result : null,
             includeReturned ? returnedErrorSummary(call) : null].filter(Boolean).join("\n") || null;
@@ -118,9 +118,9 @@ export function createRecordedResults({ scope = () => null, screen = false } = {
         return `${subject} reported HTTP ${status}${name ? ` (${name})` : ""}`;
     }
     function failureReason(call, { contextual = false, includeReturned = true } = {}) {
+        const result = call?.resultEvidence;
         const cause = failureCause(call, contextual, includeReturned);
         if (cause) return cause;
-        const result = call?.resultEvidence;
         if (result?.version === 1 && !result.statusConflict && Number.isInteger(result.statusCode)
             && result.statusCode >= 100 && result.statusCode <= 599) {
             const status = call?.failureEvidence?.diagnostic?.status ?? call?.failureEvidence?.messageStatus;
@@ -139,7 +139,11 @@ export function createRecordedResults({ scope = () => null, screen = false } = {
             if (diagnostic.status === "recorded" && diagnostic.code === "failure") return "The source supplied only a generic failure marker";
             if (diagnostic.status === "sensitive-excluded") return "Error details excluded for privacy";
             if (diagnostic.status === "size-excluded") return "Error details exceeded the saving limit";
-            if (diagnostic.status === "unsupported-format") return "WIRE could not extract a readable reason from the recorded error";
+            if (diagnostic.status === "unsupported-format") return screen && evidence.messageStatus === "text-excluded"
+                && diagnostic.source === "completion-error" && evidence.code === "failure" && !result?.diagnostic
+                && !result?.statusConflict && result?.statusCode == null && !call?.apiResults?.length
+                ? "WIRE couldn’t read the tool’s error message. Only the failure marker was saved."
+                : "WIRE could not extract a readable reason from the recorded error";
         }
         if (evidence.messageStatus === "sensitive-excluded") return "Error text excluded for privacy";
         if (evidence.messageStatus === "size-excluded") return "Error text exceeded the saving limit";
@@ -160,6 +164,21 @@ export function createRecordedResults({ scope = () => null, screen = false } = {
         const parts = [{ ...value, statusCode: value.statusCode ?? returnedStatus }, ...(value.details ?? [])];
         const unique = new Map(parts.map(part => [JSON.stringify([part.message, part.code, part.statusCode]), part]));
         return [...unique.values()].map(part => diagnosticPart(part)).filter(Boolean).join("\n");
+    }
+    function callDiagnosticSummary(call, diagnostic, status) {
+        const result = call?.resultEvidence;
+        if (screen && call?.tool === "workiq-retrieve" && result?.contentStatus === "recorded-empty"
+            && ["workiq-error-json", "result-error"].includes(diagnostic.source) && diagnostic.status === "recorded"
+            && diagnostic.code === "InternalError"
+            && diagnostic.message === "The retrieval request could not be completed. Contact support if the problem persists.") {
+            const other = diagnostic === result.diagnostic ? call.failureEvidence?.diagnostic : result.diagnostic;
+            if (!diagnostic.statusCode && !diagnostic.details?.length && result.statusCode == null && !result.statusConflict
+                && !call.apiResults?.length && (!other || genericMessage(other) && !other.statusCode && (!other.code || other.code === "failure"))
+                && (!call.failureEvidence?.code || ["InternalError", "failure"].includes(call.failureEvidence.code))) {
+                return "Work IQ reported InternalError. The saved error doesn’t say why the search stopped.";
+            }
+        }
+        return diagnosticSummary(diagnostic, status);
     }
     function diagnosticPart(value) {
         const message = value.message && !genericMessage(value) ? value.message : null;
@@ -389,7 +408,7 @@ export function createRecordedResults({ scope = () => null, screen = false } = {
         for (const diagnostic of [call?.failureEvidence?.diagnostic, call?.resultEvidence?.diagnostic]) {
             const gap = diagnosticGap(diagnostic);
             if (gap && !items.some(item => item.text === gap)
-                && !(reason && /excluded for privacy|exceeded the saving limit|could not extract a readable reason/.test(reason))) {
+                && !(reason && /excluded for privacy|exceeded the saving limit|could not extract a readable reason|Only the failure marker was saved/.test(reason))) {
                 items.push({ label: null, text: gap });
             }
         }
@@ -565,7 +584,7 @@ export function createRecordedResults({ scope = () => null, screen = false } = {
         const problems = [];
         if (value?.version === 1) {
             const diagnostic = value.diagnostic?.version === 1 && diagnosticSummary(value.diagnostic)
-                ? diagnosticSummary(value.diagnostic, value.statusCode) : "";
+                ? callDiagnosticSummary(call, value.diagnostic, value.statusCode) : "";
             if (value.applicationError === true) problems.push(contextual
                 ? (diagnostic ? diagnostic + "\n" : "") + "The result reports an application error."
                 : "the result reports an application error" + (diagnostic ? ": " + diagnostic : ""));
