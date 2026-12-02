@@ -4160,9 +4160,10 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             const offline = error.reason === "runtime_unavailable";
             if (!refreshOwnsReadFailure()) {
                 announce(incomingNavigationError && error.message === incomingNavigationError ? incomingNavigationError : offline
-                    ? (workspaceState.analytics ? "Local runtime unavailable. Showing the last recorded snapshot. " : "Your activity could not load. ")
-                        + "Start WIRE if it is stopped, then retry."
-                    : (workspaceState.analytics ? "This view could not update. The last recorded snapshot is shown. " : "Your activity could not load. ") + error.message,
+                    ? (workspaceState.analytics ? "WIRE isn't running, so this view can't update. You're seeing the activity WIRE last loaded. " : "WIRE isn't running, so your activity can't load. ")
+                        + "Start WIRE, then choose Retry."
+                    : (workspaceState.analytics ? "This view couldn't update. You're seeing the activity WIRE last loaded. " : "Your activity couldn't load. ")
+                        + (error.message ? `WIRE reported: ${error.message.replace(/\.?$/, ".")} ` : "") + "Choose Retry to read it again.",
                 workspaceState.analytics ? "stale" : "error", !incomingNavigationError);
                 if (offline) $("message").dataset.connectionFailure = "true";
                 if (error.reason === "wire_access_global_collection_stale" && $("storedViewRetry")) {

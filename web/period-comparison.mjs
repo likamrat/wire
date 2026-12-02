@@ -764,11 +764,15 @@ export function mountPeriodComparison({ root, setup = root, toggle, api, time, s
                 } else change.append(numeric(`${sign}${magnitude > 0 && magnitude < 0.1 ? "<0.1" : percentage.format(magnitude)} pp`),
                     el("span", `${signed(count)} affected interaction${Math.abs(count) === 1 ? "" : "s"}`, "compare-value-detail"));
             } else change.append(numeric(signed(delta)));
-            const detail = button(measure.label, () => openInspection("measure", detail, { index }));
+            // The measure names the row; the control says what it opens.
+            const detail = button("Each period", () => openInspection("measure", detail, { index }));
             detail.id = `compareChangeMeasure${index}`;
-            detail.classList.add("icon-action");
+            detail.classList.add("icon-action", "compare-measure-open");
+            detail.setAttribute("aria-label", `${measure.label}: each period's value and calls`);
             detail.append(ux.icon("forward"));
-            return [detail, ...cells, change];
+            const name = el("div", undefined, "compare-measure-name");
+            name.append(el("span", measure.label), detail);
+            return [name, ...cells, change];
         });
         node.append(periodReadings("Change from baseline to selected period", ["Measure", "Baseline", "Selected", "Change"], rows));
         return node;
@@ -1145,7 +1149,7 @@ export function mountPeriodComparison({ root, setup = root, toggle, api, time, s
             }
             const change = el("p", undefined, "compare-caption");
             const delta = item.result?.delta;
-            if (item.result?.status === "incompatible") change.textContent = "These timings use different definitions and cannot be compared.";
+            if (item.result?.status === "incompatible") change.textContent = "These periods measured timing in different ways, so WIRE doesn't compare them. Read each period's typical time on its own.";
             else if (delta?.unit === "ms") change.textContent = delta.value === 0 ? "Typical time was unchanged."
                 : `Typical time changed by ${durationChange(delta.value)} ${names[1].phrase} (${delta.value < 0 ? "faster" : "slower"}).`;
             else if (delta) change.append("Change: ", deltaNode(delta.value, delta.unit, true));
@@ -1692,6 +1696,8 @@ export const periodComparisonStyles = `
 .compare-period-readings thead{color:var(--muted)}
 .compare-period-readings th button{--pill-inset:0px;text-align:start}
 .compare-changes tbody :is(th,td){vertical-align:top}
+.compare-measure-name{display:grid;justify-items:start;gap:var(--space-xs)}
+.compare-measure-name>.compare-measure-open{--pill-inset:0px;min-height:var(--pill-height);color:var(--accent)}
 .compare-change-value{display:grid;justify-items:center;align-items:center;grid-template-rows:minmax(var(--pill-height),auto);gap:2px}
 .compare-change-value .compare-value-detail{color:var(--muted);font-size:var(--type-small)}
 .compare-findings{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;margin:8px 0}

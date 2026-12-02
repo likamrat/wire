@@ -551,7 +551,7 @@ export function mountAppUpdate({ capability, blocked, loadedEntry, runtimeId, fo
             try { acknowledgment = await peerRequest("readiness", { operation, candidate, hold }, AbortSignal.timeout(5000)); }
             catch { if (expected) { await recover(); return; } throw new Error("Readiness was not confirmed."); }
             if (hold) {
-                const message = typeof acknowledgment.message === "string" ? acknowledgment.message : "Finish the pending work before updating.";
+                const message = typeof acknowledgment.message === "string" ? acknowledgment.message : "WIRE can't update while work is in progress in an open WIRE page. Finish or cancel it there, then choose Update and restart again.";
                 if (expected) finish(message);
                 else if (auto) { installWait = message; render(); }
                 else { result = message; feedback = success = ""; render(); }
@@ -647,7 +647,7 @@ export function mountAppUpdate({ capability, blocked, loadedEntry, runtimeId, fo
     }
     function reason(auto = false) {
         try { return blocked(auto); }
-        catch { return { kind: "operation", message: "WIRE could not verify that this panel is ready. Resolve unfinished work before updating." }; }
+        catch { return { kind: "operation", message: "WIRE couldn't check whether this page has unfinished work, so it didn't update. Reload the page, then choose Update and restart again." }; }
     }
     async function apply(auto = false) {
         if (busy || expected || !panelVerified || !state?.supported || state.phase !== "available" || !sha(state.candidate)) return;

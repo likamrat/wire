@@ -366,7 +366,7 @@ test("initial loading and a failed first read never expose a zero-match or accep
     await expect(page.locator("#activityListScope")).toBeHidden();
     await expect(page.locator("#activityListSummary")).toHaveText("");
     release();
-    await expect(page.locator("#message")).toContainText("Your activity could not load");
+    await expect(page.locator("#message")).toContainText(/activity (can't|couldn't) load/);
     await expect(page.locator("#activityListSummary")).toBeHidden();
     await expect(page.locator("#activityListScope")).toBeHidden();
     await page.unroute("**/api/snapshot", hold);

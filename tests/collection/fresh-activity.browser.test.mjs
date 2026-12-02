@@ -1357,7 +1357,7 @@ test("a historical Refresh error cannot claim a later ordinary view failure", { 
     await selectActivityOption(page, "toolFilter", "workiq-fetch");
     await page.locator("#message:visible").waitFor();
     await ready(page);
-    assert.match(await page.locator("#message").innerText(), /Local runtime unavailable.*last recorded snapshot/s);
+    assert.match(await page.locator("#message").innerText(), /WIRE isn't running.*activity WIRE last loaded/s);
     assert.equal(await page.locator("#freshActivity").getAttribute("data-check-id"), receipt.id);
     assert.equal(await page.locator("#refreshBtn").isVisible(), false, "Historical completion does not own the current global failure");
     assert.equal(await page.getByRole("button", { name: "Retry", exact: true }).count(), 1);
@@ -1540,7 +1540,7 @@ test("an initial Reports read failure keeps global recovery without a hidden Ref
     }, { times: 1 });
     await page.goto(app.runtime().url + "#reports");
     await page.locator("#message:visible").waitFor();
-    assert.match(await page.locator("#message").innerText(), /activity could not load/);
+    assert.match(await page.locator("#message").innerText(), /activity (can't|couldn't) load/);
     assert.equal(await page.getByRole("button", { name: "Retry", exact: true }).count(), 1);
     await page.locator("#message").getByRole("button", { name: "Retry", exact: true }).click();
     await page.waitForFunction(() => document.querySelector("#workspace").getAttribute("aria-busy") === "false" && !document.querySelector("#workspace").hidden);

@@ -108,7 +108,7 @@ test("no accepted snapshot means no claim of retained evidence; retry loads the 
     const { page, url } = await setup(t, { completionRecorded: true });
     await page.route("**/api/snapshot", route => route.abort("connectionrefused"));
     await page.goto(url);
-    await expect(page.locator("#message")).toContainText("activity could not load");
+    await expect(page.locator("#message")).toContainText(/activity (can't|couldn't) load/);
     await expect(page.locator("#workspace")).toBeHidden();
     assert.doesNotMatch(await page.locator("#message").innerText(), /retained evidence.*available|last recorded snapshot/i);
     await screenshot(page, "initial-read-error");

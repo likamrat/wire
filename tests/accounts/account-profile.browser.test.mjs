@@ -434,7 +434,7 @@ test("a failed Microsoft profile read clears only Settings identity and retries 
     await page.evaluate(() => { document.documentElement.style.fontSize = "100%"; });
     await page.route("**/api/profile/microsoft", route => route.fulfill({ status: 503, json: { error: "Invented profile failure." } }));
     await page.evaluate(() => dispatchEvent(new Event("focus")));
-    await expect(page.locator("#wireMicrosoftProfileError")).toContainText("Work account details could not be read.");
+    await expect(page.locator("#wireMicrosoftProfileError")).toContainText("WIRE couldn't read your work account's name and photo.");
     await expect(page.locator("#wireAccountProfileRetry")).toBeHidden();
     await expect(page.locator("#wireMicrosoftAccount")).toBeHidden();
     assert.equal(await heldEmail.evaluate(node => node.data), "");

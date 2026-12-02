@@ -425,7 +425,7 @@ test("two visible panels clear on revocation, artifact deletion and source repla
     await expect(page.locator("#requestContent")).not.toContainText("The lab results");
     for (const current of [page, other]) {
         await expect(current.locator("#wireSearchResults button")).toHaveCount(0);
-        await expect(current.locator("#wireSearchStatus")).toHaveText("Saved content changed. Search again.");
+        await expect(current.locator("#wireSearchStatus")).toHaveText("Your saved activity changed after this search. Choose Retry search for current results.");
         await find(current, "lab results", "reply");
         await expect(current.locator("#wireSearchResults button")).toHaveCount(0);
         await expect(current.locator("#wireSearchStatus")).toHaveText("No matches in the items WIRE could search. Saved replies are unavailable for Search.");

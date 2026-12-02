@@ -179,7 +179,7 @@ test("literal Search follows real collection advances while the saved report sta
     await expect(page.locator("#wireSearchResults button")).toHaveCount(0);
     await expect(page.locator("#wireSearchStatus")).toHaveText("Saved GitHub replies are unavailable for Search.");
     await expect(page.locator("#wireSearchPanel")).not.toContainText("No matches");
-    await expect(page.locator("#wireSearchPanel")).not.toContainText("Saved content changed. Search again.");
+    await expect(page.locator("#wireSearchPanel")).not.toContainText("Your saved activity changed after this search. Choose Retry search for current results.");
     await expect(page.locator("#wireSearchPanel")).not.toContainText("NATIVE_REPORT_SOURCE_STALE");
     await expect(page.locator("#wireNativeSearch")).toContainText("1 match across saved dates.");
     await expect(page.locator("#wireNativeSearch")).not.toContainText("0 unavailable text");
