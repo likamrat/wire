@@ -49,7 +49,7 @@ export function mountAppUpdate({ capability, blocked, loadedEntry, runtimeId, fo
     let originalBuild, discoveryTicket, observer, observedToken, deferredAccess, locallyDismissed, rejoining = false;
     let probing = false, nextProbe = 0, installWait = "", attemptedHere, announced;
     let guardingInput = false, readingConfirmed = false, workRequest, workSequence = 0, workModeSupported = false;
-    let editingRequest;
+    let editingRequest, editFocus;
     const editStatus = $("appUpdateEditStatus");
     const automaticOffer = () => !observer && coordination && state?.automatic && state.installWhenSafeV1 === true
         && state.phase === "available" && state.availableRelease?.commit === state.candidate && sha(state.candidate)
@@ -361,6 +361,10 @@ export function mountAppUpdate({ capability, blocked, loadedEntry, runtimeId, fo
     // the document. No editor contents, account identifiers or commands are sent.
     function guardReading() {
         if (!workModeSupported || readingConfirmed || workRequest || editingRequest || !panelVerified || expected || parked || rejoining || observer || busy || readinessHold(true)) return;
+        // The user may still be on the control that just obtained permission.
+        // Give that control its fresh gesture, without retaining its event or value.
+        if (!guardingInput && editFocus && editFocus.deref() === document.activeElement) return;
+        editFocus = undefined;
         if (!guardingInput) editStatus.hidden = true;
         guardingInput = true;
         const sequence = ++workSequence;
@@ -380,9 +384,11 @@ export function mountAppUpdate({ capability, blocked, loadedEntry, runtimeId, fo
     // typed value or callback to run after the network round trip.
     function allowEdit() {
         if (expected || parked || rejoining) return false;
-        if (!guardingInput) return true;
+        if (!guardingInput) { editFocus = undefined; return true; }
         if (editingRequest || observer) return false;
         const sequence = ++workSequence, generation = lifetime;
+        const focus = document.activeElement;
+        editFocus = focus && focus !== document.body ? new WeakRef(focus) : undefined;
         readingConfirmed = false;
         editingRequest = sequence;
         showEditStatus("Preparing to edit…");
@@ -404,7 +410,8 @@ export function mountAppUpdate({ capability, blocked, loadedEntry, runtimeId, fo
         if (!guardingInput || expected || parked || rejoining) return;
         const control = event.target.closest?.("input:not([type=hidden]),textarea,select,[contenteditable=true],[data-update-edit],[data-select-id],[data-decision-action=commit]");
         if (!control || control.disabled || dialog.contains(control)) return;
-        const text = control.matches("textarea,input:not([type]),input:is([type=text],[type=search],[type=email],[type=url],[type=number])");
+        if (event.type === "focusin" && control.matches("input[type=date]")) return;
+        const text = control.matches("textarea,input:not([type]),input:is([type=text],[type=search],[type=email],[type=url],[type=number],[type=date])");
         if (text && control.readOnly && !control.hasAttribute("data-update-readonly")) return;
         if (event.type === "keydown" && (event.key === "Tab" || event.key === "Escape" || event.ctrlKey || event.metaKey)) return;
         if (text && !control.readOnly) { control.readOnly = true; control.setAttribute("data-update-readonly", ""); }
@@ -773,6 +780,7 @@ export function mountAppUpdate({ capability, blocked, loadedEntry, runtimeId, fo
         beforeOwnerRetirement() {
             unfinishedAtSuspension ||= reason(true)?.kind || (changingPreferences ? "operation" : "");
             if (editingRequest) { workSequence++; editingRequest = null; }
+            editFocus = undefined;
             editStatus.hidden = true;
         },
     };

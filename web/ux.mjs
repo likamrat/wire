@@ -235,7 +235,7 @@ export function createEvidenceUX(icons, operations) {
         };
     }
     // The workspace owns the accepted range. The picker only owns its open editor.
-    function datesPicker({ panel, trigger, editor, current, selected, onPreset, onCustom, onClose,
+    function datesPicker({ panel, trigger, editor, current, selected, onPreset, onCustom, onClose, canApply = () => true,
         options = [["7", "Last 7 days"], ["14", "Last 14 days"], ["30", "Last 30 days"], ["custom", "Custom dates"]],
         optionKey, embedded = false }) {
         const choices = document.createElement("div"), valueLabel = document.createElement("span"), anchor = embedded ? null : anchoredChoices(panel);
@@ -293,7 +293,7 @@ export function createEvidenceUX(icons, operations) {
             control.addEventListener("click", () => {
                 if (!current() || trigger.disabled || !isOpen()) return;
                 if (key === "custom") expand();
-                else { close(); onPreset(key); }
+                else if (canApply()) { close(); onPreset(key); }
             });
             choices.append(control);
         }

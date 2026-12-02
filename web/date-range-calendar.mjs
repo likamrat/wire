@@ -1,6 +1,6 @@
 // Shared civil-day editor. Its caller owns acceptance, cancellation and authority.
 export function createDateRangeCalendar({ root, id, inputIds = {}, existingFields, label = "", time, ux, context, current,
-    singleDay = () => false, onEdit = () => {}, onChange = () => {} }) {
+    singleDay = () => false, canEdit = () => true, onEdit = () => {}, onChange = () => {} }) {
     const doc = root.ownerDocument, fields = {};
     root.classList.add("wire-range-calendar");
     let monthKey, from = "", to = "", selectingEnd = false, lastToday, observer, midnightTimer;
@@ -32,6 +32,7 @@ export function createDateRangeCalendar({ root, id, inputIds = {}, existingField
         });
         input.addEventListener("input", () => {
             if (!current()) return;
+            if (!canEdit()) { fields.from.value = from; fields.to.value = to; return; }
             from = fields.from.value; to = fields.to.value;
             const edited = fields[bound].value;
             if (/^\d{4}-\d{2}/.test(edited)) monthKey = edited.slice(0, 7);
@@ -80,7 +81,7 @@ export function createDateRangeCalendar({ root, id, inputIds = {}, existingField
         for (let i = 1; i <= count; i++) {
             const day = `${monthKey}-${String(i).padStart(2, "0")}`;
             const cell = control(String(i), () => {
-                if (day > today()) return;
+                if (day > today() || !canEdit()) return;
                 if (singleDay()) { from = to = day; selectingEnd = false; }
                 else if (!selectingEnd) { from = day; to = ""; selectingEnd = true; }
                 else { [from, to] = [from, day].sort(); selectingEnd = false; }

@@ -143,6 +143,72 @@ test("admission: reading navigation and the page timer continue while an editor 
     assert.ok(!actions.some(r => ["preferences", "apply"].includes(r.action)));
 });
 
+test("admission: refusing a report editor leaves its unsaved date range unchanged", {timeout:30000}, async t => {
+    const record = fixture("report-range");
+    record.capturedAt = record.toolCalls[0].startedAt = new Date().toISOString();
+    const {runtime, browser, actions} = await managedWorkspace(t, {phase:"available", candidate:next}, [record]);
+    const page = await browser.newPage(), peer = await browser.newPage();
+    const modes = [], effects = [], release = Promise.withResolvers();
+    let edits = 0;
+    page.on("request", r => { if (/\/api\/(preview|export)$/.test(r.url())) effects.push(r.url()); });
+    await page.route("**/api/app-update/work-mode",async route=>{
+        const {mode}=route.request().postDataJSON();modes.push(mode);
+        if (mode === "editing" && ++edits === 1) {
+            await release.promise;
+            return route.fulfill({status:409,json:{error:"WIRE is updating. This edit has not started."}});
+        }
+        return route.continue();
+    });
+    await page.goto(runtime.url + "reports");
+    await expect(page.locator("#workspace")).toHaveAttribute("aria-busy","false");
+    await expect.poll(() => modes).toEqual(["reading"]);
+    const date=page.locator("#reportDeskDates"),before=await date.innerText();
+    const menu = page.locator("#reportPeriodChoices"), calendar = page.locator("#reportCustomDates");
+    const choice = menu.getByRole("button",{name:"Last 14 days",exact:true});
+    try {
+        await date.click();
+        await menu.getByRole("button",{name:"Custom dates", exact:true}).click();
+        await calendar.getByRole("button", {name:"Previous month"}).click();
+        assert.deepEqual(modes, ["reading"], "browsing presets or calendar months does not claim an edit");
+        await choice.click();
+        await expect(page.locator("#appUpdateEditStatus")).toHaveText("Preparing to edit…");
+        await expect(date).toHaveText(before);
+        const from = calendar.getByLabel("From",{exact:true}), original = await from.inputValue();
+        await calendar.locator("[data-day]:enabled").first().click();
+        await expect(from).toHaveValue(original);
+        await calendar.getByRole("button",{name:"Apply dates",exact:true}).click();
+        await expect(date).toHaveText(before);
+    } finally { release.resolve(); }
+    await expect(page.locator("#appUpdateEditStatus")).toContainText("This edit has not started");
+    await expect(date).toHaveText(before);
+    await choice.click();
+    await expect(page.locator("#appUpdateEditStatus")).toHaveText("Ready to edit.");
+    await expect(date).toHaveText(before);
+    await choice.click();
+    await expect(date).not.toHaveText(before);
+    const after = await date.innerText();
+    await date.click(); await expect(choice).toHaveAttribute("aria-pressed","true"); await page.keyboard.press("Escape");
+    assert.deepEqual(effects, [], "changing the landing range neither prepares nor saves a report");
+    await peer.goto(runtime.url + "settings");
+    await peer.locator("#settingsAppUpdate").click();
+    await expect(peer.locator("#appUpdateStatus")).toContainText("open report");
+    assert.ok(!actions.includes("apply"), "the real draft prevents dispatch to the launcher");
+    const preparing = page.waitForResponse(r => r.url().endsWith("/api/preview"));
+    await page.locator("#reportPreset-all").click();
+    const prepared = await preparing;
+    assert.equal(prepared.status(), 200);
+    const visiblePreview = page.frameLocator(".report-frame").locator("[data-report-scenario]");
+    await expect(visiblePreview).toHaveCount(1);
+    const originalPreview = await visiblePreview.innerText();
+    const refused = peer.waitForResponse(r => r.url().endsWith("/api/app-update") && r.request().postDataJSON().action === "apply");
+    await peer.locator("#settingsAppUpdate").click();
+    assert.equal((await refused).status(), 409);
+    await expect(visiblePreview).toHaveText(originalPreview, {useInnerText:true});
+    assert.deepEqual(effects.map(url => new URL(url).pathname), ["/api/preview"]);
+    assert.ok(!actions.includes("apply"));
+    t.diagnostic(`Report dates remained ${before} through pending, refusal and acknowledgment. Only a fresh choice changed them to ${after} and blocked restart.`);
+});
+
 test("What's new opens the offered version's notes in WIRE without installing or following preview branches", async t => {
     const {page,state,actions} = await workspace(t,{offer:null});
     Object.assign(state,{phase:"available",candidate:next,installWhenSafeV1:false,
@@ -668,10 +734,10 @@ test("a clean managed tab retains its capability for bfcache and releases only i
     await expect.poll(() => releases).toEqual([capability]);
 });
 
-async function managedWorkspace(t, initial = {}) {
+async function managedWorkspace(t, initial = {}, records) {
     const cleanup = new AsyncDisposableStack();
     t.after(() => cleanup.disposeAsync());
-    const { context } = await privateFixture({ after: close => cleanup.defer(close) });
+    const { context } = await privateFixture({ after: close => cleanup.defer(close) }, records);
     const channel = Object.assign(new EventEmitter(), { connected: true, env: { WIRE_UPDATE_LAUNCHER: "1", WIRE_UPDATE_BUILD: old } });
     const actions = [], state = { supported: true, automatic: false, installed: old, candidate: null, dismissed: null,
         lastChecked: null, phase: "current", message: "Up to date.", ...initial };

@@ -12,7 +12,7 @@ export function reportWorkspacePresentation(route, journey = {}) {
 }
 
 // Presentation only. The existing report draft, preparation and Save owners retain authority.
-export function createReportExperience({ root, time, ux, read, choose, changeDates, changeFocus, changeUsage, questionControls, viewUsageTrend, openDeskActivity, closePreview, pushSettingsEntry, current, createCalendar, selectNamed, deleteNamed }) {
+export function createReportExperience({ root, time, ux, read, choose, changeDates, changeFocus, changeUsage, questionControls, viewUsageTrend, openDeskActivity, closePreview, pushSettingsEntry, current, createCalendar, selectNamed, deleteNamed, allowEdit }) {
     const doc = root.ownerDocument, byId = id => doc.getElementById(id);
     const presets = [
         ["all", "All activity"], ["errors", "Errors & failures"], ["tokens", "Token usage"],
@@ -86,7 +86,7 @@ export function createReportExperience({ root, time, ux, read, choose, changeDat
     }
     for (const [id, title] of presets) {
         const choice = reportChoice(title, descriptions[id], roles[id], event => {
-            deskFocus = id; sync(); choose(id, event.currentTarget);
+            if (allowEdit()) { deskFocus = id; sync(); choose(id, event.currentTarget); }
         });
         choice.control.id = "reportPreset-" + id; choice.control.dataset.reportPreset = id;
         choice.control.dataset.updateEdit = "";
@@ -97,7 +97,7 @@ export function createReportExperience({ root, time, ux, read, choose, changeDat
     customChoice.id = "reportCustomSetup";
     const resumePreview = button("Resume preview", () => {
         const preset = read().resumePreset;
-        if (preset) { deskFocus = preset; sync(); choose(preset, resumePreview); }
+        if (preset && allowEdit()) { deskFocus = preset; sync(); choose(preset, resumePreview); }
     }, "report-resume-preview");
     resumePreview.prepend(ux.icon("read")); resumePreview.append(ux.icon("forward"));
     resumePreview.id = "reportResumePreview";
@@ -130,7 +130,11 @@ export function createReportExperience({ root, time, ux, read, choose, changeDat
         return { field, select };
     }
     const { field: compactLabel, select: compactFocus } = selectField("reportDeskFocus", "Show");
-    compactFocus.addEventListener("change", () => { if (current() && !read().locked) { deskFocus = compactFocus.value; sync(); } });
+    compactFocus.addEventListener("change", () => {
+        if (!current() || read().locked) return;
+        if (!allowEdit()) { compactFocus.value = deskFocus; return; }
+        deskFocus = compactFocus.value; sync();
+    });
     for (const [id, title] of presets) {
         const option = el("option", "", title); option.value = id; compactFocus.append(option);
     }
@@ -193,6 +197,7 @@ export function createReportExperience({ root, time, ux, read, choose, changeDat
     function chooseNamed(id, origin) {
         const value = read();
         if (!current() || namedSelect.disabled) return;
+        if (id !== value.namedReport?.id && !allowEdit()) return;
         showSetup(origin);
         if (id === value.namedReport?.id) return;
         if (!value.resumePreset) { selectNamed(id); return; }
@@ -200,7 +205,10 @@ export function createReportExperience({ root, time, ux, read, choose, changeDat
         replacePrompt?.remove();
         replacePrompt = el("div", "context-help-note");
         replacePrompt.append(el("p", "", "Switch draft and discard the unfinished preview? Saved reports will not change."),
-            button("Switch draft", () => { replacePrompt.remove(); replacePrompt = null; selectNamed(id); }),
+            button("Switch draft", () => {
+                if (!allowEdit()) return;
+                replacePrompt.remove(); replacePrompt = null; selectNamed(id);
+            }),
             button("Keep preview", () => { replacePrompt.remove(); replacePrompt = null; byId("namedReportDraft-control")?.focus(); }));
         namedRow.after(replacePrompt);
         queueMicrotask(() => { if (current() && replacePrompt?.isConnected) replacePrompt.querySelector("button").focus(); });
@@ -496,23 +504,27 @@ export function createReportExperience({ root, time, ux, read, choose, changeDat
     }).observe(drawer);
 
     const calendar = el("div"); calendar.id = "reportCustomDates"; calendar.hidden = true;
+    let calendarEdited = false;
     periodPanel.firstElementChild.classList.add("visually-hidden");
     periodPanel.append(calendar);
     const calendarEditor = createCalendar({ root: calendar, id: "reportDate", inputIds: { from: "reportDatefrom", to: "reportDateto" }, time, ux,
-        context: () => read().timeContext, current, onChange: () => { applyDates.disabled = !calendarEditor.valid(); } });
+        context: () => read().timeContext, current, canEdit: allowEdit, onEdit: () => { calendarEdited = true; },
+        onChange: () => { applyDates.disabled = !calendarEditor.valid(); } });
     const calendarActions = el("div", "report-popover-actions");
     const applyDates = button("Apply dates", () => {
-        if (!calendarEditor.valid()) return;
+        if (!calendarEditor.valid() || !allowEdit()) return;
         const dates = calendarEditor.value(); datePicker.close(); changeDates({ range: "custom", ...dates });
     }, "primary");
     calendarActions.append(button("Cancel", () => datePicker.close()), applyDates);
     calendar.append(calendarActions);
     const datePicker = ux.datesPicker({ panel: periodPanel, trigger: dateButton, editor: calendar, optionKey: "reportRange",
+        canApply: allowEdit,
         current: () => current() && !read().locked && !read().nativeScope && !read().paired && !read().unavailable,
-        selected: () => read().dates.range, onClose: () => calendarEditor.clear(),
+        selected: () => read().dates.range, onClose: () => { calendarEdited = false; calendarEditor.clear(); },
         onPreset: range => changeDates({ range, ...time.preset(range, read().timeContext.timeZone) }),
         onCustom() {
             const value = read();
+            calendarEdited = false;
             calendarEditor.reset(value.dates.range === "capture" ? time.preset("7", value.timeContext.timeZone) : value.dates);
         } });
     function openCalendar() { datePicker.expand(); }
@@ -719,7 +731,7 @@ export function createReportExperience({ root, time, ux, read, choose, changeDat
     }
     return {
         sync, syncDrawer, backSlot, draftShelf, openCalendar, showSelection, selectionReturn, mountSectionNavigation, traverseSettings,
-        hasDeskDraft: () => setupOpen || deskFocus !== "all" || periodPanel.matches(":popover-open") && !calendar.hidden,
+        hasDeskDraft: () => setupOpen || deskFocus !== "all" || periodPanel.matches(":popover-open") && !calendar.hidden && calendarEdited,
         resetDeskFocus() { deskFocus = "all"; },
         closeOptions,
         withdrawAccess() {

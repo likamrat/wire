@@ -8140,6 +8140,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             announce("Add this interaction to the report before continuing.", "stale");
             return false;
         }
+        if (!allowEdit()) return false;
         const native = nativeReportItem(scenarioId);
         const request = native ? null : workspaceState.evidence.exportCatalog.requests.find(item => item.scenarioId === scenarioId)
             ?? workspaceState.evidence.exportCatalog.requests.find(item => item.aliases.includes(scenarioId));
@@ -10717,6 +10718,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     }
     const reportCopyRebuildMessage = "Review your changes in a new preview before saving.";
     async function chooseReportPreset(preset, trigger) {
+        if (!allowEdit()) return;
         if (periodReport && !exportWriting && !reportJourney.snapshot().saveUnconfirmed) clearReportSelection();
         if (reportSelectionBlock() || reportPreparing) return;
         const latestDraft = namedReport && namedDrafts.read()?.drafts.find(d => d.id === namedReport.id);
@@ -10750,6 +10752,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             await previewExport({ contentOnly: true });
             return;
         }
+        if (!allowEdit()) return;
         const dates = time.preset(reportDates.range, viewerTime.timeZone);
         if (dates) reportDates = { range: reportDates.range, ...dates };
         if (!reportBaseExplicit) reportScope = "all";
@@ -10804,6 +10807,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     }
     async function changeReportDates(dates) {
         if (exportWriting || reportJourney.snapshot().saveUnconfirmed || periodReport || usesBoundedReportView(reportBaseExplicit ? reportScope : "all")) return;
+        if (!allowEdit()) return;
         const prepared = reportJourney.snapshot().step === 3;
         invalidatePreview(undefined, { preserveFileView: true });
         reportDates = dates; reportDatesReplaced = reportBaseExplicit && reportScope === "current";
@@ -11731,7 +11735,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         ux.tooltip(control, "Empty this report selection and discard its preview and per-copy edits. Keep captured evidence, review labels, saved reports, filters and prompt/format choices.");
     });
     document.querySelectorAll("[name=reportScope]").forEach((control) => control.addEventListener("change", () => {
-        if (exportWriting || periodReport) return;
+        if (exportWriting || periodReport || !allowEdit()) return;
         reportScope = control.value;
         reportBaseExplicit = true; reportDatesReplaced = false;
         reportDates = reportScope === "current" ? dateSelection() : { range: "capture" };
@@ -11741,7 +11745,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         invalidatePreview(); renderReports();
     }));
     $("reportPromptAuthorFilter").addEventListener("change", () => {
-        if (exportWriting || periodReport) return;
+        if (exportWriting || periodReport || !allowEdit()) return;
         reportAuthors = authorship.selection([...$("reportPromptAuthorFilter").selectedOptions].map(option => option.value));
         const prepared = reportJourney.snapshot().step === 3;
         invalidatePreview(undefined, { preserveFileView: true });
@@ -11750,7 +11754,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         if (prepared) void previewExport({ focus: false });
     });
     $("reportOriginFilter").addEventListener("change", () => {
-        if (exportWriting || periodReport) return;
+        if (exportWriting || periodReport || !allowEdit()) return;
         const values = [...$("reportOriginFilter").selectedOptions].map(option => option.value);
         reportOrigins = presentOrigins().every(origin => values.includes(origin.id)) ? null : values;
         const prepared = reportJourney.snapshot().step === 3;
@@ -11988,6 +11992,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         if (catalog?.source !== ref.source || !catalog?.drafts.some(d => d.id === ref.id)) {
             announce("This draft is no longer available for the current source.", "stale"); return;
         }
+        if (!allowEdit()) return;
         selectNamedReport(ref.id);
         ($("namedReportDraft-control") || $("namedReportDraft"))?.focus({ preventScroll: true });
     }
@@ -12037,7 +12042,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         },
         questionControls: assessmentFactories.questionControls,
         changeUsage: (key, value) => {
-            if (exportWriting || reportJourney.snapshot().saveUnconfirmed || clearingAccess || !api.publicationToken()) return;
+            if (exportWriting || reportJourney.snapshot().saveUnconfirmed || clearingAccess || !api.publicationToken() || !allowEdit()) return;
             const options = { tokens:true, rows:false, ...draft.options().usageOptions };
             if (value === "" || key === "question" && value === "all") delete options[key]; else options[key] = value;
             if (key === "question") {
@@ -12072,7 +12077,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                     : reportScope === "selected" ? "Selected interactions" : "All retained activity",
             services: categories.entries.filter(entry => !["Multiple workloads", "Platform metadata", "Unknown"].includes(entry.id)).map(entry => entry.id),
         }),
-        choose: chooseReportPreset, changeDates: changeReportDates, closePreview: backToReports,
+        choose: chooseReportPreset, changeDates: changeReportDates, closePreview: backToReports, allowEdit,
         openDeskActivity: () => {
             if (reportSelectionBlock() || reportBaseExplicit || reportScope === "all") return;
             reportScope = "all";
@@ -12080,7 +12085,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             renderReports();
         },
         changeFocus: patch => {
-            if (exportWriting || reportJourney.snapshot().saveUnconfirmed || !draft.options().reportFocus) return;
+            if (exportWriting || reportJourney.snapshot().saveUnconfirmed || !draft.options().reportFocus || !allowEdit()) return;
             invalidatePreview(undefined, { preserveFileView: true });
             draft.change({ reportFocus: { ...draft.options().reportFocus, preset: "custom", ...patch }, reportNotes: [], overrides: [] });
             updateSelection(); void previewExport();

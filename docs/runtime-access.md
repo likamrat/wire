@@ -104,7 +104,9 @@ queue Save: after permission arrives, only a new edit or action can proceed.
 If the runtime refuses, it shows the reason without changing the draft. Once
 an update starts, a new edit can't race it. Sequence numbers keep a delayed reading
 request from retiring a later editing permission. Neither message contains
-field values or authorizes a save.
+field values or authorizes a save. In Reports, browsing date ranges or calendar
+months needs no editing permission. A range change must be admitted before it
+can replace the draft dates or invalidate a prepared preview.
 
 A lost reading announcement, an unqualified older client or an editing document
 without a confirmed release keeps its interlock. A missing reply is not proof
