@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
-import { mkdir, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { chromium, expect } from "@playwright/test";
 import { startServer } from "../../lib/server.mjs";
@@ -12,6 +12,7 @@ import { retainEvent } from "../../lib/collector.mjs";
 import { extractScenarios, managedErrorServers } from "../../lib/history.mjs";
 import { searchFixture } from "../search/live-search-fixture.mjs";
 import { fixture, privateFixture } from "../support/helpers.mjs";
+import { recollectionFixture } from "../collection/recollection-fixture.mjs";
 
 const cases = [
     ["unsaved", "text-excluded", null, "WIRE did not save the error details"],
@@ -23,6 +24,59 @@ const cases = [
     ["format", "unsupported-format", null, "WIRE could not extract a readable reason from the recorded error"],
     ["legacy", "unqualified", null, "Failure reason unavailable"],
 ];
+
+test("managed error-only completions keep separate reasons across collection, append and reader restart", async t => {
+    const app = await recollectionFixture(t, { collectInitially: false });
+    const db = new DatabaseSync(app.dbPath);
+    const tools = ["search_paths", "fetch", "retrieve", "fetch"];
+    try {
+        db.exec(`CREATE TABLE session_managed_mcp_event_display_names(session_id TEXT NOT NULL, event_id TEXT NOT NULL,
+            display_name TEXT NOT NULL, PRIMARY KEY(session_id,event_id))`);
+        for (const [i] of tools.entries()) db.prepare("INSERT INTO session_managed_mcp_event_display_names VALUES(?,?,?)")
+            .run(app.sourceId, `lookup-start-${i}`, "Work IQ");
+    } finally { db.close(); }
+    const now = Date.now() - 15000, prompt = "Review the invented workshop lookups.";
+    const evt = (id, type, data, ms) => ({ id, type, data, timestamp: new Date(now + ms).toISOString() });
+    const messages = ["The catalog version is not supported.", "This file version is stale.", "The search index is not ready."];
+    const starts = tools.map((tool, i) => evt(`lookup-start-${i}`, "tool.execution_start", { toolCallId: `lookup-${i}`,
+        toolName: `cc-invented-${tool}`, mcpServerName: "cc-invented", mcpToolName: tool,
+        arguments: tool === "fetch" ? { entityUrls: ["/me/drive/root/children"] } : { query: "workshop" },
+    }, i + 1));
+    const ends = tools.map((_, i) => evt(`lookup-end-${i}`, "tool.execution_complete", { toolCallId: `lookup-${i}`, success: false,
+        error: { code: "failure", message: "MCP server 'cc-invented': " + JSON.stringify({
+            sessionId: "EXCLUDED_SESSION", requestId: "EXCLUDED_REQUEST", ...(i === 3 ? { unexpected: { message: "EXCLUDED_BODY" } }
+                : { error: { code: `LookupError${i}`, message: messages[i], innerError: { id: "EXCLUDED_INNER" } } }),
+        }) },
+    }, i + 5));
+    const append = rows => appendFile(app.files[0], rows.map(r => JSON.stringify(r) + "\n").join(""));
+    await append([evt("lookup-prompt", "user.message", { content: prompt }, 0), ...starts]);
+    await app.collector.collectNow();
+    await append(ends);
+    await app.collector.collectNow();
+    await app.restart();
+    await using browser = await chromium.launch();
+    const page = await browser.newPage();
+    await page.goto(app.runtime.url);
+    const card = page.locator("#activityList article").filter({ hasText: prompt });
+    await expect(card).toContainText(messages[0]);
+    for (const message of messages.slice(1)) await expect(card).toContainText(message);
+    await card.getByRole("link", { name: "4 tool calls failed" }).click();
+    for (const [i, tool] of tools.entries()) {
+        const row = page.locator(`[data-tool-call-id="lookup-${i}"]`);
+        await expect(row.locator(".reader-entry-label")).toHaveText(`Call #${i + 1}`);
+        const toggle = row.locator(".reader-call-toggle");
+        if (await toggle.getAttribute("aria-expanded") !== "true") await toggle.click();
+        await expect(row).toContainText(`workiq-${tool}`);
+        if (i < 3) {
+            await expect(row).toContainText(messages[i]);
+            await expect(row).toContainText(`LookupError${i}`);
+        } else await expect(row).toContainText(/could not extract/);
+        for (const message of messages.filter(m => m !== messages[i])) await expect(row).not.toContainText(message);
+    }
+    const record = (await loadBoardState(app.context)).evidence.find(r => r.userPrompt.text === prompt);
+    assert.doesNotMatch(JSON.stringify(record), /EXCLUDED_/);
+    assert.ok(record.toolCalls.every(c => c.resultEvidence.statusCode === null && c.apiResults.length === 0));
+});
 
 test("Analyze opens each fetch's own returned error when its batch includes a session ID", async t => {
     const app = await searchFixture(t, { records: [], frontend: "react", reply: false });
