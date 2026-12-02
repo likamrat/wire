@@ -1042,6 +1042,67 @@ test("history compatibility: counting an unchanged chat again isn't blocked by a
     assert.doesNotMatch(JSON.stringify(await loadBoardState(f.app.context)), /ghp_/);
     assert.deepEqual(await f.journal(), f.before);
 });
+// About 5 MiB of later, ordinary prompts and replies: more parts and more events than the saved context keeps.
+const laterFollowUps = (text, exchange, conflict = false) => text + Array.from({ length: 1900 }, (_, n) => {
+    const msg = randomUUID(), run = randomUUID(), at = new Date(Date.now() - 1000).toISOString();
+    return [JSON.stringify({ id: randomUUID(), type: "user.message", timestamp: at, data: { content: `Invented follow-up ${n}.`, interactionId: run, messageId: msg, delivery: "idle" } }),
+        JSON.stringify({ id: randomUUID(), type: "assistant.message", timestamp: at, data: { content: "a".repeat(2600), originatingMessageId: msg, interactionId: run, toolRequests: [] } })].join("\n");
+}).join("\n") + "\n" + (conflict ? JSON.stringify({ ...exchange[4], id: randomUUID(), timestamp: new Date().toISOString(),
+    data: { usage: { ...exchange[4].data.usage, inputTokens: 900 } } }) + "\n" : "");
+for (const mode of ["valid", "late conflict", "deleted"]) test(`admission: an early exchange in a long idle chat is decided only at the last part (${mode})`, async t => {
+    const f = await chatReadBeforeCounting(t, 0, false, false, mode === "deleted" ? 3 : 0, (text, exchange) => laterFollowUps(text, exchange, mode === "late conflict"));
+    const budget = (await f.records()).find(f.budget), travel = (await f.records()).find(f.travel);
+    const expected = f.counted.find(f.budget).usageCalls;
+    if (mode !== "late conflict") assert.equal(expected.length, 2);
+    await f.collector().collectNow();
+    assert.ok((await f.sourceIndex()).cursor.backlogBytes > 0, "The reread needs more than one part");
+    assert.equal((await f.shown(f.budget)).usage, null, "No interim total");
+    assert.equal((await f.records()).find(f.budget).usageCalls, undefined);
+    if (mode === "deleted") {
+        await f.collector().close();
+        const day = new Date(Date.parse(budget.userPrompt.sourceTimestamp)).toISOString().slice(0, 10);
+        const deletion = createDeletionController(f.app.context);
+        const preview = await deletion.preview("panel", { scope: "range", from: day, to: day, timeContext: { timeZone: "UTC", locale: "en-US" } });
+        await deletion.confirm("panel", { operationId: preview.operationId, confirmed: true });
+        // Deletion keeps a deleted prompt only as a content-free boundary, as it does for any chat.
+        const boundary = async () => { const fingerprint = JSON.parse(await readFile(f.indexFile, "utf8")).fingerprint;
+            return JSON.parse(await readFile(path.join(f.dir, fingerprint, `${f.id}.json`), "utf8")).events
+                .filter(e => e.id === budget.userPrompt.sourceEventId).map(e => ({ ...e, timestamp: undefined })); };
+        assert.deepEqual(await boundary(), [{ id: budget.userPrompt.sourceEventId, type: "user.message", timestamp: undefined, data: { content: null } }]);
+        const traces = async () => {
+            const index = await readFile(f.indexFile, "utf8"), fingerprint = JSON.parse(index).fingerprint;
+            const files = { index, checkpoint: await readFile(path.join(f.dir, fingerprint, `${f.id}.json`), "utf8"), state: JSON.stringify(await loadBoardState(f.app.context)) };
+            const names = { "budget-api": "budget-api", "budget-final": "budget-final", scenario: budget.scenarioId,
+                ...Object.fromEntries(expected.map((c, n) => [`receipt${n}`, c.receiptId])) };
+            return Object.entries(names).flatMap(([name, value]) => Object.entries(files).filter(([, text]) => text.includes(value)).map(([file]) => `${name}@${file}`));
+        };
+        assert.deepEqual(await traces(), [], "Nothing staged for the deleted interaction survives the deletion commit");
+        await f.reopen();
+        await f.settle();
+        assert.deepEqual(await traces(), [], "Finishing the reread doesn't bring it back");
+        assert.deepEqual((await f.records()).map(r => r.scenarioId), [travel.scenarioId]);
+        assert.equal((await f.shown(f.travel)).usage.total, 65);
+        return;
+    }
+    await f.reopen();
+    assert.equal((await f.shown(f.budget)).usage, null, "Still no interim total after a restart");
+    await f.settle();
+    const shown = await f.shown(f.budget);
+    if (mode === "late conflict") {
+        assert.equal(shown.usage, null, "A later conflicting charge withholds the total");
+        assert.equal(shown.usageGap, "conflicting-receipt");
+    } else {
+        assert.deepEqual((await f.records()).find(f.budget).usageCalls, expected, "Exactly the same 2 calls, once");
+        assert.equal(shown.usage.total, 98);
+    }
+    assert.equal((await f.shown(f.travel)).usage.total, 65);
+    assert.equal((await f.sourceIndex()).usageQualification, 1);
+    const settled = await f.records();
+    await f.reopen();
+    await f.collector().collectNow();
+    assert.deepEqual(await f.records(), settled, "Reopening and collecting again changes nothing");
+    assert.deepEqual(await f.journal(), f.before);
+});
 test("history compatibility: an unchanged chat read before counting improved is counted once from its own receipts", async t => {
     const f = await chatReadBeforeCounting(t);
     await f.collector().collectNow();
