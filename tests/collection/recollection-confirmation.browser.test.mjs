@@ -78,7 +78,7 @@ for (const [change, title] of [
             } else {
                 assert.equal(mark.phase, "complete"); assert.equal(added.length, 1);
                 assert.equal(added[0].recollection.operationId, preview.operationId);
-                await expect(page.locator("#recollectTitle")).toHaveText("1 record read again");
+                await expect(page.locator("#recollectTitle")).toHaveText("1 record saved");
             }
         } finally { await browser?.close(); await runtime?.close(); await access?.close(); }
     });

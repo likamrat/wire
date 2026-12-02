@@ -1152,7 +1152,7 @@ In **Privacy & saved data**:
 
 - **Review deletion** previews the activity you choose before you confirm
   deletion.
-- **Read history again > Choose chats** checks selected approved history for
+- **Missing calls and results > Choose chats** checks selected approved history for
   missing activity. It can't restore deleted calls or prompts in a normal
   installation.
 

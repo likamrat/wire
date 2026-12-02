@@ -120,7 +120,7 @@ test("Settings recollection uses the authoritative preview and preserves the dis
     const response = page.waitForResponse(response => response.url().endsWith("/api/recollection/preview"));
     await page.locator("#recollectPreview").click();
     const preview = await (await response).json();
-    await expect(page.locator("#recollectTitle")).toHaveText("Read this record again?");
+    await expect(page.locator("#recollectTitle")).toHaveText("Save this record?");
     assert.equal(preview.counts.records, 1);
     assert.match(await page.locator("#recollectSummary").innerText(), /1 previously deleted/);
     assert.equal(await page.locator("#recollectDialog").getAttribute("data-decision-kind"), null);
@@ -151,7 +151,7 @@ test("Settings recollection uses the authoritative preview and preserves the dis
     assert.equal(await page.locator("#recollectActivity").evaluate((node, trigger) => node === trigger, trigger), true);
     assert.equal(await page.locator("#dateFilter").inputValue(), "day");
     assert.equal(await page.locator("#activityCount").innerText(), "0");
-    assert.match(await page.locator("#recollectionUpdateStatus").innerText(), /Recollected 1 record/);
+    assert.match(await page.locator("#recollectionUpdateStatus").innerText(), /Saved 1 record/);
     assert.match(await page.locator("#recollectionUpdateStatus").innerText(), /may be outside/);
     assert.equal(confirmations, 1); assert.deepEqual(sourceChecks, []);
     assert.deepEqual((await loadBoardState(f.context)).evidence.flatMap(row => row.toolCalls.map(call => call.toolCallId)), ["selected-A"]);
@@ -205,7 +205,7 @@ test("reloaded B recovery reads the same receipt without scanning or inventing t
     await page.waitForFunction(() => !sessionStorage.getItem("workiq-evidence.recollection-operation"));
     await page.locator("#workspace[aria-busy=false]").waitFor();
     assert.equal(await page.locator("#recollectDialog").isVisible(), false);
-    await expect(page.locator("#recollectionUpdateStatus")).toContainText("Recollected 1 record");
+    await expect(page.locator("#recollectionUpdateStatus")).toContainText("Saved 1 record");
     assert.equal(await frozen.getAttribute("srcdoc"), frozenHtml, "A late receipt cannot replace a frozen report");
     assert.equal(await frozen.evaluate((node, original) => node === original, frozenNode), true);
     assert.equal(requests.filter(value => value.path.endsWith("/confirm")).length, 1);
@@ -272,7 +272,7 @@ test("failed or incomplete previews cannot commit and a failed result view recov
     await page.locator("#recollectPreview").click();
     await expect(page.locator("#recollectConfirm")).toBeVisible();
     await expect(page.locator("#recollectConfirm")).toBeDisabled();
-    await expect(page.locator("#recollectSummary")).toContainText("count is unavailable");
+    await expect(page.locator("#recollectSummary")).toContainText("didn't get a count");
     assert.doesNotMatch(await page.locator("#recollectSummary").innerText(), /0 records/);
     await page.locator("#recollectChange").click();
     await page.unroute("**/api/recollection/preview");
@@ -292,7 +292,7 @@ test("failed or incomplete previews cannot commit and a failed result view recov
     await page.route("**/api/snapshot", route => failView
         ? route.fulfill({ status: 503, json: { error: "Synthetic stored-view failure" } }) : route.continue());
     await page.locator("#recollectConfirm").click();
-    await expect(page.locator("#recollectStatus")).toContainText("Recollected 1 record");
+    await expect(page.locator("#recollectStatus")).toContainText("Saved 1 record");
     await expect(page.locator("#recollectStatus")).toContainText("view could not refresh");
     await capture(page, "completed-view-read-failed");
     await page.locator("#recollectClose").click();
@@ -300,7 +300,7 @@ test("failed or incomplete previews cannot commit and a failed result view recov
     const recovery = await revealStoredRefresh(page);
     await recovery.click(); await page.locator("#workspace[aria-busy=false]").waitFor();
     await navigateSettings(page, "privacy");
-    await expect(page.locator("#recollectionUpdateStatus")).toContainText("Recollected 1 record");
+    await expect(page.locator("#recollectionUpdateStatus")).toContainText("Saved 1 record");
     await expect(page.locator("#recollectionUpdateStatus")).toContainText("Current filters are kept");
     assert.equal(await page.locator("#freshResult").isVisible(), false, "The confirmed recollection owns its successful return message");
     assert.equal(confirmations, 1);
@@ -330,7 +330,7 @@ test("a reloaded not-started receipt settles without automatically reading sourc
     await expect(page.locator("#recollectStatus")).toContainText("No committed recollection");
     await expect(page.locator("#recollectCheck")).toBeHidden();
     assert.deepEqual(paths.slice(before), ["/api/recollection/status"]);
-    await expect(page.locator("#recollectTitle")).toHaveText("No recollection was committed");
+    await expect(page.locator("#recollectTitle")).toHaveText("Nothing was saved");
     assert.equal(await page.locator("#recollectForm").isVisible(), false);
     await capture(page, "receipt-not-started-no-source-read");
     await page.locator("#recollectClose").click();
@@ -381,7 +381,7 @@ for (const [name, raw, unreadable] of [
         await navigateMain(page, "settings"); await navigateSettings(page, "privacy");
         await page.locator("#recollectActivity").click();
         assert.equal(await page.locator("#recollectForm").isVisible(), false, "An unreadable retained receipt cannot open fresh source selection");
-        await expect(page.locator("#recollectTitle")).toHaveText("Recollection recovery unavailable");
+        await expect(page.locator("#recollectTitle")).toHaveText("WIRE can't confirm an earlier check");
         await expect(page.locator("#recollectStatus")).toContainText("could not be read or verified");
         assert.deepEqual(await page.locator("#recollectDialog>.delete-actions button:visible").allTextContents(), ["Close"]);
         assert.equal(await page.locator("#recollectConfirmation").isVisible(), false);
@@ -398,7 +398,7 @@ for (const [name, raw, unreadable] of [
         if (name === "malformed JSON") await chooseTheme(page, "light");
         await navigateMain(page, "settings"); await navigateSettings(page, "privacy");
         await page.locator("#recollectActivity").click();
-        await expect(page.locator("#recollectTitle")).toHaveText("Recollection recovery unavailable");
+        await expect(page.locator("#recollectTitle")).toHaveText("WIRE can't confirm an earlier check");
         if (name === "malformed JSON") await capture(page, "blocked-recollection-receipt-light");
         await page.locator("#recollectClose").click();
         assert.deepEqual(requests, [], "No source list, preview, confirmation or invented receipt lookup");

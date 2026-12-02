@@ -56,7 +56,7 @@ Reports, Trends, Compare and Analyze Filters use the same Dates control.
 - Keep the presets visible when Custom dates expands.
 - Inside Analyze Filters, expand in place rather than opening another panel.
 - Reuse the same labeled fields and calendar when choosing dates for **Delete
-  collected activity** or **Read history again**. Embed the editor in the
+  collected activity** or **Missing calls and results**. Embed the editor in the
   operation itself. Choosing dates doesn't preview, delete or reread anything.
 - Single-day recovery shows **Day** instead of a second, unused field.
 - Settings defaults choose a rolling duration; saved report dates describe a
