@@ -136,7 +136,7 @@ test("Token usage preset leads with frozen contributors and authors through JSON
     assert.equal(frozen.readingVersion,4);
     assert.equal(frozen.version,2);
     assert.deepEqual(facts.authors.map(g=>[g.label,g.metered,g.eligible,g.total]),
-        [["Agent",3,3,236500],["Human",3,4,75000],["Sender unclear",1,1,30500]]);
+        [["Agent",3,3,236500],["Human",4,5,105500]], "A prompt Copilot gave no agent marker is Human; no third group exists");
     const frame=page.frameLocator(".report-frame"), usage=frame.locator("#usage-selected");
     await expect(usage).toBeVisible();
     const navigation=frame.getByRole("navigation",{name:"Report sections"});
@@ -168,8 +168,8 @@ test("Token usage preset leads with frozen contributors and authors through JSON
     await expect(usage).toContainText("236,500 of 342,000 recorded tokens");
     await expect(usage).toContainText("7 of 8 interactions measured");
     await expect(usage).toContainText("missing usage is not estimated");
-    await expect(usage.locator("#reading-token-authors").getByRole("row").filter({hasText:"Sender unclear"})).toContainText("30,500");
-    await expect(usage.getByRole("table", {name:"Original prompt sizes by author"}).getByRole("row", {name:/Sender unclear/})).toContainText("15 bytes");
+    await expect(usage.locator("#reading-token-authors").getByRole("row").filter({hasText:"Human"})).toContainText("105,500");
+    await expect(usage.locator("#reading-token-authors").getByRole("row").filter({hasText:"Sender unclear"})).toHaveCount(0);
     await expect(usage).toContainText("342,000 recorded tokens");
     await expect(usage).toContainText("Not recorded");
     await expect(usage.locator("xpath=..")).toHaveJSProperty("open",true);
@@ -190,7 +190,7 @@ test("Token usage preset leads with frozen contributors and authors through JSON
     }
     const pdf=(await pdfDocumentText(Buffer.from(prepared.files["product-report.pdf"].data,"base64"))).content.replace(/\s+/g," ");
     for(const text of [prepared.files["product-report.html"],prepared.files["product-report.md"],pdf]) {
-        assert.ok(text.includes(finding));assert.ok(text.includes("236,500"));assert.ok(text.includes("Sender unclear"));
+        assert.ok(text.includes(finding));assert.ok(text.includes("236,500"));assert.ok(!text.includes("Sender unclear"));
         assert.ok(text.includes("12 characters (12 bytes)"));assert.ok(text.includes("95th percentile"));
     }
     assert.ok(prepared.files["product-report.html"].indexOf('id="usage-selected"') < prepared.files["product-report.html"].indexOf('id="finding"'));
@@ -208,7 +208,7 @@ test("Token usage preset leads with frozen contributors and authors through JSON
     assert.deepEqual(JSON.parse(saved.bytes).usageFacts,frozen);
     assert.deepEqual(JSON.parse(saved.bytes).promptSizeFacts,prepared.snapshot.promptSizeFacts);
     const readable=await readSavedReportView(context,state,prepared.bundleId);
-    assert.ok(readable.text.includes(finding));assert.ok(readable.text.includes("Sender unclear"));
+    assert.ok(readable.text.includes(finding));assert.ok(!readable.text.includes("Sender unclear"));
     assert.ok(readable.text.includes('id="prompt-size"'));assert.ok(readable.text.includes("12 characters (12 bytes)"));
     await page.getByRole("button",{name:"Open saved report",exact:true}).click();
     await expect(page.locator("#savedReportReader .saved-brief")).toHaveCount(0);
@@ -541,8 +541,8 @@ for (const [frontend,width] of [["react",1360],["bundled",390]]) test(`${fronten
     await openAnalyzeFilters(page);
     await selectActivityOption(page,"promptAuthorFilter",["user"]); await closeAnalyzeFilters(page);
     const prompts=p=>p.locator("#activityList article .request-card-prompt");
-    const recent=["Read project brief","Search for notes","Find review owners","Launch notes"];
-    const byTokens=["Find review owners","Launch notes","Read project brief","Search for notes"];
+    const recent=["Read project brief","Search for notes","Meeting outline","Find review owners","Launch notes"];
+    const byTokens=["Find review owners","Meeting outline","Launch notes","Read project brief","Search for notes"];
     const layout=p=>p.locator(".analyze-chart-main:visible,.analyze-outcome-summary:visible,#analyzeUsage:visible,#activityView:visible,.percentage-card[data-breakdown]:not([data-breakdown=outcomes]):visible")
         .evaluateAll(nodes=>nodes.map(n=>({key:n.id || n.dataset.breakdown || n.className,x:n.getBoundingClientRect().x,y:n.getBoundingClientRect().y}))
             .sort((a,b)=>a.y-b.y || a.x-b.x).map(n=>n.key));
@@ -550,7 +550,7 @@ for (const [frontend,width] of [["react",1360],["bundled",390]]) test(`${fronten
     const initialLayout=await layout(page), scope=page.url(), summary=await page.locator("#activityListSummary").innerText();
     const listControl=page.locator("#activityUsageSort-control");
     await selectActivityOption(page,"activityUsageSort","prompt-size");
-    await expect(prompts(page)).toHaveText(["Read project brief","Find review owners","Search for notes","Launch notes"]);
+    await expect(prompts(page)).toHaveText(["Read project brief","Find review owners","Search for notes","Meeting outline","Launch notes"]);
     await selectActivityOption(page,"activityUsageSort","recent");
     for (const [label,order] of [["Most tokens",byTokens],["Most recent",recent]]) {
         if (width===390) await listControl.tap(); else await listControl.press("Enter");
@@ -563,9 +563,9 @@ for (const [frontend,width] of [["react",1360],["bundled",390]]) test(`${fronten
         }
         await expect(listControl).toHaveText(label);
         await expect(prompts(page)).toHaveText(order);
-        if (label==="Most tokens") await expect(page.locator("#activityList article .usage-chip")).toHaveText(["Input 30,000 Output 3,000 Main chat requests only","Input 28,000 Output 2,000 Main chat requests only","Input 11,000 Output 1,000 Main chat requests only","Unavailable"]);
+        if (label==="Most tokens") await expect(page.locator("#activityList article .usage-chip")).toHaveText(["Input 30,000 Output 3,000 Main chat requests only","Input 29,000 Output 1,500 Main chat requests only","Input 28,000 Output 2,000 Main chat requests only","Input 11,000 Output 1,000 Main chat requests only","Unavailable"]);
         assert.equal(page.url(),scope); assert.equal(await page.locator("#activityListSummary").innerText(),summary);
-        await expect(page.locator("#analyzeUsage").getByRole("slider")).toHaveAccessibleDescription("75,000 tokens in this period. 3 of 4 interactions measured.");
+        await expect(page.locator("#analyzeUsage").getByRole("slider")).toHaveAccessibleDescription("105,500 tokens in this period. 4 of 5 interactions measured.");
         assert.deepEqual(await layout(page),initialLayout);
     }
     const allRecent=["Read project brief","Draft next steps","Search for notes","Meeting outline","Consolidate changes","Find review owners","Follow-up summary","Launch notes"];
@@ -781,9 +781,9 @@ for (const [frontend,width] of [["react",1360],["bundled",390]]) test(`${fronten
     const panel=page.locator(".trends-panel[data-family=usage]");
     await expect(panel).toContainText("342,000 tokens");
     await selectActivityOption(page,"trendsUsagequestion","author");
-    await expect(panel.locator(".trends-legend-row").filter({hasText:"Human"})).toContainText("75,000 tokens");
+    await expect(panel.locator(".trends-legend-row").filter({hasText:"Human"})).toContainText("105,500 tokens");
     await expect(panel.locator(".trends-legend-row").filter({hasText:"Agent"})).toContainText("236,500 tokens");
-    await expect(panel.locator(".trends-legend-row").filter({hasText:"Sender unclear"})).toContainText("30,500 tokens");
+    await expect(panel.locator(".trends-legend-row").filter({hasText:/Sender unclear|couldn't read/})).toHaveCount(0);
     await capture("trends-author", panel.locator(".trends-plot"));
     await selectActivityOption(page,"trendsUsagequestion","tool");
     await expect(panel).toContainText("330,000 tokens"); await expect(panel).toContainText("1 without a token count");
@@ -881,7 +881,7 @@ test("Trends opens one measured prompt and Compare uses each original once per p
     await page.goto(new URL(`/compare?aFrom=${day(4)}&aTo=${day(3)}&bFrom=${day(2)}&bTo=${day(1)}`,runtime.url).href);
     const sizes=page.getByRole("table",{name:"Median size of retained original prompts"});
     await expect(sizes.getByRole("row",{name:/Human/}).getByRole("cell")).toHaveText(["12 bytes (2 of 2 measured)","16 bytes (2 of 2 measured)","+4 bytes"]);
-    await expect(sizes.getByRole("row",{name:/Sender unclear/})).toContainText("Not comparable");
+    await expect(sizes.getByRole("row",{name:/Sender unclear/})).toHaveCount(0);
 });
 
 test("normal React entry exposes exact interaction tokens, scoped shares, reader and Trends", async t => {

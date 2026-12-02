@@ -148,7 +148,7 @@ test("a screen-only sender layout code is saved as the established unsupported r
     assert.deepEqual(origin.authorship, { actor: "unknown", basis: "unsupported-source" });
     assert.doesNotMatch(bytes.toString("utf8"), /canvas-layout-v1/);
     const view = await readSavedReportView(context, await loadBoardState(context), bundle.bundleId);
-    assert.match(view.text, /Author not verified\. The recorded source does not identify a supported User or Agent author\./);
+    assert.match(view.text, /WIRE couldn(?:'|&#39;)t read who sent this prompt\. This is a problem in WIRE, not your data\. The recorded source does not identify a supported User or Agent author\./);
     assert.deepEqual(await readFile(bundle.files["product-report.json"]), bytes);
 });
 

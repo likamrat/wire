@@ -19,7 +19,8 @@ for (const provenance of ["human-authored", "coordinator-message", "recorded-use
         const before = structuredClone(source);
         const bundle = await buildSanitizedBundle([source], "a".repeat(64), { promptMode: "masked", formats: ["html", "json", "markdown"] });
         for (const artifact of [bundle.previewHtml, bundle.files["product-report.md"]]) {
-            assert.match(artifact, /Author not verified/);
+            assert.match(artifact, /WIRE couldn(?:'|&#39;)t read who sent this prompt\. This is a problem in WIRE, not your data\./);
+            assert.doesNotMatch(artifact, /Author not verified|Sender unclear/);
             assert.equal(artifact.split("SYNTHETIC_PROMPT_CAPTION").length - 1, 1);
             for (const label of ["Tool 2: query", "Tool 2: filter", "Tool 3: question"]) {
                 assert.ok(artifact.includes(label), `Missing source label: ${label}`);
