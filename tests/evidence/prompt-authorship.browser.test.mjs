@@ -101,6 +101,10 @@ test("Analyze, the reader and a saved report preserve the recorded author and ex
             if (item.actor !== "unknown") await expect(reason).toHaveCount(0);
             else await expect(reason).toHaveText(item.issue ? "WIRE can't tell from this record whether a person or an agent sent this prompt." : item.basis === "conflicting-source"
                 ? "WIRE can't tell from this record whether a person or an agent sent this prompt." : "Copilot didn't record whether a person or an agent sent this.");
+            // Source details says what named a known sender, including that relayed words keep the agent as sender.
+            const sender = { "source-agent": "Copilot recorded that an agent sent this prompt. If an agent passes on a person's words, the agent is still the sender.",
+                "host-direct-input": "Copilot recorded this prompt as typed directly into the chat." }[item.basis];
+            if (sender) await expect(page.locator(`.reader-source-record[data-context-group="${item.scenarioId}"] .reader-record-limits`)).toContainText(sender);
             if (selected.includes(item)) await page.getByRole("button", { name: "Add to report", exact: true }).click();
             await page.goBack(); await expect(link).toBeFocused();
         }

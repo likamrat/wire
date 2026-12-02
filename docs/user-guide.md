@@ -562,7 +562,10 @@ interactions gives you their combined total and how many had token counts.
 
 The sender label tells you who asked, not who carried out each call. Choosing
 Human and Agent excludes prompts whose sender is unclear. Those cards show the
-saved reason separately from the call result.
+saved reason separately from the call result. For a Human or Agent prompt, the
+reader's **Source details** says what Copilot recorded about the sender. When a
+coordinator or another agent passes on your words, the prompt is an Agent
+prompt, because the agent sent it.
 
 Two places explain an unclear sender:
 

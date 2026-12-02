@@ -7638,7 +7638,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         if (isSelected && authorship.read(original).actor === "unknown") {
             const version = authorship.savedVersion(original);
             limits.append(el("p", "", `${version === null ? "Author rule version unavailable" : `Saved author rule v${version}`} · View revision ${workspaceState.evidence.revision}`));
-        }
+        } else if (isSelected && authorship.senderNote(original)) limits.append(el("p", "", authorship.senderNote(original)));
         if (coverage) limits.append(el("p", "", coverage));
         provenance.append(limits);
         support.append(provenance);
