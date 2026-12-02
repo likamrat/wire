@@ -9,6 +9,7 @@ import { loadBoardState, replaceEvidence } from "../../lib/store.mjs";
 import { atomicJson } from "../../lib/collector-io.mjs";
 import { navigateMain, selectActivityOption, closeAnalyzeFilters } from "../support/helpers.mjs";
 import { prepareReportPreview, clickReportOption } from "../reports/report-journey-helpers.mjs";
+import { promptAuthorship } from "../../lib/prompt-authorship.mjs";
 
 async function setup(t, { reports = false } = {}) {
     const browser = await chromium.launch();
@@ -719,4 +720,90 @@ test("marked agent kickoffs and incremental shell inputs survive the compact che
         await expect(selected.locator("pre")).toHaveText(e.data.content);
         await page.goBack(); await expect(link).toBeFocused();
     }
+});
+
+test("Copilot's sub-agent marker is kept per call, so a missing spawn chain is told apart from a call with no origin, through append and restart", { timeout: 60000 }, async t => {
+    const browser = await chromium.launch(); t.after(() => browser.close());
+    const app = await promptInstallation(t), file = app.sourceFiles[1];
+    const startup = JSON.parse((await readFile(file, "utf8")).split("\n")[0]);
+    let clock = Date.parse(startup.timestamp);
+    const event = (type, data, agentId) => ({ type, id: randomUUID(), timestamp: new Date(++clock).toISOString(), ...(agentId !== undefined ? { agentId } : {}), data });
+    const prompt = content => {
+        const e = event("user.message", { content, messageId: randomUUID(), delivery: "idle" });
+        e.data.transformedContent = `<current_datetime>${e.timestamp}</current_datetime>\n\n${content}${directMessageReference()}`;
+        return e;
+    };
+    const workiq = (agentId, turnId, origin, reply = true) => {
+        const toolCallId = randomUUID();
+        return { toolCallId, events: [
+            ...(reply ? [event("assistant.message", { originatingMessageId: origin, turnId, toolRequests: [{ toolCallId }] }, agentId)] : []),
+            event("tool.execution_start", { toolName: "workiq-ask", mcpServerName: "workiq", mcpToolName: "ask", toolCallId, turnId, arguments: { question: "Invented." } }, agentId),
+            event("tool.execution_complete", { toolCallId, success: true }, agentId)] };
+    };
+    // 1. A sub-agent's call with the whole recorded chain: root reply requests the task; the sub-agent's turn names that task.
+    const human = prompt("Invented request a sub-agent answers.");
+    const task = randomUUID(), rootTurn = randomUUID(), subTurn = randomUUID();
+    const spawnEvents = [event("assistant.message", { originatingMessageId: human.data.messageId, turnId: rootTurn, toolRequests: [{ toolCallId: task }] }),
+        event("subagent.started", { toolCallId: task, agentName: "explore", agentDisplayName: "Explore", agentDescription: "Invented." }),
+        event("assistant.turn_start", { turnId: subTurn, parentToolCallId: task }, "explore-1")];
+    const chained = workiq("explore-1", subTurn, human.data.messageId);
+    // 2. Copilot marks the call as a sub-agent's, but no recorded turn names the task that started the sub-agent.
+    const orphan = workiq("explore-2", randomUUID(), randomUUID());
+    // 3. No marker and no originating message.
+    const plain = workiq(undefined, randomUUID(), randomUUID(), false);
+    // 4. A marker WIRE can't read stays unlinked; it is never treated as the main agent's call.
+    const malformed = workiq(42, rootTurn, human.data.messageId, false);
+    await writeFile(file, [startup, ...orphan.events, ...plain.events, prompt("Invented first message from the creator."),
+        human, ...spawnEvents, ...chained.events, ...malformed.events].map(e => JSON.stringify(e) + "\n").join(""));
+    await app.runtime().collector.collectNow();
+    const owner = (state, call) => state.evidence.find(r => r.sourceSessionId === app.child && r.toolCalls.some(c => c.toolCallId === call.toolCallId));
+    const callOf = (state, call) => owner(state, call).toolCalls.find(c => c.toolCallId === call.toolCallId);
+    const first = await loadBoardState(app.context);
+    assert.equal(owner(first, chained).userPrompt.sourceEventId, human.id);
+    assert.equal(callOf(first, chained).delegation.taskCallId, task);
+    assert.equal(callOf(first, chained).agentMarkerEvidence, "recorded");
+    for (const [call, marker] of [[orphan, "recorded"], [plain, "source-field-absent"], [malformed, "invalid"]]) {
+        const saved = callOf(first, call), record = owner(first, call);
+        assert.equal(saved.agentMarkerEvidence, marker);
+        assert.equal(saved.promptLink, undefined); assert.equal(saved.delegation, undefined); assert.equal(saved.requestingModelCharge, undefined);
+        assert.equal(record.userPrompt.sourceEventId, undefined, "The marker names who ran the call, not which prompt started it");
+        assert.equal(promptAuthorship.read(record.userPrompt).actor, "unknown");
+    }
+    assert.doesNotMatch(JSON.stringify(first.evidence), /explore-1|explore-2/, "The sub-agent's ID is not kept in saved records");
+    // An older saved copy that never kept the marker stays unknown, and a copy that recorded none disagrees with the source.
+    await replaceEvidence(app.context, records => ({ importCoverage: first.importCoverage, records: records.map(record => ({ ...record,
+        toolCalls: record.toolCalls.map(call => call.toolCallId === orphan.toolCallId ? (({ agentMarkerEvidence: _m, ...older }) => older)(call)
+            : call.toolCallId === chained.toolCallId ? { ...call, agentMarkerEvidence: "source-field-absent" } : call) })) }));
+    const later = prompt("Invented later typed request."), laterCall = workiq(undefined, randomUUID(), later.data.messageId);
+    await appendFile(file, [later, ...laterCall.events].map(e => JSON.stringify(e) + "\n").join(""));
+    await app.runtime().collector.collectNow();
+    await app.restart(); await app.runtime().collector.collectNow();
+    await appendFile(file, JSON.stringify(event("session.info", { message: "Invented later activity." })) + "\n");
+    await app.runtime().collector.collectNow();
+    const after = await loadBoardState(app.context);
+    assert.equal(Object.hasOwn(callOf(after, orphan), "agentMarkerEvidence"), false, "A later read never adds the marker to an older copy");
+    const disputed = callOf(after, chained);
+    assert.equal(disputed.agentMarkerEvidence, "conflict");
+    assert.deepEqual(disputed.delegation, { version: 1, conflict: true });
+    assert.equal(disputed.promptLink, undefined);
+    assert.equal(callOf(after, plain).agentMarkerEvidence, "source-field-absent");
+    assert.equal(callOf(after, malformed).agentMarkerEvidence, "invalid");
+    assert.deepEqual(owner(after, laterCall).userPrompt.authorship, { actor: "user", basis: "host-direct-input" });
+    const page = await browser.newPage({ viewport: { width: 1200, height: 950 }, reducedMotion: "reduce" });
+    await page.goto(app.runtime().url); await ready(page);
+    for (const [call, sentence] of [
+        [orphan, "WIRE saved this tool call before it kept whether a sub-agent made a call, so the record can't say."],
+        [plain, null],
+        [malformed, "Copilot saved a sub-agent marker WIRE can't read for this tool call."],
+        [chained, "The saved copies don't agree on whether a sub-agent made this tool call."]]) {
+        const record = owner(after, call), row = card(page, record.scenarioId), link = row.locator(".request-card-open");
+        for (let n = 0; !await row.count() && n < 4; n++) await nextPage(page);
+        await link.press("Enter");
+        const note = page.locator(`.reader-source-record[data-context-group="${record.scenarioId}"] .reader-record-limits p`).first();
+        if (sentence) await expect(note).toContainText(sentence);
+        else await expect(note).not.toContainText("sub-agent");
+        await page.keyboard.press("Escape"); await expect(link).toBeFocused();
+    }
+    const fresh = await loadBoardState(app.context);
+    assert.equal(promptAuthorship.requestLink(owner(fresh, plain)).note, "The saved record does not establish which request started this activity.");
 });

@@ -983,6 +983,17 @@ initiating request.
   Calls saved before this was supported keep their saved interaction:
   **Read history again** adds only missing calls and never changes a saved
   call's prompt or author.
+- Each new call also keeps `agentMarkerEvidence`: whether Copilot recorded the
+  sub-agent `agentId` on its start (`recorded`), recorded none
+  (`source-field-absent`) or recorded a value WIRE can't read (`invalid`). The
+  ID itself isn't kept. This answers only who ran the call. It doesn't choose a
+  prompt, author or model charge, so a marked call whose spawn chain wasn't
+  recorded stays without an original, and Source details says the sub-agent's
+  starting request wasn't in the recorded history. An unreadable marker never
+  reads as the main agent's call. Copies of one start that disagree become
+  `conflict`, which also withdraws that call's link and delegation; no later
+  read restores either. A call saved before the marker was kept has no value,
+  a later read doesn't add one, and Source details says the record can't tell.
 - Reading old records doesn't reopen history or assign a requester from a skill
   or system message.
 - Two distinct retained starts for the same invocation can't prove a direct
