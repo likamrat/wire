@@ -42,35 +42,50 @@ async function sourceManifest(directory) {
     await writeFile(file, JSON.stringify({ root, files, sourceIdentity }));
     return { sourceManifestFile: file, sourceIdentity };
 }
-async function fixture(t, { formats = ["json"] } = {}) {
+async function fixture(t, { formats = ["json"], taggedFetches = false } = {}) {
     const owned = await privateFixture(t, []);
     const appDbPath = path.join(owned.root, "data.db"), sessionRoot = path.join(owned.root, "session-state");
     const sources = [randomUUID(), randomUUID()], files = [], originals = new Map(), pins = new Map(), starts = new Map();
     const db = new DatabaseSync(appDbPath);
     db.exec("PRAGMA user_version=156; CREATE TABLE sessions(id TEXT PRIMARY KEY,title TEXT,session_type TEXT,archived_at TEXT,execution_location TEXT); CREATE TABLE projects(id TEXT PRIMARY KEY,name TEXT); CREATE TABLE workspaces(id TEXT PRIMARY KEY,session_id TEXT,project_id TEXT,name TEXT,archived_at TEXT,host_id TEXT,workspace_type TEXT);");
     for (const source of sources) db.prepare("INSERT INTO sessions VALUES(?,?,?,?,?)").run(source, "Invented retained source", "chat", null, "local");
+    if (taggedFetches) {
+        db.exec("CREATE INDEX idx_workspaces_session ON workspaces(session_id)");
+        db.exec(`CREATE TABLE session_managed_mcp_event_display_names(session_id TEXT NOT NULL, event_id TEXT NOT NULL,
+            display_name TEXT NOT NULL, PRIMARY KEY(session_id,event_id))`);
+        for (const n of [5, 6, 7]) db.prepare("INSERT INTO session_managed_mcp_event_display_names VALUES(?,?,?)")
+            .run(sources[1], `start-${n}`, "Work IQ");
+    }
     db.close();
     const now = Date.now(), old = now - 45 * 86400000, recent = now - 86400000;
     const event = (id, type, timestamp, data) => ({ id, type, timestamp: new Date(timestamp).toISOString(), data });
     const messages = new Map();
+    const unreadableFetch = id => taggedFetches && ["repair-5", "repair-6", "repair-7"].includes(id);
+    const priorFailure = id => ({ ...oldFailure(), ...(unreadableFetch(id) ? { diagnostic: {
+        version: 1, source: "completion-error", status: "unsupported-format", code: "failure",
+    } } : {}) });
+    const priorResult = { version: 1, source: "sdk-result", applicationError: null,
+        statusCode: null, contentStatus: "not-supplied", resultCount: null };
     for (let n = 0; n < 30; n++) {
         let tool = "workiq-retrieve", message = `The invented operation ${n} was rejected.`;
         if (n < 3) message = envelope({ "application/vnd.ms-workiq.retrieval": {
             markdown: "", retrievalHits: [], resultCount: 0, stoppedReason: "error",
         } });
         else if (n === 3) { tool = "workiq-fetch"; message = "The invented service rejected the operation. " + "Additional recorded explanation. ".repeat(20); }
-        else if ([5, 6, 7].includes(n)) { tool = "workiq-fetch"; message = envelope({ results: [
+        else if ([5, 6, 7].includes(n)) { tool = "workiq-fetch"; message = envelope({ ...(taggedFetches ? { sessionId: "EXCLUDED_SESSION" } : {}), results: [
             { statusCode: 400, error: { code: "BadRequest", message: `Invented returned error ${n}.` } },
         ] }); }
         else if (n >= 28) { tool = "workiq-ask"; message = envelope({ response: null, errorCode: "PolicyUnavailable", error: message }); }
         messages.set(n, { tool, message });
     }
     function legacy(events) {
-        return events.map(event => retainEvent(event, { credentialExclusions: 0 })).filter(Boolean).map(event => {
+        const managedWorkIqEventIds = new Set(taggedFetches ? ["start-5", "start-6", "start-7"] : []);
+        return events.map(event => retainEvent(event, { credentialExclusions: 0 }, { managedWorkIqEventIds })).filter(Boolean).map(event => {
             if (event.type !== "tool.execution_complete" || !event.data.toolCallId.startsWith("repair-")) return event;
             const copy = structuredClone(event);
-            copy.data.wireFailureEvidence = oldFailure();
-            delete copy.data.wireResultEvidence;
+            copy.data.wireFailureEvidence = priorFailure(event.data.toolCallId);
+            if (unreadableFetch(event.data.toolCallId)) copy.data.wireResultEvidence = priorResult;
+            else delete copy.data.wireResultEvidence;
             copy.data.result.structuredContent.results = [];
             return copy;
         });
@@ -83,10 +98,13 @@ async function fixture(t, { formats = ["json"] } = {}) {
             const { tool, message } = messages.get(n), at = (n < 25 ? old : recent) + n * 100;
             const args = tool === "workiq-fetch" ? { entityUrls: ["/me/messages"] }
                 : tool === "workiq-ask" ? { question: "Invented question." } : { query: "Invented query." };
+            const managed = unreadableFetch("repair-" + n);
             const rows = [
                 event("prompt-" + n, "user.message", at, { content: `Invented retained request ${n}.` }),
-                event("start-" + n, "tool.execution_start", at + 1, { toolCallId: "repair-" + n, toolName: tool, arguments: args }),
-                event("end-" + n, "tool.execution_complete", at + 50, { toolCallId: "repair-" + n, success: false, error: { code: "failure", message } }),
+                event("start-" + n, "tool.execution_start", at + 1, { toolCallId: "repair-" + n, toolName: tool, arguments: args,
+                    ...(managed ? { toolName: "cc-invented-fetch", mcpServerName: "cc-invented", mcpToolName: "fetch" } : {}) }),
+                event("end-" + n, "tool.execution_complete", at + 50, { toolCallId: "repair-" + n, success: false, error: {
+                    code: "failure", message: managed ? message.replace("'workiq'", "'cc-invented'") : message } }),
             ];
             events.push(...rows); originals.set("repair-" + n, { source, events: rows });
         }
@@ -129,17 +147,20 @@ async function fixture(t, { formats = ["json"] } = {}) {
         await atomicJson(file, saved); checkpointFiles.push(file);
     }
     const damaged = good.map(record => ({ ...record, toolCalls: record.toolCalls.map(call => call.toolCallId.startsWith("repair-")
-        ? (() => { const { resultEvidence, ...rest } = call; return { ...rest, failureEvidence: oldFailure(), apiResults: [] }; })() : call) }));
+        ? (() => { const { resultEvidence, ...rest } = call; return { ...rest, failureEvidence: priorFailure(call.toolCallId),
+            ...(unreadableFetch(call.toolCallId) ? { resultEvidence: priorResult } : {}), apiResults: [] }; })() : call) }));
     const aliasSource = damaged.find(record => record.toolCalls.some(call => call.toolCallId === "repair-4"));
     damaged.push({ ...structuredClone(aliasSource), scenarioId: "legacy-invented-alias", isLegacy: true,
         toolCalls: [structuredClone(aliasSource.toolCalls.find(call => call.toolCallId === "repair-4"))] });
     const live = await loadBoardState(owned.context);
     await replaceEvidence(owned.context, () => ({ records: damaged, importCoverage: live.importCoverage }));
-    const reports = createExportController(owned.context), beforeReport = await loadBoardState(owned.context);
-    const preview = await reports.preview("owned-repair-test", undefined, { saveMode: "local", promptMode: "none", formats,
-        reportFocus: { version: 1, preset: "all", outcome: "all", services: [] } }, { kind: "all", revision: beforeReport.revision });
-    await reports.confirm("owned-repair-test", preview.previewId, true, undefined,
-        { localSave: { ...preview.localSaveRequest, keepChatDetailsConfirmed: false } });
+    if (formats.length) {
+        const reports = createExportController(owned.context), beforeReport = await loadBoardState(owned.context);
+        const preview = await reports.preview("owned-repair-test", undefined, { saveMode: "local", promptMode: "none", formats,
+            reportFocus: { version: 1, preset: "all", outcome: "all", services: [] } }, { kind: "all", revision: beforeReport.revision });
+        await reports.confirm("owned-repair-test", preview.previewId, true, undefined,
+            { localSave: { ...preview.localSaveRequest, keepChatDetailsConfirmed: false } });
+    }
     const config = collector.approvedRecollectionSource();
     await collector.close();
     const state = await loadBoardState(owned.context), targets = [];
@@ -185,6 +206,48 @@ async function fixture(t, { formats = ["json"] } = {}) {
         async restart() { collector = await createCollector(owned.context, { timers: false }); return collector; },
         get collector() { return collector; } };
 }
+
+test("read-only inspection distinguishes two mapped fetch completions and rejects a different fetch's original", async t => {
+    const f = await fixture(t, { taggedFetches: true, formats: [] });
+    const targets = ["repair-5", "repair-6"].map(id => f.plan.targets.find(target => target.call.toolCallId === id));
+    const control = f.plan.targets.find(target => target.call.toolCallId === "repair-7");
+    const before = f.plan.retainedErrorRepair.before;
+    const keys = targets.map(retainedErrorTargetKey);
+    const inspect = selected => inspectRetainedErrorRepair({ dataDir: f.context.dataDir, targets: selected,
+        retainedErrorRepair: { version: 1, occurrences: 2, referenceTargets: [], olderRetainedTargets: keys,
+            readableTargets: keys, noCauseTargets: [], before, after: { ...before, returnedEntries: before.returnedEntries + 2 } } });
+    const expected = structuredClone(f.state.evidence);
+    for (const [i, target] of targets.entries()) {
+        const record = expected.find(r => r.scenarioId === target.aliases[0].scenarioId);
+        const call = record.toolCalls.find(c => c.toolCallId === target.call.toolCallId);
+        const corrected = f.expected.find(r => r.scenarioId === record.scenarioId).toolCalls
+            .find(c => c.toolCallId === call.toolCallId && c.completionEventId === target.call.completionEventId);
+        assert.equal(corrected.apiResults[0].errorDiagnostic.message, `Invented returned error ${i + 5}.`);
+        Object.assign(call, errorCarriers(corrected));
+    }
+    const file = path.join(f.context.dataDir, "private-evidence", f.state.evidenceFile);
+    const snapshot = await readJson(file);
+    const observed = await inspect(targets);
+    assert.equal(observed.proposedEvidenceFile, digest({ ...snapshot, records: expected }) + ".json");
+    assert.equal(observed.prepared, false);
+    assert.equal(observed.readableRecoveries, 2);
+    assert.doesNotMatch(JSON.stringify(observed), /Invented returned error|EXCLUDED_SESSION/);
+    for (const wrong of [targets[1], control]) {
+        await assert.rejects(inspect([{ ...targets[0], sourceEvent: wrong.sourceEvent }, targets[1]]),
+            /Bound source completion identity, outcome or error shape changed/);
+    }
+    const db = new DatabaseSync(f.config.appDbPath);
+    try {
+        db.exec("DROP INDEX idx_workspaces_session");
+        await assert.rejects(inspect(targets), /indexed local chat/);
+        db.exec("CREATE INDEX idx_workspaces_session ON workspaces(session_id)");
+        db.prepare("DELETE FROM session_managed_mcp_event_display_names WHERE event_id=?").run(targets[0].call.startEventId);
+    }
+    finally { db.close(); }
+    await assert.rejects(inspect(targets), /start is not currently mapped to Work IQ/);
+    assert.deepEqual((await loadBoardState(f.context)).evidence, f.state.evidence);
+    await assert.rejects(readFile(f.options.journalFile), { code: "ENOENT" });
+});
 
 test("operator CLI uses the same sealed policy and emits receipts without diagnostic prose", async t => {
     const f = await fixture(t);
