@@ -83,6 +83,66 @@ async function workspace(t, { renderer = "react", automatic = false, supported =
     return { page, state, setup, actions, releases, healthReads, pages };
 }
 
+test("admission: reading navigation and the page timer continue while an editor awaits permission", {timeout:30000}, async t => {
+    const {page, state, actions} = await workspace(t, {offer:null});
+    const modes = [], entered = Promise.withResolvers(), release = Promise.withResolvers();
+    let admit = false, delivered = false;
+    await page.route("**/api/app-update/watch", route => route.abort());
+    await page.route("**/api/app-update/work-mode", async route => {
+        const {mode} = route.request().postDataJSON(); modes.push(mode);
+        if (mode === "editing") {
+            entered.resolve();
+            const watchdog = setTimeout(release.resolve, 8000);
+            try { await release.promise; } finally { clearTimeout(watchdog); }
+            delivered = true;
+            if (!admit) return route.fulfill({status:409, json:{error:"WIRE is updating. This edit has not started."}});
+        }
+        await route.fulfill({json:{mode}});
+    });
+    Object.assign(state, {guardedReadingV1:true, coordinated:true});
+    await page.getByRole("button",{name:"Check for updates",exact:true}).click();
+    await expect.poll(() => modes.includes("reading")).toBe(true);
+    const navigate = async category => {
+        await page.locator(`#settingsCategoryNav [data-category="${category}"]`).click();
+        await expect(page.locator(`[data-settings-section="${category}"]`)).toBeVisible();
+    };
+    await navigate("themes"); await navigate("general"); await navigate("connection");
+    assert.deepEqual(modes, ["reading"]);
+    const field = page.locator("#sourceSessions"), original = await field.inputValue();
+    try {
+        await field.focus(); await entered.promise;
+        await page.evaluate(() => {
+            window.qualificationGaps = [];
+            let last = window.qualificationStart = performance.now();
+            window.qualificationTimer = setInterval(() => {
+                const now = performance.now(); window.qualificationGaps.push(now-last); last = now;
+            },25);
+        });
+        await expect(page.getByRole("status").filter({hasText:"Preparing to edit"})).toBeVisible();
+        await page.keyboard.type("not-an-edit");
+        await expect(field).toHaveValue(original);
+        await navigate("themes"); await navigate("general");
+        await page.locator("#appUpdateAuto").click();
+        await expect(page.locator("#appUpdateAuto")).not.toBeChecked();
+        await navigate("connection");
+        await expect.poll(() => page.evaluate(() => window.qualificationGaps.length)).toBeGreaterThanOrEqual(48);
+        const { gaps, elapsed } = await page.evaluate(() => ({gaps:window.qualificationGaps, elapsed:performance.now()-window.qualificationStart}));
+        assert.ok(elapsed >= 1200); assert.equal(delivered, false);
+        assert.ok(Math.max(...gaps) < 600, `Main-thread gap ${Math.max(...gaps)} ms during pending admission`);
+        assert.equal(modes.filter(m => m === "editing").length, 1);
+        t.diagnostic(`Editing reply still pending after ${Math.round(elapsed)} ms: ${gaps.length} page timer ticks, longest gap ${Math.round(Math.max(...gaps))} ms; Themes and General opened with no additional claim.`);
+    } finally { release.resolve(); await page.evaluate(() => clearInterval(window.qualificationTimer)); }
+    await expect(page.getByRole("status").filter({hasText:"This edit has not started"})).toBeVisible();
+    await expect(field).toHaveValue(original);
+    admit = true;
+    await field.focus();
+    await expect(page.getByRole("status").filter({hasText:"Ready to edit"})).toBeVisible();
+    await expect(field).toHaveValue(original);
+    await field.fill(original + "-new");
+    await expect(field).toHaveValue(original + "-new");
+    assert.ok(!actions.some(r => ["preferences", "apply"].includes(r.action)));
+});
+
 test("What's new opens the offered version's notes in WIRE without installing or following preview branches", async t => {
     const {page,state,actions} = await workspace(t,{offer:null});
     Object.assign(state,{phase:"available",candidate:next,installWhenSafeV1:false,

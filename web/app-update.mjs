@@ -49,7 +49,8 @@ export function mountAppUpdate({ capability, blocked, loadedEntry, runtimeId, fo
     let originalBuild, discoveryTicket, observer, observedToken, deferredAccess, locallyDismissed, rejoining = false;
     let probing = false, nextProbe = 0, installWait = "", attemptedHere, announced;
     let guardingInput = false, readingConfirmed = false, workRequest, workSequence = 0, workModeSupported = false;
-    const permitsInputClaim = typeof XMLHttpRequest === "function" && document.featurePolicy?.allowsFeature("sync-xhr") !== false;
+    let editingRequest;
+    const editStatus = $("appUpdateEditStatus");
     const automaticOffer = () => !observer && coordination && state?.automatic && state.installWhenSafeV1 === true
         && state.phase === "available" && state.availableRelease?.commit === state.candidate && sha(state.candidate)
         && !state.autoAttempted && attemptedHere !== state.candidate;
@@ -359,7 +360,8 @@ export function mountAppUpdate({ capability, blocked, loadedEntry, runtimeId, fo
     // Install the input fence before telling this runtime that it need not wait for
     // the document. No editor contents, account identifiers or commands are sent.
     function guardReading() {
-        if (!workModeSupported || !permitsInputClaim || readingConfirmed || workRequest || !panelVerified || expected || parked || busy || readinessHold(true)) return;
+        if (!workModeSupported || readingConfirmed || workRequest || editingRequest || !panelVerified || expected || parked || rejoining || observer || busy || readinessHold(true)) return;
+        if (!guardingInput) editStatus.hidden = true;
         guardingInput = true;
         const sequence = ++workSequence;
         workRequest = sequence;
@@ -370,34 +372,48 @@ export function mountAppUpdate({ capability, blocked, loadedEntry, runtimeId, fo
             // reading mode; only an acknowledged edit grant can unlock input.
         }).finally(() => { if (workRequest === sequence) workRequest = null; });
     }
-    function protectInput(event) {
-        if (!guardingInput || parked || rejoining || expected || event.target instanceof Node && dialog.contains(event.target)) return;
-        if (event.type === "keydown" && (event.key === "F5" || (event.ctrlKey || event.metaKey) && ["r","w","l","t"].includes(event.key.toLowerCase()))) return;
-        if (event.target.closest?.("#settingsAppUpdate,#appUpdateApply,#releaseReaderApply")) return;
-        if (event.type === "focusin" && !event.target.matches?.("input,textarea,select,[contenteditable=true]")) return;
-        // The first edit-capable gesture must either run *once*, in this event, or
-        // not run at all. Never replay a keystroke, confirmation or clipboard event.
-        const sequence = ++workSequence;
-        const request = new XMLHttpRequest();
-        try {
-            request.open("POST", "/api/app-update/work-mode", false);
-            request.setRequestHeader("Content-Type","application/json");
-            request.setRequestHeader("X-Board-Capability",capability);
-            request.send(JSON.stringify({mode:"editing", sequence}));
-            if (request.status === 200 && JSON.parse(request.responseText).mode === "editing") {
-                guardingInput = readingConfirmed = false; workRequest = null;
-                return;
-            }
-        } catch { /* No acknowledgment is not permission to start an edit. */ }
-        event.preventDefault(); event.stopImmediatePropagation();
-        if (event.type === "focusin") event.target.blur();
-        feedback = "WIRE could not open this view for editing. No action was started.";
-        render();
-        const message = $("message");
-        message.textContent = feedback; message.hidden = false;
+    function showEditStatus(text) {
+        editStatus.textContent = text;
+        editStatus.hidden = false;
     }
-    for (const type of ["focusin","pointerdown","auxclick","click","keydown","beforeinput","input","compositionstart","paste","drop","submit","change","popstate","hashchange"])
-        window.addEventListener(type, protectInput, true);
+    // Admission changes permission, not application state. Never save an event,
+    // typed value or callback to run after the network round trip.
+    function allowEdit() {
+        if (expected || parked || rejoining) return false;
+        if (!guardingInput) return true;
+        if (editingRequest || observer) return false;
+        const sequence = ++workSequence, generation = lifetime;
+        readingConfirmed = false;
+        editingRequest = sequence;
+        showEditStatus("Preparing to edit…");
+        void peerRequest("work-mode", {mode:"editing", sequence}, AbortSignal.timeout(5000)).then(reply => {
+            if (generation !== lifetime || sequence !== workSequence || expected || parked || rejoining || observer) return;
+            if (reply.mode !== "editing") throw new Error("WIRE did not confirm editing permission.");
+            guardingInput = readingConfirmed = false;
+            for (const field of document.querySelectorAll("[data-update-readonly]")) {
+                field.removeAttribute("data-update-readonly"); field.readOnly = false;
+            }
+            showEditStatus("Ready to edit.");
+        }).catch(error => {
+            if (generation === lifetime && sequence === workSequence && !expected)
+                showEditStatus(error.status === 409 ? error.message : "Editing permission could not be confirmed. No change was made. Choose the control again to try.");
+        }).finally(() => { if (editingRequest === sequence) editingRequest = null; });
+        return false;
+    }
+    function protectEdit(event) {
+        if (!guardingInput || expected || parked || rejoining) return;
+        const control = event.target.closest?.("input:not([type=hidden]),textarea,select,[contenteditable=true],[data-update-edit],[data-select-id],[data-decision-action=commit]");
+        if (!control || control.disabled || dialog.contains(control)) return;
+        const text = control.matches("textarea,input:not([type]),input:is([type=text],[type=search],[type=email],[type=url],[type=number])");
+        if (text && control.readOnly && !control.hasAttribute("data-update-readonly")) return;
+        if (event.type === "keydown" && (event.key === "Tab" || event.key === "Escape" || event.ctrlKey || event.metaKey)) return;
+        if (text && !control.readOnly) { control.readOnly = true; control.setAttribute("data-update-readonly", ""); }
+        allowEdit();
+        if (event.type === "focusin" || text && ["click","pointerdown"].includes(event.type)) return;
+        event.preventDefault(); event.stopImmediatePropagation();
+    }
+    for (const type of ["focusin","pointerdown","click","keydown","beforeinput","input","compositionstart","paste","drop","change"])
+        window.addEventListener(type, protectEdit, true);
     // Re-assess after a completed interaction, not merely because the tab went
     // quiet. Focus in an editor, unfinished owner work and uncertain receipts hold.
     for (const type of ["click", "keyup", "focusout", "change"]) window.addEventListener(type, () => {
@@ -750,10 +766,14 @@ export function mountAppUpdate({ capability, blocked, loadedEntry, runtimeId, fo
         void readOpeningStatus();
     }
     return {
-        render, observeAccess,
+        render, observeAccess, allowEdit,
         showNotes(tag) { notesTag = tag; if (tag !== null) render(); },
         reconnecting,
         locked: () => parked || rejoining || Boolean(expected),
-        beforeOwnerRetirement() { unfinishedAtSuspension ||= reason(true)?.kind || (changingPreferences ? "operation" : ""); },
+        beforeOwnerRetirement() {
+            unfinishedAtSuspension ||= reason(true)?.kind || (changingPreferences ? "operation" : "");
+            if (editingRequest) { workSequence++; editingRequest = null; }
+            editStatus.hidden = true;
+        },
     };
 }

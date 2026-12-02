@@ -170,7 +170,7 @@ export const settingsMarkup = `
         <div class="settings-field"><label for="collectionWindow">History to include</label><select id="collectionWindow"><option value="7">7 days</option><option value="30" selected>30 days</option><option value="90">90 days</option></select></div>
         <div class="settings-field"><label for="collectionCadence">Check frequency</label><select id="collectionCadence"><option value="5" selected>Every 5 seconds</option><option value="15">Every 15 seconds</option><option value="30">Every 30 seconds</option><option value="60">Every 60 seconds</option></select></div>
       </div>
-      <div id="preferenceActions" class="settings-actions"><button id="saveCollection" type="button" class="primary" disabled>Save preferences</button><button id="cancelPreferences" type="button" class="quiet" disabled>Cancel changes</button></div>
+      <div id="preferenceActions" class="settings-actions"><button id="saveCollection" type="button" data-update-edit class="primary" disabled>Save preferences</button><button id="cancelPreferences" type="button" class="quiet" disabled>Cancel changes</button></div>
       <p id="settingsDraftStatus" class="settings-help" role="status"></p>
       </section>
       <section id="sourceCommit" class="source-commit" aria-labelledby="sourceCommitTitle" hidden>

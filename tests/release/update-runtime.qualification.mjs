@@ -1071,6 +1071,8 @@ test(discoveryOnly ? "open WIRE tabs discover a stable release published after t
             const pathField = editor.locator("#sourceSessions");
             await expect(pathField).toHaveValue(cfg.sessionRoot);
             const originalPath = await pathField.inputValue(), unsent = originalPath + "-unsent";
+            await pathField.click();
+            await expect(pathField).toBeEditable();
             await pathField.fill(unsent);
             await expect(editor.locator("#cancelSource")).toBeVisible();
             // This original editor, unlike a missing notification listener, owns

@@ -97,9 +97,12 @@ random capabilities, TTL and the 128-panel limit still apply.
 replacement at their original address. A managed reader that has checked for
 unfinished work can stop participating in the restart decision: it first
 guards input locally, then tells its original runtime that it is only reading.
-It still listens for releases. Before an interaction can start an edit, the
-same document must obtain editing permission from that runtime. Once an update
-starts, a new edit can't race it. Sequence numbers keep a delayed reading
+It still listens for releases. Navigation does not ask to edit. When a user
+enters an editor, that document requests permission asynchronously. Reading
+and navigation remain available while it waits. WIRE doesn't buffer typing or
+queue Save: after permission arrives, only a new edit or action can proceed.
+If the runtime refuses, it shows the reason without changing the draft. Once
+an update starts, a new edit can't race it. Sequence numbers keep a delayed reading
 request from retiring a later editing permission. Neither message contains
 field values or authorizes a save.
 

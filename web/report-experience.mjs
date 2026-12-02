@@ -89,6 +89,7 @@ export function createReportExperience({ root, time, ux, read, choose, changeDat
             deskFocus = id; sync(); choose(id, event.currentTarget);
         });
         choice.control.id = "reportPreset-" + id; choice.control.dataset.reportPreset = id;
+        choice.control.dataset.updateEdit = "";
         presetControls.set(id, choice);
     }
     const { control: customChoice } = reportChoice("Custom report", "Choose activity, dates and report settings.", "report-custom",
@@ -136,6 +137,7 @@ export function createReportExperience({ root, time, ux, read, choose, changeDat
     const desk = el("div", "report-desk"), outlineDescription = el("p", "report-outline-description");
     const outlineChoices = el("div", "report-outline-choices"), outlineAction = el("div", "report-outline-action");
     const prepare = button("Prepare preview", event => choose(compactFocus.value, event.currentTarget), "primary icon-action"); prepare.id = "prepareReportPreview";
+    prepare.dataset.updateEdit = "";
     const prepareLabel = prepare.firstChild;
     prepare.prepend(ux.icon("read"));
     const prepareHint = el("p", "report-desk-hint"); prepareHint.id = "reportDeskHint"; prepareHint.setAttribute("role", "status");

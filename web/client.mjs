@@ -173,7 +173,9 @@ export function createAnalysisSlice(localSearch, projection) {
 
 export function mountEvidence(capability, createBoardTransport, theme, createReportDraft, createEvidenceUX, uxIcons, mountThemeControl, createTimeContext, createServiceCategories, createDimensionalCharts, dimensionalIcons, mountSidebarNavigation, createReportScope, createSelectControls, createInlineMetadata, createControlHelp, createRecordedResults, createLiveState, createDisclosureState, createCollectionStatus, createSessionJourney, createReportJourney, mountCollectionSettings, createTextAccess, createPeriodFlow, createChatCopy, mountDisplayTimeSettings, createLocalSearch, createSettingsNavigation, createFreshActivity, createPercentageCharts, createRequestTiming, mountRecorderDiagnostics, createDeletionFlow, mountDeletion, assessmentFactories, createPromptAuthorship, createFilterState, createAnalysisSlice, createActivityProjection, createRequestContext, createCallInvestigation, accessBootstrap) {
     const $ = (id) => document.getElementById(id);
-    const api = createBoardTransport(capability, sessionChanged, accessBootstrap);
+    let appUpdate;
+    const allowEdit = () => !appUpdate || appUpdate.allowEdit();
+    const api = createBoardTransport(capability, sessionChanged, accessBootstrap, allowEdit);
     const workspaceState = assessmentFactories.createWorkspaceState({
         isCurrent: token => api.isCurrent(token), releaseReading: forgetReading,
     });
@@ -208,7 +210,6 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         dismissHover: () => ux.hideTooltip() });
     const authorship = createPromptAuthorship({ screen: true });
     const requestTiming = createRequestTiming(time, authorship);
-    let appUpdate;
     const localSearch = createLocalSearch(), settingsNavigation = createSettingsNavigation(localSearch, { updates: Boolean(assessmentFactories.mountAppUpdate) });
     const paths = assessmentFactories.createPagePaths();
     const legacyHash = () => location.pathname !== "/documentation" && paths.legacy(location.hash);
@@ -2765,6 +2766,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             navigate(target);
         },
         onUsageReport: async ({revision, range, filters, question, threshold, scenarioIds}) => {
+            if (!allowEdit()) return;
             const publication = api.publicationToken();
             if (!publication || workspaceState.route.view !== "trends" || revision !== workspaceState.evidence?.revision || workspaceState.stale || workspaceState.loading) return;
             const original = boundTrend(workspaceState.route)?.reportVisit && draft.options().usageOptions;
@@ -2849,6 +2851,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         syncFilters: () => selectControls?.sync(),
         onAccepted: restorePeriodComparisonReading,
         createReport: function createPeriodReport(value, semanticSelection, usageChoice) {
+            if (!allowEdit()) return;
             if (reportJourney?.snapshot().saveUnconfirmed) { announce(reportJourney.reason(1), "stale"); return; }
             if (exportWriting || workspaceState.loading || workspaceState.stale) return;
             const ids = [...new Set(Object.values(value.periods).flatMap(side => side.scenarioIds))];
@@ -3429,6 +3432,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         return (references || chatCopy.references(workspaceState.evidence?.sessions, workspaceState.evidence?.scenarios))(source, workspaceState.scope.layer === "http");
     }
     function createSessionReport() {
+        if (!allowEdit()) return;
         if (reportJourney?.snapshot().saveUnconfirmed) { announce(reportJourney.reason(1), "stale"); return; }
         const source = sessionSource(), requestIds = sessionJourney.reportIds(workspaceState.evidence?.exportCatalog, source?.sessionId);
         if (workspaceState.loading || workspaceState.stale || requestIds === null) { announce("Copilot chat report scope is unavailable. Refresh before selecting request groups.", "error"); return; }
@@ -8106,6 +8110,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         };
     }
     function setReportRequestSelected(scenarioId, checked) {
+        if (!allowEdit()) return false;
         if (nativeReportItem(scenarioId)) return setNativeReportSelected(scenarioId, checked);
         const block = reportSelectionBlock();
         const request = workspaceState.evidence?.exportCatalog?.requests.find(item => item.scenarioId === scenarioId)

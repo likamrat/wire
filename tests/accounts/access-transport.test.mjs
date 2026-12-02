@@ -11,6 +11,20 @@ const seed = (changes = {}) => ({ ...bootstrap, authorizationRevision: 0, genera
     wire: "signed-out", retained: false, collection: "enabled", ...changes });
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
+test("edit admission rejects an undispatched Save without queuing it behind a later grant", async t => {
+    const sent = [];
+    t.mock.method(globalThis, "fetch", async path => { sent.push(path); return Response.json({}); });
+    let editing = false;
+    const api = createBoardTransport(capability, () => {}, unbound, () => editing);
+    await assert.rejects(api("/api/export", {previewId:"original", confirmed:true}), {code:"request_rejected"});
+    await api("/api/snapshot", {});
+    editing = true;
+    await tick();
+    assert.deepEqual(sent, ["/api/snapshot"]);
+    await api("/api/export", {previewId:"new-choice", confirmed:true});
+    assert.deepEqual(sent, ["/api/snapshot", "/api/export"]);
+});
+
 test("lost action responses never advise repeating Save, collection or settings changes", async t => {
     const calls = [];
     let unreadable = false;
