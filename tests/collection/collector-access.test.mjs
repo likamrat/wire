@@ -370,6 +370,52 @@ test("Copilot-only canvas requires explicit GitHub approval and preserves the di
     }
 });
 
+test("the approved original fetch read uses the retained location, screens its own error and refuses a changed completion", async t => {
+    const app = await fixture(t, { startCollector: false });
+    const db = new DatabaseSync(app.config.appDbPath);
+    try {
+        db.exec(`CREATE INDEX idx_workspaces_session ON workspaces(session_id);
+            CREATE TABLE session_managed_mcp_event_display_names(session_id TEXT NOT NULL, event_id TEXT NOT NULL,
+                display_name TEXT NOT NULL, PRIMARY KEY(session_id,event_id))`);
+        db.prepare("INSERT INTO session_managed_mcp_event_display_names VALUES(?,?,?)").run(app.sourceId, "start-file", "Work IQ");
+    } finally { db.close(); }
+    const [prompt, start, end] = interaction("file");
+    Object.assign(start.data, { toolName: "cc-invented-fetch", mcpServerName: "cc-invented" });
+    const reason = "The file version is no longer available to person@example.invalid.";
+    Object.assign(end.data, { success: false, error: { code: "failure", message: "MCP server 'cc-invented': " + JSON.stringify({
+        sessionId: "EXCLUDED_SESSION", results: [{ statusCode: 404, error: { code: "VersionNotFound", message: reason }, data: "EXCLUDED_BODY" }],
+    }) } });
+    let access, runtime;
+    try {
+        runtime = await startServer(app.context, createExportController(app.context), {
+            port: 0, collector: { timers: false }, createAccess: async () => access = await createCopilotRuntimeAccess(app.context),
+        });
+        const origin = new URL(runtime.url).origin, headers = { Origin: origin, "Content-Type": "application/json", "X-Wire-Session-Protocol": "1" };
+        const post = (route, body) => fetch(origin + route, { method: "POST", headers, body: JSON.stringify(body) });
+        headers["X-Board-Capability"] = (await (await post("/api/session", {})).json()).capability;
+        await app.append([prompt, start]);
+        assert.equal((await post("/api/collection/now", {})).status, 200);
+        await app.append([end]);
+        assert.equal((await post("/api/collection/now", {})).status, 200);
+        const state = await loadBoardState(app.context), scenarioId = state.evidence[0].scenarioId;
+        const inspect = (extra = {}) => post("/api/recollection/fetch-diagnostic", {
+            readOriginal: true, expectedEvidenceRevision: state.evidenceRevision, scenarioId, completionEventId: end.id, ...extra,
+        });
+        assert.equal((await inspect({ readOriginal: false })).status, 403);
+        assert.equal((await inspect({ completionEventId: start.id })).status, 409);
+        const response = await inspect(), result = await response.json();
+        assert.equal(response.status, 200, JSON.stringify(result));
+        assert.deepEqual(result, { status: "original-inspected", returned: [{ entry: 1, statusCode: 404, diagnostic: {
+            status: "redacted", code: "VersionNotFound", reason: "The file version is no longer available to [redacted].",
+        } }] });
+        assert.doesNotMatch(JSON.stringify((await (await post("/api/snapshot", {})).json()).scenarios), /originalFetchBinding|startupSha256/);
+        const source = await readFile(app.sourceFile, "utf8");
+        await writeFile(app.sourceFile, source.replace("no longer", "not often"));
+        assert.equal((await inspect()).status, 409);
+        assert.deepEqual(await loadBoardState(app.context), state);
+    } finally { await runtime?.close(); await access?.close(); }
+});
+
 test("enforced Copilot history review reads an approved scope and separately commits only its new identities", async t => {
     const app = await fixture(t, { startCollector: false });
     let access, runtime;

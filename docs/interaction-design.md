@@ -640,6 +640,13 @@ Failure presentation keeps three boundaries:
 
 A retained code doesn't hide a privacy, size or format gap in the rest of the
 diagnostic. Source-absent details and details WIRE didn't retain stay distinct.
+If Work IQ reports only its generic retrieval `InternalError`, the card names
+the code and says the saved error doesn't identify the cause. The expanded
+call keeps the provider's exact message. A completion WIRE couldn't decode
+is a different case: don't attribute a provider code or cause to it.
+If a failed call also returned a specific error, label it **Result error** on
+the card. Keep a distinct invocation reason beside it; a generic failure marker
+alone doesn't need to precede a more useful result. The reader keeps both.
 The reader explains completed calls through their recorded completion evidence,
 without claiming the answer was correct or the overall task succeeded.
 

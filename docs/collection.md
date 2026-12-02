@@ -894,10 +894,17 @@ The decoder also recognizes:
 
 - the `ask` failure envelope with a null response and separate
   `error`/`errorCode`;
+- a complete `fetch` results batch with a session ID. Each returned error stays
+  with its own entry; WIRE does not keep the batch's session or request ID;
+- an error-only completion with a session ID and optional request ID. The
+  screened error belongs to the failing tool, not to an inferred API request;
 - an empty `fetch_blob` response carrying a nested error and status;
 - a retrieval that stopped with `stoppedReason: "error"` and no hits. If the
   retrieval includes `error` and `errorCode`, WIRE keeps the screened reason
   and code. If it only records the stop, WIRE says the source supplied no reason.
+  An error returned in a matched retrieval's structured or single-text result
+  stays with that result, separate from the invocation error. Empty retrieval
+  hits aren't returned API entries.
 
 It keeps the screened diagnostic, not conversation IDs, request IDs, recovery
 instructions or encoded file contents. Unknown shapes stay unsupported; the
@@ -965,6 +972,29 @@ rollback command.
 `scripts/maintain-retained-errors.mjs` uses this policy through the existing
 maintenance protocol. `inspectRetainedErrorRepair` is a read-only projection
 check, not Prepare, approval or permission to apply it.
+
+For managed calls, the read-only check can compare a sealed original completion
+with a proposed diagnostic. The approved app must still map its exact start to
+Work IQ, and the original start, envelope and retained aliases must agree on
+the connector. A different completion or a changed mapping invalidates the
+check. The result contains counts and hashes, not the original error text.
+This comparison does not enable managed-call writes or discover original
+records from a card.
+
+Newly collected, unambiguously matched managed `fetch` failures can also carry
+a private location for the original error: the source generation and byte
+ranges and hashes of the startup, start and completion. These are not report
+or Analyze fields. WIRE records them during its ordinary bounded source read;
+it does not scan an older chat to reconstruct missing locations.
+
+An explicit original diagnostic read for one retained completion requires an
+active approved app source and the current evidence revision. It uses an
+indexed lookup for that chat and start event and checks the sealed original
+bytes. Without a local indexed mapping, it refuses rather than enumerating
+other chats. It returns screened diagnostic facts with returned-entry positions,
+not the original payload, and does not change saved evidence. Calls saved
+without a location remain readable as before, but this operation cannot recover
+their original reason.
 
 ### Prompt authorship
 
