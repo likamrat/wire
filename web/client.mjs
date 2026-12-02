@@ -6791,22 +6791,20 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             const writing = progress?.state === "writing", seen = progress?.state === "seen", clock = progress ? time.formatTime(progress.at, workspaceState.scope.timeContext) : "";
             const label = u ? "" : writing ? "Response in progress" : seen ? "No count yet" : "Unavailable";
             const link = open(label, "usage", target, "card-evidence-link usage-chip" + (u ? "" : progress ? " usage-pending" : " usage-missing"));
-            const help = u ? "Model tokens for this interaction\nInput counts everything the model read across this interaction's model requests, including context reused from its cache. Output counts everything it generated."
+            const k = scenario.usageSubagentCalls, t = u && assessmentFactories.promptAnswer(scenario);
+            // The prompt/answer pair leads; the summed work of every model request stays a labeled secondary line.
+            const processing = u && `${t.requests}${scenario.usageBasis === "copilot-usage-index" && k ? `, ${count(k)} by ${k === 1 ? "a sub-agent" : "sub-agents"}` : ""}: ${count(input)} input, ${count(u.tokens.output)} output`;
+            const help = u ? `Model tokens for this prompt\nPrompt: not recorded. ${t.promptWhy}${t.answerWhy ? `\nAnswer: ${t.answerWhy}` : ""}\n${t.requests[0].toUpperCase()}${t.requests.slice(1)} is the total work behind this response, mostly re-read context.${scenario.usageBasis === "copilot-usage-index" ? "" : " Sub-agent requests aren't included."}`
                 : writing ? `Response in progress\nWIRE saw Copilot writing this response at ${clock}, when it last checked. WIRE checks its token count after the response ends.`
                 : seen ? `No count yet\nWIRE last saw Copilot writing this response at ${clock} and hasn't seen it end. There's no token count to show yet.`
                 : "Tokens unavailable\nNo model token total was verified for this interaction. This is not a measured zero.";
-            const k = scenario.usageSubagentCalls;
-            // Chat-log totals evidence only the main chat's requests; app usage records include any sub-agent rows.
-            const coverage = !u ? null : scenario.usageBasis === "copilot-usage-index"
-                ? k ? `Includes ${count(k)} sub-agent ${k === 1 ? "request" : "requests"}` : null : "Main chat requests only";
-            link.setAttribute("aria-label", u ? `Model tokens: input ${count(input)}, output ${count(u.tokens.output)}${coverage ? `. ${coverage}` : ""}. Show token details`
+            link.setAttribute("aria-label", u ? `Model tokens: prompt ${t.prompt.toLowerCase()}, answer ${typeof t.answer === "number" ? `${count(t.answer)} output` : t.answer.toLowerCase()}. ${processing}. Show token details`
                 : `Model tokens: ${label}. Show token details`);
             link.setAttribute("aria-description", help);
             if (u) {
                 const line = el("span", "usage-chip-line");
-                line.append(assessmentFactories.tokenPair(el, input, u.tokens.output), ux.icon("forward"));
-                const body = el("span", "usage-chip-body"); body.append(line);
-                if (coverage) body.append(" ", el("span", "usage-chip-note", coverage));
+                line.append(assessmentFactories.tokenPair(el, t.prompt, t.answer, { labels: ["Prompt", "Answer"] }), ux.icon("forward"));
+                const body = el("span", "usage-chip-body"); body.append(line, " ", el("span", "usage-chip-note", processing));
                 link.append(body);
             } else link.append(ux.icon("forward"));
             ux.tooltip(link, help, { tone: "chart" });

@@ -5,8 +5,8 @@ const names = { freshInput: "Not cached", cacheRead: "Read from cache", cacheWri
 function tokenPair(el, input, output, { labels = ["Input", "Output"], className = "" } = {}) {
     const line = el("span", ("token-pair " + className).trim());
     for (const [i, [label, value]] of [[labels[0], input], [labels[1], output]].entries()) {
-        const unit = el("span", "token-pair-unit");
-        unit.append(el("span", "token-pair-label", label), " ", el("span", "token-pair-value", number(value)));
+        const unit = el("span", "token-pair-unit"), known = typeof value === "number";
+        unit.append(el("span", "token-pair-label", label), " ", el("span", known ? "token-pair-value" : "token-pair-value token-pair-missing", known ? number(value) : value));
         line.append(...(i ? [" ", unit] : [unit]));
     }
     return line;
@@ -37,6 +37,21 @@ function questionControls(doc, prefix, change, { filters = false } = {}) {
         }
     }
     sync(); return { host, sync };
+}
+// Copilot meters whole model requests. No recorded count measures the prompt alone, and only
+// the request that wrote the final answer measures the answer. Card and reader share this reading.
+function promptAnswer(scenario) {
+    const u = scenario.usage, n = u.steps.length, index = scenario.usageBasis === "copilot-usage-index";
+    return {
+        prompt: "Not recorded",
+        answer: u.answer ? u.answer.output : scenario.usageUnfinished ? "No final answer" : "Not identified",
+        requests: `${number(n)} model ${n === 1 ? "request" : "requests"}`,
+        promptWhy: "Copilot doesn't count the prompt's own tokens. It counts each model request, and every request re-reads the conversation so far, instructions and tool results.",
+        answerWhy: u.answer ? "The answer count is what the model generated in the response that gave the final answer."
+            : scenario.usageUnfinished ? ""
+            : index ? "Copilot's usage records don't say which model request wrote the answer."
+            : "WIRE hasn't identified which model request wrote the final answer.",
+    };
 }
 function textSize(bytes) {
     if (bytes === 0) return "0 bytes";
@@ -93,11 +108,15 @@ function usageReading(el, host, scenario, formatTime, callLabel, resolveName = m
             : progress?.state === "seen" ? `WIRE last saw Copilot writing this response at ${clock} and hasn't seen it end. There's no token count to show yet.`
             : reasons[scenario?.usageGap] ?? "No token counts have been verified for this interaction."));
     } else {
-        const k = scenario.usageSubagentCalls, n = u.steps.length, requests = `${number(n)} model ${n === 1 ? "request" : "requests"}`;
+        const k = scenario.usageSubagentCalls, t = promptAnswer(scenario);
+        const primary = el("p", "usage-prompt-answer");
+        primary.append(tokenPair(el, t.prompt, t.answer, { labels: ["Prompt tokens", "Answer tokens"] }));
+        host.append(primary, el("p", "usage-context", `${t.promptWhy} ${t.answerWhy}`.trim()),
+            el("h3", "usage-processing-heading", "All model requests for this prompt"));
         renderModelCounts(el, host, u, scenario.usageBasis === "copilot-usage-index"
-            ? `Across ${requests}${k ? `, including ${number(k)} by ${k === 1 ? "a sub-agent" : "sub-agents"}` : ""}, counted from the Copilot app's own usage records.`
-            : `Across ${requests} in this chat. Sub-agent requests aren't included.`);
-        host.append(el("p", "usage-context", "The original prompt's share of these tokens isn't recorded."));
+            ? `Across ${t.requests}${k ? `, including ${number(k)} by ${k === 1 ? "a sub-agent" : "sub-agents"}` : ""}, counted from the Copilot app's own usage records.`
+            : `Across ${t.requests} in this chat. Sub-agent requests aren't included.`);
+        host.append(el("p", "usage-context", "Each request's input includes everything it re-read, so these totals measure the work behind the response, not the prompt or the answer."));
         if (scenario.usageUnfinished) host.append(el("p", "usage-context", "This exchange stopped before a final answer. The count covers every model call it recorded."));
     }
     host.classList.add("usage-reading");
@@ -107,11 +126,12 @@ function usageReading(el, host, scenario, formatTime, callLabel, resolveName = m
             : "No returned-text size was saved for this interaction."));
     }
     if (!u && !sized.length) return;
-    const steps = [...(u?.steps ?? []).map(s => ({ at: s.at, label: s.model, model: true, detail: tokenPair(el, s.total - s.tokens.output, s.tokens.output) })),
+    const steps = [...(u?.steps ?? []).map((s, i) => ({ at: s.at, label: s.model, model: true, answer: u.answer?.step === i, detail: tokenPair(el, s.total - s.tokens.output, s.tokens.output) })),
         ...sized.map(c => ({ at: c.completedAt, label: `${callLabel(c)} · ${c.tool}`, detail: el("span", "", `${textSize(c.returnedTextBytes)} of returned text`) }))];
     const timeline = el("ol", "usage-timeline");
     for (const step of steps.sort((a, b) => Date.parse(a.at) - Date.parse(b.at))) {
         const row = el("li"), label = step.model ? modelLabel(el, "strong", step.label, resolveName) : el("strong", "", step.label), detail = step.detail;
+        if (step.answer) { row.dataset.answerRequest = ""; label.append(el("span", "usage-answer-mark", " · Final answer")); }
         const clock = el("time", "muted", formatTime(step.at)); clock.dateTime = step.at;
         row.append(label, detail, clock); timeline.append(row);
     }
@@ -199,5 +219,5 @@ function usageCalendar(scenarios,rows,identity,dayOf) {
     }
     return {range,days:[...days.values()].sort((a,b) => (b.date ?? "").localeCompare(a.date ?? ""))};
 }
-return { usageReading, tokenPair, toolTokenFields, modelShareReading, usageCalendar, usageSummary, questionControls };
+return { usageReading, tokenPair, promptAnswer, toolTokenFields, modelShareReading, usageCalendar, usageSummary, questionControls };
 }
