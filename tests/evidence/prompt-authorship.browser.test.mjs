@@ -829,6 +829,16 @@ test("Copilot's sub-agent marker is kept per call, so a missing spawn chain is t
     };
     const confirmed=await observe();
     assert.deepEqual(confirmed.map(c=>[c.direct,c.rootCharge]),[[true,80],[true,80]]);
+    const siblingText = async () => {
+        await ready(page);
+        const owned = (await loadBoardState(app.context)).evidence.find(r => r.toolCalls.some(x => x.toolCallId === direct.toolCallId));
+        const row = card(page, owned.scenarioId); for (let n = 0; !await row.count() && n < 4; n++) await nextPage(page);
+        await row.locator(".request-card-open").press("Enter");
+        const callRow = page.locator(`[data-tool-call-id="${direct.toolCallId}"]`), toggle = callRow.locator(".reader-call-toggle");
+        if (await toggle.getAttribute("aria-expanded") !== "true") await toggle.click();
+        return callRow.locator(".technical-detail").innerText();
+    };
+    assert.match(await siblingText(), /80 tokens \(shared by 2 Work IQ calls; counted once\)/, "Two directly linked calls still share the request");
     // A replacement producer copy of the exact same start has an unreadable marker.
     const previous=(await readFile(file,"utf8")).trimEnd().split("\n").map(line=>JSON.parse(line));
     previous[0].id=randomUUID(); previous.find(e=>e.id===second.events[0].id).agentId=42;
@@ -862,6 +872,8 @@ test("Copilot's sub-agent marker is kept per call, so a missing spawn chain is t
     await rootCard.locator(".request-card-open").press("Enter");
     const siblingRow = page.locator(`[data-tool-call-id="${direct.toolCallId}"]`), siblingToggle = siblingRow.locator(".reader-call-toggle");
     if (await siblingToggle.getAttribute("aria-expanded") !== "true") await siblingToggle.click();
-    assert.match(await siblingRow.locator(".technical-detail").innerText(), /80 tokens \(shared by 2 Work IQ calls; counted once\)/);
+    assert.match(await siblingRow.locator(".technical-detail").innerText(), /80 tokens \(included in the interaction total\)/,
+        "Once the other named call lost its link, the sibling no longer claims to share the request");
+    assert.doesNotMatch(await siblingRow.locator(".technical-detail").innerText(), /shared by/);
     assert.equal(detail.includes("80 tokens"), false, "Call details for the disputed call show no main-agent charge");
 });
