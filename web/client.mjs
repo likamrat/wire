@@ -709,7 +709,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     }
     let periodReturnReading = null, trendPeriodVisit = null;
     const messageText = assessmentFactories.createMessageMarkdown?.();
-    const textAccess = createTextAccess(ux, presentation, authorship, metadata, messageText);
+    const textAccess = createTextAccess(ux, presentation, authorship, metadata, messageText, prompt => senderProblemNote("reader-state", prompt, "span"));
     const nativeActivity = assessmentFactories.createNativeActivityPresentation({
         api, ux, presentation, createReaderSections: assessmentFactories.readerSections, sourceLabel: filterState.sourceLabel,
         excerpt: textAccess.excerpt, timing: timingPresentation, results, pagedList, activityIdentities, messageText,
@@ -6747,7 +6747,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const body = el("div", "card-reading-body"), context = el("div", "card-request-context");
         const orientation = el("div", "card-orientation");
         context.append(header);
-        if (!reportPicker && actor === "unknown") context.append(el("p", "request-card-origin-reason", authorship.unverifiedReason(scenario.userPrompt)));
+        if (!reportPicker && actor === "unknown") context.append(senderProblemNote("request-card-origin-reason", scenario.userPrompt));
         context.append(prompt, facts, orientation);
         function inspectGap(entry, cue) {
             const exact = callInvestigation.firstToolCall(workspaceState.evidence.requestActivity,
@@ -7625,7 +7625,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const provenance = el("div", "reader-source-record");
         provenance.dataset.contextGroup = scenario.scenarioId;
         if (context.groups.length > 1) provenance.append(el("h3", "reader-source-heading", relationLabel(group.relation)));
-        const association = scenario.workloadKind === "recorded-history" ? authorship.requestLink(scenario).note : scenario.promptAssociation;
+        const callLinks = scenario.workloadKind === "recorded-history" ? authorship.requestLink(scenario) : null;
+        const association = callLinks ? callLinks.note : scenario.promptAssociation;
         const coverage = scenario.coverageNote === "Recorded Work IQ invocation, not observed Graph HTTP. Result entity/body content excluded. Missing completions and truncated logs are disclosed in the source roster."
             && !scenario.toolCalls?.some(tool => tool.observedGraphHttp)
             ? "These records show Work IQ calls, not Graph traffic or returned content." : scenario.coverageNote;
@@ -7635,6 +7636,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         ];
         const limits = el("div", "reader-record-limits");
         if (association) limits.append(el("p", "", association));
+        if (callLinks?.next) limits.append(el("p", "", callLinks.next));
         if (isSelected && authorship.read(original).actor === "unknown") {
             const version = authorship.savedVersion(original);
             limits.append(el("p", "", `${version === null ? "Author rule version unavailable" : `Saved author rule v${version}`} · View revision ${workspaceState.evidence.revision}`));
@@ -11693,15 +11695,25 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             else link.removeAttribute("aria-current");
         }
     }
-    for (const link of [$("openEvidenceHelp"), ...$("wireHelpView").querySelectorAll("[data-help-topic]")]) {
-        link.addEventListener("click", event => {
-            if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-            event.preventDefault();
-            if (!api.publicationToken()) { navigateAccessShell("help"); return; }
-            const section = link.dataset.helpTopic || "reports";
-            if (workspaceState.route.view === "help" && (workspaceState.route.section || "reports") === section) return;
-            navigate({ view: "help", section, analysisQuery: null });
-        });
+    for (const link of [$("openEvidenceHelp"), ...$("wireHelpView").querySelectorAll("[data-help-topic]")]) link.addEventListener("click", event => openHelpTopic(event, link));
+    function openHelpTopic(event, link) {
+        if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        if (!api.publicationToken()) { navigateAccessShell("help"); return; }
+        const section = link.dataset.helpTopic || "reports";
+        if (workspaceState.route.view === "help" && (workspaceState.route.section || "reports") === section) return;
+        navigate({ view: "help", section, analysisQuery: null });
+    }
+    // An unknown sender says why, then what the person can do, with the Help action when one exists.
+    function senderProblemNote(className, prompt, tag = "p") {
+        const problem = authorship.senderProblem(prompt), note = el(tag, className, `${problem.why} ${problem.next}`);
+        if (problem.action) {
+            const link = el("a", "text-link", problem.action.label);
+            link.href = `/help?topic=${problem.action.topic}`; link.dataset.helpTopic = problem.action.topic;
+            link.addEventListener("click", event => openHelpTopic(event, link));
+            note.append(" ", link);
+        }
+        return note;
     }
     document.querySelectorAll("[data-settings-link]").forEach(node => node.addEventListener("click", event => {
         if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;

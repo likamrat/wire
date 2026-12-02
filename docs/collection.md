@@ -1168,8 +1168,14 @@ reason "WIRE can't read the sender details Copilot saved", so this review is how
 to tell those causes apart. A review that still finds no supported sender doesn't
 add the newer code to them. Version 15 saved that uncoded reason only when a
 canvas layout or more than 65,536 characters of host context stopped the check,
-so the screen says so for those records and notes that saved prompts aren't
-rechecked automatically.
+so the screen says so for those records. An uncoded `invalid-source` saved by an
+older rule means the recorded message didn't fit a supported form and the
+failing detail wasn't kept. Before version 16, a `system-source` prompt wasn't
+checked for another chat's sender frame. The screen names each limit. When the
+sender review can recheck a prompt (an unknown origin saved by an older rule),
+the card and reader add **How to recheck it**, which opens
+**Help > Check who sent a prompt**. Otherwise they say there's nothing to do in
+WIRE.
 
 For example, a prompt already marked unverified by version 10 keeps that label
 after an upgrade, even when every call links directly to it: the links identify

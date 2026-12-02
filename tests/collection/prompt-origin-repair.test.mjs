@@ -431,9 +431,10 @@ test("an origin review explicitly excludes known and unverified authors without 
     assert.deepEqual((await loadBoardState(f.app.context)).evidence, f.state.evidence);
 });
 
-// Rule v15 saved an uncoded unsupported layout only for a canvas or over-bound host context.
-const savedV15Reason = "Copilot attached a canvas or extra context that WIRE's sender check couldn't get past when this was saved. "
-    + "Newer rules read more of these layouts, but saved prompts aren't rechecked automatically.";
+// Older saved rules name what they couldn't check; the reader then offers the recheck that may settle it.
+const savedV15Reason = "When this was saved, WIRE's sender check couldn't get past the canvas or extra context Copilot attached.";
+const savedV15System = "Copilot delivered this itself, and when it was saved WIRE didn't check such messages for another chat's sender.";
+const recheck = " A recheck against the original chat may settle it. How to recheck it";
 
 test("a saved v15 system-delivered prompt with a verified sender frame is repaired through review while unverified controls stay unchanged", async t => {
     const f = await setup(t, "v15-system-sender"), scope = { dataDir: f.app.context.dataDir };
@@ -447,7 +448,7 @@ test("a saved v15 system-delivered prompt with a verified sender frame is repair
     };
     const before = cli("--mode", "list", "--counts-only");
     assert.deepEqual(Object.fromEntries(before.unverifiedReasons.filter(r => r.version === 15).map(r => [r.reason, r.count])),
-        { "Copilot delivered this without saying whether a person or an agent wrote it.": 2, [savedV15Reason]: 1 });
+        { [savedV15System]: 2, [savedV15Reason]: 1 });
     const catalog = cli("--mode", "list"), batch = catalog.batches.find(b => b.origins.includes(target.userPrompt.sourceEventId));
     assert.ok(batch, "A saved v15 system-delivered origin is reviewable under the current classifier");
     assert.deepEqual([...batch.origins].sort(), f.origins.map(o => o.sourceEventId).sort(), "Saved v15 system and format gaps are reviewable");
@@ -485,8 +486,8 @@ test("a saved v15 system-delivered prompt with a verified sender frame is repair
     try {
         const page = await browser.newPage();
         for (const [record, label, reason] of [[target, "Agent prompt", null],
-            [silent, "Sender unclear", "Copilot delivered this without saying whether a person or an agent wrote it."],
-            [unsupported, "Sender unclear", savedV15Reason]]) {
+            [silent, "Sender unclear", savedV15System + recheck],
+            [unsupported, "Sender unclear", savedV15Reason + recheck]]) {
             await page.goto(f.app.runtime().url + "#request?request=" + encodeURIComponent(record.scenarioId));
             const region = page.locator("#contextSidebar").getByRole("region", { name: label, exact: true });
             await expect(region.getByLabel("Exact recorded prompt text")).toHaveText(record.userPrompt.text);
@@ -543,7 +544,7 @@ for (const [variant, version, saved] of [
     const browser = await chromium.launch();
     try {
         const page = await browser.newPage();
-        for (const [record, label, reason] of [[target, "Human prompt", null], [control, "Sender unclear", version === 15 ? savedV15Reason : "WIRE can't read the sender details Copilot saved."]]) {
+        for (const [record, label, reason] of [[target, "Human prompt", null], [control, "Sender unclear", (version === 15 ? savedV15Reason : "WIRE can't read the sender details Copilot saved.") + recheck]]) {
             await page.goto(f.app.runtime().url + "#request?request=" + encodeURIComponent(record.scenarioId));
             const region = page.locator("#contextSidebar").getByRole("region", { name: label, exact: true });
             await expect(region.getByLabel("Exact recorded prompt text")).toHaveText(record.userPrompt.text);

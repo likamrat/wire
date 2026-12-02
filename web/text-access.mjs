@@ -1,5 +1,5 @@
 // Presentation only: callers supply the authorized text, never a lookup for hidden originals.
-export function createTextAccess(ux, presentation, authorship, metadata, messageText) {
+export function createTextAccess(ux, presentation, authorship, metadata, messageText, problemNote) {
     const bindings = new WeakMap();
     const promptReveals = new WeakMap();
     function clearOwnedContent(owner, preserveRootId = false) {
@@ -172,9 +172,10 @@ export function createTextAccess(ux, presentation, authorship, metadata, message
             root.append(header);
         }
         if (complete && subject === "request" && (authorship?.read(source).actor ?? "unknown") === "unknown") {
-            const author = authorship && !contentFirst ? authorNote(authorGap) : document.createElement("span");
+            const author = authorship && !contentFirst ? authorNote(authorGap)
+                : contentFirst && authorship && problemNote ? problemNote(source) : document.createElement("span");
             author.classList.add("reader-state");
-            if (contentFirst || !authorship) author.textContent = authorship ? authorGap : "Sender unclear";
+            if ((contentFirst || !authorship) && !author.textContent) author.textContent = authorship ? authorGap : "Sender unclear";
             (contentFirst ? qualifiers : header).append(author);
         }
         const reading = document.createElement("p");

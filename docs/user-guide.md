@@ -579,6 +579,11 @@ Neither view rereads chats or changes an author. For example, WIRE may not
 recognize the host's message format even when the prompt text and tool result
 were saved. Older records may lack that specific reason.
 
+Each unclear card also says what you can do. When an older WIRE rule saved the
+prompt, **How to recheck it** opens **Help > Check who sent a prompt**, which
+walks through the sender review that rechecks it against the original chat.
+Otherwise the card says there's nothing you can do in WIRE to change it.
+
 ### Resize or maximize the reader
 
 Drag the reader's left edge or use its minus and plus buttons to change its
