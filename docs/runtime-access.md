@@ -93,9 +93,21 @@ random capabilities, TTL and the 128-panel limit still apply.
   grant. A suspended document or one with unresolved work doesn't take this
   path.
 
-**Update and restart** coordinates participants on this instance. It does not
-ask users to check each window. A missing reply is not evidence of an unsaved
-edit; do not release a participant or replay an uncertain restart.
+**Update and restart** installs once on this instance. Windows follow the
+replacement at their original address. A managed reader that has checked for
+unfinished work can stop participating in the restart decision: it first
+guards input locally, then tells its original runtime that it is only reading.
+It still listens for releases. Before an interaction can start an edit, the
+same document must obtain editing permission from that runtime. Once an update
+starts, a new edit can't race it. Sequence numbers keep a delayed reading
+request from retiring a later editing permission. Neither message contains
+field values or authorizes a save.
+
+A lost reading announcement, an unqualified older client or an editing document
+without a confirmed release keeps its interlock. A missing reply is not proof
+that a closed or disconnected editor finished. Resolve real unfinished work in
+its original view; do not replay an uncertain restart. An earlier installation
+doesn't acquire this behavior until it is actually running the new code.
 
 There's no general HTML fallback for other paths, files, APIs or methods. The
 localhost spelling is only an entry redirect for root navigation; fragments stay

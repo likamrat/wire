@@ -202,6 +202,24 @@ test("checking existing views reports unfinished work without preparing, releasi
     assert.deepEqual(calls.map(c => c.action), ["status", "status"]);
 });
 
+test("a delayed reading acknowledgment cannot retire an admitted edit or start one behind cutover", async t => {
+    const { page, post, apply, calls } = await managedFixture(t);
+    const editor = await page(), caller = await page();
+    const mode = (value, sequence) => post("/api/app-update/work-mode", {mode:value, sequence}, editor);
+    assert.equal((await mode("reading", 1)).status, 200);
+    assert.equal((await mode("editing", 3)).status, 200);
+    assert.equal((await mode("reading", 2)).status, 409);
+    const listening = post("/api/app-update/watch", {}, editor), attempt = apply(caller);
+    const { candidate, operation } = await (await listening).json();
+    assert.equal((await post("/api/app-update/readiness", {candidate, operation, hold:"settings"}, editor)).status, 200);
+    assert.equal((await attempt).status, 409);
+    assert.ok(!calls.some(c => c.action === "apply"));
+    assert.equal((await mode("reading", 4)).status, 200);
+    assert.equal((await apply(caller)).status, 200);
+    assert.equal((await mode("editing", 5)).status, 409);
+    assert.equal(calls.filter(c => c.action === "apply").length, 1);
+});
+
 test("a clean opening document may retire only its original live runtime grant", async t => {
     const { page, post, apply, runtime } = await managedFixture(t);
     const cap = await page(), current = await page();

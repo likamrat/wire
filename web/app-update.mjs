@@ -48,6 +48,8 @@ export function mountAppUpdate({ capability, blocked, loadedEntry, runtimeId, fo
     let parked = false, presenceSequence = 0, checkingWake = false, wakeTimer;
     let originalBuild, discoveryTicket, observer, observedToken, deferredAccess, locallyDismissed, rejoining = false;
     let probing = false, nextProbe = 0, installWait = "", attemptedHere, announced;
+    let guardingInput = false, readingConfirmed = false, workRequest, workSequence = 0, workModeSupported = false;
+    const permitsInputClaim = typeof XMLHttpRequest === "function" && document.featurePolicy?.allowsFeature("sync-xhr") !== false;
     const automaticOffer = () => !observer && coordination && state?.automatic && state.installWhenSafeV1 === true
         && state.phase === "available" && state.availableRelease?.commit === state.candidate && sha(state.candidate)
         && !state.autoAttempted && attemptedHere !== state.candidate;
@@ -166,7 +168,10 @@ export function mountAppUpdate({ capability, blocked, loadedEntry, runtimeId, fo
             return;
         }
         if (parked || !state?.supported || expected || manualOnly(state)) return;
-        if (coordination) watchPeers();
+        if (coordination) {
+            guardReading();
+            watchPeers();
+        }
         if (["checking", "preparing", "restarting"].includes(state.phase)) scheduleTimer = setTimeout(() => void run("status"), 2500);
         else if (state.automatic) {
             // Older launchers do not advertise a deadline and still check daily.
@@ -179,6 +184,12 @@ export function mountAppUpdate({ capability, blocked, loadedEntry, runtimeId, fo
     // original address can join the replacement runtime as a browser panel.
     function observeAccess(value, token) {
         deferredAccess = { value, token };
+        if (guardingInput && !busy && !parked && !expected && value.mode === "enforced"
+            && value.readable && token && uuid(value.runtimeId) && value.runtimeId !== runtimeId && !readinessHold(true)) {
+            // This original document had fenced new edits before losing contact.
+            // Join through a fresh normal page; do not manufacture an Apply receipt.
+            reopenParked(); return;
+        }
         if (!readDiscovery || !originalBuild || !discoveryTicket || value.mode !== "enforced" || !uuid(value.runtimeId)
             || value.runtimeId === runtimeId || parked || expected || busy) return;
         if (rejoining && value.state?.wire === "signed-out") {
@@ -277,6 +288,7 @@ export function mountAppUpdate({ capability, blocked, loadedEntry, runtimeId, fo
             if (next.supported && sha(next.installed)) originalBuild ??= next.installed;
             if (next.discoveryTicket) discoveryTicket = next.discoveryTicket;
             coordination ||= next.coordinated === true;
+            workModeSupported ||= next.guardedReadingV1 === true;
             panelVerified = true;
             success = "";
             if (!["auto-check", "status"].includes(action) || state.candidate !== previousCandidate) result = "";
@@ -344,6 +356,53 @@ export function mountAppUpdate({ capability, blocked, loadedEntry, runtimeId, fo
         if (hold) return hold.kind;
         return unfinishedAtSuspension || (!storageAvailable || changingPreferences ? "operation" : "");
     }
+    // Install the input fence before telling this runtime that it need not wait for
+    // the document. No editor contents, account identifiers or commands are sent.
+    function guardReading() {
+        if (!workModeSupported || !permitsInputClaim || readingConfirmed || workRequest || !panelVerified || expected || parked || busy || readinessHold(true)) return;
+        guardingInput = true;
+        const sequence = ++workSequence;
+        workRequest = sequence;
+        void peerRequest("work-mode", {mode:"reading", sequence}, AbortSignal.timeout(5000)).then(reply => {
+            if (workSequence === sequence) readingConfirmed = reply.mode === "reading";
+        }).catch(() => {
+            // Ambiguous delivery: stay guarded. The next normal watch can confirm
+            // reading mode; only an acknowledged edit grant can unlock input.
+        }).finally(() => { if (workRequest === sequence) workRequest = null; });
+    }
+    function protectInput(event) {
+        if (!guardingInput || parked || rejoining || expected || event.target instanceof Node && dialog.contains(event.target)) return;
+        if (event.type === "keydown" && (event.key === "F5" || (event.ctrlKey || event.metaKey) && ["r","w","l","t"].includes(event.key.toLowerCase()))) return;
+        if (event.target.closest?.("#settingsAppUpdate,#appUpdateApply,#releaseReaderApply")) return;
+        if (event.type === "focusin" && !event.target.matches?.("input,textarea,select,[contenteditable=true]")) return;
+        // The first edit-capable gesture must either run *once*, in this event, or
+        // not run at all. Never replay a keystroke, confirmation or clipboard event.
+        const sequence = ++workSequence;
+        const request = new XMLHttpRequest();
+        try {
+            request.open("POST", "/api/app-update/work-mode", false);
+            request.setRequestHeader("Content-Type","application/json");
+            request.setRequestHeader("X-Board-Capability",capability);
+            request.send(JSON.stringify({mode:"editing", sequence}));
+            if (request.status === 200 && JSON.parse(request.responseText).mode === "editing") {
+                guardingInput = readingConfirmed = false; workRequest = null;
+                return;
+            }
+        } catch { /* No acknowledgment is not permission to start an edit. */ }
+        event.preventDefault(); event.stopImmediatePropagation();
+        if (event.type === "focusin") event.target.blur();
+        feedback = "WIRE could not open this view for editing. No action was started.";
+        render();
+        const message = $("message");
+        message.textContent = feedback; message.hidden = false;
+    }
+    for (const type of ["focusin","pointerdown","auxclick","click","keydown","beforeinput","input","compositionstart","paste","drop","submit","change","popstate","hashchange"])
+        window.addEventListener(type, protectInput, true);
+    // Re-assess after a completed interaction, not merely because the tab went
+    // quiet. Focus in an editor, unfinished owner work and uncertain receipts hold.
+    for (const type of ["click", "keyup", "focusout", "change"]) window.addEventListener(type, () => {
+        if (workModeSupported && !guardingInput) requestAnimationFrame(guardReading);
+    }, true);
     function showPeerStatus() {
         if (!peerStatus || busy) return;
         const next = peerStatus;
@@ -432,6 +491,7 @@ export function mountAppUpdate({ capability, blocked, loadedEntry, runtimeId, fo
     }
     async function watchPeers() {
         if (parked || peerWatch || peerTimer || expected || !coordination || !panelVerified) return;
+        guardReading();
         const controller = new AbortController(), generation = lifetime;
         peerWatch = controller;
         void considerInstall();
@@ -524,6 +584,7 @@ export function mountAppUpdate({ capability, blocked, loadedEntry, runtimeId, fo
                         fence("Update status does not confirm the running build. Check restart status before continuing.", true); return;
                     }
                     state = confirmed; panelVerified = true; coordination ||= confirmed.coordinated === true;
+                    workModeSupported ||= confirmed.guardedReadingV1 === true;
                     originalBuild = confirmed.installed; discoveryTicket = confirmed.discoveryTicket;
                     finish(confirmed.installedRelease ? `WIRE updated to ${confirmed.installedRelease.tag}` : confirmed.packageVersion ? `WIRE updated to v${confirmed.packageVersion}` : "WIRE updated", true);
                     return;

@@ -1066,27 +1066,49 @@ test(discoveryOnly ? "open WIRE tabs discover a stable release published after t
             assert.equal((await health()).runtimeId, starter.runtimeId);
             await expect(analyze.getByRole("dialog", { name: "Updating WIRE. Back shortly." })).toHaveCount(0);
             const applyResponse = () => settings.waitForResponse(r => r.url() === url + "api/app-update" && r.request().postDataJSON()?.action === "apply");
-            // The peer received the offer, but the server did not receive its acknowledgment.
-            await analyze.route("**/api/app-update/readiness", route => route.abort(), { times: 1 });
-            const refused = applyResponse();
+            const editorContext = await browser.newContext(), editor = await editorContext.newPage();
+            await editor.goto(url + "settings?section=connection");
+            const pathField = editor.locator("#sourceSessions");
+            await expect(pathField).toHaveValue(cfg.sessionRoot);
+            const originalPath = await pathField.inputValue(), unsent = originalPath + "-unsent";
+            await pathField.fill(unsent);
+            await expect(editor.locator("#cancelSource")).toBeVisible();
+            // This original editor, unlike a missing notification listener, owns
+            // nonrecoverable work. Its content must not cross the restart boundary.
+            const refusal = applyResponse();
             await install.click();
-            for (const page of [settings, analyze]) {
-                await expect(page.getByRole("dialog", { name: "Updating WIRE. Back shortly." })).toBeVisible();
-                await expect(page.locator("#appUpdateHint")).toBeHidden();
-            }
-            const refusal = await refused;
-            assert.equal(refusal.status(), 409);
-            const { error } = await refusal.json();
-            assert.match(error, /did not confirm it was ready/);
-            await expect(settings.locator("#appUpdateStatus")).toContainText(error);
-            await expect(analyze.locator("#appUpdateNotice")).toBeVisible({ timeout: 12000 });
-            await expect(analyze.locator("#appUpdateDetail")).toHaveText(error);
+            const blocked = await refusal;
+            assert.equal(blocked.status(), 409);
+            assert.match((await blocked.json()).error, /Settings edit/);
+            await expect(pathField).toHaveValue(unsent);
             assert.equal((await health()).runtimeId, starter.runtimeId);
-            const applied = applyResponse();
+            await editor.locator("#cancelSource").click();
+            await expect(pathField).toHaveValue(originalPath);
+            // This third browser context disappears without a clean departure. Neither
+            // surviving window can speak for it, and neither should require its vote.
+            const departed = await browser.newContext(), former = await departed.newPage();
+            await Promise.all([former.waitForRequest("**/api/app-update/watch"), former.goto(url + "settings")]);
+            await expect(former.locator("#workspace")).toHaveAttribute("aria-busy","false");
+            await expect(former.locator("#settingsAppUpdate")).toBeEnabled();
+            await departed.setOffline(true);
+            await departed.close();
+            const disconnected = await browser.newContext(), returning = await disconnected.newPage();
+            await returning.goto(url + "settings");
+            await expect(returning.locator("#workspace")).toHaveAttribute("aria-busy","false");
+            await expect(returning.locator("#settingsAppUpdate")).toBeEnabled();
+            await disconnected.setOffline(true);
+            const starts = stdout.match(/WIRE ready at /g).length;
+            let applies = 0;
+            context.on("request", r => {
+                if (r.url() === url + "api/app-update" && r.postDataJSON()?.action === "apply") applies++;
+            });
+            const applied = analyze.waitForResponse(r => r.url() === url + "api/app-update" && r.request().postDataJSON()?.action === "apply");
             const proof = process.env.WIRE_APP_UPDATE_PROOFS;
             if (proof) await mkdir(proof, { recursive: true });
             await analyze.setViewportSize({ width: 390, height: 844 });
-            await install.click();
+            await analyze.locator("#appUpdateApply").click();
+            const response = await applied;
+            assert.equal(response.status(), 200, (await response.json()).error);
             for (const [page, layout] of [[settings, "desktop"], [analyze, "narrow"]]) {
                 const progress = page.locator("#appUpdateFence");
                 await expect(progress.getByRole("status")).toHaveText("Updating WIRE. Back shortly.", {useInnerText:true});
@@ -1099,8 +1121,6 @@ test(discoveryOnly ? "open WIRE tabs discover a stable release published after t
                 await expect(page.locator("#appUpdateNotice[data-updated]")).toHaveCount(0);
                 if (proof) await page.screenshot({path: path.join(proof, `updating-${layout}.png`)});
             }
-            const response = await applied;
-            assert.equal(response.status(), 200, (await response.json()).error);
             const updated = `WIRE updated to v${pkg.version}`;
             for (const page of [settings, analyze]) {
                 const notice = page.getByRole("complementary", { name: updated });
@@ -1108,12 +1128,20 @@ test(discoveryOnly ? "open WIRE tabs discover a stable release published after t
                 await expect(notice.locator('[data-icon-role="result-success"]')).toBeVisible();
                 await expect(notice.getByRole("button")).toHaveCount(1);
             }
+            await expect(editor.locator("#appUpdateHeading")).toHaveText(updated, {timeout:120000});
+            await editorContext.close();
+            await disconnected.setOffline(false);
+            await expect(returning.locator("html")).toHaveAttribute("data-wire-fixture-build", "updated", {timeout:30000});
+            await expect(returning.locator("#appUpdateVersion")).toHaveText(`WIRE v${pkg.version}`);
+            await disconnected.close();
             assert.deepEqual([settings.url(), analyze.url()], destinations);
             await expect(settings.locator('[data-settings-section="general"]')).toBeVisible();
             await expect(analyze).toHaveTitle("Analyze | WIRE");
             await expect(analyze.locator("#workspace")).toBeVisible();
             const after = await health();
             assert.equal(after.build, tip); assert.notEqual(after.runtimeId, starter.runtimeId);
+            assert.equal(applies, 1);
+            assert.equal(stdout.match(/WIRE ready at /g).length, starts + 1);
             assert.notEqual(after.clientEntry, starter.clientEntry);
             for (const page of [settings, analyze]) await expect(page.locator("html")).toHaveAttribute("data-wire-fixture-build", "updated");
             await expect(settings.locator("#appUpdateAuto")).toBeChecked();
@@ -1161,7 +1189,7 @@ test(discoveryOnly ? "open WIRE tabs discover a stable release published after t
             cap = await getPage();
             assert.ok(await post("api/report/open", { bundleId: bundle.bundleId }));
             await verifyPreserved();
-            t.diagnostic(`${windows ? "Microsoft Edge Stable" : "Chromium"} ${browser.version()}, two windows at ${url}: one refusal, one restart; both destinations and the original store preserved.`);
+            t.diagnostic(`${windows ? "Microsoft Edge Stable" : "Chromium"} ${browser.version()}, two windows at ${url}: one Apply and one restart despite a destroyed third context; both destinations and the original store preserved.`);
         } finally { await browser.close(); }
         return;
     }
