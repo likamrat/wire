@@ -998,15 +998,27 @@ their original reason.
 
 ### Prompt authorship
 
-Prompt authorship comes from supported host provenance, not the `user.message`
-role or the wording.
+Every prompt has a sender: Human or Agent. A prompt whose sender WIRE can't
+read is a WIRE defect, never a third sender. WIRE counts it, shows it as a WIRE
+problem on its card, reader, Prompt authors widget and Trends, and never
+defaults it to Human or Agent.
+
+The sender comes from Copilot's own record, not the `user.message` role or the
+wording. From version 24, when the layout checks below stop, Copilot's markers
+decide. An agent, schedule, automation, skill or `system` source, the
+agent-authored or continuation flag, or an agent reply that caused the message
+(`causalDependencies`) makes an **Agent prompt**. A message with none of these
+is a **Human prompt**. A host-added sender frame WIRE can't validate, a command
+source, an agent-created chat's first message without its kickoff and an
+unrecognized source value stay WIRE defects.
 
 - Host-added image references must match the event's attachment metadata. They
   don't supply an author themselves.
-- Reading saved activity never rereads original author envelopes.
-- Correcting an already-qualified unverified author needs a separately reviewed,
-  bounded original-event lookup and repair. The image-envelope classifier
-  doesn't trigger that repair automatically.
+- While collection is on, WIRE rechecks every saved prompt whose sender an
+  older rule couldn't read against its original Copilot record, whatever its
+  age, within the usual bounded reads per chat, and saves what the current rule
+  reads. A sender already read as Human or Agent isn't reopened. A prompt whose
+  original is no longer available stays a defect.
 - Literal image-reference examples in the original prompt, or a supported canvas
   attachment, stay content, not host provenance.
 
@@ -1068,8 +1080,9 @@ the sender, call or result. The prompt identity, text and time and all existing
 call facts must match. A request replayed from a checkpoint doesn't repair
 history.
 
-If copies of a single message name conflicting senders, the sender stays unclear
-even when the timestamp and original text agree.
+If copies of a single message name conflicting senders, WIRE can't read the
+sender and counts the prompt as a defect, even when the timestamp and original
+text agree.
 
 #### Host framing that isn't sender evidence
 
@@ -1131,9 +1144,10 @@ override the current owner.
 
 #### Classifier versions
 
-Each version covers newly consumed originals only. Installing a version doesn't
-reopen or relabel already-qualified records or compact checkpoints; those copies
-need a separately approved, source-qualified repair.
+Each version covers newly consumed originals. From version 24, the automatic
+recheck also reads the original of every saved prompt an older version couldn't
+read. A sender already read as Human or Agent isn't reopened or relabeled;
+correcting one needs a separately approved, source-qualified repair.
 
 | Version | Adds |
 | --- | --- |
@@ -1153,6 +1167,7 @@ need a separately approved, source-qualified repair.
 | 21 | A large open canvas no longer hides a supported sender. Version 18 reads known frames after the original whole and keeps their contents opaque, but the 65,536-character bound still counted them, so a Copilot app message with the validated direct-message reference and a large canvas stayed **Sender unclear** (`host-context-bound-v1`). Now only the host context before the original is bounded on that path: the reference still makes it a **Human prompt** and a verified cross-chat sender frame still makes it an **Agent prompt**. Without that evidence, a large canvas keeps `host-context-bound-v1`, and system delivery, unrecognized frames and conflicting sender claims are unchanged. |
 | 22 | A system-delivered message whose model text WIRE couldn't check now keeps that reason as `delivery-layout-v1` rather than reading as if Copilot recorded no sender. Earlier versions saved only `system-source`, so the card said **Copilot delivered this without saying whether a person or an agent wrote it.** The author stays unclear and the delivery still joins an open request under the version 20 grouping rule. Saved reports keep the established `system-source` without the code. |
 | 23 | A canvas's size no longer decides the sender. When the canvas immediately follows the original and WIRE reads it whole with opaque contents, it doesn't count toward the 65,536-character bound, with or without the direct-message reference. Before, the same timestamped message was a **Human prompt** with a small canvas and **Sender unclear** (`host-context-bound-v1`) with a large one. Host context before the original stays bounded, and canvas layouts WIRE doesn't recognize keep `canvas-layout-v1`. |
+| 24 | Every prompt is Human or Agent. When the layout checks stop, Copilot's own markers decide (see [Prompt authorship](#prompt-authorship)): a `system` source is Copilot sending the message itself (**Agent prompt**), a `skill-<name>` source is skill instructions Copilot added (**Agent prompt**), and a message with no agent, automation, system or continuation marker is a **Human prompt**. Earlier versions left these unread when a canvas, notification or steering layout didn't match exactly. The automatic recheck now covers every older unread basis (`missing-source`, `invalid-source`, `unsupported-source`, `system-source`, `conflicting-source`) with no collection-window limit, and saves the original's reading directly. An unvalidated sender frame, a command source and the other cases in [Prompt authorship](#prompt-authorship) stay WIRE defects. Reports prepared from this version (presentation `senderVersion: 1`) name an unread sender as a WIRE problem instead of an author; saved reports keep their wording. |
 
 Both version 13 fields are defined in the
 [Copilot session event schema](https://github.com/microsoft/copilot-sdk/blob/2dfe56f7a205e0a4f13b6c02fc36afeb035650eb/nodejs/src/generated/session-events.ts#L7281).
@@ -1171,17 +1186,16 @@ canvas layout or more than 65,536 characters of host context stopped the check,
 so the screen says so for those records. An uncoded `invalid-source` saved by an
 older rule means the recorded message didn't fit a supported form and the
 failing detail wasn't kept. Before version 16, a `system-source` prompt wasn't
-checked for another chat's sender frame. The screen names each limit. When the
-sender review can recheck a prompt (an unknown origin saved by an older rule),
-the card and reader add **Open the recheck steps in Help**, which opens
-**Help > Check who sent a prompt**. Otherwise they say nothing in WIRE can
-change it.
+checked for another chat's sender frame. The card and reader name each limit as
+a WIRE problem and say whether WIRE will recheck the prompt automatically (an
+older rule's reading whose original is still available) or counts it as a
+defect to fix.
 
-For example, a prompt already marked unverified by version 10 keeps that label
-after an upgrade, even when every call links directly to it: the links identify
-the request, not its author. Already-qualified prompts aren't reopened or updated
-on startup. To correct a retained author, review that original through the
-procedure below rather than refreshing the chat.
+Direct call links identify the request, not its author: a prompt an older
+version couldn't read isn't made Human by its calls' links. From version 24 the
+automatic recheck reads its original instead. To correct a sender already read
+as Human or Agent, review that original through the procedure below rather than
+refreshing the chat.
 
 ### Prompt origin reader compatibility
 

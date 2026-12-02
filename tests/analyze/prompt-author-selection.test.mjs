@@ -139,7 +139,7 @@ test("one originating author is resolved before filters and shared by cards, cou
     });
     assert.ok(bundle.snapshot.records.every(record =>
         record.prompts.find(prompt => prompt.kind === "origin").authorship.actor === "unknown"));
-    assert.match(bundle.files["product-report.html"], /Author not verified/);
-    assert.match(bundle.files["product-report.md"], /Author not verified/);
+    assert.match(bundle.files["product-report.html"], /WIRE couldn(?:'|&#39;)t read who sent this prompt\. This is a problem in WIRE, not your data\./);
+    assert.match(bundle.files["product-report.md"], /WIRE couldn(?:'|&#39;)t read who sent this prompt\. This is a problem in WIRE, not your data\./);
     assert.deepEqual(records, before);
 });

@@ -750,7 +750,7 @@ test("an existing retained kickoff gains author metadata without rewinding curso
     await exports.review("invented-panel", preview.previewId, true);
     const saved = await exports.confirm("invented-panel", preview.previewId, true);
     const frozenFiles = Object.values(saved.bundle.files), frozenBytes = await Promise.all(frozenFiles.map(file => readFile(file)));
-    assert.match(preview.previewHtml, /Author not verified/);
+    assert.match(preview.previewHtml, /WIRE couldn(?:'|&#39;)t read who sent this prompt\. This is a problem in WIRE, not your data\./);
     await app.runtime().collector.collectNow();
     const after = await loadBoardState(app.context), afterIndex = JSON.parse(await readFile(indexPath, "utf8"));
     assert.deepEqual(after.evidence.find(record => record.scenarioId === app.cases[0].scenarioId).userPrompt.authorship,

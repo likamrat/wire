@@ -1341,9 +1341,12 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 readerSections?.reveal(reading);
                 const parentDisclosure = reading.closest("details.reader-returned-facts");
                 if (parentDisclosure) parentDisclosure.open = true;
-                contextBody.scrollTop = entry.focus === "prompt" ? 0
-                    : contextBody.scrollTop + reading.getBoundingClientRect().top - contextBody.getBoundingClientRect().top
-                        - (entry.focus === "activity" ? 0 : timingInset(reading));
+                const offset = node => contextBody.scrollTop + node.getBoundingClientRect().top - contextBody.getBoundingClientRect().top;
+                let top = entry.focus === "prompt" ? 0 : offset(reading) - (entry.focus === "activity" ? 0 : timingInset(reading));
+                // Opening on the calls still shows a WIRE problem about who sent the prompt above them.
+                const senderProblem = entry.focus === "activity" && $("selectedContext")?.closest("[data-reader-section]")?.querySelector(".reader-sender-problem");
+                if (senderProblem) top = Math.min(top, offset(senderProblem) - timingInset(senderProblem));
+                contextBody.scrollTop = top;
                 reading.tabIndex = -1;
                 reading.focus({ preventScroll: true });
                 return;
@@ -1382,7 +1385,13 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             : (workspaceState.route.completedCalls || workspaceState.route.failedCalls) && contextBody.querySelector('[data-reader-section="activity"] .reader-section-heading');
         const anchor = $("selectedCall") || $("unavailableCall") || completedHeading || $("selectedContext")?.closest("[data-reader-section]") || $("selectedContext");
         readerSections?.reveal(anchor);
-        contextBody.scrollTop = anchor ? contextBody.scrollTop + anchor.getBoundingClientRect().top - contextBody.getBoundingClientRect().top - timingInset(anchor) : 0;
+        let anchorTop = anchor ? contextBody.scrollTop + anchor.getBoundingClientRect().top - contextBody.getBoundingClientRect().top - timingInset(anchor) : 0;
+        // Opening on the calls still shows a WIRE problem about who sent the prompt above them.
+        const senderProblem = completedHeading && anchor === completedHeading
+            && $("selectedContext")?.closest("[data-reader-section]")?.querySelector(".reader-sender-problem");
+        if (senderProblem) anchorTop = Math.min(anchorTop, contextBody.scrollTop + senderProblem.getBoundingClientRect().top
+            - contextBody.getBoundingClientRect().top - timingInset(senderProblem));
+        contextBody.scrollTop = anchorTop;
         if (completedHeading) completedHeading.tabIndex = -1;
         const target = workspaceState.route.call ? $("selectedCall") || $("unavailableCall") : completedHeading || $("unavailableCall") || $("contextSidebarTitle");
         (target || $("contextSidebarTitle")).focus({ preventScroll: true });
