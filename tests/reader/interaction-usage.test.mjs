@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { firstUsageDays, recordedUsage, usageMembers, usageSummary, usageQuestionGroups } from "../../lib/interaction-usage.mjs";
 import { createUsageReading } from "../../web/usage-reading.mjs";
-import { modelRequestKey, recoveredUsageStamp, responseProgress, retainedReceiptContext, retainedUsage, retainToolTokens, retainUsageReceipt, revisitsUsage, toolTokenReadings, usageMatcherEvents } from "../../lib/usage-receipts.mjs";
+import { modelRequestKey, recoveredUsageStamp, responseProgress, withAnswer, retainedReceiptContext, retainedUsage, retainToolTokens, retainUsageReceipt, revisitsUsage, toolTokenReadings, usageMatcherEvents } from "../../lib/usage-receipts.mjs";
 import { retainInteractionModelMetadata } from "../../lib/interaction-model.mjs";
 import { qualifiedResultPaths } from "../../lib/history.mjs";
 import { indexedUsage, indexedTurnChange, readUsageIndex } from "../../lib/copilot-usage-index.mjs";
@@ -494,6 +494,11 @@ test("only the model request that wrote the final answer measures the answer; th
     const [member] = usageMembers([{ ...copy("a"), usageCalls:calls }, { ...copy("b"), usageCalls:saved }]);
     assert.equal(member.usage.total,66); assert.equal(member.usage.answer,null,"Copies that disagree only about the answer keep the total, not an answer");
     const indexed = calls.map(c => ({ ...c, answer:undefined, source:"copilot-usage-index" }));
+    // Reading the chat again adds only the flag, and only to the identical charges.
+    assert.deepEqual(withAnswer(saved,calls),calls);
+    for (const fresh of [calls.map(c => c.answer ? { ...c, tokens:{ ...c.tokens, output:c.tokens.output + 1 } } : c), calls.slice(1), saved])
+        assert.equal(withAnswer(saved,fresh),null);
+    assert.equal(withAnswer(calls,calls),null); assert.equal(withAnswer(indexed,calls),null);
     assert.equal(recordedUsage(indexed).answer,null,"The app's usage records don't say which request wrote the answer");
     // A count saved before the answer was marked links it through the measured final answer's own model request.
     const timed = { ...copy("c"), usageCalls:saved, responseTiming:{ status:"measured", promptEventId:"prompt", finalEventId:"reply-3" },
