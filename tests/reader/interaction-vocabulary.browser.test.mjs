@@ -172,9 +172,7 @@ test("Analyze widget links explain the mark and open its exact calls or originat
         assert.doesNotMatch(page.url(), /gpt-5|model-request/);
         await back(link);
     }
-    const zeroAuthor = page.locator('[data-breakdown=authors] [data-prompt-actor=unknown] a');
-    await keyOpen(zeroAuthor); await expect(page.locator("#chartReferenceTopicTitle")).toContainText(/prompt|author/i);
-    await back(zeroAuthor);
+    await expect(page.locator('[data-breakdown=authors] [data-prompt-actor=unknown]'), "Prompt authors has no third sender row").toHaveCount(0);
     const total = page.locator(".percentage-total-link");
     await keyOpen(total); await expect(summary).toContainText("5 matching tool calls"); await expect(matches).toHaveCount(5);
     await back(total);
@@ -422,7 +420,7 @@ test("one author/service vocabulary and Asked Copilot color survive cards, reade
     await page.evaluate(() => document.fonts.ready);
     await expect(card("automatic").locator(".request-card-author")).toHaveText("Agent prompt (automatic continuation)");
     await expect(card("automatic")).toContainText("Work continued without a new message.");
-    await expect(card("unknown").locator(".request-card-author")).toHaveText("Sender unclear (automatic continuation)");
+    await expect(card("unknown").locator(".request-card-author")).toHaveText("Prompt (automatic continuation)");
     await expect(card("unknown").locator(".request-card-author")).toHaveAttribute("data-prompt-actor", "unknown");
     await expect(card("copilot")).not.toContainText("Not shown");
     await expect(card("copilot").locator(".service-availability")).toHaveCount(0);
@@ -477,5 +475,5 @@ test("one author/service vocabulary and Asked Copilot color survive cards, reade
     await page.locator('#workspace[aria-busy="false"]').waitFor();
     await expect(page.locator(".request-card-open")).toHaveCount(1);
     await expect(card("automatic")).toBeVisible();
-    assert.deepEqual(await page.locator("#promptAuthorFilter option").evaluateAll(nodes => nodes.map(node => node.value)), ["user", "agent", "unknown"]);
+    assert.deepEqual(await page.locator("#promptAuthorFilter option").evaluateAll(nodes => nodes.map(node => node.value)), ["user", "agent"]);
 });

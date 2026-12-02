@@ -801,7 +801,7 @@ for (const [frontend,width] of [["react",1360],["bundled",390]]) test(`${fronten
     await page.goto(new URL(`/compare?aFrom=${day(4)}&aTo=${day(3)}&bFrom=${day(2)}&bTo=${day(1)}`,runtime.url).href);
     await selectActivityOption(page,"compareUsagequestion","author");
     const compared=page.getByRole("table",{name:"Recorded tokens by group"}).getByRole("row",{name:/Human/});
-    await expect(compared).toContainText("63,000"); await expect(compared).toContainText("12,000");
+    await expect(compared).toContainText("63,000"); await expect(compared).toContainText("42,500");
     await capture("compare-author",compared);
     await expect(page.locator(".compare-usage")).not.toContainText(/cost|price|\$/i);
     const paired=page.waitForResponse(r=>r.url().endsWith("/api/preview"));
@@ -809,7 +809,7 @@ for (const [frontend,width] of [["react",1360],["bundled",390]]) test(`${fronten
     const pairedResponse=await paired, pair=await pairedResponse.json();
     assert.equal(pairedResponse.status(),200,pair.error);
     assert.equal(pair.snapshot.usageFacts.cohorts.baseline.groups.find(g=>g.label==="Human").total,63000);
-    assert.equal(pair.snapshot.usageFacts.cohorts.later.groups.find(g=>g.label==="Human").total,12000);
+    assert.equal(pair.snapshot.usageFacts.cohorts.later.groups.find(g=>g.label==="Human").total,42500);
     await page.goto(new URL("/reports",runtime.url).href);
     await page.locator("#reportCustomSetup").click();
     await selectActivityOption(page,"reportUsagequestion","tool");
@@ -880,7 +880,7 @@ test("Trends opens one measured prompt and Compare uses each original once per p
     const day=n=>new Date(Date.now()-n*86400000).toISOString().slice(0,10);
     await page.goto(new URL(`/compare?aFrom=${day(4)}&aTo=${day(3)}&bFrom=${day(2)}&bTo=${day(1)}`,runtime.url).href);
     const sizes=page.getByRole("table",{name:"Median size of retained original prompts"});
-    await expect(sizes.getByRole("row",{name:/Human/}).getByRole("cell")).toHaveText(["12 bytes (2 of 2 measured)","16 bytes (2 of 2 measured)","+4 bytes"]);
+    await expect(sizes.getByRole("row",{name:/Human/}).getByRole("cell")).toHaveText(["12 bytes (2 of 2 measured)","16 bytes (3 of 3 measured)","+4 bytes"]);
     await expect(sizes.getByRole("row",{name:/Sender unclear/})).toHaveCount(0);
 });
 
