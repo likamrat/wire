@@ -87,31 +87,32 @@ test("each call without a usable result says what happened, why and what to do, 
     await page.locator('#workspace[aria-busy="false"]').waitFor();
     const card = name => page.locator("#activityList article").filter({ hasText: name });
 
-    const files = card(chats.files.prompt);
-    const problem = files.locator(".card-problem-area");
-    await expect(files).toContainText("Calls #1–2 · workiq-fetch_blob");
-    await expect(problem).toContainText("WIRE couldn’t read these calls’ results. They may be in this chat’s history entries over 1 MiB");
+    const files = card(chats.files.prompt), problemOf = node => node.locator(".problem-message");
+    // The chip's arrow follows words that say what it opens.
+    await expect(files.locator("a.card-outcome")).toContainText("Open Calls #1–2 · workiq-fetch_blob");
+    const problem = problemOf(files);
+    await expect(problem).toContainText("WIRE couldn’t read the results of Calls #1–2 · workiq-fetch_blob.");
+    await expect(problem).toContainText("This chat’s Copilot history has 2 entries over 1 MiB");
+    await expect(problem).toContainText("Nothing changes until you confirm.");
     const look = files.getByRole("button", { name: "Look for these results again" });
     await expect(look).toBeVisible();
-    await expect(card(chats.plan.prompt).locator(".card-problem-area"))
-        .toContainText("Copilot didn’t record a result for this call. WIRE read the whole chat, so there’s nothing more to recover.");
-    await expect(card(chats.plan.prompt).getByRole("button")).toHaveCount(0);
-    await expect(card(chats.folder.prompt).locator(".card-problem-area"))
-        .toContainText("The tool reported a failure, but WIRE couldn’t read the error it sent, so the reason wasn’t saved.");
+    const plan = card(chats.plan.prompt), folder = card(chats.folder.prompt);
+    await expect(problemOf(plan)).toContainText("Copilot didn’t record a result for Call #1 · workiq-ask.");
+    await expect(problemOf(plan)).toContainText("There’s nothing more for WIRE to recover.");
+    await expect(plan.getByRole("button")).toHaveCount(0);
+    await expect(folder.locator("a.card-outcome")).toContainText("Open Call #1 · workiq-fetch");
+    await expect(problemOf(folder)).toContainText("Call #1 · workiq-fetch failed.");
+    await expect(problemOf(folder)).toContainText("WIRE couldn’t read the error it sent, so the reason wasn’t saved.");
 
     const capture = async name => { if (shots) await page.screenshot({ path: path.join(shots, name + ".png"), fullPage: false }); };
-    for (const palette of ["petrol", "linen", "blue", "field", "midnight"]) for (const theme of ["light", "dark"]) {
+    for (const theme of ["light", "dark"]) {
         await chooseTheme(page, theme);
-        await page.evaluate(value => { document.documentElement.dataset.evidencePalette = value; }, palette);
-        await files.scrollIntoViewIfNeeded();
-        if (shots) await files.screenshot({ path: path.join(shots, `card-unread-${palette}-${theme}.png`) });
-        if (shots && palette === "petrol") {
-            await card(chats.plan.prompt).screenshot({ path: path.join(shots, `card-none-${theme}.png`) });
-            await card(chats.folder.prompt).screenshot({ path: path.join(shots, `card-failure-marker-${theme}.png`) });
+        for (const [name, node] of [["unread", files], ["none", plan], ["failure-marker", folder]]) {
+            await node.scrollIntoViewIfNeeded();
+            if (shots) await node.screenshot({ path: path.join(shots, `card-${name}-${theme}.png`) });
         }
     }
     await chooseTheme(page, "light");
-    await page.evaluate(() => { document.documentElement.dataset.evidencePalette = "petrol"; });
 
     // Keyboard: the action is a real button, reached with Tab from the outcome link, with a visible focus ring.
     await files.locator("a.card-outcome").focus();
@@ -144,7 +145,7 @@ test("each call without a usable result says what happened, why and what to do, 
     await page.reload();
     await page.locator('#workspace[aria-busy="false"]').waitFor();
     await expect(files).toContainText("Call #2 · workiq-fetch_blob");
-    await expect(files.locator(".card-problem-area")).toContainText("WIRE couldn’t read this call’s result.");
+    await expect(problemOf(files)).toContainText("WIRE couldn’t read the result of Call #2 · workiq-fetch_blob.");
     if (shots) await files.screenshot({ path: path.join(shots, "card-after-restore.png") });
 
     await files.getByRole("link", { name: /without a recorded result/ }).click();

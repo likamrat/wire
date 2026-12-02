@@ -188,7 +188,7 @@ test("Analyze explains a generic managed retrieval error and its reader preserve
     const page = await browser.newPage();
     await page.goto(app.runtime.url);
     const card = page.locator("#activityList article").filter({ hasText: "Find the workshop notes." });
-    const link = card.getByRole("link", { name: "1 tool call failed", exact: true });
+    const link = card.getByRole("link", { name: /^1 tool call failed/ });
     await expect(link).toBeVisible();
     await expect(card).toContainText("Search requested");
     const reason = "Work IQ reported InternalError. The saved error doesn’t say why the search stopped.";
@@ -341,8 +341,8 @@ test("a large Work IQ connector result is collected, and a result WIRE couldn't 
         await expect(row).not.toContainText("The call may have finished");
         await page.goBack();
     };
-    await read(prompts[0], ["2 entries over WIRE’s 1 MiB reading limit", "Read history again"]);
-    await read(prompts[1], ["found no result for this call: Copilot hasn’t recorded one"]);
+    await read(prompts[0], ["This chat’s Copilot history has 2 entries over 1 MiB", "Look for this result again"]);
+    await read(prompts[1], ["WIRE read all of this chat’s saved history and found no result."]);
 });
 
 test("current reader keeps succeeded, partial and unknown results with their call ordinals", { timeout: 15000 }, async t => {
