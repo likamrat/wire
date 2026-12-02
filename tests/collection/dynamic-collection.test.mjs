@@ -564,7 +564,7 @@ test("history compatibility: with its own approval, an older journal without rec
 });
 // Two app prompts with the same text, each metered from its own indexed turn, then enough later prompts that
 // the original journal exchanges leave WIRE's retained context.
-async function sameTextIndexedChat(t, { texts = ["Summarize the invented launch notes.", "Summarize the invented launch notes."], amounts = [[5000, 100], [5000, 100]] } = {}) {
+async function sameTextIndexedChat(t, { texts = ["Summarize the invented launch notes.", "Summarize the invented launch notes."], amounts = [[5000, 100], [5000, 100]], retainedRounds=false } = {}) {
     const app = await installation(t, { profile: true }), id = app.session();
     const index = new DatabaseSync(path.join(app.root, "session-store.db"));
     app.cleanup.push(() => index.close());
@@ -584,6 +584,8 @@ async function sameTextIndexedChat(t, { texts = ["Summarize the invented launch 
         index.prepare("INSERT INTO assistant_usage_events (session_id,turn_index,agent_id,model,input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,created_at) VALUES (?,?,NULL,'gpt-4.1',?,?,0,0,?)")
             .run(id, turn, input, output, rowAt(ex));
     }
+    if(retainedRounds) index.prepare("INSERT INTO assistant_usage_events (session_id,turn_index,agent_id,model,input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,created_at) VALUES (?,0,'invented-worker','gpt-4.1',270,30,0,0,?)")
+        .run(id,new Date(base+45000).toISOString());
     const file = await logFor(app, id, [...first, ...second]);
     let collector = await createCollector(app.context, { timers: false });
     app.cleanup.push(() => collector.close());
@@ -597,13 +599,14 @@ async function sameTextIndexedChat(t, { texts = ["Summarize the invented launch 
     const counted = await read();
     // Later independent prompts push both original exchanges out of the retained context.
     let clock = base + 60000;
-    await appendFile(file, Array.from({ length: 400 }, (_, n) => JSON.stringify({ ...event("user.message", { content: `Invented later note ${n}.`, delivery: "idle" }),
+    if(!retainedRounds) await appendFile(file, Array.from({ length: 400 }, (_, n) => JSON.stringify({ ...event("user.message", { content: `Invented later note ${n}.`, delivery: "idle" }),
         timestamp: new Date(clock += 100).toISOString() }) + "\n").join(""));
     await collector.collectNow();
     const checkpoint = JSON.parse(await readFile(path.join(app.context.dataDir, "collector", JSON.parse(await readFile(path.join(app.context.dataDir, "collector", "index.json"), "utf8")).fingerprint, `${id}.json`), "utf8"));
     const agedOut = ![...first, ...second].some(e => checkpoint.events.some(r => r.id === e.id));
     const touch = async () => { await appendFile(file, JSON.stringify({ ...event("session.info", { infoType: "note", message: "invented" }), timestamp: new Date(clock += 100).toISOString() }) + "\n"); await collector.collectNow(); };
-    return { app, id, index, counted, agedOut, read, touch, restart: async () => { await collector.close(); collector = await createCollector(app.context, { timers: false }); app.cleanup.push(() => collector.close()); } };
+    const enable = async () => collector.configure({ ...app.config, approved: true, enabled: true, windowDays: 30, pollSeconds: 5, usageRecords: true, expectedConfigVersion: (await collector.status()).configVersion });
+    return { app, id, index, counted, agedOut, read, touch, enable, restart: async () => { await collector.close(); collector = await createCollector(app.context, { timers: false }); app.cleanup.push(() => collector.close()); } };
 }
 test("history compatibility: an indexed total keeps the app turn it was certified from; rows refiled under the other same-text turn withdraw it rather than move it", async t => {
     const results = {};
@@ -635,6 +638,37 @@ test("history compatibility: an indexed total keeps the app turn it was certifie
         ? { ...r, usageCalls: r.usageCalls.map(({ indexTurn, ...c }) => c) } : r) }));
     await legacy.touch(); await legacy.restart(); await legacy.touch();
     assert.deepEqual(await legacy.read(), [kept, kept]);
+    for (const r of (await loadBoardState(legacy.app.context)).evidence.filter(r=>r.sourceSessionId===legacy.id)) {
+        assert.ok(r.usageCalls.every(c=>c.source==="copilot-usage-index"&&!Object.hasOwn(c,"indexTurn")));
+    }
+});
+test("admission: still-retained same-text rounds cannot transfer a previously bound indexed row to the other prompt",async t=>{
+    const chat=await sameTextIndexedChat(t,{retainedRounds:true});
+    const saved=async()=>(await loadBoardState(chat.app.context,{readOnly:true})).evidence.filter(r=>r.sourceSessionId===chat.id)
+        .sort((a,b)=>a.userPrompt.sourceTimestamp.localeCompare(b.userPrompt.sourceTimestamp));
+    const before=await saved(),charge=before[0].usageCalls.find(c=>c.subagent);
+    assert.ok(charge);assert.equal(charge.source,"copilot-usage-index");assert.equal(charge.indexTurn,0);
+    assert.deepEqual(chat.counted.map(r=>r.total),[5400,5100]);
+    assert.ok(before[1].usageCalls.every(c=>c.indexTurn===1&&c.receiptId!==charge.receiptId));
+    assert.equal(chat.index.prepare("UPDATE assistant_usage_events SET turn_index=1 WHERE session_id=? AND agent_id='invented-worker'").run(chat.id).changes,1);
+    const read=async()=>{const records=await saved(), shown=await chat.read();return {
+        totals:shown.map(r=>r.total),gaps:shown.map(r=>r.gap),samePromptIds:records.every((r,i)=>r.userPrompt.sourceEventId===before[i].userPrompt.sourceEventId),
+        oldReceiptOnFirst:records[0].usageCalls?.some(c=>c.receiptId===charge.receiptId)??false,
+        oldReceiptOnSecond:records[1].usageCalls?.some(c=>c.receiptId===charge.receiptId)??false,
+        replacedTurn:records[1].usageCalls?.find(c=>c.receiptId===charge.receiptId)?.indexTurn??null};};
+    await chat.touch();const appended=await read();
+    await chat.restart();await chat.touch();const reopened=await read();
+    t.diagnostic(JSON.stringify({initial:chat.counted.map(r=>r.total),originalReceiptTurn:charge.indexTurn,appended,reopened}));
+    for(const observed of [appended,reopened]){
+        assert.ok(observed.samePromptIds);
+        assert.equal(observed.oldReceiptOnSecond,false,"A retained receipt previously certified to the first prompt cannot silently acquire the other prompt's turn");
+        assert.equal(observed.oldReceiptOnFirst,false);
+    }
+    // Counting chats already read applies the same bindings: neither withdrawn original is counted from the refiled row.
+    await chat.enable();
+    const replay=await createUsageRecordCountController(chat.app.context).preview("binding-replay");
+    assert.equal(replay.counts.interactions,0);
+    assert.deepEqual(replay.refusals,[{reason:"interaction-not-verified",count:2}]);
 });
 test("history compatibility: token-record approval names one Copilot account; a changed account stops the reads until approved again", async t => {
     const root = await mkdtemp(path.join(os.tmpdir(), "workiq-usage-account-")), cleanup = [];
