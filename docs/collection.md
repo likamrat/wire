@@ -544,9 +544,13 @@ read-only for the same approved chat.
 - Turning it off stops every read of the file. Totals already counted stay
   until the journal extends that exchange.
 - A stored indexed total is retired when the app changes that turn's calls,
-  including a corrected amount, model or time on the same row.
+  including a corrected amount, model, time or turn on the same row.
   If the turn now names a different prompt, its charges no longer count
   for the original interaction, even when the amounts haven't changed.
+  A total keeps the app turn it was counted from, so rows the app later files
+  under another turn with the same prompt text withdraw it; WIRE never moves
+  them to the other prompt. Totals saved before WIRE kept the turn are
+  compared as before.
 - If an exchange stopped without an answer, starting another chat turn can
   establish its end. WIRE keeps its verified tokens after restart even when
   Copilot has already added the newer turn to its records.

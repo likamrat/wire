@@ -562,6 +562,80 @@ test("history compatibility: with its own approval, an older journal without rec
     await collector.collectNow();
     assert.equal((await read()).usage?.total, 18450, "An index WIRE cannot read never clears a total it already verified");
 });
+// Two app prompts with the same text, each metered from its own indexed turn, then enough later prompts that
+// the original journal exchanges leave WIRE's retained context.
+async function sameTextIndexedChat(t, { texts = ["Summarize the invented launch notes.", "Summarize the invented launch notes."], amounts = [[5000, 100], [5000, 100]] } = {}) {
+    const app = await installation(t, { profile: true }), id = app.session();
+    const index = new DatabaseSync(path.join(app.root, "session-store.db"));
+    app.cleanup.push(() => index.close());
+    index.exec(`CREATE TABLE turns (session_id TEXT, turn_index INTEGER, user_message TEXT, assistant_response TEXT);
+        CREATE TABLE assistant_usage_events (id INTEGER PRIMARY KEY, session_id TEXT, turn_index INTEGER, agent_id TEXT, model TEXT,
+            input_tokens INTEGER, output_tokens INTEGER, cache_read_tokens INTEGER, cache_write_tokens INTEGER, created_at TEXT);`);
+    const base = Date.now() - 600000;
+    const exchange = (text, n, a) => [event("user.message", { content: text, delivery: "idle" }), event("assistant.turn_start", { turnId: a }),
+        event("assistant.message", { turnId: a, toolRequests: [{ toolCallId: a + "-fetch" }] }), call(a + "-fetch"),
+        event("tool.execution_complete", { toolCallId: a + "-fetch", success: true, result: { content: "INVENTED" } }),
+        event("assistant.message", { turnId: a, content: "Invented answer", toolRequests: [] }), event("assistant.turn_end", { turnId: a })]
+        .map((e, k) => ({ ...e, timestamp: new Date(base + (n + k) * 1000).toISOString() }));
+    const first = exchange(texts[0], 0, "a"), second = exchange(texts[1], 20, "b");
+    const rowAt = turn => new Date(Date.parse(turn.find(e => e.type === "assistant.message").timestamp) + 4).toISOString();
+    for (const [turn, text, ex, [input, output]] of [[0, texts[0], first, amounts[0]], [1, texts[1], second, amounts[1]]]) {
+        index.prepare("INSERT INTO turns VALUES (?,?,?,?)").run(id, turn, text, "Invented answer");
+        index.prepare("INSERT INTO assistant_usage_events (session_id,turn_index,agent_id,model,input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,created_at) VALUES (?,?,NULL,'gpt-4.1',?,?,0,0,?)")
+            .run(id, turn, input, output, rowAt(ex));
+    }
+    const file = await logFor(app, id, [...first, ...second]);
+    let collector = await createCollector(app.context, { timers: false });
+    app.cleanup.push(() => collector.close());
+    await collector.configure({ ...app.config, approved: true, enabled: false, windowDays: 30, pollSeconds: 5 });
+    await collector.configure({ ...app.config, approved: true, enabled: false, windowDays: 30, pollSeconds: 5, usageRecords: true,
+        expectedConfigVersion: (await collector.status()).configVersion });
+    await collector.collectNow();
+    const read = async () => (await currentStatePayload(app.context, await loadBoardState(app.context))).scenarios
+        .filter(s => s.sourceSessionId === id).sort((x, y) => x.userPrompt.sourceTimestamp.localeCompare(y.userPrompt.sourceTimestamp))
+        .map(s => ({ total: s.usage?.total ?? null, gap: s.usageGap ?? null }));
+    const counted = await read();
+    // Later independent prompts push both original exchanges out of the retained context.
+    let clock = base + 60000;
+    await appendFile(file, Array.from({ length: 400 }, (_, n) => JSON.stringify({ ...event("user.message", { content: `Invented later note ${n}.`, delivery: "idle" }),
+        timestamp: new Date(clock += 100).toISOString() }) + "\n").join(""));
+    await collector.collectNow();
+    const checkpoint = JSON.parse(await readFile(path.join(app.context.dataDir, "collector", JSON.parse(await readFile(path.join(app.context.dataDir, "collector", "index.json"), "utf8")).fingerprint, `${id}.json`), "utf8"));
+    const agedOut = ![...first, ...second].some(e => checkpoint.events.some(r => r.id === e.id));
+    const touch = async () => { await appendFile(file, JSON.stringify({ ...event("session.info", { infoType: "note", message: "invented" }), timestamp: new Date(clock += 100).toISOString() }) + "\n"); await collector.collectNow(); };
+    return { app, id, index, counted, agedOut, read, touch, restart: async () => { await collector.close(); collector = await createCollector(app.context, { timers: false }); app.cleanup.push(() => collector.close()); } };
+}
+test("history compatibility: an indexed total keeps the app turn it was certified from; rows refiled under the other same-text turn withdraw it rather than move it", async t => {
+    const results = {};
+    for (const [name, options, mutate] of [
+        ["rows moved to the other same-text turn", {}, (index, id) => { index.prepare("DELETE FROM assistant_usage_events WHERE session_id = ? AND turn_index = 1").run(id); index.prepare("UPDATE assistant_usage_events SET turn_index = 1 WHERE session_id = ? AND turn_index = 0").run(id); }],
+        ["rows swapped between the same-text turns", {}, (index, id) => { index.prepare("UPDATE assistant_usage_events SET turn_index = 1 - turn_index WHERE session_id = ?").run(id); }],
+        ["unchanged turns", {}, () => {}],
+        ["different prompts, equal amounts, unchanged", { texts: ["Summarize the invented launch notes.", "List the invented owners."] }, () => {}],
+    ]) {
+        const chat = await sameTextIndexedChat(t, options);
+        mutate(chat.index, chat.id);
+        await chat.touch();
+        const after = await chat.read();
+        await chat.restart(); await chat.touch();
+        results[name] = { counted: chat.counted, agedOut: chat.agedOut, after, restarted: await chat.read() };
+    }
+    const kept = { total: 5100, gap: null };
+    for (const name of ["unchanged turns", "different prompts, equal amounts, unchanged"]) {
+        assert.deepEqual(results[name].after, [kept, kept], name); assert.deepEqual(results[name].restarted, [kept, kept], name);
+    }
+    for (const name of ["rows moved to the other same-text turn", "rows swapped between the same-text turns"]) {
+        assert.deepEqual(results[name].counted, [kept, kept], name);
+        assert.ok([...results[name].after, ...results[name].restarted].every(r => r.total === null), `${name}: neither original keeps or gains a total`);
+        assert.equal(results[name].after[0].gap, "index-calls-changed", name);
+    }
+    // A total saved before WIRE kept the indexed turn is compared as before: no turn is inferred for it.
+    const legacy = await sameTextIndexedChat(t);
+    await replaceEvidence(legacy.app.context, (evidence, importCoverage) => ({ importCoverage, records: evidence.map(r => r.usageCalls?.length
+        ? { ...r, usageCalls: r.usageCalls.map(({ indexTurn, ...c }) => c) } : r) }));
+    await legacy.touch(); await legacy.restart(); await legacy.touch();
+    assert.deepEqual(await legacy.read(), [kept, kept]);
+});
 test("history compatibility: token-record approval names one Copilot account; a changed account stops the reads until approved again", async t => {
     const root = await mkdtemp(path.join(os.tmpdir(), "workiq-usage-account-")), cleanup = [];
     t.after(async () => { for (const close of cleanup.reverse()) await close(); await rm(root, { recursive: true, force: true }); });
