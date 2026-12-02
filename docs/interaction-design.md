@@ -2,7 +2,9 @@
 
 Use this reference when changing a screen's controls, reading order or return
 behavior. [Product design](design.md) owns shared typography, surfaces, targets
-and motion. For user instructions, use [Use WIRE](user-guide.md) or
+and motion. Every problem, limitation and next-step message follows
+[Problem messages](design.md#problem-messages): what happened to this item, why,
+and which control the person can use next. For user instructions, use [Use WIRE](user-guide.md) or
 [Create and read reports](reporting.md).
 
 | Surface | Behavior |

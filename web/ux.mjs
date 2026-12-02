@@ -908,6 +908,39 @@ export function createEvidenceUX(icons, operations) {
         }
         return value;
     }
+    // One shape for every problem, limitation or missing-evidence message: what happened to this
+    // item, why as far as the evidence goes, and what the person can do next. See docs/design.md#problem-messages.
+    const problemTones = ["failure", "returned", "warning", "unknown", "neutral"];
+    function problemMessage({ what, why, next, action, tone = "neutral", title, headingLevel = 3 } = {}) {
+        if (typeof what !== "string" || !what.trim() || typeof next !== "string" || !next.trim()) {
+            throw new TypeError("A problem message names what happened and what the person can do next.");
+        }
+        if (why !== undefined && why !== null && typeof why !== "string") throw new TypeError("A problem reason must be text.");
+        if (!problemTones.includes(tone)) throw new TypeError("Use a WIRE outcome role for a problem message.");
+        if (action && !(action instanceof HTMLElement && /\S/.test(action.textContent))) {
+            throw new TypeError("A problem action needs visible words that say what it does.");
+        }
+        const node = document.createElement("div"), part = (tag, className, text) => {
+            const element = document.createElement(tag);
+            element.className = className; element.textContent = text;
+            return element;
+        };
+        node.className = "problem-message";
+        node.dataset.problemTone = tone;
+        const lead = part(title ? `h${headingLevel}` : "p", "problem-message-what", title ?? what);
+        lead.id = `problem-${crypto.randomUUID()}`;
+        node.setAttribute("aria-labelledby", lead.id);
+        node.append(lead);
+        if (title) node.append(part("p", "problem-message-detail", what));
+        if (why) node.append(part("p", "problem-message-detail", why));
+        const step = part("p", "problem-message-next", next);
+        node.append(step);
+        if (action) {
+            action.classList.add("problem-message-action");
+            node.append(action);
+        }
+        return node;
+    }
     // The owner supplies only accepted membership; disclosure is independent of this label.
     function paintFilterEntry(trigger, count, neutralName = "Filters") {
         const label = trigger.querySelector(".filter-entry-label");
@@ -918,7 +951,7 @@ export function createEvidenceUX(icons, operations) {
         else trigger.setAttribute("aria-label", neutralName);
     }
 
-    return { icon, operations, cardToolList, cardMetadata, cardOutcome, utility, tooltip, helpButton, copyButton, codeBlock, attachCopy, inlineCode, explainDisabled, hideTooltip, restoreFocus, dismissOnOutside, dismissOnFrameFocus, anchoredChoices, datesPicker, pending, withdrawAccess, countShare, setOwnedText, removeOwnedAttribute, paintFilterEntry,
+    return { icon, operations, cardToolList, cardMetadata, cardOutcome, utility, tooltip, helpButton, copyButton, codeBlock, attachCopy, inlineCode, explainDisabled, hideTooltip, restoreFocus, dismissOnOutside, dismissOnFrameFocus, anchoredChoices, datesPicker, pending,     withdrawAccess, countShare, setOwnedText, removeOwnedAttribute, paintFilterEntry, problemMessage,
         destroy() {
             clearTooltip();
             observer.disconnect();

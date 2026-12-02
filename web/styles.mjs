@@ -862,6 +862,16 @@ ${textAction}.quiet:disabled::before {border-color:transparent}
 .call-reason-list:has(>.reader-issue-note)>.call-reason-item:not(.reader-issue-note) {margin-inline-start:1.5em}
 .reader-issue-note[data-issue-channel=entry] {--issue-ink:var(--screen-returned-issue)}
 @media(forced-colors:active){.card-problem-area,.reader-issue-note {border-color:CanvasText}}
+/* Problem messages share the card Problem area's edge, inset and reading type. */
+.problem-message {--problem-ink:var(--surface-edge);display:grid;justify-items:start;align-content:start;gap:var(--space-xs);max-width:100%;min-width:0;margin-block:var(--space-sm);padding-inline-start:var(--space-md);border-inline-start:1px solid var(--problem-ink);color:var(--ink);font:var(--weight-regular) var(--type-body)/1.5 var(--font)}
+.problem-message[data-problem-tone=failure] {--problem-ink:var(--tool-negative)}
+.problem-message[data-problem-tone=returned] {--problem-ink:var(--screen-returned-issue)}
+.problem-message[data-problem-tone=warning] {--problem-ink:var(--warning)}
+.problem-message[data-problem-tone=unknown] {--problem-ink:var(--unknown)}
+.problem-message>p,.problem-message>:is(h2,h3,h4) {max-width:65ch;margin:0;overflow-wrap:anywhere}
+.problem-message>.problem-message-what {color:var(--ink);font:var(--weight-strong) var(--type-body)/1.5 var(--font)}
+.problem-message>.problem-message-action {margin-block-start:var(--space-xs)}
+@media(forced-colors:active){.problem-message {border-color:CanvasText}}
 .request-row .returned-issue-ink,.reader-returned-cue {color:var(--screen-returned-issue)}
 .reader-call-secondary .card-identities {padding:0;border:0}
 .reader-section-jumps {column-gap:var(--space-sm);margin-bottom:0}
