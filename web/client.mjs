@@ -6794,19 +6794,23 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             const k = scenario.usageSubagentCalls, t = u && assessmentFactories.promptAnswer(scenario);
             // The prompt/answer pair leads; the summed work of every model request stays a labeled secondary line.
             const processing = u && `${t.requests}${scenario.usageBasis === "copilot-usage-index" && k ? `, ${count(k)} by ${k === 1 ? "a sub-agent" : "sub-agents"}` : ""}: ${count(input)} input, ${count(u.tokens.output)} output`;
-            const help = u ? `Model tokens for this prompt\nPrompt: not recorded. ${t.promptWhy}${t.answerWhy ? `\nAnswer: ${t.answerWhy}` : ""}\n${t.requests[0].toUpperCase()}${t.requests.slice(1)} is the total work behind this response, mostly re-read context.${scenario.usageBasis === "copilot-usage-index" ? "" : " Sub-agent requests aren't included."}`
+            const help = u ? `Model tokens for this prompt\nPrompt: Copilot doesn't record a token count for the prompt alone.\nAnswer: ${t.answerShort}\nThe line below adds up all model requests behind this response, mostly re-read context. Select for details.`
                 : writing ? `Response in progress\nWIRE saw Copilot writing this response at ${clock}, when it last checked. WIRE checks its token count after the response ends.`
                 : seen ? `No count yet\nWIRE last saw Copilot writing this response at ${clock} and hasn't seen it end. There's no token count to show yet.`
                 : "Tokens unavailable\nNo model token total was verified for this interaction. This is not a measured zero.";
-            link.setAttribute("aria-label", u ? `Model tokens: prompt ${t.prompt.toLowerCase()}, answer ${typeof t.answer === "number" ? `${count(t.answer)} output` : t.answer.toLowerCase()}. ${processing}. Show token details`
-                : `Model tokens: ${label}. Show token details`);
+            // Say what opening the reader shows; an unlabeled arrow doesn't.
+            const next = u ? "See how these were counted" : progress ? "See details" : "See why";
+            link.setAttribute("aria-label", u ? `Model tokens: prompt ${t.prompt.toLowerCase()}, answer ${typeof t.answer === "number" ? `${count(t.answer)} output` : t.answer.toLowerCase()}. ${processing}. ${next}`
+                : `Model tokens: ${label}. ${next}`);
             link.setAttribute("aria-description", help);
-            if (u) {
-                const line = el("span", "usage-chip-line");
-                line.append(assessmentFactories.tokenPair(el, t.prompt, t.answer, { labels: ["Prompt", "Answer"] }), ux.icon("forward"));
-                const body = el("span", "usage-chip-body"); body.append(line, " ", el("span", "usage-chip-note", processing));
-                link.append(body);
-            } else link.append(ux.icon("forward"));
+            const action = el("span", "usage-chip-line usage-chip-action");
+            action.append(el("span", "", next), ux.icon("forward"));
+            const body = el("span", "usage-chip-body");
+            const pair = el("span", "usage-chip-line"); if (u) pair.append(assessmentFactories.tokenPair(el, t.prompt, t.answer, { labels: ["Prompt", "Answer"] }));
+            if (u) body.append(pair,
+                " ", el("span", "usage-chip-note", processing), " ", action);
+            else body.append(el("span", "usage-chip-status", label), " ", action);
+            link.replaceChildren(body);
             ux.tooltip(link, help, { tone: "chart" });
             const field = el("div", "card-identity-field"), items = el("dd", "card-identity-values");
             items.append(link); field.append(el("dt", "", "Model tokens"), items); identities.append(field);

@@ -46,11 +46,13 @@ function promptAnswer(scenario) {
         prompt: "Not recorded",
         answer: u.answer ? u.answer.output : scenario.usageUnfinished ? "No final answer" : "Not identified",
         requests: `${number(n)} model ${n === 1 ? "request" : "requests"}`,
-        promptWhy: "Copilot doesn't count the prompt's own tokens. It counts each model request, and every request re-reads the conversation so far, instructions and tool results.",
-        answerWhy: u.answer ? "The answer count is what the model generated in the response that gave the final answer."
+        promptWhy: "Copilot doesn't record how many tokens the prompt alone used. It counts tokens per model request, and each request re-reads the conversation so far, instructions and tool results. No setting or check adds one. Prompt size on the card shows how long the prompt is.",
+        answerShort: u.answer ? "the output of the model request that wrote the final answer." : scenario.usageUnfinished ? "none, because the exchange stopped before a final answer."
+            : "not identified, so there's no answer count.",
+        answerWhy: u.answer ? "Answer is the output of the one model request that wrote the final answer."
             : scenario.usageUnfinished ? ""
-            : index ? "Copilot's usage records don't say which model request wrote the answer."
-            : "WIRE hasn't identified which model request wrote the final answer.",
+            : index ? "Copilot's usage file lists each model request's tokens but not which request wrote the answer, so there's no answer count. Nothing can add it. The request totals below are complete."
+            : "The saved chat history doesn't show which model request wrote the final answer, so there's no answer count. Nothing can add it. The request totals below are complete.",
     };
 }
 function textSize(bytes) {
@@ -115,9 +117,9 @@ function usageReading(el, host, scenario, formatTime, callLabel, resolveName = m
             el("h3", "usage-processing-heading", "All model requests for this prompt"));
         renderModelCounts(el, host, u, scenario.usageBasis === "copilot-usage-index"
             ? `Across ${t.requests}${k ? `, including ${number(k)} by ${k === 1 ? "a sub-agent" : "sub-agents"}` : ""}, counted from the Copilot app's own usage records.`
-            : `Across ${t.requests} in this chat. Sub-agent requests aren't included.`);
+            : `Across ${t.requests} recorded in this chat's log.`);
         host.append(el("p", "usage-context", "Each request's input includes everything it re-read, so these totals measure the work behind the response, not the prompt or the answer."));
-        if (scenario.usageUnfinished) host.append(el("p", "usage-context", "This exchange stopped before a final answer. The count covers every model call it recorded."));
+        if (scenario.usageUnfinished) host.append(el("p", "usage-context", "This exchange stopped before a final answer, so there's no answer to count. The totals cover every model request it made."));
     }
     host.classList.add("usage-reading");
     if (tools.length && (sized.length !== 1 || tools.length !== 1)) {
@@ -131,9 +133,10 @@ function usageReading(el, host, scenario, formatTime, callLabel, resolveName = m
     const timeline = el("ol", "usage-timeline");
     for (const step of steps.sort((a, b) => Date.parse(a.at) - Date.parse(b.at))) {
         const row = el("li"), label = step.model ? modelLabel(el, "strong", step.label, resolveName) : el("strong", "", step.label), detail = step.detail;
-        if (step.answer) { row.dataset.answerRequest = ""; label.append(el("span", "usage-answer-mark", " · Final answer")); }
+        const mark = step.answer ? el("span", "usage-answer-mark", " · Final answer") : null;
+        if (mark) row.dataset.answerRequest = "";
         const clock = el("time", "muted", formatTime(step.at)); clock.dateTime = step.at;
-        row.append(label, detail, clock); timeline.append(row);
+        row.append(label, ...(mark ? [mark] : []), detail, clock); timeline.append(row);
     }
     host.append(el("h3", "", u && sized.length ? "Model receipts and tool completions" : u ? "Model receipts" : "Tool completions"), timeline);
 }

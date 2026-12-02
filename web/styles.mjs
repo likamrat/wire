@@ -838,6 +838,7 @@ ${textAction}.quiet:disabled::before {border-color:transparent}
 .usage-chip-body {display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:0}
 .usage-chip-line {display:inline-flex;align-items:center;gap:.3em;min-width:0}
 .usage-chip-note {color:var(--muted)}
+.usage-chip-action {color:var(--accent);font-weight:var(--weight-medium)}
 .card-reading-actions .request-card-open-label {margin-inline-start:auto}
 .card-reading-actions .card-panel-link {min-height:44px;gap:8px;padding-inline:6px;border-radius:4px;color:var(--ink);text-decoration:none}
 .card-reading-actions .card-panel-link:is(:hover,:active) {background:none;text-decoration:none}

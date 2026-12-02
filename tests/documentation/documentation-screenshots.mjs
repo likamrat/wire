@@ -109,11 +109,16 @@ function documentationRecords() {
             }],
         };
         // Invented token receipts; a few interactions stay unmetered so coverage gaps remain visible.
+        // The second request re-reads the first one's context and writes the final answer.
+        const first = { freshInput: 4000 + index * 1700, cacheRead: 9000 + (index % 5) * 6000, cacheWrite: index % 4 === 0 ? 1200 : 0 };
         if (![5, 9, 11].includes(index)) row.usageCalls = [{
             receiptId: "documentation-usage-" + index, apiCallId: "documentation-api-" + index,
             model: ["gpt-5.4", "claude-sonnet-4.6"][index % 2], at: at(days, 8),
-            tokens: { freshInput: 4000 + index * 1700, cacheRead: 9000 + (index % 5) * 6000,
-                cacheWrite: index % 4 === 0 ? 1200 : 0, output: 800 + index * 90 },
+            tokens: { ...first, output: 120 + index * 10 },
+        }, {
+            receiptId: "documentation-answer-" + index, apiCallId: "documentation-answer-api-" + index,
+            model: ["gpt-5.4", "claude-sonnet-4.6"][index % 2], at: at(days, 9), answer: true,
+            tokens: { freshInput: 900 + index * 50, cacheRead: first.freshInput + first.cacheRead + first.cacheWrite, cacheWrite: 0, output: 680 + index * 80 },
         }];
         return row;
     });
@@ -290,10 +295,10 @@ test("capture documentation through the normal renderer with isolated light-them
         await capture("interaction", { region: "workspace", pad: 0,
             hover: { target: outcome.locator('[data-icon-role="forward"]'), tooltip: "View call details" } });
         // The same card's Model tokens opens the reader at its token breakdown.
-        const tokens = card.getByRole("link", { name: /^Model tokens: input 14,200, output 800/ });
+        const tokens = card.getByRole("link", { name: /^Model tokens: prompt not recorded, answer 680 output\. 2 model requests: 29,300 input, 800 output/ });
         await tokens.click();
         const usage = page.locator('#contextSidebar [data-reader-section="usage"]');
-        await expect(usage).toContainText("14,200");
+        await expect(usage).toContainText("29,300");
         await usage.evaluate(n => n.closest("#contextSidebarBody").scrollTo({ top: n.offsetTop - 8, behavior: "instant" }));
         await card.evaluate(n => scrollBy(0, n.getBoundingClientRect().top - document.querySelector(".app-header").getBoundingClientRect().bottom - 64));
         await capture("interaction-tokens", { region: "workspace", pad: 0, height: 680 });

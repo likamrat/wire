@@ -495,6 +495,13 @@ test("only the model request that wrote the final answer measures the answer; th
     assert.equal(member.usage.total,66); assert.equal(member.usage.answer,null,"Copies that disagree only about the answer keep the total, not an answer");
     const indexed = calls.map(c => ({ ...c, answer:undefined, source:"copilot-usage-index" }));
     assert.equal(recordedUsage(indexed).answer,null,"The app's usage records don't say which request wrote the answer");
+    // A count saved before the answer was marked links it through the measured final answer's own model request.
+    const timed = { ...copy("c"), usageCalls:saved, responseTiming:{ status:"measured", promptEventId:"prompt", finalEventId:"reply-3" },
+        originalModelEvidence:{ version:1, promptEventId:"prompt", ambiguous:false, responses:["reply-1","reply-2","reply-3"].map((eventId,i) => ({ eventId, apiCallId:`api-${i+1}` })) } };
+    assert.deepEqual(usageMembers([timed])[0].usage.answer,{step:2,output:3});
+    for (const change of [{ responseTiming:{ status:"unavailable" } }, { originalModelEvidence:{ ...timed.originalModelEvidence, ambiguous:true } },
+        { responseTiming:{ ...timed.responseTiming, finalEventId:"reply-9" } }, { usageCalls:indexed }])
+        assert.equal(usageMembers([{ ...timed, ...change }])[0].usage.answer,null);
 });
 test("successive compactions of a run-linked exchange and its nesting marker never yield a smaller exact total", () => {
     for (const nested of [false, true]) {

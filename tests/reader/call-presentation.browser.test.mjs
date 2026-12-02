@@ -61,7 +61,7 @@ test("Analyze does not count the same saved model receipt under two different pr
     await day.press("Home"); await expect(day).toHaveAttribute("aria-valuetext", /23 tokens \(partial\) · 1 of 2 measured$/);
     await day.press("End"); await expect(day).toHaveAttribute("aria-valuetext", /Token count unavailable · 0 of 1 measured$/);
     await expect(cards.getByRole("link", { name: /^Model tokens: Unavailable/ })).toHaveCount(2);
-    const measured = cards.filter({ hasText: "invented separate-chat note" }).getByRole("link", { name: /^Model tokens: input/ });
+    const measured = cards.filter({ hasText: "invented separate-chat note" }).getByRole("link", { name: /^Model tokens: prompt/ });
     await expect(measured).toBeVisible(); await expect.poll(() => tokenPairTotal(measured)).toBe(23);
     await cards.filter({ hasText: "invented shipping note" }).getByRole("link", { name: /^Model tokens:/ }).click();
     await expect(page.locator("[data-reader-section=usage]")).toContainText("Different prompts in this chat claim the same model charge.");
