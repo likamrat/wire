@@ -606,7 +606,8 @@ async function sameTextIndexedChat(t, { texts = ["Summarize the invented launch 
     const agedOut = ![...first, ...second].some(e => checkpoint.events.some(r => r.id === e.id));
     const touch = async () => { await appendFile(file, JSON.stringify({ ...event("session.info", { infoType: "note", message: "invented" }), timestamp: new Date(clock += 100).toISOString() }) + "\n"); await collector.collectNow(); };
     const enable = async () => collector.configure({ ...app.config, approved: true, enabled: true, windowDays: 30, pollSeconds: 5, usageRecords: true, expectedConfigVersion: (await collector.status()).configVersion });
-    return { app, id, index, counted, agedOut, read, touch, enable, restart: async () => { await collector.close(); collector = await createCollector(app.context, { timers: false }); app.cleanup.push(() => collector.close()); } };
+    const configure = async changes => collector.configure({ ...app.config, approved: true, enabled: false, windowDays: 30, pollSeconds: 5, usageRecords: true, ...changes, expectedConfigVersion: (await collector.status()).configVersion });
+    return { app, id, index, counted, agedOut, read, touch, enable, configure, close: () => collector.close(), restart: async () => { await collector.close(); collector = await createCollector(app.context, { timers: false }); app.cleanup.push(() => collector.close()); } };
 }
 test("history compatibility: an indexed total keeps the app turn it was certified from; rows refiled under the other same-text turn withdraw it rather than move it", async t => {
     const results = {};
@@ -669,6 +670,59 @@ test("admission: still-retained same-text rounds cannot transfer a previously bo
     const replay=await createUsageRecordCountController(chat.app.context).preview("binding-replay");
     assert.equal(replay.counts.interactions,0);
     assert.deepEqual(replay.refusals,[{reason:"interaction-not-verified",count:2}]);
+});
+test("history compatibility: a withdrawn total's index bindings stay private, survive revocation, refuse a single check and leave with deleted history", { timeout: 300000 }, async t => {
+    const chat = await sameTextIndexedChat(t, { retainedRounds: true });
+    const evidence = async () => (await loadBoardState(chat.app.context)).evidence.filter(r => r.sourceSessionId === chat.id)
+        .sort((a, b) => a.userPrompt.sourceTimestamp.localeCompare(b.userPrompt.sourceTimestamp));
+    chat.index.prepare("UPDATE assistant_usage_events SET turn_index=1 WHERE session_id=? AND agent_id='invented-worker'").run(chat.id);
+    await chat.touch();
+    const withdrawn = await evidence();
+    const bound = withdrawn.flatMap(r => r.indexBindings ?? []);
+    assert.deepEqual(withdrawn.map(r => ({ calls: r.usageCalls?.length ?? null, gap: r.usageGap, bindings: r.indexBindings?.map(b => b.indexTurn) ?? null })),
+        [{ calls: null, gap: "index-calls-changed", bindings: [0, 0] }, { calls: null, gap: "index-calls-changed", bindings: [1] }]);
+    const leaks = text => bound.filter(b => text.includes(b.receiptId) || text.includes(b.receiptId.replace("wire-usage-index-", ""))).length + (text.includes("indexBindings") ? 100 : 0);
+    // Outward screen payload and a frozen JSON report.
+    const payload = JSON.stringify(await currentStatePayload(chat.app.context, await loadBoardState(chat.app.context)));
+    const reports = createExportController(chat.app.context), prior = await loadBoardState(chat.app.context);
+    const preview = await reports.preview("bindings-report", undefined, { promptMode: "none", formats: ["json"] }, { kind: "all", revision: prior.revision });
+    await reports.review("bindings-report", preview.previewId, true);
+    const saved = (await reports.confirm("bindings-report", preview.previewId, true)).bundle;
+    const frozen = (await Promise.all(Object.values(saved.files).map(f => readFile(f, "utf8")))).join("\n");
+    assert.equal(leaks(payload), 0, "Screen and canvas payloads never carry the bindings"); assert.equal(leaks(frozen), 0, "Frozen reports never carry the bindings");
+    // Revocation and re-approval of token records.
+    await chat.configure({ usageRecords: false }); await chat.touch();
+    const revoked = (await evidence()).map(r => [r.usageCalls?.length ?? null, r.indexBindings?.length ?? null]);
+    await chat.configure({ usageRecords: true }); await chat.touch();
+    const reapproved = (await evidence()).map(r => [r.usageCalls?.length ?? null, r.indexBindings?.length ?? null, r.usageGap]);
+    assert.deepEqual(revoked, [[null, 2], [null, 1]]);
+    assert.deepEqual(reapproved, [[null, 2, "index-calls-changed"], [null, 1, "index-calls-changed"]], "Re-approval reads the same rows without transferring them");
+    // The single chat-log check for each withdrawn original, through the normal signed-in route.
+    await chat.enable(); await chat.close();
+    let access;
+    const runtime = await startServer(chat.app.context, createExportController(chat.app.context), { port: 0, collector: { timers: false },
+        createAccess: async () => access = await createCopilotRuntimeAccess(chat.app.context) });
+    try {
+        const origin = new URL(runtime.url).origin, headers = { Origin: origin, "Content-Type": "application/json", "X-Wire-Session-Protocol": "1" };
+        const post = async (route, input) => { const res = await fetch(origin + route, { method: "POST", headers, body: JSON.stringify(input) }); return { status: res.status, body: await res.json() }; };
+        headers["X-Board-Capability"] = (await post("/api/session", {})).body.capability;
+        for (const r of await evidence()) {
+            const single = await post("/api/usage-records/preview", { source: "chat-log", scenarioId: r.scenarioId });
+            assert.equal(single.status, 200); assert.equal(single.body.operationId, undefined);
+            assert.deepEqual(single.body.refusals, [{ reason: "interaction-not-verified", count: 1 }]);
+        }
+    } finally { await runtime.close(); await access?.close(); }
+    await chat.restart();
+    // Deleting the day while collection is off.
+    await chat.configure({ enabled: false });
+    const day = withdrawn[0].userPrompt.sourceTimestamp.slice(0, 10);
+    const deletion = createDeletionController(chat.app.context, { validateBackfillCheckpoint });
+    const del = await deletion.preview("bindings-delete", { scope: "range", from: day, to: day, timeContext: { timeZone: "UTC", locale: "en-US" } });
+    await deletion.confirm("bindings-delete", { operationId: del.operationId, confirmed: true });
+    const stored = async () => { const dir = chat.app.context.dataDir; const files = []; for (const name of await readdir(dir, { recursive: true })) { const f = path.join(dir, name); if ((await stat(f)).isFile()) files.push(await readFile(f, "utf8").catch(() => "")); } return files.join("\n"); };
+    assert.equal((await evidence()).length, 0); assert.equal(leaks(await stored()), 0, "Deleting the history removes its bindings at once, with collection off");
+    await chat.configure({ enabled: false }); await chat.touch(); await chat.restart(); await chat.touch();
+    assert.equal((await evidence()).length, 0); assert.equal(leaks(await stored()), 0);
 });
 test("history compatibility: token-record approval names one Copilot account; a changed account stops the reads until approved again", async t => {
     const root = await mkdtemp(path.join(os.tmpdir(), "workiq-usage-account-")), cleanup = [];
