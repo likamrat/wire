@@ -913,6 +913,11 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
         if (id === "prompt-size") scopeNotes.push(sizeCoverage(totals.values[id]));
         else if (id !== "usage") captions.push(summary + " in this period");
         if (id === "problems" && totals.values.problems[0].unknownCalls) scopeNotes.push(unknownOutcomes(totals));
+        if (id === "authors") {
+            // A prompt WIRE couldn't read a sender for is a WIRE defect: it stays in the population but in neither sender series.
+            const unread = totals.interactions - totals.values.authors.reduce((sum, value) => sum + value.interactions, 0);
+            if (unread > 0) scopeNotes.push(`WIRE couldn't read who sent ${quantity(unread, "prompt")}. This is a problem in WIRE, not your data; each card says why.`);
+        }
         if (id === "timing" && totals.calls && source.window.count === source.window.totalDays && source.days.length > 1) {
             const active = source.days.filter(d=>d.calls);
             if (active.length === 1) scopeNotes.push(`All calls on ${axisDate(active[0].date)}`);

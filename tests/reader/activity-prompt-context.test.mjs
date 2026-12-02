@@ -66,5 +66,5 @@ test("availability respects authorized text, partial retention and unavailable p
         assert.equal(textAccess.excerpt({ ...automatic, text, status: "unavailable" }), "Prompt not available");
     }
     assert.deepEqual(textAccess.describePrompt({ text: "", status: "full", authorship: { actor: "unknown", basis: "conflicting-source" } }),
-        { hasText: false, automatic: false, label: "Author unverified", notice: "No prompt text retained" });
+        { hasText: false, automatic: false, label: "Activity", notice: "No prompt text retained" });
 });
