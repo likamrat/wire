@@ -259,8 +259,8 @@ test("host blocks appended after a prompt keep its verified sender, and an unrec
             "Copilot added something after the prompt that WIRE doesn't recognize, so it can't confirm the sender.", "host-suffix-v1"],
         [prompt("Invented request with unrecognized canvas framing.", canvas + "\n\nInvented trailing host text."), "unknown", "unsupported-source", "Sender unclear",
             "Copilot attached canvas content in a layout WIRE can't check for a sender.", "canvas-layout-v1"],
-        [prompt("Invented request with large canvas context.", `\n\n<canvas-context>${"x".repeat(70000)}</canvas-context>`), "unknown", "unsupported-source", "Sender unclear",
-            "Copilot added more context than WIRE checks for a sender.", "host-context-bound-v1"],
+        [prompt("Invented request typed with a large canvas and no reference.", `\n\n<canvas-context>${"x".repeat(70000)}</canvas-context>`),
+            "user", "host-direct-input", "Human prompt", null],
         [prompt("Invented request typed with a large canvas open.", `\n\n<canvas-context>${"x".repeat(70000)}</canvas-context>` + notice + directMessageReference()),
             "user", "host-direct-input", "Human prompt", null],
         [prompt("Invented relayed request with a large canvas.", `\n\n<canvas-context>${"x".repeat(70000)}</canvas-context>` + notice, "idle", relay.trim() + "\n\n"),
@@ -270,6 +270,13 @@ test("host blocks appended after a prompt keep its verified sender, and an unrec
         "Copilot added more context than WIRE checks for a sender.", "host-context-bound-v1"]];
     await writeFile(file, [startup, ...cases.flatMap(([e]) => [e, ...call()])].map(e => JSON.stringify(e) + "\n").join(""));
     await app.runtime().collector.collectNow();
+    // A restart keeps the verdicts, and a large-canvas prompt arriving after it is read the same way.
+    await app.restart();
+    const late = [prompt("Invented request typed with a large canvas after a restart.", `\n\n<canvas-context>${"x".repeat(70000)}</canvas-context>`),
+        "user", "host-direct-input", "Human prompt", null];
+    await appendFile(file, [late[0], ...call()].map(e => JSON.stringify(e) + "\n").join(""));
+    await app.runtime().collector.collectNow();
+    cases.push(late);
     const state = await loadBoardState(app.context);
     const page = await browser.newPage({ viewport: { width: 1200, height: 950 }, reducedMotion: "reduce" });
     await page.goto(app.runtime().url); await ready(page);
@@ -289,6 +296,17 @@ test("host blocks appended after a prompt keep its verified sender, and an unrec
         else await expect(original.locator(".reader-state")).toHaveCount(0);
         await page.keyboard.press("Escape"); await expect(link).toBeFocused();
     }
+    // Rule v15 saved this uncoded reason only for a canvas layout or over-bound host context, so the card names that cause.
+    const current = await loadBoardState(app.context), records = structuredClone(current.evidence);
+    const saved = records.find(r => r.sourceSessionId === app.child && r.userPrompt.sourceEventId === cases[1][0].id);
+    Object.assign(saved.userPrompt, { authorship: { actor: "unknown", basis: "unsupported-source" }, authorshipVersion: 15 });
+    await replaceEvidence(app.context, () => ({ records, importCoverage: current.importCoverage }));
+    await page.goto(app.runtime().url); await ready(page);
+    const row = card(page, saved.scenarioId);
+    if (!await row.count()) await nextPage(page);
+    await expect(row.locator(".request-card-author")).toHaveText("Sender unclear");
+    await expect(row.locator(".request-card-origin-reason")).toHaveText("Copilot attached a canvas or extra context that WIRE's sender check "
+        + "couldn't get past when this was saved. Newer rules read more of these layouts, but saved prompts aren't rechecked automatically.");
 });
 
 test("a reply naming hidden skill context opens the run's own prompt, or no original when the run doesn't prove one", async t => {

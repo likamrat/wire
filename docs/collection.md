@@ -1116,7 +1116,7 @@ an author, and raw host context stays excluded.
 | `source-value-v1` | An unsupported source value. WIRE saves neither the value nor the host text. |
 | `workspace-origin-v1` | Workspace details without verified origin. |
 | `canvas-layout-v1` | Canvas context whose end, boundaries or following host text WIRE doesn't recognize, including an image notice without the direct-message reference. |
-| `host-context-bound-v1` | More host-added context than WIRE checks for sender details (over 65,536 characters). From version 21, frames read whole after the original don't count toward the bound once the app's direct-message reference or a verified cross-chat sender frame is present; the host context before the original still does. |
+| `host-context-bound-v1` | More host-added context than WIRE checks for sender details (over 65,536 characters). From version 21, frames read whole after the original don't count toward the bound once the app's direct-message reference or a verified cross-chat sender frame is present; the host context before the original still does. From version 23, neither does a canvas read whole immediately after the original. |
 | `sender-fields-v1` | Diagnostic: a `user` source sits beside the agent-authored or continuation flag. The screen says WIRE can't tell who sent the prompt. |
 | `origin-referent-v1` | Diagnostic: host-added sender details sit beside another sender claim, and no contract says which describes this prompt. The screen says WIRE can't tell who sent the prompt. |
 | `command-source-v1` | A Copilot command created the prompt; the record doesn't say whether a person or an agent ran it. |
@@ -1152,6 +1152,7 @@ need a separately approved, source-qualified repair.
 | 20 (grouping) | A message Copilot delivers itself without a named sender continues an earlier qualified prompt's request only when that request's single completion receipt ends after the delivery and after every reply naming it and every call those replies requested or that follows it before the next prompt. Work IQ and Graph evidence use the same decision. It must also share the prompt's interaction ID with no other prompt between. The delivery then appears as a follow-up whose author is unrecorded, and calls whose replies name it stay with the request's initiating prompt. A shared interaction ID alone isn't proof: Copilot can reuse it after a request completes, and older versions recorded no receipt. Then the delivery stays its own interaction marked Sender unclear. Saved interactions keep their identity: neither origin review nor recollection regroups an interaction already saved under the delivery. |
 | 21 | A large open canvas no longer hides a supported sender. Version 18 reads known frames after the original whole and keeps their contents opaque, but the 65,536-character bound still counted them, so a Copilot app message with the validated direct-message reference and a large canvas stayed **Sender unclear** (`host-context-bound-v1`). Now only the host context before the original is bounded on that path: the reference still makes it a **Human prompt** and a verified cross-chat sender frame still makes it an **Agent prompt**. Without that evidence, a large canvas keeps `host-context-bound-v1`, and system delivery, unrecognized frames and conflicting sender claims are unchanged. |
 | 22 | A system-delivered message whose model text WIRE couldn't check now keeps that reason as `delivery-layout-v1` rather than reading as if Copilot recorded no sender. Earlier versions saved only `system-source`, so the card said **Copilot delivered this without saying whether a person or an agent wrote it.** The author stays unclear and the delivery still joins an open request under the version 20 grouping rule. Saved reports keep the established `system-source` without the code. |
+| 23 | A canvas's size no longer decides the sender. When the canvas immediately follows the original and WIRE reads it whole with opaque contents, it doesn't count toward the 65,536-character bound, with or without the direct-message reference. Before, the same timestamped message was a **Human prompt** with a small canvas and **Sender unclear** (`host-context-bound-v1`) with a large one. Host context before the original stays bounded, and canvas layouts WIRE doesn't recognize keep `canvas-layout-v1`. |
 
 Both version 13 fields are defined in the
 [Copilot session event schema](https://github.com/microsoft/copilot-sdk/blob/2dfe56f7a205e0a4f13b6c02fc36afeb035650eb/nodejs/src/generated/session-events.ts#L7281).
@@ -1165,7 +1166,10 @@ The review's private output also gives each unresolved original's closed layout
 `host-suffix-over-bound`. Records saved before version 17 keep only the general
 reason "WIRE can't read the sender details Copilot saved", so this review is how
 to tell those causes apart. A review that still finds no supported sender doesn't
-add the newer code to them.
+add the newer code to them. Version 15 saved that uncoded reason only when a
+canvas layout or more than 65,536 characters of host context stopped the check,
+so the screen says so for those records and notes that saved prompts aren't
+rechecked automatically.
 
 For example, a prompt already marked unverified by version 10 keeps that label
 after an upgrade, even when every call links directly to it: the links identify
