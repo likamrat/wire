@@ -409,6 +409,9 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
     function fence(stage, retry = false) {
         if (retry || !dialog.open || !shownStage) { clearQueue(); showStage(stage, retry); return; }
         if (shownStage.title === stage.title) { if (!stageQueue.length) showStage(stage); return; }
+        // A busy runtime can answer late with an earlier stage; the screen never steps back.
+        const latest = stageQueue.at(-1) ?? shownStage;
+        if (Number.isInteger(stage.step) && Number.isInteger(latest.step) && stage.step < latest.step) return;
         const queued = stageQueue.find(s => s.title === stage.title);
         if (queued) Object.assign(queued, stage);
         else if (!stageQueue.length && shownFor() >= stageMinimumMs) showStage(stage);
@@ -438,7 +441,7 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
                     shownStage.index++; paintLine(true);
                 }, progressLineMs);
             }
-            Object.assign(shownStage, { lines: stage.lines ?? [], slow: stage.slow });
+            Object.assign(shownStage, { lines: stage.lines ?? [], slow: stage.slow, step: stage.step });
             paintLine(false);
             if (Number.isInteger(stage.step)) {
                 $("appUpdateActivity").dataset.step = stage.step;
@@ -544,6 +547,7 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
         busy = shownBusy = false; render(); schedule();
     }
     // A replacement is verified in the fresh document, never by the old page that requested it.
+    let missedReads = 0;
     async function recover(attempt = 0, manualRead = false) {
         if (!expected || checkingRestart) return;
         const generation = lifetime, wanted = expected;
@@ -554,6 +558,7 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
         else if (attempt === 0) fence(progress(state) ?? installing());
         try {
             const current = await health();
+            missedReads = 0;
             const wire = sha(current.build) && asset(current.clientEntry) && wanted.origin === location.origin;
             if (wire && current.build === wanted.candidate && current.runtimeId !== wanted.runtimeId) {
                 if (restoredReceipt) {
@@ -606,8 +611,11 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
             }
         } catch (error) {
             if (error.expired) { finish("This page's update permission expired. Reload WIRE to check the update."); return; }
-            // Keep checking without renewing the old page permission.
-            if (expected && dialog.open && !restoredReceipt) fence(stages.reconnecting);
+            // Keep checking without renewing the old page permission. One missed read while
+            // WIRE is still installing is a busy runtime. More mean it is stopping, then offline.
+            missedReads++;
+            if (expected && dialog.open && !restoredReceipt && (missedReads > 1 || state?.phase === "restarting"))
+                fence(state?.phase === "restarting" || (shownStage?.step ?? 0) >= 2 ? stages.reconnecting : stages.restarting);
         } finally { checkingRestart = false; }
         const next = progressing ? attempt : attempt + 1;
         if (next < 90) recoveryTimer = setTimeout(() => void recover(next), Math.min(3000, (attempt + 1) * 500));

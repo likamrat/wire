@@ -621,6 +621,11 @@ test("each update stage stays readable for its minimum time, and the mark's outl
     const titles = await page.evaluate(() => window.titles);
     assert.deepEqual(titles.map(([text]) => text), ["Starting the update", "Installing the update", "Restarting WIRE"]);
     for (let i = 1; i < titles.length; i++) assert.ok(titles[i][1] - titles[i - 1][1] >= stageMinimumMs - 50, JSON.stringify(titles));
+    // A late answer naming an earlier stage doesn't move the screen back.
+    let lateReads = 0;
+    setup.status = route => { lateReads++; return route.fulfill({ json: stage("installing") }); };
+    await expect.poll(() => lateReads, { timeout: 10000 }).toBeGreaterThan(1);
+    await expect(page.locator("#appUpdateFenceTitle")).toHaveText("Restarting WIRE");
     const measured = [];
     for (const palette of ["petrol", "midnight", "linen", "blue", "field"]) for (const mode of ["light", "dark"]) {
         const { stroke, width, backdrop, under } = await page.evaluate(([palette, mode]) => {
