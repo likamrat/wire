@@ -269,7 +269,7 @@ test("ask envelope qualification never mines response bodies or relaxes diagnost
         return { retained, call: extract(retained)[0].toolCalls[0] };
     };
     for (const invalid of [
-        { ...value, response: "PRIVATE_BODY" }, { ...value, unexpected: true },
+        { ...value, response: "PRIVATE_BODY" },
         { ...value, conversationId: {} }, { ...value, recoveryAction: [] },
         { ...value, requestId: 123 }, { ...value, errorCode: {} },
     ]) {
@@ -309,6 +309,39 @@ test("ask envelope qualification never mines response bodies or relaxes diagnost
     assert.equal(JSON.stringify(legacy), before, "Reading old saved evidence does not recover discarded source text.");
 });
 
+test("additive fields beside a recognized Work IQ error are skipped unread and cannot discard its reason", () => {
+    const retained = message => events(message).map(event => retainEvent(event, { credentialExclusions: 0 }));
+    const read = value => {
+        const rows = retained(`MCP server 'workiq': ${JSON.stringify(value)}`);
+        assert.doesNotMatch(JSON.stringify(rows), /PRIVATE_/);
+        return extract(rows)[0].toolCalls[0];
+    };
+    const unread = { message: "PRIVATE_BODY", code: "PRIVATE_CODE" };
+    for (const extra of [{ example: true }, { sessionId: unread }, { sessionId: "PRIVATE_SESSION", inspection: unread }]) {
+        const call = read({ results: [failedResult()], ...extra });
+        assert.deepEqual(call.apiResults.map(entry => [entry.statusCode, entry.errorDiagnostic.code]), [[500, "InternalServerError"]]);
+    }
+    const item = { code: "ItemNotFound", message: "The invented item was not found." };
+    for (const value of [
+        { error: item, statusCode: 404, sessionId: "PRIVATE_SESSION", processing: unread },
+        { statusCode: 404, sizeBytes: 0, base64Content: "", error: item, sessionId: "PRIVATE_SESSION" },
+        { error: { error: item }, note: "Invented note", sessionId: "PRIVATE_SESSION", warnings: [unread] },
+    ]) {
+        const { diagnostic } = read(value).failureEvidence;
+        assert.deepEqual([diagnostic.status, diagnostic.code, diagnostic.message], ["recorded", item.code, item.message]);
+        if (value.statusCode) assert.equal(diagnostic.statusCode, 404);
+    }
+    const ask = read({ response: null, error: "Invented policy unavailable.", errorCode: "SourcePolicyUnavailable", unexpected: unread });
+    assert.equal(ask.failureEvidence.diagnostic.code, "SourcePolicyUnavailable");
+    const unknownOnly = read({ sessionId: "PRIVATE_SESSION", inspection: unread });
+    assert.equal(unknownOnly.failureEvidence.diagnostic.status, "unsupported-format");
+    assert.equal(unknownOnly.failureEvidence.diagnostic.message, undefined);
+    assert.deepEqual(unknownOnly.apiResults, []);
+    const partial = retained(`MCP server 'workiq': {"sessionId":"PRIVATE_SESSION","results":[${JSON.stringify(failedResult())},{"statusCode":2`);
+    assert.doesNotMatch(JSON.stringify(partial), /PRIVATE_/);
+    assert.deepEqual(extract(partial)[0].toolCalls[0].apiResults.map(entry => entry.statusCode), [500]);
+});
+
 test("error envelopes require bounded, qualified Work IQ JSON and never mine prose or successful payloads", () => {
     const supported = envelope([failedResult()]);
     for (const message of [
@@ -317,10 +350,7 @@ test("error envelopes require bounded, qualified Work IQ JSON and never mine pro
         supported.replace("'workiq'", "'another-service'"),
         `MCP server 'workiq': ${JSON.stringify({ results: "HTTP/1.1 500" })}`,
         envelope([{ ...failedResult(), data: "Bearer " + "a".repeat(40) }]),
-        `MCP server 'workiq': ${JSON.stringify({ example: true, results: [failedResult()] })}`,
-        ...[{ sessionId: { message: "PRIVATE_BODY" } }, { sessionId: "PRIVATE_SESSION", other: true },
-            { sessionId: "PRIVATE_SESSION", note: {} }].map(extra =>
-            `MCP server 'workiq': ${JSON.stringify({ results: [failedResult()], ...extra })}`),
+        `MCP server 'workiq': ${JSON.stringify({ results: [failedResult()], sessionId: "PRIVATE_SESSION", note: {} })}`,
     ]) {
         const retained = events(message).map(event => retainEvent(event, { credentialExclusions: 0 }));
         const call = extract(retained)[0].toolCalls[0];

@@ -688,8 +688,12 @@ export function createEvidenceUX(icons, operations) {
         target.replaceChildren(face);
         if (target.matches("a[href]")) {
             target.classList.add("card-evidence-link");
+            // An arrow only follows words that say what the link does; callers can name the exact calls.
+            const action = document.createElement("span");
+            action.className = "card-outcome-action";
+            action.textContent = "Open calls";
             const arrow = icon("forward");
-            target.append(arrow);
+            target.append(action, arrow);
             tooltip(target, "View call details", { anchor: arrow });
         }
         return target;

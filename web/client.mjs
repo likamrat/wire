@@ -6674,6 +6674,20 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const label = `${active ? "Close" : "Open"} activity panel: ${node.textContent.trim()}`;
         node.setAttribute("aria-label", label);
     }
+    // Starts the history review for this call's own chat and day. The review previews before it changes anything.
+    function recheckChatButton(scenario, call, calls = 1) {
+        const button = el("button", "card-evidence-link card-recheck", calls === 1 ? "Look for this result again" : "Look for these results again");
+        button.type = "button";
+        button.append(ux.icon("forward"));
+        ux.tooltip(button, "Rereads this chat’s saved Copilot history for that day and shows which missing results WIRE can restore. Nothing changes until you confirm.");
+        button.addEventListener("click", event => {
+            event.preventDefault(); event.stopPropagation();
+            if (!call?.startedAt || !scenario?.sourceSessionId) return;
+            recollectionUI?.open(button, { sourceSessionId: scenario.sourceSessionId,
+                day: time.day(call.startedAt, (workspaceState.scope?.timeContext || viewerTime).timeZone) });
+        });
+        return button;
+    }
     function requestCard(scenario, { reportPicker = false, eventSignal } = {}) {
         const authority = api.publicationToken();
         if (!authority || clearingAccess || !workspaceState.evidence) return null;
@@ -6759,10 +6773,9 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             if (!exact) return cue;
             const link = open("", "record", exact, "card-evidence-link card-gap-link");
             const group = entry.rows.length > 1 ? `first of ${count(entry.rows.length)} calls` : null;
-            if (group) cue.lastElementChild.append(document.createTextNode(` (${group})`));
             link.setAttribute("aria-label", `${entry.label}: open ${group ?? "call"}`);
             if (entry.description) { ux.tooltip(link, entry.description); link.setAttribute("aria-description", entry.description); }
-            link.append(cue, ux.icon("forward"));
+            link.append(cue, el("span", "card-gap-action", group ? `Open ${group}` : "Open call"), ux.icon("forward"));
             return link;
         }
         function inspectTool(name) {
@@ -6828,6 +6841,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 : !reportPicker ? open("", "activity") : undefined;
             if (link && !reportPicker) link.classList.add("request-card-open");
             orientation.append(ux.cardOutcome(outcome, link));
+            const action = link?.querySelector(".card-outcome-action"), n = summary[outcome.key];
+            if (action) action.textContent = n === 1 ? "Open call" : `Open ${count(n)} calls`;
         }
         const issues = layer === "tool" ? results.cardIssues(rows, fullRowsFor(scenario.scenarioId, "reported-api"), sourceCallFor) : [];
         if (issues.length) {
@@ -6840,13 +6855,20 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 return line;
             }
             const ownsBadge = group => group.rows[0].outcome === outcome?.key && group.rows.length === summary[outcome.key];
+            // The calls the chip opens become its action words, so its arrow never stands alone.
+            const chipAction = orientation.querySelector("a.card-outcome .card-outcome-action");
+            const nameChip = owner => {
+                if (!chipAction) { orientation.append(owner); return; }
+                chipAction.replaceChildren("Open ", owner);
+            };
             if (outcome?.key === "failure" && !issues.some(ownsBadge)) {
                 const affected = issues.flatMap(group => group.rows).filter(row => row.outcome === "failure");
                 const numbers = affected.map(ordinal), tools = new Set(affected.map(row => row.tool).filter(Boolean));
                 if (numbers.length === summary.failure && numbers.every(Number.isSafeInteger))
-                    orientation.append(el("span", "card-issue-owner", [results.callGroupLabel(numbers),
+                    nameChip(el("span", "card-issue-owner", [results.callGroupLabel(numbers),
                         tools.size === 1 ? [...tools][0] : null].filter(Boolean).join(" · ")));
             }
+            const single = issues.length === 1 && issues[0].message ? issues[0] : null;
             for (const group of issues.sort((a,b) => Number(ownsBadge(b)) - Number(ownsBadge(a))
                 || Number(b.rows[0].outcome === "failure") - Number(a.rows[0].outcome === "failure")
                 || (ordinal(a.rows[0]) ?? Infinity) - (ordinal(b.rows[0]) ?? Infinity))) {
@@ -6854,12 +6876,14 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 const name = [numbers.every(Number.isSafeInteger) && results.callGroupLabel(numbers), first.tool].filter(Boolean).join(" · ");
                 const item = el("li", "request-card-cause screen-explanation");
                 const owner = el("span", "card-issue-owner", name);
-                if (ownsBadge(group)) orientation.append(owner);
+                if (ownsBadge(group)) nameChip(owner);
                 else item.append(owner);
                 item.setAttribute("aria-label", name);
+                if (group === single) continue;
                 if (group.detail || group.resultIssue) item.append(problemLine(
                     group.detail && callIssueText(group.detail, group.recordedCause),
-                    group.resultIssue ? evidenceLink("Tool result", exact(first, "tool")) : null));
+                    group.resultIssue ? evidenceLink("Tool result", exact(first, "tool"))
+                        : group.action ? recheckChatButton(scenario, sourceCallFor(first), group.rows.length) : null));
                 if (group.resultDetail) item.append(problemLine(group.resultDetail));
                 for (const entry of group.entries) {
                     const services = entry.row.serviceAssociation?.services;
@@ -6873,14 +6897,24 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 }
                 list.append(item);
             }
-            const feedback = el("div", "card-feedback"), problem = el("div", "card-problem-area");
-            problem.append(el("h3", "card-problem-title", "Problem"), list);
+            const feedback = el("div", "card-feedback");
+            let problem;
+            if (single) {
+                const first = single.rows[0], numbers = single.rows.map(ordinal);
+                const name = [numbers.every(Number.isSafeInteger) && results.callGroupLabel(numbers), first.tool].filter(Boolean).join(" · ") || "This call";
+                problem = ux.problemMessage({ ...single.message(name), tone: single.tone, title: "Problem",
+                    action: single.action ? recheckChatButton(scenario, sourceCallFor(first), single.rows.length) : undefined });
+            } else {
+                problem = el("div", "card-problem-area");
+                problem.append(el("h3", "card-problem-title", "Problem"), list);
+            }
             orientation.replaceWith(feedback); feedback.append(orientation, problem);
         }
         if (!outcome) {
             const cue = exception ?? (summary?.count && summary.success === summary.count ? results.labels(layer).success : null);
             if (!reportPicker) {
                 const link = open(cue ?? "View interaction", "activity", target, "request-card-open card-evidence-link request-card-exception");
+                if (cue) link.append(el("span", "card-outcome-action", "View interaction"));
                 const arrow = ux.icon("forward");
                 link.append(arrow);
                 ux.tooltip(link, "View interaction", { anchor: arrow });
@@ -7740,6 +7774,11 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 const interpretation = el("div", "reader-interpretation call-reason-list");
                 interpretation.setAttribute("role", "list"); interpretation.append(...explanations);
                 item.append(interpretation);
+            }
+            if (row?.outcome === "unknown" && results.missingResultAction(tool)) {
+                const next = el("p", "reader-call-evidence reader-next-step");
+                next.append(recheckChatButton(scenario, tool));
+                item.append(next);
             }
             callDetails(item, heading, key, groupVisibility, row?.id, visibility => {
             const expert = el("div");

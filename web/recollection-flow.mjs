@@ -354,17 +354,25 @@ export function mountRecollection({ api, createCalendar, time, timeContext, sear
     function applyPreset() {
         const wanted = pendingPreset; pendingPreset = null;
         if (!wanted || exact) return "";
-        const eligible = new Set(sources.filter(source => source.available).map(source => source.sourceSessionId));
-        const chosen = wanted.sourceSessionIds.filter(id => eligible.has(id)).slice(0, 128);
+        const one = wanted.sourceSessionIds.length === 1, chats = n => `${n} chat${n === 1 ? "" : "s"}`;
+        // Restoring a saved call's result needs corrections to saved calls; without them Preview could only add missing calls.
+        if (wanted.correctExisting && newOnly && !correctionsAvailable) {
+            return `This WIRE setup can't add results to calls it already saved, so it can't restore ${one ? "this result" : "these results"}.`;
+        }
+        const known = new Map(sources.map(source => [source.sourceSessionId, source]));
+        const chosen = wanted.sourceSessionIds.filter(id => known.get(id)?.available).slice(0, 128);
         for (const id of chosen) selectedSources.add(id);
         if (wanted.from && wanted.to) calendar.reset({ from: wanted.from, to: wanted.to });
         if (wanted.correctExisting && correctionsAvailable) $("recollectCorrections").checked = true;
-        selectedOnly = chosen.length > 0; searchField.sync(""); renderSources();
-        const skipped = wanted.sourceSessionIds.length - chosen.length, chats = n => `${n} chat${n === 1 ? "" : "s"}`;
-        return !chosen.length ? `WIRE can't read ${wanted.sourceSessionIds.length === 1 ? "this chat" : `these ${chats(wanted.sourceSessionIds.length)}`} again: their history is no longer in your approved Copilot history.`
-            : `${chats(chosen.length)} and their dates are selected. Choose Preview what WIRE finds; nothing changes until you confirm.`
-                + (skipped ? ` ${chats(skipped)} can't be read again because their history is no longer available.` : "")
-                + (wanted.correctExisting && !correctionsAvailable ? " This WIRE can add missing calls but can't update calls it already saved." : "");
+        selectedOnly = chosen.length > 0; searchField.sync(""); renderSources(); update();
+        const missing = wanted.sourceSessionIds.filter(id => !known.has(id)).length, unavailable = wanted.sourceSessionIds.length - chosen.length - missing;
+        const limits = [missing && `${one ? "This chat isn't" : `${chats(missing)} aren't`} in your approved history now`,
+            unavailable && `${one ? "This chat's" : `${chats(unavailable)}'`} saved Copilot history isn't available now`].filter(Boolean);
+        const range = wanted.from && wanted.to ? ` for ${period(wanted.from, wanted.to, timeContext())}` : "";
+        return !chosen.length ? `${limits.join(", and ")}, so WIRE can't look for ${one ? "its result" : "their results"} again.`
+            : `Selected ${one ? `“${known.get(chosen[0]).name}”` : chats(chosen.length)}${range}${wanted.correctExisting && correctionsAvailable ? ", with corrections to saved calls" : ""}. `
+                + "Choose Preview what WIRE finds to see which missing results WIRE can restore. Nothing changes until you confirm."
+                + (limits.length ? ` ${limits.join(", and ")}, so ${limits.length === 1 && (missing + unavailable) === 1 ? "it isn't" : "they aren't"} included.` : "");
     }
     function checkExact(data, complete) {
         const c = data.counts;
@@ -509,11 +517,11 @@ export function mountRecollection({ api, createCalendar, time, timeContext, sear
                 $("recollectCorrectionList").hidden = true;
             } else {
                 const kinds = [[c?.reauthorized, "previously deleted"], [c?.newRecords, "newly available"], [c?.promptOnly, "existing with prompt restoration"],
-                    [c?.verifiedCompletions, "saved unknowns with verified completion"], [c?.verifiedMetadata, "saved calls with verified result details"]]
-                    .filter(([count]) => Number.isSafeInteger(count) && count > 0).map(([count, label]) => `${count.toLocaleString()} ${label}`).join(", ");
+                    [c?.verifiedCompletions, n => `missing ${n === 1 ? "result" : "results"} restored to saved calls`], [c?.verifiedMetadata, n => `result ${n === 1 ? "detail" : "details"} added to saved calls`]]
+                    .filter(([count]) => Number.isSafeInteger(count) && count > 0).map(([count, label]) => `${count.toLocaleString()} ${typeof label === "function" ? label(count) : label}`).join(", ");
                 $("recollectSummary").textContent = view.records === null ? "WIRE didn't get a count of what it found, so nothing can be saved. Choose Change scope and preview again."
                     : (view.records ? `${view.records.toLocaleString()} record${view.records === 1 ? "" : "s"} to save${kinds ? `: ${kinds}` : ""}.` : "Nothing to add.")
-                        + (Number.isSafeInteger(c?.alreadyPresent) && c.alreadyPresent > 0 ? ` ${c.alreadyPresent.toLocaleString()} record${c.alreadyPresent === 1 ? "" : "s"} WIRE already has stay as they are.` : "")
+                        + (Number.isSafeInteger(c?.alreadyPresent) && c.alreadyPresent > 0 ? ` ${c.alreadyPresent.toLocaleString()} record${c.alreadyPresent === 1 ? " WIRE already has stays as it is" : "s WIRE already has stay as they are"}.` : "")
                         + (c?.unresolved ? ` WIRE couldn't confirm a result in the history for ${c.unresolved.toLocaleString()} saved call${c.unresolved === 1 ? "" : "s"} without one, so ${c.unresolved === 1 ? "it stays" : "they stay"} that way.` : "")
                         + (c?.checkpointConflicts ? ` Conflicting saved checkpoint evidence: ${c.checkpointConflicts.toLocaleString()}.` : "");
                 const corrections = result.correctable ?? [];
@@ -523,7 +531,8 @@ export function mountRecollection({ api, createCalendar, time, timeContext, sear
                 $("recollectCorrectionList").replaceChildren(...corrections.map(item => {
                     const li = document.createElement("li");
                     li.textContent = `${item.tool} (${time.formatMoment(item.startedAt, result.scope.timeContext)}): ${item.kind === "completion"
-                        ? "change unknown to verified tool completion" : "add verified result details; outcome unchanged"}. ${item.kind === "completion"
+                        ? item.toOutcome === "failed" ? "change unknown to failed (its error was too large to save)" : "change unknown to verified tool completion"
+                        : "add verified result details; outcome unchanged"}. ${item.kind === "completion"
                         && Number.isSafeInteger(item.durationMs) && Number.isSafeInteger(item.returnedTextBytes)
                         ? `Succeeded at ${time.formatMoment(item.completedAt, result.scope.timeContext)}; ${item.durationMs.toLocaleString()} ms, ${item.returnedTextBytes.toLocaleString()} bytes of returned text. ` : ""}Call: ${item.toolCallId}`;
                     return li;
@@ -703,16 +712,23 @@ export function mountRecollection({ api, createCalendar, time, timeContext, sear
             status(blockedMessage, true);
         }
     }
+    // A scoped entry names one call's chat and day, or several chats and a date range. It only fills choices.
+    function scopedPreset(preset) {
+        if (typeof preset?.sourceSessionId === "string" && /^\d{4}-\d{2}-\d{2}$/.test(preset.day ?? "")) {
+            return { sourceSessionIds: [preset.sourceSessionId], from: preset.day, to: preset.day, correctExisting: true };
+        }
+        return Array.isArray(preset?.sourceSessionIds) && preset.sourceSessionIds.length
+            ? { sourceSessionIds: [...new Set(preset.sourceSessionIds)], from: preset.from, to: preset.to, correctExisting: preset.correctExisting === true } : null;
+    }
     async function open(initiator = document.activeElement, preset = null) {
         if (!allowed(["uncertain", "blocked"].includes(phase) ? "receipt" : "open")) return false;
         trigger = initiator;
-        pendingPreset = !locked() && Array.isArray(preset?.sourceSessionIds) && preset.sourceSessionIds.length
-            ? { sourceSessionIds: [...new Set(preset.sourceSessionIds)], from: preset.from, to: preset.to, correctExisting: preset.correctExisting === true } : null;
+        pendingPreset = locked() ? null : scopedPreset(preset);
         if (!locked()) {
             phase = "editing"; preview = undefined; receipt = undefined; result = undefined; viewNeedsRead = false; sourcesReady = false;
             $("recollectPrompts").checked = $("recollectCorrections").checked = false;
             erasePreviewValues(); $("recollectCorrectionList").hidden = true;
-            choosingOperation = exactAvailable = offerVerifiedRecords?.() === true;
+            choosingOperation = exactAvailable = !pendingPreset && offerVerifiedRecords?.() === true;
             sources = []; sourceMatches = []; selectedSources.clear(); selectedOnly = false;
             eraseSourceRows($("recollectSources")); $("recollectSources").replaceChildren();
             chooseOperation(false);

@@ -317,7 +317,12 @@ Live tails take priority over bounded earlier-prefix continuation.
 #### Split completions
 
 A complete tool-result line up to 4 MiB can supply a supported successful
-completion only with its exact original start in the same verified read.
+completion only with its exact original start in the same verified read. A
+Work IQ connector start qualifies through the app's current mapping of that
+exact start, as for ordinary collection; its name alone doesn't. A verified
+main-agent failure up to 4 MiB keeps its failed outcome and completion time; its
+error wasn't read, so the reader says the details exceeded the saving limit.
+A line over 4 MiB still leaves the call without a recorded result.
 
 - For a newly observed completion split from its start by a chunk boundary or
   restart, WIRE can make one fresh lookbehind ending at that exact completion.
@@ -907,8 +912,11 @@ The decoder also recognizes:
   hits aren't returned API entries.
 
 It keeps the screened diagnostic, not conversation IDs, request IDs, recovery
-instructions or encoded file contents. Unknown shapes stay unsupported; the
-decoder doesn't search arbitrary response bodies for error-like prose.
+instructions or encoded file contents. Work IQ can add correlation or
+processing fields, such as a session ID, beside a recognized error, batch or
+status. WIRE skips those other fields unread rather than discarding the
+recognized error. An envelope with no recognized error field stays unsupported;
+the decoder doesn't search arbitrary response bodies for error-like prose.
 
 These rules apply when original events are collected. Reading an older cache
 can't recover text an earlier collector already discarded. A separately
