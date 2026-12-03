@@ -6,7 +6,7 @@ import { promptWidgetRecords } from "../trends/prompt-widget-fixture.mjs";
 import { buildSanitizedBundle } from "../../lib/export.mjs";
 import { createPromptAuthorship } from "../../lib/prompt-authorship.mjs";
 import { fixture } from "../support/helpers.mjs";
-import { replaceEvidence } from "../../lib/store.mjs";
+import { replaceEvidence, updateBoardState } from "../../lib/store.mjs";
 
 // Iron rule: every prompt is Human or Agent. A prompt whose sender WIRE couldn't read is a WIRE problem, never a third sender.
 const thirdSender = /sender unclear|unclear sender|sender unknown|unknown sender|author unverified|author not verified|unverified prompts/i;
@@ -83,30 +83,48 @@ test("Prompt size on Trends and Compare counts a prompt whose sender WIRE couldn
     assert.doesNotMatch(await compare.innerText(), thirdSender);
 });
 
-test("an unread copy in an archived chat says the automatic recheck can't reach it and what fixes it", { timeout: 90000 }, async t => {
-    // Two invented copies an older rule couldn't read: one chat is archived in Copilot, the other is collected normally.
+test("archived and deleted chats are labeled on the card and in the reader; only a deleted chat's unread sender can't be rechecked", { timeout: 90000 }, async t => {
+    // Three invented copies an older rule couldn't read: one chat is archived in Copilot, one was deleted from it, one is active.
     const copy = (id, chat) => ({ ...fixture(id), sourceSessionId: chat, capturedAt: "2026-10-06T12:00:00.000Z",
         userPrompt: { text: `Invented request ${id}.`, status: "full", sourceEventId: `event-${id}`, sourceTimestamp: "2026-10-06T12:00:00.000Z",
             authorship: { actor: "unknown", basis: "unsupported-source" }, authorshipVersion: 10 }, followUpPrompts: [] });
-    const archived = "aaaaaaaa-0000-4000-8000-000000000001", active = "bbbbbbbb-0000-4000-8000-000000000002";
+    const archived = "aaaaaaaa-0000-4000-8000-000000000001", active = "bbbbbbbb-0000-4000-8000-000000000002", deleted = "cccccccc-0000-4000-8000-000000000003";
     const cleanups = [], app = await searchFixture({ after: fn => cleanups.push(fn) },
-        { records: [copy("archived", archived), copy("active", active)], reply: false });
-    await replaceEvidence(app.context, records => ({ records, importCoverage: { dynamic: true, counts: { includedSessions: 1, includedProjects: 1 },
-        roster: [{ sessionId: archived, eligible: false, disposition: "archived" }, { sessionId: active, eligible: true, disposition: "included" }] } }));
+        { records: [copy("archived", archived), copy("active", active), copy("deleted", deleted)], reply: false });
+    await replaceEvidence(app.context, records => ({ records, importCoverage: { dynamic: { counts: { skippedByLimit: 0 } }, counts: { includedSessions: 2, includedProjects: 1 },
+        roster: [{ sessionId: archived, eligible: true, disposition: "included", archivedAt: "2026-10-05T09:00:00.000Z" },
+            { sessionId: active, eligible: true, disposition: "included", archivedAt: null }] } }));
     const browser = await chromium.launch();
     t.after(async () => { await browser.close(); for (const cleanup of cleanups.reverse()) await cleanup(); });
     const page = await browser.newPage({ viewport: { width: 1440, height: 1100 }, locale: "en-US", timezoneId: "UTC" });
     await page.clock.setFixedTime(new Date("2026-10-07T12:00:00Z"));
+    const card = text => page.locator("#activityList .activity-card").filter({ hasText: text });
+    // Off by default: archived and deleted chats are hidden in every collection scope, not removed.
     await page.goto(app.runtime.url + "#analyze?scope=all");
     await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
-    const fix = "This chat is archived in Copilot, and WIRE doesn't recheck archived chats automatically. To fix it, run WIRE's sender review"
-        + " with archived chats included (see \"Review older unverified authors\" in the Collection and private data guide), or unarchive the chat so WIRE rechecks it automatically.";
-    const card = text => page.locator("#activityList .activity-card").filter({ hasText: text });
-    await expect(card("Invented request archived.").locator(".problem-message")).toContainText(fix);
-    await expect(card("Invented request active.").locator(".problem-message"))
-        .toContainText("WIRE rechecks it against the original chat automatically while collection is on.");
-    await expect(card("Invented request active.").locator(".problem-message")).not.toContainText("archived");
+    await expect(page.locator("#activityList .activity-card")).toHaveCount(1);
+    await expect(card("Invented request active.")).toHaveCount(1);
+    await updateBoardState(app.context, state => { state.chatVisibility = { archived: true, deleted: true }; state.evidenceRevision++; });
+    await page.reload();
+    await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
+    await expect(page.locator("#activityList .activity-card")).toHaveCount(3);
+    const rechecks = "WIRE rechecks it against the original chat automatically while collection is on.";
+    const gone = "This chat was deleted in the Copilot app, so WIRE can't check it again. Nothing in WIRE can change this.";
+    await expect(card("Invented request archived.").locator(".card-metadata .chat-state-tag")).toHaveText("Archived chat");
+    await expect(card("Invented request archived.").locator(".problem-message")).toContainText(rechecks);
+    await expect(card("Invented request deleted.").locator(".card-metadata .chat-state-tag")).toHaveText("Deleted chat");
+    await expect(card("Invented request deleted.").locator(".problem-message")).toContainText(gone);
+    await expect(card("Invented request active.").locator(".chat-state-tag")).toHaveCount(0);
+    await expect(card("Invented request active.").locator(".problem-message")).toContainText(rechecks);
+    await expect(page.locator("#activityList")).not.toContainText("unarchive");
     await card("Invented request archived.").locator(".request-card-open").click();
-    await expect(page.locator("#contextSidebar .reader-sender-problem")).toContainText(fix);
+    const reader = page.locator("#contextSidebar");
+    await expect(reader.locator(".reader-source .chat-state-tag")).toHaveText("Archived chat");
+    await expect(reader.locator(".reader-chat-state")).toHaveText("This chat is archived in the Copilot app. WIRE still collects and rechecks it like any other chat.");
+    await expect(reader.locator(".reader-sender-problem")).toContainText(rechecks);
+    await page.keyboard.press("Escape");
+    await card("Invented request deleted.").locator(".request-card-open").click();
+    await expect(reader.locator(".reader-source .chat-state-tag")).toHaveText("Deleted chat");
+    await expect(reader.locator(".reader-chat-state")).toHaveText("This chat was deleted in the Copilot app. WIRE keeps the activity it collected before, but can't read the chat again.");
     assert.doesNotMatch(await page.locator("body").innerText(), thirdSender);
 });

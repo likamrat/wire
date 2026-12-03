@@ -3508,25 +3508,6 @@ test("synthetic: empty store connects, discovers a new session, tails starts and
     assert.equal(JSON.stringify(status).includes("Synthetic dynamic prompt"), false);
 });
 
-test("synthetic: archiving stops current eligibility without deleting evidence; unarchive restores it", async (t) => {
-    const app = await installation(t), id = app.session();
-    await logFor(app, id, [event("user.message", { content: "Synthetic archive prompt" }), call()]);
-    const collector = await createCollector(app.context, { timers: false });
-    app.cleanup.push(() => collector.close());
-    await collector.configure({ ...app.config, approved: true, enabled: true, windowDays: 30, pollSeconds: 5 });
-    const original = await loadBoardState(app.context);
-    app.db.prepare("UPDATE sessions SET archived_at=? WHERE id=?").run(new Date().toISOString(), id);
-    await collector.collectNow();
-    const archived = await loadBoardState(app.context);
-    assert.equal(buildActivityAnalytics(mergeEvidenceWithState(archived)).totals.count, 0);
-    assert.deepEqual(archived.evidence, original.evidence);
-    assert.deepEqual(archived.cards, original.cards);
-    assert.equal(buildActivityAnalytics(mergeEvidenceWithState(archived), { filters: { scope: "all" } }).totals.count, 1);
-    app.db.prepare("UPDATE sessions SET archived_at=NULL WHERE id=?").run(id);
-    await collector.collectNow();
-    assert.equal(buildActivityAnalytics(mergeEvidenceWithState(await loadBoardState(app.context))).totals.count, 1);
-});
-
 test("synthetic: UTF-8 partial tails, duplicates, rotation and restart checkpoints preserve identity and parallel order", async (t) => {
     const app = await installation(t), id = app.session();
     const prompt = event("user.message", { content: "Synthetic caf\u00e9 request" }), first = call("parallel-b"), second = call("parallel-a");
@@ -3614,7 +3595,7 @@ test("synthetic: missing/unsupported sources retain last good data; pause/resume
     assert.equal((await collector.status()).config.enabled, false);
 });
 
-test("synthetic: a recovered read clears its issue without duplicate evidence; archiving a missing source is not a failure", async t => {
+test("synthetic: a recovered read clears its issue without duplicate evidence; deleting a chat with missing history is not a failure", async t => {
     const app = await installation(t), id = app.session();
     const collector = await createCollector(app.context, { timers: false });
     app.cleanup.push(() => collector.close());
@@ -3629,11 +3610,102 @@ test("synthetic: a recovered read clears its issue without duplicate evidence; a
     assert.equal((await loadBoardState(app.context)).evidence[0].toolCalls.length, 1);
     await rm(file);
     await collector.collectNow();
-    app.db.prepare("UPDATE sessions SET archived_at=? WHERE id=?").run(new Date().toISOString(), id);
+    app.db.prepare("DELETE FROM sessions WHERE id=?").run(id);
     await collector.collectNow();
     assert.equal((await collector.status()).sourceErrors, 0);
     assert.deepEqual((await collector.status()).historyIssues, []);
     assert.equal((await loadBoardState(app.context)).importCoverage.counts.failed, 0);
+    // Deleted chats are hidden by default, never removed; turning them on shows the kept activity, labeled.
+    assert.deepEqual(mergeEvidenceWithState(await loadBoardState(app.context)), []);
+    assert.deepEqual(mergeEvidenceWithState(await loadBoardState(app.context), { includeHidden: true }).map(record => record.chatState), ["deleted"]);
+    await collector.configure({ ...app.config, approved: true, enabled: true, windowDays: 30, pollSeconds: 5, deletedChats: true });
+    const [kept] = mergeEvidenceWithState(await loadBoardState(app.context));
+    assert.equal(kept.toolCalls.length, 1);
+    assert.deepEqual([kept.chatState, kept.collectionInactive], ["deleted", false]);
+});
+
+test("synthetic: with archived chats off, archiving hides a chat everywhere without deleting evidence; unarchive restores it", async (t) => {
+    const app = await installation(t), id = app.session();
+    await logFor(app, id, [event("user.message", { content: "Synthetic archive prompt" }), call()]);
+    const collector = await createCollector(app.context, { timers: false });
+    app.cleanup.push(() => collector.close());
+    await collector.configure({ ...app.config, approved: true, enabled: true, windowDays: 30, pollSeconds: 5 });
+    const original = await loadBoardState(app.context);
+    app.db.prepare("UPDATE sessions SET archived_at=? WHERE id=?").run(new Date().toISOString(), id);
+    await collector.collectNow();
+    const archived = await loadBoardState(app.context);
+    for (const scope of ["history", "legacy", "all"]) assert.equal(buildActivityAnalytics(mergeEvidenceWithState(archived), { filters: { scope } }).totals.count, 0, scope);
+    assert.deepEqual(archived.evidence, original.evidence);
+    assert.deepEqual(archived.cards, original.cards);
+    assert.equal(mergeEvidenceWithState(archived, { includeHidden: true })[0].chatState, "archived");
+    app.db.prepare("UPDATE sessions SET archived_at=NULL WHERE id=?").run(id);
+    await collector.collectNow();
+    assert.equal(buildActivityAnalytics(mergeEvidenceWithState(await loadBoardState(app.context))).totals.count, 1);
+});
+
+test("synthetic: with archived chats on, an archived chat is collected like an active one, and its label follows archive, unarchive and delete", async t => {
+    const app = await installation(t), id = app.session(), other = app.session();
+    const prompt = (text, callId) => [event("user.message", { content: text }), call(callId)];
+    const file = await logFor(app, id, prompt("Synthetic prompt before archiving", "before-archive"));
+    await logFor(app, other, prompt("Synthetic active chat", "active-chat"));
+    const collector = await createCollector(app.context, { timers: false });
+    app.cleanup.push(() => collector.close());
+    const settings = { ...app.config, approved: true, enabled: true, windowDays: 30, pollSeconds: 5 };
+    await collector.configure({ ...settings, archivedChats: true, deletedChats: true });
+    const read = async () => {
+        await collector.collectNow();
+        return mergeEvidenceWithState(await loadBoardState(app.context)).filter(record => record.sourceSessionId === id)
+            .map(({ userPrompt, chatState, collectionInactive }) => ({ prompt: userPrompt.text, chatState, collectionInactive }));
+    };
+    assert.deepEqual(await read(), [{ prompt: "Synthetic prompt before archiving", chatState: undefined, collectionInactive: false }]);
+    // Archived later: the chat keeps being read from where it stopped, and new activity in it is collected.
+    app.db.prepare("UPDATE sessions SET archived_at=? WHERE id=?").run("2026-11-30T10:00:00.000Z", id);
+    await appendFile(file, prompt("Synthetic prompt after archiving", "after-archive").map(e => JSON.stringify(e) + "\n").join(""));
+    assert.deepEqual(await read(), [
+        { prompt: "Synthetic prompt before archiving", chatState: "archived", collectionInactive: false },
+        { prompt: "Synthetic prompt after archiving", chatState: "archived", collectionInactive: false },
+    ]);
+    assert.equal((await collector.status()).sourceErrors, 0);
+    const activity = buildActivityAnalytics(mergeEvidenceWithState(await loadBoardState(app.context)), { layer: "tool", filters: { scope: "history" } });
+    assert.equal(activity.totals.count, 3, "archived activity belongs to the saved collection");
+    // Turning archived chats off hides them at once and keeps every record; a save that omits the choice keeps it.
+    await collector.configure({ ...settings, archivedChats: false });
+    assert.deepEqual(await read(), []);
+    assert.equal((await loadBoardState(app.context)).evidence.filter(record => record.sourceSessionId === id).length, 2);
+    await collector.configure({ ...settings, archivedChats: true });
+    await collector.configure(settings);
+    assert.equal((await collector.status()).config.archivedChats, true);
+    app.db.prepare("UPDATE sessions SET archived_at=NULL WHERE id=?").run(id);
+    assert.deepEqual((await read()).map(record => record.chatState), [undefined, undefined]);
+    app.db.prepare("DELETE FROM sessions WHERE id=?").run(id);
+    assert.deepEqual((await read()).map(record => record.chatState), ["deleted", "deleted"]);
+    assert.equal((await collector.status()).sourceErrors, 0);
+});
+
+test("synthetic: a never-read chat unchanged since the window start gets no first read until it changes or the window covers it", async t => {
+    const app = await installation(t), old = app.session(), changed = app.session();
+    const day = 86400000, at = Date.now() - 40 * day;
+    const dated = (events, time) => events.map(e => ({ ...e, timestamp: new Date(time).toISOString() }));
+    const oldFile = await logFor(app, old, dated([event("user.message", { content: "Synthetic 40-day-old prompt" }), call("old-call")], at));
+    const changedFile = await logFor(app, changed, dated([event("user.message", { content: "Synthetic earlier prompt" }), call("earlier-call")], at));
+    for (const file of [oldFile, changedFile]) await utimes(file, new Date(at), new Date(at));
+    const collector = await createCollector(app.context, { timers: false });
+    app.cleanup.push(() => collector.close());
+    const settings = { ...app.config, approved: true, enabled: true, windowDays: 30, pollSeconds: 5 };
+    await collector.configure(settings);
+    const status = await collector.status();
+    assert.equal(status.metrics.lastBytesRead, 0);
+    assert.deepEqual([status.historyCoverage.pending, status.historyCoverage.readable], [0, 2]);
+    assert.deepEqual(status.cursors, []);
+    assert.deepEqual((await loadBoardState(app.context)).importCoverage.roster.map(row => row.disposition), ["no-qualifying-calls-in-window", "no-qualifying-calls-in-window"]);
+    // A change brings the chat back to an ordinary read from its log.
+    await appendFile(changedFile, dated([event("user.message", { content: "Synthetic new prompt" }), call("new-call")], Date.now()).map(e => JSON.stringify(e) + "\n").join(""));
+    await collector.collectNow();
+    assert.deepEqual(mergeEvidenceWithState(await loadBoardState(app.context)).map(record => record.userPrompt.text), ["Synthetic new prompt"]);
+    // A wider window covers the older chat's last change, so it is read normally.
+    await collector.configure({ ...settings, windowDays: 90 });
+    assert.deepEqual(mergeEvidenceWithState(await loadBoardState(app.context)).map(record => record.userPrompt.text).sort(),
+        ["Synthetic 40-day-old prompt", "Synthetic earlier prompt", "Synthetic new prompt"]);
 });
 
 test("synthetic: unavailable logs do not roll back other sources' cursor/coverage progress", async t => {

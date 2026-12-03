@@ -372,6 +372,10 @@ button.app-update-action {--pill-fill:var(--update-fill);--pill-ink:var(--update
 #approvedConnection {padding:0;border:0}
 #connectionPreferences .settings-preferences .settings-field {padding-block:0;border:0}
 #connectionPreferences #preferenceActions {margin-top:16px;padding-top:0}
+#connectionPreferences .settings-chat-states {margin-top:20px}
+#connectionPreferences .settings-chat-states .settings-task-row {grid-template-columns:minmax(0,1fr) auto;align-items:center;padding-block:16px}
+#connectionPreferences .settings-chat-states h4 {margin:0;font-size:var(--type-reading)}
+#connectionPreferences .settings-chat-states .settings-help {margin:4px 0 0;max-width:62ch}
 .settings-view #connectionPreferences {padding-bottom:0}
 .settings-view .settings-collection-state {border:0;padding-block:0 var(--space-sm);align-items:center}
 .settings-view #connectionTitle {margin-bottom:var(--space-lg)}

@@ -66,6 +66,35 @@ async function screenshot(page, name) {
     await page.screenshot({ path: path.join(proofs, name), fullPage: true });
 }
 
+test("archived and deleted chats start off and turning them on is a reviewed preference that applies while paused", { timeout: 60000 }, async t => {
+    const { page, runtime, context, config, posts } = await setup(t, true);
+    await runtime.collector.setEnabled(false);
+    await page.goto(new URL("/settings?section=connection", runtime.url).href); await ready(page);
+    const archived = page.getByRole("switch", { name: "Include archived chats", exact: true });
+    const deleted = page.getByRole("switch", { name: "Include deleted chats", exact: true });
+    await expect(archived).not.toBeChecked(); await expect(deleted).not.toBeChecked();
+    await archived.click(); await deleted.click();
+    assert.match(await page.locator("#approvalScope").innerText(), /Include archived chats[\s\S]*Show deleted chats[\s\S]*Collection stays paused/);
+    await expect(page.locator("#connectCollection")).toHaveText("Save preferences");
+    await page.locator("#connectCollection").click(); await saved(page, "Preferences saved.");
+    let status = await runtime.collector.status();
+    assert.deepEqual([status.config.archivedChats, status.config.deletedChats, status.config.enabled], [true, true, false]);
+    assert.deepEqual((await loadBoardState(context)).chatVisibility, { archived: true, deleted: true });
+    await expect(archived).toBeChecked();
+    // A save that changes something else keeps the choice; turning one off hides again without touching the other.
+    await selectActivityOption(page, "collectionCadence", "60");
+    await page.locator("#connectCollection").click(); await saved(page, "Preferences saved.");
+    await deleted.click();
+    assert.match(await page.locator("#approvalScope").innerText(), /Hide deleted chats/);
+    await page.locator("#connectCollection").click(); await saved(page, "Preferences saved.");
+    status = await runtime.collector.status();
+    assert.deepEqual([status.config.archivedChats, status.config.deletedChats ?? false, status.config.pollSeconds], [true, false, 60]);
+    assert.deepEqual((await loadBoardState(context)).chatVisibility, { archived: true, deleted: false });
+    assert.deepEqual(posts.filter(row => row.path === "/api/collection/configure").map(row => [row.data.archivedChats, row.data.deletedChats]),
+        [[true, true], [true, true], [true, false]]);
+    assert.equal(config.archivedChats, undefined);
+});
+
 test("deliberate setup, existing approval, paused preference save and cancelled/reapproved source changes", { timeout: 90000 }, async t => {
     const { page, runtime, context, a, b, posts } = await setup(t);
     await page.goto(runtime.url); await ready(page);

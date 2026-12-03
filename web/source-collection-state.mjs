@@ -140,11 +140,12 @@ export function createSourceCollectionState({ bootstrap, collectionStatus, creat
                     && latest.github.actions.includes("set-interval");
             } else if (endpoint === "/api/collection/configure") {
                 const records = Boolean(input) && Object.hasOwn(input, "usageRecords");
-                const optional = ["appPaused", "cliSources"].filter(key => input && Object.hasOwn(input, key));
+                const optional = ["appPaused", "cliSources", "archivedChats", "deletedChats"].filter(key => input && Object.hasOwn(input, key));
                 const cli = input?.cliSources;
                 valid = exact(input, ["appDbPath", "sessionRoot", "approved", "enabled", "windowDays", "pollSeconds", ...(records ? ["usageRecords"] : []), ...optional, "expectedConfigVersion"])
                     && (!records || typeof input.usageRecords === "boolean")
                     && (!Object.hasOwn(input, "appPaused") || typeof input.appPaused === "boolean")
+                    && ["archivedChats", "deletedChats"].every(key => !Object.hasOwn(input, key) || typeof input[key] === "boolean")
                     && (cli === undefined || cli && typeof cli === "object" && !Array.isArray(cli)
                         && Object.entries(cli).every(([origin, entry]) => ["cli-windows", "cli-wsl"].includes(origin)
                             && entry && typeof entry.sessionRoot === "string" && typeof entry.paused === "boolean"

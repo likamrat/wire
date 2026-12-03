@@ -27,6 +27,7 @@ export const uxIconSources = Object.freeze({
     "compare-periods": "scale",
     "report-all": "layers", "report-tokens": "chart-column", "report-custom": "sliders-horizontal", "scope-issues": "triangle-alert",
     "author-user": "user-round", "author-agent": "bot", "author-unknown": "circle-question-mark", "prompt-authors": "users-round",
+    "chat-state-archived": "archive", "chat-state-deleted": "trash-2",
     "report-files": "files", "report-options": "ellipsis", "report-masked": "eye-off",
     "report-original": "triangle-alert", "report-none": "message-square-off",
     "settings-connection": "plug", "settings-privacy": "shield", "settings-ai": "clipboard-check",
@@ -58,7 +59,7 @@ export const serviceIconRole = service => "service:" + service.toLowerCase().rep
 
 export function iconSize(role) {
     return role.startsWith("navigation-") || role.startsWith("settings-") || role === "search-analysis" ? 24
-        : role.startsWith("doc-") || role.startsWith("search-") || role.endsWith("-compact") || ["info", "chevron", "disclosure", "select-check", "pending-small", "sun", "moon"].includes(role) ? 16 : 20;
+        : role.startsWith("doc-") || role.startsWith("search-") || role.startsWith("chat-state-") || role.endsWith("-compact") || ["info", "chevron", "disclosure", "select-check", "pending-small", "sun", "moon"].includes(role) ? 16 : 20;
 }
 
 // Lucide's canonical names have changed since the family shipped in React Icons.

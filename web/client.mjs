@@ -5096,9 +5096,12 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         $("sessionAnalysis").setAttribute("aria-label", workspaceState.scope.layer === "http" ? "Recorder source analysis" : "Copilot chat analysis");
         $("pageProject").replaceChildren();
         if (source && workspaceState.route.view === "analyze" && workspaceState.route.session) {
-            $("pageProject").append(el("p", "context-source", source.missing
+            const filtered = el("p", "context-source", source.missing
                 ? "This source is not in the retained collection. Clear its filter to see other records."
-                : (workspaceState.scope.layer === "http" ? "Filtered to recorder source: " : "Filtered to chat: ") + source.name));
+                : (workspaceState.scope.layer === "http" ? "Filtered to recorder source: " : "Filtered to chat: ") + source.name);
+            const state = !source.missing && chatStateTag(source.chatState);
+            if (state) filtered.append(" ", state);
+            $("pageProject").append(filtered);
             if (source.projectId) $("pageProject").append(projectContext(source));
             const reference = sourceReference(source, references);
             if (reference) $("pageProject").append(el("span", "source-reference", reference));
@@ -5516,11 +5519,15 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const services = (workspaceState.analytics.filterOptions?.services || []).filter(value => !["Discovery", "Multiple workloads", "Unknown"].includes(value));
         replacePrivateChoices($("serviceAssociationFilter"), option("all", "All services"), ...services.map(value => option(value, serviceLabel(value))));
         const chats = new Map((workspaceState.evidence.sessions || []).map(source => [source.sessionId, source.name || chatCopy.unnamed]));
-        for (const scenario of workspaceState.evidence.scenarios) if (scenario.sourceSessionId && !chats.has(scenario.sourceSessionId)) chats.set(scenario.sourceSessionId, scenario.sourceSessionName || chatCopy.unnamed);
+        const chatLabels = new Map((workspaceState.evidence.sessions || []).map(source => [source.sessionId, chatStateCopy(source.chatState)?.label]));
+        for (const scenario of workspaceState.evidence.scenarios) if (scenario.sourceSessionId && !chats.has(scenario.sourceSessionId)) {
+            chats.set(scenario.sourceSessionId, scenario.sourceSessionName || chatCopy.unnamed);
+            chatLabels.set(scenario.sourceSessionId, chatStateCopy(scenario.chatState)?.label);
+        }
         setText($("chatFilter").closest(".filter-field").querySelector("label"), workspaceState.scope.layer === "http" ? "Recorder source" : "Chat");
         replacePrivateChoices($("chatFilter"), option("all", workspaceState.scope.layer === "http" ? "All recorder sources" : "All chats"), ...[...chats].map(([id, name]) => {
-            const reference = sourceReference({ sessionId: id, name }, references);
-            return option(id, reference ? `${name} (${reference})` : name);
+            const reference = sourceReference({ sessionId: id, name }, references), state = chatLabels.get(id);
+            return option(id, (reference ? `${name} (${reference})` : name) + (state ? ` · ${state}` : ""));
         }));
         document.querySelector('[data-chart="workload"]').textContent = workspaceState.scope.layer === "tool" ? "By category" : "By service";
         document.querySelector('[data-chart="endpoint"]').textContent = workspaceState.scope.layer === "tool" ? "By path or operation" : "By API path";
@@ -6190,6 +6197,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const reasons = source.reasons?.map(reason => historyStatus.reasons[reason]?.label).filter(Boolean) || [];
         const coverage = source.missing ? "No retained records identify this source."
             : source.unavailable ? "Saved history is unavailable. Previously collected evidence is shown; reports may omit unread history."
+            : source.chatState === "deleted" ? chatStateCopy("deleted").note
             : source.eligible === false ? "This source is no longer in Current activity. Previously collected evidence is preserved."
             : source.pending ? "History is still being collected. This analysis may be incomplete."
             : reasons.length ? "Partial history: " + reasons.join("; ") + "."
@@ -6675,6 +6683,21 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     function projectTypeLabel(project) {
         return project.projectType === "folder" ? "Folder project" : project.projectType === "repository" ? "Repository project" : "Project";
     }
+    // Where a chat stands in the Copilot app now. An active chat carries no label.
+    function chatStateCopy(state) {
+        return {
+            archived: { label: "Archived chat", note: "This chat is archived in the Copilot app. WIRE still collects and rechecks it like any other chat." },
+            deleted: { label: "Deleted chat", note: "This chat was deleted in the Copilot app. WIRE keeps the activity it collected before, but can't read the chat again." },
+        }[state] ?? null;
+    }
+    function chatStateTag(state) {
+        const copy = chatStateCopy(state);
+        if (!copy) return null;
+        const tag = el("span", "chat-state-tag", copy.label);
+        tag.dataset.chatState = state;
+        tag.prepend(ux.icon("chat-state-" + state));
+        return tag;
+    }
     function appendCardSource(list, scenario, options = {}) {
         const source = sessionSource(scenario.sourceSessionId);
         const chat = el("span", "card-chat");
@@ -6685,6 +6708,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             const reference = sourceReference(source, options.references);
             if (reference) chat.append(el("span", "source-reference", reference));
         } else chat.textContent = "Not recorded";
+        const state = chatStateTag(scenario.chatState ?? source?.chatState);
+        if (state) chat.append(state);
         list.append(cardFact(workspaceState.scope.layer === "http" ? "Recorder source" : "Chat", chat));
         const project = source || scenario;
         const projectLabel = projectTypeLabel(project);
@@ -6857,6 +6882,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         // The author stays with the prompt; where and when the interaction was recorded join its details.
         const header = el("div", "card-metadata");
         header.append(author);
+        const chatState = chatStateTag(scenario.chatState);
+        if (chatState) header.append(chatState);
         if (summary && full?.count !== summary.count) {
             facts.append(el("span", "request-card-count", results.countLabel(layer, summary.count, full?.count ?? null)));
         } else if (!reportPicker && outcome && summary[outcome.key] < summary.count) {
@@ -7749,6 +7776,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         appendCardSource(sourceFacts, scenario, { compact: true, includeModel: false, includeTime: false, includeProject: false, references });
         for (const term of sourceFacts.querySelectorAll("dt")) term.textContent = term.textContent.replace(/:$/, "");
         if (isSelected) readerFacts.append(sourceFacts);
+        const stateNote = isSelected && chatStateCopy(scenario.chatState)?.note;
+        if (stateNote) readerFacts.append(el("p", "reader-chat-state", stateNote));
         readerFacts.append(modelFact);
         readerFacts.append(fields([["Project", sourceProject.projectId ? sourceProject.project || sourceProject.projectId
             : sourceProject.sessionId || sourceProject.sourceSessionId ? "No project associated" : "Not recorded"]]));
@@ -11920,7 +11949,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     }
     // A prompt WIRE couldn't read a sender for is a WIRE problem, shown with the shared problem message, never a third sender.
     function senderProblemNote(className, prompt, scenario) {
-        const problem = authorship.senderProblem(prompt, { archived: scenario?.currentSourceDisposition === "archived",
+        const problem = authorship.senderProblem(prompt, { deleted: scenario?.chatState === "deleted",
             legacySnapshot: scenario?.isLegacy === true, collectedCopy: typeof scenario?.collectedCopy?.scenarioId === "string" });
         const note = ux.problemMessage({ what: problem.what, why: problem.why, next: problem.next, tone: "warning" });
         note.classList.add(className);

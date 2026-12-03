@@ -170,6 +170,14 @@ export const settingsMarkup = `
         <div class="settings-field"><label for="collectionWindow">History to include</label><select id="collectionWindow"><option value="7">7 days</option><option value="30" selected>30 days</option><option value="90">90 days</option></select></div>
         <div class="settings-field"><label for="collectionCadence">Check frequency</label><select id="collectionCadence"><option value="5" selected>Every 5 seconds</option><option value="15">Every 15 seconds</option><option value="30">Every 30 seconds</option><option value="60">Every 60 seconds</option></select></div>
       </div>
+      <div id="chatStateChoices" class="settings-chat-states">
+        <div class="settings-task-row"><div class="settings-row-copy"><h4><label for="collectionArchivedChats">Include archived chats</label></h4>
+          <p id="collectionArchivedChatsHelp" class="settings-help">Read chats you archived in the Copilot app like any other chat. Their activity shows as Archived chat. When this is off, WIRE skips them and hides what it already has from them.</p></div>
+          <label class="settings-switch"><input id="collectionArchivedChats" type="checkbox" role="switch" aria-describedby="collectionArchivedChatsHelp"><span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span></label></div>
+        <div class="settings-task-row"><div class="settings-row-copy"><h4><label for="collectionDeletedChats">Include deleted chats</label></h4>
+          <p id="collectionDeletedChatsHelp" class="settings-help">Show what WIRE collected from chats you later deleted in the Copilot app, marked Deleted chat. When this is off, it stays saved but hidden.</p></div>
+          <label class="settings-switch"><input id="collectionDeletedChats" type="checkbox" role="switch" aria-describedby="collectionDeletedChatsHelp"><span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span></label></div>
+      </div>
       <div id="preferenceActions" class="settings-actions"><button id="saveCollection" type="button" data-update-edit class="primary" disabled>Save preferences</button><button id="cancelPreferences" type="button" class="quiet" disabled>Cancel changes</button></div>
       <p id="settingsDraftStatus" class="settings-help" role="status"></p>
       </section>
@@ -613,7 +621,7 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
     // An approval to read token records holds only while the collector says it still names this file and account.
     const grantedRecords = status => status?.config?.usageRecords === true && status.usageRecords !== "approval-changed";
     const usageRecordsFile = database => database.replace(/[^\\/]*$/, "session-store.db");
-    const fields = ["sourceDatabase", "sourceSessions", "sourceUsageRecords", "collectionWindow", "collectionCadence"];
+    const fields = ["sourceDatabase", "sourceSessions", "sourceUsageRecords", "collectionWindow", "collectionCadence", "collectionArchivedChats", "collectionDeletedChats"];
     const pathFields = [["sourceDatabase", "appDbPath"], ["sourceSessions", "sessionRoot"]];
     const nativeConfiguration = typeof createNativeConfigurationState === "function" ? createNativeConfigurationState() : null;
     const nativeView = () => nativeConfiguration?.view(api.accessState?.().state);
@@ -650,13 +658,15 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
     function values() {
         return { appDbPath: $("sourceDatabase").value.trim(), sessionRoot: $("sourceSessions").value.trim(),
             usageRecords: $("sourceUsageRecords").checked,
-            windowDays: Number($("collectionWindow").value), pollSeconds: Number($("collectionCadence").value) };
+            windowDays: Number($("collectionWindow").value), pollSeconds: Number($("collectionCadence").value),
+            archivedChats: $("collectionArchivedChats").checked, deletedChats: $("collectionDeletedChats").checked };
     }
     function sourceValues(status) {
         const source = status?.config || status?.suggestedSource;
         return { appDbPath: source?.appDbPath || "", sessionRoot: source?.sessionRoot || "",
             usageRecords: status?.config?.approved !== true || grantedRecords(status),
-            windowDays: source?.windowDays ?? 30, pollSeconds: source?.pollSeconds ?? 5 };
+            windowDays: source?.windowDays ?? 30, pollSeconds: source?.pollSeconds ?? 5,
+            archivedChats: status?.config?.archivedChats === true, deletedChats: status?.config?.deletedChats === true };
     }
     function dirty() { return initialized && (native() ? Boolean(nativeView()?.dirty)
         : JSON.stringify(values()) !== JSON.stringify(sourceValues(baseline))); }
@@ -718,6 +728,8 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
         const next = sourceValues(latest);
         for (const [id, key] of [["sourceDatabase", "appDbPath"], ["sourceSessions", "sessionRoot"], ["collectionWindow", "windowDays"], ["collectionCadence", "pollSeconds"]]) $(id).value = String(next[key]);
         $("sourceUsageRecords").checked = next.usageRecords;
+        $("collectionArchivedChats").checked = next.archivedChats;
+        $("collectionDeletedChats").checked = next.deletedChats;
         $("sourceDatabase").classList.remove("settings-target");
         initialized = true; stale = false;
     }
@@ -973,6 +985,7 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
         if (!approved) {
             items.push({ risk: "widen", title: "Read your Copilot chats", tag: "Reads more", text: "Prompts are saved on this device. Replies stay off." });
             if (next.usageRecords) items.push(records());
+            if (next.archivedChats) items.push({ risk: "widen", title: "Include archived chats", tag: "Reads more", text: "Archived chats are read too and show as Archived chat." });
             items.push({ risk: "schedule", title: "Start collecting", text: `Last ${next.windowDays} days, then every ${next.pollSeconds} seconds.` });
             return items;
         }
@@ -986,6 +999,12 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
             changes: [["History", `${saved.windowDays} days`, `${next.windowDays} days`]], text: next.windowDays < saved.windowDays ? "Saved activity stays." : "" });
         if (next.pollSeconds !== saved.pollSeconds) items.push({ risk: "schedule", title: next.pollSeconds < saved.pollSeconds ? "Check more often" : "Check less often",
             changes: [["Frequency", `Every ${saved.pollSeconds} seconds`, `Every ${next.pollSeconds} seconds`]] });
+        if (next.archivedChats !== (saved.archivedChats === true)) items.push(next.archivedChats
+            ? { risk: "widen", title: "Include archived chats", tag: "Reads more", text: `WIRE reads archived chats from the last ${next.windowDays} days and shows them as Archived chat.` }
+            : { risk: "narrow", title: "Hide archived chats", tag: "Reads less", text: "WIRE stops reading them. What it already has stays saved." });
+        if (next.deletedChats !== (saved.deletedChats === true)) items.push(next.deletedChats
+            ? { risk: "info", title: "Show deleted chats", text: "Activity WIRE already has from them shows as Deleted chat. Nothing new is read." }
+            : { risk: "info", title: "Hide deleted chats", text: "Their activity stays saved." });
         if (items.length && latest?.config?.enabled === false) items.push({ risk: "info", title: "Collection stays paused" });
         return items;
     }
@@ -1053,7 +1072,8 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
         reviewReturn = null;
         const next = values(), saved = sourceValues(baseline);
         const changedControl = next.appDbPath !== saved.appDbPath ? "sourceDatabase" : next.sessionRoot !== saved.sessionRoot ? "sourceSessions"
-            : next.usageRecords !== saved.usageRecords ? "sourceUsageRecords" : next.pollSeconds !== saved.pollSeconds ? "collectionCadence-control" : "collectionWindow-control";
+            : next.usageRecords !== saved.usageRecords ? "sourceUsageRecords" : next.archivedChats !== saved.archivedChats ? "collectionArchivedChats"
+            : next.deletedChats !== saved.deletedChats ? "collectionDeletedChats" : next.pollSeconds !== saved.pollSeconds ? "collectionCadence-control" : "collectionWindow-control";
         reset();
         message(uncertain ? "Earlier change unconfirmed. Read current connection." : "");
         paint();

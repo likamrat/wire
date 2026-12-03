@@ -312,7 +312,41 @@ The adapter checks the consumed ordinary `sessions`, `workspaces` and
 
 Only verified local mappings qualify. Ambiguous, archived, missing, unmapped
 and nonlocal sources keep distinct dispositions; a directory alone proves none.
-Live tails take priority over bounded earlier-prefix continuation.
+An archived local chat qualifies only with **Include archived chats** on (see
+[Archived and deleted chats](#archived-and-deleted-chats)).
+Live tails take priority over bounded earlier-prefix continuation. Chats
+already read to their end are checked first; chats still being read for the
+first time share at most half of each cycle's budget, so new activity, sender
+rechecks and token counts aren't held up while a backlog catches up.
+A chat WIRE has never read and holds nothing from isn't read at all while its
+log hasn't changed since the start of the current history window; WIRE reads it
+normally once the log changes or a wider window covers it.
+
+#### Archived and deleted chats
+
+Two switches under **Settings** > **Sources** > **Schedule** decide whether
+archived and deleted chats count. Both are off by default, including after an
+upgrade. Turning either off only hides activity: nothing WIRE saved is removed,
+and turning it back on shows the same records again. Saved reports don't
+change.
+
+- **Include archived chats** off: WIRE doesn't read chats the Copilot app has
+  archived, and activity it already has from them is hidden in Analyze,
+  Trends, Compare, Search and report preparation, in every count and filter.
+- **Include archived chats** on: WIRE reads, rechecks and fills in an archived
+  chat exactly like an active one, under the same history window and read
+  limits. Its activity shows **Archived chat** on the card, in the reader,
+  after the chat's name in the **Chat** filter, in **Filtered to chat** and on
+  Search results. Unarchiving removes the label at the next check.
+- A chat is deleted only when the app's complete chat list, read successfully,
+  no longer has it. A failed or partial read never marks a chat deleted, and a
+  deleted chat isn't a collection problem. WIRE can't read it again.
+- **Include deleted chats** off: activity WIRE collected before the chat was
+  deleted stays saved but hidden everywhere. On: it's shown with the
+  **Deleted chat** label, and a sender WIRE couldn't read there can't be
+  rechecked.
+- An active chat has no label. A GitHub Copilot CLI chat has no archive state
+  and isn't labeled.
 
 #### Split completions
 
@@ -1100,8 +1134,9 @@ WIRE defect (`creator-kickoff-v1`).
   senders. Only copies with the same event, time and text as the checked
   original take the result. A sender already read as Human or Agent isn't
   reopened. A prompt whose original is no longer available stays a defect.
-  Archived chats aren't read automatically; their copies need the reviewed
-  repair below with archived history included, and their card and reader say so.
+  With **Include archived chats** on, archived chats are rechecked like
+  active ones. A deleted chat can't be read again, so its card and reader say
+  its sender can't be rechecked.
 - An HTTP request from WIRE's own network check in Settings runs only after a
   person confirms it, and no Copilot prompt started it. Its interaction is a
   **Human prompt** (`wire-settings-action`), including a copy saved before WIRE

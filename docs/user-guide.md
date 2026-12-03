@@ -703,10 +703,30 @@ with the reason, separately from the call result. Such a prompt stays in **All
 prompts** and in totals, but not under Human or Agent. When an older WIRE rule
 saved it and the original chat is still available, WIRE rechecks it
 automatically while collection is on, follow-up messages included; you don't
-need to do anything. WIRE doesn't recheck chats you archived in Copilot: the
-card says so and offers two fixes, unarchive the chat or run the
-[sender review with archived chats included](collection.md#review-older-unverified-authors-as-a-group).
-Otherwise WIRE counts it as a defect to fix.
+need to do anything. With **Include archived chats** on, that includes chats
+you archived in Copilot. A chat you deleted in Copilot can't be read again, so
+the card says its sender can't be rechecked. Otherwise WIRE counts it as a
+defect to fix.
+
+### Archived and deleted chats
+
+By default WIRE leaves out chats you archived or deleted in the Copilot app.
+To include them, open **Settings** > **Sources** and, under **Schedule**, turn
+on **Include archived chats**, **Include deleted chats** or both, then save.
+
+- With archived chats included, WIRE reads them like any other chat, so their
+  activity, senders and token counts stay current. A card from an archived
+  chat shows **Archived chat** next to the sender, and the reader repeats it
+  beside the chat's name with a one-line explanation. The **Chat** filter,
+  **Filtered to chat** and Search results show the same label.
+- With deleted chats included, WIRE shows what it collected before you deleted
+  the chat, labeled **Deleted chat**. It can't read that chat again.
+- Turning a switch off hides that activity everywhere, including totals,
+  Search and new reports. Nothing is removed, and turning it back on brings it
+  back. Saved reports stay as they are.
+
+An active chat has no label. See
+[Archived and deleted chats](collection.md#archived-and-deleted-chats).
 
 An early WIRE version saved some copies of calls before it read Copilot's chat
 history, without a link to the original message. Their card says so. When WIRE

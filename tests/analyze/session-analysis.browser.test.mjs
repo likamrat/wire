@@ -100,7 +100,8 @@ test("scope, history gaps, code-only and unavailable summaries never manufacture
     await openAnalyzeFilters(page);
     await expect(page.locator(".session-coverage")).toHaveText(/Partial history/);
     await closeAnalyzeFilters(page);
-    roster[0].eligible = false; roster[0].disposition = "archived";
+    // A chat that left this machine stays preserved; archived chats are hidden unless their Settings choice is on.
+    roster[0].eligible = false; roster[0].disposition = "nonlocal-not-read";
     await replaceEvidence(context, () => ({ records: [...source, code], importCoverage: { dynamic: {}, counts: {}, roster } }));
     await page.goto(runtime.url + "#analyze?session=session-a"); await ready(page);
     await openAnalyzeFilters(page);

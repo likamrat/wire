@@ -771,6 +771,12 @@ ${textAction}.quiet:disabled::before {border-color:transparent}
 }
 #requestContent .reader-call-summary>.wire-icon {inline-size:1em;block-size:1em;vertical-align:-.13em}
 .card-metadata [data-prompt-actor]>.wire-icon {color:var(--prompt-author-ink)}
+/* An archived or deleted chat: a quiet outlined tag beside the author, the chat name or a filter caption. */
+.chat-state-tag {display:inline-flex;align-items:center;gap:5px;padding:1px 8px 1px 6px;border:1px solid var(--rule);border-radius:999px;background:color-mix(in srgb,var(--muted) 8%,transparent);color:var(--ink);font-size:var(--type-caption);font-weight:var(--weight-medium);line-height:1.45;white-space:nowrap;vertical-align:baseline}
+.chat-state-tag>.wire-icon,.card-metadata .chat-state-tag>.wire-icon {flex:none;width:var(--icon-size-small);height:var(--icon-size-small);color:var(--muted)}
+.card-metadata .chat-state-tag {align-self:center}
+.reader-chat-state {margin:0;color:var(--muted);font-size:var(--type-small);line-height:1.5;max-width:62ch}
+@media(forced-colors:active) {.chat-state-tag {border-color:CanvasText}}
 /* The pill keeps its words on one line when it fits; the action moves below it instead of squeezing it. */
 .card-outcome {justify-self:start;flex-wrap:wrap;row-gap:var(--space-xs);font-weight:var(--weight-medium);overflow-wrap:anywhere}
 .card-orientation .card-outcome {min-height:44px}
