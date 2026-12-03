@@ -355,6 +355,9 @@ test("the call before a prompt is the last main-chat charge the log recorded, ne
     assert.equal(journalPreviousCall(events, record), null);
     events.splice(2, 1, e("round", "assistant.turn_start", { turnId: "t" }));
     assert.equal(journalPreviousCall(events, record), null, "A main-chat round after the last receipt may be the real call before");
+    events.splice(3, 0, charge("empty", { freshInput: 0, cacheRead: 0, cacheWrite: 0, output: 0 }));
+    assert.deepEqual(journalPreviousCall(events, record), { input: 1000, at: events[0].timestamp },
+        "A receipt with no input closes its round, as reading the log from its start does");
 });
 test("reading a chat's log from its start finds each prompt's call before it, a chat's start, or nothing it can vouch for", () => {
     const raw = (type, data, extra = {}) => ({ id: type + Math.random(), type, timestamp: "2026-12-02T00:00:00.000Z", data, ...extra });
