@@ -6337,7 +6337,23 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                     next: `There’s no ${result} to recover. To get ${it}, ask Copilot again in ${group.chats.size === 1 ? "that chat" : "those chats"}.` },
                 oversized: { what: `WIRE couldn’t read the ${result} of ${of(k)}.`,
                     why: `The Copilot history in ${chats(group)} has entries over 1 MiB, which WIRE skips during normal collection. The ${result} may be in them.`,
-                    next: `To check, choose ${look(k)}. WIRE rereads ${group.chats.size === 1 ? "this chat’s history" : `the history of these ${count(group.chats.size)} chats`} for those days and lists what it can restore, up to 4 MiB each. A larger result can’t be recovered. Nothing changes until you confirm.` },
+                    next: `To check, choose ${look(k)}. WIRE rereads ${group.chats.size === 1 ? "this chat’s history" : `the history of these ${count(group.chats.size)} chats`} for those days and lists what it can restore, up to 24 MiB each. A larger result can’t be recovered. Nothing changes until you confirm.` },
+                checked: (() => {
+                    const found = new Map();
+                    for (const row of group.rows) {
+                        const outcome = results.historyCheck(sourceCallFor(row))?.outcome;
+                        found.set(outcome, (found.get(outcome) ?? 0) + 1);
+                    }
+                    const phrase = { "not-found": c => `Copilot didn’t record ${c === 1 ? "1 result" : `${count(c)} results`}`,
+                        "entry-limit": c => `${count(c)} may be in entries over 24 MiB, more than WIRE reads`,
+                        "unknown-fields": c => `${count(c)} may be in entries with fields WIRE doesn’t recognize`,
+                        unmatched: c => `${count(c)} didn’t match ${c === 1 ? "its call" : "their calls"}`,
+                        unreadable: c => `${count(c)} may be in entries WIRE couldn’t read`,
+                        incomplete: c => `the check stopped before the end of the history for ${count(c)}` };
+                    return { what: `Check chats for missing calls already looked for the ${result} of ${of(k)}.`,
+                        why: `It read ${chats(group)}: ${[...found].map(([outcome, c]) => phrase[outcome]?.(c)).filter(Boolean).join("; ")}.`,
+                        next: `Nothing in WIRE can recover ${it}. Each card says what the check found.` };
+                })(),
                 unparsed: { what: `WIRE couldn’t read the ${result} of ${of(k)}.`,
                     why: `The Copilot history in ${chats(group)} has entries WIRE can’t parse, and the ${result} may be there.`,
                     next: `Nothing in WIRE can restore ${it}.` },
@@ -6357,7 +6373,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 why: `WIRE kept no record of how much of ${chats(group)} it read, so it can’t tell whether ${one ? "the call" : "the calls"} finished.`,
                 next: `Nothing in WIRE can look for ${it} again.` };
         };
-        const order = ["stopped", "oversized", "unparsed", "running", "reading", "none", "unknown", "ended"];
+        const order = ["stopped", "oversized", "checked", "unparsed", "running", "reading", "none", "unknown", "ended"];
         const host = el("div", "problem-message-group");
         host.dataset.viewKey = "problem:unknown-results";
         for (const [kind, group] of [...groups].sort(([a], [b]) => order.indexOf(a) - order.indexOf(b))) {

@@ -255,7 +255,9 @@ why as far as the chat's history shows, and what you can do:
   entries over 1 MiB, which normal collection skips. Choose **Look for this
   result again** to open **Check chats for missing calls** with that chat and
   day already chosen. **Preview what WIRE finds** lists the results WIRE can
-  restore, up to 4 MiB each, and nothing changes until you confirm.
+  restore, up to 24 MiB each, and nothing changes until you confirm. If the
+  check can't find a result, the card then says what it found, such as an entry
+  over 24 MiB or a field WIRE doesn't recognize, and doesn't offer it again.
 - **Copilot hasn't saved the result yet** or **WIRE hasn't read the result
   yet.** A later check fills it in if Copilot recorded one. You don't need to
   do anything.

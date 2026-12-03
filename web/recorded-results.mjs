@@ -389,13 +389,22 @@ export function createRecordedResults({ scope = () => null, screen = false } = {
     }
     function missingResultKind(call) {
         if (screen && call?.stoppedEvidence?.version === 1 && !call.completionEventId) return "stopped";
+        if (historyCheck(call)) return "checked";
         const read = historyRead(call);
         if (read?.oversizedEntries) return "oversized";
         if (read?.unreadableEntries) return "unparsed";
         if (read?.readToEnd) return read.responseOpen === true ? "running" : "none";
         return read ? "reading" : "unknown";
     }
-    // Only one class has a next step: rereading the chat can restore completed results up to 4 MiB.
+    // What the last Check chats for missing calls found for this call. A check that already came back empty isn't offered again.
+    const checkOutcomes = ["not-found", "entry-limit", "unknown-fields", "unmatched", "unreadable", "incomplete"];
+    function historyCheck(call) {
+        const value = screen ? call?.historyCheck : null;
+        return value && checkOutcomes.includes(value.outcome) && Number.isFinite(Date.parse(value.checkedAt))
+            && [value.tooLarge, value.unreadable].every(n => Number.isSafeInteger(n) && n >= 0)
+            && (value.outcome !== "unknown-fields" || Array.isArray(value.fields) && value.fields.length) ? value : null;
+    }
+    // Only one class has a next step: rereading the chat can restore completed results up to 24 MiB.
     function missingResultAction(call) {
         return missingResultKind(call) === "oversized" ? { kind: "recheck-chat" } : null;
     }
@@ -414,7 +423,28 @@ export function createRecordedResults({ scope = () => null, screen = false } = {
         }
         case "oversized": return { what: `WIRE couldn’t read the ${result} of ${name}.`,
             why: `This chat’s Copilot history has ${entries(read.oversizedEntries)} over 1 MiB, which WIRE skips during normal collection. The ${result} may be in ${one ? "one of them" : "them"}.`,
-            next: `To check, choose ${one ? "Look for this result again" : `Look for these ${calls.toLocaleString()} results again`}. It opens Check chats for missing calls with this chat and day selected; Preview lists what WIRE can restore, up to 4 MiB each. Nothing changes until you confirm.` };
+            next: `To check, choose ${one ? "Look for this result again" : `Look for these ${calls.toLocaleString()} results again`}. It opens Check chats for missing calls with this chat and day selected; Preview lists what WIRE can restore, up to 24 MiB each. Nothing changes until you confirm.` };
+        case "checked": {
+            const check = historyCheck(call), on = new Date(check.checkedAt).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+            const read = `Check chats for missing calls read this chat’s history on ${on}`, subject = one ? "this call" : "these calls";
+            const inThem = n => n === 1 ? "it" : "one of them", none = `Nothing in WIRE can recover ${it}.`;
+            return {
+                "not-found": { what: `Copilot didn’t record a ${result} for ${name}.`,
+                    why: `${read}, including its large entries, and found no ${result} for ${subject}.`, next: "There’s nothing more for WIRE to recover." },
+                "entry-limit": { what: `WIRE couldn’t read the ${result} of ${name}.`,
+                    why: `${read}. ${entries(check.tooLarge)} ${check.tooLarge === 1 ? "is" : "are"} over 24 MiB, more than WIRE reads, and the ${result} may be in ${inThem(check.tooLarge)}.`, next: none },
+                "unknown-fields": { what: `WIRE couldn’t read the ${result} of ${name}.`,
+                    why: `${read}. Its large entries use ${check.fields?.length === 1 ? "a field" : "fields"} WIRE doesn’t recognize (${check.fields?.join(", ")}), so WIRE didn’t read them, and the ${result} may be there.`,
+                    next: `Nothing in this version of WIRE can recover ${it}. If a later version can, this card offers the check again.` },
+                "unmatched": { what: `WIRE couldn’t use the ${result} of ${name}.`,
+                    why: `${read} and found ${one ? "a result" : "results"} for ${subject}, but ${one ? "it doesn’t" : "they don’t"} match the recorded start and steps of the call, so WIRE didn’t use ${it}.`, next: none },
+                "unreadable": { what: `WIRE couldn’t read the ${result} of ${name}.`,
+                    why: `${read}. ${entries(check.unreadable)} couldn’t be read, and the ${result} may be in ${inThem(check.unreadable)}.`, next: none },
+                "incomplete": { what: `WIRE couldn’t find the ${result} of ${name}.`,
+                    why: `Check chats for missing calls stopped before the end of this chat’s history on ${on}, so WIRE can’t tell whether Copilot recorded ${one ? "one" : "them"}.`,
+                    next: "Nothing in WIRE can read further." },
+            }[check.outcome];
+        }
         case "unparsed": return { what: `WIRE couldn’t read the ${result} of ${name}.`,
             why: `This chat’s Copilot history has ${entries(read.unreadableEntries)} WIRE can’t parse, and the ${result} may be there.`,
             next: `Nothing in WIRE can restore ${it}.` };
@@ -437,6 +467,10 @@ export function createRecordedResults({ scope = () => null, screen = false } = {
         return joined(missingResultMessage(call, calls === 1 ? "this call" : "these calls", calls));
     }
     function missingResultReason(call) {
+        const check = historyCheck(call);
+        if (check) return { "not-found": "Checked: Copilot didn’t record a result", "entry-limit": "Checked: result in an entry over 24 MiB",
+            "unknown-fields": "Checked: entries with fields WIRE doesn’t recognize", unmatched: "Checked: result didn’t match the call",
+            unreadable: "Checked: unreadable history entries", incomplete: "Checked: history not read to the end" }[check.outcome];
         return { stopped: "Request stopped before the tool finished", oversized: "Result not read: in a history entry over 1 MiB", unparsed: "Result not read: unparsable history entries",
             running: "Response still running", none: "Copilot didn’t record a result", reading: "Chat not fully read yet" }[missingResultKind(call)]
             ?? "Completion not recorded";
@@ -537,7 +571,7 @@ export function createRecordedResults({ scope = () => null, screen = false } = {
             entries.sort((a,b) => a.offset - b.offset);
             if (screen && row.outcome === "unknown" && !call?.completionEventId && !call?.completedAt && !entries.length) {
                 // Calls from one chat share its read counters, so their explanation is shared too.
-                const key = JSON.stringify(["missing", row.tool, missingResultKind(call), missingResultAction(call)?.kind ?? null]);
+                const key = JSON.stringify(["missing", row.tool, missingResultKind(call), historyCheck(call)?.outcome ?? null, missingResultAction(call)?.kind ?? null]);
                 const group = groups.get(key) ?? { rows: [], missing: call, entries: [], action: missingResultAction(call) };
                 group.rows.push(row); groups.set(key, group);
                 continue;
@@ -845,5 +879,5 @@ export function createRecordedResults({ scope = () => null, screen = false } = {
             && callService.services[0] === resultService.services[0]
             && typeof parent.endpoint?.path === "string" && row.endpoint?.id === parent.endpoint.id;
     }
-    return { labels, icon, selection, filterValue, summarize, valid, entries, countedExecution, toolCardOutcome, failureReason, missingResultKind, missingResultAction, failureMessage, recordedCallCause, diagnosticDetails, resultDetails, explainedEntries, activitySummary, callLabel, callGroupLabel, callReasonItems, cardIssues, entryCue, callOperation, returnedErrorGroups, returnedCoverage, interpretation, interpretationItems, validateInterpretation, unit, populationLabel, columnUnit, canInspect, countLabel, heading, outcomeTitle, pathText, callPaths, returnedResult, returnedEntryLabel, returnedPath, inheritsCallService, layers: Object.keys(units) };
+    return { labels, icon, selection, filterValue, summarize, valid, entries, countedExecution, toolCardOutcome, failureReason, missingResultKind, missingResultAction, historyCheck, failureMessage, recordedCallCause, diagnosticDetails, resultDetails, explainedEntries, activitySummary, callLabel, callGroupLabel, callReasonItems, cardIssues, entryCue, callOperation, returnedErrorGroups, returnedCoverage, interpretation, interpretationItems, validateInterpretation, unit, populationLabel, columnUnit, canInspect, countLabel, heading, outcomeTitle, pathText, callPaths, returnedResult, returnedEntryLabel, returnedPath, inheritsCallService, layers: Object.keys(units) };
 }

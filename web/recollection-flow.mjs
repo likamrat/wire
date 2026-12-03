@@ -98,6 +98,21 @@ export const recollectionStyles = `
 
 // Serialized into the page; dependencies stay inside the mount function.
 export function mountRecollection({ api, createCalendar, time, timeContext, search, pageSources, ux, searchFields, describe, canAct, onChanged, onNotice, onCommitted, offerVerifiedRecords }) {
+    // Why each saved call is still missing, from what this check read. Counts and field names only.
+    function stillMissingWhy(rows) {
+        if (!Array.isArray(rows) || !rows.length) return "";
+        const found = new Map();
+        for (const row of rows) found.set(row.outcome, [...found.get(row.outcome) ?? [], row]);
+        const n = list => list.length.toLocaleString();
+        const phrase = { "not-found": list => `Copilot didn't record ${list.length === 1 ? "1 result" : `${n(list)} results`}`,
+            "entry-limit": list => `${n(list)} may be in entries over 24 MiB, more than WIRE reads`,
+            "unknown-fields": list => `${n(list)} may be in entries with fields WIRE doesn't recognize (${[...new Set(list.flatMap(row => row.fields ?? []))].join(", ")})`,
+            unmatched: list => `${n(list)} didn't match ${list.length === 1 ? "its saved call" : "their saved calls"}`,
+            unreadable: list => `${n(list)} may be in entries WIRE couldn't read`,
+            incomplete: list => `for ${n(list)}, the check didn't reach the end of the history` };
+        const parts = [...found].map(([outcome, list]) => phrase[outcome]?.(list)).filter(Boolean);
+        return parts.length ? `: ${parts.join("; ")}. ${rows.length === 1 ? "Its card now says" : "Their cards now say"} what this check found` : "";
+    }
     if (typeof api !== "function" || typeof api.publicationToken !== "function" || typeof api.isCurrent !== "function") {
         throw new TypeError("An access-aware API with publicationToken() and isCurrent() is required.");
     }
@@ -523,7 +538,7 @@ export function mountRecollection({ api, createCalendar, time, timeContext, sear
                 $("recollectSummary").textContent = view.records === null ? "WIRE didn't get a count of what it found, so nothing can be saved. Choose Change scope and preview again."
                     : (view.records ? `${view.records.toLocaleString()} record${view.records === 1 ? "" : "s"} to save${kinds ? `: ${kinds}` : ""}.` : "Nothing to add.")
                         + (Number.isSafeInteger(c?.alreadyPresent) && c.alreadyPresent > 0 ? ` ${c.alreadyPresent.toLocaleString()} record${c.alreadyPresent === 1 ? " WIRE already has stays as it is" : "s WIRE already has stay as they are"}.` : "")
-                        + (c?.unresolved ? ` WIRE couldn't confirm a result in the history for ${c.unresolved.toLocaleString()} saved call${c.unresolved === 1 ? "" : "s"} without one, so ${c.unresolved === 1 ? "it stays" : "they stay"} that way.` : "")
+                        + (c?.unresolved ? ` WIRE couldn't confirm a result in the history for ${c.unresolved.toLocaleString()} saved call${c.unresolved === 1 ? "" : "s"} without one, so ${c.unresolved === 1 ? "it stays" : "they stay"} that way${stillMissingWhy(result.stillMissing)}.` : "")
                         + (c?.checkpointConflicts ? ` Conflicting saved checkpoint evidence: ${c.checkpointConflicts.toLocaleString()}.` : "");
                 const corrections = result.correctable ?? [];
                 if (result.scope.correctExisting && (!Array.isArray(result.correctable) || corrections.length > 32
@@ -546,8 +561,12 @@ export function mountRecollection({ api, createCalendar, time, timeContext, sear
             $("recollectScope").textContent = `${chats}. ${period(result.scope.from, result.scope.to, context)} (${time.displayLabel(context)}).`;
             const clipped = Date.parse(result.scope.since) > Date.parse(result.scope.bounds.from)
                 || Date.parse(result.scope.until) < Date.parse(result.scope.bounds.to) - 1;
+            const savedOnly = typeof result.scope.correctSince === "string";
             $("recollectClipped").hidden = !clipped;
-            $("recollectClipped").textContent = clipped ? `Only approved history from ${time.formatMoment(result.scope.since, context)} to ${time.formatMoment(result.scope.until, context)} is included.` : "";
+            $("recollectClipped").textContent = !clipped ? ""
+                : savedOnly && result.scope.since > result.scope.until ? "These dates are before the approved history, so WIRE checks only calls it already saved. Nothing new is added."
+                : savedOnly ? `Calls WIRE already saved are checked from ${time.formatMoment(result.scope.correctSince, context)}. New activity is added only from approved history, ${time.formatMoment(result.scope.since, context)} to ${time.formatMoment(result.scope.until, context)}.`
+                : `Only approved history from ${time.formatMoment(result.scope.since, context)} to ${time.formatMoment(result.scope.until, context)} is included.`;
             $("recollectBounds").textContent = `Exact approved bounds: ${time.formatTime(result.scope.since, context)} through ${time.formatTime(result.scope.until, context)}. `
                 + (result.continued ? "Each step reads at most 32 MiB. Confirming this review also requires stepped verification of the same chat."
                     : "Reads are limited to 32 MiB across this selection and the last 64 MiB of each file.");

@@ -279,7 +279,7 @@ test("preserves existing model precedence and optional field absence", () => {
 });
 
 test("rejects invalid caller read windows and overlapping/out-of-read entry positions", () => {
-    for (const patch of [{ sourceIdentity: "" }, { since: "invalid" }, { readStart: -1 }, { readEnd: 5 * 1024 ** 2 },
+    for (const patch of [{ sourceIdentity: "" }, { since: "invalid" }, { readStart: -1 }, { readEnd: 65 * 1024 ** 2 },
         { readEnd: 50 }, { original: null }]) {
         const f = fixture(); Object.assign(f.input, patch);
         assert.throws(() => recoverSameReadCompletions(f.input), TypeError);
