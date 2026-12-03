@@ -8,13 +8,7 @@ import { AUTOMATIC_SCORE_METHOD, planAutomaticScore } from "../../lib/automatic-
 import { createUpdateBridge } from "../../lib/update-bridge.mjs";
 
 // Sum of a rendered Input/Output token pair, so tests can keep asserting the interaction total.
-// A card leads with prompt/answer tokens; its secondary line carries the input and output of all model requests.
 export async function tokenPairTotal(locator) {
-    const note = locator.locator(".usage-chip-note");
-    if (await note.count()) {
-        const m = (await note.first().textContent()).match(/: ([\d,]+) input, ([\d,]+) output$/);
-        return m ? Number(m[1].replace(/\D/g, "")) + Number(m[2].replace(/\D/g, "")) : null;
-    }
     const values = await locator.locator(".token-pair-value").allTextContents();
     return values.length === 2 ? values.reduce((n, v) => n + Number(v.replace(/\D/g, "")), 0) : null;
 }
