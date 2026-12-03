@@ -1010,7 +1010,13 @@ agent-authored or continuation flag, or an agent reply that caused the message
 (`causalDependencies`) makes an **Agent prompt**. A message with none of these
 is a **Human prompt**. A host-added sender frame WIRE can't validate, a command
 source, an agent-created chat's first message without its kickoff and an
-unrecognized source value stay WIRE defects.
+unrecognized source value stay WIRE defects. Reading a message as a person's
+because it has no agent marker never applies to a chat's first message when
+anything says an agent may have created the chat: creator details on its
+workspace, even partial or unreadable ones, or an exact kickoff in another
+chat's `create_session` call. That message is an **Agent prompt** when a
+readable creator session ID links the kickoff to this chat, and otherwise a
+WIRE defect (`creator-kickoff-v1`).
 
 - Host-added image references must match the event's attachment metadata. They
   don't supply an author themselves.
@@ -1146,7 +1152,8 @@ an author, and raw host context stays excluded.
 | `origin-referent-v1` | Diagnostic: host-added sender details sit beside another sender claim, and no contract says which describes this prompt. The screen says WIRE can't tell who sent the prompt. |
 | `command-source-v1` | A Copilot command created the prompt; the record doesn't say whether a person or an agent ran it. |
 | `host-suffix-v1` | A frame after the original, beside the direct-message reference, that isn't a known neutral host frame. |
-| `delivery-layout-v1` | Copilot delivered the message itself (`system` source) and WIRE couldn't check what the model received for a sender, for example because the timeline shows a label instead of that text. The basis stays `system-source`, so grouping is unchanged. |
+| `delivery-layout-v1` | Copilot delivered the message itself (`system` source) and WIRE couldn't check what the model received for a sender, for example because the timeline shows a label instead of that text. The basis stays `system-source`, so grouping is unchanged. |
+| `creator-kickoff-v1` | Something says an agent may have created the chat, but no readable creator session ID links its first message to that agent's `create_session` kickoff. A WIRE defect, never a Human prompt by default. |
 
 A layout rejection can't be turned into a claim of contradictory sender records.
 Separate qualified origin evidence can establish an author without making the

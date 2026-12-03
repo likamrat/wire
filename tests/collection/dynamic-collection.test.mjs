@@ -3155,17 +3155,20 @@ test("incompatible required metadata fails before histories, retaining evidence,
 });
 
 test("optional creator metadata never guesses authorship on compatible174", async t => {
+    // Every case is a chat an agent created with an exact create_session kickoff. Its first message is never a person's by default:
+    // the kickoff makes it an Agent prompt when a readable creator ID links the two chats, otherwise it is a counted WIRE defect.
+    const agent = { actor: "agent", basis: "parent-kickoff" }, defect = { actor: "unknown", basis: "unsupported-source", issue: "creator-kickoff-v1" };
     const cases = [
-        ["verified pair", "", "agent"],
-        ["no pair", "ALTER TABLE workspaces DROP COLUMN created_by; ALTER TABLE workspaces DROP COLUMN creator_session_id", "unknown"],
-        ["partial pair", "ALTER TABLE workspaces DROP COLUMN creator_session_id", "unknown"],
-        ["incompatible optional type", "ALTER TABLE workspaces RENAME COLUMN creator_session_id TO old_creator; ALTER TABLE workspaces ADD COLUMN creator_session_id BLOB; UPDATE workspaces SET creator_session_id=old_creator", "unknown"],
-        ["opaque optional value", "UPDATE workspaces SET creator_session_id=CAST(creator_session_id AS BLOB)", "unknown"],
-        ["invalid creator identity", "UPDATE workspaces SET creator_session_id='not-a-session'", "unknown"],
-        ["unsupported actor", "ALTER TABLE workspaces DROP COLUMN created_by; ALTER TABLE workspaces ADD COLUMN created_by TEXT; UPDATE workspaces SET created_by='robot'", "unknown"],
-        ["explicit user creator is not prompt authorship", "UPDATE workspaces SET created_by='user'", "unknown"],
+        ["verified pair", "", "agent", agent],
+        ["no pair", "ALTER TABLE workspaces DROP COLUMN created_by; ALTER TABLE workspaces DROP COLUMN creator_session_id", "unknown", defect],
+        ["partial pair", "ALTER TABLE workspaces DROP COLUMN creator_session_id", "unknown", defect],
+        ["incompatible optional type", "ALTER TABLE workspaces RENAME COLUMN creator_session_id TO old_creator; ALTER TABLE workspaces ADD COLUMN creator_session_id BLOB; UPDATE workspaces SET creator_session_id=old_creator", "unknown", defect],
+        ["opaque optional value", "UPDATE workspaces SET creator_session_id=CAST(creator_session_id AS BLOB)", "unknown", defect],
+        ["invalid creator identity", "UPDATE workspaces SET creator_session_id='not-a-session'", "unknown", defect],
+        ["unsupported actor", "ALTER TABLE workspaces DROP COLUMN created_by; ALTER TABLE workspaces ADD COLUMN created_by TEXT; UPDATE workspaces SET created_by='robot'", "unknown", agent],
+        ["explicit user creator is not prompt authorship", "UPDATE workspaces SET created_by='user'", "unknown", agent],
     ];
-    for (const [name, change, actor] of cases) await t.test(name, async t => {
+    for (const [name, change, actor, author] of cases) await t.test(name, async t => {
         const app = await installation(t, { metadata174: true }), id = app.session(), parent = app.session(), project = randomUUID();
         const content = "Invented exact creator kickoff";
         app.db.prepare("INSERT INTO projects(id,name) VALUES(?,?)").run(project, "Invented project");
@@ -3182,8 +3185,8 @@ test("optional creator metadata never guesses authorship on compatible174", asyn
         const receipt = await collector.collectNow(), state = await loadBoardState(app.context);
         assert.equal(receipt.check.outcome, "complete");
         const source = receipt.discovery.roster.find(row => row.sessionId === id);
-        assert.equal(source.promptCreation?.actor ?? "unknown", actor);
-        assert.equal(state.evidence[0].userPrompt.authorship.actor, actor);
+        assert.equal(source.promptCreation?.actor ?? "unknown", actor, "Discovery verifies an agent creator only from the complete pair");
+        assert.deepEqual(state.evidence[0].userPrompt.authorship, author);
         assert.equal(state.evidence[0].toolCalls.length, 1);
     });
 });

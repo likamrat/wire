@@ -346,7 +346,7 @@ test("a paired read failure retires results and facet counts; retry keeps the au
     control.fail = false;
     await closeAnalyzeFilters(page);
     const pair = await accept(page, () => page.getByRole("button", { name: "Retry comparison read" }).click());
-    assert.deepEqual(pair.options.filters.promptAuthors, ["user", "unknown"]);
+    assert.deepEqual(pair.options.filters.promptAuthors, ["user"]);
     assert.deepEqual(pair.periods.baseline.rowIds, [call(0), call(0, "period-missing")]);
     assert.deepEqual(pair.periods.later.rowIds, [call(2), call(4)]);
     await page.locator("#openAnalyzeFilters").click();
