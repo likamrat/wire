@@ -3683,21 +3683,23 @@ test("synthetic: with archived chats on, an archived chat is collected like an a
 });
 
 test("synthetic: a never-read chat unchanged since the window start gets no first read until it changes or the window covers it", async t => {
-    const app = await installation(t), old = app.session(), changed = app.session();
-    const day = 86400000, at = Date.now() - 40 * day;
+    const app = await installation(t), old = app.session(), changed = app.session(), oldest = app.session();
+    const day = 86400000, at = Date.now() - 40 * day, oldestAt = Date.now() - 100 * day;
     const dated = (events, time) => events.map(e => ({ ...e, timestamp: new Date(time).toISOString() }));
     const oldFile = await logFor(app, old, dated([event("user.message", { content: "Synthetic 40-day-old prompt" }), call("old-call")], at));
     const changedFile = await logFor(app, changed, dated([event("user.message", { content: "Synthetic earlier prompt" }), call("earlier-call")], at));
+    const oldestFile = await logFor(app, oldest, dated([event("user.message", { content: "Synthetic 100-day-old prompt" }), call("oldest-call")], oldestAt));
     for (const file of [oldFile, changedFile]) await utimes(file, new Date(at), new Date(at));
+    await utimes(oldestFile, new Date(oldestAt), new Date(oldestAt));
     const collector = await createCollector(app.context, { timers: false });
     app.cleanup.push(() => collector.close());
     const settings = { ...app.config, approved: true, enabled: true, windowDays: 30, pollSeconds: 5 };
     await collector.configure(settings);
     const status = await collector.status();
     assert.equal(status.metrics.lastBytesRead, 0);
-    assert.deepEqual([status.historyCoverage.pending, status.historyCoverage.readable], [0, 2]);
+    assert.deepEqual([status.historyCoverage.pending, status.historyCoverage.readable], [0, 3]);
     assert.deepEqual(status.cursors, []);
-    assert.deepEqual((await loadBoardState(app.context)).importCoverage.roster.map(row => row.disposition), ["no-qualifying-calls-in-window", "no-qualifying-calls-in-window"]);
+    assert.deepEqual((await loadBoardState(app.context)).importCoverage.roster.map(row => row.disposition), Array(3).fill("no-qualifying-calls-in-window"));
     // A change brings the chat back to an ordinary read from its log.
     await appendFile(changedFile, dated([event("user.message", { content: "Synthetic new prompt" }), call("new-call")], Date.now()).map(e => JSON.stringify(e) + "\n").join(""));
     await collector.collectNow();
@@ -3706,6 +3708,10 @@ test("synthetic: a never-read chat unchanged since the window start gets no firs
     await collector.configure({ ...settings, windowDays: 90 });
     assert.deepEqual(mergeEvidenceWithState(await loadBoardState(app.context)).map(record => record.userPrompt.text).sort(),
         ["Synthetic 40-day-old prompt", "Synthetic earlier prompt", "Synthetic new prompt"]);
+    // A chat last changed 100 days ago stays unread at 90 days and is read once 120 days covers it.
+    await collector.configure({ ...settings, windowDays: 120 });
+    assert.deepEqual(mergeEvidenceWithState(await loadBoardState(app.context)).map(record => record.userPrompt.text).sort(),
+        ["Synthetic 100-day-old prompt", "Synthetic 40-day-old prompt", "Synthetic earlier prompt", "Synthetic new prompt"]);
 });
 
 test("synthetic: unavailable logs do not roll back other sources' cursor/coverage progress", async t => {
