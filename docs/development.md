@@ -682,9 +682,21 @@ or reusable receipt is created. Confirmation is disabled in this mode. The
 result is not a restoration or authority to write; any later repair requires
 separate approval and a fresh verification.
 
-#### Use the WIRE canvas with a checkout
+#### Open WIRE in the GitHub Copilot app
 
-If using the optional WIRE canvas, its adapter accepts
+`plugin/` is the WIRE plugin for the GitHub Copilot app. Its **WIRE** canvas
+opens your existing WIRE on port 4000 beside the conversation; it doesn't start,
+stop or write to WIRE. If WIRE isn't running, the panel says so and opens WIRE
+as soon as it answers.
+
+To try it from a checkout, run `copilot plugin install ./plugin`, then reload
+extensions and choose **WIRE** in the Canvas picker. Remove an older
+`~/.copilot/extensions/workiq-evidence` entry first so only one **WIRE** item
+appears.
+
+#### Use the frozen WIRE canvas adapter with a checkout
+
+The root `extension.mjs` is the older protocol-1 canvas adapter. It accepts
 `{"boardId":"workiq-evidence-board-v1","runtimePort":4100}` at open.
 
 - Use the actual printed port and a distinct canvas instance. Omitting the port

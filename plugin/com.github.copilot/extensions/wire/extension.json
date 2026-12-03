@@ -1,0 +1,12 @@
+{
+    "version": 1,
+    "initialization": "module",
+    "canvases": [
+        {
+            "id": "wire",
+            "displayName": "WIRE",
+            "description": "Work IQ Request Explorer: your recorded Work IQ activity, results and reports. Opens your existing WIRE.",
+            "icon": "icon.png"
+        }
+    ]
+}

@@ -1,0 +1,11 @@
+{
+    "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+    "name": "wire",
+    "version": "0.1.0",
+    "description": "WIRE (Work IQ Request Explorer) inside GitHub Copilot: open WIRE as a canvas and investigate failed Work IQ calls with the WIRE agent.",
+    "author": { "name": "likamrat" },
+    "homepage": "https://github.com/likamrat/wire",
+    "repository": "https://github.com/likamrat/wire",
+    "license": "MIT",
+    "keywords": ["wire", "work-iq", "canvas", "diagnostics"]
+}
