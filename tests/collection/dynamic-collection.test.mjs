@@ -7,6 +7,7 @@ import os from "node:os";
 import { randomUUID } from "node:crypto";
 import { discoverSources, validateSourcePaths } from "../../lib/source-discovery.mjs";
 import { createCollector } from "../../lib/collector.mjs";
+import { SOURCE_CHANGE_RETRY_MS } from "../../lib/source-reader.mjs";
 import { loadBoardState, mergeEvidenceWithState, replaceEvidence, updateBoardState } from "../../lib/store.mjs";
 import { buildActivityAnalytics, buildRequestActivity } from "../../lib/activity-analytics.mjs";
 import { createRecordedResults } from "../../web/recorded-results.mjs";
@@ -3012,36 +3013,45 @@ test("ordinary collection retains every eligible journal call across concurrent 
     appendCall(file, "immediately-after");
     await nextInterval(5000);
     assert.equal(await reconcile(), 4);
-    // Both bounded observations can overlap producer commits. Keep each cursor behind its unread calls.
+    // Both bounded observations of every read again within the check can overlap producer commits.
+    // Keep each cursor behind its unread calls.
     const saved = await Promise.all([id, other].map(source => readFile(checkpointFile(source))));
+    const reads = 2 * (SOURCE_CHANGE_RETRY_MS.length + 1);
     let overlaps = 0;
     const churn = () => {
         app.db.prepare("UPDATE sessions SET updated_at=? WHERE id=?").run(`producer-${++overlaps}`, other);
         appendCall(overlaps === 1 ? file : otherFile, `while-refused-${overlaps}`);
-        if (overlaps === 1) write = churn;
+        if (overlaps < reads) write = churn;
     };
     write = churn;
     await assert.rejects(collector.collectNow(), { code: "COLLECTION_SOURCE_CHANGED", sourceChange: "metadata-read" });
-    assert.equal(overlaps, 2);
+    assert.equal(overlaps, reads);
     assert.deepEqual(await Promise.all([id, other].map(source => readFile(checkpointFile(source)))), saved);
     appendCall(file, "after-busy-read");
     await nextInterval(5000);
-    assert.equal(await reconcile(), 7);
+    assert.equal(await reconcile(), 13);
     const state = await loadBoardState(app.context), checkpoint = await readFile(checkpointFile(id));
     appendCall(file, "before-refusal");
-    write = () => app.db.prepare("UPDATE sessions SET archived_at=? WHERE id=?").run(new Date().toISOString(), id);
+    // The chat's membership changes between the two reads of every attempt: archived, restored, archived, restored.
+    let statements = 0;
+    const toggle = () => {
+        if (++statements % 2) app.db.prepare("UPDATE sessions SET archived_at=? WHERE id=?").run(statements % 4 === 1 ? new Date().toISOString() : null, id);
+        if (statements < reads) write = toggle;
+    };
+    write = toggle;
     await assert.rejects(collector.collectNow(), { code: "COLLECTION_SOURCE_CHANGED", sourceChange: "membership" });
+    assert.equal(statements, reads);
     assert.deepEqual((await loadBoardState(app.context)).evidence, state.evidence);
     assert.deepEqual(await readFile(checkpointFile(id)), checkpoint);
     app.db.prepare("UPDATE sessions SET archived_at=NULL WHERE id=?").run(id);
     appendCall(otherFile, "after-refusal");
     await nextInterval(5000);
-    assert.equal(await reconcile(), 9);
+    assert.equal(await reconcile(), 15);
     await collector.close();
     appendCall(file, "during-restart");
     collector = await start();
     await nextInterval(5000);
-    assert.equal(await reconcile(), 10);
+    assert.equal(await reconcile(), 16);
 });
 
 test("a metadata-read refusal recovers on the next ordinary interval without changing approval or retained facts", async t => {

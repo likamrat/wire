@@ -131,7 +131,8 @@ export function mountFirstConnection({ api, ux, reviewSource, collectionStatus }
             } else if (paused || status.error || ["error", "stopped", "disconnected"].includes(status.state)) {
                 const view = collectionStatus.page(status);
                 title = paused ? "Collection is paused" : view.label;
-                message = paused ? "Automatic collection is paused. Resume it in Settings when you want new activity." : status.error || view.guidance;
+                message = paused ? "Automatic collection is paused. Resume it in Settings when you want new activity."
+                    : view.explainsError ? view.guidance : status.error || view.guidance;
                 if (paused) { statusLabel = "Open Settings"; statusHref = "/settings?section=connection&setting=collection-state"; }
             } else if (!snapshotCurrent) {
                 title = "Loading your activity";

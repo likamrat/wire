@@ -73,8 +73,11 @@ async function statusFixture(t) {
     collector = await createCollector(context, { timers: false, cliDetection: {} });
     await configureCheckedSource(collector, config);
     const before = await loadBoardState(context), diagnostics = await refuseMetadataRead(t, collector, db);
+    // These cases check that an old status can't hide a current error, so the app keeps changing its chats for three checks.
+    for (let check = 2; check <= 3; check++) diagnostics.push(...await refuseMetadataRead(t, collector, db));
     const failed = collectionSummary(await collector.status());
     assert.equal(failed.state, "error");
+    assert.equal(failed.lastFailure.repeats, 3);
     assert.deepEqual(diagnostics[0][1], { code: "COLLECTION_SOURCE_CHANGED", stage: "source-read", sourceChange: "metadata-read" });
     const recovered = collectionSummary(await collector.collectNow());
     assert.equal(recovered.error, null);
@@ -122,7 +125,7 @@ async function statusFixture(t) {
     return { page, runtime, context, failed, recovered, diagnostics, errors, writes, prepares };
 }
 
-test("Analyze explains one refused metadata check and clears it after a successful check", async t => {
+test("Analyze stays quiet for one changed metadata check, explains repeated changes and clears them after a successful check", { timeout: 60000 }, async t => {
     for (const frontend of ["react", "bundled"]) {
         const cleanup = [];
         let runtime, browser;
@@ -141,7 +144,25 @@ test("Analyze explains one refused metadata check and clears it after a successf
                 .getByText(record.userPrompt.text, { exact: true });
             await expect(savedPrompt).toBeVisible();
             await expect(notice).toBeHidden();
+            // One check that keeps meeting app writes after its retries is a passing state, not an Analyze error.
             const log = await refuseMetadataRead(t, runtime.collector, db);
+            await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+            await expect(page.locator("#collectionStatus")).toHaveText("Checking history again");
+            await expect(notice).toBeHidden();
+            await expect(savedPrompt).toBeVisible();
+            await page.goto(new URL("/collection-status", runtime.url).href);
+            await expect(page.locator("#collectionStatus")).toHaveText("Checking history again");
+            await expect(page.locator("#collectionStatus")).toHaveAttribute("data-severity", "normal");
+            await expect(page.locator("#collectionStatusGuidance")).toContainText(/Copilot app was saving changes.*check again automatically/);
+            await expect(page.locator("#settingsDiagnosticError")).toBeHidden();
+            if (process.env.WIRE_COLLECTION_WARNING_PROOFS) {
+                await mkdir(process.env.WIRE_COLLECTION_WARNING_PROOFS, { recursive: true });
+                await page.screenshot({ path: path.join(process.env.WIRE_COLLECTION_WARNING_PROOFS, `${frontend}-checking-again.png`) });
+            }
+            await page.goto(runtime.url);
+            await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
+            // Only changes that persist across three checks are an error, with what to do about them.
+            for (let check = 2; check <= 3; check++) log.push(...await refuseMetadataRead(t, runtime.collector, db));
             await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
             await expect(notice).toBeVisible();
             await expect(page.locator("#periodResult")).toContainText(/Work IQ tool calls?/i);
@@ -149,17 +170,25 @@ test("Analyze explains one refused metadata check and clears it after a successf
             assert.deepEqual((await loadBoardState(context)).evidence, retained.evidence);
             const retainedNotice = notice.locator("[role=status]");
             await expect(page.getByText(await retainedNotice.innerText(), { exact: true }).filter({ visible: true })).toHaveCount(1);
-            await expect(retainedNotice).toContainText(/Copilot database changed again.*chat list/i);
+            await expect(retainedNotice).toContainText(/Copilot app kept changing its chats during the last 3 checks/);
             await expect(retainedNotice).toContainText(/showing saved activity/i);
-            await expect(retainedNotice).toContainText(/check again automatically/i);
+            await expect(retainedNotice).toContainText(/close and reopen the Copilot app/);
             await expect(action).toBeVisible();
             if (process.env.WIRE_COLLECTION_WARNING_PROOFS) {
-                await mkdir(process.env.WIRE_COLLECTION_WARNING_PROOFS, { recursive: true });
-                await page.screenshot({ path: path.join(process.env.WIRE_COLLECTION_WARNING_PROOFS, `${frontend}-warning.png`) });
+                for (const theme of ["light", "dark"]) {
+                    await chooseTheme(page, theme);
+                    await page.screenshot({ path: path.join(process.env.WIRE_COLLECTION_WARNING_PROOFS, `${frontend}-persisting-${theme}.png`) });
+                }
+                await chooseTheme(page, "light");
             }
             await action.press("Enter");
             await expect(page).toHaveURL(new URL("/collection-status", runtime.url).href);
-            await expect(page.locator("#collectionStatusGuidance")).toContainText(/automatically/);
+            await expect(page.locator("#collectionStatus")).toHaveText("Collection cannot check history");
+            await expect(page.locator("#collectionStatusGuidance")).toContainText(/close and reopen the Copilot app/);
+            await expect(page.locator("#settingsDiagnosticError")).toBeHidden();
+            if (process.env.WIRE_COLLECTION_WARNING_PROOFS) await page.screenshot({
+                path: path.join(process.env.WIRE_COLLECTION_WARNING_PROOFS, `${frontend}-persisting-status.png`),
+            });
             await page.locator("#collectionSetup > summary").click();
             await expect(page.locator("#collectionDiagnostics")).toContainText("COLLECTION_SOURCE_CHANGED");
             await expect(page.locator("#collectionDiagnostics")).toContainText("metadata-read");
@@ -179,7 +208,7 @@ test("Analyze explains one refused metadata check and clears it after a successf
             });
             assert.deepEqual((await loadBoardState(context)).evidence, retained.evidence);
             const { lastFailure, lastCheck } = await runtime.collector.status();
-            assert.deepEqual(lastFailure, { ...log[0][1], failedAt: log[0][2], nextCompletedAt: lastCheck.completedAt });
+            assert.deepEqual(lastFailure, { ...log.at(-1)[1], failedAt: log.at(-1)[2], nextCompletedAt: lastCheck.completedAt, repeats: 3 });
             assert.ok(Date.parse(lastFailure.failedAt) <= Date.parse(lastFailure.nextCompletedAt));
             await page.goForward();
             await expect(page).toHaveURL(new URL("/collection-status", runtime.url).href);

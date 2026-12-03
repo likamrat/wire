@@ -10620,8 +10620,10 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         $("collectionChecked").tabIndex = status.lastCheckedAt ? 0 : -1;
         ux.tooltip($("collectionNewActivity"), status.lastNewDataAt ? `Last newly collected activity: ${timestamp(status.lastNewDataAt)}` : "");
         $("collectionNewActivity").tabIndex = status.lastNewDataAt ? 0 : -1;
-        setText($("settingsDiagnosticError"), status.error || status.lastCheckWarning || "");
-        $("settingsDiagnosticError").hidden = !status.error && !status.lastCheckWarning;
+        // The status guidance already explains a change by the Copilot app; don't repeat it as an alert.
+        const diagnosticError = view.explainsError ? "" : status.error;
+        setText($("settingsDiagnosticError"), diagnosticError || status.lastCheckWarning || "");
+        $("settingsDiagnosticError").hidden = !diagnosticError && !status.lastCheckWarning;
         const unavailable = c?.unavailable ?? detail.sourceErrors ?? 0, limited = c?.limited ?? 0;
         $("collectionIssues").dataset.severity = c?.eligible > 0 && unavailable === c.eligible ? "error" : "normal";
         const issueCounts = $("collectionIssueCounts");

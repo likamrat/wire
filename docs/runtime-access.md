@@ -184,10 +184,16 @@ that revision alone can't order these responses. A retired response must
 neither bring back an old warning nor hide a newer failure.
 
 `Collection cannot check history` reports a collector failure, not a recorded
-tool failure or proof of sign-out. For example, `COLLECTION_SOURCE_CHANGED`
-at `source-read` / `metadata-read` means approved metadata changed during its
-bounded read and was refused. An enabled collector can recover on its next
-ordinary interval without Refresh or reapproval. Persistent failures still
+tool failure or proof of sign-out. `COLLECTION_SOURCE_CHANGED` at
+`source-read` / `metadata-read` or `membership` means approved metadata
+changed during its bounded read. The reader reads again from scratch up to
+three times within the check (`SOURCE_CHANGE_RETRY_MS`), each read fenced as
+before; profile reads and database replacement are not retried. A check whose
+retries run out shows `Checking history again` without an Analyze warning;
+`lastFailure.repeats` counts consecutive source-change failures, and only
+three in a row are shown as this error. An enabled collector can recover on
+its next ordinary interval without Refresh or reapproval. A publication that
+a source change stopped is never replayed. Persistent failures still
 need their actual source error investigated; retained evidence and frozen
 report facts are not rewritten to clear a warning.
 

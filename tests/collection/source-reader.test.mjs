@@ -182,12 +182,39 @@ test("a pending source-native read yields to freshness work and rechecks access 
 });
 
 test("source changes during the metadata read invalidate its stamp before publication", async t => {
-    const app = await fixture(t);
-    await assert.rejects(readSourceMetadata(app.files, { run: async (...args) => {
-        const result = await app.run(...args);
-        if (args[0] === "node.exe") await writeFile(app.file, "Invented changed source.");
-        return result;
-    } }), { code: "COLLECTION_SOURCE_CHANGED", sourceChange: "metadata-read" });
+    const app = await fixture(t), writer = new DatabaseSync(app.file);
+    let reads = 0;
+    try {
+        writer.exec("PRAGMA journal_mode=WAL");
+        // The Copilot app keeps writing: every read, including the ones repeated within this check, overlaps a write.
+        await assert.rejects(readSourceMetadata(app.files, { run: async command => {
+            if (command === "wslpath") return { stdout: "C:\\owned\\read-copilot-metadata.mjs" };
+            // As the helper does: a change inside its own SQL read is reported on stdout with exit code 1.
+            try { return { stdout: JSON.stringify(await fixtureResponse(app.file)) }; }
+            catch (error) {
+                throw Object.assign(new Error("Helper exited 1"), { code: 1, stdout: JSON.stringify({ schemaVersion: SOURCE_METADATA_READER_VERSION,
+                    error: { code: error.code, status: error.status, message: error.message } }) });
+            } finally { reads++; writer.exec("UPDATE sessions SET title=title||'!'"); }
+        } }), { code: "COLLECTION_SOURCE_CHANGED", sourceChange: "metadata-read" });
+        assert.equal(reads, 4, "The first read and three more within the same check");
+    } finally { writer.close(); }
+});
+
+test("a check reads the chat list again when the Copilot app writes during two reads in a row", async t => {
+    const app = await fixture(t), writer = new DatabaseSync(app.file);
+    let reads = 0;
+    try {
+        writer.exec("PRAGMA journal_mode=WAL");
+        const result = await readCollectionMetadata(app.files, () => {}, { run: async (command, args) => {
+            if (command === "wslpath") return { stdout: "C:\\owned\\read-copilot-metadata.mjs" };
+            const reply = await fixtureResponse(app.file, args.at(-1) === "--observe-selection");
+            if (++reads <= 2) writer.exec(`UPDATE sessions SET title='Saved by Copilot ${reads}'`);
+            return { stdout: JSON.stringify(reply) };
+        } });
+        assert.equal(reads, 3, "Both reads of the first attempt overlapped a write; the next attempt is clean");
+        assert.equal(result.roster[0].name, "Saved by Copilot 2");
+        assert.equal(result.metadataStamp, sourceMetadataStamp(app.files));
+    } finally { writer.close(); }
 });
 
 test("a source-native database replacement during launch cannot adopt another identity", async t => {
@@ -333,12 +360,13 @@ for (const cause of ["revoked", "replacement", "unreadable", "wrong-host", "stal
                 const reply = await fixtureResponse(file);
                 if (reads === 1) writer.exec("INSERT INTO projects VALUES('unselected','Other')");
                 if (reads === 2 && cause === "wrong-host") reply.platform = "linux";
-                if (reads === 2 && cause === "stale-version") reply.readVersion = "0".repeat(64);
+                if (reads >= 2 && cause === "stale-version") reply.readVersion = "0".repeat(64);
                 return { stdout: JSON.stringify(reply) };
             } });
             await assert.rejects(failure, { code: { revoked: "wire_access_revoked", unreadable: "source_reader_unavailable",
                 "wrong-host": "source_metadata_invalid" }[cause] ?? "COLLECTION_SOURCE_CHANGED" });
-            assert.equal(reads, ["revoked", "replacement"].includes(cause) ? 1 : 2);
+            // A stale read is read again within the check; it never returns the first observation.
+            assert.equal(reads, ["revoked", "replacement"].includes(cause) ? 1 : cause === "stale-version" ? 8 : 2);
         } finally { writer.close(); }
     });
 }
