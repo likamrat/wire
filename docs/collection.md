@@ -316,13 +316,21 @@ Live tails take priority over bounded earlier-prefix continuation.
 
 #### Split completions
 
-A complete tool-result line up to 4 MiB can supply a supported successful
+A complete tool-result line can supply a supported successful
 completion only with its exact original start in the same verified read. A
 Work IQ connector start qualifies through the app's current mapping of that
 exact start, as for ordinary collection; its name alone doesn't. A verified
-main-agent failure up to 4 MiB keeps its failed outcome and completion time; its
+main-agent failure keeps its failed outcome and completion time; its
 error wasn't read, so the reader says the details exceeded the saving limit.
-A line over 4 MiB still leaves the call without a recorded result.
+
+Copilot can save a blob result twice in one entry (`content` and
+`detailedContent`) and again in its `postToolUse` hook, so both entries can
+pass 4 MiB. WIRE reads an entry longer than one read in 1 MiB pieces, up to
+24 MiB, and keeps only the fields it keeps for any large entry. Fields it knows
+but doesn't keep (`result`, `error`, `rte`, `toolTelemetry`) are skipped
+unread. An unrecognized top-level or `data` field still refuses the entry,
+because it could name another scope; **Check chats for missing calls** names
+that field. An entry over 24 MiB still leaves the call without a recorded result.
 
 When the person stops a request, Copilot writes an `abort` event instead of a
 completion. WIRE keeps the main request's abort, with only its short reason code
@@ -337,6 +345,11 @@ in the chat", and only Confirm saves it.
   restart, WIRE can make one fresh lookbehind ending at that exact completion.
 - The lookbehind, including source guards, is at most 4 MiB and uses the same
   32 MiB cycle budget.
+- When large entries, such as the call's own `postToolUse` hook, hide its
+  start from that window, WIRE reads further back, up to 24 MiB, in bounded
+  reads that end exactly where the completion starts. It then adds the
+  completion it already verified, if the source is unchanged. Ordinary
+  entries keep the 4 MiB bound.
 - A saved start isn't authority. If the cycle lacks room, the cursor stops
   before that completion and retries later.
 - An original start outside the bounded span stays unavailable.
@@ -1601,8 +1614,10 @@ activity**.
 
 1. Open **Missing calls and results > Choose chats**. **Check chats for missing
    calls** opens; select eligible approved local chats. Selection survives
-   paging. Inclusive dates intersect the approved window; they do not grant
-   wider history or a new source. **Look for these results again** in Analyze
+   paging. Inclusive dates intersect the approved window for new activity; they
+   do not grant wider history or a new source. With saved-call results
+   selected, calls WIRE already saved are checked on every selected day, even
+   one before the window; nothing new is added from those days. **Look for these results again** in Analyze
    opens the same panel with the chats and days already chosen.
 2. Choose **Preview what WIRE finds** and read the deleted, newly available,
    already-present and unavailable counts. Bounds are 128 chats, 32 MiB per
@@ -1637,8 +1652,20 @@ The preview names each proposed change (up to 32).
 - An unknown can become a completed call only through the bounded original
   start and completion qualification. Omitted bodies or HTTP statuses aren't
   recovered from success alone.
-- A verified Work IQ failure of 1 to 4 MiB that an older WIRE saved without a
+- A verified Work IQ failure of 1 to 24 MiB that an older WIRE saved without a
   result becomes a failed call with its recorded time.
+- One check reads a chat in consecutive bounded reads of the same unchanged
+  file, so a call's start, hooks and completion can be matched across them.
+- For each saved call it couldn't fill, Preview says why: Copilot recorded no
+  result, the entry is over 24 MiB, large entries use a field WIRE doesn't
+  recognize (named), the result didn't match the call, entries couldn't be
+  read, or the check didn't reach the end. When you confirm, or choose **Record
+  what WIRE found** if nothing needs restoring, the card shows that outcome
+  instead of offering the check again; Cancel leaves the cards as they were.
+  WIRE keeps only the call's identity hash, counts and field names in its data
+  folder, with its reader version; a WIRE that can read more offers the check
+  again. Each collection cycle drops findings for calls that are no longer open
+  in an eligible chat, and deleting activity removes them.
 - When Copilot recorded that the request was stopped before the tool finished,
   the unknown call is marked as stopped, with the recorded reason.
 - For an already completed call, WIRE can fill an absent result or failure

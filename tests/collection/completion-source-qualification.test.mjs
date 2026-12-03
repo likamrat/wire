@@ -23,13 +23,15 @@ import { createExportController } from "../../lib/export.mjs";
 import { createRecordedResults } from "../../web/recorded-results.mjs";
 import { usageMembers } from "../../lib/interaction-usage.mjs";
 import { usageCharges } from "../../lib/usage-receipts.mjs";
+import { loadHistoryChecks, saveHistoryChecks } from "../../lib/history-checks.mjs";
+import { describeRecollection } from "../../web/recollection-flow.mjs";
 
 const sourceId = "22222222-2222-4222-8222-222222222222";
 const budgets = { maxInputBytes: TAIL_LIMITS.chunkBytes, maxOutputBytes: 16384 };
 const encoded = events => events.map(event => JSON.stringify(event) + "\n").join("");
 
-function sourceEvents({ padding = 0, payload = "EXCLUDED_BODY_" + "x".repeat(1100000), server = "workiq" } = {}) {
-    const now = Date.now() - 10000;
+function sourceEvents({ padding = 0, payload = "EXCLUDED_BODY_" + "x".repeat(1100000), server = "workiq", ago = 10000 } = {}) {
+    const now = Date.now() - ago;
     const event = (id, type, data, offset, parentId) => ({
         id, type, timestamp: new Date(now + offset).toISOString(), data, ...(parentId ? { parentId } : {}),
     });
@@ -247,6 +249,142 @@ for (const outcome of ["succeeded", "failed"]) test(`a large ${outcome} Work IQ 
     } finally { await runtime?.close(); await access?.close(); }
 });
 
+// Invented copy of the real shape: Copilot writes a blob result twice (content and detailedContent), in the
+// postToolUse hook and again in the completion, so each entry passes 4 MiB. Fields WIRE doesn't keep can take any shape.
+const overFourMiB = (source, outcome) => {
+    const payload = "EXCLUDED_BODY_" + "x".repeat(2200000);
+    source.hooks[4].data.input.toolResult = { content: payload, detailedContent: payload };
+    source.completion.data = outcome === "failed"
+        ? { toolCallId: "call", turnId: "turn", success: false, error: { code: "failure", message: payload, detailedMessage: payload }, rte: "unexpected" }
+        : { ...source.completion.data, result: { content: payload, detailedContent: payload }, toolTelemetry: { properties: { nested: { odd: [1] } } } };
+    source.completion.ephemeral = false;
+    return source;
+};
+for (const outcome of ["succeeded", "failed"]) test(`a ${outcome} Work IQ connector result over 4 MiB keeps its outcome in collection, and Check chats for missing calls restores an older gap`, async t => {
+    const source = overFourMiB(sourceEvents({ server: "cc-invented" }), outcome);
+    assert.ok(JSON.stringify(source.completion).length > TAIL_LIMITS.chunkBytes && JSON.stringify(source.hooks[4]).length > TAIL_LIMITS.chunkBytes);
+    // The call starts in one collection; its hook and completion arrive in the next.
+    const late = source.events.splice(source.events.indexOf(source.hooks[4]));
+    const app = await installation(t, source, { managed: true });
+    assert.equal((await finish(app)).call.reportedOutcome, "unknown");
+    await fs.appendFile(app.file, encoded(late));
+    const { call: collected, state } = await finish(app);
+    assert.deepEqual([collected.reportedOutcome, collected.completionEventId, collected.durationMs], [outcome, "completion", 2021]);
+    if (outcome === "failed") assert.equal(collected.failureEvidence.messageStatus, "size-excluded");
+    assert.doesNotMatch(JSON.stringify(state.evidence), /EXCLUDED_BODY_|toolTelemetry/);
+    await app.collector.setEnabled(true);
+    await app.collector.close();
+    const initial = await loadBoardState(app.context);
+    await replaceEvidence(app.context, records => ({ records: records.map(record => ({ ...record, toolCalls: record.toolCalls.map(({ failureEvidence: _f, ...call }) => ({
+        ...call, reportedOutcome: "unknown", toolSucceeded: null, completionEventId: null, completedAt: null, durationMs: null })) })),
+    importCoverage: initial.importCoverage }));
+    let access, runtime;
+    try {
+        runtime = await startServer(app.context, createExportController(app.context), { port: 0, collector: { timers: false },
+            createAccess: async () => access = await createCopilotRuntimeAccess(app.context) });
+        const origin = new URL(runtime.url).origin;
+        const post = async (url, input, auth) => {
+            const res = await fetch(origin + url, { method: "POST", body: JSON.stringify(input), headers: { Origin: origin,
+                "Content-Type": "application/json", "X-Wire-Session-Protocol": "1", ...(auth ? { "X-Board-Capability": auth } : {}) } });
+            const body = await res.json(); assert.equal(res.status, 200, JSON.stringify(body)); return body;
+        };
+        const panel = (await post("/api/session", {})).capability;
+        const preview = await post("/api/recollection/preview", { sourceSessionIds: [sourceId], from: collected.startedAt.slice(0, 10),
+            to: collected.completedAt.slice(0, 10), timeContext: { timeZone: "UTC", locale: "en-US" }, restorePrompts: false, correctExisting: true }, panel);
+        assert.equal(preview.counts.verifiedCompletions, 1);
+        assert.equal((await post("/api/recollection/confirm", { operationId: preview.operationId, confirmed: true }, panel)).phase, "complete");
+        assert.deepEqual((await loadBoardState(app.context)).evidence.flatMap(r => r.toolCalls)[0], collected);
+    } finally { await runtime?.close(); await access?.close(); }
+});
+
+test("Check chats for missing calls restores a saved call from before the collection window and adds nothing from those dates", async t => {
+    const source = overFourMiB(sourceEvents({ server: "cc-invented", ago: 10 * 86400000 }), "succeeded");
+    const app = await installation(t, source, { managed: true });
+    const collected = (await finish(app)).call;
+    assert.equal(collected.reportedOutcome, "succeeded");
+    // The approved window has since moved past this day.
+    await app.collector.configure({ ...app.config, approved: true, enabled: false, windowDays: 7, pollSeconds: 5 });
+    assert.deepEqual((await finish(app)).call, collected, "Collection keeps the saved call after the window moves");
+    await app.collector.setEnabled(true);
+    await app.collector.close();
+    const initial = await loadBoardState(app.context);
+    await replaceEvidence(app.context, records => ({ records: records.map(record => ({ ...record, toolCalls: record.toolCalls.map(call => ({
+        ...call, reportedOutcome: "unknown", toolSucceeded: null, completionEventId: null, completedAt: null, durationMs: null })) })),
+    importCoverage: initial.importCoverage }));
+    let access, runtime;
+    try {
+        runtime = await startServer(app.context, createExportController(app.context), { port: 0, collector: { timers: false },
+            createAccess: async () => access = await createCopilotRuntimeAccess(app.context) });
+        const origin = new URL(runtime.url).origin;
+        const post = async (url, input, auth) => {
+            const res = await fetch(origin + url, { method: "POST", body: JSON.stringify(input), headers: { Origin: origin,
+                "Content-Type": "application/json", "X-Wire-Session-Protocol": "1", ...(auth ? { "X-Board-Capability": auth } : {}) } });
+            return { status: res.status, body: await res.json() };
+        };
+        const panel = (await post("/api/session", {})).body.capability;
+        const day = collected.startedAt.slice(0, 10), scope = { sourceSessionIds: [sourceId], from: day, to: day,
+            timeContext: { timeZone: "UTC", locale: "en-US" }, restorePrompts: false };
+        // Adding activity from those dates stays outside the approved window.
+        assert.equal((await post("/api/recollection/preview", scope, panel)).status, 422);
+        const preview = await post("/api/recollection/preview", { ...scope, correctExisting: true }, panel);
+        assert.equal(preview.status, 200, JSON.stringify(preview.body));
+        assert.deepEqual([preview.body.counts.verifiedCompletions, preview.body.counts.newRecords], [1, 0]);
+        assert.equal(preview.body.scope.correctSince, `${day}T00:00:00.000Z`);
+        const confirmed = await post("/api/recollection/confirm", { operationId: preview.body.operationId, confirmed: true }, panel);
+        assert.equal(confirmed.body.phase, "complete", JSON.stringify(confirmed.body));
+        assert.deepEqual((await loadBoardState(app.context)).evidence.flatMap(r => r.toolCalls)[0], collected);
+    } finally { await runtime?.close(); await access?.close(); }
+});
+
+test("what a check for missing results found is recorded only on Confirm, pruned each cycle and removed with deleted activity", async t => {
+    const base = Date.now() - 60000, at = ms => new Date(base + ms).toISOString();
+    const app = await installation(t, { events: [
+        { id: "startup", type: "session.start", timestamp: at(0), data: { sessionId: sourceId, version: 1 } },
+        { id: "prompt", type: "user.message", timestamp: at(1000), data: { content: "Ask about the invented roadmap." } },
+        { id: "ask-start", type: "tool.execution_start", timestamp: at(2000), data: { toolCallId: "ask-call", toolName: "workiq-ask",
+            mcpServerName: "workiq", mcpToolName: "ask", turnId: "turn", arguments: { question: "Invented roadmap?" } } },
+    ] });
+    assert.equal((await finish(app)).call.reportedOutcome, "unknown");
+    await app.collector.setEnabled(true);
+    await app.collector.close();
+    let access, runtime;
+    try {
+        runtime = await startServer(app.context, createExportController(app.context), { port: 0, collector: { timers: false },
+            createAccess: async () => access = await createCopilotRuntimeAccess(app.context) });
+        const origin = new URL(runtime.url).origin;
+        const post = async (url, input, auth) => {
+            const res = await fetch(origin + url, { method: "POST", body: JSON.stringify(input), headers: { Origin: origin,
+                "Content-Type": "application/json", "X-Wire-Session-Protocol": "1", ...(auth ? { "X-Board-Capability": auth } : {}) } });
+            const body = await res.json(); assert.equal(res.status, 200, JSON.stringify(body)); return body;
+        };
+        const panel = (await post("/api/session", {})).capability, day = at(0).slice(0, 10);
+        const preview = await post("/api/recollection/preview", { sourceSessionIds: [sourceId], from: day, to: day,
+            timeContext: { timeZone: "UTC", locale: "en-US" }, restorePrompts: false, correctExisting: true }, panel);
+        assert.deepEqual(preview.stillMissing.map(row => [row.toolCallId, row.outcome]), [["ask-call", "not-found"]]);
+        assert.equal((await loadHistoryChecks(app.context.dataDir)).size, 0, "Preview only reads");
+        const recorded = await post("/api/recollection/confirm", { operationId: preview.operationId, confirmed: true }, panel);
+        assert.deepEqual([recorded.phase, recorded.counts.records, recorded.findingsRecorded], ["complete", 0, 1]);
+        // With nothing to restore, the dialog's action records what the check found; Cancel leaves the cards as they were.
+        const offered = describeRecollection("preview", { preview });
+        assert.deepEqual([offered.canConfirm, offered.confirmLabel], [true, "Record what WIRE found"]);
+        assert.match(describeRecollection("complete", { result: recorded }).resultMessage, /^Recorded what this check found for 1 saved call\. Its card says it now/);
+    } finally { await runtime?.close(); await access?.close(); }
+    const dataDir = app.context.dataDir, checked = [...(await loadHistoryChecks(dataDir)).keys()];
+    assert.equal(checked.length, 1);
+    // A finding for a call WIRE no longer has goes on the next collection cycle.
+    await saveHistoryChecks(dataDir, [{ sourceSessionId: sourceId, toolCallId: "no-longer-saved", checkedAt: at(0), outcome: "not-found", tooLarge: 0, unreadable: 0 }]);
+    assert.equal((await loadHistoryChecks(dataDir)).size, 2);
+    await app.restart();
+    await app.collector.collectNow();
+    assert.deepEqual([...(await loadHistoryChecks(dataDir)).keys()], checked);
+    await app.collector.close();
+    const deletion = createDeletionController(app.context);
+    const removal = await deletion.preview("invented-owner", { scope: "all" });
+    assert.equal((await deletion.confirm("invented-owner", { operationId: removal.operationId, confirmed: true })).phase, "complete");
+    await assert.rejects(fs.access(path.join(dataDir, "recollection", "history-checks.json")), { code: "ENOENT" },
+        "Deleting activity removes what checks found about it");
+});
+
 test("Check chats for missing calls marks an older call stopped from Copilot's recorded stop, only on confirm", async t => {
     // Invented copy of the shape: an ask call, the person stops the request 22 s later, then a new prompt.
     const base = Date.now() - 300000, at = ms => new Date(base + ms).toISOString();
@@ -423,10 +561,17 @@ test("projected optional metadata has no authority and malformed or excessive se
     const good = projectOversizedCompletion(Buffer.from(encoded([completion])), budgets);
     assert.equal(good.kind, "projected");
     assert.deepEqual(good.event.data, { toolCallId: "call", success: true, turnId: "turn", model: "recorded-model" });
-    for (const patch of [{ interactionId: "bad/scope" }, { rte: "true" }, { toolTelemetry: [] },
-        { toolTelemetry: { metrics: { result: "success" } } }, { toolTelemetry: { actor: "user" } }]) {
-        assert.equal(projectOversizedCompletion(Buffer.from(encoded([{ ...completion, data: { ...completion.data, ...patch } }])), budgets).kind, "unavailable");
+    assert.equal(projectOversizedCompletion(Buffer.from(encoded([{ ...completion, data: { ...completion.data, interactionId: "bad/scope" } }])), budgets).kind, "unavailable");
+    // Fields WIRE doesn't keep are skipped unread, so their values can't refuse the outcome.
+    for (const patch of [{ rte: "true" }, { toolTelemetry: [] }, { toolTelemetry: { actor: "user" } }]) {
+        const kept = projectOversizedCompletion(Buffer.from(encoded([{ ...completion, data: { ...completion.data, ...patch } }])), budgets);
+        assert.deepEqual(kept.event?.data, good.event.data);
     }
+    // An unrecognized field could carry another scope, so it still refuses. Its name, not its value, says why.
+    const unknown = projectOversizedSourceEvent(Buffer.from(encoded([{ ...completion, data: { ...completion.data, laterCopilotField: "PRIVATE" } }])), budgets);
+    assert.deepEqual([unknown.reason, unknown.type, unknown.fields], ["unsupported-fields", "tool.execution_complete", ["data.laterCopilotField"]]);
+    assert.doesNotMatch(JSON.stringify(unknown), /PRIVATE/);
+    assert.equal(projectOversizedCompletion(Buffer.from(encoded([{ ...completion, checkpoint: true }])), budgets).kind, "unavailable");
     const hook = projectOversizedSourceEvent(Buffer.from(encoded([hooks[4]])), budgets);
     assert.equal(hook.kind, "projected");
     assert.equal(hook.event.data.input.sessionId, sourceId);

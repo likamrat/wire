@@ -8,26 +8,32 @@ export function describeRecollection(phase, { preview, result, busy = false, err
     const calls = n => `${n.toLocaleString()} verified call${n === 1 ? "" : "s"}`;
     const prompts = count(result?.counts?.restoredPrompts);
     const scopeAvailable = Boolean(preview?.scope?.from && preview?.scope?.to);
+    // Nothing to restore, but what the check found for saved calls can be recorded on their cards.
+    const findings = !exact && records === 0 && Array.isArray(preview?.stillMissing) ? preview.stillMissing.length : 0;
+    const recorded = phase === "complete" && records === 0 ? count(result?.findingsRecorded) : null;
     return {
         records,
         scopeAvailable,
-        canConfirm: phase === "preview" && !busy && scopeAvailable && records !== null && records > 0,
-        confirmLabel: exact && records !== null ? `Add ${calls(records)}` : records === null ? "Save what WIRE found" : records === 0 ? "Nothing to save" : `Save ${records.toLocaleString()} record${records === 1 ? "" : "s"}`,
+        canConfirm: phase === "preview" && !busy && scopeAvailable && records !== null && (records > 0 || findings > 0),
+        confirmLabel: exact && records !== null ? `Add ${calls(records)}` : records === null ? "Save what WIRE found" : records === 0 ? findings ? "Record what WIRE found" : "Nothing to save" : `Save ${records.toLocaleString()} record${records === 1 ? "" : "s"}`,
         decisionPhase: phase === "preview" ? "confirm" : phase === "uncertain" ? busy ? "checking" : "unknown"
             : ["pending", "complete"].includes(phase) ? phase : error || ["not-started", "blocked"].includes(phase) ? "error" : "",
         title: phase === "complete" && exact && records !== null ? `${calls(records)} added`
             : phase === "preview" && exact && records !== null ? records ? `Add ${calls(records)}?` : "No verified calls proposed"
-            : phase === "complete" ? records === null ? "Check finished" : `${records.toLocaleString()} record${records === 1 ? "" : "s"} saved`
+            : phase === "complete" ? records === null ? "Check finished" : recorded !== null ? recorded ? "What WIRE found is recorded" : "Nothing was recorded"
+                : `${records.toLocaleString()} record${records === 1 ? "" : "s"} saved`
             : phase === "not-started" ? "Nothing was saved"
             : phase === "blocked" ? "WIRE can't confirm an earlier check"
             : phase === "uncertain" ? busy ? "Checking whether the earlier save finished..." : "Earlier save not confirmed"
-            : phase === "pending" ? records === null ? "Saving what WIRE found..." : `Saving ${records.toLocaleString()} record${records === 1 ? "" : "s"}...`
+            : phase === "pending" ? records === null ? "Saving what WIRE found..." : records === 0 ? "Recording what WIRE found..." : `Saving ${records.toLocaleString()} record${records === 1 ? "" : "s"}...`
             : phase === "reading" ? "More of this chat to read" : phase === "verifying" ? "Finish checking the confirmed selection"
-            : phase === "preview" ? records === null ? "WIRE couldn't count what it found" : records === 0 ? "Nothing missing in these chats and dates"
+            : phase === "preview" ? records === null ? "WIRE couldn't count what it found" : records === 0 ? findings ? "Nothing to restore in these chats and dates" : "Nothing missing in these chats and dates"
                 : records === 1 ? "Save this record?" : `Save these ${records.toLocaleString()} records?`
             : "Check chats for missing calls",
         resultMessage: phase !== "complete" ? null : exact && records !== null ? `Added ${calls(records)}. Coverage of the selected day is incomplete. Saved reports and comparisons are unchanged.`
             : records === null ? "The check finished, but WIRE didn't get the number of records it saved. Open Analyze to see the current activity."
+            : recorded !== null ? recorded ? `Recorded what this check found for ${recorded.toLocaleString()} saved call${recorded === 1 ? "" : "s"}. ${recorded === 1 ? "Its card says" : "Their cards say"} it now instead of offering the check again. No activity changed.`
+                : "WIRE couldn't record what this check found, so the cards still offer the check. No activity changed."
             : `Saved ${records.toLocaleString()} record${records === 1 ? "" : "s"} from your Copilot history.${prompts ? ` Restored ${prompts.toLocaleString()} original prompt${prompts === 1 ? "" : "s"}.` : ""} Saved reports and comparisons are unchanged.`,
     };
 }
@@ -98,6 +104,21 @@ export const recollectionStyles = `
 
 // Serialized into the page; dependencies stay inside the mount function.
 export function mountRecollection({ api, createCalendar, time, timeContext, search, pageSources, ux, searchFields, describe, canAct, onChanged, onNotice, onCommitted, offerVerifiedRecords }) {
+    // Why each saved call is still missing, from what this check read. Counts and field names only.
+    function stillMissingWhy(rows) {
+        if (!Array.isArray(rows) || !rows.length) return "";
+        const found = new Map();
+        for (const row of rows) found.set(row.outcome, [...found.get(row.outcome) ?? [], row]);
+        const n = list => list.length.toLocaleString();
+        const phrase = { "not-found": list => `Copilot didn't record ${list.length === 1 ? "1 result" : `${n(list)} results`}`,
+            "entry-limit": list => `${n(list)} may be in entries over 24 MiB, more than WIRE reads`,
+            "unknown-fields": list => `${n(list)} may be in entries with fields WIRE doesn't recognize (${[...new Set(list.flatMap(row => row.fields ?? []))].join(", ")})`,
+            unmatched: list => `${n(list)} didn't match ${list.length === 1 ? "its saved call" : "their saved calls"}`,
+            unreadable: list => `${n(list)} may be in entries WIRE couldn't read`,
+            incomplete: list => `for ${n(list)}, the check didn't reach the end of the history` };
+        const parts = [...found].map(([outcome, list]) => phrase[outcome]?.(list)).filter(Boolean);
+        return parts.length ? `: ${parts.join("; ")}. When you confirm, ${rows.length === 1 ? "its card says" : "their cards say"} what this check found` : "";
+    }
     if (typeof api !== "function" || typeof api.publicationToken !== "function" || typeof api.isCurrent !== "function") {
         throw new TypeError("An access-aware API with publicationToken() and isCurrent() is required.");
     }
@@ -523,7 +544,7 @@ export function mountRecollection({ api, createCalendar, time, timeContext, sear
                 $("recollectSummary").textContent = view.records === null ? "WIRE didn't get a count of what it found, so nothing can be saved. Choose Change scope and preview again."
                     : (view.records ? `${view.records.toLocaleString()} record${view.records === 1 ? "" : "s"} to save${kinds ? `: ${kinds}` : ""}.` : "Nothing to add.")
                         + (Number.isSafeInteger(c?.alreadyPresent) && c.alreadyPresent > 0 ? ` ${c.alreadyPresent.toLocaleString()} record${c.alreadyPresent === 1 ? " WIRE already has stays as it is" : "s WIRE already has stay as they are"}.` : "")
-                        + (c?.unresolved ? ` WIRE couldn't confirm a result in the history for ${c.unresolved.toLocaleString()} saved call${c.unresolved === 1 ? "" : "s"} without one, so ${c.unresolved === 1 ? "it stays" : "they stay"} that way.` : "")
+                        + (c?.unresolved ? ` WIRE couldn't confirm a result in the history for ${c.unresolved.toLocaleString()} saved call${c.unresolved === 1 ? "" : "s"} without one, so ${c.unresolved === 1 ? "it stays" : "they stay"} that way${stillMissingWhy(result.stillMissing)}.` : "")
                         + (c?.checkpointConflicts ? ` Conflicting saved checkpoint evidence: ${c.checkpointConflicts.toLocaleString()}.` : "");
                 const corrections = result.correctable ?? [];
                 if (result.scope.correctExisting && (!Array.isArray(result.correctable) || corrections.length > 32
@@ -546,8 +567,12 @@ export function mountRecollection({ api, createCalendar, time, timeContext, sear
             $("recollectScope").textContent = `${chats}. ${period(result.scope.from, result.scope.to, context)} (${time.displayLabel(context)}).`;
             const clipped = Date.parse(result.scope.since) > Date.parse(result.scope.bounds.from)
                 || Date.parse(result.scope.until) < Date.parse(result.scope.bounds.to) - 1;
+            const savedOnly = typeof result.scope.correctSince === "string";
             $("recollectClipped").hidden = !clipped;
-            $("recollectClipped").textContent = clipped ? `Only approved history from ${time.formatMoment(result.scope.since, context)} to ${time.formatMoment(result.scope.until, context)} is included.` : "";
+            $("recollectClipped").textContent = !clipped ? ""
+                : savedOnly && result.scope.since > result.scope.until ? "These dates are before the approved history, so WIRE checks only calls it already saved. Nothing new is added."
+                : savedOnly ? `Calls WIRE already saved are checked from ${time.formatMoment(result.scope.correctSince, context)}. New activity is added only from approved history, ${time.formatMoment(result.scope.since, context)} to ${time.formatMoment(result.scope.until, context)}.`
+                : `Only approved history from ${time.formatMoment(result.scope.since, context)} to ${time.formatMoment(result.scope.until, context)} is included.`;
             $("recollectBounds").textContent = `Exact approved bounds: ${time.formatTime(result.scope.since, context)} through ${time.formatTime(result.scope.until, context)}. `
                 + (result.continued ? "Each step reads at most 32 MiB. Confirming this review also requires stepped verification of the same chat."
                     : "Reads are limited to 32 MiB across this selection and the last 64 MiB of each file.");
@@ -577,7 +602,9 @@ export function mountRecollection({ api, createCalendar, time, timeContext, sear
             status(exact ? view.records ? "" : "No verified calls were proposed. This does not establish that no calls are missing."
                 : view.records === null ? "WIRE didn't get a count of what it found. Nothing changed. Choose Change scope and preview again."
                 : view.records ? (partial ? "WIRE couldn't read part of these chats. Only the records shown will be saved. Source availability and limits lists what was skipped."
-                    : "") : "WIRE found nothing to add in these chats and dates. Nothing changed. Choose Change scope to try other chats or dates, or Cancel.", view.records === null);
+                    : "") : Array.isArray(result.stillMissing) && result.stillMissing.length
+                    ? "WIRE found nothing to restore. Choose Record what WIRE found so the cards say what this check found, or Cancel to leave them as they are."
+                    : "WIRE found nothing to add in these chats and dates. Nothing changed. Choose Change scope to try other chats or dates, or Cancel.", view.records === null);
             dialog.querySelector(".decision-body").scrollTop = 0; $("recollectClose").focus();
         } catch (error) {
             if (current(access) && version === token) {

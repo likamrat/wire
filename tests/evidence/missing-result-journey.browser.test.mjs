@@ -9,6 +9,7 @@ import { loadBoardState, replaceEvidence } from "../../lib/store.mjs";
 import { createCopilotRuntimeAccess } from "../../lib/runtime-access.mjs";
 import { startServer } from "../../lib/server.mjs";
 import { createExportController } from "../../lib/export.mjs";
+import { loadHistoryChecks } from "../../lib/history-checks.mjs";
 import { privateFixture, chooseTheme } from "../support/helpers.mjs";
 
 const chats = {
@@ -19,23 +20,23 @@ const chats = {
 };
 const shots = process.env.WIRE_MISSING_RESULT_SHOTS;
 
-// Invented history: a 1.5 MiB result an older collector missed, a result too large to read, a call
-// Copilot never completed and a failure whose error format WIRE can't read.
+// Invented history: a 1.5 MiB result an older collector missed, a result over 4 MiB in a field WIRE doesn't
+// recognize, a call Copilot never completed and a failure whose error format WIRE can't read.
 function sourceEvents() {
     const now = Date.now() - 60000, connector = "cc-invented";
     const event = (id, type, data, offset) => ({ id, type, data, timestamp: new Date(now + offset).toISOString() });
     const start = (id, tool, args, offset) => event(id, "tool.execution_start", { toolCallId: id.replace("start", "call"),
         toolName: `${connector}-${tool}`, mcpServerName: connector, mcpToolName: tool, arguments: args }, offset);
-    const blob = (id, bytes, offset) => {
+    const blob = (id, bytes, offset, extra = {}) => {
         const text = JSON.stringify({ statusCode: 200, sizeBytes: bytes, base64Content: "A".repeat(Math.ceil(bytes * 4 / 3)) });
-        return event(id, "tool.execution_complete", { toolCallId: id.replace("end", "call"), success: true, result: { content: text } }, offset);
+        return event(id, "tool.execution_complete", { toolCallId: id.replace("end", "call"), success: true, result: { content: text }, ...extra }, offset);
     };
     const session = id => event(`session-${id}`, "session.start", { version: 1, sessionId: id }, 0);
     return {
         [chats.files.id]: [session(chats.files.id), event("prompt-files", "user.message", { content: chats.files.prompt }, 1),
             start("start-1", "fetch_blob", { path: "/me/drive/items/invented-budget/content" }, 2),
             start("start-2", "fetch_blob", { path: "/me/drive/items/invented-archive/content" }, 3),
-            blob("end-1", 1500000, 10), blob("end-2", 3500000, 11)],
+            blob("end-1", 1500000, 10), blob("end-2", 3500000, 11, { laterCopilotField: "invented" })],
         [chats.plan.id]: [session(chats.plan.id), event("prompt-plan", "user.message", { content: chats.plan.prompt }, 1),
             start("start-3", "ask", { question: "Summarize the invented plan." }, 2)],
         [chats.folder.id]: [session(chats.folder.id), event("prompt-folder", "user.message", { content: chats.folder.prompt }, 1),
@@ -150,7 +151,12 @@ test("each call without a usable result says what happened, why and what to do, 
     await capture("dialog-prefilled");
     const previewed = page.waitForResponse(r => new URL(r.url()).pathname === "/api/recollection/preview");
     await page.locator("#recollectPreview").click();
-    assert.equal((await (await previewed).json()).counts.verifiedCompletions, 1);
+    const preview = await (await previewed).json();
+    assert.equal(preview.counts.verifiedCompletions, 1);
+    assert.deepEqual(preview.stillMissing.map(({ toolCallId, outcome, fields }) => [toolCallId, outcome, fields]),
+        [["call-2", "unknown-fields", ["data.laterCopilotField"]]]);
+    await expect(page.locator("#recollectSummary")).toContainText("1 may be in entries with fields WIRE doesn't recognize (data.laterCopilotField)");
+    assert.equal((await loadHistoryChecks(context.dataDir)).size, 0, "Preview only reads; the card changes on Confirm");
     await capture("dialog-preview");
     const confirmed = page.waitForResponse(r => new URL(r.url()).pathname === "/api/recollection/confirm");
     await page.locator("#recollectConfirm").click();
@@ -163,18 +169,28 @@ test("each call without a usable result says what happened, why and what to do, 
     assert.equal(restored.find(c => c.toolCallId === "call-2").reportedOutcome, "unknown");
     await page.reload();
     await page.locator('#workspace[aria-busy="false"]').waitFor();
+    // The check already came back without call 2's result, so the card says what it found and offers nothing more.
     await expect(files).toContainText("Call #2 · workiq-fetch_blob");
     await expect(problemOf(files)).toContainText("WIRE couldn’t read the result of Call #2 · workiq-fetch_blob.");
-    if (shots) await files.screenshot({ path: path.join(shots, "card-after-restore.png") });
+    await expect(problemOf(files)).toContainText("Check chats for missing calls read this chat’s history on");
+    await expect(problemOf(files)).toContainText("a field WIRE doesn’t recognize (data.laterCopilotField)");
+    await expect(problemOf(files)).toContainText("If a later version can, this card offers the check again.");
+    await expect(files.getByRole("button")).toHaveCount(0);
+    for (const theme of ["light", "dark"]) {
+        await chooseTheme(page, theme);
+        await files.scrollIntoViewIfNeeded();
+        if (shots) await files.screenshot({ path: path.join(shots, `card-after-check-${theme}.png`) });
+    }
+    await chooseTheme(page, "light");
 
     await files.getByRole("link", { name: /without a recorded result/ }).click();
     const row = page.locator('[data-tool-call-id="call-2"]');
-    await expect(row).toContainText("This chat’s Copilot history has 2 entries over 1 MiB");
-    await expect(row.getByRole("button", { name: "Look for this result again" })).toBeVisible();
+    await expect(row).toContainText("a field WIRE doesn’t recognize (data.laterCopilotField)");
+    await expect(row.getByRole("button", { name: /Look for/ })).toHaveCount(0);
     await page.waitForTimeout(400);
-    await capture("reader-unread-light");
+    await capture("reader-checked-light");
     await chooseTheme(page, "dark");
-    await capture("reader-unread-dark");
+    await capture("reader-checked-dark");
     assert.deepEqual(errors, []);
     } finally { await browser.close(); await runtime.close(); await access?.close(); }
 });
