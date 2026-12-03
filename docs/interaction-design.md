@@ -1159,7 +1159,13 @@ update result and the time of the last successful check when known.
   the action in the notification above the account on desktop.
 - The notification glides in without moving the page or taking focus. Dismiss
   hides only the notification. With reduced motion it appears and disappears
-  without sliding. While WIRE is still checking, the notification for the same
+  without sliding. **WIRE updated** fades out in place by itself after five
+  seconds (ten when it also says unsaved edits are back), counted only while
+  the tab is visible and keyboard focus is outside it. The pointer doesn't hold
+  it, because after Update in the notice it rests where this one appears. X still
+  closes it at once. In the page flow on narrow screens its space closes after
+  the fade. Reduced motion keeps the fade without any movement. While WIRE is
+  still checking, the notification for the same
   release stays in place and keeps focus; only the check's answer can change or
   withdraw it. Choosing Update then starts the update once the check confirms
   the same release.

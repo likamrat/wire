@@ -34,6 +34,8 @@ export const settingsStyles = `
 #appUpdateNotice[data-updated] #appUpdateDismiss>span {display:none}
 #appUpdateNotice[data-updated] #appUpdateDismiss:focus-visible {outline:2px solid currentColor;outline-offset:-2px}
 #appUpdateNotice[inert] {visibility:hidden;pointer-events:none;opacity:0;transform:translateY(1.25rem);transition-duration:180ms}
+/* "WIRE updated" leaving on its own fades in place instead of sliding away. */
+#appUpdateNotice[data-fading][inert] {transform:none;transition:opacity 400ms ease-out,visibility 0s linear 400ms}
 body:has(#appUpdateFence[open]) #appUpdateNotice,body:has(#workspace:not([hidden]) #settingsView:not([hidden]) [data-settings-section=general]:not([hidden])) #appUpdateNotice[data-install-result] {display:none;transition:none}
 @media(min-width:64rem) {
  #appUpdateNotice {position:fixed;z-index:var(--layer-header);inset-inline-start:10px;inset-block-end:7.5rem;width:clamp(14rem,calc(var(--app-sidebar-width,216px) - 20px),19rem);padding:var(--space-md);margin:0}
@@ -43,9 +45,16 @@ body:has(#appUpdateFence[open]) #appUpdateNotice,body:has(#workspace:not([hidden
  #appUpdateNotice {transition-property:transform,opacity,visibility,display;transition-behavior:allow-discrete}
  #appUpdateNotice[inert] {display:none}
  @starting-style {#appUpdateNotice:not([inert]) {opacity:0;transform:translateY(1.25rem)}}
+ /* In the page flow, the space closes smoothly after the fade so content doesn't jump. */
+ #appUpdateNotice[data-fading] {interpolate-size:allow-keywords}
+ #appUpdateNotice[data-fading][inert] {overflow:hidden;height:0;padding-block:0;margin-block:0;border-block-width:0;
+  transition:opacity 400ms ease-out,height 300ms cubic-bezier(.2,0,0,1) 400ms,padding-block 300ms cubic-bezier(.2,0,0,1) 400ms,
+   margin-block 300ms cubic-bezier(.2,0,0,1) 400ms,border-block-width 300ms 400ms,visibility 0s linear 700ms,display 0s linear 700ms allow-discrete}
 }
 @media(prefers-reduced-motion:reduce) {
  #appUpdateNotice,#appUpdateNotice[inert] {transition:none;transform:none}
+ #appUpdateNotice[data-fading][inert] {transition:opacity 400ms ease-out,height 0s 400ms,padding-block 0s 400ms,margin-block 0s 400ms,
+  border-block-width 0s 400ms,visibility 0s linear 400ms,display 0s linear 400ms allow-discrete}
 }
 .app-update-copy p {margin:.25em 0 0;color:var(--muted)}
 .app-update-copy strong {display:block}

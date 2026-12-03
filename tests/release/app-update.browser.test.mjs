@@ -8,7 +8,7 @@ import { loadBrowserAssets } from "../../lib/browser-assets.mjs";
 import { renderHtmlShell } from "../../lib/render.mjs";
 import { createExportController } from "../../lib/export.mjs";
 import { startServer } from "../../lib/server.mjs";
-import { progressLineMs, stageMinimumMs } from "../../web/app-update.mjs";
+import { progressLineMs, receiptKey, stageMinimumMs, updatedNoticeMs } from "../../web/app-update.mjs";
 import { buildActivityAnalytics, buildRequestActivity } from "../../lib/activity-analytics.mjs";
 import { defaultConsent } from "../../lib/assessment-contract.mjs";
 import { fixture, privateFixture, exportCatalogFor, UNBOUND_FIXTURE_BOOTSTRAP, automaticScoreOffSummary, chooseTheme, selectActivityOption } from "../support/helpers.mjs";
@@ -18,7 +18,7 @@ import { paintedLabelContrast, contrast, rgb } from "../support/color-measuremen
 const origin = "http://127.0.0.1:48197", capability = "c".repeat(64);
 const old = "1".repeat(40), next = "2".repeat(40);
 const originalRuntime = UNBOUND_FIXTURE_BOOTSTRAP.runtimeId, replacement = "00000000-0000-4000-8000-000000000002";
-async function workspace(t, { renderer = "react", automatic = false, supported = true, manual = !supported, offer = next, pending, open = "/settings" } = {}) {
+async function workspace(t, { renderer = "react", automatic = false, supported = true, manual = !supported, offer = next, pending, open = "/settings", prepare } = {}) {
     const assets = await loadBrowserAssets({ renderer }), browser = await chromium.launch({ channel: process.platform === "win32" ? "msedge" : undefined });
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     page.setDefaultTimeout(6000);
@@ -78,6 +78,7 @@ async function workspace(t, { renderer = "react", automatic = false, supported =
         if (path === "/api/evaluation/automatic/summary") return route.fulfill({ json: automaticScoreOffSummary() });
         return route.fulfill({ status: 404, json: { error: "Not served by this offline fixture." } });
     });
+    await prepare?.({ page, setup, state });
     await page.goto(origin + open);
     await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
     await expect.poll(() => actions.length).toBeGreaterThan(0);
@@ -981,6 +982,66 @@ test("single activation stays fenced through transport loss until the authentica
     await expect(modal).not.toBeVisible();
     assert.deepEqual(actions.filter(a => a.action === "apply"), [{ action: "apply", candidate: next }, { action: "apply", candidate: next }]);
     assert.equal(actions.filter(a => a.action === "preferences").length, 0);
+});
+
+test("WIRE updated fades out by itself once read, waits while focused, and X still closes it at once", { timeout: 90000 }, async t => {
+    const notes = "### Fixed\n- Saved reports reopen.";
+    const { page } = await workspace(t, { offer: null, prepare: async ({ page, setup, state }) => {
+        Object.assign(state, { installed: next, clientEntry: setup.entry, installedRelease: { tag: "v1.2.0", commit: next, notes,
+            url: "https://github.com/likamrat/wire/releases/tag/v1.2.0" } });
+        setup.runtimeId = replacement;
+        setup.health = { ...setup.health, build: next, runtimeId: replacement };
+        // The document that reopens after the restart holds the receipt its predecessor saved.
+        await page.addInitScript(([key, value]) => sessionStorage.setItem(key, value),
+            [receiptKey, JSON.stringify({ candidate: next, previous: old, runtimeId: originalRuntime, origin })]);
+    } });
+    const notice = page.locator("#appUpdateNotice"), dismiss = page.locator("#appUpdateDismiss");
+    await expect(notice.getByRole("status")).toHaveText("WIRE updated to v1.2.0", { useInnerText: true, timeout: 15000 });
+    // Someone reading it with the keyboard keeps it, and keeps their focus.
+    await dismiss.focus();
+    await page.waitForTimeout(updatedNoticeMs + 1500);
+    await expect(notice).toBeVisible(); await expect(dismiss).toBeFocused();
+    await page.evaluate(() => {
+        const box = document.getElementById("appUpdateNotice"), start = box.getBoundingClientRect();
+        window.fade = [];
+        new MutationObserver((_, observer) => {
+            if (!box.hasAttribute("data-fading")) return;
+            observer.disconnect();
+            const began = performance.now();
+            const sample = () => {
+                const rect = box.getBoundingClientRect();
+                window.fade.push({ at: performance.now() - began, opacity: Number(getComputedStyle(box).opacity), moved: rect.top !== start.top || rect.left !== start.left });
+                if (performance.now() - began < 700) requestAnimationFrame(sample);
+            };
+            requestAnimationFrame(sample);
+        }).observe(box, { attributes: true, attributeFilter: ["data-fading"] });
+    });
+    const left = Date.now();
+    await page.locator("#appUpdateCheck").focus();
+    await expect(notice).toBeHidden({ timeout: updatedNoticeMs + 2000 });
+    const elapsed = Date.now() - left, fade = await page.evaluate(() => window.fade);
+    assert.ok(elapsed >= updatedNoticeMs - 100, `faded after ${elapsed} ms`);
+    assert.ok(fade.some(s => s.opacity > 0.05 && s.opacity < 0.95), "the notice fades rather than vanishing: " + JSON.stringify(fade));
+    assert.ok(fade.every(s => !s.moved), "the notice fades in place");
+    await expect(page.locator("#appUpdateCheck")).toBeFocused();
+    // What's new stays in General after the notice leaves.
+    await page.locator("#installedReleaseNotes").click();
+    await expect(page.locator("#releaseNotesBody li")).toHaveText("Saved reports reopen.");
+    // X closes a fresh notice at once, without waiting for the fade.
+    await page.reload();
+    await expect(notice.getByRole("status")).toHaveText("WIRE updated to v1.2.0", { useInnerText: true, timeout: 15000 });
+    await dismiss.click();
+    await expect(notice).toBeHidden({ timeout: 1000 });
+    // Reduced motion keeps the fade but never slides.
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.reload();
+    await expect(notice.getByRole("status")).toHaveText("WIRE updated to v1.2.0", { useInnerText: true, timeout: 15000 });
+    // After Update in the notice, the pointer rests where this one appears; that doesn't hold it.
+    const box = await notice.boundingBox();
+    await page.mouse.move(box.x + box.width / 3, box.y + box.height / 2);
+    await expect(notice).toHaveAttribute("data-fading", "", { timeout: updatedNoticeMs + 2000 });
+    assert.equal(await notice.evaluate(box => getComputedStyle(box).transform), "none");
+    await expect(notice).toBeHidden();
 });
 
 test("the replacement shell shows recovery before its module loads and stops on a failed entry", async t => {

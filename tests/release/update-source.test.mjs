@@ -49,12 +49,13 @@ test("main offers each exact commit; public offers require a published tag on ma
     const startTip = await commit("scripts/start.mjs", "// changed launcher");
     assert.equal((await source.checkMain(root, depsTip)).candidate, startTip);
     const tag = "v1.0.2";
-    let record = null, location, limited = false, notesReads = 0;
+    let record = null, location, limited = false, notesReads = 0, feed = null;
     const fetcher = async (url, init) => {
         if (url === "https://github.com/likamrat/wire/releases/latest") {
             assert.equal(init.method, "HEAD"); assert.equal(init.redirect, "manual");
             return location || record ? new Response(null, {status:302, headers:{location: location ?? record.html_url}}) : new Response(null, {status:404});
         }
+        if (url === "https://github.com/likamrat/wire/releases.atom") return feed ? new Response(feed) : new Response(null, {status:404});
         assert.equal(url, `https://api.github.com/repos/likamrat/wire/releases/tags/${tag}`); notesReads++;
         if (limited) return new Response(null, {status:403,headers:{"x-ratelimit-remaining":"0","x-ratelimit-reset":String(Math.floor(Date.now()/1000)+3600)}});
         return Response.json(record);
@@ -102,6 +103,16 @@ test("main offers each exact commit; public offers require a published tag on ma
     const recovered = await reopened.checkMain(root,installed,{automatic:true,lastCheck:staged});
     assert.equal(recovered.release.notes, record.body, "notes are read again after GitHub's wait");
     assert.equal(recovered.notesUnavailable, undefined);
+    // GitHub's public release feed isn't counted against the API limit, so it supplies notes first.
+    limited = true;
+    feed = `<feed><entry><id>tag:github.com,2008:Repository/1/v1.0.20</id><link rel="alternate" type="text/html" href="https://github.com/likamrat/wire/releases/tag/v1.0.20"/>
+        <content type="html">&lt;p&gt;Wrong release.&lt;/p&gt;</content></entry>
+        <entry><id>tag:github.com,2008:Repository/1/${tag}</id><link rel="alternate" type="text/html" href="https://github.com/likamrat/wire/releases/tag/${tag}"/>
+        <content type="html">&lt;h2&gt;What&amp;#39;s new in ${tag}&lt;/h2&gt;\n&lt;h3&gt;Guides&lt;/h3&gt;\n&lt;ul&gt;\n&lt;li&gt;&lt;p&gt;Turn on &lt;strong&gt;Include archived chats&lt;/strong&gt; &amp;amp; read.&lt;/p&gt;&lt;/li&gt;\n&lt;li&gt;Second &lt;code&gt;item&lt;/code&gt;&lt;/li&gt;\n&lt;/ul&gt;</content></entry></feed>`;
+    const fromFeed = await createUpdateSource({fixtureRemote:origin,channel:"release",fetcher}).checkMain(root,installed);
+    assert.equal(fromFeed.release.notes, `## What's new in ${tag}\n### Guides\n- Turn on Include archived chats & read.\n- Second item`);
+    assert.equal(fromFeed.notesUnavailable, undefined); assert.equal(notesReads, readsBefore+3, "the rate-limited API wasn't asked");
+    feed = null; limited = false;
     git(origin,"tag","-f",tag,tip);
     await assert.rejects(published.checkMain(root,installed),/tag changed/);
     git(root, "remote", "set-url", "origin", "https://github.com/likamrat/wire.git/");

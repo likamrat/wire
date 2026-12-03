@@ -91,7 +91,9 @@ test(discoveryOnly ? "open WIRE tabs discover a stable release published after t
     const root = path.join(temp, installName);
     const env = { ...process.env, COPILOT_HOME: path.join(temp, "empty-source"), GH_CONFIG_DIR: path.join(temp, "empty-gh"),
         WORKIQ_EVIDENCE_DATA_DIR: store, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: path.join(temp, "no-git-config"),
-        PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1", npm_config_audit: "false", npm_config_fund: "false" };
+        PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1", npm_config_audit: "false", npm_config_fund: "false",
+        // Fixture tags aren't on GitHub: notes come only from the fixture launcher.
+        WIRE_RELEASE_NOTES_FETCH: "off" };
     for (const key of Object.keys(env)) if (/^(?:GH|GITHUB|COPILOT).*TOKEN$/.test(key) || key === "NODE_OPTIONS") delete env[key];
     const git = async (cwd, ...args) => (await exec("git", ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
         "-c", "commit.gpgSign=false", ...args], { cwd, env, maxBuffer: 4 * 1024 * 1024 })).stdout.trimEnd();
@@ -169,7 +171,8 @@ test(discoveryOnly ? "open WIRE tabs discover a stable release published after t
         const seam = `import {createUpdateSource} from ${JSON.stringify(sourceURL)};
         import {readFile,appendFile,writeFile} from 'node:fs/promises';
         export const {inspectInstallation,checkMain,stageMain,channel}=createUpdateSource({fixtureRemote:${JSON.stringify(origin)},channel:${JSON.stringify(releaseJourney||launcherRollout||legacyHandoff?"release":"main")},
-        fetcher:async(url, init)=>{const api=new URL(url).hostname==="api.github.com";
+        fetcher:async(url, init)=>{if(url==="https://github.com/likamrat/wire/releases.atom")return new Response(null,{status:404});
+        const api=new URL(url).hostname==="api.github.com";
         ${discoveryOnly || serviceRestart || launcherRollout || feedLimit || automaticInstall ? `if(!api || ${launcherRollout}) await appendFile(${JSON.stringify(path.join(temp, "feed-reads"))},${JSON.stringify(launcherRollout ? installation + "\n" : "read\n")});` : ""}
         try{const record=JSON.parse(await readFile(${JSON.stringify(feed)},'utf8'));
         ${resilience ? `if(record.resetAfterSeconds) {
@@ -263,6 +266,7 @@ test(discoveryOnly ? "open WIRE tabs discover a stable release published after t
         await writeFile(seam, `import {createUpdateSource} from ${JSON.stringify(pathToFileURL(path.join(project,"lib","update-source.mjs")).href)};
             const {checkMain,stageMain}=createUpdateSource({fixtureRemote:${JSON.stringify(origin)},channel:"release",fetcher:async url=>{
                 if(url==="https://github.com/likamrat/wire/releases/latest")return Response.redirect(${JSON.stringify(record.html_url)},302);
+                if(url==="https://github.com/likamrat/wire/releases.atom")return new Response(null,{status:404});
                 if(url!=="https://api.github.com/repos/likamrat/wire/releases/tags/v0.1.3")throw Error("Unexpected request");
                 return new Response(null,{status:403,headers:{"x-ratelimit-remaining":"0"}});
             }});

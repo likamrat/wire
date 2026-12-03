@@ -150,11 +150,17 @@ GitHub hasn't set a limit.
   URL qualifies. The launcher verifies the tag's pinned commit against official
   `main` before offering it, before building and again before switching. A
   merge, an unpublished tag, a draft or a prerelease is not a Latest release.
-- The public release link does not require the REST API. WIRE uses the API
-  separately for notes when it has none saved for that exact tag and commit.
-  If the shared quota is exhausted, WIRE links to that release on GitHub and
-  waits at least an hour (or longer if GitHub requires it) before requesting
-  notes again. No credentials, distribution assets or webhooks are required.
+- The public release link does not require the REST API. Notes come first
+  from GitHub's public release feed (`releases.atom`), which isn't counted
+  against the REST API's 60 unauthenticated requests an hour; addresses
+  shared with other people can exhaust that within minutes. WIRE uses the API
+  only when the feed doesn't list that tag, and only when it has no notes
+  saved for that exact tag and commit. If the shared quota is exhausted, the
+  launcher links to that release on GitHub and waits at least an hour (or
+  longer if GitHub requires it). The running app doesn't wait for the
+  launcher: it reads missing notes itself, retries every five minutes and
+  pushes them to open views. No credentials, distribution assets or webhooks
+  are required.
 - If Latest itself is temporarily unavailable, General identifies a previously
   verified release and keeps its notes, but won't install it from the saved
   result. A fresh check must identify and verify the release again.

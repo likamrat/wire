@@ -11,7 +11,7 @@ import { createCopilotRuntimeAccess } from "../../lib/runtime-access.mjs";
 import { createProfileSource } from "../collection/source-profile-fixture.mjs";
 
 const installed = "0".repeat(40), candidate = "1".repeat(40);
-async function managedFixture(t, { copilotOnly = false, ...options } = {}) {
+async function managedFixture(t, { copilotOnly = false, statusValue = { phase: "available", installed, candidate }, ...options } = {}) {
     const { context, root } = await privateFixture(t);
     const channel = Object.assign(new EventEmitter(), { connected: true,
         env: { WIRE_UPDATE_LAUNCHER: "1", WIRE_UPDATE_BUILD: installed } });
@@ -19,7 +19,7 @@ async function managedFixture(t, { copilotOnly = false, ...options } = {}) {
     channel.send = msg => {
         if (msg.type === "wire-update-request") {
             calls.push(msg.request);
-            const value = msg.request.action === "status" ? { phase: "available", installed, candidate } : { phase: "preparing" };
+            const value = msg.request.action === "status" ? structuredClone(statusValue) : { phase: "preparing" };
             queueMicrotask(() => channel.emit("message", { type: "wire-update-response", id: msg.id, value }));
         } else channel.emit("launcher-reply", msg);
     };
@@ -83,6 +83,29 @@ test("another view learns of the update from its watch and its status read", asy
     assert.equal(status.phase, "preparing");
     assert.equal(status.operation, operation);
     assert.match(status.draftScope, /^[a-f0-9]{64}$/);
+});
+
+test("notes the launcher couldn't get arrive in open views from this version's own read", async t => {
+    const url = "https://github.com/likamrat/wire/releases/tag/v1.0.0", gate = Promise.withResolvers(), reads = [];
+    const { page, post } = await managedFixture(t, {
+        statusValue: { supported: true, phase: "current", installed, candidate: null,
+            installedRelease: { tag: "v1.0.0", commit: installed, notes: "", url, notesUnavailable: "GitHub's release check rate limit was reached (HTTP 403)." } },
+        releaseNotesFetcher: async target => {
+            reads.push(target); await gate.promise;
+            return new Response(`<feed><entry><id>tag:github.com,2008:Repository/1/v1.0.0</id><link rel="alternate" type="text/html" href="${url}"/>`
+                + `<content type="html">&lt;h3&gt;Fixed&lt;/h3&gt;&lt;ul&gt;&lt;li&gt;Saved reports reopen.&lt;/li&gt;&lt;/ul&gt;</content></entry></feed>`);
+        } });
+    const cap = await page();
+    const first = await (await post("/api/app-update", { action: "status" }, cap)).json();
+    assert.equal(first.installedRelease.notes, "", "the status read doesn't wait for GitHub");
+    assert.match(first.installedRelease.notesUnavailable, /rate limit/);
+    const watching = post("/api/app-update/watch", { statusRevision: first.statusRevision }, cap);
+    gate.resolve();
+    const { status } = await (await watching).json();
+    assert.deepEqual(status.installedRelease, { tag: "v1.0.0", commit: installed, notes: "### Fixed\n- Saved reports reopen.", url });
+    assert.deepEqual(reads, ["https://github.com/likamrat/wire/releases.atom"], "the rate-limited API isn't asked when the feed has the notes");
+    assert.equal((await (await post("/api/app-update", { action: "status" }, cap)).json()).installedRelease.notes, status.installedRelease.notes);
+    assert.equal(reads.length, 1);
 });
 
 test("background collection pauses for the restart instead of refusing it", { timeout: 15000 }, async t => {

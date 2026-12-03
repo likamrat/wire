@@ -45,6 +45,8 @@ function decode(value) {
 export const progressLineMs = 6000;
 // Each stage stays readable at least this long, even when WIRE moves on sooner.
 export const stageMinimumMs = 3000;
+// "WIRE updated" leaves by itself once read: longer when it also says edits are back.
+export const updatedNoticeMs = 5000;
 const slowStageMs = 120000;
 const savedData = "Your saved activity, reports and settings don't change.";
 const stages = {
@@ -160,6 +162,7 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
         notice.toggleAttribute("data-install-result", Boolean(result));
         notice.inert = Boolean(expected) || !shown && !success && !result;
         if (!notice.inert) {
+            notice.removeAttribute("data-fading");
             notice.toggleAttribute("data-updated", Boolean(success));
             const heading = $("appUpdateHeading"), title = success || (result ? "Update not installed" : unconfirmed
                 ? `Previously verified: WIRE ${offered.tag}` : offered ? `WIRE ${offered.tag} is available` : "WIRE update available");
@@ -545,7 +548,25 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
             attemptedHere = undefined; nextAutomatic = Date.now() + 5000; installWait = message; result = success = feedback = "";
         } else { result = message; success = feedback = ""; }
         busy = shownBusy = false; render(); schedule();
+        if (completed) fadeLater();
     }
+    // The timer runs only while the tab is visible and keyboard focus is outside
+    // the notice. Pointing doesn't hold it: after Update in the notice, the pointer
+    // usually rests where "WIRE updated" appears. Its edits-restored line stays in General.
+    let fadeTimer;
+    const holding = () => document.hidden || notice.matches(":focus-within");
+    function fadeLater() {
+        clearTimeout(fadeTimer);
+        if (!success || notice.inert || holding()) return;
+        fadeTimer = setTimeout(() => {
+            if (!success || notice.inert || holding()) return;
+            notice.setAttribute("data-fading", "");
+            success = ""; render();
+        }, restoredNote ? 2 * updatedNoticeMs : updatedNoticeMs);
+    }
+    notice.addEventListener("focusin", () => clearTimeout(fadeTimer));
+    notice.addEventListener("focusout", event => { if (!notice.contains(event.relatedTarget)) fadeLater(); });
+    document.addEventListener("visibilitychange", fadeLater);
     // A replacement is verified in the fresh document, never by the old page that requested it.
     let missedReads = 0;
     async function recover(attempt = 0, manualRead = false) {

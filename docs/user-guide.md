@@ -1149,7 +1149,9 @@ private path values.
 When a new release is available, WIRE shows a notice with its version number.
 Choose **Update and restart** in the notice, in its release notes or in
 **Settings > General**. WIRE installs the verified release and restarts. When
-it's back, **WIRE updated** shows the installed version. Your saved activity,
+it's back, **WIRE updated** shows the installed version for about five seconds,
+then fades away. While keyboard focus is in it, it stays until you move on;
+**X** closes it at once. Your saved activity,
 reports and settings don't change.
 
 One click is enough, in any WIRE window. The update installs once, however many
@@ -1167,12 +1169,15 @@ release. After the update, **Installed release notes** in General opens the
 installed version's notes.
 
 If WIRE couldn't get the notes, the reader says so and points you to the GitHub
-link. WIRE can still verify and install the release, and it tries to get the
-notes again at its next update check. The specific reason, such as GitHub's
-rate limit, comes from the launcher that started WIRE, which an in-app update
-doesn't replace. Until that launcher is from v0.2.5 or later, for example on a
-Start-menu WIRE installed earlier, the reader gives the general reason "GitHub
-didn't return them when WIRE checked."
+link. WIRE can still verify and install the release. From v0.2.7, WIRE reads
+notes from GitHub's public release feed, which isn't affected by GitHub's
+hourly limit for apps without a sign-in. If the reader still has no notes, the
+running WIRE fetches them again within a few minutes and the open reader fills
+in. The specific reason, such as GitHub's rate limit, comes from the launcher
+that started WIRE, which an in-app update doesn't replace. Until that launcher
+is from v0.2.5 or later, for example on a Start-menu WIRE installed earlier,
+the reader gives the general reason "GitHub didn't return them when WIRE
+checked."
 
 While WIRE updates, the notice names the current step, such as **Waiting for
 the current collection pass**, **Installing WIRE v…** or **Checking the new
