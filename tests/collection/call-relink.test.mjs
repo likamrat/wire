@@ -8,7 +8,7 @@ import { loadBoardState, replaceEvidence } from "../../lib/store.mjs";
 import { createExportController } from "../../lib/export.mjs";
 import { promptAuthorship, promptRecord } from "../../lib/prompt-authorship.mjs";
 import { unavailablePrompt } from "../../lib/prompt-linkage.mjs";
-import { applyCallRelinks, relinkProofs, relinkTargets } from "../../lib/call-relink.mjs";
+import { applyCallRelinks, mergeSamePromptGroups, relinkProofs, relinkTargets } from "../../lib/call-relink.mjs";
 import { createDeletionController } from "../../lib/deletion.mjs";
 
 // Invented history: calls an older WIRE saved without their originating prompt, or under skill instructions it saved as the prompt.
@@ -236,4 +236,24 @@ test("saved groups that already name the same prompt fold into one card; an unpr
     await app.restart();
     await app.runtime().collector.collectNow();
     assert.deepEqual(cards(await loadBoardState(app.context)).map(r => [r.scenarioId, r.toolCalls]), cards(after).map(r => [r.scenarioId, r.toolCalls]));
+});
+test("a group with a saved token count is never folded away, even when this cycle's copy has withdrawn the count", () => {
+    const sid = "invented-chat", prompt = { text: "Invented request.", status: "full", sourceEventId: "invented-prompt",
+        sourceTimestamp: "2026-10-01T12:00:00.000Z", authorship: { actor: "user", basis: "host-direct-input" } };
+    const call = id => ({ toolCallId: id, startEventId: `${id}-start`, order: 1, promptLink: { version: 1, promptEventId: prompt.sourceEventId, requestEventId: `${id}-request` } });
+    const group = (scenarioId, id, extra = {}) => ({ scenarioId, sourceSessionId: sid, workloadKind: "recorded-history", sample: false,
+        userPrompt: prompt, promptAssociationEvidence: { version: 1, method: "explicit-message" }, toolCalls: [call(id)], ...extra });
+    const canonical = group(`history-${sid}-${prompt.sourceEventId}`, "a"), sibling = group("invented-sibling", "c");
+    const saved = group("invented-counted-copy", "b", { usageCalls: [{ receiptId: "r1", apiCallId: "x1" }, { receiptId: "r2", apiCallId: "x2" }] });
+    // The cycle's working copy can drop the count for display after new activity; the stored group still has it.
+    const working = [canonical, { ...saved, usageCalls: null, usageGap: "chat-log-exchange-changed" }, sibling];
+    const unguarded = mergeSamePromptGroups(working, sid);
+    assert.ok(unguarded.retired.has(saved.scenarioId), "Judged on the working copy alone, the counted group would be folded away");
+    const { records, retired } = mergeSamePromptGroups(working, sid, new Set([saved.scenarioId]));
+    assert.ok(!retired.has(saved.scenarioId), "A stored saved count keeps its group");
+    assert.deepEqual(records.find(r => r.scenarioId === saved.scenarioId).toolCalls.map(c => c.toolCallId), ["b"]);
+    assert.deepEqual([...retired], [sibling.scenarioId], "Other proven copies still fold");
+    assert.deepEqual(records.find(r => r.scenarioId === canonical.scenarioId).toolCalls.map(c => c.toolCallId), ["a", "c"]);
+    assert.ok(!relinkTargets([{ ...saved, userPrompt: unavailablePrompt("unlinked"), usageCalls: null }], sid, new Set([saved.scenarioId])).length,
+        "The relink never moves calls out of a group with a stored count either");
 });
