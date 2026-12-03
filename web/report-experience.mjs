@@ -435,20 +435,32 @@ export function createReportExperience({ root, time, ux, read, choose, changeDat
             const coverage = nav.querySelector('a[href$="#coverage"]'); if (coverage) nav.append(coverage);
         }
         const jumps = [...nav.querySelectorAll("a[href]")].map(link => [link, source.getElementById(link.hash.slice(1))]).filter(([, target]) => target);
+        const win = source.defaultView;
+        let jumped = null;
         function markSection() {
-            const edge = nav.getBoundingClientRect().bottom + 18;
-            const visible = jumps.filter(([, target]) => target.checkVisibility() && target.getBoundingClientRect().top <= edge);
-            const active = visible.sort((a,b) => b[1].getBoundingClientRect().top - a[1].getBoundingClientRect().top)[0] ?? jumps[0];
+            const edge = nav.getBoundingClientRect().bottom + 18, top = ([, target]) => target.getBoundingClientRect().top;
+            const shown = jumps.filter(([, target]) => target.checkVisibility());
+            let active = shown.filter(pair => top(pair) <= edge).sort((a,b) => top(b) - top(a))[0] ?? jumps[0];
+            // A short last section can't scroll up to the edge. At the end, keep the jumped-to section, else the last one in view.
+            if (win.scrollY > 0 && win.scrollY + win.innerHeight >= source.documentElement.scrollHeight - 1) {
+                const inView = shown.filter(([, target]) => { const box = target.getBoundingClientRect(); return box.bottom > edge && box.top < win.innerHeight; })
+                    .sort((a,b) => top(a) - top(b));
+                active = inView.filter(([, target]) => jumped && target.contains(jumped)).at(-1)
+                    ?? inView.filter(pair => top(pair) > edge).at(-1) ?? active;
+            }
             for (const pair of jumps) if (pair === active) pair[0].setAttribute("aria-current", "location"); else pair[0].removeAttribute("aria-current");
         }
+        const noteJump = event => {
+            const link = event.target.closest?.('a[href*="#"]');
+            if (link && !link.classList.contains("report-settings-link")) { jumped = source.getElementById(link.hash.slice(1)); markSection(); }
+        };
         const open = source.createElement("a"); open.href = "#report-settings"; open.className = "report-settings-link";
         open.append(ux.icon("settings"), "Settings", ux.icon("forward")); nav.append(open);
         const click = event => { event.preventDefault(); if (valid() && open.isConnected) enterSettings(); };
         open.addEventListener("click", click);
         frameOpener = open; paintOpeners(); markSection(); fallbackNav.hidden = byId("preparedReportView")?.value === "report";
-        const win = source.defaultView;
         let frameTick = 0, origin = null;
-        function interrupt() { win.cancelAnimationFrame(frameTick); frameTick = 0; origin = null; }
+        function interrupt() { win.cancelAnimationFrame(frameTick); frameTick = 0; origin = null; jumped = null; }
         function capture() {
             const edge = nav.getBoundingClientRect().bottom;
             const anchor = [...main.querySelectorAll("summary,h2,h3,tr,p")].find(node => {
@@ -474,10 +486,12 @@ export function createReportExperience({ root, time, ux, read, choose, changeDat
         const inputs = ["wheel", "pointerdown", "keydown", "touchstart"];
         for (const type of inputs) source.addEventListener(type, interrupt, {capture:true, passive:true});
         source.addEventListener("scroll", markSection, { passive:true }); source.addEventListener("keydown", escapePreview);
+        source.addEventListener("click", noteJump);
         return () => {
             interrupt();
             for (const type of inputs) source.removeEventListener(type, interrupt, true);
             source.removeEventListener("scroll", markSection); source.removeEventListener("keydown", escapePreview);
+            source.removeEventListener("click", noteJump);
             open.removeEventListener("click", click);
             if (frameOpener === open) { frameOpener = null; fitReader = withoutReader; fallbackNav.hidden = false; }
         };
