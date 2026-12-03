@@ -177,9 +177,25 @@ test("each call without a usable result says what happened, why and what to do, 
     await expect(look).toBeFocused();
     expect(await look.evaluate(node => node.matches(":focus-visible"))).toBe(true);
     if (shots) await files.screenshot({ path: path.join(shots, "card-unread-focus.png") });
+    // The Copilot app keeps saving its chats while WIRE reads the list: the card's chat and day wait for a working read.
+    let refusedList = 0;
+    await page.route("**/api/recollection/sources", route => refusedList++ ? route.fallback() : route.fulfill({ status: 409,
+        json: { code: "COLLECTION_SOURCE_CHANGED", error: "The Copilot app kept saving changes to its chats while WIRE read the list, even after WIRE read it again." } }));
     await page.keyboard.press("Enter");
     const dialog = page.locator("#recollectDialog");
     await expect(dialog).toBeVisible();
+    await expect(page.locator("#recollectStatus")).toContainText("WIRE couldn’t read the list of chats to check. The Copilot app kept saving changes");
+    await expect(page.locator("#recollectStatus")).toContainText("Choose Read chats again. The chat and dates you chose stay selected when the list loads.");
+    if (shots) await dialog.screenshot({ path: path.join(shots, "dialog-list-refused.png") });
+    if (shots) for (const theme of ["dark", "light"]) {
+        await page.evaluate(value => { document.documentElement.dataset.evidenceTheme = value; }, theme);
+        await dialog.screenshot({ path: path.join(shots, `dialog-list-refused-${theme}.png`) });
+    }
+    await expect(page.locator("#recollectScopeFields")).toBeHidden();
+    await page.getByRole("button", { name: "Read chats again", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Read chats again", exact: true })).toBeHidden();
+    assert.equal(refusedList, 2);
+    await page.unroute("**/api/recollection/sources");
     await expect(page.locator("#recollectTitle")).toHaveText("Check chats for missing calls");
     await expect(page.locator("#recollectStatus")).toContainText(`Selected “${chats.files.title}”`);
     await expect(page.locator("#recollectStatus")).toContainText("Nothing changes until you confirm.");

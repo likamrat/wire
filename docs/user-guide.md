@@ -265,7 +265,9 @@ why as far as the chat's history shows, and what you can do:
   already chosen. **Preview what WIRE finds** lists the results WIRE can
   restore, up to 64 MiB each, and nothing changes until you confirm. A long
   chat's history is read in steps; choose **Read next part** until the preview
-  is ready.
+  is ready. If the Copilot app keeps saving its chats while WIRE reads the
+  list, the dialog says so and offers **Read chats again**; the chat and day
+  stay chosen.
 
   If the check can't restore the result, confirming (or **Record what WIRE
   found** when nothing needs restoring) makes the card say what the check found

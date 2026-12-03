@@ -129,7 +129,7 @@ export function mountRecollection({ api, createCalendar, time, timeContext, sear
     }
     const $ = id => document.getElementById(id), dialog = $("recollectDialog");
     const storageKey = "workiq-evidence.recollection-operation";
-    let phase = "editing", token = 0, preview, part, expiryTimer, receipt, trigger, busy = false, sourcesReady = false;
+    let phase = "editing", token = 0, preview, part, expiryTimer, receipt, trigger, busy = false, sourcesReady = false, sourcesFailed = false;
     let result, statusError = false, viewNeedsRead = false, mounted = false;
     const exactMode = "verified-records-only";
     let exact = false, exactAvailable = false, newOnly = false, correctionsAvailable = false;
@@ -275,8 +275,9 @@ export function mountRecollection({ api, createCalendar, time, timeContext, sear
         $("recollectConfirmation").hidden = !view.scopeAvailable || phase === "editing";
         $("recollectChanges").hidden = phase === "complete";
         $("recollectChangesTitle").textContent = phase === "preview" ? "What will change" : "Confirmed selection";
-        $("recollectScopeFields").hidden = choosingOperation;
-        $("recollectLoadSources").hidden = phase !== "editing" || !choosingOperation;
+        $("recollectScopeFields").hidden = choosingOperation || sourcesFailed;
+        $("recollectLoadSources").hidden = phase !== "editing" || !choosingOperation && !sourcesFailed;
+        ux.setOwnedText($("recollectLoadSources"), sourcesFailed ? "Read chats again" : "Load eligible chats");
         $("recollectLoadSources").disabled = busy || Boolean(reason);
         $("recollectPreview").hidden = phase !== "editing" || choosingOperation;
         $("recollectPreview").disabled = busy || !sourcesReady || !selectedSources.size
@@ -350,7 +351,7 @@ export function mountRecollection({ api, createCalendar, time, timeContext, sear
         eraseSourceRows($("recollectSources")); $("recollectSources").replaceChildren();
         sources = []; selectedSources.clear(); selectedOnly = false; searchField.sync("");
         exactAvailable = false; chooseOperation(false);
-        choosingOperation = false; busy = true; sourcesReady = false; update();
+        choosingOperation = false; busy = true; sourcesReady = false; sourcesFailed = false; update();
         status("Reading eligible chats from your approved local source. No evidence is being changed.");
         try {
             const result = await api("/api/recollection/sources", {});
@@ -372,7 +373,11 @@ export function mountRecollection({ api, createCalendar, time, timeContext, sear
         } catch (error) {
             if (current(access) && version === token) {
                 if (offerVerifiedRecords?.()) { choosingOperation = exactAvailable = true; chooseOperation(useExact); }
-                status(`Source list unavailable. Nothing changed. ${error.message}`, true);
+                // The card's chat and day are kept and applied when the list loads.
+                sourcesFailed = true;
+                const kept = pendingPreset?.sourceSessionIds?.length
+                    ? ` The ${pendingPreset.sourceSessionIds.length === 1 ? "chat" : "chats"} and dates you chose stay selected when the list loads.` : "";
+                status(`WIRE couldn’t read the list of chats to check. ${error.message} Nothing changed. Choose Read chats again.${kept}`, true);
             }
         } finally { if (current(access) && version === token) { busy = false; update(); } }
     }
@@ -684,7 +689,7 @@ export function mountRecollection({ api, createCalendar, time, timeContext, sear
     });
     $("recollectChange").addEventListener("click", () => { if (!current(publication())) return; edit(); status(""); $("recollectSources").focus(); });
     $("recollectLoadSources").addEventListener("click", () => {
-        if (dialog.open && choosingOperation && !busy && phase === "editing" && allowed("open")) void readSources(exact);
+        if (dialog.open && (choosingOperation || sourcesFailed) && !busy && phase === "editing" && allowed("open")) void readSources(exact);
     });
     $("recollectOperation").addEventListener("change", () => {
         if (!exactAvailable || phase !== "editing" || busy || !current(publication())) return;
@@ -788,7 +793,7 @@ export function mountRecollection({ api, createCalendar, time, timeContext, sear
         if (phase === "pending" || phase === "verifying") phase = "uncertain";
         if (!["uncertain", "blocked", "complete", "not-started"].includes(phase)) phase = "editing";
         sources.length = 0; sourceMatches.length = 0; selectedSources.clear(); selectedOnly = false;
-        preview = part = undefined; result = undefined; trigger = null; pendingPreset = null; busy = false; sourcesReady = false; viewNeedsRead = false;
+        preview = part = undefined; result = undefined; trigger = null; pendingPreset = null; busy = false; sourcesReady = false; sourcesFailed = false; viewNeedsRead = false;
         eraseSourceRows($("recollectSources"));
         erasePreviewValues();
         for (const id of ["recollectTitle", "recollectWindow", "recollectSelected", "recollectStatus", "recollectConfirm"]) {

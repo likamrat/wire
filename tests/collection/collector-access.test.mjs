@@ -417,6 +417,48 @@ test("the approved original fetch read uses the retained location, screens its o
     } finally { await runtime?.close(); await access?.close(); }
 });
 
+test("Check chats reads the chat list again while the Copilot app writes, and names a change that persists", async t => {
+    const app = await fixture(t, { startCollector: false });
+    let access, runtime;
+    try {
+        runtime = await startServer(app.context, createExportController(app.context), {
+            port: 0, collector: { timers: false }, createAccess: async () => access = await createCopilotRuntimeAccess(app.context),
+        });
+        const origin = new URL(runtime.url).origin;
+        const post = async (route, body, panel) => {
+            const response = await fetch(origin + route, { method: "POST",
+                headers: { Origin: origin, "Content-Type": "application/json", "X-Wire-Session-Protocol": "1",
+                    ...(panel ? { "X-Board-Capability": panel } : {}) }, body: JSON.stringify(body) });
+            return { status: response.status, body: await response.json() };
+        };
+        const panel = (await post("/api/session", {})).body.capability;
+        // The Copilot app saves a chat change while WIRE checks each listed chat's history file.
+        const realStat = fs.stat, history = path.join(app.config.sessionRoot, app.sourceId, "events.jsonl").toLowerCase();
+        let writes = 0, writesLeft = 0;
+        const statMock = t.mock.method(fs, "stat", async (file, ...args) => {
+            if (writesLeft > 0 && String(file).toLowerCase() === history) {
+                writesLeft--; writes++;
+                const db = new DatabaseSync(app.config.appDbPath);
+                try { db.prepare("UPDATE sessions SET title=? WHERE id=?").run(`Invented admission chat ${writes}`, app.sourceId); } finally { db.close(); }
+            }
+            return realStat(file, ...args);
+        });
+        syncBuiltinESMExports();
+        try {
+            writesLeft = 2;
+            const listed = await post("/api/recollection/sources", {}, panel);
+            assert.equal(listed.status, 200, JSON.stringify(listed.body));
+            assert.deepEqual(listed.body.sources.map(s => s.sourceSessionId), [app.sourceId]);
+            assert.equal(writes, 2);
+            writesLeft = Infinity;
+            const refused = await post("/api/recollection/sources", {}, panel);
+            assert.equal(refused.status, 409);
+            assert.equal(refused.body.code, "COLLECTION_SOURCE_CHANGED");
+            assert.equal(writes, 2 + SOURCE_CHANGE_RETRY_MS.length + 1, "Bounded: the first read and three more");
+        } finally { statMock.mock.restore(); syncBuiltinESMExports(); }
+    } finally { await runtime?.close(); await access?.close(); }
+});
+
 test("enforced Copilot history review reads an approved scope and separately commits only its new identities", async t => {
     const app = await fixture(t, { startCollector: false });
     let access, runtime;
