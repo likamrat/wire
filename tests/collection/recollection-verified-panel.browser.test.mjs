@@ -151,7 +151,7 @@ test("strict stays the default on an enabled runtime, including both continuatio
         availability: sources.sources.slice(0, 1), boundary: "Strict review.", counts: { records: 1 } },
     { ...step, phase: "verifying" }, { operationId, phase: "complete", counts: { records: 1 } });
     await el("Preview").click(); await el("Continue").click(); await expect(el("ExactReview")).toBeHidden();
-    await el("Confirm").click(); await el("Continue").click(); await expect(el("Title")).toHaveText("1 record read again");
+    await el("Confirm").click(); await el("Continue").click(); await expect(el("Title")).toHaveText("1 record saved");
     assert.deepEqual(calls.slice(1), [
         ["preview", { sourceSessionIds: ["Copper"], from: day, to: day, timeContext, restorePrompts: false }],
         ["preview", { operationId, continuation }], ["confirm", { operationId, confirmed: true }], ["confirm", { operationId, continuation }],

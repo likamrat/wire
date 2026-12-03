@@ -321,8 +321,8 @@ test("940 real eligible chats use bounded local search/paging and preserve selec
     await page.locator("#recollectConfirmation").waitFor({ state: "visible" });
     const requested = requests.find(request => request.url().endsWith("/api/recollection/preview")).postDataJSON();
     assert.deepEqual(new Set(requested.sourceSessionIds), new Set([f.sourceId, pagedId, searchedId]));
-    assert.match(await page.locator("#recollectSummary").innerText(), /1 record: 1 previously deleted/);
-    assert.match(await page.locator("#recollectStatus").innerText(), /Some history is unavailable or incomplete/);
+    assert.match(await page.locator("#recollectSummary").innerText(), /1 record to save: 1 previously deleted/);
+    assert.match(await page.locator("#recollectStatus").innerText(), /couldn't read part of these chats/);
     assert.equal(await page.locator("#recollectAvailabilityToggle").evaluate(node => node.parentElement.open), false);
     assert.match(await page.locator("#recollectPreserved").innerText(), /Responses and historical annotations stay deleted/);
     await page.setViewportSize({ width: 375, height: 950 });
@@ -368,6 +368,6 @@ test("a source choice narrows the chats to read again, keeping a CLI chat with t
     await page.locator("#recollectPreview").click();
     await page.locator("#recollectConfirmation").waitFor({ state: "visible" });
     await page.locator("#recollectConfirm").click();
-    await page.waitForFunction(() => /complete|read again|restored/i.test(document.querySelector("#recollectTitle")?.textContent ?? ""));
+    await page.waitForFunction(() => /records? saved|Check finished|restored/i.test(document.querySelector("#recollectTitle")?.textContent ?? ""));
     assert.deepEqual((await loadBoardState(f.context)).evidence.map(record => record.sourceSessionId), [key]);
 });

@@ -12,42 +12,42 @@ export function describeRecollection(phase, { preview, result, busy = false, err
         records,
         scopeAvailable,
         canConfirm: phase === "preview" && !busy && scopeAvailable && records !== null && records > 0,
-        confirmLabel: exact && records !== null ? `Add ${calls(records)}` : records === null ? "Read selected history again" : `Read ${records.toLocaleString()} record${records === 1 ? "" : "s"} again`,
+        confirmLabel: exact && records !== null ? `Add ${calls(records)}` : records === null ? "Save what WIRE found" : records === 0 ? "Nothing to save" : `Save ${records.toLocaleString()} record${records === 1 ? "" : "s"}`,
         decisionPhase: phase === "preview" ? "confirm" : phase === "uncertain" ? busy ? "checking" : "unknown"
             : ["pending", "complete"].includes(phase) ? phase : error || ["not-started", "blocked"].includes(phase) ? "error" : "",
         title: phase === "complete" && exact && records !== null ? `${calls(records)} added`
             : phase === "preview" && exact && records !== null ? records ? `Add ${calls(records)}?` : "No verified calls proposed"
-            : phase === "complete" ? records === null ? "Recollection completed" : `${records.toLocaleString()} record${records === 1 ? "" : "s"} read again`
-            : phase === "not-started" ? "No recollection was committed"
-            : phase === "blocked" ? "Recollection recovery unavailable"
-            : phase === "uncertain" ? busy ? "Checking recollection result..." : "Result not yet confirmed"
-            : phase === "pending" ? records === null ? "Reading confirmed history..." : `Reading ${records.toLocaleString()} record${records === 1 ? "" : "s"} again...`
-            : phase === "reading" ? "More history to preview" : phase === "verifying" ? "Finish checking the confirmed selection"
-            : phase === "preview" ? records === null ? "Preview record count unavailable" : records === 0 ? "No records available in this scope"
-                : records === 1 ? "Read this record again?" : `Read these ${records.toLocaleString()} records again?`
-            : "Choose history to read again",
+            : phase === "complete" ? records === null ? "Check finished" : `${records.toLocaleString()} record${records === 1 ? "" : "s"} saved`
+            : phase === "not-started" ? "Nothing was saved"
+            : phase === "blocked" ? "WIRE can't confirm an earlier check"
+            : phase === "uncertain" ? busy ? "Checking whether the earlier save finished..." : "Earlier save not confirmed"
+            : phase === "pending" ? records === null ? "Saving what WIRE found..." : `Saving ${records.toLocaleString()} record${records === 1 ? "" : "s"}...`
+            : phase === "reading" ? "More of this chat to read" : phase === "verifying" ? "Finish checking the confirmed selection"
+            : phase === "preview" ? records === null ? "WIRE couldn't count what it found" : records === 0 ? "Nothing missing in these chats and dates"
+                : records === 1 ? "Save this record?" : `Save these ${records.toLocaleString()} records?`
+            : "Check chats for missing calls",
         resultMessage: phase !== "complete" ? null : exact && records !== null ? `Added ${calls(records)}. Coverage of the selected day is incomplete. Saved reports and comparisons are unchanged.`
-            : records === null ? "Recollection completed; the returned record count is unavailable."
-            : `Recollected ${records.toLocaleString()} record${records === 1 ? "" : "s"}.${prompts ? ` Restored ${prompts.toLocaleString()} original prompt${prompts === 1 ? "" : "s"}.` : ""} Saved reports and comparisons are unchanged.`,
+            : records === null ? "The check finished, but WIRE didn't get the number of records it saved. Open Analyze to see the current activity."
+            : `Saved ${records.toLocaleString()} record${records === 1 ? "" : "s"} from your Copilot history.${prompts ? ` Restored ${prompts.toLocaleString()} original prompt${prompts === 1 ? "" : "s"}.` : ""} Saved reports and comparisons are unchanged.`,
     };
 }
 
 export const recollectionMarkup = `
 <dialog id="recollectDialog" class="deletion-dialog decision-frame" aria-labelledby="recollectTitle" aria-describedby="recollectBoundary">
-  <div class="delete-heading"><span id="recollectIcon" class="delete-warning-icon" aria-hidden="true"></span><h2 id="recollectTitle">Choose history to read again</h2></div>
+  <div class="delete-heading"><span id="recollectIcon" class="delete-warning-icon" aria-hidden="true"></span><h2 id="recollectTitle">Check chats for missing calls</h2></div>
   <div class="decision-body">
   <p id="recollectScopeUnavailable" hidden>Earlier selected chats and dates are not available in this page. The original operation will not be repeated.</p>
-  <p id="recollectBoundary">Read selected requests again from your approved Copilot history.</p>
+  <p id="recollectBoundary">WIRE reads the chats you choose again from your Copilot history and lists calls and results it doesn't have yet. Nothing changes until you confirm.</p>
   <form id="recollectForm">
     <p id="recollectWindow"></p>
     <label id="recollectOperationChoice" hidden>Operation
-      <select id="recollectOperation"><option value="strict">Read selected history again (strict)</option><option value="verified-records-only">Verified records only (day incomplete)</option></select>
+      <select id="recollectOperation"><option value="strict">Everything missing in the chosen chats and dates</option><option value="verified-records-only">Verified records only (day incomplete)</option></select>
     </label>
     <button id="recollectLoadSources" type="button" hidden>Load eligible chats</button>
     <div id="recollectScopeFields">
     <fieldset id="recollectOrigins" class="privacy-sources" hidden><legend>Sources</legend><label class="delete-choice"><input type="checkbox" id="recollectOriginsAll" checked>All sources</label><div id="recollectOriginChoices" class="privacy-source-choices"></div></fieldset>
     <fieldset><legend>Choose local Copilot chats</legend>
-      <label for="recollectSearch" class="visually-hidden">Find a chat to recollect</label>
+      <label for="recollectSearch" class="visually-hidden">Find a chat to check</label>
       ${searchFieldMarkup({ id: "recollectSearch", clearId: "recollectClearSearch", placeholder: "Find a chat" })}
       <div class="recollect-selection"><p id="recollectSelected" role="status" aria-live="polite"></p><button id="recollectShowSelected" type="button" class="quiet" disabled>Show selected</button></div>
       <div id="recollectSources" tabindex="-1" aria-describedby="recollectSourceHelp"></div>
@@ -56,7 +56,7 @@ export const recollectionMarkup = `
     <div class="recollect-dates"><label><span id="recollectFromLabel">From</span><input id="recollectFrom" type="date" required></label><label id="recollectToChoice"><span>To</span><input id="recollectTo" type="date" required></label></div>
     <label id="recollectPromptsChoice" class="delete-choice"><input id="recollectPrompts" type="checkbox"><span>Also restore original prompts for these requests</span></label>
     <p id="recollectPromptsHelp" class="muted">Off by default. Includes available prompts and associated follow-ups.</p>
-    <label id="recollectCorrectionsChoice" class="delete-choice" hidden><input id="recollectCorrections" type="checkbox"><span>Also review source-verified corrections to saved calls</span></label>
+    <label id="recollectCorrectionsChoice" class="delete-choice" hidden><input id="recollectCorrections" type="checkbox"><span>Also add results Copilot saved later for calls WIRE already has</span></label>
     </div>
   </form>
   <div id="recollectConfirmation" hidden>
@@ -70,7 +70,7 @@ export const recollectionMarkup = `
   <section id="recollectExactReview" hidden><h3 id="recollectExactTitle">Individually verified calls</h3><p id="recollectExactCounts"></p><ul id="recollectExactMembers" data-recollection-private-list></ul></section>
   <p id="recollectStatus" class="decision-status" role="status" aria-live="polite" aria-atomic="true" tabindex="-1"></p>
   </div>
-  <div class="delete-actions"><button id="recollectClose" type="button">Cancel</button><button id="recollectPreview" type="submit" form="recollectForm" data-decision-action="check" aria-describedby="recollectSelected recollectSourceHelp" disabled>Preview available evidence</button><button id="recollectContinue" type="button" hidden>Read next part</button><button id="recollectCheck" type="button" data-decision-action="check" hidden>Check recollection result</button><button id="recollectConfirm" type="button" data-decision-action="commit" hidden>Read selected history again</button></div>
+  <div class="delete-actions"><button id="recollectClose" type="button">Cancel</button><button id="recollectPreview" type="submit" form="recollectForm" data-decision-action="check" aria-describedby="recollectSelected recollectSourceHelp" disabled>Preview what WIRE finds</button><button id="recollectContinue" type="button" hidden>Read next part</button><button id="recollectCheck" type="button" data-decision-action="check" hidden>Check recollection result</button><button id="recollectConfirm" type="button" data-decision-action="commit" hidden>Read selected history again</button></div>
 </dialog>`;
 
 export const recollectionStyles = `
@@ -107,7 +107,7 @@ export function mountRecollection({ api, createCalendar, time, timeContext, sear
     let result, statusError = false, viewNeedsRead = false, mounted = false;
     const exactMode = "verified-records-only";
     let exact = false, exactAvailable = false, newOnly = false, correctionsAvailable = false;
-    let choosingOperation = false;
+    let choosingOperation = false, pendingPreset = null;
     let sources = [], sourceMatches = [], selectedOnly = false;
     let accessAvailable = true, accessEpoch = 0, suppressedCloses = 0;
     const publication = () => ({ epoch: accessEpoch, token: api.publicationToken() });
@@ -316,7 +316,7 @@ export function mountRecollection({ api, createCalendar, time, timeContext, sear
             ...(exact ? { mode: exactMode, restorePrompts: false } : { restorePrompts: $("recollectPrompts").checked,
                 ...($("recollectCorrections").checked ? { correctExisting: true } : {}) }) };
     }
-    async function readSources(useExact = false, preset) {
+    async function readSources(useExact = false) {
         const access = publication();
         if (!current(access)) return;
         const version = ++token;
@@ -340,15 +340,31 @@ export function mountRecollection({ api, createCalendar, time, timeContext, sear
             $("recollectWindow").textContent = `Approved history: ${period(result.since, result.until, timeContext())} (${result.windowDays} days).`
                 + (result.newOnly ? " Deleted activity stays excluded." : "");
             sourcesReady = result.sources.length > 0;
-            status(sourcesReady ? (result.skippedSources ? `${result.skippedSources} chats are outside the discovery limit and cannot be selected.` : "")
-                : "No eligible local chats are available from the approved source.");
-            if (sourcesReady && preset) applyPreset(preset);
+            const presetNote = applyPreset();
+            status(sourcesReady ? [presetNote, result.skippedSources ? `${result.skippedSources} chats are outside the discovery limit and can't be selected.` : ""].filter(Boolean).join(" ")
+                : "WIRE found no chats it can read again in your approved Copilot history. Check the history location in Settings > Sources.");
         } catch (error) {
             if (current(access) && version === token) {
                 if (offerVerifiedRecords?.()) { choosingOperation = exactAvailable = true; chooseOperation(useExact); }
                 status(`Source list unavailable. Nothing changed. ${error.message}`, true);
             }
         } finally { if (current(access) && version === token) { busy = false; update(); } }
+    }
+    // A scoped entry (for example calls without a recorded result) only fills choices; Preview and confirmation stay explicit.
+    function applyPreset() {
+        const wanted = pendingPreset; pendingPreset = null;
+        if (!wanted || exact) return "";
+        const eligible = new Set(sources.filter(source => source.available).map(source => source.sourceSessionId));
+        const chosen = wanted.sourceSessionIds.filter(id => eligible.has(id)).slice(0, 128);
+        for (const id of chosen) selectedSources.add(id);
+        if (wanted.from && wanted.to) calendar.reset({ from: wanted.from, to: wanted.to });
+        if (wanted.correctExisting && correctionsAvailable) $("recollectCorrections").checked = true;
+        selectedOnly = chosen.length > 0; searchField.sync(""); renderSources();
+        const skipped = wanted.sourceSessionIds.length - chosen.length, chats = n => `${n} chat${n === 1 ? "" : "s"}`;
+        return !chosen.length ? `WIRE can't read ${wanted.sourceSessionIds.length === 1 ? "this chat" : `these ${chats(wanted.sourceSessionIds.length)}`} again: their history is no longer in your approved Copilot history.`
+            : `${chats(chosen.length)} and their dates are selected. Choose Preview what WIRE finds; nothing changes until you confirm.`
+                + (skipped ? ` ${chats(skipped)} can't be read again because their history is no longer available.` : "")
+                + (wanted.correctExisting && !correctionsAvailable ? " This WIRE can add missing calls but can't update calls it already saved." : "");
     }
     function checkExact(data, complete) {
         const c = data.counts;
@@ -495,9 +511,10 @@ export function mountRecollection({ api, createCalendar, time, timeContext, sear
                 const kinds = [[c?.reauthorized, "previously deleted"], [c?.newRecords, "newly available"], [c?.promptOnly, "existing with prompt restoration"],
                     [c?.verifiedCompletions, "saved unknowns with verified completion"], [c?.verifiedMetadata, "saved calls with verified result details"]]
                     .filter(([count]) => Number.isSafeInteger(count) && count > 0).map(([count, label]) => `${count.toLocaleString()} ${label}`).join(", ");
-                $("recollectSummary").textContent = view.records === null ? "The preview record count is unavailable. Nothing can be confirmed."
-                    : `${view.records.toLocaleString()} record${view.records === 1 ? "" : "s"}${kinds ? `: ${kinds}` : ""}.${Number.isSafeInteger(c?.alreadyPresent) && c.alreadyPresent > 0 ? ` ${c.alreadyPresent.toLocaleString()} already-present records will not be duplicated.` : ""}`
-                        + (c?.unresolved ? ` ${c.unresolved.toLocaleString()} saved calls could not be verified for correction and will stay unchanged.` : "")
+                $("recollectSummary").textContent = view.records === null ? "WIRE didn't get a count of what it found, so nothing can be saved. Choose Change scope and preview again."
+                    : (view.records ? `${view.records.toLocaleString()} record${view.records === 1 ? "" : "s"} to save${kinds ? `: ${kinds}` : ""}.` : "Nothing to add.")
+                        + (Number.isSafeInteger(c?.alreadyPresent) && c.alreadyPresent > 0 ? ` ${c.alreadyPresent.toLocaleString()} record${c.alreadyPresent === 1 ? "" : "s"} WIRE already has stay as they are.` : "")
+                        + (c?.unresolved ? ` WIRE couldn't confirm a result in the history for ${c.unresolved.toLocaleString()} saved call${c.unresolved === 1 ? "" : "s"} without one, so ${c.unresolved === 1 ? "it stays" : "they stay"} that way.` : "")
                         + (c?.checkpointConflicts ? ` Conflicting saved checkpoint evidence: ${c.checkpointConflicts.toLocaleString()}.` : "");
                 const corrections = result.correctable ?? [];
                 if (result.scope.correctExisting && (!Array.isArray(result.correctable) || corrections.length > 32
@@ -537,7 +554,7 @@ export function mountRecollection({ api, createCalendar, time, timeContext, sear
                 const gaps = [[row.droppedBytes, "earlier bytes outside the bounded tail"], [row.unreadBytes, "unread bytes"],
                     [row.malformedLines, "malformed lines"], [row.oversizedLines, "oversized lines"],
                     [row.credentialExclusions, "credential exclusions"], [row.unsupportedPromptContents, "unsupported message formats"],
-                    [row.missingResults, "calls without a recorded result"]]
+                    [row.missingResults, "calls with no result in the history yet"]]
                     .filter(([count]) => count).map(([count, label]) => `${count} ${label}`).join("; ");
                 li.textContent = exact ? `${row.name}: day coverage incomplete.` : `${row.name}: ${row.problem || "Available history read."}${gaps ? ` ${gaps}.` : ""}`;
                 return li;
@@ -547,9 +564,9 @@ export function mountRecollection({ api, createCalendar, time, timeContext, sear
             if (expirePreview()) return;
             expiryTimer = setTimeout(expirePreview, Date.parse(result.expiresAt) - Date.now());
             status(exact ? view.records ? "" : "No verified calls were proposed. This does not establish that no calls are missing."
-                : view.records === null ? "The preview did not return a usable record count. Change scope and preview again; nothing was recollected."
-                : view.records ? (partial ? "Some history is unavailable or incomplete. Only the records shown will be recollected. See source details."
-                    : "") : "No eligible records are available in this scope. Nothing can be recollected.", view.records === null);
+                : view.records === null ? "WIRE didn't get a count of what it found. Nothing changed. Choose Change scope and preview again."
+                : view.records ? (partial ? "WIRE couldn't read part of these chats. Only the records shown will be saved. Source availability and limits lists what was skipped."
+                    : "") : "WIRE found nothing to add in these chats and dates. Nothing changed. Choose Change scope to try other chats or dates, or Cancel.", view.records === null);
             dialog.querySelector(".decision-body").scrollTop = 0; $("recollectClose").focus();
         } catch (error) {
             if (current(access) && version === token) {
@@ -653,7 +670,7 @@ export function mountRecollection({ api, createCalendar, time, timeContext, sear
     dialog.addEventListener("close", () => {
         if (suppressedCloses) { suppressedCloses--; return; }
         if (!current(publication())) return;
-        token++;
+        token++; pendingPreset = null;
         if (!locked()) busy = false;
         if (!locked()) {
             if (phase === "verifying") {
@@ -687,28 +704,11 @@ export function mountRecollection({ api, createCalendar, time, timeContext, sear
             status(blockedMessage, true);
         }
     }
-    // Opened from a call without a saved result: select only that call's chat and day, and review corrections to
-    // saved calls, so Preview shows whether its result can be restored. Nothing changes until Confirm.
-    function applyPreset({ sourceSessionId, day }) {
-        const source = sources.find(item => item.sourceSessionId === sourceSessionId);
-        if (!source?.available || newOnly && !correctionsAvailable || !/^\d{4}-\d{2}-\d{2}$/.test(day ?? "")) {
-            status(!source ? "This chat isn’t in your approved history now, so WIRE can’t look for its result again."
-                : !source.available ? "This chat’s saved Copilot history isn’t available now, so WIRE can’t look for its result again."
-                : "This WIRE setup can’t review corrections to saved calls, so it can’t restore this result.", true);
-            return;
-        }
-        selectedSources.add(sourceSessionId);
-        $("recollectFrom").value = $("recollectTo").value = day;
-        calendar.reset({ from: day, to: day });
-        $("recollectCorrections").checked = correctionsAvailable;
-        renderSources();
-        status(`Selected “${source.name}” for ${period(day, day, timeContext())}${correctionsAvailable ? ", with corrections to saved calls" : ""}. `
-            + "Choose Preview to see which missing results WIRE can restore. Nothing changes until you confirm.");
-        update();
-    }
-    async function open(initiator = document.activeElement, preset) {
+    async function open(initiator = document.activeElement, preset = null) {
         if (!allowed(["uncertain", "blocked"].includes(phase) ? "receipt" : "open")) return false;
         trigger = initiator;
+        pendingPreset = !locked() && Array.isArray(preset?.sourceSessionIds) && preset.sourceSessionIds.length
+            ? { sourceSessionIds: [...new Set(preset.sourceSessionIds)], from: preset.from, to: preset.to, correctExisting: preset.correctExisting === true } : null;
         if (!locked()) {
             phase = "editing"; preview = undefined; receipt = undefined; result = undefined; viewNeedsRead = false; sourcesReady = false;
             $("recollectPrompts").checked = $("recollectCorrections").checked = false;
@@ -725,7 +725,7 @@ export function mountRecollection({ api, createCalendar, time, timeContext, sear
         if (phase === "uncertain") status("A previous recollection needs checking. Read its saved receipt before starting another operation.", true);
         else if (phase === "blocked") status(blockedMessage, true);
         else if (choosingOperation) status("Choose an operation, then load the eligible chats. No history has been read for this review.");
-        else await readSources(false, preset);
+        else await readSources();
         return true;
     }
     $("recollectActivity").addEventListener("click", event => open(event.currentTarget));
@@ -737,7 +737,7 @@ export function mountRecollection({ api, createCalendar, time, timeContext, sear
         if (phase === "pending" || phase === "verifying") phase = "uncertain";
         if (!["uncertain", "blocked", "complete", "not-started"].includes(phase)) phase = "editing";
         sources.length = 0; sourceMatches.length = 0; selectedSources.clear(); selectedOnly = false;
-        preview = part = undefined; result = undefined; trigger = null; busy = false; sourcesReady = false; viewNeedsRead = false;
+        preview = part = undefined; result = undefined; trigger = null; pendingPreset = null; busy = false; sourcesReady = false; viewNeedsRead = false;
         eraseSourceRows($("recollectSources"));
         erasePreviewValues();
         for (const id of ["recollectTitle", "recollectWindow", "recollectSelected", "recollectStatus", "recollectConfirm"]) {
@@ -757,7 +757,7 @@ export function mountRecollection({ api, createCalendar, time, timeContext, sear
         calendar.clear(); $("recollectPrompts").checked = false;
         for (const id of ["recollectTitle", "recollectWindow", "recollectSelected", "recollectScope",
             "recollectClipped", "recollectSummary", "recollectPromptSummary", "recollectPreserved", "recollectBounds", "recollectPolicy", "recollectStatus"]) $(id).textContent = "";
-        $("recollectConfirm").textContent = "Read selected history again";
+        $("recollectConfirm").textContent = "Save what WIRE found";
         $("recollectForm").hidden = true; $("recollectForm").inert = true; $("recollectConfirmation").hidden = true;
         delete dialog.dataset.operationId; delete dialog.dataset.decisionPhase;
         for (const button of dialog.querySelectorAll("button")) button.disabled = true;

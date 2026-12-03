@@ -100,8 +100,8 @@ export function mountAccountSettingsPresentation({ api, ux, accountSlot, connect
     const connectionProfileError = node("p", "wire-connection-account");
     connectionProfileError.id = "wireMicrosoftProfileError"; connectionProfileError.hidden = true;
     connectionProfileError.setAttribute("role", "status");
-    connectionProfileError.append(document.createTextNode("Work account details could not be read. "));
-    const connectionProfileRetry = typeof refreshMicrosoftProfile === "function" ? button("wireMicrosoftProfileRetry", "Read again") : null;
+    connectionProfileError.append(document.createTextNode("WIRE couldn't read your work account's name and photo. Your connection is unchanged. "));
+    const connectionProfileRetry = typeof refreshMicrosoftProfile === "function" ? button("wireMicrosoftProfileRetry", "Read account details again") : null;
     if (connectionProfileRetry) connectionProfileError.append(connectionProfileRetry);
     const action = button("wireMicrosoftAction", "Connect Microsoft 365");
     action.disabled = true;

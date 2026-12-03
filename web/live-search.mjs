@@ -347,12 +347,12 @@ export function mountLiveSearch({ api, createState, navigate, presentDocument, g
         return node;
     }
     function failureMessage(error) {
-        if (error.reason === "search-protocol-changed") return "Search changed. Reload this panel.";
-        if (error.reason === "stale-search-target") return "Saved content changed. Search again.";
-        if (error.reason === "search-busy") return "Search is busy in another panel. Try again.";
-        if (error.reason === "search-open-busy") return "An item is already opening. Try again.";
-        if (error.reason === "search-disconnected") return "Search disconnected. Reconnect to continue.";
-        if (error.reason === "runtime_unavailable") return "Search is unavailable. Try again.";
+        if (error.reason === "search-protocol-changed") return "WIRE was updated, so this page's Search no longer matches it. Reload the page to search again.";
+        if (error.reason === "stale-search-target") return "Your saved activity changed after this search, so that result can't open. Search again for current results.";
+        if (error.reason === "search-busy") return "Search is running in another WIRE panel. Wait for it to finish, then try again here.";
+        if (error.reason === "search-open-busy") return "Another result is still opening. Wait for it, then choose this result again.";
+        if (error.reason === "search-disconnected") return "Search disconnected and cleared its results. Choose Reconnect search to continue.";
+        if (error.reason === "runtime_unavailable") return "WIRE isn't running, so Search can't read your activity. Start WIRE, then choose Reconnect search.";
         return error.message;
     }
     function coverageMessage(corpus, requestedTypes) {
@@ -427,7 +427,7 @@ export function mountLiveSearch({ api, createState, navigate, presentDocument, g
         documentReturn = null;
         onInvalidateOpen();
     }
-    function fail(message = "Search disconnected. Results were cleared; reconnect to read current items.", { released = false } = {}) {
+    function fail(message = "Search disconnected and cleared its results. Choose Reconnect search to continue.", { released = false } = {}) {
         const authority = publication();
         if (!authority) return;
         const recover = released && returnRecovery && !inactive() && queryActive;
@@ -495,10 +495,10 @@ export function mountLiveSearch({ api, createState, navigate, presentDocument, g
         const labels = { queued: "Searching...",
             refreshing: "Updating search...",
             building: "Preparing search...",
-            searching: "Searching...", stale: "Saved content changed. Search again.",
-            changing: "Saved content changed. Search again.",
-            unavailable: "Search is unavailable. Try again.",
-            disconnected: failure || "Search disconnected. Reconnect to read current items.", closed: "Local search closed.", superseded: "A newer query replaced this read.",
+            searching: "Searching...", stale: "Your saved activity changed after this search. Choose Retry search for current results.",
+            changing: "Your saved activity changed after this search. Choose Retry search for current results.",
+            unavailable: "Search couldn't read your saved activity, so its results were cleared. Choose Reconnect search to try again.",
+            disconnected: failure || "Search disconnected and cleared its results. Choose Reconnect search to continue.", closed: "Search stopped in this panel, so its results were cleared. Choose Reconnect search to search again.", superseded: "A newer query replaced this read.",
             incomplete: coverage,
             "no-match": nativeSearch?.active() ? "No GitHub, saved or navigation matches. Microsoft results are separate."
                 : elsewhere > 0 ? `No ${new Intl.ListFormat("en", { type: "disjunction" }).format(chosen.map(type => typeLabel(type).toLowerCase()))} match. ${elsewhere} ${elsewhere === 1 ? "match is" : "matches are"} in other types.`
@@ -673,7 +673,7 @@ export function mountLiveSearch({ api, createState, navigate, presentDocument, g
         if (event.event === "fence" && event.epoch > before.epoch) {
             releaseFence = knownOwnerRelease(event.reason) ? { stream, panelId: event.panelId, epoch: event.epoch, reason: event.reason } : null;
             if (["read-failed", "state-unavailable"].includes(event.reason)) {
-                fail("Search is unavailable. Try again."); return;
+                fail("Search couldn't read your saved activity, so its results were cleared. Choose Reconnect search to try again."); return;
             }
             if (["cancelled", "closed"].includes(event.reason)) {
                 queryActive = resumeVisibleQuery = returnRecovery = ownerReleased = false; suspendedPresentation = null;
@@ -692,7 +692,7 @@ export function mountLiveSearch({ api, createState, navigate, presentDocument, g
         if (event.event === "status" && event.epoch === state.snapshot().epoch
             && (event.requestId === state.snapshot().requestId || event.requestId === undefined && event.state === "unavailable")
             && ["unavailable", "closed"].includes(event.state)) {
-            fail(event.state === "closed" ? "Local search closed." : "Search is unavailable. Try again."); return;
+            fail(event.state === "closed" ? "Search stopped in this panel, so its results were cleared. Choose Reconnect search to search again." : "Search couldn't read your saved activity, so its results were cleared. Choose Reconnect search to try again."); return;
         }
         if (!isPublished(authority)) return;
         if (event.event === "results" && state.snapshot().matches === event.matches && scope.value === "analysis"
@@ -725,14 +725,14 @@ export function mountLiveSearch({ api, createState, navigate, presentDocument, g
         const owned = stream;
         clearTimeout(heartbeat);
         heartbeat = setTimeout(() => {
-            if (isPublished(authority) && stream === owned) fail("The local search connection did not become ready. No results were retained.");
+            if (isPublished(authority) && stream === owned) fail("Search didn't start within 10 seconds, so there are no results. Choose Reconnect search to try again.");
         }, 10000);
         api.searchEvents(event => {
             if (isPublished(authority) && stream === owned && !owned.signal.aborted) receive(event, authority);
         }, { signal: owned.signal, schemaVersion: contract.schemaVersion }).catch(error => {
             if (isPublished(authority) && !owned.signal.aborted && stream === owned) {
                 const released = error.reason === "search-stream-ended" && releasedCurrentOwner();
-                fail(released && releaseFence.reason === "idle" ? "Search paused after inactivity." : failureMessage(error), { released });
+                fail(released && releaseFence.reason === "idle" ? "Search paused after a while without use and cleared its results. Choose Reconnect search to continue." : failureMessage(error), { released });
             }
         });
     }

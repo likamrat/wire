@@ -41,7 +41,7 @@ sources you can enable in a normal installation.
 | [Count tokens in chats already read](#count-tokens-in-chats-already-read) | Checks eligible chats for missing totals. Only a separate confirmation saves the counts shown. |
 | Save Copilot replies locally | Separate permission for bounded, screened assistant text from the same approved source. |
 | Review deletion | Previews an exact retained-activity scope; a separate confirmation deletes it. |
-| Read history again | Preview missing, nondeleted activity in selected approved chats and dates. Confirm separately to save it. |
+| Missing calls and results | Preview missing, nondeleted activity in selected approved chats and dates. Confirm separately to save it. |
 | Sign out of this instance | Stops collection and hides private retained content across this instance's tabs, without deleting it or signing out of GitHub, Copilot or other independent WIRE instances. |
 
 View dates, Search, opening an interaction, report selection and report
@@ -128,7 +128,7 @@ enough.
   check can collect the call from the unchanged cursor.
 - A mapping first supplied **after** progress was saved is different. Updating
   WIRE or refreshing doesn't rewind the cursor or authorize a historical
-  reread. Use **Read history again** to review eligible missing calls; only a
+  reread. Use **Missing calls and results** to review eligible missing calls; only a
   separately confirmed preview can save them.
 
 A failed managed call can return a JSON error labeled with its opaque connector
@@ -197,7 +197,7 @@ other CLI's.
   count** rechecks the match and fills only that interaction. Neither step
   turns on a source, changes its collection position or reads a CLI token database.
   To correct a saved call that still says it has no result, open **Settings >
-  Privacy & saved data > Read history again > Choose chats**, select the CLI chat and one day, and choose
+  Privacy & saved data > Missing calls and results > Choose chats**, select the CLI chat and one day, and choose
   **Also review source-verified corrections to saved calls**. For a large
   successful result, the review can show the end time, duration and UTF-8 size
   of `result.content` when the original call and its hook chain agree. It
@@ -211,7 +211,7 @@ other CLI's.
   own filters and carries it into Compare, where it applies to both periods
   and their drill-downs. A report without a source choice keeps every source,
   as before; a chosen set is frozen in its scope.
-- **Privacy actions.** **Review deletion** and **Read history again** show
+- **Privacy actions.** **Review deletion** and **Missing calls and results** show
   the same source choice. The server checks it at preview and confirmation:
   deletion removes only the chosen sources' identities, receipts and
   checkpoint events, and leaves another source's records, receipts and
@@ -323,6 +323,12 @@ exact start, as for ordinary collection; its name alone doesn't. A verified
 main-agent failure up to 4 MiB keeps its failed outcome and completion time; its
 error wasn't read, so the reader says the details exceeded the saving limit.
 A line over 4 MiB still leaves the call without a recorded result.
+
+When the person stops a request, Copilot writes an `abort` event instead of a
+completion. WIRE keeps the main request's abort, with only its short reason code
+such as `user_initiated`, and links it to calls still open before it in the
+same read. A history gap or the call's own completion breaks that link, so a
+stop is never inferred from a missing completion.
 
 - For a newly observed completion split from its start by a chunk boundary or
   restart, WIRE can make one fresh lookbehind ending at that exact completion.
@@ -796,7 +802,7 @@ can supply `tool.execution_complete.data.toolUsage`, even on failure.
 - Ordinary collection keeps token counts only for a uniquely matched Work IQ
   invocation, including when WIRE reads the start and completion from an
   earlier portion of the chat on separate passes.
-- When **Read history again** finds a missing call, confirming it also keeps
+- When **Missing calls and results** finds a missing call, confirming it also keeps
   that call's own verified tool count. It doesn't recount the interaction or
   add the tool's charge to the model's total.
 - Tool operation and accounting IDs use the same bounded, privacy-screened
@@ -1051,7 +1057,7 @@ initiating request.
   disagreeing or competing records leave the original unresolved. Order,
   timing and shared runs aren't used.
   Calls saved before this was supported keep their saved interaction:
-  **Read history again** adds only missing calls and never changes a saved
+  **Missing calls and results** adds only missing calls and never changes a saved
   call's prompt or author.
 - Each new call also keeps `agentMarkerEvidence`: whether Copilot recorded the
   sub-agent `agentId` on its start (`recorded`), recorded none
@@ -1542,7 +1548,7 @@ activity**.
 
 ### Steps
 
-1. Open **Read history again > Choose chats** and select eligible approved local
+1. Open **Missing calls and results > Choose chats** and select eligible approved local
    chats. Selection survives paging. Inclusive dates intersect the approved
    window; they do not grant wider history or a new source.
 2. Read the preview's deleted, newly available, already-present and unavailable

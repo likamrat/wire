@@ -4160,9 +4160,10 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             const offline = error.reason === "runtime_unavailable";
             if (!refreshOwnsReadFailure()) {
                 announce(incomingNavigationError && error.message === incomingNavigationError ? incomingNavigationError : offline
-                    ? (workspaceState.analytics ? "Local runtime unavailable. Showing the last recorded snapshot. " : "Your activity could not load. ")
-                        + "Start WIRE if it is stopped, then retry."
-                    : (workspaceState.analytics ? "This view could not update. The last recorded snapshot is shown. " : "Your activity could not load. ") + error.message,
+                    ? (workspaceState.analytics ? "WIRE isn't running, so this view can't update. You're seeing the activity WIRE last loaded. " : "WIRE isn't running, so your activity can't load. ")
+                        + "Start WIRE, then choose Retry."
+                    : (workspaceState.analytics ? "This view couldn't update. You're seeing the activity WIRE last loaded. " : "Your activity couldn't load. ")
+                        + (error.message ? `WIRE reported: ${error.message.replace(/\.?$/, ".")} ` : "") + "Choose Retry to read it again.",
                 workspaceState.analytics ? "stale" : "error", !incomingNavigationError);
                 if (offline) $("message").dataset.connectionFailure = "true";
                 if (error.reason === "wire_access_global_collection_stale" && $("storedViewRetry")) {
@@ -4732,16 +4733,16 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     }
     function recollectionGuard(action) {
         const report = reportJourney?.snapshot();
-        if (collectionSettings?.hasDraft() || collectionSettings?.isBusy()) return "Save or cancel your Settings edits before reading history again.";
+        if (collectionSettings?.hasDraft() || collectionSettings?.isBusy()) return "Save or cancel your Settings edits first. Then you can check chats for missing calls.";
         if (report?.hasPreview || report?.phase === "scanning" || $("overlay").open) return "Finish this report, or change its choices in Setup, before updating activity.";
         if (exportWriting || workspaceState.loading || collectionBusy || refreshWorking() || fresh.busy()) return "Wait for the current activity update or local save to finish.";
         if (action === "receipt" || action === "view") return "";
-        if (!collection?.config?.approved) return "Approve a local source in Settings before reading its history again.";
+        if (!collection?.config?.approved) return "WIRE isn't allowed to read your Copilot history yet. Approve it in Settings > Sources, then check again.";
         if (api.accessState().mode === "enforced" && collection.recollection?.available !== true) {
-            return collection.recollection?.mode === "new-only" ? "History recovery is unavailable while collection is paused or the source is not ready."
-                : "This runtime does not support history recovery.";
+            return collection.recollection?.mode === "new-only" ? "WIRE can't check chats while collection is paused or your Copilot history isn't ready. Resume collection in Settings > Sources, then check again."
+                : "This WIRE installation can't read chats again. Nothing here can change that; update WIRE to get this check.";
         }
-        if (workspaceState.stale || collectionReadError || collectionSettings?.canRefresh() === false) return "Read the current stored activity and source status before previewing history again.";
+        if (workspaceState.stale || collectionReadError || collectionSettings?.canRefresh() === false) return "WIRE's view of your activity is out of date. Choose Refresh in Analyze, then check again.";
         return "";
     }
     function renderRecollectionEntry() {
@@ -6673,17 +6674,17 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const label = `${active ? "Close" : "Open"} activity panel: ${node.textContent.trim()}`;
         node.setAttribute("aria-label", label);
     }
-    // Starts the history review for this call's own chat and day. The review previews before it changes anything.
+    // Opens Check chats for missing calls scoped to this call's own chat and day. Preview comes before any change.
     function recheckChatButton(scenario, call, calls = 1) {
-        const button = el("button", "card-evidence-link card-recheck", calls === 1 ? "Look for this result again" : "Look for these results again");
+        const button = el("button", "card-evidence-link card-recheck", calls === 1 ? "Check this chat for this result" : "Check this chat for these results");
         button.type = "button";
         button.append(ux.icon("forward"));
-        ux.tooltip(button, "Rereads this chat’s saved Copilot history for that day and shows which missing results WIRE can restore. Nothing changes until you confirm.");
+        ux.tooltip(button, "Opens Check chats for missing calls with this chat and day selected. Preview lists the results WIRE can restore; nothing changes until you confirm.");
         button.addEventListener("click", event => {
             event.preventDefault(); event.stopPropagation();
             if (!call?.startedAt || !scenario?.sourceSessionId) return;
-            recollectionUI?.open(button, { sourceSessionId: scenario.sourceSessionId,
-                day: time.day(call.startedAt, (workspaceState.scope?.timeContext || viewerTime).timeZone) });
+            const day = time.day(call.startedAt, (workspaceState.scope?.timeContext || viewerTime).timeZone);
+            recollectionUI?.open(button, { sourceSessionIds: [scenario.sourceSessionId], from: day, to: day, correctExisting: true });
         });
         return button;
     }
@@ -10023,7 +10024,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         $("freshAwayNotice").hidden = !showRecollection && (contextual || !attention || toolbarPending);
         $("freshAwayLink").href = showRecollection ? "/settings?section=privacy&setting=recollect-activity"
             : "/settings?section=connection&setting=collect-now";
-        setText($("freshAwayLink"), showRecollection ? "View recollection result" : "View activity update");
+        setText($("freshAwayLink"), showRecollection ? "View missing-calls check" : "View activity update");
         setText($("freshAwayStatus"), showRecollection ? ` ${reread.message}`
             : model.combined ? ` ${model.message}`
             : model.sourceUnknown ? " Source check outcome is unknown; no check will be repeated."

@@ -163,7 +163,7 @@ export function mountDeletion({ api, flow, createCalendar, time, timeContext, ux
             if (dialog.open) $("deleteCancel").focus();
             const applied = await onCommitted();
             if (!current(access)) return;
-            if (!applied) setStatus(`Deleted ${records(result.counts.records)}. The view could not refresh; use Retry. Do not repeat deletion. Saved reports are unchanged.`, true);
+            if (!applied) setStatus(`Deleted ${records(result.counts.records)}. Analyze couldn't show the change yet: close this panel and choose Retry at the top of the page. Don't delete again. Saved reports are unchanged.`, true);
         } else if (result.phase === "not-started") {
             flow.edit(scope());
             form.hidden = false;

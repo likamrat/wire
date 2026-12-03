@@ -148,8 +148,8 @@ export function mountFirstConnection({ api, ux, reviewSource, collectionStatus }
                 message = "No recorded Work IQ calls were found in the selected history. You can review the source and history window in Settings.";
                 statusLabel = "Review source and history window"; statusHref = "/settings?section=connection&setting=source";
             } else {
-                title = "History status unavailable";
-                message = "Read the current collection status before checking for activity.";
+                title = "Can't tell if WIRE is reading your history";
+                message = "WIRE couldn't read the status of your Copilot history. Choose View collection status to see what it last recorded.";
             }
             panel.hidden = false;
             $("workspace").dataset.firstConnection = approved ? "collection" : "disconnected";

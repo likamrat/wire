@@ -414,7 +414,7 @@ export function createRecordedResults({ scope = () => null, screen = false } = {
         }
         case "oversized": return { what: `WIRE couldn’t read the ${result} of ${name}.`,
             why: `This chat’s Copilot history has ${entries(read.oversizedEntries)} over 1 MiB, which WIRE skips during normal collection. The ${result} may be in ${one ? "one of them" : "them"}.`,
-            next: `To check, choose Look for ${one ? "this result" : "these results"} again. WIRE rereads this chat’s history for that day and lists what it can restore, up to 4 MiB each. Nothing changes until you confirm.` };
+            next: `To check, choose Check this chat for ${one ? "this result" : "these results"}. It opens Check chats for missing calls with this chat and day selected; Preview lists what WIRE can restore, up to 4 MiB each. Nothing changes until you confirm.` };
         case "unparsed": return { what: `WIRE couldn’t read the ${result} of ${name}.`,
             why: `This chat’s Copilot history has ${entries(read.unreadableEntries)} WIRE can’t parse, and the ${result} may be there.`,
             next: `Nothing in WIRE can restore ${it}.` };

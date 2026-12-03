@@ -273,8 +273,8 @@ for (const failure of ["protocol", "malformed", "network", "eof", "stale-owner",
         await visibility(page, true); release.resolve();
         await expect(page.locator("#wireSearchRetry")).not.toHaveAttribute("hidden", "");
         const error = await page.locator("#wireSearchStatus").textContent();
-        assert.match(error, failure === "protocol" ? /changed/ : failure === "malformed" ? /unreadable/
-            : failure === "eof" || failure.startsWith("stale-") ? /disconnected/ : /unavailable/);
+        assert.match(error, failure === "protocol" ? /was updated/ : failure === "malformed" ? /unreadable/
+            : failure === "eof" || failure.startsWith("stale-") ? /disconnected/ : /isn't running/);
         await visibility(page, false); await page.locator("#wireSearch").focus();
         await page.waitForTimeout(300);
         assert.equal(attempts, 1, "A terminal stream error cannot be converted into an automatic reconnect.");
@@ -308,14 +308,14 @@ test("a visible engine read failure terminates automatic resume before leaving",
     syncBuiltinESMExports();
     t.after(() => { readMock.mock.restore(); syncBuiltinESMExports(); });
     await page.locator("#wireSearch").fill("mechanic");
-    await expect(page.locator("#wireSearchStatus")).toHaveText("Search is unavailable. Try again.");
+    await expect(page.locator("#wireSearchStatus")).toHaveText("Search couldn't read your saved activity, so its results were cleared. Choose Reconnect search to try again.");
     assert.ok(failedReads > 0);
     failing = false;
     const prior = queries.length;
     await visibility(page, true); await visibility(page, false);
     await page.waitForTimeout(300);
     assert.equal(queries.length, prior, "A genuine engine read failure stays terminal when the page becomes inactive later.");
-    await expect(page.locator("#wireSearchStatus")).toHaveText("Search is unavailable. Try again.");
+    await expect(page.locator("#wireSearchStatus")).toHaveText("Search couldn't read your saved activity, so its results were cleared. Choose Reconnect search to try again.");
     await expect(page.locator("#wireSearchResults button")).toHaveCount(0);
     await page.locator("#wireSearch").click();
     await page.locator("#wireSearchRetry").click();
@@ -383,7 +383,7 @@ test("a stalled return snapshot reaches an explicit error and read-only recovery
     await visibility(page, true); await visibility(page, false);
     await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "true");
     await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false", { timeout: 15000 });
-    await expect(page.locator("#message")).toContainText("Local runtime unavailable");
+    await expect(page.locator("#message")).toContainText("WIRE isn't running");
     await expect(page.locator("#reportsView")).toBeVisible();
     await expect(page.locator("#message")).not.toContainText("Updating");
     await page.unroute("**/api/snapshot");
@@ -400,7 +400,7 @@ test("return with no accepted snapshot still uses first-load error and loading o
         return route.continue();
     }));
     await expect(page.locator("#workspace")).toBeHidden();
-    await expect(page.locator("#message")).toContainText("activity could not load");
+    await expect(page.locator("#message")).toContainText(/activity (can't|couldn't) load/);
     await expect(page.locator("#message")).not.toContainText("last recorded snapshot");
     await visibility(page, true); await visibility(page, false);
     await expect(page.locator("#workspace")).toBeVisible();

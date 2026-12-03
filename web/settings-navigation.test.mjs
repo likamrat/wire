@@ -114,7 +114,7 @@ test("humanized Settings names retain previous search phrases and destination ID
     const model = createSettingsNavigation(createLocalSearch());
     for (const [id, queries] of [
         ["delete-activity", ["Delete collected activity", "Review deletion"]],
-        ["recollect-activity", ["Recollect activity", "Recollect from approved sources", "Read history again", "Choose chats"]],
+        ["recollect-activity", ["Recollect activity", "Recollect from approved sources", "Read history again", "Missing calls and results", "Choose chats"]],
         ["history-window", ["Initial history window", "History to include"]],
     ]) for (const query of queries) {
         assert.ok(model.find(query).some(entry => entry.id === id), `${query} finds ${id}`);

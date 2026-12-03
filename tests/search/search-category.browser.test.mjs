@@ -227,9 +227,9 @@ test("every Search category has its own readable rendered color, Lucide identity
     await input.fill("Color palette"); await entered.promise;
     await expect(page.locator("#wireSearchStatus")).toHaveText("Searching...");
     release.resolve();
-    await expect(page.locator("#wireSearchStatus")).toHaveText("Search is unavailable. Try again.");
+    await expect(page.locator("#wireSearchStatus")).toHaveText("WIRE isn't running, so Search can't read your activity. Start WIRE, then choose Reconnect search.");
     await input.focus();
-    await expect(page.locator("#wireSearchStatus")).toHaveText("Search is unavailable. Try again.");
+    await expect(page.locator("#wireSearchStatus")).toHaveText("WIRE isn't running, so Search can't read your activity. Start WIRE, then choose Reconnect search.");
     await page.unroute("**/api/search/query");
     await page.locator("#wireSearchRetry").click();
     await expect(rows).toHaveCount(1);

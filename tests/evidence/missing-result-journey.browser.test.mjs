@@ -100,7 +100,7 @@ test("each call without a usable result says what happened, why and what to do, 
     await expect(problem).toContainText("WIRE couldn’t read the results of Calls #1–2 · workiq-fetch_blob.");
     await expect(problem).toContainText("This chat’s Copilot history has 2 entries over 1 MiB");
     await expect(problem).toContainText("Nothing changes until you confirm.");
-    const look = files.getByRole("button", { name: "Look for these results again" });
+    const look = files.getByRole("button", { name: "Check this chat for these results" });
     await expect(look).toBeVisible();
     const plan = card(chats.plan.prompt), folder = card(chats.folder.prompt), stopped = card(chats.stopped.prompt);
     await expect(problemOf(stopped)).toContainText("The request was stopped before Call #1 · workiq-ask finished.");
@@ -132,8 +132,9 @@ test("each call without a usable result says what happened, why and what to do, 
     await page.keyboard.press("Enter");
     const dialog = page.locator("#recollectDialog");
     await expect(dialog).toBeVisible();
-    await expect(page.locator("#recollectStatus")).toContainText(`Selected “${chats.files.title}”`);
-    await expect(page.locator("#recollectStatus")).toContainText("Nothing changes until you confirm.");
+    await expect(page.locator("#recollectTitle")).toHaveText("Check chats for missing calls");
+    await expect(page.locator("#recollectStatus")).toContainText("1 chat and their dates are selected.");
+    await expect(page.locator("#recollectStatus")).toContainText("nothing changes until you confirm.");
     await expect(page.locator("#recollectCorrections")).toBeChecked();
     await expect(page.locator(`#recollectSources input[value="${chats.files.id}"]`)).toBeChecked();
     await expect(page.locator("#recollectSources input:checked")).toHaveCount(1);
@@ -160,7 +161,7 @@ test("each call without a usable result says what happened, why and what to do, 
     await files.getByRole("link", { name: /without a recorded result/ }).click();
     const row = page.locator('[data-tool-call-id="call-2"]');
     await expect(row).toContainText("This chat’s Copilot history has 2 entries over 1 MiB");
-    await expect(row.getByRole("button", { name: "Look for this result again" })).toBeVisible();
+    await expect(row.getByRole("button", { name: "Check this chat for this result" })).toBeVisible();
     await page.waitForTimeout(400);
     await capture("reader-unread-light");
     await chooseTheme(page, "dark");

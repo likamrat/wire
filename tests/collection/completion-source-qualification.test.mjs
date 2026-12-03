@@ -213,7 +213,7 @@ const largeFailure = source => {
         message: "MCP server 'cc-invented': " + JSON.stringify({ results: [{ statusCode: 200, data: "EXCLUDED_BODY_" + "x".repeat(1100000) }] }) } };
     return source;
 };
-for (const outcome of ["succeeded", "failed"]) test(`a large ${outcome} Work IQ connector result is qualified through its mapped hook chain, and Read history again restores an older gap`, async t => {
+for (const outcome of ["succeeded", "failed"]) test(`a large ${outcome} Work IQ connector result is qualified through its mapped hook chain, and Check chats for missing calls restores an older gap`, async t => {
     const source = sourceEvents({ server: "cc-invented" });
     const app = await installation(t, outcome === "failed" ? largeFailure(source) : source, { managed: true });
     const collected = (await finish(app)).call;

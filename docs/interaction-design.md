@@ -654,13 +654,16 @@ without claiming the answer was correct or the overall task succeeded.
 
 A call WIRE saved without a completion isn't a failure. The card's Problem block
 and the call reader say what happened, why as far as the evidence goes, and
-what the person can do, using the chat's read counters from the last
-collection. When the chat has history entries over 1 MiB, **Look for this
-result again** opens the history review for that chat and day with
-corrections to saved calls selected; Preview lists the results WIRE can
-restore before anything changes. When WIRE read the whole chat and Copilot
-recorded no result, the message says there's nothing more to recover. The
-counters don't identify which entry held the result.
+what the person can do, using Copilot's recorded stop or the chat's read
+counters from the last collection. When Copilot recorded that the request was
+stopped before the tool finished, the message says so, with the recorded reason
+and time. When the chat has history entries over 1 MiB, **Check this chat for
+this result** opens **Check chats for missing calls** for that chat and day,
+with saved-call results selected; Preview lists the results WIRE can restore
+before anything changes. It belongs with Analyze's **Check N chats for
+results**. When WIRE read the whole chat and Copilot recorded nothing, the
+message says there's nothing more to recover. The counters don't identify which
+entry held the result.
 
 #### WIRE interpretation
 
