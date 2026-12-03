@@ -64,7 +64,7 @@ button.app-update-action {--pill-fill:var(--update-fill);--pill-ink:var(--update
 @media(forced-colors:active) {#appUpdateFence:focus-visible {outline-color:Highlight}}
 #appUpdateFence h2 {margin:0;font-size:var(--type-section);line-height:var(--leading-heading)}
 .app-update-title {display:flex;align-items:center;gap:var(--space-sm)}
-#appUpdateFence[open]:has(#appUpdateActivity:not([hidden])) {display:grid;place-items:center;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:var(--space-md);border:0;border-radius:0;background:transparent;box-shadow:none}
+#appUpdateFence[open]:has(#appUpdateActivity:not([hidden])) {display:grid;place-content:center;justify-items:center;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:var(--space-md);border:0;border-radius:0;background:transparent;box-shadow:none}
 #appUpdateFence:has(#appUpdateActivity:not([hidden]))::backdrop {background:color-mix(in srgb,var(--page) 93%,transparent)}
 #appUpdateFence:has(#appUpdateActivity:not([hidden])) .app-update-title {flex-direction:column;gap:var(--space-md);text-align:center}
 #appUpdateFence:has(#appUpdateActivity:not([hidden])) h2 {font:var(--weight-regular) var(--type-reading)/var(--leading-ui) var(--font)}
@@ -87,7 +87,7 @@ button.app-update-action {--pill-fill:var(--update-fill);--pill-ink:var(--update
 #appUpdateActivity[data-step="5"] #appUpdateLevel {transform:none}
 .update-mark-done {opacity:0;transition:opacity .3s}
 .update-mark-done circle {fill:var(--success)}
-.update-mark-done path {fill:none;stroke:var(--paper);stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:14;stroke-dashoffset:14;transition:stroke-dashoffset .5s .15s ease-out}
+.update-mark-done path {fill:none;stroke:var(--paper);stroke-width:3.2;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:18;stroke-dashoffset:18;transition:stroke-dashoffset .5s .15s ease-out}
 #appUpdateActivity[data-step="5"] .update-mark-done {opacity:1}
 #appUpdateActivity[data-step="5"] .update-mark-done path {stroke-dashoffset:0}
 #appUpdateFence[open] #appUpdateActivity[data-step="5"] .update-mark-light {animation:none;opacity:0}
