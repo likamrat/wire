@@ -1135,7 +1135,10 @@ the current collection pass**, **Installing WIRE v…** or **Checking the new
 version**. The line beneath changes every few seconds, for example to "This can
 take a few minutes." or to say that your saved activity, reports and settings
 don't change, so you can see WIRE is still working. It never shows a
-percentage.
+percentage. The WIRE mark fills a little more at each step, and the steps
+beneath it (Prepare, Install, Restart, Reconnect, Check) show where the update
+is. Each message stays at least three seconds so you can read it, and **WIRE
+v… is ready** appears briefly before WIRE returns.
 
 On [supported installations](development.md#updating-wire), **Automatically
 check for updates** in General is on by default. WIRE checks when it opens and

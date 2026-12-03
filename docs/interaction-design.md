@@ -1156,7 +1156,8 @@ update result and the time of the last successful check when known.
   hides only the notification. With reduced motion it appears and disappears
   without sliding. While WIRE is still checking, the notification for the same
   release stays in place and keeps focus; only the check's answer can change or
-  withdraw it.
+  withdraw it. Choosing Update then starts the update once the check confirms
+  the same release.
 - **Installed release notes** and **What's new** are navigation actions. Use
   the same arrows, hover tint and keyboard focus as other directional links.
 - The reader puts **Update and restart** beside the offered version. It keeps
@@ -1173,6 +1174,14 @@ update result and the time of the last successful check when known.
   stage WIRE hasn't confirmed, and only stage changes are announced. A long
   stage adds that it's still running. Reduced motion keeps the changing text
   without the fade. Background checks don't change the notice while they run.
+- The WIRE mark sits above the stage in a visible outline (the control-border
+  color, at least 3:1 on every palette). It fills a little more at each stage
+  while a light travels around the outline; reduced motion keeps the fill
+  without the travelling light. A quiet list beneath names the five steps:
+  Prepare, Install, Restart, Reconnect and Check.
+- Each stage stays on screen for at least three seconds, even when WIRE has
+  already moved on, so none flashes by. After the new version is confirmed,
+  **WIRE v… is ready** shows for three seconds before the page returns.
   If the restart can't be confirmed, show the reason and recovery action in
   full.
 - After the restarted page verifies the build, show the confirmed version on

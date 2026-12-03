@@ -10,6 +10,7 @@ const uuid = value => typeof value === "string" && /^[a-f0-9]{8}(?:-[a-f0-9]{4})
 const validTicket = value => uuid(value?.observer) && Number.isSafeInteger(value.expires) && /^[a-f0-9]{64}$/.test(value.seal);
 const manualOnly = state => state && (!state.supported || state.phase === "manual");
 const checkingMessage = "Checking for updates";
+const waitingForCheck = "WIRE starts the update when this check finishes.";
 const minManualCheckMs = 3000;
 const transportLost = error => error instanceof TypeError || ["AbortError", "TimeoutError"].includes(error.name);
 const validRelease = (release, commit) => release == null || release.commit === commit && sha(commit)
@@ -42,26 +43,29 @@ function decode(value) {
 // The title names only a stage WIRE has confirmed. The line beneath it changes
 // every few seconds so a long stage visibly continues; it never claims progress.
 export const progressLineMs = 6000;
+// Each stage stays readable at least this long, even when WIRE moves on sooner.
+export const stageMinimumMs = 3000;
 const slowStageMs = 120000;
 const savedData = "Your saved activity, reports and settings don't change.";
 const stages = {
-    starting: { title: "Starting the update", lines: ["WIRE checks for unfinished work first.", savedData] },
-    restarting: { title: "Restarting WIRE", lines: ["The new version is starting at the same address.", "This page reconnects on its own. Keep it open.", savedData] },
-    reconnecting: { title: "Reconnecting to WIRE", lines: ["WIRE is briefly offline while the new version starts.", "This page reconnects on its own. Keep it open.", savedData],
+    starting: { title: "Starting the update", step: 0, lines: ["WIRE checks for unfinished work first.", savedData] },
+    restarting: { title: "Restarting WIRE", step: 2, lines: ["The new version is starting at the same address.", "This page reconnects on its own. Keep it open.", savedData] },
+    reconnecting: { title: "Reconnecting to WIRE", step: 3, lines: ["WIRE is briefly offline while the new version starts.", "This page reconnects on its own. Keep it open.", savedData],
         slow: "Still reconnecting. If WIRE doesn't come back, this page says what to do." },
-    opening: { title: "Opening WIRE", lines: ["WIRE is back. Loading it in this page."] },
-    verifying: { title: "Checking the new version", lines: ["WIRE confirms which version is running before you continue.", savedData] },
+    opening: { title: "Opening WIRE", step: 3, lines: ["WIRE is back. Loading it in this page."] },
+    verifying: { title: "Checking the new version", step: 4, lines: ["WIRE confirms which version is running before you continue.", savedData] },
 };
-const installing = tag => ({ title: tag ? `Installing WIRE ${tag}` : "Installing the update",
+const ready = tag => ({ title: tag ? `WIRE ${tag} is ready` : "WIRE is ready", step: 5, lines: ["Your saved activity, reports and settings are unchanged."] });
+const installing = tag => ({ title: tag ? `Installing WIRE ${tag}` : "Installing the update", step: 1,
     lines: ["WIRE keeps running until it restarts.", "WIRE is downloading and building the new version on this computer.", "This can take a few minutes.", savedData],
     slow: "Still installing. Some updates take longer." });
 // The restart's real stage, as the runtime reports it.
 function progress(value) {
     if (!value || !["preparing", "restarting"].includes(value.phase)) return null;
     const { step, waitingFor } = value.updateStage ?? {};
-    if (step === "waiting") return { title: `Waiting for ${waitingFor}`, lines: ["WIRE installs the update as soon as it finishes.",
+    if (step === "waiting") return { title: `Waiting for ${waitingFor}`, step: 0, lines: ["WIRE installs the update as soon as it finishes.",
         "Nothing is installed yet. WIRE is still running this version.", "If it's still running after 10 minutes, WIRE keeps this version and says why.", savedData] };
-    if (step === "finishing") return { title: `Finishing ${waitingFor}`, lines: ["WIRE restarts as soon as it finishes.", "Nothing new starts until WIRE reopens.", savedData] };
+    if (step === "finishing") return { title: `Finishing ${waitingFor}`, step: 2, lines: ["WIRE restarts as soon as it finishes.", "Nothing new starts until WIRE reopens.", savedData] };
     if (step === "restarting" || value.phase === "restarting") return stages.restarting;
     return installing(value.availableRelease?.tag);
 }
@@ -84,7 +88,7 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
     let panelVerified = false, restoredReceipt = false, lifetime = 0, following = false, restoredNote = "";
     let locallyDismissed, attemptedHere, announced, installWait = "", nextAutomatic = 0;
     // A user action waits for a background read instead of being dropped.
-    let shownBusy = false, settled = Promise.resolve(), seenGeneration, stillChecking = false;
+    let shownBusy = false, settled = Promise.resolve(), seenGeneration, stillChecking = false, applyAfterCheck;
     // Edits from another account, sign-in or source are discarded without comment.
     const unsaved = createUnsavedEdits({ areas: unsavedAreas, ready: () => !dialog.open, onRestored({ restored, missing }) {
         restoredNote = missing ? `${restored} unsaved ${restored === 1 ? "change is" : "changes are"} back. ${missing} couldn't be placed because ${missing === 1 ? "its field isn't" : "their fields aren't"} available now; ${missing === 1 ? "it stays" : "they stay"} saved in this tab.`
@@ -161,7 +165,7 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
                 ? `Previously verified: WIRE ${offered.tag}` : offered ? `WIRE ${offered.tag} is available` : "WIRE update available");
             if (heading.textContent !== title) heading.textContent = title;
             const detail = $("appUpdateDetail");
-            const description = success ? restoredNote : result || feedback || (automaticOffer() ? installWait || "WIRE installs this update automatically."
+            const description = success ? restoredNote : result || feedback || (applyAfterCheck ? waitingForCheck : automaticOffer() ? installWait || "WIRE installs this update automatically."
                 : unconfirmed ? "Check again in General before installing." : "Update and restart WIRE. Your saved data won’t change.");
             detail.hidden = !description;
             if (detail.textContent !== description) detail.textContent = description;
@@ -189,7 +193,7 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
         const checking = feedback === checkingMessage || state?.phase === "checking" || stillChecking;
         manual.setAttribute("aria-busy", String(manualChecking));
         manual.querySelector(".check-action-pending").hidden = !manualChecking;
-        const status = feedback || (result ? `Update not installed. ${result}` : automaticOffer() && installWait ? installWait : checking ? checkingMessage
+        const status = feedback || (result ? `Update not installed. ${result}` : applyAfterCheck ? waitingForCheck : automaticOffer() && installWait ? installWait : checking ? checkingMessage
             : offered && available ? `WIRE ${offered.tag} is available.` : available ? "Update available." : manualMode ? "" : state?.message ?? "Reading update status…");
         const lastCheck = available || checking || state?.lastChecked == null ? "" : `${state.phase === "error" ? "Last successful check" : "Last checked"} ${formatChecked(state.lastChecked)}.`;
         const retry = !feedback && state?.phase === "error" && state.retryAt ? `Earliest retry: ${formatChecked(state.retryAt, true)}.` : "";
@@ -257,6 +261,7 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
                 if (current && current.runtimeId !== runtimeId) {
                     unsaved.preserve();
                     fence(stages.opening);
+                    await paced();
                     allowReload = true; location.reload(); return;
                 }
                 if (current && !current.updating) {
@@ -291,6 +296,14 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
     function adopt(next, background) {
         stillChecking = background && next.phase === "checking" && state?.phase === "available" && next.installed === state.installed;
         if (!stillChecking) state = next;
+    }
+    // An Update chosen during the check runs once it confirms the same release.
+    function resumeApply() {
+        if (!applyAfterCheck || stillChecking || busy) return;
+        const wanted = applyAfterCheck;
+        applyAfterCheck = undefined;
+        if (state?.phase === "available" && state.candidate === wanted) void apply();
+        else render();
     }
     async function run(action, fields, opening = false) {
         const background = ["status", "auto-check"].includes(action);
@@ -360,7 +373,7 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
             if (restoring) { restoring = false; state = null; void run("status"); }
             else if (generation === lifetime && !expected) {
                 showPeerStatus();
-                render(); schedule(); considerInstall();
+                render(); schedule(); considerInstall(); resumeApply();
                 if (returnFocus && document.activeElement === document.body) {
                     const target = manual.hidden ? $("settingsAppUpdate") : manual;
                     if (target.checkVisibility() && !target.disabled) target.focus({ preventScroll: true });
@@ -380,7 +393,36 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
         if (fade && !matchMedia("(prefers-reduced-motion: reduce)").matches) hint.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: 240, easing: "ease-out" });
     }
     function stopLines() { clearInterval(lineTimer); lineTimer = undefined; shownStage = null; }
+    // Stages queue so each stays readable for stageMinimumMs; a newer report of a queued
+    // stage only refreshes it. A problem (retry) shows at once.
+    let stageQueue = [], queueTimer;
+    const shownFor = () => shownStage ? Date.now() - shownStage.since : Infinity;
+    function clearQueue() { clearTimeout(queueTimer); queueTimer = undefined; stageQueue = []; }
+    function pump() {
+        if (queueTimer || !stageQueue.length) return;
+        queueTimer = setTimeout(() => {
+            queueTimer = undefined;
+            if (!dialog.open) { stageQueue = []; return; }
+            showStage(stageQueue.shift()); pump();
+        }, Math.max(0, stageMinimumMs - shownFor()));
+    }
     function fence(stage, retry = false) {
+        if (retry || !dialog.open || !shownStage) { clearQueue(); showStage(stage, retry); return; }
+        if (shownStage.title === stage.title) { if (!stageQueue.length) showStage(stage); return; }
+        // A busy runtime can answer late with an earlier stage; the screen never steps back.
+        const latest = stageQueue.at(-1) ?? shownStage;
+        if (Number.isInteger(stage.step) && Number.isInteger(latest.step) && stage.step < latest.step) return;
+        const queued = stageQueue.find(s => s.title === stage.title);
+        if (queued) Object.assign(queued, stage);
+        else if (!stageQueue.length && shownFor() >= stageMinimumMs) showStage(stage);
+        else { stageQueue.push(stage); pump(); }
+    }
+    // Resolves once every queued stage has been readable for its minimum time.
+    async function paced() {
+        while (dialog.open && (stageQueue.length || shownFor() < stageMinimumMs))
+            await new Promise(resolve => setTimeout(resolve, Math.max(50, stageMinimumMs - shownFor())));
+    }
+    function showStage(stage, retry = false) {
         const heading = retry ? "Restart not confirmed" : stage.title;
         const hint = $("appUpdateHint");
         if ($("appUpdateFenceTitle").textContent !== heading) $("appUpdateFenceTitle").textContent = heading;
@@ -399,8 +441,12 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
                     shownStage.index++; paintLine(true);
                 }, progressLineMs);
             }
-            Object.assign(shownStage, { lines: stage.lines ?? [], slow: stage.slow });
+            Object.assign(shownStage, { lines: stage.lines ?? [], slow: stage.slow, step: stage.step });
             paintLine(false);
+            if (Number.isInteger(stage.step)) {
+                $("appUpdateActivity").dataset.step = stage.step;
+                [...$("appUpdateSteps").children].forEach((item, i) => { item.dataset.state = i < stage.step ? "done" : i === stage.step ? "current" : ""; });
+            }
         }
         if (!retry && document.activeElement === $("appUpdateRecover")) dialog.focus({ preventScroll: true });
         $("appUpdateRecover").hidden = !retry;
@@ -432,7 +478,7 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
         const changedPreference = next.automatic !== state.automatic;
         if (next.candidate !== state.candidate) success = result = feedback = installWait = "";
         state = next; stillChecking = false;
-        render();
+        render(); resumeApply();
         if (changedPreference) schedule();
     }
     // Every open view follows an update that any view started. Nothing is asked of it.
@@ -484,8 +530,14 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
             }
         }
     }
-    function finish(message, completed = false, deferred = false) {
-        clearTimeout(recoveryTimer); receipt(null); allowReload = false;
+    async function finish(message, completed = false, deferred = false) {
+        clearTimeout(recoveryTimer);
+        // A confirmed update ends on a short ready moment once every stage was readable.
+        if (completed && dialog.open) {
+            const tag = state?.installedRelease?.tag ?? (state?.packageVersion && `v${state.packageVersion}`);
+            fence(ready(tag)); await paced();
+        }
+        receipt(null); allowReload = false;
         unsaved.resume();
         if (dialog.open) dialog.close();
         if (completed) { success = message; result = feedback = ""; }
@@ -495,6 +547,7 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
         busy = shownBusy = false; render(); schedule();
     }
     // A replacement is verified in the fresh document, never by the old page that requested it.
+    let missedReads = 0;
     async function recover(attempt = 0, manualRead = false) {
         if (!expected || checkingRestart) return;
         const generation = lifetime, wanted = expected;
@@ -505,6 +558,7 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
         else if (attempt === 0) fence(progress(state) ?? installing());
         try {
             const current = await health();
+            missedReads = 0;
             const wire = sha(current.build) && asset(current.clientEntry) && wanted.origin === location.origin;
             if (wire && current.build === wanted.candidate && current.runtimeId !== wanted.runtimeId) {
                 if (restoredReceipt) {
@@ -532,6 +586,7 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
                     unsaved.flush();
                     receipt({ ...wanted, entry: current.clientEntry, targetRuntime: current.runtimeId });
                     fence({ ...stages.opening, title: state?.availableRelease?.tag ? `Opening WIRE ${state.availableRelease.tag}` : "Opening WIRE" });
+                    await paced();
                     allowReload = true; location.reload(); return;
                 }
             }
@@ -556,8 +611,11 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
             }
         } catch (error) {
             if (error.expired) { finish("This page's update permission expired. Reload WIRE to check the update."); return; }
-            // Keep checking without renewing the old page permission.
-            if (expected && dialog.open && !restoredReceipt) fence(stages.reconnecting);
+            // Keep checking without renewing the old page permission. One missed read while
+            // WIRE is still installing is a busy runtime. More mean it is stopping, then offline.
+            missedReads++;
+            if (expected && dialog.open && !restoredReceipt && (missedReads > 1 || state?.phase === "restarting"))
+                fence(state?.phase === "restarting" || (shownStage?.step ?? 0) >= 2 ? stages.reconnecting : stages.restarting);
         } finally { checkingRestart = false; }
         const next = progressing ? attempt : attempt + 1;
         if (next < 90) recoveryTimer = setTimeout(() => void recover(next), Math.min(3000, (attempt + 1) * 500));
@@ -565,6 +623,7 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
     }
     async function apply(auto = false) {
         if (busy && quiet && !auto) await settled;
+        if (stillChecking && !auto && sha(state?.candidate)) { applyAfterCheck = state.candidate; render(); return; }
         if (busy || expected || stillChecking || !panelVerified || !state?.supported || state.phase !== "available" || !sha(state.candidate)) return;
         success = "";
         const candidate = state.candidate;
@@ -593,6 +652,7 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
         await recover();
     }
     dialog.addEventListener("cancel", event => event.preventDefault());
+    dialog.addEventListener("close", () => { clearQueue(); stopLines(); });
     for (const type of ["click", "auxclick", "keydown", "pointerdown", "beforeinput", "input", "change", "paste", "drop", "submit"]) {
         window.addEventListener(type, event => {
             if (dialog.open && !dialog.contains(event.target)) { event.preventDefault(); event.stopImmediatePropagation(); }
@@ -641,7 +701,7 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
         if (success || result && state?.phase !== "available") {
             success = result = restoredNote = ""; render();
         } else if (state?.candidate) {
-            locallyDismissed = state.candidate; result = ""; render();
+            locallyDismissed = state.candidate; result = ""; applyAfterCheck = undefined; render();
         }
         if (focused && notice.inert) {
             const target = [$("appUpdateApply"), manual, $("settingsAppUpdate"), $("pageTitle")].find(node => node?.checkVisibility() && !node.closest("[inert]"));
