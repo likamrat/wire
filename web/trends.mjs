@@ -752,6 +752,10 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
     function usageCoverage(value) {
         return `${number(value.metered)} of ${number(value.eligible)} ${value.eligible === 1 ? "interaction" : "interactions"} metered`;
     }
+    // Prompt size leaves out prompts WIRE couldn't read a sender for; say how many.
+    function unreadSenders(count) {
+        return `WIRE couldn't read who sent ${quantity(count, "prompt")}, so ${count === 1 ? "it isn't" : "they aren't"} in these totals. This is a problem in WIRE, not your data; each card says why.`;
+    }
     function sizeCoverage(values) {
         const sum = key => values.reduce((n, v) => n + v[key], 0);
         return [`${number(sum("measured"))} of ${quantity(sum("eligible"), "prompt")} measured`,
@@ -911,6 +915,7 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
             : quantity(population,unitIsInteraction ? "originating interaction" : "dated call");
         if (allCharts && id === "models" && totals.missingModels) limits.push(summary);
         if (id === "prompt-size") scopeNotes.push(sizeCoverage(totals.values[id]));
+        if (id === "prompt-size" && totals.unreadPrompts) scopeNotes.push(unreadSenders(totals.unreadPrompts));
         else if (id !== "usage") captions.push(summary + " in this period");
         if (id === "problems" && totals.values.problems[0].unknownCalls) scopeNotes.push(unknownOutcomes(totals));
         if (id === "authors") {

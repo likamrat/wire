@@ -53,3 +53,31 @@ test("no screen or new report can show a third sender; a sender WIRE couldn't re
         assert.match(bundle.files[name], /WIRE couldn(?:'|&#39;)t read who sent this prompt\. This is a problem in WIRE, not your data\./);
     }
 });
+
+test("Prompt size on Trends and Compare counts a prompt whose sender WIRE couldn't read instead of shrinking the total", { timeout: 90000 }, async t => {
+    // Twelve invented prompts with full text: eleven Human or Agent, one whose saved sender copies disagree (Oct 13, the selected period).
+    const records = promptWidgetRecords().slice(0, 12).map((record, index) => ({ ...record,
+        userPrompt: { ...record.userPrompt, status: "full", text: `Invented prompt ${index + 1} for planning.`,
+            authorship: index === 5 ? { actor: "unknown", basis: "conflicting-source" }
+                : index % 2 ? { actor: "agent", basis: "source-agent" } : { actor: "user", basis: "source-user" } } }));
+    const cleanups = [], app = await searchFixture({ after: fn => cleanups.push(fn) }, { records, reply: false });
+    const browser = await chromium.launch();
+    t.after(async () => { await browser.close(); for (const cleanup of cleanups.reverse()) await cleanup(); });
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1100 }, locale: "en-US", timezoneId: "UTC" });
+    await page.clock.setFixedTime(new Date("2026-10-14T18:00:00Z"));
+    await page.goto(new URL("/trends?section=charts", app.runtime.url).href);
+    await page.getByRole("navigation", { name: "Trend measures" }).getByRole("button", { name: "Prompt size", exact: true }).click();
+    const sizes = page.locator('.trends-panel[data-family="prompt-size"]');
+    await expect(sizes).toContainText("11 of 11 prompts measured");
+    await expect(sizes).toContainText("WIRE couldn't read who sent 1 prompt, so it isn't in these totals. This is a problem in WIRE, not your data; each card says why.");
+    assert.doesNotMatch(await sizes.innerText(), thirdSender);
+
+    await page.goto(new URL("/compare?aFrom=2026-10-11&aTo=2026-10-12&bFrom=2026-10-13&bTo=2026-10-14", app.runtime.url).href);
+    const compare = page.locator(".compare-prompt-size");
+    await expect(compare.getByRole("table", { name: "Median size of retained original prompts" })).toBeVisible();
+    await expect(compare).toContainText("WIRE couldn't read who sent 0 baseline and 1 selected prompt, so it isn't in this table. This is a problem in WIRE, not your data; each card says why.");
+    const measured = (await compare.getByRole("row").allInnerTexts()).join(" ").match(/\((\d+) of \d+ measured\)/g)
+        .map(text => Number(text.match(/\d+/)[0])).reduce((sum, n) => sum + n, 0);
+    assert.equal(measured + 1, 12, "The table's measured prompts and the named WIRE problem account for all twelve");
+    assert.doesNotMatch(await compare.innerText(), thirdSender);
+});
