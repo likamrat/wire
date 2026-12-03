@@ -1839,7 +1839,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 ? "Unavailable in this runtime" : $("wireMicrosoftStatus").textContent;
             if (!collection?.config?.approved && !historyStatus.native(collection)
                 && ["collection-state", "collect-now", "token-records"].includes(entry.id)) return "Source approval needed";
-            if (control?.disabled) return "Action unavailable";
+            if (control?.disabled) return ux.disabledReason(control) || "Can't be used right now. Open this setting to see why.";
             return "";
         });
         const signature = JSON.stringify([query, entries.map(entry => entry.id), availability, workspaceState.route.view, workspaceState.route.setting]);

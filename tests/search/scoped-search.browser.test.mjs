@@ -125,7 +125,7 @@ test("Settings search navigates controls without acting; drafts, query, caret an
     assert.deepEqual(after, before);
     await page.locator("#settingsSearch").fill("pause");
     const pause = page.locator("#settingsSearchResults a").filter({ hasText: "Pause or resume" });
-    await expect(pause).toContainText("Action unavailable");
+    await expect(pause).toContainText("Save or cancel your changes first.");
     await pause.click();
     assert.equal(await page.locator("#pauseCollection").isDisabled(), true);
     await expect(page.locator("[data-settings-section=connection]")).toBeVisible();

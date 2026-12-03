@@ -273,7 +273,7 @@ test("keyboard activation, polling, draft changes and Back retain the Settings s
     await page.locator("#sourceSessions").fill("C:\\invented-draft\\session-state");
     await search.fill("pause");
     const pause = page.locator('[data-setting="collection-state"]');
-    await expect(pause.locator(".settings-search-availability")).toHaveText("Action unavailable");
+    await expect(pause.locator(".settings-search-availability")).toHaveText("Save or cancel your changes first.");
     await pause.click();
     await expect(page.locator("#pauseCollection")).toBeDisabled();
     assert.equal(await page.locator("#pauseCollection").evaluate(node => node.closest(".ux-disabled-help") === document.activeElement), true);

@@ -638,6 +638,13 @@ export function createEvidenceUX(icons, operations) {
         syncDisabled(control);
         return wrapper;
     }
+    // The reason shown beside a disabled control, so other surfaces can repeat it instead of a generic label.
+    function disabledReason(control) {
+        const entry = disabledReasons.get(control);
+        if (!entry || !control?.disabled) return "";
+        const reason = typeof entry.reason === "function" ? entry.reason() : entry.reason;
+        return typeof reason === "string" ? reason.trim() : "";
+    }
     function icon(name) {
         if (!Object.hasOwn(icons, name) || typeof icons[name] !== "string") throw new TypeError(`Unknown Lucide icon: ${name}`);
         const svg = new DOMParser().parseFromString(icons[name], "image/svg+xml").documentElement;
@@ -955,7 +962,7 @@ export function createEvidenceUX(icons, operations) {
         else trigger.setAttribute("aria-label", neutralName);
     }
 
-    return { icon, operations, cardToolList, cardMetadata, cardOutcome, utility, tooltip, helpButton, copyButton, codeBlock, attachCopy, inlineCode, explainDisabled, hideTooltip, restoreFocus, dismissOnOutside, dismissOnFrameFocus, anchoredChoices, datesPicker, pending,     withdrawAccess, countShare, setOwnedText, removeOwnedAttribute, paintFilterEntry, problemMessage,
+    return { icon, operations, cardToolList, cardMetadata, cardOutcome, utility, tooltip, helpButton, copyButton, codeBlock, attachCopy, inlineCode, explainDisabled, disabledReason, hideTooltip, restoreFocus, dismissOnOutside, dismissOnFrameFocus, anchoredChoices, datesPicker, pending,     withdrawAccess, countShare, setOwnedText, removeOwnedAttribute, paintFilterEntry, problemMessage,
         destroy() {
             clearTooltip();
             observer.disconnect();
