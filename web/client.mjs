@@ -6894,22 +6894,22 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         identities.prepend(...lead);
         if (!reportPicker && scenario.promptSize) identities.append(cardIdentity("Prompt size", promptSizeValue(scenario.promptSize)));
         if (!reportPicker && (scenario.usage || ["copilot-app", "copilot-app-chat"].includes(scenario.sourceHost))) {
-            const u = scenario.usage, input = u && u.total - u.tokens.output, progress = !u ? scenario.usageProgress : null;
+            const u = scenario.usage, progress = !u ? scenario.usageProgress : null;
             const writing = progress?.state === "writing", seen = progress?.state === "seen", clock = progress ? time.formatTime(progress.at, workspaceState.scope.timeContext) : "";
             const label = u ? "" : writing ? "Response in progress" : seen ? "No count yet" : "No verified token count for this prompt";
             // Offer a check only when the reader will show one for this prompt.
             const offersCheck = () => !u && !progress && sourceCollection.copilotOnly && Boolean(collectionSettings?.chatLogControl(scenario)?.label);
             const check = offersCheck();
             const link = open(label, "usage", target, "card-evidence-link usage-chip" + (u ? "" : progress ? " usage-pending" : " usage-missing"));
-            const help = u ? (u.fresh?.upperBound ? `Model tokens for this prompt\nInput (added, at most) is the most Copilot could have added while answering. It sent some earlier conversation again, so the exact amount isn't known. Output is everything it wrote. Select to see where they came from.`
-                : u.fresh ? `Model tokens for this prompt\nInput (added) is what Copilot read for the first time while answering, not the conversation it re-read. Output is everything it wrote. Select to see where they came from.`
-                : `Model tokens for this prompt\nInput is everything Copilot read across its model requests, including what it re-read. Output is everything it wrote. Select for details.`)
+            const promptInput = u?.prompt?.input;
+            const help = u ? (typeof promptInput === "number" ? `Model tokens for this prompt\nInput is what this prompt brought into the conversation: your message, what Copilot attached and what tools returned while it worked. Output is everything Copilot wrote. Select to see where they came from.`
+                : `Model tokens for this prompt\nThis prompt's own input can't be separated from Copilot's setup and the earlier conversation it sent again. Output is everything Copilot wrote. Select to see why.`)
                 : writing ? `Response in progress\nWIRE saw Copilot writing this response at ${clock}, when it last checked. WIRE checks its token count after the response ends.`
                 : seen ? `No count yet\nWIRE last saw Copilot writing this response at ${clock} and hasn't seen it end. There's no token count to show yet.`
                 : "No verified token count\nWIRE couldn't verify the model token total for this prompt. This is not a measured zero. Select to see why.";
             // Say what opening the reader shows; an unlabeled arrow doesn't.
             const next = u ? "See how these were counted" : progress ? "See details" : check ? "See why and what to check" : "See why";
-            link.setAttribute("aria-label", u ? `Model tokens: input ${count(u.fresh ? u.fresh.input : input)}${u.fresh ? u.fresh.upperBound ? " added, at most" : " added" : ""}, output ${count(u.tokens.output)}. ${next}`
+            link.setAttribute("aria-label", u ? `Model tokens: input ${typeof promptInput === "number" ? count(promptInput) : "unavailable"}, output ${count(u.tokens.output)}. ${next}`
                 : `Model tokens: ${label}. ${next}`);
             link.setAttribute("aria-description", help);
             const action = el("span", "usage-chip-line usage-chip-action"), actionText = el("span", "", next);

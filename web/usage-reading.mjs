@@ -12,11 +12,10 @@ function tokenPair(el, input, output, { labels = ["Input", "Output"], className 
     }
     return line;
 }
-// The card's one line: added input when Copilot's records separate it, otherwise the plain total.
+// The card's one line: the prompt's own input and its answer's output.
 function cardTokens(el, u) {
-    const f = u.fresh;
-    return f ? tokenPair(el, f.input, u.tokens.output, { inputNote: f.upperBound ? "(added, at most)" : "(added)", separator: "·" })
-        : tokenPair(el, u.total - u.tokens.output, u.tokens.output, { separator: "·" });
+    const input = u.prompt?.input;
+    return tokenPair(el, typeof input === "number" ? input : "unavailable", u.tokens.output, { separator: "·" });
 }
 function questionControls(doc, prefix, change, { filters = false } = {}) {
     const host = doc.createElement("div"), controls = new Map();
@@ -110,29 +109,42 @@ function usageReading(el, host, scenario, formatTime, callLabel, resolveName = m
             : `WIRE last saw Copilot writing this response at ${clock} and hasn't seen it end. There's no token count to show yet.`));
         else {
             // The reader replaces "next" with a scoped check when one is offered for this prompt.
+            // Calls a sub-agent made can only be counted from the app's per-call records; the log's own rules refuse nested work.
+            const delegated = scenario?.promptAssociationEvidence?.method === "delegated-task"
+                && ["conflicting-link", "incomplete-or-nested", "history-gap", "interaction-link-or-boundary"].includes(scenario.usageGap);
             const message = limit({ what: "WIRE has no verified token count for this prompt.",
-                why: reasons[scenario?.usageGap] ?? unrecordedReason(scenario, formatTime), next: "Nothing in WIRE can add a count for this prompt now." }, "unknown");
+                why: delegated ? "Copilot made these Work IQ calls inside a sub-agent. WIRE counts a sub-agent's tokens only from the Copilot app's per-call token records, and those couldn't be matched to this prompt's model calls."
+                    : reasons[scenario?.usageGap] ?? unrecordedReason(scenario, formatTime), next: "Nothing in WIRE can add a count for this prompt now." }, "unknown");
             if (problem) message.dataset.usageGap = scenario?.usageGap ?? "";
             host.append(message);
         }
     } else {
         const n = u.steps.length, requests = `${number(n)} model ${n === 1 ? "request" : "requests"}`, k = scenario.usageSubagentCalls;
-        const f = u.fresh, src = addedSources?.(u, tools), out = u.tokens.output, tokens = v => `${number(v)} ${v === 1 ? "token" : "tokens"}`;
-        // Answer first: what was added and from where, why the rest isn't counted, then the output.
+        const p = u.prompt, src = addedSources?.(u, tools), out = u.tokens.output, tokens = v => `${number(v)} ${v === 1 ? "token" : "tokens"}`;
+        // Answer first: what this prompt brought into the conversation and from where, then what isn't counted and why, then the output.
         const lead = el("div", "usage-explained");
-        if (f && src) {
-            lead.append(el("p", "usage-lead", `${f.upperBound ? "At most " : ""}${tokens(f.input)} of input were added for this prompt:`));
+        if (p?.input != null && src) {
+            lead.append(el("p", "usage-lead", `Input: ${tokens(p.input)} this prompt brought into the conversation.`));
             const parts = el("ul", "usage-sources");
-            for (const [label, value] of [["Your message and Copilot's setup", src.message], ...src.tools.map(t => [`${t.tool} results`, t.tokens]),
-                ...(src.earlier ? [["Copilot's own earlier replies in this answer", src.earlier]] : []),
+            for (const [label, value] of [["Your message and what Copilot attached to it", src.message], ...src.tools.map(t => [`${t.tool} results`, t.tokens]),
                 ...(src.other ? [["Other tools and context", src.other]] : [])]) {
                 const item = el("li"); item.append(el("span", "", label + ": "), el("span", "token-pair-value", number(value))); parts.append(item);
             }
             lead.append(parts);
-            if (f.upperBound) lead.append(el("p", "", "Copilot sent some earlier conversation again without reusing what it had already read, so this figure is a maximum."));
-            lead.append(el("p", "", n === 1 ? `Copilot called the model once and re-read ${tokens(f.reread)} it had already processed. Those aren't added.`
-                : `Copilot called the model ${number(n)} times and re-read the conversation each time: ${tokens(f.reread)}, not added.`));
-        } else lead.append(el("p", "usage-lead", `${tokens(u.total - out)} of input in total across ${requests}. Copilot's records for this prompt don't separate what was added from what was re-read.`));
+        } else if (p) lead.append(el("p", "usage-lead", p.reason === "condensed-before"
+            ? "Input: unavailable. Copilot condensed the conversation just before this prompt, so the prompt's own input can't be separated from what it rewrote."
+            : `Input: unavailable. This prompt's first model call sent Copilot's setup and the conversation in full (${tokens(p.resent)}), and WIRE has no record of the call before it, so the prompt's own input can't be separated.`
+                + (p.work ? ` While Copilot worked, ${tokens(p.work)} more came in.` : "")));
+        else lead.append(el("p", "usage-lead", `Input: unavailable. Only sub-agents' model calls were recorded for this prompt: ${tokens(u.total - out)} in total.`));
+        if (p) {
+            const notCounted = [];
+            if (p.input != null && p.cold && p.resent) notCounted.push(`Copilot couldn't reuse its cache, so its first call sent its setup and the conversation again: ${tokens(p.resent)}. They were already in the conversation, so they aren't counted.`);
+            if (p.condensed.length) notCounted.push(`Copilot condensed the conversation ${p.condensed.length === 1 ? "once" : `${number(p.condensed.length)} times`}, from ${number(p.condensed[0].from)} to ${number(p.condensed.at(-1).to)} tokens. That rewrote what it already had, so it adds nothing.`);
+            if (p.own) notCounted.push(`Copilot's own replies, read again by its later calls: ${tokens(p.own)}. They're counted once, in Output.`);
+            if (p.reread !== null) notCounted.push(n === 1 ? `Copilot also re-read ${tokens(p.reread)} it had already processed. Those aren't counted.`
+                : `Each of its ${number(n)} model calls also re-read the conversation: ${tokens(p.reread)} in all. Those aren't counted.`);
+            for (const text of notCounted) lead.append(el("p", "", text));
+        }
         lead.append(el("p", "", u.answer ? `Output: ${tokens(out)}. Final answer ${number(u.answer.output)}, working steps ${number(out - u.answer.output)}.`
             : scenario.usageUnfinished ? `Output: ${tokens(out)}. This exchange stopped before a final answer.` : `Output: ${tokens(out)}.`));
         const guide = helpLink?.("How to read token numbers");
