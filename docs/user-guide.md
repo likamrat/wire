@@ -431,7 +431,7 @@ In this example, the first mail fetch timed out and the second call completed.
 The card shows the recorded reason under **Problem**; the reader adds WIRE's
 interpretation of the timeout.
 
-![An interaction card with a 747-character prompt, 14,200 input and 800 output model tokens, and the timeout for call 1. The reader shows the recorded reason, WIRE's interpretation and the completed call 2.](images/interaction.png)
+![An interaction card with a 747-character prompt, model tokens with a 680-token answer, prompt tokens not reported by Copilot, and the timeout for call 1. The reader shows the recorded reason, WIRE's interpretation and the completed call 2.](images/interaction.png)
 
 ### Calls and results
 
@@ -503,19 +503,32 @@ does not restore previously omitted replies.
 
 ### Tokens and returned text
 
-Alongside **Tools** and **Targets**, **Model tokens** shows the input and output
-tokens the model used for the interaction, for example `Input 66,500  Output 870`,
-**Response in progress**, **No count yet** or **Unavailable**. Input counts everything the model read across the
-interaction's model requests, including context reused from its cache. Output
-counts everything it generated. A line below says what the count covers:
-**Main chat requests only** when it comes from the chat log, or **Includes N
-sub-agent requests** when the Copilot app's usage records include them. Hover
-or focus the value for its meaning. Select
-it, or choose **Tokens** in the reader, for the breakdown or the known reason.
-The reader lists how much input wasn't cached, was read from cache or was
-written to cache, and the input and output of each model request.
+Alongside **Tools** and **Targets**, **Model tokens** shows tokens for this
+prompt and its answer, then a line with the work behind the response, for
+example `3 model requests: 66,500 input, 870 output`.
 
-![The card's Model tokens shows Input 14,200 and Output 800 for main chat requests only. Beside it, the same interaction's Token usage lists 4,000 input tokens not cached, 9,000 read from cache, 1,200 written to cache, 800 output and one model receipt.](images/interaction-tokens.png)
+- **Prompt tokens: Copilot doesn't report these.** Copilot counts tokens per
+  model request, not per message, and every request re-reads the conversation
+  so far, instructions and tool results. No setting or check can add a prompt
+  count. **Prompt size** shows how long the prompt is.
+- **Answer tokens** is the output of the model request that wrote the final
+  answer, for example `Answer tokens: 870`. When WIRE can't tell which request
+  that was, the line says why in its place: the saved history doesn't show it,
+  or Copilot's usage file doesn't say. If the exchange stopped early, it says
+  there was no answer.
+- The line below adds up every model request for this prompt. Input there
+  includes everything each request re-read, often far more than the prompt.
+  Chat-log counts don't include sub-agent requests; counts from the Copilot
+  app's usage records include them and say how many.
+The card can also show **Response in progress**, **No count yet** or
+**No verified token count for this prompt**. Hover or focus the value for its meaning. Select it, or choose
+**Tokens** in the reader, for the breakdown or the known reason. The reader
+repeats the prompt and answer counts, then lists how much input across all
+requests wasn't cached, was read from cache or was written to cache, and the
+input and output of each model request, marking the one that wrote the final
+answer.
+
+![The card's Model tokens shows Prompt tokens: Copilot doesn't report these and Answer tokens: 680, with 2 model requests: 29,300 input, 800 output below. Beside it, the reader's Token usage repeats the prompt and answer counts, then the input not cached, read from cache and written to cache across both requests, and each request with the final answer marked.](images/interaction-tokens.png)
 
 **Response in progress** means WIRE saw Copilot writing the response when it
 last checked; WIRE checks its token count after the response ends. Finished
@@ -543,8 +556,8 @@ Don't add tool operation tokens or the returned-text estimate to the model total
 reader, counts the characters and UTF-8 bytes of the retained original prompt,
 including spaces and Markdown. For example, `東京` is 2 characters (6 bytes).
 Attachments, text the host adds and tool results aren't counted, so prompt
-size isn't a token count, and the prompt's share of the model tokens isn't
-recorded.
+size isn't a token count. Copilot doesn't record a token count for the prompt
+alone.
 
 - **At least** means only part of the prompt was retained.
 - **Not measured** means the original prompt wasn't available.

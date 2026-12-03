@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { firstUsageDays, recordedUsage, usageSummary, usageQuestionGroups } from "../../lib/interaction-usage.mjs";
+import { firstUsageDays, recordedUsage, usageMembers, usageSummary, usageQuestionGroups } from "../../lib/interaction-usage.mjs";
 import { createUsageReading } from "../../web/usage-reading.mjs";
-import { modelRequestKey, responseProgress, retainedReceiptContext, retainedUsage, retainToolTokens, retainUsageReceipt, revisitsUsage, toolTokenReadings, usageMatcherEvents } from "../../lib/usage-receipts.mjs";
+import { modelRequestKey, recoveredUsageStamp, responseProgress, withAnswer, retainedReceiptContext, retainedUsage, retainToolTokens, retainUsageReceipt, revisitsUsage, toolTokenReadings, usageMatcherEvents } from "../../lib/usage-receipts.mjs";
 import { retainInteractionModelMetadata } from "../../lib/interaction-model.mjs";
 import { qualifiedResultPaths } from "../../lib/history.mjs";
 import { indexedUsage, indexedTurnChange, readUsageIndex } from "../../lib/copilot-usage-index.mjs";
@@ -465,6 +465,48 @@ test("an exchange that stopped before a final answer counts every recorded call 
     const sameRun = cut(); sameRun.events.push({ ...unbound.events.at(-2), data:{ ...unbound.events.at(-2).data, origin:"run" } }, next);
     assert.equal(recordedUsage(retainedUsage(sameRun.events,sameRun.record,false)).total,77,"A request-only call under the same run still spent tokens");
     assert.equal(recordedUsage(retainedUsage(usageMatcherEvents(continuingUsageContext(sameRun.events,[sameRun.record],"source",{ contextEvictions:0 })),sameRun.record,false)).total,77);
+});
+test("only the model request that wrote the final answer measures the answer; the prompt has no count of its own", () => {
+    const answered = () => { const run = steeredRun(); run.events.find(e => e.id === "reply-3").data.hasToolRequests = false; return run; };
+    const {events,record} = answered(), calls = retainedUsage(events,record,false), usage = recordedUsage(calls);
+    assert.deepEqual(calls.filter(c => c.answer).map(c => c.apiCallId),["api-3"]);
+    assert.equal(usage.total,66,"Every owned request still counts toward the work behind the response");
+    assert.deepEqual(usage.answer,{step:2,output:3},"The answer is that one request's output, not the sum of all output");
+    const chunked = answered(), last = chunked.events.find(e => e.id === "reply-3");
+    chunked.events.splice(chunked.events.indexOf(last),0,{ ...structuredClone(last), id:"reply-3-reasoning" });
+    assert.deepEqual(recordedUsage(retainedUsage(chunked.events,chunked.record,false)).answer,{step:2,output:3},"Another part of the answer's request is the same charge");
+    chunked.events.find(e => e.id === "reply-3-reasoning").data.hasToolRequests = true;
+    assert.equal(recordedUsage(retainedUsage(chunked.events,chunked.record,false)).answer,null,"A request that also asked for a tool isn't only the answer");
+    const legacy = steeredRun();
+    assert.equal(recordedUsage(retainedUsage(legacy.events,legacy.record,false)).answer,null,"Without a recorded tool-request flag the answer stays unidentified");
+    const stopped = answered(); stopped.events.splice(stopped.events.findIndex(e => e.id === "start-3"));
+    stopped.events.push({ id:"next", type:"user.message", timestamp:new Date(1800000000000).toISOString(), data:{ messageId:"next", wireUsageOrigin:"later", wireDelivery:"idle" } });
+    assert.equal(recordedUsage(retainedUsage(stopped.events,stopped.record,false)).answer,null,"An exchange that stopped early has no answer");
+    const shared = sharedRun();
+    for (const e of shared.events) if (e.id.startsWith("answer-")) e.data.hasToolRequests = false;
+    assert.deepEqual(shared.records.map(r => retainedUsage(shared.events,r,false).filter(c => c.answer).map(c => c.apiCallId)),[["answer-api-1"],["answer-api-2"]],
+        "In a multi-turn chat each prompt's answer is its own request");
+    // A count saved before WIRE identified the answer is the same set of charges.
+    const saved = calls.map(({answer, ...c}) => c), key = Buffer.alloc(32), source = ["s"];
+    assert.equal(recoveredUsageStamp(key,source,{...record,scenarioId:"x",sourceHost:"copilot-app",toolCalls:[]},calls),
+        recoveredUsageStamp(key,source,{...record,scenarioId:"x",sourceHost:"copilot-app",toolCalls:[]},saved));
+    const copy = r => ({ ...record, sourceHost:"copilot-app", scenarioId:r, userPrompt:{ ...record.userPrompt } });
+    const [member] = usageMembers([{ ...copy("a"), usageCalls:calls }, { ...copy("b"), usageCalls:saved }]);
+    assert.equal(member.usage.total,66); assert.equal(member.usage.answer,null,"Copies that disagree only about the answer keep the total, not an answer");
+    const indexed = calls.map(c => ({ ...c, answer:undefined, source:"copilot-usage-index" }));
+    // Reading the chat again adds only the flag, and only to the identical charges.
+    assert.deepEqual(withAnswer(saved,calls),calls);
+    for (const fresh of [calls.map(c => c.answer ? { ...c, tokens:{ ...c.tokens, output:c.tokens.output + 1 } } : c), calls.slice(1), saved])
+        assert.equal(withAnswer(saved,fresh),null);
+    assert.equal(withAnswer(calls,calls),null); assert.equal(withAnswer(indexed,calls),null);
+    assert.equal(recordedUsage(indexed).answer,null,"The app's usage records don't say which request wrote the answer");
+    // A count saved before the answer was marked links it through the measured final answer's own model request.
+    const timed = { ...copy("c"), usageCalls:saved, responseTiming:{ status:"measured", promptEventId:"prompt", finalEventId:"reply-3" },
+        originalModelEvidence:{ version:1, promptEventId:"prompt", ambiguous:false, responses:["reply-1","reply-2","reply-3"].map((eventId,i) => ({ eventId, apiCallId:`api-${i+1}` })) } };
+    assert.deepEqual(usageMembers([timed])[0].usage.answer,{step:2,output:3});
+    for (const change of [{ responseTiming:{ status:"unavailable" } }, { originalModelEvidence:{ ...timed.originalModelEvidence, ambiguous:true } },
+        { responseTiming:{ ...timed.responseTiming, finalEventId:"reply-9" } }, { usageCalls:indexed }])
+        assert.equal(usageMembers([{ ...timed, ...change }])[0].usage.answer,null);
 });
 test("successive compactions of a run-linked exchange and its nesting marker never yield a smaller exact total", () => {
     for (const nested of [false, true]) {

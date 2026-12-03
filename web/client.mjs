@@ -749,6 +749,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     const requestContext = createRequestContext();
     const callInvestigation = createCallInvestigation(requestContext.compare);
     let detailOwner = "page";
+    const missingTokenChips = new Set();
     let collection, collectionSettings, sourceSettings, firstConnection, recorderUI, accountUI, accountProfile, microsoftProfile, collectionBusy = false, collectionReadError = "", collectionReadReason = "", connectionNeedsSnapshot = false, pollTimer, pageInactive = false;
     const privateObjectUrls = new Set();
     function privateObjectUrl(bytes) {
@@ -6870,26 +6871,38 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         if (!reportPicker && (scenario.usage || ["copilot-app", "copilot-app-chat"].includes(scenario.sourceHost))) {
             const u = scenario.usage, input = u && u.total - u.tokens.output, progress = !u ? scenario.usageProgress : null;
             const writing = progress?.state === "writing", seen = progress?.state === "seen", clock = progress ? time.formatTime(progress.at, workspaceState.scope.timeContext) : "";
-            const label = u ? "" : writing ? "Response in progress" : seen ? "No count yet" : "Unavailable";
+            const label = u ? "" : writing ? "Response in progress" : seen ? "No count yet" : "No verified token count for this prompt";
+            // Offer a check only when the reader will show one for this prompt.
+            const offersCheck = () => !u && !progress && sourceCollection.copilotOnly && Boolean(collectionSettings?.chatLogControl(scenario)?.label);
+            const check = offersCheck();
             const link = open(label, "usage", target, "card-evidence-link usage-chip" + (u ? "" : progress ? " usage-pending" : " usage-missing"));
-            const help = u ? "Model tokens for this interaction\nInput counts everything the model read across this interaction's model requests, including context reused from its cache. Output counts everything it generated."
+            const k = scenario.usageSubagentCalls, t = u && assessmentFactories.promptAnswer(scenario);
+            // The prompt/answer pair leads; the summed work of every model request stays a labeled secondary line.
+            const processing = u && `${t.requests}${scenario.usageBasis === "copilot-usage-index" && k ? `, ${count(k)} by ${k === 1 ? "a sub-agent" : "sub-agents"}` : ""}: ${count(input)} input, ${count(u.tokens.output)} output`;
+            const help = u ? `Model tokens for this prompt\nPrompt tokens: Copilot counts tokens per model request, not per prompt, so there's no prompt count.\nAnswer tokens: ${t.answerShort}\nThe line below adds up all model requests behind this response, mostly re-read context. Select for details.`
                 : writing ? `Response in progress\nWIRE saw Copilot writing this response at ${clock}, when it last checked. WIRE checks its token count after the response ends.`
                 : seen ? `No count yet\nWIRE last saw Copilot writing this response at ${clock} and hasn't seen it end. There's no token count to show yet.`
-                : "Tokens unavailable\nNo model token total was verified for this interaction. This is not a measured zero.";
-            const k = scenario.usageSubagentCalls;
-            // Chat-log totals evidence only the main chat's requests; app usage records include any sub-agent rows.
-            const coverage = !u ? null : scenario.usageBasis === "copilot-usage-index"
-                ? k ? `Includes ${count(k)} sub-agent ${k === 1 ? "request" : "requests"}` : null : "Main chat requests only";
-            link.setAttribute("aria-label", u ? `Model tokens: input ${count(input)}, output ${count(u.tokens.output)}${coverage ? `. ${coverage}` : ""}. Show token details`
-                : `Model tokens: ${label}. Show token details`);
+                : "No verified token count\nWIRE couldn't verify the model token total for this prompt. This is not a measured zero. Select to see why.";
+            // Say what opening the reader shows; an unlabeled arrow doesn't.
+            const next = u ? "See how these were counted" : progress ? "See details" : check ? "See why and what to check" : "See why";
+            link.setAttribute("aria-label", u ? `Model tokens: prompt tokens, ${t.cardPrompt}; answer tokens, ${typeof t.cardAnswer === "number" ? count(t.cardAnswer) : t.cardAnswer}. ${processing}. ${next}`
+                : `Model tokens: ${label}. ${next}`);
             link.setAttribute("aria-description", help);
-            if (u) {
-                const line = el("span", "usage-chip-line");
-                line.append(assessmentFactories.tokenPair(el, input, u.tokens.output), ux.icon("forward"));
-                const body = el("span", "usage-chip-body"); body.append(line);
-                if (coverage) body.append(" ", el("span", "usage-chip-note", coverage));
-                link.append(body);
-            } else link.append(ux.icon("forward"));
+            const action = el("span", "usage-chip-line usage-chip-action"), actionText = el("span", "", next);
+            action.append(actionText, ux.icon("forward"));
+            // Settings can report later whether this prompt has a check; the card follows the reader.
+            if (!u && !progress) missingTokenChips.add(() => {
+                if (!link.isConnected) return false;
+                const words = offersCheck() ? "See why and what to check" : "See why";
+                setText(actionText, words); link.setAttribute("aria-label", `Model tokens: ${label}. ${words}`);
+                return true;
+            });
+            const body = el("span", "usage-chip-body");
+            const pair = u && assessmentFactories.cardTokens(el, t);
+            if (u) body.append(pair,
+                " ", el("span", "usage-chip-note", processing), " ", action);
+            else body.append(el("span", "usage-chip-status", label), " ", action);
+            link.replaceChildren(body);
             ux.tooltip(link, help, { tone: "chart" });
             const field = el("div", "card-identity-field"), items = el("dd", "card-identity-values");
             items.append(link); field.append(el("dt", "", "Model tokens"), items); identities.append(field);
@@ -7230,7 +7243,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const selectedScenario = context.groups.find(group => group.relation === "selected").scenario;
         const selectedOrdinals = requestContext.actionOrdinals(selectedScenario);
         assessmentFactories.usageReading(el, usageSection.body, selectedScenario, at => time.formatTime(at, workspaceState.scope.timeContext),
-            call => results.callLabel(selectedOrdinals.get(call)), screenModelName);
+            call => results.callLabel(selectedOrdinals.get(call)), screenModelName, ux.problemMessage);
         if (sourceCollection.copilotOnly && collectionSettings) {
             const help = el("p", "usage-context");
             help.id = "readerChatCountHelp";
@@ -7240,8 +7253,17 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 const lostFocus = !control?.label && document.activeElement === opener;
                 opener.hidden = !control?.label; setText(opener, control?.label ?? "");
                 help.hidden = !control?.help; setText(help, control?.help ?? "");
+                // A missing count's message names the check as its next step, with the check beside it.
+                const missing = usageSection.body.querySelector(".problem-message[data-usage-gap]"), step = missing?.querySelector(".problem-message-next");
+                if (missing) {
+                    step.dataset.fallback ??= step.textContent;
+                    setText(step, control?.help ?? step.dataset.fallback);
+                    help.hidden = true;
+                    if (opener.parentNode !== missing) { opener.classList.add("problem-message-action"); missing.append(opener); }
+                }
                 if (opener.hidden || help.hidden) opener.removeAttribute("aria-describedby");
                 else opener.setAttribute("aria-describedby", help.id);
+                if (step && !opener.hidden && control?.help) opener.setAttribute("aria-describedby", step.id ||= "readerChatCountNext");
                 if (lostFocus) {
                     const heading = usageSection.element.querySelector("h2");
                     heading.tabIndex = -1; heading.focus({ preventScroll: true });
@@ -10551,7 +10573,10 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         setText($("collectionCoveragePending"), c?.pending
             ? `${count(c.pending)} ${c.pending === 1 ? "chat is" : "chats are"} awaiting or still importing history; some may already be readable.` : "");
         $("collectionCoveragePending").hidden = Boolean(nativeControl) || !c?.pending;
-        if (collectionSettings.receive(status, publication)) syncReaderChatCheck?.();
+        if (collectionSettings.receive(status, publication)) {
+            syncReaderChatCheck?.();
+            for (const refresh of missingTokenChips) if (!refresh()) missingTokenChips.delete(refresh);
+        }
         if (sourceCollection.controlsActive) sourceSettings?.receive(status.sourceAware, publication);
         if (sourceCollection.active) {
             const native = workspaceState.evidence?.nativeRead;

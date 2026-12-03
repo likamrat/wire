@@ -21,6 +21,8 @@ import { chromium, expect } from "@playwright/test";
 import { startServer } from "../../lib/server.mjs";
 import { createExportController } from "../../lib/export.mjs";
 import { createRecordedResults } from "../../web/recorded-results.mjs";
+import { usageMembers } from "../../lib/interaction-usage.mjs";
+import { usageCharges } from "../../lib/usage-receipts.mjs";
 
 const sourceId = "22222222-2222-4222-8222-222222222222";
 const budgets = { maxInputBytes: TAIL_LIMITS.chunkBytes, maxOutputBytes: 16384 };
@@ -307,6 +309,63 @@ test("a Work IQ connector failure too large to read keeps its failed outcome, no
     assert.deepEqual(call.apiResults, []);
     assert.equal(createRecordedResults({ screen: true }).failureReason(call), "Error details exceeded the saving limit");
     assert.doesNotMatch(JSON.stringify(state.evidence), /EXCLUDED_BODY_/);
+});
+
+// Invented copy of a counted prompt whose Work IQ blob result was too large to save, read before WIRE recorded
+// which model request wrote the answer. Reviewing saved calls restores the result and names the answer, nothing else.
+test("reviewing saved calls restores a large blob result and identifies a counted prompt's answer without changing its total", async t => {
+    const source = sourceEvents(), at = Date.parse(source.start.timestamp);
+    const time = ms => new Date(at + ms).toISOString(), link = { originatingMessageId: "message", interactionId: "run", model: "recorded-model" };
+    const prompt = source.events.find(e => e.id === "prompt");
+    prompt.data = { ...prompt.data, messageId: "message", interactionId: "run", source: "user" };
+    const receipt = (id, apiCallId, n, input, read, write, output) => ({ id, type: "session.usage_record", timestamp: time(2030 + n),
+        data: { usage: { apiCallId, interactionId: "run", model: "recorded-model", inputTokens: input, cacheReadTokens: read, cacheWriteTokens: write,
+            outputTokens: output, accounting: { sourceSessionId: sourceId, sequence: n, usageId: apiCallId } } } });
+    source.events.splice(source.events.indexOf(source.start), 0, { id: "request", type: "assistant.message", timestamp: time(0.5),
+        data: { ...link, apiCallId: "request-api", turnId: "turn", content: "", toolRequests: [{ toolCallId: "call" }] } });
+    source.events.push({ id: "answer", type: "assistant.message", timestamp: time(2025),
+        data: { ...link, apiCallId: "answer-api", turnId: "turn", phase: "final_answer", content: "Invented answer.", toolRequests: [] } },
+    { id: "end", type: "assistant.turn_end", timestamp: time(2026), data: { turnId: "turn" } },
+    receipt("receipt-1", "request-api", 1, 55000, 33000, 21900, 47), receipt("receipt-2", "answer-api", 2, 56500, 55100, 1350, 311));
+    const app = await installation(t, source);
+    for (let n = 0; n < 5; n++) if (!(await app.collector.collectNow()).metrics.backlogBytes) break;
+    await app.collector.setEnabled(true);
+    await app.collector.close();
+    const counted = (await loadBoardState(app.context)).evidence.find(r => r.usageCalls?.length);
+    assert.deepEqual(counted.usageCalls.map(c => [c.apiCallId, c.answer === true]), [["request-api", false], ["answer-api", true]]);
+    // As saved before the answer was recorded, with the blob result missing and no measured response time.
+    const charges = usageCharges(counted.usageCalls);
+    const { importCoverage } = await loadBoardState(app.context);
+    await replaceEvidence(app.context, records => ({ records: records.map(r => r.scenarioId !== counted.scenarioId ? r : { ...r,
+        usageCalls: charges, responseTiming: { schemaVersion: 1, status: "unavailable", reason: "history-gap" },
+        toolCalls: r.toolCalls.map(c => ({ ...c, reportedOutcome: "unknown", toolSucceeded: null, completionEventId: null, completedAt: null, durationMs: null })) }), importCoverage }));
+    const saved = (await loadBoardState(app.context)).evidence.find(r => r.scenarioId === counted.scenarioId);
+    const [before] = usageMembers([saved]);
+    assert.equal(before.usage.answer, null, "Nothing in the saved record identifies the answer");
+    let runtime, access, panel;
+    const post = async (url, input, auth = panel) => {
+        const origin = new URL(runtime.url).origin, res = await fetch(origin + url, { method: "POST",
+            headers: { Origin: origin, "Content-Type": "application/json", "X-Wire-Session-Protocol": "1", ...(auth ? { "X-Board-Capability": auth } : {}) },
+            body: JSON.stringify(input) });
+        const body = await res.json(); assert.equal(res.status, 200, JSON.stringify(body)); return body;
+    };
+    try {
+        runtime = await startServer(app.context, createExportController(app.context), { port: 0, collector: { timers: false },
+            createAccess: async () => access = await createCopilotRuntimeAccess(app.context) });
+        panel = (await post("/api/session", {}, null)).capability;
+        const day = source.start.timestamp.slice(0, 10), scope = { sourceSessionIds: [sourceId], from: day, to: day,
+            timeContext: { timeZone: "UTC", locale: "en-US" }, restorePrompts: false, correctExisting: true };
+        const preview = await post("/api/recollection/preview", scope);
+        assert.equal(preview.counts.verifiedCompletions, 1);
+        assert.equal((await post("/api/recollection/confirm", { operationId: preview.operationId, confirmed: true })).phase, "complete");
+    } finally { await runtime?.close(); await access?.close(); }
+    const after = (await loadBoardState(app.context)).evidence.find(r => r.scenarioId === counted.scenarioId);
+    assert.equal(after.toolCalls[0].completionEventId, "completion", "The blob result is restored");
+    assert.deepEqual(usageCharges(after.usageCalls), charges, "Ownership, receipts and amounts are unchanged");
+    assert.deepEqual(after.usageCalls.filter(c => c.answer).map(c => c.apiCallId), ["answer-api"]);
+    const [member] = usageMembers([after]);
+    assert.equal(member.usage.total, before.usage.total);
+    assert.deepEqual(member.usage.answer, { step: 1, output: 311 });
 });
 
 test("ordinary collection qualifies the complete source hook chain without retaining omitted payloads", async t => {

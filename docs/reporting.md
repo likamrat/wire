@@ -240,6 +240,9 @@ The author breakdown uses those same eligible interactions, with Sender unclear
 kept separate. **View ranked interactions** opens the exact included records,
 including ones without a verified count. Recorded zero is not missing usage.
 Nothing estimates unrecorded tokens or billed spend.
+Each interaction's count adds up all its model requests, including the
+conversation, instructions and tool results each request re-read, so it's the
+work behind the response, not the size of the prompt or the answer.
 JSON-only token overviews need an updated WIRE reader. To read the full result
 with older software, include HTML or PDF in **Formats** and open that saved file.
 

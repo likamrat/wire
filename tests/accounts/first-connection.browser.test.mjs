@@ -755,7 +755,7 @@ test(`Check this chat log ${kind} a saved large Work IQ result`, { timeout: 3000
     if (consecutive || anotherStep) {
         if (anotherStep) {
             await page.goto("about:blank"); await restart(); await page.goto(runtime.url); await ready(page); await navigateMain(page, "analyze");
-            const counted = page.locator("#activityList").getByRole("link", { name: /^Model tokens: input/ });
+            const counted = page.locator("#activityList").getByRole("link", { name: /^Model tokens: prompt/ });
             await expect(counted).toHaveCount(1); await expect.poll(() => tokenPairTotal(counted)).toBe(45);
         }
         const [after] = (await loadBoardState(context)).evidence;
@@ -1608,7 +1608,7 @@ async function tokenRecordChat(t, { repeatedSteering = false, twoRequestsInRound
     const tokens = async total => {
         await refresh();
         const field = page.locator("#activityList").getByRole("link", { name: /^Model tokens:/ });
-        if (total === "Unavailable") await expect(field).toHaveText(total);
+        if (total === "Unavailable") await expect(field).toHaveText("No verified token count for this prompt See why and what to check");
         else await expect.poll(() => tokenPairTotal(field)).toBe(total);
         await field.click();
         const reading = page.getByRole("dialog", { name: "Interaction" }).getByRole("region", { name: "Token usage" });
@@ -1687,9 +1687,9 @@ test("Copilot's token records start on for a new source but stay unread until ap
 
     await later(20000);
     const counted = await tokens(11400);
-    assert.match(counted, /^Input tokens 11,000 Output tokens 400 Across 2 model requests/);
-    await expect(page.locator("#activityList .usage-chip .token-pair")).toHaveText("Input 11,000 Output 400");
-    await expect(page.locator("#activityList .usage-chip-note")).toHaveCount(0, { message: "App usage records with no sub-agent rows need no coverage note" });
+    assert.match(counted, /^Prompt tokens: Copilot doesn't report these Answer tokens: Copilot's usage file doesn't say which request wrote it .*Copilot's usage file lists each model request's tokens but not which request wrote the answer.*Input tokens 11,000 Output tokens 400 Across 2 model requests/);
+    await expect(page.locator("#activityList .usage-chip .usage-measures")).toHaveText("Prompt tokens: Copilot doesn't report these Answer tokens: Copilot's usage file doesn't say which request wrote it");
+    await expect(page.locator("#activityList .usage-chip-note")).toHaveText("2 model requests: 11,000 input, 400 output");
     assert.match(counted, /counted from the Copilot app's own usage records/);
 
     await navigateMain(page, "settings"); await openSourceEditor(page);
@@ -1877,7 +1877,7 @@ test("Call details attributes model usage only to tools the model could have sta
     }
     assert.deepEqual(record.usageCalls.find(c => c.apiCallId === "lookup").linkedToolStarts, [events.find(e => e.type === "tool.execution_start" && e.data.toolCallId === "same-turn").id]);
     await page.locator("#closeContextSidebar").click();
-    await page.locator("#activityList .request-row").filter({ hasText: other }).getByRole("link", { name: /^Model tokens: Unavailable/ }).click();
+    await page.locator("#activityList .request-row").filter({ hasText: other }).getByRole("link", { name: /^Model tokens: No verified token count/ }).click();
     const reader = page.locator("[data-reader-section=usage]");
     await expect(reader).toContainText("The model request was recorded after the Work IQ call started.");
     await reader.getByRole("button", { name: "Check this chat log" }).click();
@@ -1935,7 +1935,7 @@ test("Check this chat log reads Copilot's token records only once approved and s
     const dialog = page.locator("#usageCountDialog"), boundary = page.locator("#usageCountBoundary");
     const opener = async prompt => {
         await refresh();
-        await page.locator("#activityList .request-row").filter({ hasText: prompt }).getByRole("link", { name: /^Model tokens: Unavailable/ }).click();
+        await page.locator("#activityList .request-row").filter({ hasText: prompt }).getByRole("link", { name: /^Model tokens: No verified token count/ }).click();
         return page.locator("[data-reader-section=usage]").getByRole("button", { name: "Check this chat log" });
     };
     const text = "Summarize the invented launch notes.", before = await loadBoardState(context);
@@ -2026,9 +2026,9 @@ test("a delegated charge cannot be credited to a prompt recorded the following d
     await expect(dialog).toContainText("12,300 tokens"); assert.deepEqual((await loadBoardState(context)).evidence, before.evidence);
     await dialog.getByRole("button", { name: "Count 1 interaction", exact: true }).click(); await expect(dialog).toContainText("Tokens counted");
     await dialog.getByRole("button", { name: "Close", exact: true }).click();
-    assert.match(await tokens(12300), /^Input tokens 11,800 Output tokens 500 Across 3 model requests, including 1 by a sub-agent, counted from the Copilot app's own usage records/);
-    await expect(page.locator("#activityList .usage-chip .token-pair")).toHaveText("Input 11,800 Output 500");
-    await expect(page.locator("#activityList .usage-chip-note")).toHaveText("Includes 1 sub-agent request");
+    assert.match(await tokens(12300), /Input tokens 11,800 Output tokens 500 Across 3 model requests, including 1 by a sub-agent, counted from the Copilot app's own usage records/);
+    await expect(page.locator("#activityList .usage-chip .usage-measures")).toHaveText("Prompt tokens: Copilot doesn't report these Answer tokens: Copilot's usage file doesn't say which request wrote it");
+    await expect(page.locator("#activityList .usage-chip-note")).toHaveText("3 model requests, 1 by a sub-agent: 11,800 input, 500 output");
     setChargeTime(previousDay); await later(40000);
     assert.ok((await tokens("Unavailable")).includes(reason));
     const [after] = (await loadBoardState(context)).evidence;
@@ -2586,7 +2586,7 @@ test("each approved source shows Running or Paused with its own switch; a found 
     await tokens.click(); await ready(page);
     await expect(page.locator("#activityList .request-row")).toHaveCount(1);
     await expect(page.locator("#activityList .request-row")).toContainText("Read the invented CLI schedule.");
-    const counted = page.locator("#activityList").getByRole("link", { name: /^Model tokens: input/ });
+    const counted = page.locator("#activityList").getByRole("link", { name: /^Model tokens: prompt/ });
     await expect(counted).toHaveCount(1); await expect.poll(() => tokenPairTotal(counted)).toBe(43);
     await page.goBack(); await ready(page);
     await expect(windows.locator(".source-run-state")).toHaveText("Collection paused");
@@ -2621,7 +2621,7 @@ for (const observed of ["while Copilot writes", "read once", "after another exch
     };
     const append = events => appendFile(log, events.map((e, n) => JSON.stringify(at(e, 300 + n))).join("\n") + "\n");
     const read = async (name, sentence, check) => {
-        await expect(chip()).toHaveAccessibleName(`Model tokens: ${name}. Show token details`);
+        await expect(chip()).toHaveAccessibleName(name === "Unavailable" ? "Model tokens: No verified token count for this prompt. See why and what to check" : `Model tokens: ${name}. See details`);
         await chip().click();
         if (sentence) await expect(reader).toContainText(sentence);
         await expect(reader.getByRole("button", { name: "Check this chat log" })).toHaveCount(check ? 1 : 0);
@@ -2644,7 +2644,7 @@ for (const observed of ["while Copilot writes", "read once", "after another exch
         return;
     }
     await append(more); await refresh();
-    await expect(chip()).toHaveText("Response in progress");
+    await expect(chip()).toHaveText("Response in progress See details");
     await read("Response in progress", "WIRE saw Copilot writing this response at", false);
     // Nothing new, or only another exchange's entry, is no evidence that the response ended or that it is still being written.
     await refresh();
