@@ -271,6 +271,35 @@ test("Check chats for missing calls names the matching rule a large result broke
     assert.deepEqual(preview.stillMissing.map(({ outcome, unreadable, reasons }) => [outcome, unreadable, reasons]), [["unreadable", 1, ["invalid-identity"]]]);
 });
 
+// The shape newer Copilot writes: readOnly on the start, the MCP request's _meta in preMcpToolCall and the call's id in
+// postToolUse. Each was refused as an unknown field (start-fields, then hook-input-fields) on real Dec 2 chats.
+const newerCopilot = source => {
+    source.start.data.readOnly = true;
+    source.hooks[2].data.input._meta = { progressToken: "invented-progress" };
+    source.hooks[4].data.input.toolCallId = "call";
+    return source;
+};
+test("a large Work IQ result in the newer Copilot shape keeps its outcome, and Check chats restores it", async t => {
+    let app = await installation(t, newerCopilot(sourceEvents({ server: "cc-invented" })), { managed: true });
+    const collected = (await finish(app)).call;
+    assert.equal(collected.reportedOutcome, "succeeded");
+    const { preview } = await previewSavedCalls(app, collected);
+    assert.equal(preview.counts.verifiedCompletions, 1, JSON.stringify(preview.stillMissing));
+    // Still only a flag, an object and this call: anything else is refused and named.
+    for (const [change, rejection] of [
+        [s => { s.start.data.readOnly = "invented-scope"; }, { reason: "target-not-incomplete", rule: "start-fields", fields: ["data.readOnly"] }],
+        [s => { s.hooks[2].data.input._meta = "invented"; }, { reason: "unresolved-parent-chain", rule: "hook-input-format", hookType: "preMcpToolCall", fields: ["data.input._meta"] }],
+        [s => { s.hooks[4].data.input.toolCallId = "another-call"; }, { reason: "unresolved-parent-chain", rule: "hook-call-mismatch", hookType: "postToolUse" }],
+    ]) {
+        const source = newerCopilot(sourceEvents({ server: "cc-invented" }));
+        change(source);
+        app = await installation(t, source, { managed: true });
+        const refused = (await finish(app)).call;
+        assert.equal(refused.reportedOutcome, "unknown");
+        assert.deepEqual((await previewSavedCalls(app, refused)).preview.stillMissing.map(m => [m.outcome, m.rejection]), [["unmatched", rejection]]);
+    }
+});
+
 test("Check chats for missing calls reads an app chat's saved calls past 32 MiB in continued steps", { timeout: 120000 }, async t => {
     const source = sourceEvents({ server: "cc-invented" });
     // About 35 MiB of other entries before the call, so its result lies past one step's 32 MiB.

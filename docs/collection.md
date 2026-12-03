@@ -380,6 +380,11 @@ chronology.
 
 - Missing hook turn fields aren't a general scope exception.
 - Hook payloads aren't retained.
+- Newer Copilot versions add a `readOnly` flag to the call's start, the MCP
+  request's `_meta` object to the `preMcpToolCall` input and the call's ID to
+  the `postToolUse` input. WIRE accepts them only as a boolean, an object it
+  neither keeps nor compares, and this call's own ID. Any other new field still
+  refuses the match, and **Check chats for missing calls** names it.
 - Hook success flags don't establish tool success, and tool completion doesn't
   establish application or task success.
 
