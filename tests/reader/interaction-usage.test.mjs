@@ -366,6 +366,7 @@ test("reading a chat's log from its start finds each prompt's call before it, a 
     assert.deepEqual(read(round), { input: 9000, at: "2026-12-02T00:00:00.000Z" });
     assert.deepEqual(read([...round, raw("assistant.turn_start", {}, { agentId: "w" }), receipt(70000, { agentId: "w" })]).input, 9000, "Sub-agents keep their own conversations");
     assert.equal(read([...round, raw("assistant.turn_start", {})]), null, "A later round without a receipt");
+    assert.deepEqual(read([raw("assistant.turn_start", {}), ...round]).input, 9000, "An earlier round that never got a receipt doesn't hide later calls");
     assert.deepEqual(read([...round, raw("assistant.turn_start", {}), receipt(0)]).input, 9000, "A receipt with no input wasn't sent the conversation");
     assert.equal(read([...round, raw("wire.history_gap", {})]), null, "Missing history");
 });test("the index reader tells an absent index from one it cannot read", async t => {
