@@ -2578,7 +2578,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         },
     });
     recollectionUI = assessmentFactories.mountRecollection({ api, createCalendar: assessmentFactories.createDateRangeCalendar, time, timeContext: () => viewerTime, search: localSearch, ux, searchFields,
-        describe: assessmentFactories.describeRecollection,
+        describe: assessmentFactories.describeRecollection, explainCheck: { rejection: results.checkRejection, reasons: results.unreadableReasons },
         offerVerifiedRecords: () => collection?.recollection?.exactRecordsAvailable === true,
         canAct: recollectionGuard,
         onNotice: message => announce(message, "error"),

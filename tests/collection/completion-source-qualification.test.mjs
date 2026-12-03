@@ -212,6 +212,83 @@ test("enforced opt-in correction verifies historical completion and diagnostic m
     } finally { await browser?.close(); await runtime?.close(); await access?.close(); }
 });
 
+// Saves the call without its result, as an older WIRE would have, then runs Check chats for missing calls on its day
+// through the normal API. Reading steps continue until the preview is ready; Confirm is never sent.
+async function previewSavedCalls(app, collected, { confirm = false } = {}) {
+    await app.collector.setEnabled(true);
+    await app.collector.close();
+    const initial = await loadBoardState(app.context);
+    await replaceEvidence(app.context, records => ({ records: records.map(record => ({ ...record, toolCalls: record.toolCalls.map(({ failureEvidence: _f, ...call }) => ({
+        ...call, reportedOutcome: "unknown", toolSucceeded: null, completionEventId: null, completedAt: null, durationMs: null })) })),
+    importCoverage: initial.importCoverage }));
+    let access, runtime;
+    try {
+        runtime = await startServer(app.context, createExportController(app.context), { port: 0, collector: { timers: false },
+            createAccess: async () => access = await createCopilotRuntimeAccess(app.context) });
+        const origin = new URL(runtime.url).origin;
+        const post = async (url, input, auth) => {
+            const res = await fetch(origin + url, { method: "POST", body: JSON.stringify(input), headers: { Origin: origin,
+                "Content-Type": "application/json", "X-Wire-Session-Protocol": "1", ...(auth ? { "X-Board-Capability": auth } : {}) } });
+            const body = await res.json(); assert.equal(res.status, 200, JSON.stringify(body)); return body;
+        };
+        const panel = (await post("/api/session", {})).capability, day = collected.startedAt.slice(0, 10), steps = [];
+        let preview = await post("/api/recollection/preview", { sourceSessionIds: [sourceId], from: day, to: day,
+            timeContext: { timeZone: "UTC", locale: "en-US" }, restorePrompts: false, correctExisting: true }, panel);
+        while (preview.phase === "reading") {
+            steps.push(preview.progress);
+            preview = await post("/api/recollection/preview", { operationId: preview.operationId, continuation: preview.continuation }, panel);
+        }
+        if (!confirm) {
+            await post("/api/recollection/cancel", { operationId: preview.operationId }, panel);
+            return { preview, steps };
+        }
+        let result = await post("/api/recollection/confirm", { operationId: preview.operationId, confirmed: true }, panel);
+        while (result.phase === "verifying") {
+            steps.push(result.progress);
+            result = await post("/api/recollection/confirm", { operationId: result.operationId, continuation: result.continuation }, panel);
+        }
+        return { preview, steps, result };
+    } finally { await runtime?.close(); await access?.close(); }
+}
+
+test("Check chats for missing calls names the matching rule a large result broke and why entries couldn't be read", async t => {
+    // A field Copilot might add to a small hook entry: the result is read but can't be tied to its call.
+    let source = sourceEvents({ server: "cc-invented" });
+    source.hooks[0].data.input.transcriptPath = "PRIVATE_PATH";
+    let app = await installation(t, source, { managed: true });
+    let collected = (await finish(app)).call;
+    assert.equal(collected.reportedOutcome, "unknown");
+    let { preview } = await previewSavedCalls(app, collected);
+    assert.deepEqual(preview.stillMissing.map(({ outcome, rejection }) => [outcome, rejection]), [["unmatched",
+        { reason: "unresolved-parent-chain", rule: "hook-input-fields", hookType: "preToolUse", fields: ["data.input.transcriptPath"] }]]);
+    assert.doesNotMatch(JSON.stringify(preview), /PRIVATE_PATH/);
+    // A completion WIRE can't project names the refusal instead of a bare count.
+    source = sourceEvents({ server: "cc-invented" });
+    source.completion.data.interactionId = "invalid/scope";
+    app = await installation(t, source, { managed: true });
+    collected = (await finish(app)).call;
+    ({ preview } = await previewSavedCalls(app, collected));
+    assert.deepEqual(preview.stillMissing.map(({ outcome, unreadable, reasons }) => [outcome, unreadable, reasons]), [["unreadable", 1, ["invalid-identity"]]]);
+});
+
+test("Check chats for missing calls reads an app chat's saved calls past 32 MiB in continued steps", { timeout: 120000 }, async t => {
+    const source = sourceEvents({ server: "cc-invented" });
+    // About 35 MiB of other entries before the call, so its result lies past one step's 32 MiB.
+    source.events.splice(1, 0, ...Array.from({ length: 37 }, (_, i) => ({ id: `padding-${i}`, type: "session.info",
+        timestamp: source.events[0].timestamp, data: { message: "x".repeat(1000000) } })));
+    const app = await installation(t, source, { managed: true });
+    for (let n = 0; n < 20 && (await app.collector.collectNow()).metrics.backlogBytes; n++);
+    const collected = (await finish(app)).call;
+    assert.equal(collected.reportedOutcome, "succeeded");
+    const { preview, steps, result } = await previewSavedCalls(app, collected, { confirm: true });
+    assert.equal(steps.length, 2, "One more step reads the rest of the chat, in Preview and again on Confirm");
+    assert.ok(steps[0].remainingBytes > 0);
+    assert.equal(preview.counts.verifiedCompletions, 1, JSON.stringify(preview.stillMissing));
+    assert.deepEqual(preview.stillMissing, []);
+    assert.equal(result.phase, "complete", JSON.stringify(result));
+    assert.deepEqual((await loadBoardState(app.context)).evidence.flatMap(r => r.toolCalls)[0], collected);
+});
+
 const largeFailure = source => {
     source.completion.data = { toolCallId: "call", turnId: "turn", success: false, error: { code: "failure",
         message: "MCP server 'cc-invented': " + JSON.stringify({ results: [{ statusCode: 200, data: "EXCLUDED_BODY_" + "x".repeat(1100000) }] }) } };

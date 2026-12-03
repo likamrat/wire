@@ -224,6 +224,27 @@ test("each call without a usable result says what happened, why and what to do, 
     await capture("reader-checked-light");
     await chooseTheme(page, "dark");
     await capture("reader-checked-dark");
+    // A check of the chat whose result can't be matched names what differed, after Confirm.
+    const origin = new URL(runtime.url).origin;
+    const post = async (url, input, auth) => {
+        const res = await fetch(origin + url, { method: "POST", body: JSON.stringify(input), headers: { Origin: origin,
+            "Content-Type": "application/json", "X-Wire-Session-Protocol": "1", ...(auth ? { "X-Board-Capability": auth } : {}) } });
+        const body = await res.json(); assert.equal(res.status, 200, JSON.stringify(body)); return body;
+    };
+    const panel = (await post("/api/session", {})).capability, day = call("call-8").startedAt.slice(0, 10);
+    const checked = await post("/api/recollection/preview", { sourceSessionIds: [chats.unmatched.id], from: day, to: day,
+        timeContext: { timeZone: "UTC", locale: "en-US" }, restorePrompts: false, correctExisting: true }, panel);
+    assert.deepEqual(checked.stillMissing.map(({ outcome, rejection }) => [outcome, rejection]),
+        [["unmatched", { reason: "unresolved-parent-chain", rule: "parent-not-found", hop: 1 }]]);
+    assert.equal((await post("/api/recollection/confirm", { operationId: checked.operationId, confirmed: true }, panel)).phase, "complete");
+    await page.goto(runtime.url);
+    await page.locator('#workspace[aria-busy="false"]').waitFor();
+    await expect(problemOf(unmatched)).toContainText("but a step Copilot recorded between the call and its result isn’t in the chat’s history (parent-not-found), so WIRE didn’t use it.");
+    for (const theme of ["light", "dark"]) {
+        await chooseTheme(page, theme);
+        await unmatched.scrollIntoViewIfNeeded();
+        if (shots) await unmatched.screenshot({ path: path.join(shots, `card-unmatched-checked-${theme}.png`) });
+    }
     assert.deepEqual(errors, []);
     } finally { await browser.close(); await runtime.close(); await access?.close(); }
 });

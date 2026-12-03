@@ -103,18 +103,19 @@ export const recollectionStyles = `
 `;
 
 // Serialized into the page; dependencies stay inside the mount function.
-export function mountRecollection({ api, createCalendar, time, timeContext, search, pageSources, ux, searchFields, describe, canAct, onChanged, onNotice, onCommitted, offerVerifiedRecords }) {
-    // Why each saved call is still missing, from what this check read. Counts and field names only.
+export function mountRecollection({ api, createCalendar, time, timeContext, search, pageSources, ux, searchFields, describe, canAct, onChanged, onNotice, onCommitted, offerVerifiedRecords, explainCheck }) {
+    // Why each saved call is still missing, from what this check read. Counts, rules and field names only.
     function stillMissingWhy(rows) {
         if (!Array.isArray(rows) || !rows.length) return "";
         const found = new Map();
         for (const row of rows) found.set(row.outcome, [...found.get(row.outcome) ?? [], row]);
         const n = list => list.length.toLocaleString();
+        const causes = list => [...new Set(list.map(row => explainCheck?.rejection?.(row.rejection)).filter(Boolean))];
         const phrase = { "not-found": list => `Copilot didn't record ${list.length === 1 ? "1 result" : `${n(list)} results`}`,
             "entry-limit": list => `${n(list)} may be in entries over 24 MiB, more than WIRE reads`,
             "unknown-fields": list => `${n(list)} may be in entries with fields WIRE doesn't recognize (${[...new Set(list.flatMap(row => row.fields ?? []))].join(", ")})`,
-            unmatched: list => `${n(list)} didn't match ${list.length === 1 ? "its saved call" : "their saved calls"}`,
-            unreadable: list => `${n(list)} may be in entries WIRE couldn't read`,
+            unmatched: list => `${n(list)} didn't match ${list.length === 1 ? "its saved call" : "their saved calls"}${causes(list).length ? `: ${causes(list).join("; ")}` : ""}`,
+            unreadable: list => `${n(list)} may be in entries WIRE couldn't read${explainCheck?.reasons?.([...new Set(list.flatMap(row => row.reasons ?? []))]) ?? ""}`,
             incomplete: list => `for ${n(list)}, the check didn't reach the end of the history` };
         const parts = [...found].map(([outcome, list]) => phrase[outcome]?.(list)).filter(Boolean);
         return parts.length ? `: ${parts.join("; ")}. When you confirm, ${rows.length === 1 ? "its card says" : "their cards say"} what this check found` : "";

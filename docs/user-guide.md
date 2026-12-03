@@ -261,6 +261,12 @@ why as far as the chat's history shows, and what you can do:
     to 24 MiB each, and nothing changes until you confirm. If the check can't
     find a result, confirming (or **Record what WIRE found** when nothing needs
     restoring) makes the card say what it found instead of offering it again.
+    When the check finds a result it can't match to its call, the card names
+    what differed, such as a field WIRE doesn't expect in one of Copilot's
+    hook steps, followed by the rule's name. When it can't read an entry, the
+    card says why, for example "nested too deeply". A chat's history longer
+    than one check reads (32 MiB) is read in further steps: choose **Read next
+    part** until the preview is ready.
   - In an app chat, an entry is over 24 MiB, a large entry uses a field WIRE
     doesn't recognize, or WIRE found a result it couldn't match to its call's
     recorded start. WIRE can't recover these; Copilot's reply in that chat may
