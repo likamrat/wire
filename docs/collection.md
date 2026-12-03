@@ -1054,9 +1054,15 @@ initiating request.
   links show. With no recorded spawn the call keeps its earlier handling;
   disagreeing or competing records leave the original unresolved. Order,
   timing and shared runs aren't used.
-  Calls saved before this was supported keep their saved interaction:
-  **Read history again** adds only missing calls and never changes a saved
-  call's prompt or author.
+  Calls saved before this was supported move automatically: while collection
+  is on, WIRE reads that chat's original history once (bounded, with no
+  collection window) and moves each such call, with its saved facts unchanged,
+  to the interaction its own recorded link names. That link is the sub-agent
+  chain or the single requesting reply in the call's turn. The same applies to a
+  call an older WIRE saved under skill instructions it treated as the prompt.
+  A group left empty is removed, saved reports keep their bytes, and a call
+  with no recorded link stays where it is. **Read history again** still adds
+  only missing calls.
 - Each new call also keeps `agentMarkerEvidence`: whether Copilot recorded the
   sub-agent `agentId` on its start (`recorded`), recorded none
   (`source-field-absent`) or recorded a value WIRE can't read (`invalid`). The
