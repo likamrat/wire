@@ -52,8 +52,7 @@ export const analyzeLayoutStyles = `
 .usage-explained {display:grid;gap:var(--space-sm);margin-block-end:var(--space-md)}
 .usage-explained>p {margin:0}
 .usage-sources {margin:0;padding-inline-start:var(--space-lg)}.usage-sources li {padding-block:var(--space-xs)}
-.usage-help-link {display:inline-flex;align-items:center;gap:var(--space-xs);justify-self:start;min-height:44px}
-.usage-details>summary {min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:var(--weight-medium)}
+.usage-help-link {display:inline-flex;align-items:center;gap:var(--space-xs);justify-self:start;min-height:var(--pill-height)}
 .token-pair-note {color:var(--muted)}
 .usage-context {padding:10px;background:var(--paper);border-radius:6px}
 .usage-timeline {padding-inline-start:1.5em;overflow-wrap:anywhere}.usage-timeline li {padding-block:5px}

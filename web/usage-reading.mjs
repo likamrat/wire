@@ -3,7 +3,7 @@ const number = new Intl.NumberFormat().format;
 const names = { freshInput: "Added, not cached", cacheRead: "Re-read", cacheWrite: "Added, written to cache" };
 // Label-then-value pairs share the card's fact rhythm; no glyph separates them.
 function tokenPair(el, input, output, { labels = ["Input", "Output"], className = "", inputNote = "", separator = "" } = {}) {
-    const line = el("span", ("token-pair " + className).trim());
+    const line = el("span", ("token-pair " + className + (separator ? " token-pair-joined" : "")).trim());
     for (const [i, [label, value]] of [[labels[0], input], [labels[1], output]].entries()) {
         const unit = el("span", "token-pair-unit"), known = typeof value === "number";
         unit.append(el("span", "token-pair-label", label), " ", el("span", known ? "token-pair-value" : "token-pair-value token-pair-missing", known ? number(value) : value));

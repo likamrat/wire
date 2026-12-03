@@ -835,13 +835,14 @@ button.card-evidence-link {margin:0;padding:0;border:0;background:transparent;fo
 .token-pair {display:inline;min-width:0}
 .token-pair-unit {display:inline-block;white-space:nowrap}
 .token-pair-unit:not(:last-child) {margin-inline-end:.75em}
+.token-pair-joined>.token-pair-unit:not(:last-child) {margin-inline-end:0}
 .token-pair-label {color:var(--muted)}
 .token-pair-value {color:var(--ink);font-variant-numeric:tabular-nums}
 .usage-chip-body {display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:0}
 .usage-chip-line {display:inline-flex;align-items:center;gap:.3em;min-width:0}
 .usage-chip-note {color:var(--muted)}
 .usage-chip-action {color:var(--accent);font-weight:var(--weight-medium)}
-.usage-table .usage-answer th {padding-inline-start:3em}
+.usage-table .usage-answer th {padding-inline-start:var(--space-2xl)}
 .card-reading-actions .request-card-open-label {margin-inline-start:auto}
 .card-reading-actions .card-panel-link {min-height:44px;gap:8px;padding-inline:6px;border-radius:4px;color:var(--ink);text-decoration:none}
 .card-reading-actions .card-panel-link:is(:hover,:active) {background:none;text-decoration:none}
