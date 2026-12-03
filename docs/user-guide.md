@@ -74,7 +74,7 @@ or **Settings > Sources**.
 4. Choose **View activity**. Analyze shows calls as WIRE saves them. The first
    read can take a few minutes.
 
-<img src="images/sources-new-connection.png" alt="Sources for a new connection. GitHub Copilot app: suggested paths with Browse beside each, and Token records on. Windows CLI: Not connected, with a Connect button. WSL CLI: Not found on this device. Claude Code and Codex: Coming soon. Below them, the schedule and What approving allows." width="744">
+<img src="images/sources-new-connection.png" alt="Sources for a new connection. GitHub Copilot app: suggested paths with Browse beside each, and Token records on. Windows CLI: Not connected, with a Connect button. WSL CLI: Not found on this device. Claude Code and Codex: Coming soon. Below them, the schedule with Include archived chats and Include deleted chats off, and What approving allows." width="744">
 
 Approval covers this instance and these local files. WIRE doesn't rerun prompts,
 make new Work IQ requests or connect to Microsoft 365 Chat or Cowork. Saving

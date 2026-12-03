@@ -570,7 +570,8 @@ test("capture first connection and the new-source review with an invented, unapp
         githubProfile: { fetch: async () => new Response(profilePNG, { headers: { "content-type": "image/png" } }) },
         documentation: { sourceOptions: { fixtureRemote: null } } });
     browser = await chromium.launch();
-    const page = await browser.newPage({ viewport: { width: 1440, height: 1700 }, deviceScaleFactor: scale,
+    // Tall enough for the source block, the Schedule switches and the approval summary in one native capture.
+    const page = await browser.newPage({ viewport: { width: 1440, height: 2000 }, deviceScaleFactor: scale,
         colorScheme: "light", timezoneId: "UTC", locale: "en-US" });
     page.setDefaultTimeout(15000);
     page.on("pageerror", error => errors.push(error.message));
