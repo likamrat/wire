@@ -290,6 +290,12 @@ To list them all, open **Filters** and choose **No result recorded** under
 **Outcome**. Above the cards, WIRE groups the calls by cause, with **Look for
 these N results again** only where looking again can help.
 
+When an update lets WIRE read results it couldn't before, collection reads
+each chat that still has a call without a result in your collection window
+again, once, and fills in the results it can now use. You don't need to run a
+check or confirm anything. A chat whose history is over 64 MiB isn't reread
+this way.
+
 ### Filters and dates
 
 Analyze Filters, Trends, Reports and Compare share the same date choices.
