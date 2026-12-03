@@ -9,7 +9,7 @@ export const pageDefaultSpecs = {
         choices: [["capture", "All dates"], ...rollingPeriods] },
     analyzeSort: { id: "defaultAnalyzeSort", label: "Default interaction sort", help: "Applies when you open a fresh Analyze view.", initial: "recent",
         choices: [["recent", "Most recent"], ["tokens", "Most tokens"], ["prompt-size", "Largest prompt"]] },
-    guideStart: { id: "defaultGuideStart", label: "Open Guide to", help: "Choose the first topic to read. This does not change the charts.", initial: "outcomes",
+    guideStart: { id: "defaultGuideStart", label: "First Guide topic", help: "Choose the first topic to read. This does not change the charts.", initial: "outcomes",
         choices: [["outcomes", "Recorded outcomes"], ["last", "Last topic read in this tab"]] },
     analyzeLayout: { id: "analyzeLayout", ordered: true, label: "Homepage layout",
         help: "Move a section to see where it will appear in Analyze.",
