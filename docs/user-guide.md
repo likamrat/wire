@@ -477,10 +477,11 @@ warning stays beside the affected activity.
 Select the outcome below a prompt to open the matching calls in the reader on
 the right. The link names the calls it opens, such as **Open Call #1 ·
 workiq-fetch**. In this example, the first mail fetch timed out and the second call completed.
-The card shows the recorded reason under **Problem**; the reader adds WIRE's
-interpretation of the timeout.
+Under **Problem**, the card says Work IQ reported "Request timed out" (MCP
+error -32001), what that means and what you can do. The reader adds the
+recorded reason and WIRE's interpretation of the timeout.
 
-![An interaction card with a 747-character prompt, model tokens of 5,980 input and 800 output, and the timeout for call 1 under Open Call #1 · workiq-fetch. The reader shows the recorded reason, WIRE's interpretation and the completed call 2.](images/interaction.png)
+![An interaction card with a 747-character prompt, model tokens of 5,980 input and 800 output, and the explained timeout for call 1 under Open Call #1 · workiq-fetch. The reader shows the recorded reason, WIRE's interpretation, what you can do and call 2.](images/interaction.png)
 
 ### Calls and results
 
@@ -562,6 +563,10 @@ example `Input 5,980 · Output 800`.
 - **Input unavailable** means WIRE has no record of the model call before this
   prompt, so it can't tell this prompt's part from what came before. The
   reader says why.
+- After you update, prompts that an earlier WIRE counted get their **Input**
+  over the next collection checks. You don't need to do anything, and totals
+  don't change. A prompt whose earlier call Copilot no longer keeps stays
+  without it.
 - **Output** is everything Copilot wrote, including its working steps and
   sub-agents.
 
@@ -710,7 +715,7 @@ details** on that row to inspect its evidence.
 **Restore reader width** keeps your place. **Close interaction** returns to the
 previous view.
 
-![Maximized reader with the full prompt and its size, the timed-out mail fetch with its recorded reason, and Call details on each row.](images/interaction-maximized.png)
+![Maximized reader with the full prompt and its size, the timed-out mail fetch with its recorded reason, WIRE's interpretation and what you can do, and Call details on each row.](images/interaction-maximized.png)
 
 ### Add to a report
 

@@ -304,7 +304,8 @@ test("capture documentation through the normal renderer with isolated light-them
         await expect(usage).toContainText("5,980");
         await usage.evaluate(n => n.closest("#contextSidebarBody").scrollTo({ top: n.offsetTop - 8, behavior: "instant" }));
         await card.evaluate(n => scrollBy(0, n.getBoundingClientRect().top - document.querySelector(".app-header").getBoundingClientRect().bottom - 64));
-        await capture("interaction-tokens", { region: "workspace", pad: 0, height: 680 });
+        // Tall enough for the card's explained Problem and its Model tokens row beside the reader's breakdown.
+        await capture("interaction-tokens", { region: "workspace", pad: 0, height: 760 });
         if (analyzeOnly) { await finish(); return; }
         await page.getByRole("button", { name: "Maximize interaction", exact: true }).click();
         await expect(page.getByRole("button", { name: "Restore reader width", exact: true })).toBeVisible();
