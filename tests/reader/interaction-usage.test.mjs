@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { addedSources, firstUsageDays, previousCall, recordedUsage, usageMembers, usageSummary, usageQuestionGroups } from "../../lib/interaction-usage.mjs";
 import { createUsageReading } from "../../web/usage-reading.mjs";
-import { modelRequestKey, recoveredUsageStamp, responseProgress, withAnswer, retainedReceiptContext, retainedUsage, retainToolTokens, retainUsageReceipt, revisitsUsage, toolTokenReadings, usageMatcherEvents } from "../../lib/usage-receipts.mjs";
+import { journalPreviousCall, modelRequestKey, recoveredUsageStamp, responseProgress, withAnswer, retainedReceiptContext, retainedUsage, retainToolTokens, retainUsageReceipt, revisitsUsage, toolTokenReadings, usageMatcherEvents } from "../../lib/usage-receipts.mjs";
 import { retainInteractionModelMetadata } from "../../lib/interaction-model.mjs";
 import { qualifiedResultPaths } from "../../lib/history.mjs";
 import { indexedUsage, indexedTurnChange, readUsageIndex } from "../../lib/copilot-usage-index.mjs";
@@ -302,7 +302,58 @@ test("the app's per-call index meters a prompt only when its rows match the jour
     assert.equal(refusal(i => i.turns.push({turn:1,text:"Unseen later prompt",complete:true})),"index-boundary","An unbounded exchange is not counted");
 });
 
-test("the index reader tells an absent index from one it cannot read", async t => {
+test("the app's turns for steering messages delivered into the run stay with the root prompt's count", () => {
+    const {events,record} = steeredRun();
+    const journal = events.filter(e => e.type !== "session.usage_record");
+    const at = id => new Date(Date.parse(journal.find(e=>e.id===id).timestamp) + 3).toISOString();
+    const index = {sessionId:"source",turns:[{turn:0,text:"Find the notes",complete:true},{turn:1,text:"Only this week",complete:true}],
+        rows:[1,2,3].map(n => ({id:n,turn:n === 1 ? 0 : 1,agent:null,model:"example",input:100*n,output:n,cacheRead:90*n,cacheWrite:0,at:at(`reply-${n}`)}))};
+    const calls = indexedUsage(journal,record,index);
+    assert.equal(calls?.length,3,"Every round after the steering message belongs to the root prompt");
+    assert.equal(indexedTurnChange(index,{...record,usageCalls:calls}),null,"A total across the root's and its steering turns stays");
+    const separate = structuredClone(journal); separate.find(e => e.id === "steer").data.wireDelivery = "idle";
+    assert.deepEqual(indexedUsage(separate,record,index)?.map(c => c.indexTurn),[0],"A separate prompt's turn is never absorbed");
+});
+test("an open exchange with a busy sub-agent keeps the main rounds, so the app's rows still count it, sub-agent calls included", () => {
+    let clock = 1700000000000;
+    const e = (id, type, data, extra = {}) => ({ id, type, timestamp: new Date(clock += 100).toISOString(), data, ...extra });
+    const prompt = e("p", "user.message", { content: "Recap", messageId: "root", wireUsageOrigin: "run", wireDelivery: "idle" });
+    const record = { sourceSessionId: "s", userPrompt: { sourceEventId: "p", sourceTimestamp: prompt.timestamp, text: "Recap" }, toolCalls: [{ startEventId: "w", toolCallId: "w" }] };
+    const events = [prompt], rows = [];
+    const main = n => {
+        const start = e(`s${n}`, "assistant.turn_start", { turnId: `t${n}` });
+        const reply = e(`r${n}`, "assistant.message", { turnId: `t${n}`, originatingMessageId: "root", wireUsageOrigin: "run", wireOriginalModel: { apiCallId: `api${n}`, model: "m" } });
+        events.push(start, reply, e(`z${n}`, "assistant.turn_end", { turnId: `t${n}` }));
+        rows.push({ id: rows.length + 1, turn: 0, agent: null, model: "m", input: 100, output: 1, cacheRead: 90, cacheWrite: 0, at: reply.timestamp });
+    };
+    main(0); events.push(e("task", "tool.execution_start", { toolCallId: "task", toolName: "task" }), e("child", "subagent.started", {}, { agentId: "child" }));
+    for (let n = 0; n < 800; n++) {
+        events.push(e(`cs${n}`, "assistant.turn_start", { turnId: `c${n}`, parentToolCallId: "task" }, { agentId: "child" }),
+            e(`cr${n}`, "assistant.message", { turnId: `c${n}`, wireOriginalModel: { apiCallId: `capi${n}`, model: "s" } }, { agentId: "child" }),
+            e(`cu${n}`, "session.usage_record", { apiCallId: `capi${n}`, model: null, tokens: null }, { agentId: "child" }),
+            e(`cz${n}`, "assistant.turn_end", { turnId: `c${n}`, parentToolCallId: "task" }, { agentId: "child" }));
+        if (n < 15) rows.push({ id: rows.length + 1, turn: 0, agent: "child", model: "s", input: 50, output: 2, cacheRead: 0, cacheWrite: 0, at: events.at(-2).timestamp });
+    }
+    main(1); main(2);
+    const kept = continuingUsageContext(events, [record], "s", { contextEvictions: 0 });
+    assert.ok(kept.length < 2000);
+    const index = { sessionId: "s", turns: [{ turn: 0, text: "Recap", complete: true }], rows };
+    let why; const calls = indexedUsage(usageMatcherEvents(kept), record, index, r => { why = r; return null; });
+    assert.equal(calls?.length, 18, why ?? "The main rounds survive compaction");
+    assert.equal(calls.filter(c => c.subagent).length, 15, "The sub-agent's model calls stay in the total");
+    assert.equal(recordedUsage(calls).total, 3 * 101 + 15 * 52);
+});
+test("the call before a prompt is the last main-chat charge the log recorded, never one across missing history", () => {
+    let clock = 1700000000000;
+    const e = (id, type, data) => ({ id, type, timestamp: new Date(clock += 1000).toISOString(), data });
+    const charge = (id, tokens) => e(id, "session.usage_record", { apiCallId: id, model: "m", tokens });
+    const events = [charge("a", { freshInput: 3, cacheRead: 900, cacheWrite: 97, output: 5 }), charge("child", null),
+        e("p", "user.message", { content: "Next" })];
+    const record = { userPrompt: { sourceEventId: "p", sourceTimestamp: events[2].timestamp } };
+    assert.deepEqual(journalPreviousCall(events, record), { input: 1000, at: events[0].timestamp });
+    events.splice(2, 0, { id: "gap", type: "wire.history_gap", timestamp: events[1].timestamp, data: { reason: "context-evicted" } });
+    assert.equal(journalPreviousCall(events, record), null);
+});test("the index reader tells an absent index from one it cannot read", async t => {
     const {DatabaseSync} = await import("node:sqlite"), {mkdtemp,rm} = await import("node:fs/promises"), path = await import("node:path"), os = await import("node:os");
     const dir = await mkdtemp(path.join(os.tmpdir(),"wire-usage-index-")); t.after(() => rm(dir,{recursive:true,force:true}));
     const file = path.join(dir,"session-store.db"), db = new DatabaseSync(file);
