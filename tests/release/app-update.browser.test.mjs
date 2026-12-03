@@ -8,6 +8,7 @@ import { loadBrowserAssets } from "../../lib/browser-assets.mjs";
 import { renderHtmlShell } from "../../lib/render.mjs";
 import { createExportController } from "../../lib/export.mjs";
 import { startServer } from "../../lib/server.mjs";
+import { progressLineMs } from "../../web/app-update.mjs";
 import { buildActivityAnalytics, buildRequestActivity } from "../../lib/activity-analytics.mjs";
 import { defaultConsent } from "../../lib/assessment-contract.mjs";
 import { fixture, privateFixture, exportCatalogFor, UNBOUND_FIXTURE_BOOTSTRAP, automaticScoreOffSummary, chooseTheme, selectActivityOption } from "../support/helpers.mjs";
@@ -136,6 +137,11 @@ test("What's new opens the offered version's notes in WIRE without installing or
     const exactNotes = page.getByRole("link",{name:"Read v1.2.0 release notes on GitHub"});
     await expect(exactNotes).toHaveAttribute("href",state.availableRelease.url);
     await expect(page.locator(".release-reader")).not.toContainText("aren't available");
+    // Without notes the reader says so, why as far as WIRE knows, and points to the exact release.
+    const missingNote = page.locator("#releaseNotesBody .problem-message");
+    await expect(missingNote.locator(".problem-message-what")).toHaveText("WIRE couldn't get the v1.2.0 release notes.");
+    await expect(missingNote).toContainText("GitHub didn't return them when WIRE checked.");
+    await expect(missingNote.locator(".problem-message-next")).toHaveText("Read them on GitHub below. WIRE tries again at its next update check.");
     await expect(page.locator(".release-reader a[target=_blank]")).toHaveCount(1);
     const [a,v] = await Promise.all([restart.boundingBox(),version.boundingBox()]);
     assert.ok(a.x > v.x+v.width && v.y+v.height/2 >= a.y && v.y+v.height/2 <= a.y+a.height,"restart beside version");
@@ -153,6 +159,13 @@ test("What's new opens the offered version's notes in WIRE without installing or
     await expect(page).toHaveURL(origin+"/");
     await expect(noticeNotes).toBeFocused();
     assert.equal(actions.some(r=>r.action==="apply"),false);
+    Object.assign(state.installedRelease, { notes: "", notesUnavailable: "GitHub's release check rate limit was reached (HTTP 403)." });
+    await page.setViewportSize({width:1280,height:900}); await page.evaluate(()=>document.documentElement.style.fontSize="");
+    await page.goto(origin+"/settings?section=release-notes&release=v1.0.0");
+    await expect(page.locator("#releaseReaderVersion")).toHaveText("v1.0.0");
+    await expect(missingNote).toContainText("GitHub's release check rate limit was reached (HTTP 403).");
+    await expect(page.getByRole("link",{name:"Read v1.0.0 release notes on GitHub"})).toHaveAttribute("href",state.installedRelease.url);
+    for (const theme of ["light", "dark"]) { await chooseTheme(page,theme); await capture(`${theme}-installed-missing`); }
 });
 
 test("a first public release can follow a higher development package label without reinstalling the same commit", async t => {
@@ -573,7 +586,14 @@ test("an unsaved Settings edit survives a reload in its tab, and Update keeps it
     await page.locator("#appUpdateApply").click();
     await sent.promise;
     await expect(page.locator("#appUpdateFenceTitle")).toHaveText("Waiting for the current collection pass");
-    await expect(page.locator("#appUpdateHint")).toHaveText("WIRE installs the update as soon as it finishes. Your unsaved changes are kept.");
+    const hint = page.locator("#appUpdateHint");
+    await expect(hint).toHaveText("WIRE installs the update as soon as it finishes. Your unsaved changes are kept.");
+    // The line beneath a confirmed stage changes at a regular interval without being announced each time.
+    await expect(hint).toHaveAttribute("aria-live", "off");
+    await expect(hint).toHaveText("Nothing is installed yet. WIRE is still running this version.", { timeout: progressLineMs + 3000 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await expect(hint).toHaveText("If it's still running after 10 minutes, WIRE keeps this version and says why.", { timeout: progressLineMs + 3000 });
+    await expect(page.locator("#appUpdateFenceTitle")).toHaveText("Waiting for the current collection pass");
     if (proof) for (const theme of ["light", "dark"]) {
         await page.evaluate(value => { document.documentElement.dataset.evidenceTheme = value; }, theme);
         await page.screenshot({ path: path.join(proof, `update-waiting-${theme}.png`) });
@@ -814,7 +834,7 @@ test("single activation stays fenced through transport loss until the authentica
     assert.equal(await modal.locator("h2").evaluate(title => getComputedStyle(title, "::before").content), "none",
         "the focused update status must not paint a heading marker");
     await expect(modal).toBeFocused();
-    await expect(page.locator("#appUpdateHint")).toBeHidden();
+    await expect(page.locator("#appUpdateHint")).toHaveText("WIRE checks for unfinished work first.");
     const spinner = activity.locator(".update-spinner");
     await expect(spinner).toBeVisible();
     const rotation = () => spinner.evaluate(ring => getComputedStyle(ring).transform);
@@ -822,7 +842,7 @@ test("single activation stays fenced through transport loss until the authentica
     await expect.poll(rotation).not.toBe(start);
     await expect.poll(() => activity.locator("img").evaluate(mark => mark.naturalWidth)).toBeGreaterThan(0);
     await page.emulateMedia({ reducedMotion: "reduce" }); await expect(spinner).toHaveCSS("animation-name", "none");
-    await expect(modal.getByRole("status")).toHaveText("Installing the update");
+    await expect(modal.locator("h2")).toHaveText("Starting the update");
     await page.evaluate(() => {
         document.getElementById("settingsAppUpdate").click();
         document.querySelector('[data-category="themes"]').click();
@@ -875,8 +895,8 @@ test("the replacement shell shows recovery before its module loads and stops on 
     await page.route(origin + setup.entry, async route => { await hold.promise; await route.abort("failed"); });
     try {
         await page.reload({ waitUntil: "commit" });
-        await expect(page.getByRole("dialog", { name: "Checking version" })).toBeVisible();
-        await expect(page.getByRole("dialog", { name: "Checking version" })).toBeFocused();
+        await expect(page.getByRole("dialog", { name: "Checking the new version" })).toBeVisible();
+        await expect(page.getByRole("dialog", { name: "Checking the new version" })).toBeFocused();
         await expect(page.locator("#loading")).toBeHidden();
         await expect(page.locator("#appUpdateActivity")).toBeVisible();
     } finally { hold.resolve(); }

@@ -639,10 +639,28 @@ test(discoveryOnly ? "open WIRE tabs discover a stable release published after t
                 await writeFile(feed, JSON.stringify({...JSON.parse(await readFile(feed,"utf8")),apiBlocked:true}));
                 await check.click(); await expect(page.locator("#appUpdateStatus")).toHaveText("WIRE v1.0.2 is available.");
                 await page.locator("#availableReleaseNotes").click();
-                await expect(page.locator("#releaseNotesBody")).toBeEmpty();
+                const missingNotes = page.locator("#releaseNotesBody .problem-message");
+                await expect(missingNotes).toContainText("WIRE couldn't get the v1.0.2 release notes.");
+                await expect(missingNotes).toContainText("GitHub's release check rate limit was reached (HTTP 403).");
                 await expect(page.locator("#releaseReaderGitHub")).toHaveAttribute("href","https://github.com/likamrat/wire/releases/tag/v1.0.2");
+                const proof = process.env.WIRE_APP_UPDATE_PROOFS, capture = async name => {
+                    if (!proof) return;
+                    await mkdir(proof, { recursive: true });
+                    for (const theme of ["light", "dark"]) {
+                        await page.evaluate(value => { document.documentElement.dataset.evidenceTheme = value; }, theme);
+                        await page.screenshot({ path: path.join(proof, `${name}-${theme}.png`) });
+                    }
+                    await page.evaluate(() => { delete document.documentElement.dataset.evidenceTheme; });
+                };
+                await capture("notes-missing-available");
                 await page.locator("#releaseReaderApply").click();
                 await expect(page.locator("#appUpdateHeading")).toHaveText("WIRE updated to v1.0.2",{timeout:90000});
+                // The installed release keeps GitHub's reason instead of a blank reader.
+                await page.goto(url + "settings?section=release-notes&release=v1.0.2");
+                await expect(page.locator("#releaseReaderStatus")).toHaveText("Installed version");
+                await expect(missingNotes).toContainText("GitHub's release check rate limit was reached (HTTP 403).");
+                await expect(page.locator("#releaseReaderGitHub")).toHaveAttribute("href","https://github.com/likamrat/wire/releases/tag/v1.0.2");
+                await capture("notes-missing-installed");
                 assert.equal((await health()).build,replacement); await verifyPreserved();
                 const reads = (await readFile(path.join(temp,"discovery-log"),"utf8")).trim().split("\n");
                 assert.deepEqual(reads, ["latest:302","notes:200","latest:403","latest:403","latest:302","latest:302","latest:302","latest:302","notes:403","latest:302","latest:302"]);
@@ -1087,7 +1105,7 @@ test(discoveryOnly ? "open WIRE tabs discover a stable release published after t
             assert.equal(response.status(), 200, (await response.json()).error);
             for (const [page, layout] of [[settings, "desktop"], [analyze, "narrow"]]) {
                 const progress = page.locator("#appUpdateFence");
-                await expect(progress.getByRole("status")).toHaveText(/^(Installing the update|Restarting WIRE|Opening WIRE)/, {useInnerText:true});
+                await expect(progress.getByRole("status")).toHaveText(/^(Starting the update|Installing the update|Restarting WIRE|Reconnecting to WIRE|Opening WIRE)/, {useInnerText:true});
                 assert.ok(await progress.locator("h2").evaluate(title => {
                     const range = document.createRange(); range.selectNodeContents(title);
                     const lines = range.getClientRects(), bounds = title.getBoundingClientRect();

@@ -83,6 +83,7 @@ button.app-update-action {--pill-fill:var(--update-fill);--pill-ink:var(--update
 #appUpdateHint {margin:.25em 0 0 calc(1.125em + var(--space-sm));color:var(--muted)}
 #appUpdateHint:empty {display:none}
 #appUpdateFence:has(#appUpdateActivity[hidden]) #appUpdateHint {margin-inline-start:0}
+#appUpdateFence:has(#appUpdateActivity:not([hidden])) #appUpdateHint {display:block;max-width:32rem;min-height:calc(2em * var(--leading-ui));margin:var(--space-xs) auto 0;text-align:center;text-wrap:balance}
 #appUpdateFence[open] ~ #loading {visibility:hidden}
 #appUpdateRecover {margin-top:var(--space-md)}
 .assessment-inline-recovery>.assessment-recovery {margin:12px 0 0}

@@ -14,7 +14,8 @@ const minManualCheckMs = 3000;
 const transportLost = error => error instanceof TypeError || ["AbortError", "TimeoutError"].includes(error.name);
 const validRelease = (release, commit) => release == null || release.commit === commit && sha(commit)
     && /^v\d{1,9}\.\d{1,9}\.\d{1,9}$/.test(release.tag) && release.url === `https://github.com/likamrat/wire/releases/tag/${release.tag}`
-    && typeof release.notes === "string" && release.notes.length <= 64000;
+    && typeof release.notes === "string" && release.notes.length <= 64000
+    && (release.notesUnavailable === undefined || typeof release.notesUnavailable === "string" && release.notesUnavailable.length <= 300);
 function decode(value) {
     if (!value || typeof value.supported !== "boolean" || typeof value.automatic !== "boolean"
         || !phases.includes(value.phase) || typeof value.message !== "string"
@@ -38,15 +39,31 @@ function decode(value) {
         || value.clientEntry !== undefined && !asset(value.clientEntry)) throw new Error("WIRE returned an unreadable update status.");
     return value;
 }
+// The title names only a stage WIRE has confirmed. The line beneath it changes
+// every few seconds so a long stage visibly continues; it never claims progress.
+export const progressLineMs = 6000;
+const slowStageMs = 120000;
+const savedData = "Your saved activity, reports and settings don't change.";
+const stages = {
+    starting: { title: "Starting the update", lines: ["WIRE checks for unfinished work first.", savedData] },
+    restarting: { title: "Restarting WIRE", lines: ["The new version is starting at the same address.", "This page reconnects on its own. Keep it open.", savedData] },
+    reconnecting: { title: "Reconnecting to WIRE", lines: ["WIRE is briefly offline while the new version starts.", "This page reconnects on its own. Keep it open.", savedData],
+        slow: "Still reconnecting. If WIRE doesn't come back, this page says what to do." },
+    opening: { title: "Opening WIRE", lines: ["WIRE is back. Loading it in this page."] },
+    verifying: { title: "Checking the new version", lines: ["WIRE confirms which version is running before you continue.", savedData] },
+};
+const installing = tag => ({ title: tag ? `Installing WIRE ${tag}` : "Installing the update",
+    lines: ["WIRE keeps running until it restarts.", "WIRE is downloading and building the new version on this computer.", "This can take a few minutes.", savedData],
+    slow: "Still installing. Some updates take longer." });
 // The restart's real stage, as the runtime reports it.
 function progress(value) {
     if (!value || !["preparing", "restarting"].includes(value.phase)) return null;
     const { step, waitingFor } = value.updateStage ?? {};
-    if (step === "waiting") return { title: `Waiting for ${waitingFor}`, hint: "WIRE installs the update as soon as it finishes." };
-    if (step === "finishing") return { title: `Finishing ${waitingFor}`, hint: "WIRE restarts as soon as it finishes." };
-    if (step === "restarting" || value.phase === "restarting") return { title: "Restarting WIRE", hint: "" };
-    const tag = value.availableRelease?.tag;
-    return { title: tag ? `Installing WIRE ${tag}` : "Installing the update", hint: "WIRE keeps running until it restarts." };
+    if (step === "waiting") return { title: `Waiting for ${waitingFor}`, lines: ["WIRE installs the update as soon as it finishes.",
+        "Nothing is installed yet. WIRE is still running this version.", "If it's still running after 10 minutes, WIRE keeps this version and says why.", savedData] };
+    if (step === "finishing") return { title: `Finishing ${waitingFor}`, lines: ["WIRE restarts as soon as it finishes.", "Nothing new starts until WIRE reopens.", savedData] };
+    if (step === "restarting" || value.phase === "restarting") return stages.restarting;
+    return installing(value.availableRelease?.tag);
 }
 
 /**
@@ -54,7 +71,7 @@ function progress(value) {
  * for permission: each keeps its own unsaved edits and follows the restart.
  * Page-owned controls never renew a capability or replay an update command.
  */
-export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], loadedEntry, runtimeId, formatChecked, openNotes }) {
+export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], loadedEntry, runtimeId, formatChecked, openNotes, problemMessage }) {
     const $ = id => document.getElementById(id);
     const dialog = $("appUpdateFence"), notice = $("appUpdateNotice"), manual = $("appUpdateCheck"), automatic = $("appUpdateAuto");
     const entry = new URL(loadedEntry);
@@ -108,10 +125,21 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
                 github.querySelector("span").textContent = `Read ${record.tag} release notes on GitHub`;
             } else github.removeAttribute("href");
             const body = $("releaseNotesBody");
-            if (notesText !== record?.notes) {
-                body.replaceChildren(); notesText = record?.notes;
+            // Missing notes explain themselves; the exact release link stays beneath.
+            const missing = record && !record.notes.trim() ? { what: `WIRE couldn't get the ${record.tag} release notes.`,
+                why: record.notesUnavailable ?? "GitHub didn't return them when WIRE checked.",
+                next: "Read them on GitHub below. WIRE tries again at its next update check.", tone: "unknown" } : null;
+            const shownText = missing ? [missing.what, missing.why, missing.next].join(" ") : record?.notes;
+            if (notesText !== shownText) {
+                body.replaceChildren(); notesText = shownText;
+                if (missing) {
+                    let note;
+                    try { note = problemMessage(missing); }
+                    catch { note = document.createElement("p"); note.textContent = shownText; }
+                    body.append(note);
+                }
                 let list;
-                for (const line of (notesText ?? "").split(/\r?\n/)) {
+                for (const line of (missing ? "" : notesText ?? "").split(/\r?\n/)) {
                     if (!line.trim() || /^## What's new in v[\d.]+\s*$/i.test(line)) continue;
                     const bullet = /^[-*] (.+)/.exec(line), heading = /^#{1,6} (.+)/.exec(line);
                     if (!bullet) list = null;
@@ -220,10 +248,10 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
             for (let attempt = 0; ; attempt++) {
                 let current;
                 try { current = await health(); }
-                catch { if (attempt === 0 && !dialog.open) return; fence({ title: "Restarting WIRE", hint: "" }); }
+                catch { if (attempt === 0 && !dialog.open) return; fence(stages.reconnecting); }
                 if (current && current.runtimeId !== runtimeId) {
                     unsaved.preserve();
-                    fence({ title: "Opening WIRE", hint: "" });
+                    fence(stages.opening);
                     allowReload = true; location.reload(); return;
                 }
                 if (current && !current.updating) {
@@ -231,7 +259,7 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
                     if (attempt) void run("status");
                     return;
                 }
-                if (current?.updating) fence(progress(state) ?? { title: "Installing the update", hint: "" });
+                if (current?.updating) fence(progress(state) ?? installing());
                 await new Promise(resolve => setTimeout(resolve, Math.min(5000, 1000 + attempt * 250)));
             }
         } finally { following = false; }
@@ -330,19 +358,47 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
             }
         }
     }
+    let shownStage = null, lineTimer;
+    function paintLine(fade) {
+        const { lines, slow, since, index } = shownStage;
+        const all = slow && Date.now() - since >= slowStageMs ? [slow, ...lines] : lines;
+        const line = all[index % all.length] ?? "", kept = unsaved.has() ? "Your unsaved changes are kept." : "";
+        const text = line === lines[0] || !line ? [line, kept].filter(Boolean).join(" ") : line;
+        const hint = $("appUpdateHint");
+        if (hint.textContent === text) return;
+        hint.textContent = text;
+        if (fade && !matchMedia("(prefers-reduced-motion: reduce)").matches) hint.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: 240, easing: "ease-out" });
+    }
+    function stopLines() { clearInterval(lineTimer); lineTimer = undefined; shownStage = null; }
     function fence(stage, retry = false) {
         const heading = retry ? "Restart not confirmed" : stage.title;
-        const kept = !retry && unsaved.has() ? "Your unsaved changes are kept." : "";
-        const hint = retry ? stage.hint : [stage.hint, kept].filter(Boolean).join(" ");
+        const hint = $("appUpdateHint");
         if ($("appUpdateFenceTitle").textContent !== heading) $("appUpdateFenceTitle").textContent = heading;
-        if ($("appUpdateHint").textContent !== hint) $("appUpdateHint").textContent = hint;
+        if (retry) {
+            stopLines();
+            // The reason and recovery are announced; the changing lines are not.
+            hint.removeAttribute("aria-live");
+            if (hint.textContent !== stage.hint) hint.textContent = stage.hint;
+        } else {
+            hint.setAttribute("aria-live", "off");
+            if (shownStage?.title !== heading) {
+                stopLines();
+                shownStage = { title: heading, since: Date.now(), index: 0 };
+                lineTimer = setInterval(() => {
+                    if (!dialog.open || !shownStage) { stopLines(); return; }
+                    shownStage.index++; paintLine(true);
+                }, progressLineMs);
+            }
+            Object.assign(shownStage, { lines: stage.lines ?? [], slow: stage.slow });
+            paintLine(false);
+        }
         if (!retry && document.activeElement === $("appUpdateRecover")) dialog.focus({ preventScroll: true });
         $("appUpdateRecover").hidden = !retry;
         $("appUpdateActivity").hidden = retry;
         if (!dialog.open) dialog.showModal();
     }
     function reconnecting() {
-        if (expected && dialog.open && $("appUpdateRecover").hidden) fence({ title: "Restarting WIRE", hint: "" });
+        if (expected && dialog.open && $("appUpdateRecover").hidden) fence(stages.reconnecting);
     }
     async function peerRequest(path, body, signal) {
         const response = await fetch("/api/app-update/" + path, { ...fixed, method: "POST", signal,
@@ -435,8 +491,8 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
         // While the runtime reports a real stage, the update is progressing; only silence counts.
         let progressing = false;
         checkingRestart = true; clearTimeout(recoveryTimer);
-        if (restoredReceipt) fence({ title: "Opening WIRE", hint: "" });
-        else if (attempt === 0) fence(progress(state) ?? { title: "Installing the update", hint: "" });
+        if (restoredReceipt) fence(stages.verifying);
+        else if (attempt === 0) fence(progress(state) ?? installing());
         try {
             const current = await health();
             const wire = sha(current.build) && asset(current.clientEntry) && wanted.origin === location.origin;
@@ -465,7 +521,7 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
                 if (file.ok && /(?:java|ecma)script/i.test(file.headers.get("Content-Type") || "")) {
                     unsaved.flush();
                     receipt({ ...wanted, entry: current.clientEntry, targetRuntime: current.runtimeId });
-                    fence({ title: state?.availableRelease?.tag ? `Opening WIRE ${state.availableRelease.tag}` : "Opening WIRE", hint: "" });
+                    fence({ ...stages.opening, title: state?.availableRelease?.tag ? `Opening WIRE ${state.availableRelease.tag}` : "Opening WIRE" });
                     allowReload = true; location.reload(); return;
                 }
             }
@@ -491,7 +547,7 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
         } catch (error) {
             if (error.expired) { finish("This page's update permission expired. Reload WIRE to check the update."); return; }
             // Keep checking without renewing the old page permission.
-            if (expected && dialog.open && !restoredReceipt) fence({ title: "Restarting WIRE", hint: "" });
+            if (expected && dialog.open && !restoredReceipt) fence(stages.reconnecting);
         } finally { checkingRestart = false; }
         const next = progressing ? attempt : attempt + 1;
         if (next < 90) recoveryTimer = setTimeout(() => void recover(next), Math.min(3000, (attempt + 1) * 500));
@@ -514,7 +570,7 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
         } catch {
             busy = shownBusy = false; result = "Allow session storage for this site so WIRE can keep your page through the restart. Nothing was started."; render(); schedule(); return;
         }
-        fence({ title: "Installing the update", hint: "" }); render();
+        fence(stages.starting); render();
         try {
             if (auto) attemptedHere = candidate;
             state = await post(auto ? "auto-apply-v1" : "apply", { candidate });

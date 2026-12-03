@@ -1087,7 +1087,14 @@ in this update** in General. The notes open in WIRE, with **Update and restart**
 beside the version. **Read v… release notes on GitHub** opens that exact
 release. If WIRE couldn't get the notes, read them there; WIRE can still verify
 and install the release. After the update, **Installed release notes** in
-General opens the installed version's notes.
+General opens the installed version's notes. If WIRE couldn't get the notes,
+the reader says why, for example GitHub's rate limit, and WIRE tries again at
+its next update check.
+
+While WIRE updates, it names the current step, such as **Installing WIRE v…**,
+**Restarting WIRE** or **Checking the new version**. The line beneath changes
+every few seconds so you can see it's still working. It never shows a
+percentage.
 
 On [supported installations](development.md#updating-wire), **Automatically
 check for updates** in General is on by default. WIRE checks when it opens and

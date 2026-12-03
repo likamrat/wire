@@ -93,6 +93,15 @@ test("main offers each exact commit; public offers require a published tag on ma
     const secondWindow = await reopened.checkMain(root,installed,{automatic:true,lastCheck:repeat});
     assert.equal(secondWindow.candidate,later); assert.equal(notesReads,readsBefore+2);
     assert.ok(secondWindow.notesRetryAt > firstWindow.notesRetryAt,"repeated exhaustion in a new window does not suppress discovery");
+    assert.match(firstWindow.notesUnavailable, /rate limit was reached \(HTTP 403\)/, "missing notes keep GitHub's reason");
+    const staged = await reopened.checkMain(root,installed,{lastCheck:secondWindow,staging:true});
+    assert.equal(staged.notesUnavailable, secondWindow.notesUnavailable, "staging keeps the reason without asking GitHub");
+    assert.equal(staged.fingerprint, secondWindow.fingerprint); assert.equal(notesReads,readsBefore+2);
+    limited = false;
+    t.mock.timers.tick(3601000);
+    const recovered = await reopened.checkMain(root,installed,{automatic:true,lastCheck:staged});
+    assert.equal(recovered.release.notes, record.body, "notes are read again after GitHub's wait");
+    assert.equal(recovered.notesUnavailable, undefined);
     git(origin,"tag","-f",tag,tip);
     await assert.rejects(published.checkMain(root,installed),/tag changed/);
     git(root, "remote", "set-url", "origin", "https://github.com/likamrat/wire.git/");
