@@ -421,6 +421,71 @@ export function createRecordedResults({ scope = () => null, screen = false } = {
             && [value.tooLarge, value.unreadable].every(n => Number.isSafeInteger(n) && n >= 0)
             && (value.outcome !== "unknown-fields" || Array.isArray(value.fields) && value.fields.length) ? value : null;
     }
+    // Why a check couldn't use a result it found: what WIRE compared and what differed, then the rule's name.
+    function checkRejection(rejection) {
+        if (!rejection || typeof rejection.reason !== "string") return "";
+        const fields = Array.isArray(rejection.fields) && rejection.fields.length ? ` (${rejection.fields.join(", ")})` : "";
+        const hook = typeof rejection.hookType === "string" ? `Copilot’s ${rejection.hookType} hook step` : "a Copilot hook step";
+        const step = "a step Copilot recorded between the call and its result";
+        const text = {
+            "hook-input-fields": `${hook} has a field WIRE doesn’t expect${fields}`,
+            "hook-fields": `${hook} has a field WIRE doesn’t expect${fields}`,
+            "hook-input-format": `${hook} has a value in a form WIRE doesn’t expect${fields}`,
+            "hook-call-mismatch": `${hook} names a different call, tool or request than the call`,
+            "hook-server-mismatch": `${hook} names a different server than the call`,
+            "hook-session": `${hook} belongs to a different chat`,
+            "hook-order": `${hook} isn’t where WIRE expects it between the call and its result`,
+            "hook-count": "Copilot’s hook steps between the call and its result aren’t the three WIRE checks",
+            "chain-length": "Copilot’s hook steps between the call and its result aren’t the three WIRE checks",
+            "hook-identity": `${hook} has an ID WIRE can’t pair with its end`,
+            "hook-repeated": `${hook} appears more than once in the chat`,
+            "parent-not-found": `${step} isn’t in the chat’s history`,
+            "parent-repeated": `${step} appears more than once`,
+            "parent-large": `${step} is a large entry WIRE can’t verify`,
+            "parent-fields": `${step} has fields WIRE doesn’t expect${fields}`,
+            "parent-order": `${step} is out of order`,
+            "parent-scope": `${step} belongs to another agent or turn`,
+            "start-not-saved": "the start WIRE saved for the call isn’t the one in the history",
+            "start-not-read": "the check didn’t find the call’s start in what it read",
+            "start-repeated": "the call’s start appears more than once",
+            "start-tool": "the history names a different tool for the call",
+            "start-arguments": "the history records different request details for the call",
+            "start-not-mapped": "the Copilot app no longer lists the call as Work IQ",
+            "start-server": "the call’s server doesn’t match the app’s Work IQ connector",
+            "start-fields": `the call’s start has a field WIRE doesn’t expect${fields}`,
+            "start-labels": "the call’s start has a label WIRE doesn’t accept",
+            "completion-scope": "the result belongs to a different agent or turn than the call",
+            "saved-call-scope": "WIRE saved the call with a different turn than the history records",
+        }[rejection.rule] ?? {
+            "invalid-chronology": "the result is dated before the call started or after the chosen day",
+            "repeated-completion": "the history has more than one result for the call",
+            "ambiguous-or-missing-match": "the history has more than one entry for the call or its result",
+            "history-start-not-read": "the call’s start lies before the part of the history the check could read",
+            "after-collected": "Copilot wrote the result after WIRE last collected this chat",
+            "original-completion": "the result is an ordinary entry that still didn’t match the call",
+            "deleted-or-suppressed": "you deleted part of this call’s history from WIRE",
+            "credential-excluded": "the result or its call contains what looks like a credential, which WIRE doesn’t keep",
+            "saved-copy-differs": "WIRE’s saved copy of the call differs from the history",
+            "no-saved-position": "WIRE has no saved reading position for this chat",
+            "history-replaced": "the chat’s history was replaced after WIRE collected it",
+            "unsupported-completion": "the result entry has a field WIRE doesn’t expect",
+            "target-not-incomplete": "the call’s start doesn’t match what WIRE saved",
+            "history-incomplete": "the check couldn’t read every step between the call and its result",
+            "unverified-meter-span": "the result’s token record spans history WIRE couldn’t read",
+        }[rejection.reason];
+        return text ? `${text} (${rejection.rule ?? rejection.reason})` : "";
+    }
+    // Why large entries couldn't be read, from the check's refusal reasons.
+    function unreadableReasons(reasons) {
+        const words = { "depth-limit": "nested too deeply", "token-limit": "too many parts", "batch-limit": "too many parts", "chunk-limit": "a value too long",
+            "projection-limit": "too many parts WIRE keeps", "decoder-limit": "a value too long", "input-limit": "longer than WIRE reads",
+            "invalid-json": "not valid JSON", "invalid-utf8": "not valid text", "not-jsonl-entry": "not one history entry", "malformed-entry": "not valid JSON",
+            "invalid-identity": "an ID WIRE doesn’t accept", "invalid-timestamp": "a time WIRE doesn’t accept", "unsupported-hook": "a hook step WIRE doesn’t read",
+            "unfinished-entry": "unfinished", "read-budget": "past what one check reads", "outcome-not-projected": "no success or failure WIRE could read",
+            "unsupported-fields": "a field WIRE doesn’t recognize", "unverified-envelope": "an ID or type WIRE couldn’t verify", other: "another reason" };
+        const list = Array.isArray(reasons) ? reasons.filter(reason => words[reason]) : [];
+        return list.length ? ` (${list.map(reason => `${words[reason]}: ${reason}`).join("; ")})` : "";
+    }
     // Only entries WIRE hasn't read yet have a next step: rereading the chat can restore completed results up to 24 MiB.
     function missingResultAction(call) {
         return ["oversized", "uncounted"].includes(missingResultKind(call)) ? { kind: "recheck-chat" } : null;
@@ -465,10 +530,16 @@ export function createRecordedResults({ scope = () => null, screen = false } = {
                 "unknown-fields": { what: `WIRE couldn’t read the ${result} of ${name}.`,
                     why: `${read}. Its large entries use ${check.fields?.length === 1 ? "a field" : "fields"} WIRE doesn’t recognize (${check.fields?.join(", ")}), so WIRE didn’t read them, and the ${result} may be there.`,
                     next: `Nothing in this version of WIRE can recover ${it}. If a later version can, this card offers the check again.` },
-                "unmatched": { what: `WIRE couldn’t use the ${result} of ${name}.`,
-                    why: `${read} and found ${one ? "a result" : "results"} for ${subject}, but ${one ? "it doesn’t" : "they don’t"} match the recorded start and steps of the call, so WIRE didn’t use ${it}.`, next: none },
+                "unmatched": (() => {
+                    const cause = checkRejection(check.rejection);
+                    return { what: `WIRE couldn’t use the ${result} of ${name}.`,
+                        why: cause ? `${read} and found ${one ? "a result" : "results"} for ${subject}, but ${cause}, so WIRE didn’t use ${it}.`
+                            : `${read} and found ${one ? "a result" : "results"} for ${subject}, but ${one ? "it doesn’t" : "they don’t"} match the recorded start and steps of the call, so WIRE didn’t use ${it}.`,
+                        next: check.rejection?.reason === "after-collected" ? "WIRE reads it at its next collection. You don’t need to do anything."
+                            : `${none} If a later version of WIRE can, this card offers the check again.` };
+                })(),
                 "unreadable": { what: `WIRE couldn’t read the ${result} of ${name}.`,
-                    why: `${read}. ${entries(check.unreadable)} couldn’t be read, and the ${result} may be in ${inThem(check.unreadable)}.`, next: none },
+                    why: `${read}. ${entries(check.unreadable)} couldn’t be read${unreadableReasons(check.reasons)}, and the ${result} may be in ${inThem(check.unreadable)}.`, next: none },
                 "incomplete": { what: `WIRE couldn’t find the ${result} of ${name}.`,
                     why: `Check chats for missing calls stopped before the end of this chat’s history on ${on}, so WIRE can’t tell whether Copilot recorded ${one ? "one" : "them"}.`,
                     next: "Nothing in WIRE can read further." },
@@ -602,7 +673,8 @@ export function createRecordedResults({ scope = () => null, screen = false } = {
             entries.sort((a,b) => a.offset - b.offset);
             if (screen && row.outcome === "unknown" && !call?.completionEventId && !call?.completedAt && !entries.length) {
                 // Calls from one chat share its read counters, so their explanation is shared too.
-                const key = JSON.stringify(["missing", row.tool, missingResultKind(call), historyCheck(call)?.outcome ?? null, missingResultAction(call)?.kind ?? null]);
+                const check = historyCheck(call);
+                const key = JSON.stringify(["missing", row.tool, missingResultKind(call), check?.outcome ?? null, JSON.stringify(check?.rejection ?? check?.reasons ?? null), missingResultAction(call)?.kind ?? null]);
                 const group = groups.get(key) ?? { rows: [], missing: call, entries: [], action: missingResultAction(call) };
                 group.rows.push(row); groups.set(key, group);
                 continue;
@@ -910,5 +982,5 @@ export function createRecordedResults({ scope = () => null, screen = false } = {
             && callService.services[0] === resultService.services[0]
             && typeof parent.endpoint?.path === "string" && row.endpoint?.id === parent.endpoint.id;
     }
-    return { labels, icon, selection, filterValue, summarize, valid, entries, countedExecution, toolCardOutcome, failureReason, missingResultKind, missingResultAction, historyCheck, failureMessage, recordedCallCause, diagnosticDetails, resultDetails, explainedEntries, activitySummary, callLabel, callGroupLabel, callReasonItems, cardIssues, entryCue, callOperation, returnedErrorGroups, returnedCoverage, interpretation, interpretationItems, validateInterpretation, unit, populationLabel, columnUnit, canInspect, countLabel, heading, outcomeTitle, pathText, callPaths, returnedResult, returnedEntryLabel, returnedPath, inheritsCallService, layers: Object.keys(units) };
+    return { labels, icon, selection, filterValue, summarize, valid, entries, countedExecution, toolCardOutcome, failureReason, missingResultKind, missingResultAction, historyCheck, checkRejection, unreadableReasons, failureMessage, recordedCallCause, diagnosticDetails, resultDetails, explainedEntries, activitySummary, callLabel, callGroupLabel, callReasonItems, cardIssues, entryCue, callOperation, returnedErrorGroups, returnedCoverage, interpretation, interpretationItems, validateInterpretation, unit, populationLabel, columnUnit, canInspect, countLabel, heading, outcomeTitle, pathText, callPaths, returnedResult, returnedEntryLabel, returnedPath, inheritsCallService, layers: Object.keys(units) };
 }
