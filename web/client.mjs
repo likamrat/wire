@@ -709,7 +709,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     }
     let periodReturnReading = null, trendPeriodVisit = null;
     const messageText = assessmentFactories.createMessageMarkdown?.();
-    const textAccess = createTextAccess(ux, presentation, authorship, metadata, messageText, prompt => senderProblemNote("reader-sender-problem", prompt));
+    const textAccess = createTextAccess(ux, presentation, authorship, metadata, messageText,
+        (prompt, scenario) => senderProblemNote("reader-sender-problem", prompt, scenario));
     const nativeActivity = assessmentFactories.createNativeActivityPresentation({
         api, ux, presentation, createReaderSections: assessmentFactories.readerSections, sourceLabel: filterState.sourceLabel,
         excerpt: textAccess.excerpt, timing: timingPresentation, results, pagedList, activityIdentities, messageText,
@@ -6855,7 +6856,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const body = el("div", "card-reading-body"), context = el("div", "card-request-context");
         const orientation = el("div", "card-orientation");
         context.append(header);
-        if (!reportPicker && actor === "unknown") context.append(senderProblemNote("request-card-origin-reason", scenario.userPrompt));
+        if (!reportPicker && actor === "unknown") context.append(senderProblemNote("request-card-origin-reason", scenario.userPrompt, scenario));
         context.append(prompt, facts, orientation);
         function inspectGap(entry, cue) {
             const exact = callInvestigation.firstToolCall(workspaceState.evidence.requestActivity,
@@ -7687,7 +7688,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             : "Matching context unavailable. The retained interaction follows."));
         const requestText = el("section", isSelected ? "request-original" : "request-context-prompt");
         requestText.append(readerText(scenario.userPrompt, {
-            key: "request:" + scenario.scenarioId, mode: "complete", initialOpen: true, contentFirst: true,
+            key: "request:" + scenario.scenarioId, mode: "complete", initialOpen: true, contentFirst: true, scenario,
             previewActions: isSelected ? promptSection.actions : undefined,
             originKind, visibility: isSelected ? promptSection.visibility : linkedVisibility,
             actionsHost: isSelected ? promptSection.actions : undefined,
@@ -7803,7 +7804,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         sourceSection.body.append(support);
         for (const message of context.messages.filter(message => message.scenarioId === scenario.scenarioId && message.kind === "follow-up")) {
             const followup = el("section", "request-context-prompt");
-            followup.append(readerText(message.source, { key: message.key, mode: "complete", initialOpen: false, contentFirst: true,
+            followup.append(readerText(message.source, { key: message.key, mode: "complete", initialOpen: false, contentFirst: true, scenario,
                 originKind, visibility: linkedVisibility, contextTitle: "Following message", copyLabel: "Copy following message" }));
             if (message.source.association) followup.append(el("p", "context-help-note",
                 message.source.association === "Nearest following user message only; follow-up relationship inferred, not confirmed."
@@ -11876,8 +11877,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         });
     }
     // A prompt WIRE couldn't read a sender for is a WIRE problem, shown with the shared problem message, never a third sender.
-    function senderProblemNote(className, prompt) {
-        const problem = authorship.senderProblem(prompt);
+    function senderProblemNote(className, prompt, scenario) {
+        const problem = authorship.senderProblem(prompt, { archived: scenario?.currentSourceDisposition === "archived" });
         const note = ux.problemMessage({ what: problem.what, why: problem.why, next: problem.next, tone: "warning" });
         note.classList.add(className);
         return note;

@@ -1059,7 +1059,7 @@ WIRE defect (`creator-kickoff-v1`).
   original take the result. A sender already read as Human or Agent isn't
   reopened. A prompt whose original is no longer available stays a defect.
   Archived chats aren't read automatically; their copies need the reviewed
-  repair below with archived history included.
+  repair below with archived history included, and their card and reader say so.
 - An HTTP request from WIRE's own network check in Settings runs only after a
   person confirms it, and no Copilot prompt started it. Its interaction is a
   **Human prompt** (`wire-settings-action`), including a copy saved before WIRE
