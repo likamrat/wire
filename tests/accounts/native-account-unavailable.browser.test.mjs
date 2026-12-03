@@ -86,7 +86,7 @@ for (const configured of [false, true]) test(`ordinary GitHub paging survives ${
             await expect(page.locator("#boundedFilterNotice")).toBeEmpty();
         } else {
             await expect(page.locator("#boundedFilterNotice")).toBeVisible();
-            await expect(page.locator("#boundedFilterNotice")).toHaveText("No saved Microsoft activity is available.");
+            await expect(page.locator("#boundedFilterNotice")).toHaveText("WIRE hasn't saved any Microsoft activity yet. It appears here after the first Microsoft collection finishes.");
         }
         if (process.env.WIRE_SETUP_COPY_PROOFS) {
             await mkdir(process.env.WIRE_SETUP_COPY_PROOFS, { recursive: true });

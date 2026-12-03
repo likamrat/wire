@@ -100,7 +100,7 @@ test("each call without a usable result says what happened, why and what to do, 
     await expect(problem).toContainText("WIRE couldn’t read the results of Calls #1–2 · workiq-fetch_blob.");
     await expect(problem).toContainText("This chat’s Copilot history has 2 entries over 1 MiB");
     await expect(problem).toContainText("Nothing changes until you confirm.");
-    const look = files.getByRole("button", { name: "Check this chat for these results" });
+    const look = files.getByRole("button", { name: "Look for these 2 results again" });
     await expect(look).toBeVisible();
     const plan = card(chats.plan.prompt), folder = card(chats.folder.prompt), stopped = card(chats.stopped.prompt);
     await expect(problemOf(stopped)).toContainText("The request was stopped before Call #1 · workiq-ask finished.");
@@ -114,6 +114,14 @@ test("each call without a usable result says what happened, why and what to do, 
     await expect(problemOf(folder)).toContainText("WIRE couldn’t read the error it sent, so the reason wasn’t saved.");
 
     const capture = async name => { if (shots) await page.screenshot({ path: path.join(shots, name + ".png"), fullPage: false }); };
+    // Analyze's No result recorded reading groups the same classes, including the stopped request.
+    await page.locator("#analyzeWidgets").getByText("No result recorded", { exact: true }).first().click();
+    const summary = page.locator('[data-view-key="problem:unknown-results"]');
+    await expect(summary.locator('[data-missing-result="stopped"]')).toContainText("The request was stopped before 1 call finished.");
+    await expect(summary.locator('[data-missing-result="oversized"]').getByRole("button", { name: "Look for these 2 results again" })).toBeVisible();
+    await capture("analyze-no-result-summary");
+    await page.goBack();
+    await page.locator('#workspace[aria-busy="false"]').waitFor();
     for (const theme of ["light", "dark"]) {
         await chooseTheme(page, theme);
         for (const [name, node] of [["unread", files], ["none", plan], ["failure-marker", folder], ["stopped", stopped]]) {
@@ -161,7 +169,7 @@ test("each call without a usable result says what happened, why and what to do, 
     await files.getByRole("link", { name: /without a recorded result/ }).click();
     const row = page.locator('[data-tool-call-id="call-2"]');
     await expect(row).toContainText("This chat’s Copilot history has 2 entries over 1 MiB");
-    await expect(row.getByRole("button", { name: "Check this chat for this result" })).toBeVisible();
+    await expect(row.getByRole("button", { name: "Look for this result again" })).toBeVisible();
     await page.waitForTimeout(400);
     await capture("reader-unread-light");
     await chooseTheme(page, "dark");

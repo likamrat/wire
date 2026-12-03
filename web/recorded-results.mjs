@@ -414,7 +414,7 @@ export function createRecordedResults({ scope = () => null, screen = false } = {
         }
         case "oversized": return { what: `WIRE couldn’t read the ${result} of ${name}.`,
             why: `This chat’s Copilot history has ${entries(read.oversizedEntries)} over 1 MiB, which WIRE skips during normal collection. The ${result} may be in ${one ? "one of them" : "them"}.`,
-            next: `To check, choose Check this chat for ${one ? "this result" : "these results"}. It opens Check chats for missing calls with this chat and day selected; Preview lists what WIRE can restore, up to 4 MiB each. Nothing changes until you confirm.` };
+            next: `To check, choose ${one ? "Look for this result again" : `Look for these ${calls.toLocaleString()} results again`}. It opens Check chats for missing calls with this chat and day selected; Preview lists what WIRE can restore, up to 4 MiB each. Nothing changes until you confirm.` };
         case "unparsed": return { what: `WIRE couldn’t read the ${result} of ${name}.`,
             why: `This chat’s Copilot history has ${entries(read.unreadableEntries)} WIRE can’t parse, and the ${result} may be there.`,
             next: `Nothing in WIRE can restore ${it}.` };
@@ -845,5 +845,5 @@ export function createRecordedResults({ scope = () => null, screen = false } = {
             && callService.services[0] === resultService.services[0]
             && typeof parent.endpoint?.path === "string" && row.endpoint?.id === parent.endpoint.id;
     }
-    return { labels, icon, selection, filterValue, summarize, valid, entries, countedExecution, toolCardOutcome, failureReason, missingResultAction, failureMessage, recordedCallCause, diagnosticDetails, resultDetails, explainedEntries, activitySummary, callLabel, callGroupLabel, callReasonItems, cardIssues, entryCue, callOperation, returnedErrorGroups, returnedCoverage, interpretation, interpretationItems, validateInterpretation, unit, populationLabel, columnUnit, canInspect, countLabel, heading, outcomeTitle, pathText, callPaths, returnedResult, returnedEntryLabel, returnedPath, inheritsCallService, layers: Object.keys(units) };
+    return { labels, icon, selection, filterValue, summarize, valid, entries, countedExecution, toolCardOutcome, failureReason, missingResultKind, missingResultAction, failureMessage, recordedCallCause, diagnosticDetails, resultDetails, explainedEntries, activitySummary, callLabel, callGroupLabel, callReasonItems, cardIssues, entryCue, callOperation, returnedErrorGroups, returnedCoverage, interpretation, interpretationItems, validateInterpretation, unit, populationLabel, columnUnit, canInspect, countLabel, heading, outcomeTitle, pathText, callPaths, returnedResult, returnedEntryLabel, returnedPath, inheritsCallService, layers: Object.keys(units) };
 }

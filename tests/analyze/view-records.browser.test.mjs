@@ -465,7 +465,7 @@ for (const complete of [true, false]) for (const match of [true, false]) test(
         await expect(filterEntry).toHaveText("1 filter applied");
         await page.unroute("**/api/search/query", hold);
     } else {
-        await expect(page.locator("#wireAnalysisSearchNotice")).toHaveText("Some saved text could not be searched. Counts and Current reports are unavailable.");
+        await expect(page.locator("#wireAnalysisSearchNotice")).toHaveText("Some saved text could not be searched, so counts and Current reports aren't shown. The Search panel lists what it skipped.");
         await expect(page.locator("#activityView")).toBeHidden();
         await expect(page.locator("#activityListSummary")).toBeHidden();
         await expect(page.locator("#activityListScope")).toHaveAttribute("hidden", "");

@@ -9,7 +9,7 @@ export function createNativeReportPublicationState({ now = () => performance.now
         }
         return { ...value };
     }
-    let snapshot = null, bound = null, expiredPreview = false, message = "Saving Microsoft reports is unavailable in this session.";
+    let snapshot = null, bound = null, expiredPreview = false, message = "This page can't save Microsoft reports. Reload WIRE, then prepare the report again.";
     const admitted = context => context?.kind === "report" && context.mode === "enforced" && context.collectionMode === "source-aware"
         && typeof context.runtimeId === "string" && context.runtimeId && context.publication && context.owner
         && Number.isSafeInteger(context.revision) && context.revision >= 0;
@@ -43,14 +43,14 @@ export function createNativeReportPublicationState({ now = () => performance.now
         preview(value, context, startedAt) {
             bound = null; expiredPreview = false;
             if (!snapshot || !sameRuntime(snapshot, context) || !ready(value?.nativeReportPublication)) {
-                return unavailable("Microsoft report saving is unavailable for this preview.");
+                return unavailable("WIRE didn't confirm that this preview can be saved as a Microsoft report. Prepare the preview again.");
             }
             if (value.revision !== context.revision || typeof value.previewId !== "string" || !value.previewId
                 || typeof value.bundleId !== "string" || !value.bundleId || value.expiresInSeconds !== 600
                 || !Number.isFinite(startedAt) || startedAt > now() || !Number.isSafeInteger(context.draftToken)
                 || typeof context.scope !== "string" || value.privacy?.allSelectedFieldsScanned !== true
                 || typeof value.privacy.inputFingerprint !== "string" || !value.privacy.inputFingerprint) {
-                return unavailable("The report preview or privacy scan is incomplete.");
+                return unavailable("WIRE didn't finish checking this preview for private details, so it can't be saved. Prepare the preview again.");
             }
             bound = { context: { ...context }, previewId: value.previewId, bundleId: value.bundleId,
                 fingerprint: value.privacy.inputFingerprint, deadline: startedAt + value.expiresInSeconds * 1000, reviewed: false,

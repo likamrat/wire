@@ -423,7 +423,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const action = !total ? widgetDefinitionLink("outcomes") : source ? routeLink("", routeFor("activity", { source, page: undefined }), "", { revealReferenceRecords: true }) : widgetRecordsLink("all");
         action.dataset.viewKey = "population:" + (source ?? "current");
         action.classList.add("population-link");
-        const tip = total ? `${label} in the current dates and filters.` : "No records match these dates and filters.";
+        const tip = total ? `${label} in the current dates and filters.` : "No records match these dates and filters. Change the dates or clear a filter to see more.";
         action.setAttribute("aria-description", tip);
         return ux.tooltip(action, tip);
     }
@@ -2555,7 +2555,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             }
             $("wireAnalysisSearchNotice").hidden = update.state === "ready" && current && semanticComplete;
             $("wireAnalysisSearchNotice").textContent = update.state === "ready" && current
-                ? semanticComplete ? "" : "Some saved text could not be searched. Counts and Current reports are unavailable."
+                ? semanticComplete ? "" : "Some saved text could not be searched, so counts and Current reports aren't shown. The Search panel lists what it skipped."
                 : update.state === "pending" ? "Searching saved activity..." : "Search is unavailable. Try again before preparing a Current report.";
             if (!switchingAnalysis) { render(); finishChartReferenceReading(); }
         },
@@ -5668,14 +5668,14 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     }
     function nativeViewRestriction() {
         const reason = acceptedNativeView()?.reason;
-        return workspaceState.stale ? "Microsoft activity changed. Refresh to continue."
-            : search.trim() || workspaceState.route.withinServices ? "Microsoft activity is unavailable for this filter."
+        return workspaceState.stale ? "Microsoft activity changed since this view loaded. Choose Refresh to see it."
+            : search.trim() || workspaceState.route.withinServices ? "WIRE can't apply this search or service filter to Microsoft activity, so it isn't shown. Clear the search or service filter to see it."
                 : nativeAnalysisState && !nativeAnalysisState.value ? nativeAnalysisState.error || "Searching Microsoft activity..."
                     : acceptedNativeView()?.status !== "bounded" ? ({
-                        "microsoft-account-not-configured": "Connect Microsoft 365 in Settings.",
-                        "native-retention-not-configured": "Enable Microsoft collection in Settings.",
-                        "native-retained-source-not-committed": "No saved Microsoft activity is available.",
-                    }[reason] || reason || "Microsoft activity could not be read.") : "";
+                        "microsoft-account-not-configured": "Microsoft 365 isn't connected. Connect it in Settings > Sources to see Microsoft activity.",
+                        "native-retention-not-configured": "Microsoft collection is off. Turn it on in Settings > Sources to collect Microsoft activity.",
+                        "native-retained-source-not-committed": "WIRE hasn't saved any Microsoft activity yet. It appears here after the first Microsoft collection finishes.",
+                    }[reason] || `WIRE couldn't read saved Microsoft activity${reason ? ` (${reason})` : ""}. Choose Refresh to try again.`) : "";
     }
     function seedBoundedNative() {
         const nativeView = acceptedNativeView();
@@ -6295,6 +6295,71 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             stage?.commit();
         } finally { stage?.discard(); }
     }
+    // Calls without a recorded result, summarized by the same classes as each card's Problem. Only a class with a
+    // card action (results skipped in large history entries) offers the scoped check.
+    function unknownResultsMessage() {
+        if (workspaceState.scope.layer !== "tool" || underlyingRoute().widget) return null;
+        const chosen = resultSelection(workspaceState.scope.filters.outcomes);
+        if (chosen.length !== 1 || chosen[0] !== "unknown") return null;
+        const scenarios = new Map(workspaceState.evidence.scenarios.map(scenario => [scenario.scenarioId, scenario]));
+        const calls = selectionRows().filter(row => row.outcome === "unknown" && !nativeActivity.isNative(scenarios.get(row.scenarioId) ?? {}));
+        if (!calls.length) return null;
+        const groups = new Map();
+        for (const row of calls) {
+            const call = sourceCallFor(row);
+            const kind = call?.completionEventId || call?.completedAt ? "ended" : results.missingResultKind(call);
+            const group = groups.get(kind) ?? { rows: [], chats: new Map(), action: false };
+            group.rows.push(row);
+            group.action ||= kind !== "ended" && Boolean(results.missingResultAction(call));
+            const scenario = scenarios.get(row.scenarioId), id = row.sourceSessionId ?? scenario?.sourceSessionId;
+            if (id && !group.chats.has(id)) group.chats.set(id, scenario?.sourceSessionName || chatCopy.unnamed);
+            groups.set(kind, group);
+        }
+        const zone = workspaceState.scope.timeContext.timeZone;
+        const n = k => `${count(k)} ${k === 1 ? "call" : "calls"}`, of = k => k === calls.length && k > 1 ? `these ${n(k)}` : n(k);
+        const look = k => k === 1 ? "Look for this result again" : `Look for these ${count(k)} results again`;
+        const chats = group => group.chats.size === 1 ? `“${[...group.chats.values()][0]}”` : `${count(group.chats.size)} chats`;
+        const text = (kind, group) => {
+            const k = group.rows.length, one = k === 1, result = one ? "result" : "results", it = one ? "it" : "them";
+            return ({
+                stopped: { what: `The request was stopped before ${of(k)} finished.`,
+                    why: `Copilot recorded that ${one ? "the request was" : "the requests were"} stopped${group.rows.every(row => sourceCallFor(row)?.stoppedEvidence?.reason === "user_initiated") ? " from the chat (user_initiated)" : ""}, so the tool didn’t return a ${result}.`,
+                    next: `There’s no ${result} to recover. To get ${it}, ask Copilot again in ${group.chats.size === 1 ? "that chat" : "those chats"}.` },
+                oversized: { what: `WIRE couldn’t read the ${result} of ${of(k)}.`,
+                    why: `The Copilot history in ${chats(group)} has entries over 1 MiB, which WIRE skips during normal collection. The ${result} may be in them.`,
+                    next: `To check, choose ${look(k)}. WIRE rereads ${group.chats.size === 1 ? "this chat’s history" : `the history of these ${count(group.chats.size)} chats`} for those days and lists what it can restore, up to 4 MiB each. A larger result can’t be recovered. Nothing changes until you confirm.` },
+                unparsed: { what: `WIRE couldn’t read the ${result} of ${of(k)}.`,
+                    why: `The Copilot history in ${chats(group)} has entries WIRE can’t parse, and the ${result} may be there.`,
+                    next: `Nothing in WIRE can restore ${it}.` },
+                running: { what: `Copilot hasn’t saved the ${result} of ${of(k)} yet.`,
+                    why: `${one ? "This response was" : "These responses were"} still being written when WIRE last checked.`,
+                    next: `The ${result} appear${one ? "s" : ""} here after Copilot saves ${it} and WIRE checks again. You don’t need to do anything.` },
+                reading: { what: `WIRE hasn’t read the ${result} of ${of(k)} yet.`,
+                    why: `WIRE hasn’t finished reading ${chats(group)}.`,
+                    next: `The ${result} appear${one ? "s" : ""} after WIRE’s next check, if Copilot recorded ${it}. You don’t need to do anything.` },
+                none: { what: `Copilot didn’t record a ${result} for ${of(k)}.`,
+                    why: `WIRE read all of the saved history in ${chats(group)} and found no result.`,
+                    next: "There’s nothing more for WIRE to recover." },
+                ended: { what: `Copilot recorded that ${of(k)} ended, but not whether ${one ? "it" : "they"} worked.`,
+                    why: "The history has the call’s end without a success or failure flag.",
+                    next: "Nothing in WIRE can add what Copilot didn’t record." },
+            })[kind] ?? { what: `WIRE has no ${result} for ${of(k)}.`,
+                why: `WIRE kept no record of how much of ${chats(group)} it read, so it can’t tell whether ${one ? "the call" : "the calls"} finished.`,
+                next: `Nothing in WIRE can look for ${it} again.` };
+        };
+        const order = ["stopped", "oversized", "unparsed", "running", "reading", "none", "unknown", "ended"];
+        const host = el("div", "problem-message-group");
+        host.dataset.viewKey = "problem:unknown-results";
+        for (const [kind, group] of [...groups].sort(([a], [b]) => order.indexOf(a) - order.indexOf(b))) {
+            const days = group.rows.map(row => row.startedAt).filter(Boolean).map(at => time.day(at, zone)).sort();
+            const action = group.action && group.chats.size && days.length ? button(look(group.rows.length),
+                event => void recollectionUI.open(event.currentTarget, { sourceSessionIds: [...group.chats.keys()], from: days[0], to: days.at(-1), correctExisting: true })) : undefined;
+            const message = ux.problemMessage({ ...text(kind, group), tone: "unknown", action });
+            message.dataset.missingResult = kind;
+            host.append(message);
+        }
+        return host;
+    }
     function renderActivityContent(publication, host, stage) {
         captureReading();
         let scenarios = currentViewScenarios();
@@ -6355,6 +6420,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         host.replaceChildren();
         activityPage = roster.index;
         if (widget) host.append(routeLink("Show all matching activity", routeFor("activity"), "text-link widget-record-exit", { revealReferenceRecords: true }));
+        const unknownNotice = unknownResultsMessage();
+        if (unknownNotice) host.append(unknownNotice);
         if (!roster.total && allItems.length && !items.length) {
             host.append(empty("All matching cards are hidden", "Choose Hidden cards to restore them."));
         } else if (!roster.total && !nativeUnavailable && !widget) {
@@ -6676,7 +6743,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     }
     // Opens Check chats for missing calls scoped to this call's own chat and day. Preview comes before any change.
     function recheckChatButton(scenario, call, calls = 1) {
-        const button = el("button", "card-evidence-link card-recheck", calls === 1 ? "Check this chat for this result" : "Check this chat for these results");
+        const button = el("button", "card-evidence-link card-recheck", calls === 1 ? "Look for this result again" : `Look for these ${count(calls)} results again`);
         button.type = "button";
         button.append(ux.icon("forward"));
         ux.tooltip(button, "Opens Check chats for missing calls with this chat and day selected. Preview lists the results WIRE can restore; nothing changes until you confirm.");

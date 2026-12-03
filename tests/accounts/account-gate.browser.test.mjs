@@ -299,14 +299,14 @@ test("native connection feedback preserves a received failure through unavailabl
     await showConnectionFixture(page);
     await expect(page.locator("#wireMicrosoftAction")).toBeEnabled();
     await page.locator("#wireMicrosoftAction").click();
-    await expect(page.locator("#wireMicrosoftConnection .wire-connection-effect")).toHaveText("Microsoft sign-in timed out.");
-    await expect.poll(() => page.evaluate(() => gateView.unavailableConnectionFeedback())).toBe("Microsoft sign-in timed out.");
+    await expect(page.locator("#wireMicrosoftConnection .wire-connection-effect")).toHaveText("Microsoft sign-in timed out. Nothing changed; try again when you're ready.");
+    await expect.poll(() => page.evaluate(() => gateView.unavailableConnectionFeedback())).toBe("Microsoft sign-in timed out. Nothing changed; try again when you're ready.");
     await app.runtime.close();
     await expect.poll(() => page.evaluate(() => gateApi.accessState().reason)).toBe("connection-unavailable");
     await expect(page.locator("#microsoftConnectionHost")).toBeHidden();
-    assert.equal(await page.evaluate(() => gateView.unavailableConnectionFeedback()), "Microsoft sign-in timed out.");
+    assert.equal(await page.evaluate(() => gateView.unavailableConnectionFeedback()), "Microsoft sign-in timed out. Nothing changed; try again when you're ready.");
     await page.evaluate(() => gateApi.startAccess());
-    assert.equal(await page.evaluate(() => gateView.unavailableConnectionFeedback()), "Microsoft sign-in timed out.");
+    assert.equal(await page.evaluate(() => gateView.unavailableConnectionFeedback()), "Microsoft sign-in timed out. Nothing changed; try again when you're ready.");
     assert.deepEqual(app.calls.filter(call => call.path === "/api/access/command").map(call => call.body.action),
         ["wire-sign-in", "microsoft-connect"]);
     assert.equal(app.nativeCalls.filter(value => value === "verify").length, 1);
