@@ -7,7 +7,7 @@ import { privateFixture, fixture, navigateMain } from "../support/helpers.mjs";
 import { createCopilotRuntimeAccess } from "../../lib/runtime-access.mjs";
 import { createExportController } from "../../lib/export.mjs";
 import { startServer } from "../../lib/server.mjs";
-import { loadBoardState } from "../../lib/store.mjs";
+import { loadBoardState, replaceEvidence, updateBoardState } from "../../lib/store.mjs";
 import { contrast } from "../support/color-measurements.mjs";
 import { palettes } from "../../web/theme.mjs";
 
@@ -418,4 +418,48 @@ test("Analyze and its reader edit named drafts through Save and Open, then delet
     assert.deepEqual(afterDelete.exports, beforeDelete.exports);
     assert.deepEqual(await Promise.all(filePaths.map(file => readFile(file))), savedBytes);
     assert.deepEqual(errors, []);
+});
+
+test("a report draft holding an archived chat's interaction names the Settings switch that hides it", { timeout: 90000 }, async t => {
+    const archived = "aaaaaaaa-0000-4000-8000-000000000001", active = "bbbbbbbb-0000-4000-8000-000000000002";
+    const records = [["x", archived], ["y", active]].map(([id, chat]) => {
+        const r = fixture(id);
+        r.sourceSessionId = chat; r.capturedAt = new Date().toISOString(); r.userPrompt.sourceTimestamp = r.capturedAt;
+        r.userPrompt.authorship = { actor: "user", basis: "source-user" }; r.toolCalls[0].startedAt = r.capturedAt;
+        return r;
+    });
+    const cleanup = [], { context } = await privateFixture({ after: fn => cleanup.push(fn) }, records);
+    await replaceEvidence(context, records => ({ records, importCoverage: { dynamic: { counts: { skippedByLimit: 0 } }, counts: { includedSessions: 2, includedProjects: 1 },
+        roster: [{ sessionId: archived, eligible: true, disposition: "included", archivedAt: "2026-10-05T09:00:00.000Z" },
+            { sessionId: active, eligible: true, disposition: "included", archivedAt: null }] } }));
+    const show = archivedChats => updateBoardState(context, state => { state.chatVisibility = { archived: archivedChats, deleted: false }; state.evidenceRevision++; });
+    await show(true);
+    const access = await createCopilotRuntimeAccess(context);
+    const server = await startServer(context, createExportController(context), { port: 0, frontend: "react", access, collector: { timers: false } });
+    const browser = await chromium.launch();
+    t.after(async () => { await browser.close(); await server.close(); await access.close(); for (const fn of cleanup.reverse()) await fn(); });
+    const page = await browser.newPage({ viewport: { width: 1280, height: 880 } });
+    await page.goto(server.url + "#analyze");
+    const action = id => page.locator(`#activityList [data-view-key="request:${id}"] .report-draft-trigger`);
+    const panel = page.getByRole("dialog", { name: "Report drafts", exact: true });
+    await action("x").click();
+    await panel.getByRole("button", { name: "New draft", exact: true }).click();
+    await panel.getByLabel("Draft name").fill("Planning");
+    await panel.getByRole("button", { name: "Create draft and add" }).click();
+    await expect(action("x")).toHaveText("In draft: Planning");
+    await action("y").click();
+    await panel.locator(".draft-choice").filter({ hasText: "Planning" }).click();
+    await expect(action("y")).toHaveText("In draft: Planning");
+    await show(false);
+    await page.goto(server.url + "reports");
+    const draft = page.locator("[data-report-draft]").filter({ hasText: "Planning" });
+    await expect(draft).toContainText("1 from archived chats, hidden in Settings");
+    await draft.click();
+    await expect(page.locator(".report-draft-membership")).toHaveText("1 of this draft's interactions is from a chat archived in the Copilot app. It's hidden because Include archived chats is off in Settings.");
+    await expect(page.locator("#reportDeskHint")).toHaveText("Turn on Include archived chats in Settings to prepare this draft, or choose another draft.");
+    await expect(page.locator("#prepareReportPreview")).toBeDisabled();
+    // Hiding never removed the membership: with the switch on again the draft has both interactions.
+    await show(true);
+    await page.reload();
+    await expect(page.locator("[data-report-draft]").filter({ hasText: "Planning" })).toContainText("2 selected interactions");
 });

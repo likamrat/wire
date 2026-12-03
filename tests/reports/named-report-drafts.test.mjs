@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { privateFixture, fixture } from "../support/helpers.mjs";
-import { loadBoardState } from "../../lib/store.mjs";
+import { loadBoardState, replaceEvidence, updateBoardState } from "../../lib/store.mjs";
 import { createDeletionController } from "../../lib/deletion.mjs";
 import { editNamedDrafts, namedDraftCatalog, assertNamedSelection } from "../../lib/named-report-drafts.mjs";
 import { startServer } from "../../lib/server.mjs";
@@ -135,4 +135,32 @@ test("deleting collected activity retires its draft memberships but preserves th
     await controller.confirm("panel", { operationId: preview.operationId, confirmed: true });
     const [draft] = (await read()).drafts;
     assert.equal(draft.name, "Launch"); assert.deepEqual(draft.scenarioIds, []); assert.equal(draft.unavailable, 0);
+});
+
+test("a draft with an archived chat's interaction says the Settings switch hides it, and works again when it's on", async t => {
+    const archived = "aaaaaaaa-0000-4000-8000-000000000001", active = "bbbbbbbb-0000-4000-8000-000000000002";
+    const { context } = await privateFixture(t, [{ ...fixture("x"), sourceSessionId: archived }, { ...fixture("y"), sourceSessionId: active }]);
+    await replaceEvidence(context, records => ({ records, importCoverage: { dynamic: { counts: { skippedByLimit: 0 } }, counts: { includedSessions: 2, includedProjects: 1 },
+        roster: [{ sessionId: archived, eligible: true, disposition: "included", archivedAt: "2026-10-05T09:00:00.000Z" },
+            { sessionId: active, eligible: true, disposition: "included", archivedAt: null }] } }));
+    const show = archivedChats => updateBoardState(context, state => { state.chatVisibility = { archived: archivedChats, deleted: false }; state.evidenceRevision++; });
+    const read = async () => namedDraftCatalog(await loadBoardState(context), "source");
+    await show(true);
+    const added = await editNamedDrafts(context, "source", { expected: (await read()).version, name: "Launch", included: true, scenarioId: "x" });
+    await editNamedDrafts(context, "source", { expected: added.catalog.version, id: added.draftId, included: true, scenarioId: "y" });
+    const selection = { kind: "selected", scenarioIds: ["x", "y"] };
+    await show(false);
+    const [hidden] = (await read()).drafts;
+    assert.deepEqual([hidden.scenarioIds, hidden.unavailable, hidden.hiddenChats], [["y"], 1, { archived: 1 }]);
+    const state = await loadBoardState(context);
+    assert.throws(() => assertNamedSelection(state, "source", { id: hidden.id, revision: hidden.revision }, selection),
+        { status: 409, code: "CHAT_HIDDEN_BY_SETTING", message: /archived in the Copilot app.*Include archived chats is off in Settings/ });
+    await assert.rejects(createExportController(context).preview("panel", undefined, { promptMode: "none", formats: ["json"] },
+        { kind: "selected", revision: state.revision, scenarioIds: ["x", "y"] }), { status: 409, code: "CHAT_HIDDEN_BY_SETTING" });
+    // Hiding never removed the membership.
+    await show(true);
+    const [shown] = (await read()).drafts;
+    assert.deepEqual([[...shown.scenarioIds].sort(), shown.unavailable, Object.hasOwn(shown, "hiddenChats")], [["x", "y"], 0, false]);
+    const current = await loadBoardState(context);
+    assert.doesNotThrow(() => assertNamedSelection(current, "source", { id: shown.id, revision: shown.revision }, selection));
 });

@@ -12,6 +12,19 @@ export function reportWorkspacePresentation(route, journey = {}) {
 }
 
 // Presentation only. The existing report draft, preparation and Save owners retain authority.
+// A draft whose missing interactions all come from chats a Settings switch hides names that switch instead of "missing".
+function hiddenDraft(draft) {
+    const { archived = 0, deleted = 0 } = draft.hiddenChats ?? {}, count = archived + deleted;
+    if (!count || count !== draft.unavailable) return null;
+    const kind = archived && deleted ? "archived or deleted" : archived ? "archived" : "deleted";
+    const switches = archived && deleted ? "Include archived chats and Include deleted chats are" : `Include ${kind} chats is`;
+    return {
+        short: `${count} from ${kind} chats, hidden in Settings`,
+        long: `${count} of this draft's interactions ${count === 1 ? "is" : "are"} from ${count === 1 ? `a chat ${kind}` : `chats ${kind}`} in the Copilot app. ${count === 1 ? "It's" : "They're"} hidden because ${switches} off in Settings.`,
+        issue: `Turn on ${archived && deleted ? "Include archived chats and Include deleted chats" : `Include ${kind} chats`} in Settings to prepare this draft, or choose another draft.`,
+    };
+}
+
 export function createReportExperience({ root, time, ux, read, choose, changeDates, changeFocus, changeUsage, questionControls, viewUsageTrend, openDeskActivity, closePreview, pushSettingsEntry, current, createCalendar, selectNamed, deleteNamed, allowEdit }) {
     const doc = root.ownerDocument, byId = id => doc.getElementById(id);
     const presets = [
@@ -611,7 +624,7 @@ export function createReportExperience({ root, time, ux, read, choose, changeDat
                 entry.dataset.reportDraft = item.id;
                 const copy = el("span", "report-draft-copy");
                 copy.append(el("span", "report-preset-name", item.name), el("span", "report-preset-description",
-                    item.unavailable ? `${item.unavailable} no longer in collected activity` : `${item.scenarioIds.length} selected ${item.scenarioIds.length === 1 ? "interaction" : "interactions"}`));
+                    item.unavailable ? hiddenDraft(item)?.short ?? `${item.unavailable} no longer in collected activity` : `${item.scenarioIds.length} selected ${item.scenarioIds.length === 1 ? "interaction" : "interactions"}`));
                 entry.append(ux.icon("report-files"), copy, ux.icon("forward")); row.append(entry); draftRows.append(row);
             }
         }
@@ -665,13 +678,14 @@ export function createReportExperience({ root, time, ux, read, choose, changeDat
         prepare.disabled ||= !value.options.formats.length;
         const named = value.namedReport && draftOptions.find(d => d.id === value.namedReport.id);
         draftMembership.textContent = !value.namedReport ? "" : !named ? "This draft was deleted or changed in another WIRE page. Choose it again from your drafts."
+            : named.unavailable && hiddenDraft(named) ? hiddenDraft(named).long
             : named.unavailable ? `${named.unavailable} of this draft's interactions ${named.unavailable === 1 ? "is" : "are"} no longer in collected activity, for example because ${named.unavailable === 1 ? "it was" : "they were"} deleted.`
             : `${named.scenarioIds.length} ${named.scenarioIds.length === 1 ? "interaction" : "interactions"} in this draft`;
         const updated = value.namedReport && named?.revision !== value.namedReport.revision;
         const resume = !updated && value.resumePreset === focus;
         prepareLabel.data = resume ? "Resume preview" : updated ? "Prepare updated draft" : "Prepare preview";
         const scopeIssue = value.hiddenCardIssue || !resume && (value.namedReport ? !named?.scenarioIds.length || named.unavailable
-            ? named?.unavailable ? "WIRE can't prepare this draft while some of its interactions are missing. Choose another draft or New report." : "This draft has no interactions yet. Add some on Analyze with Add to report." : "" : value.explicitScope && value.scopeIssue);
+            ? named?.unavailable ? hiddenDraft(named)?.issue ?? "WIRE can't prepare this draft while some of its interactions are missing. Choose another draft or New report." : "This draft has no interactions yet. Add some on Analyze with Add to report." : "" : value.explicitScope && value.scopeIssue);
         prepare.disabled ||= Boolean(scopeIssue);
         for (const [id, { control, destination }] of presetControls) {
             control.disabled = prepare.disabled || value.nativeScope && id !== "all";

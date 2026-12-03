@@ -328,7 +328,8 @@ Two switches under **Settings** > **Sources** > **Schedule** decide whether
 archived and deleted chats count. Both are off by default, including after an
 upgrade. Turning either off only hides activity: nothing WIRE saved is removed,
 and turning it back on shows the same records again. Saved reports don't
-change.
+change. A report draft or preview that holds hidden activity says which switch
+hides it and can't be prepared until that switch is on again.
 
 - **Include archived chats** off: WIRE doesn't read chats the Copilot app has
   archived, and activity it already has from them is hidden in Analyze,
@@ -376,7 +377,8 @@ that field.
 An ordinary read takes such an entry up to 24 MiB. A read that starts a
 collection cycle, or a reading step of **Check chats for missing calls**, takes
 one entry up to 64 MiB (`LARGE_LINE_LIMITS.entryBytes`); a later read in the
-cycle leaves it for the next cycle instead of skipping it. That cycle or step may
+cycle leaves it for the next cycle instead of skipping it, and that chat is read
+first in the next cycle, ahead of chats already read to their end. That cycle or step may
 then read up to 144 MiB (`LARGE_LINE_LIMITS.cycleBytes`), enough to read back
 over the call's `postToolUse` hook, which holds the same result, to its start.
 Memory stays at one 1 MiB piece, and nothing else is read in that cycle. An
