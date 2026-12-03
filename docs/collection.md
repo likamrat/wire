@@ -1053,8 +1053,17 @@ WIRE defect (`creator-kickoff-v1`).
 - While collection is on, WIRE rechecks every saved prompt whose sender an
   older rule couldn't read against its original Copilot record, whatever its
   age, within the usual bounded reads per chat, and saves what the current rule
-  reads. A sender already read as Human or Agent isn't reopened. A prompt whose
-  original is no longer available stays a defect.
+  reads. This includes a follow-up copy whose message never started an
+  interaction of its own, including one saved before WIRE kept follow-up
+  senders. Only copies with the same event, time and text as the checked
+  original take the result. A sender already read as Human or Agent isn't
+  reopened. A prompt whose original is no longer available stays a defect.
+  Archived chats aren't read automatically; their copies need the reviewed
+  repair below with archived history included, and their card and reader say so.
+- An HTTP request from WIRE's own network check in Settings runs only after a
+  person confirms it, and no Copilot prompt started it. Its interaction is a
+  **Human prompt** (`wire-settings-action`), including a copy saved before WIRE
+  kept a sender for it. Saved reports record it as a user source.
 - Literal image-reference examples in the original prompt, or a supported canvas
   attachment, stay content, not host provenance.
 

@@ -22,6 +22,8 @@ import { createPercentageCharts } from "../../lib/percentage-charts.mjs";
 import { buildTrends } from "../../lib/trends.mjs";
 import { collectFidelity, fidelityEvents, imageReminder, imageReferences } from "./evidence-fidelity-fixture.mjs";
 import { reportPromptOriginReason } from "../../lib/report-presentation.mjs";
+import { addGraphRecord } from "../../lib/collection.mjs";
+import { privateFixture } from "../support/helpers.mjs";
 
 function extract(data) {
     return extractScenarios([
@@ -250,6 +252,52 @@ test("source-reference origins survive collection, restart and append, and an ol
     assert.equal(later.userPrompt.authorshipVersion, promptAuthorship.version);
     assert.deepEqual(await Promise.all(savedFiles.map(file => readFile(file))), savedBytes);
     assert.doesNotMatch(JSON.stringify(state.evidence), /app_user_message_source_json/);
+});
+
+test("a follow-up copy that never started a group of its own is rechecked from its original", async t => {
+    const app = await promptInstallation(t), file = app.sourceFiles[1];
+    const events = (await readFile(file, "utf8")).trim().split("\n").map(line => JSON.parse(line));
+    const human = app.cases.find(item => item.name === "human");
+    const after = id => events.findIndex(event => event.type === "tool.execution_complete" && event.data.toolCallId === id);
+    const followUp = (index, content) => ({ id: randomUUID(), type: "user.message",
+        timestamp: new Date(Date.parse(events[index].timestamp) + 50).toISOString(), data: { messageId: randomUUID(), delivery: "idle", content } });
+    const middle = followUp(after(human.callId), "Invented follow-up saved before follow-up senders were kept.");
+    const last = followUp(events.length - 1, "Invented follow-up an older rule couldn't read.");
+    events.splice(after(human.callId) + 1, 0, middle);
+    events.push(last);
+    await writeFile(file, events.map(event => JSON.stringify(event) + "\n").join(""));
+    await app.runtime().collector.collectNow();
+    const collected = await loadBoardState(app.context);
+    const copies = state => [middle, last].map(event => state.evidence.flatMap(record => record.followUpPrompts)
+        .find(prompt => prompt.sourceEventId === event.id));
+    assert.ok(copies(collected).every(Boolean));
+    assert.ok([middle, last].every(event => !collected.evidence.some(record => record.userPrompt.sourceEventId === event.id)));
+    // As saved by older rules: one copy has no sender fields at all, the other an unclear sender from rule 10.
+    const unclear = { actor: "unknown", basis: "unsupported-source" };
+    const older = prompt => {
+        if (prompt.sourceEventId === middle.id) { const { authorship, authorshipVersion, ...rest } = prompt; return rest; }
+        return prompt.sourceEventId === last.id ? { ...prompt, authorship: unclear, authorshipVersion: 10 } : prompt;
+    };
+    await replaceEvidence(app.context, records => ({ records: records.map(record => ({ ...record, followUpPrompts: record.followUpPrompts.map(older) })),
+        importCoverage: collected.importCoverage }));
+    const indexFile = path.join(app.context.dataDir, "collector", "index.json");
+    await app.restart(async () => {
+        const index = JSON.parse(await readFile(indexFile, "utf8"));
+        const checkpointFile = path.join(app.context.dataDir, "collector", index.fingerprint, `${app.child}.json`);
+        const checkpoint = JSON.parse(await readFile(checkpointFile, "utf8"));
+        for (const event of checkpoint.events) {
+            if (event.id === middle.id) { delete event.data.wirePromptAuthorship; delete event.data.wirePromptAuthorshipVersion; }
+            if (event.id === last.id) Object.assign(event.data, { wirePromptAuthorship: unclear, wirePromptAuthorshipVersion: 10 });
+        }
+        await writeFile(checkpointFile, JSON.stringify(checkpoint));
+    });
+    assert.deepEqual(copies(await loadBoardState(app.context)).map(prompt => promptAuthorship.read(prompt).actor), ["unknown", "unknown"]);
+    await app.runtime().collector.collectNow();
+    for (const prompt of copies(await loadBoardState(app.context))) {
+        assert.deepEqual(prompt.authorship, { actor: "user", basis: "host-unmarked-input" });
+        assert.equal(prompt.authorshipVersion, promptAuthorship.version);
+        assert.equal(promptAuthorship.senderProblem(prompt), null);
+    }
 });
 
 test("host source, not user.message role or text, identifies the prompt author", () => {
@@ -1271,6 +1319,21 @@ test("Copilot's markers decide the sender, never the wording; invalid metadata s
     }
     assert.equal(extract({ source: "user", isAutopilotContinuation: "true", content: "Invalid flag" }).userPrompt.authorship.actor, "unknown");
     assert.equal(promptAuthorship.read({ provenance: "human-authored" }).actor, "unknown");
+});
+
+test("WIRE's network check in Settings is a person's action, including a copy saved without sender fields", async t => {
+    const { context } = await privateFixture(t, []);
+    await addGraphRecord(context, { recordId: randomUUID(), synthetic: false, classification: "direct-graph-http", method: "GET",
+        correlation: { sessionId: null, scenarioId: null, toolCallId: null }, startedAt: "2026-10-06T18:52:54.584Z",
+        status: 200, observedGraphHttp: true, durationMs: 40 });
+    const saved = (await loadBoardState(context)).evidence[0].userPrompt;
+    assert.deepEqual(saved.authorship, { actor: "user", basis: "wire-settings-action" });
+    for (const prompt of [saved, { status: "unavailable", provenance: "ui-action", text: null }]) {
+        assert.deepEqual(promptAuthorship.read(prompt), { actor: "user", basis: "wire-settings-action" });
+        assert.equal(promptAuthorship.senderProblem(prompt), null);
+        assert.equal(promptAuthorship.senderNote(prompt), "A person started this from WIRE's network check in Settings. No Copilot prompt started it.");
+        assert.deepEqual(promptAuthorship.portable(prompt), { actor: "user", basis: "source-user" }, "Older report readers know this pair");
+    }
 });
 
 test("older unclear copies yield to a newer qualified author; current gaps and conflicting authors remain unknown", () => {

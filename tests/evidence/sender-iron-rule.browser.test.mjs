@@ -6,6 +6,7 @@ import { promptWidgetRecords } from "../trends/prompt-widget-fixture.mjs";
 import { buildSanitizedBundle } from "../../lib/export.mjs";
 import { createPromptAuthorship } from "../../lib/prompt-authorship.mjs";
 import { fixture } from "../support/helpers.mjs";
+import { replaceEvidence } from "../../lib/store.mjs";
 
 // Iron rule: every prompt is Human or Agent. A prompt whose sender WIRE couldn't read is a WIRE problem, never a third sender.
 const thirdSender = /sender unclear|unclear sender|sender unknown|unknown sender|author unverified|author not verified|unverified prompts/i;
@@ -80,4 +81,32 @@ test("Prompt size on Trends and Compare counts a prompt whose sender WIRE couldn
         .map(text => Number(text.match(/\d+/)[0])).reduce((sum, n) => sum + n, 0);
     assert.equal(measured + 1, 12, "The table's measured prompts and the named WIRE problem account for all twelve");
     assert.doesNotMatch(await compare.innerText(), thirdSender);
+});
+
+test("an unread copy in an archived chat says the automatic recheck can't reach it and what fixes it", { timeout: 90000 }, async t => {
+    // Two invented copies an older rule couldn't read: one chat is archived in Copilot, the other is collected normally.
+    const copy = (id, chat) => ({ ...fixture(id), sourceSessionId: chat, capturedAt: "2026-10-06T12:00:00.000Z",
+        userPrompt: { text: `Invented request ${id}.`, status: "full", sourceEventId: `event-${id}`, sourceTimestamp: "2026-10-06T12:00:00.000Z",
+            authorship: { actor: "unknown", basis: "unsupported-source" }, authorshipVersion: 10 }, followUpPrompts: [] });
+    const archived = "aaaaaaaa-0000-4000-8000-000000000001", active = "bbbbbbbb-0000-4000-8000-000000000002";
+    const cleanups = [], app = await searchFixture({ after: fn => cleanups.push(fn) },
+        { records: [copy("archived", archived), copy("active", active)], reply: false });
+    await replaceEvidence(app.context, records => ({ records, importCoverage: { dynamic: true, counts: { includedSessions: 1, includedProjects: 1 },
+        roster: [{ sessionId: archived, eligible: false, disposition: "archived" }, { sessionId: active, eligible: true, disposition: "included" }] } }));
+    const browser = await chromium.launch();
+    t.after(async () => { await browser.close(); for (const cleanup of cleanups.reverse()) await cleanup(); });
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1100 }, locale: "en-US", timezoneId: "UTC" });
+    await page.clock.setFixedTime(new Date("2026-10-07T12:00:00Z"));
+    await page.goto(app.runtime.url + "#analyze?scope=all");
+    await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
+    const fix = "This chat is archived in Copilot, and WIRE doesn't recheck archived chats automatically. To fix it, run WIRE's sender review"
+        + " with archived chats included (see \"Review older unverified authors\" in the Collection and private data guide), or unarchive the chat so WIRE rechecks it automatically.";
+    const card = text => page.locator("#activityList .activity-card").filter({ hasText: text });
+    await expect(card("Invented request archived.").locator(".problem-message")).toContainText(fix);
+    await expect(card("Invented request active.").locator(".problem-message"))
+        .toContainText("WIRE rechecks it against the original chat automatically while collection is on.");
+    await expect(card("Invented request active.").locator(".problem-message")).not.toContainText("archived");
+    await card("Invented request archived.").locator(".request-card-open").click();
+    await expect(page.locator("#contextSidebar .reader-sender-problem")).toContainText(fix);
+    assert.doesNotMatch(await page.locator("body").innerText(), thirdSender);
 });

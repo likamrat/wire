@@ -127,7 +127,7 @@ export function createTextAccess(ux, presentation, authorship, metadata, message
         bindings.set(node, () => clearOwnedContent(node));
         return node;
     }
-    function render(source, { key, navigationNode, label, copyLabel, allowCopy = true, mode = "preview", notice, copyNoticeId, subject = "request", originKind, initialOpen, contentFirst = false, compactProvenance = false, inlinePreview = false, visibility, actionsHost, headingLabel, previewActions }) {
+    function render(source, { key, navigationNode, label, copyLabel, allowCopy = true, mode = "preview", notice, copyNoticeId, subject = "request", originKind, initialOpen, contentFirst = false, compactProvenance = false, inlinePreview = false, visibility, actionsHost, headingLabel, previewActions, scenario }) {
         if (typeof key !== "string" || !key) throw new TypeError("Text access needs a stable presentation key.");
         if (!["request", "response"].includes(subject)) throw new TypeError("Unsupported private text subject.");
         const promptLabel = caption(source, { originKind }), noun = subject === "response" ? "response" : "prompt";
@@ -172,7 +172,7 @@ export function createTextAccess(ux, presentation, authorship, metadata, message
             root.append(header);
         }
         if (complete && subject === "request" && (authorship?.read(source).actor ?? "unknown") === "unknown") {
-            if (contentFirst && authorship && problemNote) qualifiers.append(problemNote(source));
+            if (contentFirst && authorship && problemNote) qualifiers.append(problemNote(source, scenario));
             else {
                 const author = authorship && !contentFirst ? authorNote(authorGap) : document.createElement("span");
                 author.classList.add("reader-state");
