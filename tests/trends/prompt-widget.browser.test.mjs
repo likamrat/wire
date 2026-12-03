@@ -301,6 +301,6 @@ test("literal analytical Search admits whole prompt origins; unavailable coverag
     await partial.page.locator("#wireSearch").fill("Cedar");
     await selectActivityOption(partial.page, "wireSearchScope", "analysis");
     await partial.page.locator("#wireSearch").focus();
-    await expect(partial.page.locator("#wireAnalysisSearchNotice")).toContainText("Counts and Current reports are unavailable");
+    await expect(partial.page.locator("#wireAnalysisSearchNotice")).toContainText("counts and Current reports aren't shown");
     await expect(partial.widget).toBeHidden();
 });
