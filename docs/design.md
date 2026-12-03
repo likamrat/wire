@@ -183,8 +183,10 @@ Layout:
   were counted**. Input is what the prompt brought into the conversation,
   measured as each main-chat call's growth over the call before it; never show
   re-reads, setup sent again or the conversation total as the headline, and
-  never qualify the figure on the card. When it can't be separated the line
-  shows `Input unavailable` and the reader says why. Any
+  never qualify the figure on the card. A chat's first prompt includes
+  Copilot's setup, sent once. Only when WIRE has no record of the call before
+  the prompt and the cache wasn't reused does the line show `Input unavailable`,
+  and the reader says why. Any
   explanation belongs in the reader, which links to the Help topic **How to
   read token numbers** (`/help?topic=tokens`), never on the card.
   Its 44px link extends below the value toward the card actions.

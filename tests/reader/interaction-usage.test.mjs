@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { addedSources, firstUsageDays, previousCall, recordedUsage, usageMembers, usageSummary, usageQuestionGroups } from "../../lib/interaction-usage.mjs";
 import { createUsageReading } from "../../web/usage-reading.mjs";
-import { journalPreviousCall, modelRequestKey, recoveredUsageStamp, responseProgress, withAnswer, retainedReceiptContext, retainedUsage, retainToolTokens, retainUsageReceipt, revisitsUsage, toolTokenReadings, usageMatcherEvents } from "../../lib/usage-receipts.mjs";
+import { journalPreviousCall, modelRequestKey, previousCallAt, previousCallReading, recoveredUsageStamp, responseProgress, withAnswer, retainedReceiptContext, retainedUsage, retainToolTokens, retainUsageReceipt, revisitsUsage, toolTokenReadings, usageMatcherEvents } from "../../lib/usage-receipts.mjs";
 import { retainInteractionModelMetadata } from "../../lib/interaction-model.mjs";
 import { qualifiedResultPaths } from "../../lib/history.mjs";
 import { indexedUsage, indexedTurnChange, readUsageIndex } from "../../lib/copilot-usage-index.mjs";
@@ -353,6 +353,21 @@ test("the call before a prompt is the last main-chat charge the log recorded, ne
     assert.deepEqual(journalPreviousCall(events, record), { input: 1000, at: events[0].timestamp });
     events.splice(2, 0, { id: "gap", type: "wire.history_gap", timestamp: events[1].timestamp, data: { reason: "context-evicted" } });
     assert.equal(journalPreviousCall(events, record), null);
+    events.splice(2, 1, e("round", "assistant.turn_start", { turnId: "t" }));
+    assert.equal(journalPreviousCall(events, record), null, "A main-chat round after the last receipt may be the real call before");
+});
+test("reading a chat's log from its start finds each prompt's call before it, a chat's start, or nothing it can vouch for", () => {
+    const raw = (type, data, extra = {}) => ({ id: type + Math.random(), type, timestamp: "2026-12-02T00:00:00.000Z", data, ...extra });
+    const receipt = (input, extra) => raw("session.usage_record", { usage: { apiCallId: "api", model: "m", inputTokens: input, cacheReadTokens: 0, cacheWriteTokens: 0, outputTokens: 1 } }, extra);
+    const read = events => previousCallAt(events.reduce(previousCallReading, undefined) ?? { last: "start", open: 0 });
+    assert.deepEqual(read([raw("session.start", {})]), { input: 0, chatStart: true }, "No model call yet: the prompt starts the conversation");
+    assert.equal(read([raw("assistant.message", {})]), null, "A reply without a receipt is a call WIRE can't measure from");
+    const round = [raw("assistant.turn_start", {}), raw("assistant.message", {}), receipt(9000)];
+    assert.deepEqual(read(round), { input: 9000, at: "2026-12-02T00:00:00.000Z" });
+    assert.deepEqual(read([...round, raw("assistant.turn_start", {}, { agentId: "w" }), receipt(70000, { agentId: "w" })]).input, 9000, "Sub-agents keep their own conversations");
+    assert.equal(read([...round, raw("assistant.turn_start", {})]), null, "A later round without a receipt");
+    assert.deepEqual(read([...round, raw("assistant.turn_start", {}), receipt(0)]).input, 9000, "A receipt with no input wasn't sent the conversation");
+    assert.equal(read([...round, raw("wire.history_gap", {})]), null, "Missing history");
 });test("the index reader tells an absent index from one it cannot read", async t => {
     const {DatabaseSync} = await import("node:sqlite"), {mkdtemp,rm} = await import("node:fs/promises"), path = await import("node:path"), os = await import("node:os");
     const dir = await mkdtemp(path.join(os.tmpdir(),"wire-usage-index-")); t.after(() => rm(dir,{recursive:true,force:true}));
@@ -575,9 +590,15 @@ test("a prompt's input is what its exchange brought into the conversation, the s
     assert.equal(recordedUsage(warm, { input:10000 }).prompt.resent, 0, "Re-read from the cache isn't sent again");
     assert.equal(recordedUsage(warm).prompt.input, 814, "Without the call before, a call that re-read its cache shows its new part");
     const unknown = recordedUsage(cold).prompt;
-    assert.deepEqual([unknown.input, unknown.reason, unknown.resent, unknown.work], [null, "setup-sent", 10234, 580],
+    assert.deepEqual([unknown.input, unknown.reason, unknown.resent, unknown.work], [null, "no-call-before", 10234, 580],
         "A first call that sent everything again, with no earlier call on record, can't be separated");
-    assert.equal(recordedUsage(cold, { input:50000 }).prompt.reason, "condensed-before");
+    const shrunk = recordedUsage(cold, { input:50000 }).prompt;
+    assert.deepEqual([shrunk.input, shrunk.basis, shrunk.first, shrunk.resent, shrunk.condensed[0]], [580, "condensed", 0, 0, { from:50000, to:10234 }],
+        "A conversation condensed before the prompt adds nothing; what came in after it is counted");
+    const start = recordedUsage(cold, { input:0, chatStart:true }).prompt;
+    assert.deepEqual([start.input, start.basis, start.first], [10234 + 580, "chat-start", 10234],
+        "A chat's first prompt brings in everything its first call sent, Copilot's setup included, once");
+    assert.equal(recordedUsage(cold, { input:0 }).prompt.input, null, "Only a recorded chat start begins from nothing");
     const nested = [cold[0], { model:"s", at:"2026-12-02T00:00:01.500Z", subagent:true, tokens:{ freshInput:90000, cacheRead:0, cacheWrite:0, output:900 } }, ...cold.slice(1)];
     const withChild = recordedUsage(nested, { input:10000 });
     assert.equal(withChild.prompt.input, 814, "A sub-agent's own conversation isn't the main chat's");

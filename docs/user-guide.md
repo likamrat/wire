@@ -540,8 +540,9 @@ example `Input 5,980 · Output 800`.
   results, and anything else that came in while Copilot worked. The
   conversation Copilot re-reads or sends again isn't counted; see
   [How to read token numbers](#how-to-read-token-numbers).
-- **Input unavailable** means WIRE can't tell this prompt's part from what
-  came before, for example in a chat's first prompt. The reader says why.
+- **Input unavailable** means WIRE has no record of the model call before this
+  prompt, so it can't tell this prompt's part from what came before. The
+  reader says why.
 - **Output** is everything Copilot wrote, including its working steps and
   sub-agents.
 
@@ -620,7 +621,12 @@ your prompt. It doesn't matter whether Copilot reused its cache.
 - **Not counted:** the conversation each call re-reads, Copilot's setup and
   earlier conversation sent again when its cache expired, and Copilot's own
   replies read by its next call (they're in **Output**). When Copilot
-  condenses a long conversation, the input shrinks and nothing is added.
+  condenses a long conversation, the input shrinks and nothing is added, even
+  just before your prompt.
+
+A chat's first prompt has no call before it, so its input includes Copilot's
+setup, its instructions and tools, sent once. Later prompts don't count the
+setup again.
 
 **Output** is everything Copilot wrote, including sub-agents: its working steps
 and the **final answer**. WIRE shows the final answer separately only when it
@@ -641,10 +647,11 @@ The card shows `Input 3,600 · Output 950`. If Copilot's cache had expired, call
 1 would send all 20,600 tokens again, and the card would still show 3,600.
 
 **Input unavailable** means WIRE has no record of the call before your prompt
-and the first call sent Copilot's setup and the conversation again, so your
-prompt's part can't be separated. This happens in a chat's first prompt. It
-also shows when Copilot condensed the conversation just before your prompt. The
-reader says which, with the amounts.
+and Copilot couldn't reuse its cache, so the first call sent Copilot's setup
+and the conversation again and your prompt's part can't be separated. WIRE
+reads that call from the chat's log or Copilot's token records on its own,
+including for counts saved by an earlier version, so this stays only when
+Copilot no longer holds it. The reader gives the amounts.
 
 ### Prompt sender
 

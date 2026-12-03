@@ -124,16 +124,20 @@ function usageReading(el, host, scenario, formatTime, callLabel, resolveName = m
         // Answer first: what this prompt brought into the conversation and from where, then what isn't counted and why, then the output.
         const lead = el("div", "usage-explained");
         if (p?.input != null && src) {
-            lead.append(el("p", "usage-lead", `Input: ${tokens(p.input)} this prompt brought into the conversation.`));
+            // One sentence on how the input was counted, then where it came from.
+            lead.append(el("p", "usage-lead", `Input: ${tokens(p.input)} this prompt brought into the conversation, ${({
+                "chat-start": "including Copilot's setup, because this prompt started the chat.",
+                condensed: "counted from where Copilot condensed the conversation as the prompt began.",
+                cache: "counted from what Copilot didn't already have cached.",
+            })[p.basis] ?? "counted as how much the conversation grew from the call before this prompt."}`));
             const parts = el("ul", "usage-sources");
-            for (const [label, value] of [["Your message and what Copilot attached to it", src.message], ...src.tools.map(t => [`${t.tool} results`, t.tokens]),
+            for (const [label, value] of [...(p.basis === "condensed" ? [] : [[p.basis === "chat-start" ? "Copilot's setup, your message and what Copilot attached to it"
+                : "Your message and what Copilot attached to it", src.message]]), ...src.tools.map(t => [`${t.tool} results`, t.tokens]),
                 ...(src.other ? [["Other tools and context", src.other]] : [])]) {
                 const item = el("li"); item.append(el("span", "", label + ": "), el("span", "token-pair-value", number(value))); parts.append(item);
             }
             lead.append(parts);
-        } else if (p) lead.append(el("p", "usage-lead", p.reason === "condensed-before"
-            ? "Input: unavailable. Copilot condensed the conversation just before this prompt, so the prompt's own input can't be separated from what it rewrote."
-            : `Input: unavailable. This prompt's first model call sent Copilot's setup and the conversation in full (${tokens(p.resent)}), and WIRE has no record of the call before it, so the prompt's own input can't be separated.`
+        } else if (p) lead.append(el("p", "usage-lead", `Input: unavailable. WIRE has no record of the model call before this prompt, and Copilot couldn't reuse its cache, so its first call sent Copilot's setup and the conversation in full (${tokens(p.resent)}) and the prompt's own part can't be separated.`
                 + (p.work ? ` While Copilot worked, ${tokens(p.work)} more came in.` : "")));
         else lead.append(el("p", "usage-lead", `Input: unavailable. Only sub-agents' model calls were recorded for this prompt: ${tokens(u.total - out)} in total.`));
         if (p) {

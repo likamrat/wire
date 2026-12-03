@@ -94,7 +94,7 @@ test("Call details shows a shared model receipt without making it a tool charge"
     assert.ok(Math.abs((usage-size)-(size-operation))<=1,
         `Prompt size to Model tokens (${usage-size}px) should match Operation to Prompt size (${size-operation}px)`);
     assert.ok((await tokens.boundingBox()).height>=44);
-    await expect(tokens.locator(".token-pair")).toHaveText("Input unavailable · Output 2,000");
+    await expect(tokens.locator(".token-pair")).toHaveText("Input 14,000 · Output 2,000");
     await tokens.hover();
     assert.deepEqual(await tokens.evaluate(a=>[a,...a.querySelectorAll("*")].map(n=>getComputedStyle(n).textDecorationLine).filter(v=>v!=="none")),[],
         "Hovering the token pair underlines nothing");
@@ -562,7 +562,7 @@ for (const [frontend,width] of [["react",1360],["bundled",390]]) test(`${fronten
         }
         await expect(listControl).toHaveText(label);
         await expect(prompts(page)).toHaveText(order);
-        if (label==="Most tokens") await expect(page.locator("#activityList article .usage-chip")).toHaveText(["Input unavailable · Output 3,000 See how these were counted","Input unavailable · Output 1,500 See how these were counted","Input unavailable · Output 2,000 See how these were counted","Input unavailable · Output 1,000 See how these were counted","No verified token count for this prompt See why"]);
+        if (label==="Most tokens") await expect(page.locator("#activityList article .usage-chip")).toHaveText(["Input 30,000 · Output 3,000 See how these were counted","Input 29,000 · Output 1,500 See how these were counted","Input 14,000 · Output 2,000 See how these were counted","Input 11,000 · Output 1,000 See how these were counted","No verified token count for this prompt See why"]);
         assert.equal(page.url(),scope); assert.equal(await page.locator("#activityListSummary").innerText(),summary);
         await expect(page.locator("#analyzeUsage").getByRole("slider")).toHaveAccessibleDescription("105,500 tokens in this period. 4 of 5 interactions measured.");
         assert.deepEqual(await layout(page),initialLayout);
@@ -742,13 +742,13 @@ for (const [frontend,width] of [["react",1360],["bundled",390]]) test(`${fronten
     await expect(page.locator("#activityUsageSort")).toHaveValue("recent");
     await page.reload(); await expect(cards.first()).toContainText("Draft next steps");
     const outline=cards.filter({hasText:"Meeting outline"});
-    await expect(outline.locator(".usage-chip")).toHaveText("Input unavailable · Output 1,500 See how these were counted");
+    await expect(outline.locator(".usage-chip")).toHaveText("Input 29,000 · Output 1,500 See how these were counted");
     const usageLink=outline.locator(".card-reading-details .usage-chip");
     await usageLink.scrollIntoViewIfNeeded();await page.mouse.move(0,0);
-    await usageLink.hover();await expect(page.getByRole("tooltip")).toContainText("This prompt's own input can't be separated from Copilot's setup");
+    await usageLink.hover();await expect(page.getByRole("tooltip")).toContainText("plus Copilot's setup when the prompt started the chat");
     await page.keyboard.press("Escape");await page.mouse.move(0,0);
     await usageLink.press("Tab");await page.keyboard.press("Shift+Tab");
-    await expect(usageLink).toBeFocused();await expect(page.getByRole("tooltip")).toContainText("This prompt's own input can't be separated from Copilot's setup");
+    await expect(usageLink).toBeFocused();await expect(page.getByRole("tooltip")).toContainText("plus Copilot's setup when the prompt started the chat");
     await usageLink.press("Enter");
     const reader=page.locator("[data-reader-section=usage]");
     await expect(reader.locator("h2")).toBeFocused();
@@ -760,7 +760,7 @@ for (const [frontend,width] of [["react",1360],["bundled",390]]) test(`${fronten
     await direct.click(); await expect(reader.locator(".usage-timeline li").filter({hasText:"workiq-retrieve"})).toContainText("34,000 bytes (~8,500 tokens) of returned text");
     // Each limitation says what happened, why and what can be done, in that order.
     await expect(reader.locator(".problem-message")).toHaveCount(0);
-    await expect(reader.locator(".usage-explained")).toContainText("Input: unavailable. This prompt's first model call sent Copilot's setup and the conversation in full (30,000 tokens), and WIRE has no record of the call before it, so the prompt's own input can't be separated.Copilot also re-read 20,000 tokens it had already processed. Those aren't counted.Output: 3,000 tokens.How to read token numbers");
+    await expect(reader.locator(".usage-explained")).toContainText("Input: 30,000 tokens this prompt brought into the conversation, including Copilot's setup, because this prompt started the chat.Copilot's setup, your message and what Copilot attached to it: 30,000Copilot also re-read 20,000 tokens it had already processed. Those aren't counted.Output: 3,000 tokens.How to read token numbers");
     await page.keyboard.press("Escape"); await expect(direct).toBeFocused();
     const launchOpen=cards.filter({hasText:"Launch notes"}).locator(".request-card-open").first();
     await launchOpen.click();
@@ -894,7 +894,7 @@ test("normal React entry exposes exact interaction tokens, scoped shares, reader
     await expect(cards).toHaveCount(8); await expect(page.locator(".usage-chip:not(.usage-missing)")).toHaveCount(7);
     await selectActivityOption(page,"activityUsageSort","tokens");
     await expect(cards.first()).toContainText("Draft next steps");await expect(cards.last()).toContainText("Search for notes");
-    await expect(cards.filter({hasText:"Find review owners"}).getByRole("link",{name:"Model tokens: input unavailable, output 3,000. See how these were counted"})).toHaveText("Input unavailable · Output 3,000 See how these were counted");
+    await expect(cards.filter({hasText:"Find review owners"}).getByRole("link",{name:"Model tokens: input 30,000, output 3,000. See how these were counted"})).toHaveText("Input 30,000 · Output 3,000 See how these were counted");
     await page.getByRole("button",{name:"Token share",exact:true}).click();
     await expect(page.locator(".usage-model").first()).toBeVisible();
     await expect(page.locator('.usage-model [data-recorded-model="gpt-6.2-sol"]')).toHaveText("GPT-6.2 Sol");
@@ -927,7 +927,7 @@ test("normal React entry exposes exact interaction tokens, scoped shares, reader
     await expect(cards).toHaveCount(7);
     await page.getByRole("button",{name:"Hidden cards (1)"}).click();
     await page.getByRole("dialog",{name:"Hidden cards"}).getByRole("button",{name:"Restore",exact:true}).click();
-    await expect(launch.locator(".usage-chip")).toHaveText("Input unavailable · Output 2,000 See how these were counted");
+    await expect(launch.locator(".usage-chip")).toHaveText("Input 14,000 · Output 2,000 See how these were counted");
     await page.goto(new URL("/settings?section=reports",runtime.url).href);
     await expect(page.locator("#costRateReference")).toHaveCount(0);
     await page.goto(new URL("/trends?section=charts",runtime.url).href);
@@ -977,7 +977,7 @@ test("save the same single interaction total seen on its card and reader", async
     const browser=await chromium.launch(); cleanup.push(()=>browser.close());
     const page=await browser.newPage(); await page.goto(runtime.url);
     const card=page.locator("#activityList article").filter({hasText:"Launch notes"});
-    await expect(card.locator(".usage-chip")).toHaveText("Input unavailable · Output 2,000 See how these were counted");
+    await expect(card.locator(".usage-chip")).toHaveText("Input 14,000 · Output 2,000 See how these were counted");
     await card.locator(".request-card-open").first().click();
     await expect(page.locator("[data-reader-section=usage] .usage-scope")).toHaveText("Across 2 model requests recorded in this chat's log.");
     await page.keyboard.press("Escape"); await expect(card.locator(".request-card-open").first()).toBeFocused();
@@ -1013,18 +1013,18 @@ test("adjacent prompts in one chat show each prompt's own input and output, incl
     const n=v=>v.toLocaleString("en-US"), sum=(rs,k)=>rs.reduce((s,r)=>s+r[k],0);
     // The oracle reads only producer fields; it shares no attribution or cache arithmetic with WIRE.
     // The prompt's input: how much each call grew over the call before it (the first over the previous prompt's last call),
-    // less the previous call's own output. The first prompt in the chat has no call before it and a cold cache.
-    const promptInput=i=>{const rs=adjacent[i].receipts,before=adjacent[i-1]?.receipts.at(-1);if(!before)return null;
-        return rs[0].inputTokens-before.inputTokens+rs.slice(1).reduce((s,r,k)=>s+r.inputTokens-rs[k].inputTokens-rs[k].outputTokens,0);};
+    // less the previous call's own output. The first prompt in the chat has no call before it, so everything its first call sent counts.
+    const promptInput=i=>{const rs=adjacent[i].receipts,before=adjacent[i-1]?.receipts.at(-1)?.inputTokens??0;
+        return rs[0].inputTokens-before+rs.slice(1).reduce((s,r,k)=>s+r.inputTokens-rs[k].inputTokens-rs[k].outputTokens,0);};
     const expected=adjacent.map(({receipts:rs},i)=>{
         const all=k=>rs.every(r=>Number.isInteger(r[k]));
         return {input:sum(rs,"inputTokens"),output:sum(rs,"outputTokens"),requests:rs.length,answer:rs.at(-1).outputTokens,
-            card:`Input ${promptInput(i)===null?"unavailable":n(promptInput(i))} · Output ${n(sum(rs,"outputTokens"))}`,
+            card:`Input ${n(promptInput(i))} · Output ${n(sum(rs,"outputTokens"))}`,
             parts:[all("cacheReadTokens")&&all("cacheWriteTokens")?n(rs.reduce((s,r)=>s+r.inputTokens-r.cacheReadTokens-r.cacheWriteTokens,0)):"Not recorded",
                 all("cacheReadTokens")?n(sum(rs,"cacheReadTokens")):"Not recorded",all("cacheWriteTokens")?n(sum(rs,"cacheWriteTokens")):"Not recorded"],
             steps:rs.map(r=>`Input ${n(r.inputTokens)} Output ${n(r.outputTokens)}`)};
     });
-    assert.deepEqual(expected.map(e=>[e.input,e.output,e.card]),[[66500,870,"Input unavailable · Output 870"],[52300,790,"Input 2,410 · Output 790"]],"Independent arithmetic over the invented receipts");
+    assert.deepEqual(expected.map(e=>[e.input,e.output,e.card]),[[66500,870,"Input 24,230 · Output 870"],[52300,790,"Input 2,410 · Output 790"]],"Independent arithmetic over the invented receipts");
     const {runtime}=await usagePreview({after:f=>cleanup.push(f)},"react",{adjacent});
     const browser=await chromium.launch(); cleanup.push(()=>browser.close());
     const page=await browser.newPage({viewport:{width:1360,height:900},timezoneId:"UTC"});

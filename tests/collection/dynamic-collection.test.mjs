@@ -1766,6 +1766,45 @@ test("history compatibility: a verified oversized Work IQ result keeps its excha
         }
     }
 });
+test("history compatibility: a count saved before WIRE kept the call before its prompt takes it from the chat's log on the next collection", async t => {
+    const app = await installation(t), id = app.session(), start = call("later-fetch");
+    const model = "claude-sonnet-5-5";
+    const receipt = (n, apiCallId, interactionId, input, read, output) => event("session.usage_record", { usage: { apiCallId, model, interactionId,
+        accounting: { sequence: n, sourceSessionId: id, usageId: `usage-${n}` }, inputTokens: input, cacheReadTokens: read, cacheWriteTokens: 0, outputTokens: output } });
+    const message = (messageId, apiCallId, turnId, fields) => event("assistant.message", { apiCallId, turnId, model, originatingMessageId: messageId, ...fields });
+    start.data.turnId = "turn-two";
+    // An earlier prompt with no Work IQ call is never saved; its last model call is the one the later prompt grew from.
+    const batch = [event("user.message", { messageId: "earlier", interactionId: "run-one", content: "An invented warm-up question." }),
+        message("earlier", "api-earlier", "turn-one", { phase: "final_answer", content: "Invented reply", toolRequests: [] }),
+        event("assistant.turn_end", { turnId: "turn-one" }), receipt(1, "api-earlier", "run-one", 30000, 0, 200),
+        event("user.message", { messageId: "later", interactionId: "run-two", content: "Read the invented schedule." }),
+        message("later", "api-one", "turn-two", { toolRequests: [{ toolCallId: "later-fetch" }] }), start,
+        event("tool.execution_complete", { toolCallId: "later-fetch", success: true, result: { content: "INVENTED_RETURN_TEXT" } }),
+        receipt(2, "api-one", "run-two", 30500, 0, 100),
+        event("assistant.turn_start", { turnId: "turn-three" }),
+        message("later", "api-two", "turn-three", { phase: "final_answer", content: "Invented answer", toolRequests: [] }),
+        event("assistant.turn_end", { turnId: "turn-three" }), receipt(3, "api-two", "run-two", 33600, 0, 300)];
+    const base = Date.now() - 20000;
+    batch.forEach((e, index) => { e.timestamp = new Date(base + index * 100).toISOString(); });
+    await logFor(app, id, batch);
+    const collector = await createCollector(app.context, { timers: false });
+    app.cleanup.push(() => collector.close());
+    await collector.configure({ ...app.config, approved: true, enabled: false, windowDays: 30, pollSeconds: 5 });
+    await collector.collectNow();
+    const read = async () => (await currentStatePayload(app.context, await loadBoardState(app.context))).scenarios[0].usage.prompt;
+    // 500 for the message over the earlier call's 30,000, then 3,100 less the 100 the first call wrote.
+    assert.deepEqual([(await read()).input, (await read()).basis], [3500, "previous-call"]);
+    await replaceEvidence(app.context, (records, importCoverage) => ({ records: records.map(({ usageBaseline, ...r }) => r), importCoverage }));
+    assert.equal((await read()).input, null, "Without the call before, the cold first call can't be separated");
+    await collector.collectNow();
+    assert.deepEqual([(await read()).input, (await read()).basis], [3500, "previous-call"], "The same figure, from the chat's own log");
+    const index = JSON.parse(await readFile(path.join(app.context.dataDir, "collector", "index.json")));
+    assert.equal(index.sources[id].usageBaselineRead, undefined, "Nothing is kept once every count has its call");
+    const evidence = (await loadBoardState(app.context)).evidence;
+    await collector.collectNow();
+    assert.deepEqual((await loadBoardState(app.context)).evidence, evidence, "Reading again changes nothing");
+});
+
 test("history compatibility: two explicitly linked usage receipts survive restart without cumulative totals or result text", async t => {
     const app = await installation(t), id = app.session(), start = call("metered-fetch");
     const model = "claude-sonnet-5-5", messageId = "metered-prompt", interactionId = "interaction-one";
@@ -1803,6 +1842,13 @@ test("history compatibility: two explicitly linked usage receipts survive restar
     await collector.collectNow();
     const record = await read();
     assert.equal(record.usage?.total, 34000);
+    assert.deepEqual([record.usage.prompt.basis, record.usage.prompt.input], ["chat-start", 16000],
+        "The chat's first prompt brings in everything its first call sent, once");
+    // A count saved before WIRE kept the call before each prompt learns the chat's start without the chat changing.
+    await replaceEvidence(app.context, (records, importCoverage) => ({ records: records.map(({ usageBaseline, ...r }) => r), importCoverage }));
+    assert.equal((await read()).usage.prompt.input, null);
+    await collector.collectNow();
+    assert.deepEqual([(await read()).usage.prompt.basis, (await read()).usage.total], ["chat-start", 34000]);
     assert.equal(JSON.stringify(await loadBoardState(app.context)).includes(opaque),false);
     assert.equal(JSON.stringify(record).includes(opaque),false);
     assert.deepEqual(record.usage.tokens, { freshInput: 10000, cacheRead: 20000, cacheWrite: 2000, output: 2000 });
