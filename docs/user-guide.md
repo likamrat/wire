@@ -1240,13 +1240,16 @@ If **Collection cannot check history** appears, open **Collection status** for
 the failing operation and reason. Retained activity stays available.
 
 Copilot can update its database while WIRE is checking which chats to read.
-WIRE reads the chat list a second time if that happens. If the database
-changes again before WIRE can verify the list, Analyze keeps showing saved
-activity. WIRE checks again automatically when collection is on. While it's
-paused, **Refresh** in Analyze checks once without resuming collection.
+If that happens, WIRE reads the chat list again a few times within the same
+check. If the app is still saving, Collection status shows **Checking history
+again**, Analyze keeps showing saved activity without a warning, and WIRE
+checks again automatically when collection is on. While it's paused,
+**Refresh** in Analyze checks once without resuming collection. Only if the
+app keeps changing its chats for three checks in a row does Analyze show an
+error; if it lasts more than a few minutes, close and reopen the Copilot app.
 
-If WIRE detects that the chat mapping changed or the database was replaced,
-Analyze shows **Collection cannot check history** instead. Choose **View
+If WIRE detects that the database was replaced, or the chats kept changing
+across checks, Analyze shows **Collection cannot check history** instead. Choose **View
 collection status** for the reason. The next check resumes from the last
 position WIRE saved, reading any history that's still available. **Technical
 details** lists the last failed check and when a later check completed. A later

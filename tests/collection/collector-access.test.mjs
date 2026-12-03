@@ -14,6 +14,7 @@ import { fork, spawn } from "node:child_process";
 import { once } from "node:events";
 import { fileURLToPath } from "node:url";
 import { createCollector } from "../../lib/collector.mjs";
+import { SOURCE_CHANGE_RETRY_MS } from "../../lib/source-reader.mjs";
 import { TAIL_LIMITS, collectorHostIdentity } from "../../lib/collector-io.mjs";
 import { BACKFILL_DIRECTORY } from "../../lib/collector-backfill.mjs";
 import { createMicrosoftSession } from "../../lib/microsoft-session.mjs";
@@ -439,12 +440,12 @@ test("enforced Copilot history review reads an approved scope and separately com
         const date = new Date(Date.now() - 1000).toISOString().slice(0, 10);
         const selected = { sourceSessionIds: [app.sourceId], from: date, to: date, timeContext: { timeZone: "UTC", locale: "en-US" }, restorePrompts: false };
         assert.equal((await post("/api/recollection/preview", { ...selected, restorePrompts: true }, panel)).status, 422);
-        // A metadata-only change to data.db during the read: its ctime moves, its content, size and mtime do not.
+        // A metadata-only change to data.db during every read: its ctime moves, its content, size and mtime do not.
         const realStat = nativeFs.statSync;
         let touched = 0;
         const touch = t.mock.method(nativeFs, "statSync", (file, ...args) => {
             const info = realStat(file, ...args);
-            if (!touched && args[0]?.bigint && String(file).toLowerCase() === app.config.appDbPath.toLowerCase()) {
+            if (args[0]?.bigint && String(file).toLowerCase() === app.config.appDbPath.toLowerCase()) {
                 touched++;
                 const mode = realStat(file).mode & 0o7777;
                 try { nativeFs.chmodSync(file, mode & ~0o222); }
@@ -457,7 +458,8 @@ test("enforced Copilot history review reads an approved scope and separately com
         let changed;
         try { changed = await post("/api/recollection/preview", selected, panel); }
         finally { touch.mock.restore(); syncBuiltinESMExports(); }
-        assert.equal(touched, 1);
+        // WIRE reads again within the preview; a change that keeps overlapping every read is refused.
+        assert.ok(touched > SOURCE_CHANGE_RETRY_MS.length, String(touched));
         assert.equal(nativeFs.statSync(app.config.appDbPath).mode, dbMode);
         assert.equal(changed.status, 409, JSON.stringify(changed.body));
         assert.equal(changed.body.code, "COLLECTION_SOURCE_CHANGED");
