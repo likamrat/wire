@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter, once } from "node:events";
+import { randomUUID } from "node:crypto";
 import { request } from "node:http";
 import { setTimeout as delay } from "node:timers/promises";
 import { startServer } from "../../lib/server.mjs";
@@ -132,6 +133,26 @@ test("work that never finishes is named, and nothing restarts", async t => {
     assert.doesNotMatch(refusal.message, /view|window|Finish it/);
     assert.equal(applies(), 0);
     gate.resolve(); await activity;
+});
+
+test("unsaved edits are scoped to one WIRE sign-in; signed out there is no scope", async t => {
+    const { page, post, origin } = await managedFixture(t, { copilotOnly: true });
+    const cap = await page();
+    const scope = async () => (await (await post("/api/app-update", { action: "status" }, cap)).json()).draftScope;
+    const access = async action => {
+        const { generation } = await (await fetch(origin + "/api/access/status", { headers: { "X-Board-Capability": cap } })).json();
+        const response = await post("/api/access/command", { schemaVersion: 1, action, operationId: randomUUID(), generation }, cap);
+        assert.equal(response.status, 200, (await response.json()).error);
+    };
+    const signedIn = await scope();
+    assert.match(signedIn, /^[a-f0-9]{64}$/);
+    assert.equal(await scope(), signedIn, "stable while the same sign-in lasts");
+    await access("wire-sign-out");
+    assert.equal(await scope(), undefined);
+    await access("wire-sign-in");
+    const again = await scope();
+    assert.match(again, /^[a-f0-9]{64}$/);
+    assert.notEqual(again, signedIn, "a new sign-in never reopens edits from before the sign-out");
 });
 
 for (const read of [true, false]) test(`final update handoff lets an admitted ${read ? "status read" : "collection change"} finish once`, { timeout: 10000 }, async t => {

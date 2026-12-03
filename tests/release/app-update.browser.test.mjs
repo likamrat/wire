@@ -595,6 +595,46 @@ test("a clean managed tab retains its capability for bfcache and releases only i
     await expect.poll(() => releases).toEqual([capability]);
 });
 
+test("unsaved edits are not restored for another account or after sign-out", async t => {
+    const { page, state } = await workspace(t, { offer: null });
+    const kept = () => page.evaluate(() => sessionStorage.getItem("wire.unsaved-edits.v1"));
+    const openConnection = () => page.locator('#settingsCategoryNav [data-category="connection"]').click();
+    const sessions = page.locator("#sourceSessions");
+    const edit = async () => {
+        await openConnection();
+        await sessions.fill(saved + "-account-a");
+        await expect.poll(kept).toContain("-account-a");
+    };
+    const reload = async () => {
+        await page.reload();
+        await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
+        await openConnection();
+    };
+    await openConnection();
+    const saved = await sessions.inputValue();
+    // Account A's edit, then the runtime reports account B's scope.
+    await edit();
+    state.draftScope = "b".repeat(64);
+    await reload();
+    await page.waitForTimeout(1500);
+    await expect(sessions).toHaveValue(saved);
+    assert.equal(await kept(), null);
+    await expect(page.locator("#appUpdateEditStatus")).toBeHidden();
+    // Back on A: an edit, a sign-out (no scope), then A's scope again restores nothing.
+    state.draftScope = "a".repeat(64);
+    await reload();
+    await edit();
+    delete state.draftScope;
+    await page.locator('#settingsCategoryNav [data-category="general"]').click();
+    await page.getByRole("button", { name: "Check for updates", exact: true }).click();
+    await expect.poll(kept).toBeNull();
+    state.draftScope = "a".repeat(64);
+    await reload();
+    await page.waitForTimeout(1500);
+    await expect(sessions).toHaveValue(saved);
+    assert.equal(await kept(), null);
+});
+
 test("a preference change during a background check waits for it instead of being dropped", async t => {
     const { page, state, actions } = await workspace(t, { offer: null, automatic: true });
     const entered = Promise.withResolvers(), hold = Promise.withResolvers();
