@@ -5,7 +5,7 @@ import { searchFixture } from "../search/live-search-fixture.mjs";
 import { promptWidgetRecords } from "../trends/prompt-widget-fixture.mjs";
 import { buildSanitizedBundle } from "../../lib/export.mjs";
 import { createPromptAuthorship } from "../../lib/prompt-authorship.mjs";
-import { fixture } from "../support/helpers.mjs";
+import { fixture, openAnalyzeFilters, closeAnalyzeFilters, selectActivityOption } from "../support/helpers.mjs";
 import { replaceEvidence, updateBoardState } from "../../lib/store.mjs";
 
 // Iron rule: every prompt is Human or Agent. A prompt whose sender WIRE couldn't read is a WIRE problem, never a third sender.
@@ -120,11 +120,51 @@ test("archived and deleted chats are labeled on the card and in the reader; only
     await card("Invented request archived.").locator(".request-card-open").click();
     const reader = page.locator("#contextSidebar");
     await expect(reader.locator(".reader-source .chat-state-tag")).toHaveText("Archived chat");
-    await expect(reader.locator(".reader-chat-state")).toHaveText("This chat is archived in the Copilot app. WIRE still collects and rechecks it like any other chat.");
+    await expect(reader.locator(".reader-chat-state")).toHaveText("This chat was archived in the Copilot app on Oct 5, 2026. WIRE still collects and rechecks it like any other chat.");
+    await expect(reader.locator(".reader-section-toggle .reader-chat-state-tag")).toHaveText("Archived chat");
     await expect(reader.locator(".reader-sender-problem")).toContainText(rechecks);
     await page.keyboard.press("Escape");
     await card("Invented request deleted.").locator(".request-card-open").click();
     await expect(reader.locator(".reader-source .chat-state-tag")).toHaveText("Deleted chat");
-    await expect(reader.locator(".reader-chat-state")).toHaveText("This chat was deleted in the Copilot app. WIRE keeps the activity it collected before, but can't read the chat again.");
+    await expect(reader.locator(".reader-chat-state")).toHaveText("This chat was deleted from the Copilot app. WIRE kept what it had already collected but can't read the chat again.");
+    await expect(reader.locator(".reader-section-toggle .reader-chat-state-tag")).toHaveText("Deleted chat");
     assert.doesNotMatch(await page.locator("body").innerText(), thirdSender);
+});
+
+test("the chat filter appears only with archived or deleted chats included, keeps counts consistent and drops a hidden state from the address", { timeout: 90000 }, async t => {
+    const copy = (id, chat) => ({ ...fixture(id), sourceSessionId: chat, capturedAt: "2026-10-06T12:00:00.000Z",
+        userPrompt: { text: `Invented request ${id}.`, status: "full", sourceEventId: `event-${id}`, sourceTimestamp: "2026-10-06T12:00:00.000Z",
+            authorship: { actor: "user", basis: "source-user" }, authorshipVersion: 10 }, followUpPrompts: [] });
+    const archived = "aaaaaaaa-0000-4000-8000-000000000001", active = "bbbbbbbb-0000-4000-8000-000000000002", deleted = "cccccccc-0000-4000-8000-000000000003";
+    const cleanups = [], app = await searchFixture({ after: fn => cleanups.push(fn) },
+        { records: [copy("archived", archived), copy("active", active), copy("deleted", deleted)], reply: false });
+    await replaceEvidence(app.context, records => ({ records, importCoverage: { dynamic: { counts: { skippedByLimit: 0 } }, counts: { includedSessions: 2, includedProjects: 1 },
+        roster: [{ sessionId: archived, eligible: true, disposition: "included", archivedAt: "2026-10-05T09:00:00.000Z" },
+            { sessionId: active, eligible: true, disposition: "included", archivedAt: null }] } }));
+    const browser = await chromium.launch();
+    t.after(async () => { await browser.close(); for (const cleanup of cleanups.reverse()) await cleanup(); });
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1100 }, locale: "en-US", timezoneId: "UTC" });
+    await page.clock.setFixedTime(new Date("2026-10-07T12:00:00Z"));
+    const ready = () => expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
+    const cards = () => page.locator("#activityList .activity-card");
+    await page.goto(app.runtime.url + "#analyze?scope=all"); await ready();
+    await expect(page.locator("#chatStateSummary")).toBeHidden();
+    await updateBoardState(app.context, state => { state.chatVisibility = { archived: true, deleted: true }; state.evidenceRevision++; });
+    await page.reload(); await ready();
+    await expect(cards()).toHaveCount(3);
+    await openAnalyzeFilters(page);
+    await expect(page.locator("#chatStateSummary")).toBeVisible();
+    await expect(page.locator('label[for="chatStateFilter-control"]')).toHaveText("Chats");
+    await selectActivityOption(page, "chatStateFilter", ["archived"]); await ready();
+    await closeAnalyzeFilters(page);
+    await expect(cards()).toHaveCount(1);
+    await expect(cards().first()).toContainText("Invented request archived.");
+    await expect(page.locator("#filterChips")).toContainText("Chats: Archived");
+    // Turning archived chats off drops that state from the address instead of failing or showing an empty view.
+    await updateBoardState(app.context, state => { state.chatVisibility = { archived: false, deleted: true }; state.evidenceRevision++; });
+    // WIRE notices the changed store on its next check and reads it again.
+    await expect(page.locator("#filterChips")).not.toContainText("Chats:", { timeout: 20000 });
+    await expect(cards()).toHaveCount(2);
+    await openAnalyzeFilters(page);
+    await expect(page.locator('#chatStateFilter option[value="archived"]')).toHaveJSProperty("hidden", true);
 });

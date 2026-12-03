@@ -347,6 +347,13 @@ change.
   rechecked.
 - An active chat has no label. A GitHub Copilot CLI chat has no archive state
   and isn't labeled.
+- While either switch is on, the Analyze **Filters** panel offers **Chats**:
+  **Active**, plus **Archived** or **Deleted** for each switch that's on. The
+  choice applies to every count and chart, and carries into Trends and period
+  comparison. A saved view or address that names a kind of chat whose switch is
+  now off drops that choice. The reader shows the label beside the prompt
+  author, and **Source details** gives the archive date or says the chat was
+  deleted.
 
 #### Split completions
 

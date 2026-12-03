@@ -603,7 +603,7 @@ ${breakdownContent}:has(>.percentage-tool-list):not(:has(.percentage-bar-track))
  .analyze-filter-dialog,.analyze-scope-summary,.analyze-tools,.analyze-view-controls {border-color:CanvasText;box-shadow:none}
 }
 .source-found-notice {display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-sm) var(--space-md);padding:var(--space-sm) var(--space-sm) var(--space-sm) var(--space-lg);margin:0 0 var(--space-lg);background:var(--paper);border:1px solid var(--surface-edge);border-radius:var(--radius);box-shadow:var(--surface-shadow);transition:opacity .22s ease-out,transform .22s ease-out}
-.source-found-notice[hidden],#originSummary[hidden],.view-switch>button[hidden],#reportOriginChoice[hidden] {display:none}
+.source-found-notice[hidden],#originSummary[hidden],#chatStateSummary[hidden],.view-switch>button[hidden],#reportOriginChoice[hidden] {display:none}
 .source-found-notice[data-state=hidden] {opacity:0;transform:translateY(-6px)}
 .source-found-notice>.wire-icon {flex:none;color:var(--muted)}
 .source-found-notice>p {flex:1 1 16em;min-width:0;margin:0;overflow-wrap:anywhere}

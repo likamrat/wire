@@ -18,6 +18,12 @@ export function createFilterState(results, authorship) {
     function originLabel(id) {
         return origins.find(origin => origin.id === id)?.label ?? "Source unavailable";
     }
+    // Active, archived and deleted chats; a nonempty valid list in this order, or null.
+    const chatStates = [{ id: "active", label: "Active" }, { id: "archived", label: "Archived" }, { id: "deleted", label: "Deleted" }];
+    function chatStateValue(values) {
+        if (!Array.isArray(values) || !values.length || values.some(value => !chatStates.some(state => state.id === value))) return null;
+        return chatStates.filter(state => values.includes(state.id)).map(state => state.id).join(",");
+    }
     function sourceLabel(id) {
         if (id === "microsoft-365") return "Microsoft 365";
         const source = sources.find(source => source.id === id);
@@ -43,6 +49,7 @@ export function createFilterState(results, authorship) {
         if (route.source) filters.sources = route.source === "microsoft-365"
             ? ["microsoft-365-chat", "microsoft-365-cowork"] : [route.source];
         if (route.origins) filters.origins = route.origins.split(",");
+        if (route.chatStates) filters.chatStates = route.chatStates.split(",");
         if (route.project) filters.projectIds = [route.project === "unscoped" ? null : route.project];
         if (route.tool) filters.tools = [route.tool];
         if (route.service) filters.workloads = [route.service];
@@ -60,7 +67,7 @@ export function createFilterState(results, authorship) {
     }
     function scope(route, next) {
         const retained = Object.fromEntries(["layer", "range", "from", "to", "bucket", "timelineFrom", "tool", "service", "services", "includeMissingService",
-            "withinServices", "scope", "authors", "result", "project", "endpoint", "source", "origins", "nativeGroup"].filter(key => route[key] !== undefined).map(key => [key, route[key]]));
+            "withinServices", "scope", "authors", "result", "project", "endpoint", "source", "origins", "chatStates", "nativeGroup"].filter(key => route[key] !== undefined).map(key => [key, route[key]]));
         return reconcileTimeline(route, { ...retained, ...next });
     }
     function bucket(route) {
@@ -74,7 +81,7 @@ export function createFilterState(results, authorship) {
         };
         return basis(previous) === basis(next) ? next : { ...next, timelineFrom: undefined };
     }
-    return { canonical, query, scope, bucket, reconcileTimeline, sources, sourceLabel, sourceIdentity, origins, originValue, originLabel };
+    return { canonical, query, scope, bucket, reconcileTimeline, sources, sourceLabel, sourceIdentity, origins, originValue, originLabel, chatStates, chatStateValue };
 }
 
 // Refine only an accepted canonical snapshot. Private search never becomes a server filter.
@@ -2770,6 +2777,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 bucket: "day", search: "", analysisQuery: null, ...dates,
                 ...(filters.author ? { authors: filters.author } : {}), ...(filters.tool ? { tool: filters.tool } : {}),
                 ...(filters.origins ? { origins: filterState.originValue(filters.origins) } : {}),
+                ...(filters.chatStates ? { chatStates: filterState.chatStateValue(filters.chatStates) ?? undefined } : {}),
                 ...(filters.service === "Discovery" ? { service: "Discovery" } : filters.service && filters.service !== "missing"
                     ? { services: filters.service, includeMissingService: false } : {}) };
             trendPeriodVisit = { publication, destination: historyPosition + 1, target: readingKey(target) };
@@ -3026,6 +3034,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         if (["service", "services", "withinServices"].includes(key)) return value.split(",").every(id => recordedCategories.entries.some(item => item.id === id));
         if (key === "source") return value === "microsoft-365" || filterState.sources.some(item => item.id === value);
         if (key === "origins") return Boolean(filterState.originValue(value.split(",")));
+        if (key === "chatStates") return Boolean(filterState.chatStateValue(value.split(",")));
         if (key === "result") return value.split(",").every(item => Object.hasOwn(results.labels("tool"), item));
         if (key === "authors") return authorship.validSelection(value.split(","));
         if (key === "layer") return results.layers.includes(value);
@@ -4581,6 +4590,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         syncResultFilter();
         syncAuthorFilter();
         syncOriginFilter();
+        syncChatStateFilter();
         selectControls?.sync();
     }
     function syncResultFilter() {
@@ -4610,6 +4620,36 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     function originSelectionLabel(values) {
         const present = presentOrigins();
         return !values?.length || present.every(origin => values.includes(origin.id)) ? "All sources" : values.map(filterState.originLabel).join(", ");
+    }
+    // Active chats, plus archived or deleted ones whose Settings switch is on. No choice appears while both are off.
+    function offeredChatStates() {
+        const visible = workspaceState.evidence?.chatVisibility ?? {};
+        return filterState.chatStates.filter(state => state.id === "active" || visible[state.id] === true);
+    }
+    // A saved view or address can name a state whose switch was turned off since; it drops out instead of failing.
+    function acceptedChatStates(value) {
+        const offered = offeredChatStates().map(state => state.id);
+        const kept = (value?.split?.(",") ?? value ?? []).filter(id => offered.includes(id));
+        return !kept.length || offered.every(id => kept.includes(id)) ? undefined : filterState.chatStateValue(kept) ?? undefined;
+    }
+    function chatStateSelectionLabel(values) {
+        const offered = offeredChatStates();
+        return !values?.length || offered.every(state => values.includes(state.id)) ? "All chats"
+            : filterState.chatStates.filter(state => values.includes(state.id)).map(state => state.label).join(", ");
+    }
+    function syncChatStateFilter() {
+        const control = $("chatStateFilter"), offered = offeredChatStates();
+        $("chatStateSummary").hidden = offered.length < 2;
+        const accepted = workspaceState.scope?.filters.chatStates ?? offered.map(state => state.id);
+        for (const item of control.options) {
+            item.hidden = !offered.some(state => state.id === item.value);
+            item.selected = !item.hidden && accepted.includes(item.value);
+        }
+        setText($("chatStateFilterHelp"), `${chatStateSelectionLabel(accepted)}.${workspaceState.loading ? " Updating view..." : ""}`);
+        const cleaned = acceptedChatStates(workspaceState.route.chatStates);
+        if (workspaceState.evidence && !workspaceState.loading && (workspaceState.route.chatStates ?? undefined) !== cleaned) {
+            queueMicrotask(() => { if ((workspaceState.route.chatStates ?? undefined) !== acceptedChatStates(workspaceState.route.chatStates)) refineScope({ chatStates: acceptedChatStates(workspaceState.route.chatStates) }); });
+        }
     }
     function syncOriginFilter() {
         const control = $("originFilter"), present = presentOrigins();
@@ -5369,14 +5409,14 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             chip.setAttribute("aria-label", "Remove Microsoft group restriction");
             chip.append(ux.icon("close")); host.append(chip);
         }
-        const labels = { source: "Source", origins: showSourceChoice() ? "GitHub Copilot" : "Source", tool: "Tool", services: "Service", service: "Category", result: "Outcome", authors: "Author", project: "Project",
+        const labels = { source: "Source", origins: showSourceChoice() ? "GitHub Copilot" : "Source", chatStates: "Chats", tool: "Tool", services: "Service", service: "Category", result: "Outcome", authors: "Author", project: "Project",
             endpoint: "API path", session: workspaceState.scope.layer === "http" ? "Recorder source" : "Chat", layer: "Activity", scope: "Collection" };
         const selectedLabel = id => $(id).selectedOptions[0]?.textContent;
         for (const [key, label] of Object.entries(labels)) {
             const selectedValue = key === "authors" && workspaceState.scope ? authorship.filterValue(workspaceState.scope.filters.promptAuthors) : workspaceState.route[key];
             if (key === "source" && !showSourceChoice()) continue;
             if (!selectedValue || key === "scope" && selectedValue === "history" || key === "layer" && selectedValue === "tool") continue;
-            const value = key === "origins" ? originSelectionLabel(selectedValue.split(",")) : key === "authors" ? authorship.selectionLabel(selectedValue) : key === "result" ? resultNames(resultSelection(selectedValue))
+            const value = key === "origins" ? originSelectionLabel(selectedValue.split(",")) : key === "chatStates" ? chatStateSelectionLabel(selectedValue.split(",")) : key === "authors" ? authorship.selectionLabel(selectedValue) : key === "result" ? resultNames(resultSelection(selectedValue))
                 : key === "source" ? selectedLabel("sourceFilter") : key === "scope" ? scopeLabels[selectedValue] : key === "project" ? selectedLabel("projectFilter")
                     : key === "session" ? selectedLabel("chatFilter") : key === "layer" ? selectedLabel("layerFilter")
                         : key === "endpoint" ? "Selected path"
@@ -6684,10 +6724,12 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         return project.projectType === "folder" ? "Folder project" : project.projectType === "repository" ? "Repository project" : "Project";
     }
     // Where a chat stands in the Copilot app now. An active chat carries no label.
-    function chatStateCopy(state) {
+    function chatStateCopy(state, archivedAt) {
+        const date = typeof archivedAt === "string" && workspaceState.scope?.timeContext ? time.formatDate(archivedAt, workspaceState.scope.timeContext, true) : null;
+        const when = date && date !== "Date not recorded" ? " on " + date : "";
         return {
-            archived: { label: "Archived chat", note: "This chat is archived in the Copilot app. WIRE still collects and rechecks it like any other chat." },
-            deleted: { label: "Deleted chat", note: "This chat was deleted in the Copilot app. WIRE keeps the activity it collected before, but can't read the chat again." },
+            archived: { label: "Archived chat", note: `This chat was archived in the Copilot app${when}. WIRE still collects and rechecks it like any other chat.` },
+            deleted: { label: "Deleted chat", note: "This chat was deleted from the Copilot app. WIRE kept what it had already collected but can't read the chat again." },
         }[state] ?? null;
     }
     function chatStateTag(state) {
@@ -7750,6 +7792,9 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             notice: "Copy includes the complete retained prompt body only, without export masking. It does not include chat details, warnings, the response or the rest of this page. Other apps and clipboard history may access your system clipboard.",
         }));
         if (isSelected) {
+            // The chat's state sits beside the author line, in the same tag as the card.
+            const stateTag = chatStateTag(scenario.chatState);
+            if (stateTag) { stateTag.classList.add("reader-chat-state-tag"); promptSection.toggle.querySelector("span").after(stateTag); }
             const recorded = requestTiming.entry(scenario, timeContext);
             requestText.append(el("p", "reader-recorded-at reader-interaction-time",
                 (recorded.label === "Message recorded" ? "" : recorded.label + ": ") + recorded.value));
@@ -7776,7 +7821,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         appendCardSource(sourceFacts, scenario, { compact: true, includeModel: false, includeTime: false, includeProject: false, references });
         for (const term of sourceFacts.querySelectorAll("dt")) term.textContent = term.textContent.replace(/:$/, "");
         if (isSelected) readerFacts.append(sourceFacts);
-        const stateNote = isSelected && chatStateCopy(scenario.chatState)?.note;
+        const stateNote = isSelected && chatStateCopy(scenario.chatState, scenario.chatArchivedAt)?.note;
         if (stateNote) readerFacts.append(el("p", "reader-chat-state", stateNote));
         readerFacts.append(modelFact);
         readerFacts.append(fields([["Project", sourceProject.projectId ? sourceProject.project || sourceProject.projectId
@@ -11768,6 +11813,10 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const values = [...$("originFilter").selectedOptions].map(option => option.value);
         const all = presentOrigins().every(origin => values.includes(origin.id));
         refineScope({ origins: all ? undefined : filterState.originValue(values) ?? undefined });
+    });
+    $("chatStateFilter").addEventListener("change", () => {
+        if (restoring) return;
+        refineScope({ chatStates: acceptedChatStates([...$("chatStateFilter").selectedOptions].map(option => option.value)) });
     });
     $("clearPromptAuthorFilter").addEventListener("click", () => {
         ux.hideTooltip();

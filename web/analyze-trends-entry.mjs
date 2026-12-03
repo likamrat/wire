@@ -17,6 +17,7 @@ export function createAnalyzeTrendsEntry({ time, results, authorship, categories
         }
         if (["legacy","history"].includes(f.scope)) filters.collection=f.scope;
         if (f.origins?.length) filters.origins = [...f.origins];
+        if (f.chatStates?.length) filters.chatStates = [...f.chatStates];
         const omitted = [
             [f.projectIds, "project"], [f.sourceSessionIds, "chat or recorder source"], [f.endpoints, "path or operation"],
             [f.workloads, "activity category"], [f.activityTypes, "activity type"],

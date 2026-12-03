@@ -32,6 +32,7 @@ export function createAnalyzeScope(results, authorship, serviceLabel, sourceLabe
             }
         } else if (!singleSource || filters.sources?.some(id => id !== "github-copilot")) add("Source", sources);
         add(singleSource || caption?.githubOnly ? "Source" : "GitHub Copilot", filters.origins?.map(originLabel));
+        add("Chats", filters.chatStates?.map(id => ({ active: "Active", archived: "Archived", deleted: "Deleted" })[id] ?? id));
         if (acceptedRoute.nativeGroupLabel) add("Microsoft group", [acceptedRoute.nativeGroupLabel]);
         add("Tool", filters.tools);
         if (filters.services?.length) {

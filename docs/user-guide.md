@@ -716,11 +716,17 @@ on **Include archived chats**, **Include deleted chats** or both, then save.
 
 - With archived chats included, WIRE reads them like any other chat, so their
   activity, senders and token counts stay current. A card from an archived
-  chat shows **Archived chat** next to the sender, and the reader repeats it
-  beside the chat's name with a one-line explanation. The **Chat** filter,
-  **Filtered to chat** and Search results show the same label.
+  chat shows **Archived chat** next to the sender. The reader shows the same
+  tag beside the prompt author, and **Source details** says when the chat was
+  archived. The **Chat** filter, **Filtered to chat** and Search results show
+  the same label.
 - With deleted chats included, WIRE shows what it collected before you deleted
   the chat, labeled **Deleted chat**. It can't read that chat again.
+- While either switch is on, **Filters** has a **Chats** choice: **Active**,
+  plus **Archived** or **Deleted** for each switch that's on. It narrows every
+  chart and total, and carries into Trends and Compare. If you later turn a
+  switch off, a view that chose that kind of chat drops the choice instead of
+  showing nothing.
 - Turning a switch off hides that activity everywhere, including totals,
   Search and new reports. Nothing is removed, and turning it back on brings it
   back. Saved reports stay as they are.

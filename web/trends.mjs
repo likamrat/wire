@@ -711,6 +711,9 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
     function sourceName(id) {
         return ({ app: "GitHub Copilot app", "cli-windows": "GitHub Copilot CLI (Windows)", "cli-wsl": "GitHub Copilot CLI (WSL)" })[id] ?? id;
     }
+    function chatStateName(id) {
+        return ({ active: "Active", archived: "Archived", deleted: "Deleted" })[id] ?? id;
+    }
     function openFilters() {
         if (!beginChoices("Filter activity",filtersButton)) return;
         filtersButton.setAttribute("aria-expanded", "true");
@@ -1233,10 +1236,10 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
         datePicker.sync();
         const dateRange = formatRange();
         datePicker.showRange(`${period === "latest" ? "Latest activity · " : ""}${time.formatCivilRange(range.from,range.to,data.timeContext)}`);
-        const filterName = (key, value) => key === "origins" ? value.map(sourceName).join(" and ") : key === "collection" ? value === "history" ? "Current history" : "Earlier collection" : (data.definitions[key === "author" ? "authors" : key === "tool" ? "tools" : "services"].find(row => row.id === value)?.label
+        const filterName = (key, value) => key === "origins" ? value.map(sourceName).join(" and ") : key === "chatStates" ? value.map(chatStateName).join(" and ") : key === "collection" ? value === "history" ? "Current history" : "Earlier collection" : (data.definitions[key === "author" ? "authors" : key === "tool" ? "tools" : "services"].find(row => row.id === value)?.label
             ?? ({ Discovery: "Discovery / preparation", missing: "Missing service detail" }[value]) ?? value);
         restrictionText.textContent = Object.entries(filters).map(([key, value]) =>
-            `${({author:"Prompt author",tool:"Tool",service:"Service",collection:"Collection",origins:"Source"})[key]}: ${filterName(key,value)}`).join(" · ");
+            `${({author:"Prompt author",tool:"Tool",service:"Service",collection:"Collection",origins:"Source",chatStates:"Chats"})[key]}: ${filterName(key,value)}`).join(" · ");
         restrictions.hidden = !allCharts || !Object.keys(filters).length;
         if (!Object.keys(filters).length && doc.activeElement === clearFilters) filtersButton.focus({ preventScroll: true });
         clearFilters.disabled = !Object.keys(filters).length;
