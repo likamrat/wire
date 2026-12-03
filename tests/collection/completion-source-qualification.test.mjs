@@ -23,6 +23,8 @@ import { createExportController } from "../../lib/export.mjs";
 import { createRecordedResults } from "../../web/recorded-results.mjs";
 import { usageMembers } from "../../lib/interaction-usage.mjs";
 import { usageCharges } from "../../lib/usage-receipts.mjs";
+import { loadHistoryChecks, saveHistoryChecks } from "../../lib/history-checks.mjs";
+import { describeRecollection } from "../../web/recollection-flow.mjs";
 
 const sourceId = "22222222-2222-4222-8222-222222222222";
 const budgets = { maxInputBytes: TAIL_LIMITS.chunkBytes, maxOutputBytes: 16384 };
@@ -332,6 +334,55 @@ test("Check chats for missing calls restores a saved call from before the collec
         assert.equal(confirmed.body.phase, "complete", JSON.stringify(confirmed.body));
         assert.deepEqual((await loadBoardState(app.context)).evidence.flatMap(r => r.toolCalls)[0], collected);
     } finally { await runtime?.close(); await access?.close(); }
+});
+
+test("what a check for missing results found is recorded only on Confirm, pruned each cycle and removed with deleted activity", async t => {
+    const base = Date.now() - 60000, at = ms => new Date(base + ms).toISOString();
+    const app = await installation(t, { events: [
+        { id: "startup", type: "session.start", timestamp: at(0), data: { sessionId: sourceId, version: 1 } },
+        { id: "prompt", type: "user.message", timestamp: at(1000), data: { content: "Ask about the invented roadmap." } },
+        { id: "ask-start", type: "tool.execution_start", timestamp: at(2000), data: { toolCallId: "ask-call", toolName: "workiq-ask",
+            mcpServerName: "workiq", mcpToolName: "ask", turnId: "turn", arguments: { question: "Invented roadmap?" } } },
+    ] });
+    assert.equal((await finish(app)).call.reportedOutcome, "unknown");
+    await app.collector.setEnabled(true);
+    await app.collector.close();
+    let access, runtime;
+    try {
+        runtime = await startServer(app.context, createExportController(app.context), { port: 0, collector: { timers: false },
+            createAccess: async () => access = await createCopilotRuntimeAccess(app.context) });
+        const origin = new URL(runtime.url).origin;
+        const post = async (url, input, auth) => {
+            const res = await fetch(origin + url, { method: "POST", body: JSON.stringify(input), headers: { Origin: origin,
+                "Content-Type": "application/json", "X-Wire-Session-Protocol": "1", ...(auth ? { "X-Board-Capability": auth } : {}) } });
+            const body = await res.json(); assert.equal(res.status, 200, JSON.stringify(body)); return body;
+        };
+        const panel = (await post("/api/session", {})).capability, day = at(0).slice(0, 10);
+        const preview = await post("/api/recollection/preview", { sourceSessionIds: [sourceId], from: day, to: day,
+            timeContext: { timeZone: "UTC", locale: "en-US" }, restorePrompts: false, correctExisting: true }, panel);
+        assert.deepEqual(preview.stillMissing.map(row => [row.toolCallId, row.outcome]), [["ask-call", "not-found"]]);
+        assert.equal((await loadHistoryChecks(app.context.dataDir)).size, 0, "Preview only reads");
+        const recorded = await post("/api/recollection/confirm", { operationId: preview.operationId, confirmed: true }, panel);
+        assert.deepEqual([recorded.phase, recorded.counts.records, recorded.findingsRecorded], ["complete", 0, 1]);
+        // With nothing to restore, the dialog's action records what the check found; Cancel leaves the cards as they were.
+        const offered = describeRecollection("preview", { preview });
+        assert.deepEqual([offered.canConfirm, offered.confirmLabel], [true, "Record what WIRE found"]);
+        assert.match(describeRecollection("complete", { result: recorded }).resultMessage, /^Recorded what this check found for 1 saved call\. Its card says it now/);
+    } finally { await runtime?.close(); await access?.close(); }
+    const dataDir = app.context.dataDir, checked = [...(await loadHistoryChecks(dataDir)).keys()];
+    assert.equal(checked.length, 1);
+    // A finding for a call WIRE no longer has goes on the next collection cycle.
+    await saveHistoryChecks(dataDir, [{ sourceSessionId: sourceId, toolCallId: "no-longer-saved", checkedAt: at(0), outcome: "not-found", tooLarge: 0, unreadable: 0 }]);
+    assert.equal((await loadHistoryChecks(dataDir)).size, 2);
+    await app.restart();
+    await app.collector.collectNow();
+    assert.deepEqual([...(await loadHistoryChecks(dataDir)).keys()], checked);
+    await app.collector.close();
+    const deletion = createDeletionController(app.context);
+    const removal = await deletion.preview("invented-owner", { scope: "all" });
+    assert.equal((await deletion.confirm("invented-owner", { operationId: removal.operationId, confirmed: true })).phase, "complete");
+    await assert.rejects(fs.access(path.join(dataDir, "recollection", "history-checks.json")), { code: "ENOENT" },
+        "Deleting activity removes what checks found about it");
 });
 
 test("Check chats for missing calls marks an older call stopped from Copilot's recorded stop, only on confirm", async t => {

@@ -9,6 +9,7 @@ import { loadBoardState, replaceEvidence } from "../../lib/store.mjs";
 import { createCopilotRuntimeAccess } from "../../lib/runtime-access.mjs";
 import { startServer } from "../../lib/server.mjs";
 import { createExportController } from "../../lib/export.mjs";
+import { loadHistoryChecks } from "../../lib/history-checks.mjs";
 import { privateFixture, chooseTheme } from "../support/helpers.mjs";
 
 const chats = {
@@ -155,6 +156,7 @@ test("each call without a usable result says what happened, why and what to do, 
     assert.deepEqual(preview.stillMissing.map(({ toolCallId, outcome, fields }) => [toolCallId, outcome, fields]),
         [["call-2", "unknown-fields", ["data.laterCopilotField"]]]);
     await expect(page.locator("#recollectSummary")).toContainText("1 may be in entries with fields WIRE doesn't recognize (data.laterCopilotField)");
+    assert.equal((await loadHistoryChecks(context.dataDir)).size, 0, "Preview only reads; the card changes on Confirm");
     await capture("dialog-preview");
     const confirmed = page.waitForResponse(r => new URL(r.url()).pathname === "/api/recollection/confirm");
     await page.locator("#recollectConfirm").click();

@@ -664,9 +664,9 @@ with saved-call results selected; Preview lists the results WIRE can restore
 before anything changes. It reads with Analyze's **Look for these N results
 again**. When WIRE read the whole chat and Copilot recorded nothing, the
 message says there's nothing more to recover. The counters don't identify which
-entry held the result. After a check that couldn't fill the call, the message
-says what that check found and on which day, and offers no button; a WIRE that
-can read more offers it again.
+entry held the result. After a confirmed check that couldn't fill the call, the
+message says what that check found and on which day, and offers no button; a
+WIRE that can read more offers it again. Preview alone never changes the card.
 
 #### WIRE interpretation
 

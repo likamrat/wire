@@ -1656,10 +1656,13 @@ The preview names each proposed change (up to 32).
 - For each saved call it couldn't fill, Preview says why: Copilot recorded no
   result, the entry is over 24 MiB, large entries use a field WIRE doesn't
   recognize (named), the result didn't match the call, entries couldn't be
-  read, or the check didn't reach the end. The card then shows that outcome
-  instead of offering the check again. WIRE keeps only the call's identity
-  hash, counts and field names in its data folder, with its reader version; a
-  WIRE that can read more offers the check again.
+  read, or the check didn't reach the end. When you confirm, or choose **Record
+  what WIRE found** if nothing needs restoring, the card shows that outcome
+  instead of offering the check again; Cancel leaves the cards as they were.
+  WIRE keeps only the call's identity hash, counts and field names in its data
+  folder, with its reader version; a WIRE that can read more offers the check
+  again. Each collection cycle drops findings for calls that are no longer open
+  in an eligible chat, and deleting activity removes them.
 - When Copilot recorded that the request was stopped before the tool finished,
   the unknown call is marked as stopped, with the recorded reason.
 - For an already completed call, WIRE can fill an absent result or failure
