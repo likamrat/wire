@@ -432,29 +432,33 @@ test("Check chats reads the chat list again while the Copilot app writes, and na
             return { status: response.status, body: await response.json() };
         };
         const panel = (await post("/api/session", {})).body.capability;
-        // The Copilot app saves a chat change while WIRE checks each listed chat's history file.
+        // The Copilot app saves its chats while WIRE checks each listed chat's history file.
         const realStat = fs.stat, history = path.join(app.config.sessionRoot, app.sourceId, "events.jsonl").toLowerCase();
-        let writes = 0, writesLeft = 0;
+        let writes = 0, writesLeft = 0, write;
         const statMock = t.mock.method(fs, "stat", async (file, ...args) => {
             if (writesLeft > 0 && String(file).toLowerCase() === history) {
                 writesLeft--; writes++;
                 const db = new DatabaseSync(app.config.appDbPath);
-                try { db.prepare("UPDATE sessions SET title=? WHERE id=?").run(`Invented admission chat ${writes}`, app.sourceId); } finally { db.close(); }
+                try { write(db); } finally { db.close(); }
             }
             return realStat(file, ...args);
         });
         syncBuiltinESMExports();
         try {
-            writesLeft = 2;
+            // A write that leaves the eligible chats as they were (here a title) doesn't stop the list.
+            write = db => db.prepare("UPDATE sessions SET title=? WHERE id=?").run(`Invented admission chat ${writes}`, app.sourceId);
+            writesLeft = Infinity;
             const listed = await post("/api/recollection/sources", {}, panel);
             assert.equal(listed.status, 200, JSON.stringify(listed.body));
             assert.deepEqual(listed.body.sources.map(s => s.sourceSessionId), [app.sourceId]);
-            assert.equal(writes, 2);
-            writesLeft = Infinity;
+            assert.equal(writes, 1, "Read once");
+            // A chat added during every read changes the list: read again a bounded number of times, then say why.
+            writes = 0;
+            write = db => db.prepare("INSERT INTO sessions VALUES(?,?,?,?,?)").run(randomUUID(), "Invented new chat", "chat", null, "local");
             const refused = await post("/api/recollection/sources", {}, panel);
-            assert.equal(refused.status, 409);
+            assert.equal(refused.status, 409, JSON.stringify(refused.body));
             assert.equal(refused.body.code, "COLLECTION_SOURCE_CHANGED");
-            assert.equal(writes, 2 + SOURCE_CHANGE_RETRY_MS.length + 1, "Bounded: the first read and three more");
+            assert.equal(writes, SOURCE_CHANGE_RETRY_MS.length + 1, "Bounded: the first read and three more");
         } finally { statMock.mock.restore(); syncBuiltinESMExports(); }
     } finally { await runtime?.close(); await access?.close(); }
 });
