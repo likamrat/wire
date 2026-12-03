@@ -10,8 +10,7 @@ import { createExportController } from "../../lib/export.mjs";
 import { startServer } from "../../lib/server.mjs";
 import { buildActivityAnalytics, buildRequestActivity } from "../../lib/activity-analytics.mjs";
 import { defaultConsent } from "../../lib/assessment-contract.mjs";
-import { fixture, privateFixture, exportCatalogFor, UNBOUND_FIXTURE_BOOTSTRAP, automaticScoreOffSummary, revealAnalyzeRecords, chooseTheme, selectActivityOption } from "../support/helpers.mjs";
-import { selectAnalyzeRequest } from "../reports/report-journey-helpers.mjs";
+import { fixture, privateFixture, exportCatalogFor, UNBOUND_FIXTURE_BOOTSTRAP, automaticScoreOffSummary, chooseTheme, selectActivityOption } from "../support/helpers.mjs";
 import { paintedLabelContrast } from "../support/color-measurements.mjs";
 
 // No listener or real updater. Serve the normal built module and shell solely via intercepted requests.
@@ -25,7 +24,8 @@ async function workspace(t, { renderer = "react", automatic = false, supported =
     const actions = [], releases = [], errors = [], healthReads = [], pages = [];
     const state = { supported, automatic, installed: supported ? old : null, packageVersion: "1.0.0",
         candidate: manual ? null : offer, lastChecked: manual ? null : Date.UTC(2026, 10, 20, 20, 45), dismissed: null,
-        phase: manual ? "manual" : offer ? "available" : "current", message: manual ? "Updates are managed manually." : offer ? "Update available." : "Up to date." };
+        phase: manual ? "manual" : offer ? "available" : "current", message: manual ? "Updates are managed manually." : offer ? "Update available." : "Up to date.",
+        draftScope: "a".repeat(64) };
     const setup = { entry: assets.entry, runtimeId: originalRuntime, capability, health: { service: "workiq-evidence", protocol: 1, runtimeId: originalRuntime, build: old, clientEntry: assets.entry },
         apply: route => route.fulfill({ status: 409, json: { error: "Close the other WIRE panel first." } }) };
     const records = [{ ...fixture("app-update"), capturedAt: new Date().toISOString() }];
@@ -82,132 +82,6 @@ async function workspace(t, { renderer = "react", automatic = false, supported =
     await expect.poll(() => actions.length).toBeGreaterThan(0);
     return { page, state, setup, actions, releases, healthReads, pages };
 }
-
-test("admission: reading navigation and the page timer continue while an editor awaits permission", {timeout:30000}, async t => {
-    const {page, state, actions} = await workspace(t, {offer:null});
-    const modes = [], entered = Promise.withResolvers(), release = Promise.withResolvers();
-    let admit = false, delivered = false;
-    await page.route("**/api/app-update/watch", route => route.abort());
-    await page.route("**/api/app-update/work-mode", async route => {
-        const {mode} = route.request().postDataJSON(); modes.push(mode);
-        if (mode === "editing") {
-            entered.resolve();
-            const watchdog = setTimeout(release.resolve, 8000);
-            try { await release.promise; } finally { clearTimeout(watchdog); }
-            delivered = true;
-            if (!admit) return route.fulfill({status:409, json:{error:"WIRE is updating. This edit has not started."}});
-        }
-        await route.fulfill({json:{mode}});
-    });
-    Object.assign(state, {guardedReadingV1:true, coordinated:true});
-    await page.getByRole("button",{name:"Check for updates",exact:true}).click();
-    await expect.poll(() => modes.includes("reading")).toBe(true);
-    const navigate = async category => {
-        await page.locator(`#settingsCategoryNav [data-category="${category}"]`).click();
-        await expect(page.locator(`[data-settings-section="${category}"]`)).toBeVisible();
-    };
-    await navigate("themes"); await navigate("general"); await navigate("connection");
-    assert.deepEqual(modes, ["reading"]);
-    const field = page.locator("#sourceSessions"), original = await field.inputValue();
-    try {
-        await field.focus(); await entered.promise;
-        await page.evaluate(() => {
-            window.qualificationGaps = [];
-            let last = window.qualificationStart = performance.now();
-            window.qualificationTimer = setInterval(() => {
-                const now = performance.now(); window.qualificationGaps.push(now-last); last = now;
-            },25);
-        });
-        await expect(page.getByRole("status").filter({hasText:"Preparing to edit"})).toBeVisible();
-        await page.keyboard.type("not-an-edit");
-        await expect(field).toHaveValue(original);
-        await navigate("themes"); await navigate("general");
-        await page.locator("#appUpdateAuto").click();
-        await expect(page.locator("#appUpdateAuto")).not.toBeChecked();
-        await navigate("connection");
-        await expect.poll(() => page.evaluate(() => window.qualificationGaps.length)).toBeGreaterThanOrEqual(48);
-        const { gaps, elapsed } = await page.evaluate(() => ({gaps:window.qualificationGaps, elapsed:performance.now()-window.qualificationStart}));
-        assert.ok(elapsed >= 1200); assert.equal(delivered, false);
-        assert.ok(Math.max(...gaps) < 600, `Main-thread gap ${Math.max(...gaps)} ms during pending admission`);
-        assert.equal(modes.filter(m => m === "editing").length, 1);
-        t.diagnostic(`Editing reply still pending after ${Math.round(elapsed)} ms: ${gaps.length} page timer ticks, longest gap ${Math.round(Math.max(...gaps))} ms; Themes and General opened with no additional claim.`);
-    } finally { release.resolve(); await page.evaluate(() => clearInterval(window.qualificationTimer)); }
-    await expect(page.getByRole("status").filter({hasText:"This edit has not started"})).toBeVisible();
-    await expect(field).toHaveValue(original);
-    admit = true;
-    await field.focus();
-    await expect(page.getByRole("status").filter({hasText:"Ready to edit"})).toBeVisible();
-    await expect(field).toHaveValue(original);
-    await field.fill(original + "-new");
-    await expect(field).toHaveValue(original + "-new");
-    assert.ok(!actions.some(r => ["preferences", "apply"].includes(r.action)));
-});
-
-test("admission: refusing a report editor leaves its unsaved date range unchanged", {timeout:30000}, async t => {
-    const record = fixture("report-range");
-    record.capturedAt = record.toolCalls[0].startedAt = new Date().toISOString();
-    const {runtime, browser, actions} = await managedWorkspace(t, {phase:"available", candidate:next}, [record]);
-    const page = await browser.newPage(), peer = await browser.newPage();
-    const modes = [], effects = [], release = Promise.withResolvers();
-    let edits = 0;
-    page.on("request", r => { if (/\/api\/(preview|export)$/.test(r.url())) effects.push(r.url()); });
-    await page.route("**/api/app-update/work-mode",async route=>{
-        const {mode}=route.request().postDataJSON();modes.push(mode);
-        if (mode === "editing" && ++edits === 1) {
-            await release.promise;
-            return route.fulfill({status:409,json:{error:"WIRE is updating. This edit has not started."}});
-        }
-        return route.continue();
-    });
-    await page.goto(runtime.url + "reports");
-    await expect(page.locator("#workspace")).toHaveAttribute("aria-busy","false");
-    await expect.poll(() => modes).toEqual(["reading"]);
-    const date=page.locator("#reportDeskDates"),before=await date.innerText();
-    const menu = page.locator("#reportPeriodChoices"), calendar = page.locator("#reportCustomDates");
-    const choice = menu.getByRole("button",{name:"Last 14 days",exact:true});
-    try {
-        await date.click();
-        await menu.getByRole("button",{name:"Custom dates", exact:true}).click();
-        await calendar.getByRole("button", {name:"Previous month"}).click();
-        assert.deepEqual(modes, ["reading"], "browsing presets or calendar months does not claim an edit");
-        await choice.click();
-        await expect(page.locator("#appUpdateEditStatus")).toHaveText("Preparing to edit…");
-        await expect(date).toHaveText(before);
-        const from = calendar.getByLabel("From",{exact:true}), original = await from.inputValue();
-        await calendar.locator("[data-day]:enabled").first().click();
-        await expect(from).toHaveValue(original);
-        await calendar.getByRole("button",{name:"Apply dates",exact:true}).click();
-        await expect(date).toHaveText(before);
-    } finally { release.resolve(); }
-    await expect(page.locator("#appUpdateEditStatus")).toContainText("This edit has not started");
-    await expect(date).toHaveText(before);
-    await choice.click();
-    await expect(page.locator("#appUpdateEditStatus")).toHaveText("Ready to edit.");
-    await expect(date).toHaveText(before);
-    await choice.click();
-    await expect(date).not.toHaveText(before);
-    const after = await date.innerText();
-    await date.click(); await expect(choice).toHaveAttribute("aria-pressed","true"); await page.keyboard.press("Escape");
-    assert.deepEqual(effects, [], "changing the landing range neither prepares nor saves a report");
-    await peer.goto(runtime.url + "settings");
-    await peer.locator("#settingsAppUpdate").click();
-    await expect(peer.locator("#appUpdateStatus")).toContainText("open report");
-    assert.ok(!actions.includes("apply"), "the real draft prevents dispatch to the launcher");
-    const preparing = page.waitForResponse(r => r.url().endsWith("/api/preview"));
-    await page.locator("#reportPreset-all").click();
-    const prepared = await preparing;
-    assert.equal(prepared.status(), 200);
-    const visiblePreview = page.frameLocator(".report-frame").locator("[data-report-scenario]");
-    await expect(visiblePreview).toHaveCount(1);
-    const originalPreview = await visiblePreview.innerText();
-    const refused = peer.waitForResponse(r => r.url().endsWith("/api/app-update") && r.request().postDataJSON().action === "apply");
-    await peer.locator("#settingsAppUpdate").click();
-    assert.equal((await refused).status(), 409);
-    await expect(visiblePreview).toHaveText(originalPreview, {useInnerText:true});
-    assert.deepEqual(effects.map(url => new URL(url).pathname), ["/api/preview"]);
-    assert.ok(!actions.includes("apply"));
-    t.diagnostic(`Report dates remained ${before} through pending, refusal and acknowledgment. Only a fresh choice changed them to ${after} and blocked restart.`);
-});
 
 test("What's new opens the offered version's notes in WIRE without installing or following preview branches", async t => {
     const {page,state,actions} = await workspace(t,{offer:null});
@@ -667,57 +541,44 @@ test("the offer glides above the account without moving General or taking focus;
     }
 });
 
-test("unfinished settings and report selection block activation from the normal React shell", async t => {
-    const { page, actions, releases } = await workspace(t);
-    const apply = page.locator("#appUpdateApply");
-    await page.locator('#settingsCategoryNav [data-category="connection"]').click();
-    // An unsaved source edit is the unfinished Settings change.
-    const sessions = page.locator("#sourceSessions");
-    await sessions.fill(await sessions.inputValue() + "-unsaved");
-    await apply.click();
-    await expect(page.locator("#appUpdateHeading")).toHaveText("Update not installed");
-    await expect(page.locator("#appUpdateDetail")).toContainText("Settings changes");
-    await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: false })));
-    assert.deepEqual(actions, [{ action: "status" }]); assert.deepEqual(releases, []);
+test("an unsaved Settings edit survives a reload in its tab, and Update keeps it instead of refusing", async t => {
+    const { page, setup, actions, state } = await workspace(t);
+    const proof = process.env.WIRE_APP_UPDATE_PROOFS;
+    if (proof) await mkdir(proof, { recursive: true });
+    const kept = () => page.evaluate(() => sessionStorage.getItem("wire.unsaved-edits.v1"));
+    const openConnection = () => page.locator('#settingsCategoryNav [data-category="connection"]').click();
+    await openConnection();
+    const sessions = page.locator("#sourceSessions"), saved = await sessions.inputValue();
+    await sessions.fill(saved + "-unsaved");
+    await expect.poll(kept).toContain("-unsaved");
     await page.reload();
-    await page.locator('a[data-nav="analyze"]:visible').last().click();
-    await revealAnalyzeRecords(page);
-    await selectAnalyzeRequest(page, page.locator("#activityList .activity-card").first());
-    await apply.click(); await expect(page.locator("#appUpdateDetail")).toContainText("report draft");
-    assert.ok(!actions.some(a => a.action === "apply"));
-});
-
-test("a retained uncertain operation blocks activation even outside its Settings section", async t => {
-    const { page, actions } = await workspace(t, { pending: "workiq-evidence.source-check.v1" });
+    await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
+    await openConnection();
+    await expect(sessions).toHaveValue(saved + "-unsaved");
+    await expect(page.locator("#appUpdateEditStatus")).toHaveText("Your unsaved change is back. Save or cancel it.");
+    if (proof) for (const theme of ["light", "dark"]) {
+        await chooseTheme(page, theme);
+        await page.screenshot({ path: path.join(proof, `restored-edit-${theme}.png`) });
+    }
+    await page.locator("#cancelSource").click();
+    await expect(sessions).toHaveValue(saved);
+    await expect.poll(kept).toBeNull();
+    await sessions.fill(saved + "-again");
+    await expect.poll(kept).toContain("-again");
+    // The runtime reports what it waits for; this page shows that stage and keeps its edit.
+    const sent = Promise.withResolvers(), waiting = { ...state, phase: "preparing", operation: "00000000-0000-4000-8000-0000000000aa",
+        updateStage: { step: "waiting", waitingFor: "the current collection pass" } };
+    setup.apply = route => { sent.resolve(); return route.fulfill({ json: waiting }); };
+    setup.status = route => route.fulfill({ json: waiting });
     await page.locator("#appUpdateApply").click();
-    await expect(page.locator("#appUpdateDetail")).toContainText("original result");
-    assert.deepEqual(actions, [{ action: "status" }]);
-});
-
-test("reloading before opening status returns does not release a page with an unresolved operation", async t => {
-    const { page, setup, state } = await workspace(t);
-    await expect(page.locator("#appUpdateAuto")).toBeEnabled();
-    const waiting = Promise.withResolvers(), resume = Promise.withResolvers();
-    setup.status = async route => {
-        setup.status = null; waiting.resolve(); await resume.promise;
-        await route.fulfill({ json: state }).catch(() => {});
-    };
-    await page.addInitScript(() => {
-        sessionStorage.setItem("workiq-evidence.source-check.v1", "pending");
-        const fetch = window.fetch;
-        window.fetch = (...args) => {
-            if (args[0] === "/api/app-update/release-panel") sessionStorage.setItem("fixture.release-attempted", "true");
-            return fetch(...args);
-        };
-    });
-    try {
-        await page.reload(); await waiting.promise;
-        await page.reload();
-    } finally { resume.resolve(); }
-    await expect(page.locator("#appUpdateAuto")).toBeEnabled();
-    await page.locator("#appUpdateApply").click();
-    await expect(page.locator("#appUpdateDetail")).toContainText("original result");
-    assert.equal(await page.evaluate(() => sessionStorage.getItem("fixture.release-attempted")), null);
+    await sent.promise;
+    await expect(page.locator("#appUpdateFenceTitle")).toHaveText("Waiting for the current collection pass");
+    await expect(page.locator("#appUpdateHint")).toHaveText("WIRE installs the update as soon as it finishes. Your unsaved changes are kept.");
+    if (proof) for (const theme of ["light", "dark"]) {
+        await page.evaluate(value => { document.documentElement.dataset.evidenceTheme = value; }, theme);
+        await page.screenshot({ path: path.join(proof, `update-waiting-${theme}.png`) });
+    }
+    assert.deepEqual(actions.filter(a => a.action === "apply"), [{ action: "apply", candidate: next }]);
 });
 
 test("a clean managed tab retains its capability for bfcache and releases only its original page on departure", async t => {
@@ -732,6 +593,25 @@ test("a clean managed tab retains its capability for bfcache and releases only i
     await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
     await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: false })));
     await expect.poll(() => releases).toEqual([capability]);
+});
+
+test("a preference change during a background check waits for it instead of being dropped", async t => {
+    const { page, state, actions } = await workspace(t, { offer: null, automatic: true });
+    const entered = Promise.withResolvers(), hold = Promise.withResolvers();
+    await page.route("**/api/app-update", async route => {
+        if (route.request().postDataJSON().action !== "auto-check") return route.fallback();
+        entered.resolve(); await hold.promise; await route.fallback();
+    });
+    state.nextAutoCheckAt = Date.now() + 1000;
+    await page.getByRole("button", { name: "Check for updates", exact: true }).click();
+    await entered.promise;
+    const auto = page.locator("#appUpdateAuto");
+    await expect(auto).toBeEnabled();
+    await expect(page.locator("#appUpdateStatus")).not.toContainText("Checking");
+    await auto.click();
+    hold.resolve();
+    await expect.poll(() => actions.filter(a => a.action === "preferences")).toEqual([{ action: "preferences", enabled: false }]);
+    await expect(auto).not.toBeChecked();
 });
 
 async function managedWorkspace(t, initial = {}, records) {
@@ -812,7 +692,8 @@ test("a check publishes its offer to another open view but dismissal stays local
         peer.waitForResponse(watch, { timeout: 5000 }), caller.locator("#appUpdateCheck").click(),
     ]);
     assert.equal(own.status(), 200); assert.equal(shared.status(), 200);
-    const offer = await own.json();
+    const { draftScope, ...offer } = await own.json();
+    assert.match(draftScope, /^[a-f0-9]{64}$/);
     assert.deepEqual(await shared.json(), { status: offer });
     assert.ok(offer.statusRevision > shared.request().postDataJSON().statusRevision);
     assert.equal(offer.candidate, next);
@@ -901,7 +782,7 @@ test("single activation stays fenced through transport loss until the authentica
     await expect.poll(rotation).not.toBe(start);
     await expect.poll(() => activity.locator("img").evaluate(mark => mark.naturalWidth)).toBeGreaterThan(0);
     await page.emulateMedia({ reducedMotion: "reduce" }); await expect(spinner).toHaveCSS("animation-name", "none");
-    await expect(modal.getByRole("status")).toHaveText("Updating WIRE. Back shortly.");
+    await expect(modal.getByRole("status")).toHaveText("Installing the update");
     await page.evaluate(() => {
         document.getElementById("settingsAppUpdate").click();
         document.querySelector('[data-category="themes"]').click();
@@ -975,21 +856,4 @@ test("expired original permission on bfcache restore cannot release an unverifie
     await expect(page.locator("#appUpdateStatus")).toHaveText("Page permission expired.");
     await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: false })));
     assert.deepEqual(releases, []); assert.deepEqual(actions, [{ action: "status" }, { action: "status" }]);
-});
-
-test("a suspended draft is not certified clean by later status or by a reset of the visible editor", async t => {
-    const { page, releases, actions } = await workspace(t);
-    await page.locator('#settingsCategoryNav [data-category="connection"]').click();
-    const sessions = page.locator("#sourceSessions");
-    await sessions.fill(await sessions.inputValue() + "-unsaved");
-    await page.evaluate(() => {
-        window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
-        window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
-    });
-    await expect.poll(() => actions.length).toBe(2);
-    await page.locator("#cancelSource").click();
-    await page.locator("#appUpdateApply").click();
-    await expect(page.locator("#appUpdateDetail")).toContainText("unfinished work when it was suspended");
-    await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: false })));
-    assert.deepEqual(releases, []); assert.ok(!actions.some(a => a.action === "apply"));
 });

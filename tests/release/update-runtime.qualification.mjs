@@ -77,8 +77,8 @@ async function seedAdapterJournal({ appDbPath, sessionRoot }) {
 test(discoveryOnly ? "open WIRE tabs discover a stable release published after their first automatic check"
     : reconnectInstall ? "one click installs the selected release with already-open tabs from a prior runtime"
     : previousRelease ? "v0.1.7 notifies already-open tabs and installs the candidate from its release reader"
-    : automaticInstall ? "open WIRE tabs defer automatic installation until work is finished and return to the verified release"
-    : serviceRestart ? "an awake original WIRE document discovers a release after an operator restarts the same instance"
+    : automaticInstall ? "open WIRE tabs install automatically, keep an unsaved Settings edit and return to the verified release"
+    : serviceRestart ? "an open WIRE tab follows an operator restart, keeps its unresolved marker and then discovers a release"
     : resilience ? "a failed recheck preserves verified notes; only a newly verified Latest release can be installed"
     : feedLimit ? "a manual release check explains a shared GitHub limit until the next permitted check"
     : launcherRollout ? "a clean v0.1.2 installation starts its verified updated launcher without losing Automatic Off"
@@ -450,6 +450,8 @@ test(discoveryOnly ? "open WIRE tabs discover a stable release published after t
         };
         if (reconnectInstall) {
             await publish("v1.0.0",base,"Installed at startup.");
+            // The launcher read the feed before this release existed; read it once now.
+            assert.equal((await update("check")).installedRelease?.tag,"v1.0.0");
             const draftList = () => post("api/report-drafts/list",{});
             const draft = (await post("api/report-drafts/edit",{expected:(await draftList()).version,
                 scenarioId:"invented-update-report",name:"Update handoff",included:true})).catalog;
@@ -468,22 +470,29 @@ test(discoveryOnly ? "open WIRE tabs discover a stable release published after t
                 await Promise.all([report.goto(reportUrl),guide.goto(url+"documentation")]);
                 const title = await report.locator("#savedReportReader h1").innerText();
                 for (const p of tabs) await expect(p.locator("#appUpdateVersion")).toHaveText("WIRE v1.0.0");
-                const guideVerified = Promise.withResolvers(), lifecycle = await guide.context().newCDPSession(guide);
+                const lifecycle = await guide.context().newCDPSession(guide);
+                // Some earlier bases keep their documents as observers through discovery;
+                // others, and this version, reload each open tab into the restarted runtime.
+                const guideVerified = Promise.withResolvers();
                 await guide.route(endpoint+"/discovery", async route=>{
                     const response = await route.fetch();
                     guideVerified.resolve({status:response.status(),grant:route.request().headers()["x-board-capability"]}); await wake.promise;
                     await route.fulfill({ response }).catch(()=>{ /* The retired transport can already have cancelled this read. */ });
                 });
-                const observed = report.waitForResponse(r=>r.url()===endpoint+"/discovery" && r.ok(),{timeout:30000});
+                const observed = Promise.race([
+                    report.waitForResponse(r=>r.url()===endpoint+"/discovery" && r.ok(),{timeout:60000}).then(()=>true),
+                    Promise.all(tabs.map(p=>p.waitForEvent("load",{timeout:60000}))).then(()=>false)]);
                 app.disconnect(); assert.equal(await ended,0,stderr);
                 launch(new URL(url).port); await until(()=>stdout.includes("ready at "+url));
                 const prior = await health(); assert.notEqual(prior.runtimeId,original.runtimeId); assert.equal(prior.build,base);
-                await observed;
-                const {status,grant}=await guideVerified.promise;
-                assert.equal(status,200);
-                const denied = await fetch(endpoint,{method:"POST",headers:{Origin:new URL(url).origin,"Content-Type":"application/json","X-Board-Capability":grant},
-                    body:JSON.stringify({action:"status"})});
-                assert.ok([403,409].includes(denied.status),"the observer cannot use browser update controls");
+                const legacyObserver = await observed;
+                if (legacyObserver) {
+                    const {status,grant}=await guideVerified.promise;
+                    assert.equal(status,200);
+                    const denied = await fetch(endpoint,{method:"POST",headers:{Origin:new URL(url).origin,"Content-Type":"application/json","X-Board-Capability":grant},
+                        body:JSON.stringify({action:"status"})});
+                    assert.ok([403,409].includes(denied.status),"the observer cannot use browser update controls");
+                } else for (const p of tabs) await expect(p.locator("#appUpdateVersion")).toHaveText("WIRE v1.0.0");
                 await lifecycle.send("Page.setWebLifecycleState",{state:"frozen"});
                 const settings = await browser.newPage(); log(settings);
                 await settings.goto(url+"settings"); await expect(settings.locator("#appUpdateCheck")).toBeEnabled();
@@ -499,7 +508,7 @@ test(discoveryOnly ? "open WIRE tabs discover a stable release published after t
                 const decision=Promise.withResolvers();
                 await settings.route(endpoint, async route=>{
                     if (route.request().postDataJSON().action!=="apply") return route.continue();
-                    await expect(settings.getByRole("dialog",{name:"Updating WIRE. Back shortly."})).toBeVisible();
+                    await expect(settings.locator("#appUpdateFence")).toBeVisible();
                     const response=await route.fetch();
                     if (response.ok()) await route.abort("connectionreset");
                     else await route.fulfill({response});
@@ -534,41 +543,24 @@ test(discoveryOnly ? "open WIRE tabs discover a stable release published after t
             await publish("v1.0.0",base,"Installed at startup.");
             const browser = await chromium.launch({channel:process.platform==="win32"?"msedge":undefined});
             try {
-                const page = await browser.newPage(), requests = [], rejected = [], documents = [], discovery = [];
+                const page = await browser.newPage(), requests = [], rejected = [], documents = [];
                 const pending = "workiq-evidence.source-check.v1";
-                await page.addInitScript(key=>sessionStorage.setItem(key,"pending"),pending);
-                let originalGrant, renewedGrant;
+                await page.goto(url+"settings"); await expect(page.locator("#appUpdateStatus")).toContainText("Up to date. Last checked");
+                await page.evaluate(key=>sessionStorage.setItem(key,"pending"),pending);
                 const endpoint = url+"api/app-update";
                 page.on("request", r => {
-                    if (r.url()===endpoint) {
-                        requests.push(r.postDataJSON().action); originalGrant ??= r.headers()["x-board-capability"];
-                    }
+                    if (r.url()===endpoint) requests.push(r.postDataJSON().action);
                     if (r.isNavigationRequest() && r.frame()===page.mainFrame()) documents.push(r.url());
                 });
-                page.on("response", r => {
-                    if (r.url().startsWith(endpoint) && r.status() >= 400) rejected.push([new URL(r.url()).pathname,r.status()]);
-                    if (r.url()===endpoint+"/discovery")
-                        discovery.push({runtime:r.request().postDataJSON().runtimeId,status:r.status(),grant:r.request().headers()["x-board-capability"]});
-                });
-                await page.goto(url+"settings"); await expect(page.locator("#appUpdateStatus")).toContainText("Up to date. Last checked");
+                page.on("response", r => { if (r.url().startsWith(endpoint) && r.status() >= 400) rejected.push([new URL(r.url()).pathname,r.status()]); });
                 await expect(page.locator("#appUpdateNotice")).toBeHidden();
-                await page.evaluate(() => {
-                    window.originalNoticeCount = 0;
-                    new MutationObserver(changes => {
-                        for (const change of changes) if (change.oldValue !== null && !change.target.inert) window.originalNoticeCount++;
-                    }).observe(document.querySelector("#appUpdateNotice"),{attributes:true,attributeFilter:["inert"],attributeOldValue:true});
-                });
-                const renewed = page.waitForResponse(r=>r.url()===url+"api/session" && r.ok(),{timeout:30000});
                 app.disconnect(); assert.equal(await ended,0,stderr);
                 launch(new URL(url).port); await until(()=>stdout.includes("ready at "+url));
                 const after = await health(); assert.notEqual(after.runtimeId,original.runtimeId); assert.equal(after.build,base);
-                const newSession = await (await renewed).json();
-                renewedGrant = newSession.capability;
-                assert.equal(newSession.runtimeId,after.runtimeId); assert.notEqual(renewedGrant,originalGrant);
-                assert.equal(await page.evaluate(()=>document.visibilityState),"visible");
-                await expect.poll(()=>discovery.length,{timeout:20000}).toBeGreaterThan(0);
-                assert.equal(discovery[0].status,200,await page.locator("#appUpdateStatus").innerText());
+                // The tab reloads into the restarted runtime by itself; its unresolved marker stays in the tab.
+                await expect.poll(()=>documents.length,{timeout:30000}).toBe(1);
                 await expect(page.locator("#appUpdateStatus")).toContainText("Up to date. Last checked");
+                assert.equal(await page.evaluate(key=>sessionStorage.getItem(key),pending),"pending");
                 await writeFile(path.join(origin,"docs","README.md"), guideText("Next release after the operator restart."));
                 await git(origin,"commit","-qam","Guide after restart");
                 await publish("v1.0.1",await git(origin,"rev-parse","HEAD"),"Published after restarting.");
@@ -576,28 +568,18 @@ test(discoveryOnly ? "open WIRE tabs discover a stable release published after t
                 try {
                     await expect(page.locator("#appUpdateNotice")).toBeVisible({timeout:310000});
                 } finally {
-                    t.diagnostic(JSON.stringify({requests,rejected,documents,observations:discovery.map(({runtime,status})=>({runtime,status})),
+                    t.diagnostic(JSON.stringify({requests,rejected,documents,
                         upstreamReads:(await readFile(path.join(temp,"feed-reads"),"utf8")).trim().split("\n").length}));
                 }
                 await expect(page.locator("#appUpdateHeading")).toHaveText("WIRE v1.0.1 is available");
                 await expect(page.locator("#appUpdateStatus")).toContainText("WIRE v1.0.1 is available.");
-                await expect(page.locator("#appUpdateAuto")).toBeDisabled();
-                await expect(page.locator("#appUpdateApply")).toBeHidden(); await expect(page.locator("#settingsAppUpdate")).toBeHidden();
-                assert.ok(discovery.every(d=>d.runtime===after.runtimeId && d.grant===renewedGrant));
-                assert.equal(await readFile(path.join(temp,"feed-reads"),"utf8"),"read\nread\nread\n");
+                await expect(page.locator("#settingsAppUpdate")).toBeEnabled();
+                // The restarted launcher's own startup check or the next scheduled one finds the release.
+                assert.ok(["read\nread\n","read\nread\nread\n"].includes(await readFile(path.join(temp,"feed-reads"),"utf8")));
                 assert.deepEqual(documents,[url+"settings"]); assert.ok(requests.every(action=>["status","auto-check"].includes(action)));
-                assert.equal(await page.evaluate(()=>window.originalNoticeCount),1);
-                t.diagnostic(`Original visible document, one unsolicited notice after ${Math.round(performance.now()-published)} ms.`);
-                // Only after witnessing the notice: an independent grant cannot operate the updater.
-                const denied = await fetch(endpoint,{method:"POST",headers:{Origin:new URL(url).origin,"Content-Type":"application/json","X-Board-Capability":renewedGrant},
-                    body:JSON.stringify({action:"status"})});
-                assert.equal(denied.status,403);
-                cap = await getPage(); await update("status");
-                const views = () => post("api/app-update/check-views",{hold:""});
-                assert.match((await views()).message,/check its original result/);
+                assert.ok(rejected.every(([route,status])=>route==="/api/app-update/watch" && status===403),"only the replaced page's watch is refused");
                 assert.equal(await page.evaluate(key=>sessionStorage.getItem(key),pending),"pending");
-                await page.goto("about:blank");
-                assert.equal((await views()).readyToRestart,false,"leaving does not resolve an uncertain operation");
+                t.diagnostic(`Tab reloaded into the restarted runtime; unsolicited notice after ${Math.round(performance.now()-published)} ms.`);
             } finally { await browser.close(); }
             return;
         }
@@ -766,15 +748,14 @@ test(discoveryOnly ? "open WIRE tabs discover a stable release published after t
                 if (automaticInstall) {
                     const discoveryMs = Math.round(performance.now()-published);
                     for (const page of [settings,peer]) await expect(page.locator("#appUpdateHeading")).toHaveText("WIRE v1.0.1 is available");
-                    await expect(peer.locator("#appUpdateDetail")).toContainText(/unfinished Settings/i,{timeout:45000});
-                    assert.equal((await health()).runtimeId,original.runtimeId);
-                    assert.ok(!actions.includes("auto-apply-v1"));
-                    await settings.locator("#cancelSource").click();
                     for (const page of [settings,peer]) await expect(page.locator("#appUpdateHeading")).toHaveText("WIRE updated to v1.0.1",{timeout:120000});
                     const switched = await health();
                     assert.equal(switched.build,target); assert.notEqual(switched.runtimeId,original.runtimeId);
                     assert.notEqual(switched.clientEntry,original.clientEntry);
                     assert.deepEqual([settings.url(),peer.url()],[sourceUrl,reportUrl]);
+                    // The Settings tab's unsaved choice crossed the automatic restart in that tab.
+                    await expect(settings.locator("#collectionWindow")).toHaveValue("7");
+                    await settings.locator("#cancelSource").click();
                     for (const page of [settings,peer]) {
                         assert.ok(await page.evaluate(entry=>performance.getEntriesByName(location.origin+entry).length>0,switched.clientEntry));
                         await expect(page.locator("html")).toHaveAttribute("data-wire-fixture-build","updated");
@@ -798,7 +779,7 @@ test(discoveryOnly ? "open WIRE tabs discover a stable release published after t
                     await settings.locator("#appUpdateAuto").check(); await expect(settings.locator("#appUpdateAuto")).toBeEnabled();
                     assert.equal((await update("status")).installWhenSafeV1,false);
                     t.diagnostic(JSON.stringify({fixtureOnly:true,discoveryMs,port:new URL(url).port,base,target,client:switched.clientEntry,
-                        automaticInstalls:1,manualChecks:0,manualApplies:0,dirtyEditResolved:true,normalRestart:true,reportAndGrantsPreserved:true}));
+                        automaticInstalls:1,manualChecks:0,manualApplies:0,unsavedEditKept:true,normalRestart:true,reportAndGrantsPreserved:true}));
                     return;
                 }
                 for (const page of [settings, peer]) {
@@ -929,7 +910,7 @@ test(discoveryOnly ? "open WIRE tabs discover a stable release published after t
         }
         const applied = settings.waitForResponse(r=>r.url()===url+"api/app-update" && r.request().postDataJSON()?.action==="apply");
         await settings.locator(sleepingGuide ? "#releaseReaderApply" : "#settingsAppUpdate").click();
-        await Promise.all(awake.map(p=>expect(p.getByRole("dialog",{name:"Updating WIRE. Back shortly."})).toBeVisible()));
+        await Promise.all(awake.map(p=>expect(p.locator("#appUpdateFence")).toBeVisible()));
         await expect(separate.locator("#appUpdateFence")).toBeHidden();
         try {
             const decision=await applied;
@@ -947,7 +928,8 @@ test(discoveryOnly ? "open WIRE tabs discover a stable release published after t
             assert.ok(wakeNavigation,"the frozen view loaded a fresh document on wake");
             const bootstrap = JSON.parse((await wakeNavigation.text()).match(/id="wireBootstrap"[^>]*>([^<]+)<\/script>/)[1]);
             assert.equal(bootstrap.accessBootstrap.runtimeId,after.runtimeId);
-            await expect(guide.locator("#appUpdateNotice")).toBeHidden();
+            // A view that received the announcement before freezing reports the result; one that missed it just reloads.
+            if (await guide.locator("#appUpdateNotice").isVisible()) await expect(guide.locator("#appUpdateHeading")).toHaveText("WIRE updated to v1.1.1");
         }
         assert.deepEqual(participants.map(p=>p.url()),destinations);
         assert.equal(after.build,tip); assert.notEqual(after.runtimeId,prior.runtimeId);
@@ -975,20 +957,24 @@ test(discoveryOnly ? "open WIRE tabs discover a stable release published after t
             await expect(guide.locator("#cancelSource")).toBeVisible();
             await check.click();await expect(settings.locator("#appUpdateStatus")).toContainText("v1.1.2");
             await freezeGuide();
+            const followed=guide.waitForEvent("load",{timeout:120000});
             try {
-                const refused=settings.waitForResponse(r=>r.url()===url+"api/app-update" && r.request().postDataJSON()?.action==="apply");
+                const accepted=settings.waitForResponse(r=>r.url()===url+"api/app-update" && r.request().postDataJSON()?.action==="apply");
                 await settings.locator("#settingsAppUpdate").click();
-                const response=await refused;
-                assert.equal(response.status(),409);
-                assert.match((await response.json()).error,/did not answer/);
-                assert.deepEqual(await health(),after);
+                assert.equal((await accepted).status(),200);
+                await expect(settings.locator("#appUpdateHeading")).toHaveText("WIRE updated to v1.1.2",{timeout:120000});
+                assert.notEqual((await health()).runtimeId,after.runtimeId);
             } finally { await lifecycle.send("Page.setWebLifecycleState",{state:"active"}); }
             await guide.bringToFront();
+            await followed;
+            await expect(guide.locator("#appUpdateVersion")).toHaveText("WIRE v1.1.2");
             await expect(guide.locator("#collectionWindow")).toHaveValue("7");
             await expect(guide.locator("#cancelSource")).toBeVisible();
+            await expect(guide.getByText("Your unsaved change is back. Save or cancel it.")).toBeVisible();
+            await guide.locator("#cancelSource").click();
             await verifyPreserved();
         }
-        t.diagnostic(`Edge and Chromium: one docs-only release restart across ${sleepingGuide ? "six pages, including three reconnected views and a natively frozen Guide verified after wake" : "three pages"}, same browser bundle, unchanged second instance and saved report.`);
+        t.diagnostic(`Edge and Chromium: one docs-only release restart across ${sleepingGuide ? "six pages, including three reconnected views and a natively frozen Guide verified after wake; a second restart kept the frozen tab's unsaved edit" : "three pages"}, same browser bundle, unchanged second instance and saved report.`);
         return;
     }
     if (process.env.WIRE_UPDATE_BROWSER === "reloaded") {
@@ -1064,8 +1050,7 @@ test(discoveryOnly ? "open WIRE tabs discover a stable release published after t
             await expect(analyze.locator("#workspace")).toBeVisible();
             await expect(analyze).toHaveTitle("Analyze | WIRE");
             assert.equal((await health()).runtimeId, starter.runtimeId);
-            await expect(analyze.getByRole("dialog", { name: "Updating WIRE. Back shortly." })).toHaveCount(0);
-            const applyResponse = () => settings.waitForResponse(r => r.url() === url + "api/app-update" && r.request().postDataJSON()?.action === "apply");
+            await expect(analyze.locator("#appUpdateFence")).toBeHidden();
             const editorContext = await browser.newContext(), editor = await editorContext.newPage();
             await editor.goto(url + "settings?section=connection");
             const pathField = editor.locator("#sourceSessions");
@@ -1075,17 +1060,6 @@ test(discoveryOnly ? "open WIRE tabs discover a stable release published after t
             await expect(pathField).toBeEditable();
             await pathField.fill(unsent);
             await expect(editor.locator("#cancelSource")).toBeVisible();
-            // This original editor, unlike a missing notification listener, owns
-            // nonrecoverable work. Its content must not cross the restart boundary.
-            const refusal = applyResponse();
-            await install.click();
-            const blocked = await refusal;
-            assert.equal(blocked.status(), 409);
-            assert.match((await blocked.json()).error, /Settings edit/);
-            await expect(pathField).toHaveValue(unsent);
-            assert.equal((await health()).runtimeId, starter.runtimeId);
-            await editor.locator("#cancelSource").click();
-            await expect(pathField).toHaveValue(originalPath);
             // This third browser context disappears without a clean departure. Neither
             // surviving window can speak for it, and neither should require its vote.
             const departed = await browser.newContext(), former = await departed.newPage();
@@ -1113,7 +1087,7 @@ test(discoveryOnly ? "open WIRE tabs discover a stable release published after t
             assert.equal(response.status(), 200, (await response.json()).error);
             for (const [page, layout] of [[settings, "desktop"], [analyze, "narrow"]]) {
                 const progress = page.locator("#appUpdateFence");
-                await expect(progress.getByRole("status")).toHaveText("Updating WIRE. Back shortly.", {useInnerText:true});
+                await expect(progress.getByRole("status")).toHaveText(/^(Installing the update|Restarting WIRE|Opening WIRE)/, {useInnerText:true});
                 assert.ok(await progress.locator("h2").evaluate(title => {
                     const range = document.createRange(); range.selectNodeContents(title);
                     const lines = range.getClientRects(), bounds = title.getBoundingClientRect();
@@ -1131,6 +1105,10 @@ test(discoveryOnly ? "open WIRE tabs discover a stable release published after t
                 await expect(notice.getByRole("button")).toHaveCount(1);
             }
             await expect(editor.locator("#appUpdateHeading")).toHaveText(updated, {timeout:120000});
+            // The other profile's unsent edit crossed the restart in its own tab.
+            await expect(pathField).toHaveValue(unsent, { timeout: 30000 });
+            await editor.locator("#cancelSource").click();
+            await expect(pathField).toHaveValue(originalPath);
             await editorContext.close();
             await disconnected.setOffline(false);
             await expect(returning.locator("html")).toHaveAttribute("data-wire-fixture-build", "updated", {timeout:30000});
@@ -1191,7 +1169,7 @@ test(discoveryOnly ? "open WIRE tabs discover a stable release published after t
             cap = await getPage();
             assert.ok(await post("api/report/open", { bundleId: bundle.bundleId }));
             await verifyPreserved();
-            t.diagnostic(`${windows ? "Microsoft Edge Stable" : "Chromium"} ${browser.version()}, two windows at ${url}: one Apply and one restart despite a destroyed third context; both destinations and the original store preserved.`);
+            t.diagnostic(`${windows ? "Microsoft Edge Stable" : "Chromium"} ${browser.version()}, two windows at ${url}: one Apply and one restart despite a destroyed third context, an offline fourth and an unsent edit in another profile; destinations, the edit and the original store preserved.`);
         } finally { await browser.close(); }
         return;
     }
@@ -1362,28 +1340,15 @@ test(discoveryOnly ? "open WIRE tabs discover a stable release published after t
             await extra.close({ runBeforeUnload: true });
             await fetch(url + "settings").then(r => r.text()); // A document fetched but never mounted.
             await other.locator('#settingsCategoryNav [data-category="connection"]').click();
-            // An actual unsaved source edit is the Settings work that blocks the update.
-            const otherSessions = other.locator("#sourceSessions");
-            await otherSessions.fill(await otherSessions.inputValue() + "-unsaved");
+            // An unsaved source edit in the other profile is kept through the restart; it doesn't stop it.
+            const otherSessions = other.locator("#sourceSessions"), unsavedPath = await otherSessions.inputValue() + "-unsaved";
+            await otherSessions.fill(unsavedPath);
+            await expect(other.locator("#cancelSource")).toBeVisible();
             if (process.env.WIRE_APP_UPDATE_PROOFS) {
                 await mkdir(process.env.WIRE_APP_UPDATE_PROOFS, { recursive: true });
                 await page.screenshot({ path: path.join(process.env.WIRE_APP_UPDATE_PROOFS, "windows-settings-offer.png"), animations: "disabled" });
             }
-            const refused = page.waitForResponse(r => r.url() === url + "api/app-update" && r.request().postDataJSON()?.action === "apply");
-            await page.locator("#appUpdateNotice").getByRole("button", action).click();
-            const refusal = await refused;
-            assert.equal(refusal.status(), 409);
-            const { error, code } = await refusal.json();
-            assert.equal(code, "wire_update_blocked");
-            assert.match(error, /Settings edit/);
-            await expect(status).toContainText(error);
-            await expect(other.locator("#appUpdateDetail")).toHaveText(error);
-            await expect(other.locator("#cancelSource")).toBeVisible();
-            await expect(page.locator("#appUpdateNotice")).toBeHidden();
-            assert.equal((await health()).build, before.build);
-            await other.locator("#cancelSource").click();
             await other.locator('#settingsCategoryNav [data-category="general"]').click();
-            await otherCheck.click();
             const peerInstall = other.locator(".app-version-card").getByRole("button", action);
             await expect(peerInstall).toBeEnabled({ timeout: 30000 });
             const activationsBefore = stdout.match(/WIRE ready at /g).length;
@@ -1417,7 +1382,10 @@ test(discoveryOnly ? "open WIRE tabs discover a stable release published after t
             assert.equal(new URL(other.url()).origin, new URL(url).origin);
             assert.equal(stdout.match(/WIRE ready at /g).length, activationsBefore + 1);
             assert.equal(await slots(root), slotsBefore + 1);
-            assert.equal(applyAttempts.length, 3, "one refused gesture, then two gestures for one activation");
+            assert.equal(applyAttempts.length, 2, "two gestures for one activation");
+            await other.locator('#settingsCategoryNav [data-category="connection"]').click();
+            await expect(otherSessions).toHaveValue(unsavedPath);
+            await other.locator("#cancelSource").click();
             assert.equal((await independentHealth()).runtimeId, independentBefore.runtimeId);
             await expect(separate.locator("#appUpdateFence")).toBeHidden();
             await expect(separate.locator("#appUpdateCheck")).toBeEnabled();

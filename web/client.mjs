@@ -12756,7 +12756,11 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     api.startAccess();
     const formatChecked = (value, exact = false) => (exact ? time.formatTime : time.formatMoment)(new Date(value).toISOString(), viewerTime);
     appUpdate = assessmentFactories.mountAppUpdate?.({ capability, formatChecked,
-        readDiscovery: input => api("/api/app-update/discovery", input),
+        // Areas whose unsaved edits this tab keeps through a reload or restart.
+        unsavedAreas: () => [
+            (collectionSettings?.hasDraft() || sourceSettings?.hasDraft() || assessmentUI?.hasUnfinishedChange()) && $("settingsView"),
+            !reportJourney?.snapshot().completed && hasReportDraftChoices() && $("reportsView"),
+        ],
         openNotes: (tag, notesTrigger) => navigate({view:"settings", section:"release-notes", release:tag}, false, {notesTrigger}), blocked(automatic) {
         const report = reportJourney?.snapshot();
         if (collectionSettings?.hasDraft() || sourceSettings?.hasDraft() || assessmentUI?.hasUnfinishedChange()) {

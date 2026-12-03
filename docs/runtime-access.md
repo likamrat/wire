@@ -57,62 +57,37 @@ a missing or failed watch. Enforced renewal cannot silently downgrade.
 Protocol metadata isn't authentication. Host, origin, JSON and fetch-site checks,
 random capabilities, TTL and the 128-panel limit still apply.
 
-- Each page GET allocates a capability, including on reload. Fetching HTML alone
-  doesn't register an update blocker; a managed browser view participates after
-  it uses its capability.
-- Each awake participating view must fence its own edits and acknowledge the same
-  update operation before one launcher restarts the installation. The
-  notification carries no private data and can't authorize an update or renew
-  data access.
-- A normal operator restart ends the original document's updater authority. A
-  still-open tab can **observe** release availability only after the access
-  transport independently qualifies the replacement runtime. The launcher
-  verifies an expiring, page-specific receipt bound to this installation,
-  store, port, channel, build and executed client entry. This read uses the
-  saved automatic-check preference and shared deadline. It cannot change a
-  preference, install, acknowledge another view's readiness or replay any
-  earlier operation. A clean document fences interaction before asking to
-  reopen. Once verified, its connection cannot start new work. It uses the
-  parked-page wake path to load its original address, where a fresh browser
-  panel participates normally. No old capability is promoted and no update
-  receipt is invented. A document reporting unfinished work, or an older
-  observer that didn't report its state, still holds installation.
-- On a clean departure, a verified browser page releases only its original
-  panel. A verified clean page receiving a native browser freeze can park its
-  participation in this instance. It cannot use its capability to resume work
-  until it rejoins. On wake, it checks the runtime at the original address;
-  if replaced, the new document verifies its actual installed build. A late
-  freeze notification cannot undo a later wake.
-- An unfinished edit, unconfirmed operation, unverified page or failure to
-  deliver the clean freeze leaves the blocker in place. Merely being hidden,
-  unreachable, or expired is never enough to classify a view as clean.
-- If the browser can't deliver the release, the ordinary session expires after
-  inactivity. Expiry doesn't clear a managed installation's update interlock.
-- If a clean document leaves while its first update status is in transit, its
-  departure is accepted only for that document's still-live original runtime
-  grant. A suspended document or one with unresolved work doesn't take this
-  path.
-
-**Update and restart** installs once on this instance. Windows follow the
-replacement at their original address. A managed reader that has checked for
-unfinished work can stop participating in the restart decision: it first
-guards input locally, then tells its original runtime that it is only reading.
-It still listens for releases. Navigation does not ask to edit. When a user
-enters an editor, that document requests permission asynchronously. Reading
-and navigation remain available while it waits. WIRE doesn't buffer typing or
-queue Save: after permission arrives, only a new edit or action can proceed.
-If the runtime refuses, it shows the reason without changing the draft. Once
-an update starts, a new edit can't race it. Sequence numbers keep a delayed reading
-request from retiring a later editing permission. Neither message contains
-field values or authorizes a save. In Reports, browsing date ranges or calendar
-months needs no editing permission. A range change must be admitted before it
-can replace the draft dates or invalidate a prepared preview.
-
-A lost reading announcement, an unqualified older client or an editing document
-without a confirmed release keeps its interlock. A missing reply is not proof
-that a closed or disconnected editor finished. Resolve real unfinished work in
-its original view; do not replay an uncertain restart. An earlier installation
-doesn't acquire this behavior until it is actually running the new code.
+- Each page GET allocates a capability, including on reload. A page releases
+  its own capability when it leaves, unless the browser keeps it for Back or
+  it still has an operation whose result it needs to check.
+- **Update and restart** installs once for this instance, whichever view asks.
+  No other view is asked for permission or counted, so a closed, sleeping,
+  offline or second-profile view can't stop it. A second click in any view
+  joins the same installation.
+- Before installing, WIRE pauses scheduled collection and waits for the current
+  pass, step or request to finish. The update progress names what it's waiting
+  for. If that work is still running after 10 minutes, nothing is installed and
+  the message names the work.
+- At the handoff, requests already admitted finish once. New requests are
+  refused with `503 wire_update_restarting` before they start. The page sends
+  such a request again only if the same runtime comes back without restarting;
+  otherwise it reloads into the new version. If an admitted request is still
+  running after 20 seconds, the handoff stops, the message names the request
+  and nothing restarts.
+- Every open view follows the restart to its original address. A view that was
+  asleep, frozen, offline or in another browser profile reloads when it next
+  runs. The announcement carries no private data and can't authorize an update
+  or renew data access.
+- Each tab saves its unsaved Settings and report choices to its own session
+  storage as you edit them. The record is bound to the store and the approved
+  source locations the runtime reports, so it isn't restored into another store
+  or source. The tab restores it after any reload, including an update, and
+  clears it on Save or Cancel. Prepared report copies and dialog editors stay in
+  page memory only.
+- A page loaded from a version before one-click updates still observes a
+  restarted runtime through `/api/app-update/discovery`. That version's own
+  updater decides the update it starts; an installation gets this behavior only
+  once it runs the new code.
 
 There's no general HTML fallback for other paths, files, APIs or methods. The
 localhost spelling is only an entry redirect for root navigation; fragments stay

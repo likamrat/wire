@@ -332,8 +332,9 @@ While it runs:
 - On Windows, WIRE turns on Git long paths in the new stage only.
 - It verifies the fetched `main` revision and checks out the exact commit you
   chose.
-- On restart, participating browser views reload at the same address. A canvas
-  tool connection pinned to the old runtime must be reopened before you use its
+- On restart, every open browser view reloads at the same address, including
+  views that were asleep or offline when they next run. A canvas tool
+  connection pinned to the old runtime must be reopened before you use its
   tools.
 
 What it never does:
@@ -344,14 +345,18 @@ What it never does:
 If it can't verify a clean shutdown or compatible reader, leave the store and
 lock intact and inspect the original launcher error.
 
-An accepted **Update and restart** first prepares the candidate while the old
-build runs. Before stopping, the launcher checks the views, in-flight work,
-report reviews and collector again. If only authorized Copilot collection-status
-reads are in flight, it gives them up to one second to finish before rechecking
-every guard. A write is never interrupted. A refused handoff leaves the old
-build running. Updated launchers name the target and the reason they received;
-an older launcher's “busy or access changed” message does not identify a cause.
-Finish the named work or check its original result before a fresh attempt.
+An accepted **Update and restart** doesn't depend on other open views. The
+runtime pauses scheduled collection, waits for the current pass and in-flight
+requests, then asks the launcher to prepare the candidate while the old build
+runs. At the handoff, admitted requests finish once (up to 20 seconds) and new
+ones are refused as not started. A write is never interrupted. A refused
+handoff leaves the old build running, and the message names the work that was
+still running. Each tab keeps its own unsaved edits across the restart; see
+[updates and open views](runtime-access.md).
+
+The installed version's updater runs the next update. An installation still
+on v0.2.3 or earlier uses that version's view checks once more when it updates
+to this one.
 
 On managed startup, serving a page is not permission to write a new report
 or publish new evidence. Before those writes the child checks its own launcher.
@@ -504,18 +509,18 @@ address and verifies its bytes. It doesn't update your installation.
 | `WIRE_UPDATE_BROWSER` | What it exercises |
 | --- | --- |
 | `release-discovery` | Two untouched tabs first show the installed release as current. A new fixture release then appears in both tabs at the normal five-minute deadline. No update is installed. |
-| `release-install` | Opt into stable installs once. Two open tabs discover a release, wait for an unfinished Settings edit, and return to the same pages without an Update click. A normal stop/start retains the installation preference, signed-in state and saved report. |
-| `release-service-restart` | An original document with an unresolved operation stays open through an operator stop/start. It can observe a release but cannot manage updates, lose its uncertainty marker or clear the installation hold by leaving. |
-| `release-reconnect-install` | After a same-address restart, one click updates a registered Settings tab, a prior-runtime report and a frozen Guide. Checks the named draft, report bytes, actual installed commit and single Apply. Set `WIRE_UPDATE_RECONNECT_BASE` to an ancestor commit to run from that exact version toward committed `HEAD`. |
+| `release-install` | Opt into stable installs once. Two open tabs discover a release and return to the same pages without an Update click; the Settings tab's unsaved edit is restored. A normal stop/start retains the installation preference, signed-in state and saved report. |
+| `release-service-restart` | An open tab with an unresolved operation reloads into the runtime after an operator stop/start, keeps its uncertainty marker and later shows a newly published release. |
+| `release-reconnect-install` | After a same-address restart, one click updates a Settings tab, a report tab and a frozen Guide. Checks the named draft, report bytes, actual installed commit and single Apply. Set `WIRE_UPDATE_RECONNECT_BASE` to an ancestor commit to run that version's updater toward committed `HEAD`. |
 | `release-limit` | A manual check encounters an exhausted GitHub quota. Two tabs show the reason and share the wait; after the reset, a manual check discovers the new release. No live GitHub requests. |
 | `release-resilience` | A failed recheck preserves the prior version and notes without offering installation. A withdrawal during staging keeps the old writer. A later verified release installs even when GitHub's REST API can't supply its notes. |
 | `launcher-rollout` | A managed v0.1.2 installation with automatic checks off installs the committed candidate, closes normally and starts its installed launcher on the same port. Verifies the saved preference, five-minute deadline, browser build and saved report. |
 | `legacy-handoff` | A genuine v0.1.1 launcher serving v0.1.2 cannot reverify v0.1.3. Checks that an external stage cannot activate, then starts the unchanged slot under a reviewed owner and installs v0.1.3 through the user's explicit Update action. |
 | `release` | On Windows with Edge Stable and Playwright Chromium, installs a simulated public docs-only release on an already-updated clone, across three pages in two browsers. Checks the unchanged second instance, release notes, guide image, saved report and settings. No GitHub writes. |
-| `release-sleep` | Three open tabs lose their check and status replies. They must reconnect without repeating the check. One click in the release reader updates them and the other ready pages; a clean frozen Guide catches up at its original address on wake. A frozen tab with an unfinished Settings edit blocks the next restart and keeps the edit. |
+| `release-sleep` | Three open tabs lose their check and status replies. They must reconnect without repeating the check. One click in the release reader updates them and the other pages; a frozen Guide catches up at its original address on wake. A second update with a frozen tab holding an unsaved Settings edit installs, and that tab restores the edit on wake. |
 | `release-upgrade` | Original v0.1.7 launcher and browser, with background checks on. A local fixture publishes the committed candidate as v0.1.8 after the first check. The notice must arrive unprompted; one reader click must reopen the reader and saved report on the verified candidate. |
 | `1` | **Update and restart** in Settings, then verifies that the reloaded browser runs the new build. Needs Microsoft Edge Stable on Windows, or Playwright Chromium on WSL. |
-| `reloaded` | Settings and Analyze in two windows of the same browser profile. It replaces the disposable starter, reloads Analyze during a read, checks a missing readiness acknowledgment in both windows, then verifies each window's original destination after one restart. |
+| `reloaded` | Settings and Analyze in two windows of one browser profile, an unsent Settings edit in a second profile, a closed third and an offline fourth. One click restarts once; both windows keep their destinations, the edit is restored and the offline view catches up when it reconnects. |
 | `manual` | Lets you try the update yourself on Windows or WSL. |
 
 To try it yourself, in PowerShell:
