@@ -1764,7 +1764,8 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
             const pending = storedCount(chatKey);
             if (pending === unreadableCountReceipt) return { label: "Check count receipt" };
             if (pending) return { label: sameChatReceipt(pending, scenario.interactionBookmark) ? "Check saved count" : "Check earlier save" };
-            if (scenario.usage || scenario.usageProgress || scenario.usageGap === "shared-model-charge" || !scenario.toolCalls?.length || scenario.sample || scenario.isLegacy || !scenario.userPrompt?.sourceEventId
+            // A check reads only the main chat; it refuses calls a sub-agent made, so none is offered for them.
+            if (scenario.usage || scenario.usageProgress || scenario.usageGap === "shared-model-charge" || scenario.promptAssociationEvidence?.method === "delegated-task" || !scenario.toolCalls?.length || scenario.sample || scenario.isLegacy || !scenario.userPrompt?.sourceEventId
                 || !latest?.config?.approved) return null;
             if (origin !== "app" && !latest.config.cliSources?.[origin]) return null;
             if (latest.config.enabled === false || (origin === "app" ? latest.config.appPaused === true : latest.config.cliSources[origin].paused) || sourceView()?.status?.global.paused === true)

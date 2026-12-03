@@ -480,7 +480,7 @@ workiq-fetch**. In this example, the first mail fetch timed out and the second c
 The card shows the recorded reason under **Problem**; the reader adds WIRE's
 interpretation of the timeout.
 
-![An interaction card with a 747-character prompt, model tokens of 6,100 added input and 800 output, and the timeout for call 1 under Open Call #1 · workiq-fetch. The reader shows the recorded reason, WIRE's interpretation and the completed call 2.](images/interaction.png)
+![An interaction card with a 747-character prompt, model tokens of 5,980 input and 800 output, and the timeout for call 1 under Open Call #1 · workiq-fetch. The reader shows the recorded reason, WIRE's interpretation and the completed call 2.](images/interaction.png)
 
 ### Calls and results
 
@@ -552,25 +552,25 @@ does not restore previously omitted replies.
 ### Tokens and returned text
 
 Alongside **Tools** and **Targets**, **Model tokens** shows one line, for
-example `Input 6,100 (added) · Output 800`.
+example `Input 5,980 · Output 800`.
 
-- **Input (added)** is what Copilot read for the first time while answering
-  this prompt: your message, Work IQ results, its own earlier replies and other
-  context. Text it re-read isn't added; see
+- **Input** is what this prompt brought into the conversation, counted once:
+  your message and what Copilot attached to it, Work IQ and other tool
+  results, and anything else that came in while Copilot worked. The
+  conversation Copilot re-reads or sends again isn't counted; see
   [How to read token numbers](#how-to-read-token-numbers).
-- **Input (added, at most)** is the most Copilot could have added while
-  answering. It sent some earlier conversation again, so the exact amount
-  isn't known.
-- **Input** without **(added)** means Copilot's records for that prompt don't
-  separate new input from re-reads, so the card shows the total.
-- **Output** is everything Copilot wrote, including its working steps.
+- **Input unavailable** means WIRE has no record of the model call before this
+  prompt, so it can't tell this prompt's part from what came before. The
+  reader says why.
+- **Output** is everything Copilot wrote, including its working steps and
+  sub-agents.
 
 Select **See how these were counted** on the card, or choose **Tokens** in the
-reader. The reader lists where the added input came from, with an amount for
-your message, each Work IQ tool's results and Copilot's other steps. It then
-gives how many times Copilot called the model and how much it re-read, and
-splits the output into the final answer and working steps when the answer's
-request is known. **How to read token numbers** opens the Help topic. Below,
+reader. The reader lists where the input came from, with an amount for your
+message, each Work IQ tool's results and other tools. It then names what isn't
+counted, with amounts: setup or conversation sent again, condensing, Copilot's
+own replies and re-reads. It splits the output into the final answer and
+working steps when the answer's request is known. **How to read token numbers** opens the Help topic. Below,
 **Details by token type and model request** opens the full table and each
 request.
 
@@ -578,7 +578,7 @@ The card can also show **Response in progress**, **No count yet** or
 **No verified token count for this prompt**. Hover or focus the value for its
 meaning, and select it for the known reason.
 
-![The card's Model tokens shows Input 6,100 (added) · Output 800. Beside it, the reader's Token usage lists the added input by source, the model calls and re-read tokens, the output split into final answer and working steps, and a link to How to read token numbers.](images/interaction-tokens.png)
+![The card's Model tokens shows Input 5,980 · Output 800. Beside it, the reader's Token usage lists the input by source, what isn't counted, the output split into final answer and working steps, and a link to How to read token numbers.](images/interaction-tokens.png)
 
 
 **Response in progress** means WIRE saw Copilot writing the response when it
@@ -630,43 +630,47 @@ Copilot calls the model several times to answer one prompt. It plans, calls a
 tool, reads the result and finally writes the answer. Copilot records tokens
 for each call, and WIRE adds them up for the prompt.
 
-Each call reads everything so far, so most of its input is text the model has
-already seen. WIRE splits the input in two:
+Each call sends the whole conversation again, so most of its input is text
+already there. WIRE counts **Input** as what the prompt brought in: how much
+each call grew from the call before it, starting from the last call before
+your prompt. It doesn't matter whether Copilot reused its cache.
 
-- **Added** is text read for the first time while answering this prompt. The
-  reader lists it as **Your message and Copilot's setup** (the first call),
-  one line per Work IQ tool such as **workiq-fetch results**, **Copilot's own
-  earlier replies in this answer**, passed to the next call, and **Other tools
-  and context**.
-- **Re-read** is the conversation, instructions and earlier results that the
-  model reads again on each call. It isn't counted as added. In a chat with
-  earlier prompts, those earlier turns are re-read too.
+- **Counted:** your message and what Copilot attached to it, one line per Work
+  IQ tool such as **workiq-fetch results**, and **Other tools and context**.
+- **Not counted:** the conversation each call re-reads, Copilot's setup and
+  earlier conversation sent again when its cache expired, and Copilot's own
+  replies read by its next call (they're in **Output**). When Copilot
+  condenses a long conversation, the input shrinks and nothing is added, even
+  just before your prompt.
 
-Added plus re-read is the total input. **Output** is everything Copilot wrote:
-its working steps and the **final answer**. WIRE shows the final answer
-separately only when it can tell which call wrote it.
+A chat's first prompt has no call before it, so its input includes Copilot's
+setup, its instructions and tools, sent once. Later prompts don't count the
+setup again.
 
-For example, you ask a new chat to list the open questions from a meeting, and
-Copilot calls the model three times:
+**Output** is everything Copilot wrote, including sub-agents: its working steps
+and the **final answer**. WIRE shows the final answer separately only when it
+can tell which call wrote it.
 
-| Call | What happens | Added | Re-read | Output |
+For example, a chat already holds 20,000 tokens. You ask it to list the open
+questions from a meeting, and Copilot calls the model three times:
+
+| Call | What happens | Call input | Brought in | Output |
 | --- | --- | ---: | ---: | ---: |
-| 1 | Reads your message and its setup, then asks Work IQ for the meeting notes | 9,000 | 0 | 150 |
-| 2 | Reads its request and the 3,000-token Work IQ result, then plans the answer | 3,150 | 9,000 | 200 |
-| 3 | Reads its plan, then writes the answer | 200 | 12,150 | 600 |
-| Total | | 12,350 | 21,150 | 950 |
+| Before | The last call before your prompt | 20,000 | | |
+| 1 | Your message and what Copilot attaches; asks Work IQ for the notes | 20,600 | 600 | 150 |
+| 2 | Its request (150, already in Output) and the 3,000-token result; plans | 23,750 | 3,000 | 200 |
+| 3 | Its plan (200, already in Output); writes the answer | 23,950 | 0 | 600 |
+| Total | | | 3,600 | 950 |
 
-The card shows `Input 12,350 (added) · Output 950`. The total input was 33,500
-tokens, most of it re-read. The final answer is 600 of the 950 output tokens;
-the other 350 are working steps.
+The card shows `Input 3,600 · Output 950`. If Copilot's cache had expired, call
+1 would send all 20,600 tokens again, and the card would still show 3,600.
 
-**(added, at most)** means Copilot sent some earlier conversation again without
-reusing what it had already read, for example after it expired from the cache
-or with a model that doesn't cache. That text is counted as added, so the
-number is the most Copilot could have added and the exact amount isn't known.
-WIRE checks this on the main chat's calls only, because a sub-agent keeps its
-own cache. If Copilot didn't record the cache details, the card shows plain
-**Input** with the total, and the reader says so.
+**Input unavailable** means WIRE has no record of the call before your prompt
+and Copilot couldn't reuse its cache, so the first call sent Copilot's setup
+and the conversation again and your prompt's part can't be separated. WIRE
+reads that call from the chat's log or Copilot's token records on its own,
+including for counts saved by an earlier version, so this stays only when
+Copilot no longer holds it. The reader gives the amounts.
 
 ### Prompt sender
 

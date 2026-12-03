@@ -477,6 +477,18 @@ with padding only at the end; the producer documents no length bound.
 WIRE compares bounded, privacy-screened values by an internal digest, without
 putting the raw opaque ID in new retained model metadata or in reports.
 
+#### The call before a prompt
+
+A prompt's input is measured from the last main-chat model call before it.
+WIRE keeps that call's input total and time with each count. A chat's first
+prompt, read from the chat's start, has none, so its first call counts whole.
+A count saved before WIRE kept the call, by an earlier version, takes it on a
+later collection: from the app's token records for a count made from them,
+otherwise from the chat's log, read from its start in bounded pages across
+cycles. Only the read position and the last main-chat call's input and time
+are kept between cycles, and the count itself never changes. Missing history
+before the prompt leaves it without one.
+
 #### What doesn't establish a total
 
 - The [SDK's `initiator`](https://github.com/github/copilot-sdk/blob/03056de9b9f21203c14037536097c0e1a8774822/nodejs/src/generated/session-events.ts)

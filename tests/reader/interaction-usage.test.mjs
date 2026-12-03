@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { addedSources, firstUsageDays, recordedUsage, usageMembers, usageSummary, usageQuestionGroups } from "../../lib/interaction-usage.mjs";
+import { addedSources, firstUsageDays, previousCall, recordedUsage, usageMembers, usageSummary, usageQuestionGroups } from "../../lib/interaction-usage.mjs";
 import { createUsageReading } from "../../web/usage-reading.mjs";
-import { modelRequestKey, recoveredUsageStamp, responseProgress, withAnswer, retainedReceiptContext, retainedUsage, retainToolTokens, retainUsageReceipt, revisitsUsage, toolTokenReadings, usageMatcherEvents } from "../../lib/usage-receipts.mjs";
+import { journalPreviousCall, modelRequestKey, previousCallAt, previousCallReading, recoveredUsageStamp, responseProgress, withAnswer, retainedReceiptContext, retainedUsage, retainToolTokens, retainUsageReceipt, revisitsUsage, toolTokenReadings, usageMatcherEvents } from "../../lib/usage-receipts.mjs";
 import { retainInteractionModelMetadata } from "../../lib/interaction-model.mjs";
 import { qualifiedResultPaths } from "../../lib/history.mjs";
 import { indexedUsage, indexedTurnChange, readUsageIndex } from "../../lib/copilot-usage-index.mjs";
@@ -302,7 +302,73 @@ test("the app's per-call index meters a prompt only when its rows match the jour
     assert.equal(refusal(i => i.turns.push({turn:1,text:"Unseen later prompt",complete:true})),"index-boundary","An unbounded exchange is not counted");
 });
 
-test("the index reader tells an absent index from one it cannot read", async t => {
+test("the app's turns for steering messages delivered into the run stay with the root prompt's count", () => {
+    const {events,record} = steeredRun();
+    const journal = events.filter(e => e.type !== "session.usage_record");
+    const at = id => new Date(Date.parse(journal.find(e=>e.id===id).timestamp) + 3).toISOString();
+    const index = {sessionId:"source",turns:[{turn:0,text:"Find the notes",complete:true},{turn:1,text:"Only this week",complete:true}],
+        rows:[1,2,3].map(n => ({id:n,turn:n === 1 ? 0 : 1,agent:null,model:"example",input:100*n,output:n,cacheRead:90*n,cacheWrite:0,at:at(`reply-${n}`)}))};
+    const calls = indexedUsage(journal,record,index);
+    assert.equal(calls?.length,3,"Every round after the steering message belongs to the root prompt");
+    assert.equal(indexedTurnChange(index,{...record,usageCalls:calls}),null,"A total across the root's and its steering turns stays");
+    const separate = structuredClone(journal); separate.find(e => e.id === "steer").data.wireDelivery = "idle";
+    assert.deepEqual(indexedUsage(separate,record,index)?.map(c => c.indexTurn),[0],"A separate prompt's turn is never absorbed");
+});
+test("an open exchange with a busy sub-agent keeps the main rounds, so the app's rows still count it, sub-agent calls included", () => {
+    let clock = 1700000000000;
+    const e = (id, type, data, extra = {}) => ({ id, type, timestamp: new Date(clock += 100).toISOString(), data, ...extra });
+    const prompt = e("p", "user.message", { content: "Recap", messageId: "root", wireUsageOrigin: "run", wireDelivery: "idle" });
+    const record = { sourceSessionId: "s", userPrompt: { sourceEventId: "p", sourceTimestamp: prompt.timestamp, text: "Recap" }, toolCalls: [{ startEventId: "w", toolCallId: "w" }] };
+    const events = [prompt], rows = [];
+    const main = n => {
+        const start = e(`s${n}`, "assistant.turn_start", { turnId: `t${n}` });
+        const reply = e(`r${n}`, "assistant.message", { turnId: `t${n}`, originatingMessageId: "root", wireUsageOrigin: "run", wireOriginalModel: { apiCallId: `api${n}`, model: "m" } });
+        events.push(start, reply, e(`z${n}`, "assistant.turn_end", { turnId: `t${n}` }));
+        rows.push({ id: rows.length + 1, turn: 0, agent: null, model: "m", input: 100, output: 1, cacheRead: 90, cacheWrite: 0, at: reply.timestamp });
+    };
+    main(0); events.push(e("task", "tool.execution_start", { toolCallId: "task", toolName: "task" }), e("child", "subagent.started", {}, { agentId: "child" }));
+    for (let n = 0; n < 800; n++) {
+        events.push(e(`cs${n}`, "assistant.turn_start", { turnId: `c${n}`, parentToolCallId: "task" }, { agentId: "child" }),
+            e(`cr${n}`, "assistant.message", { turnId: `c${n}`, wireOriginalModel: { apiCallId: `capi${n}`, model: "s" } }, { agentId: "child" }),
+            e(`cu${n}`, "session.usage_record", { apiCallId: `capi${n}`, model: null, tokens: null }, { agentId: "child" }),
+            e(`cz${n}`, "assistant.turn_end", { turnId: `c${n}`, parentToolCallId: "task" }, { agentId: "child" }));
+        if (n < 15) rows.push({ id: rows.length + 1, turn: 0, agent: "child", model: "s", input: 50, output: 2, cacheRead: 0, cacheWrite: 0, at: events.at(-2).timestamp });
+    }
+    main(1); main(2);
+    const kept = continuingUsageContext(events, [record], "s", { contextEvictions: 0 });
+    assert.ok(kept.length < 2000);
+    const index = { sessionId: "s", turns: [{ turn: 0, text: "Recap", complete: true }], rows };
+    let why; const calls = indexedUsage(usageMatcherEvents(kept), record, index, r => { why = r; return null; });
+    assert.equal(calls?.length, 18, why ?? "The main rounds survive compaction");
+    assert.equal(calls.filter(c => c.subagent).length, 15, "The sub-agent's model calls stay in the total");
+    assert.equal(recordedUsage(calls).total, 3 * 101 + 15 * 52);
+});
+test("the call before a prompt is the last main-chat charge the log recorded, never one across missing history", () => {
+    let clock = 1700000000000;
+    const e = (id, type, data) => ({ id, type, timestamp: new Date(clock += 1000).toISOString(), data });
+    const charge = (id, tokens) => e(id, "session.usage_record", { apiCallId: id, model: "m", tokens });
+    const events = [charge("a", { freshInput: 3, cacheRead: 900, cacheWrite: 97, output: 5 }), charge("child", null),
+        e("p", "user.message", { content: "Next" })];
+    const record = { userPrompt: { sourceEventId: "p", sourceTimestamp: events[2].timestamp } };
+    assert.deepEqual(journalPreviousCall(events, record), { input: 1000, at: events[0].timestamp });
+    events.splice(2, 0, { id: "gap", type: "wire.history_gap", timestamp: events[1].timestamp, data: { reason: "context-evicted" } });
+    assert.equal(journalPreviousCall(events, record), null);
+    events.splice(2, 1, e("round", "assistant.turn_start", { turnId: "t" }));
+    assert.equal(journalPreviousCall(events, record), null, "A main-chat round after the last receipt may be the real call before");
+});
+test("reading a chat's log from its start finds each prompt's call before it, a chat's start, or nothing it can vouch for", () => {
+    const raw = (type, data, extra = {}) => ({ id: type + Math.random(), type, timestamp: "2026-12-02T00:00:00.000Z", data, ...extra });
+    const receipt = (input, extra) => raw("session.usage_record", { usage: { apiCallId: "api", model: "m", inputTokens: input, cacheReadTokens: 0, cacheWriteTokens: 0, outputTokens: 1 } }, extra);
+    const read = events => previousCallAt(events.reduce(previousCallReading, undefined) ?? { last: "start", open: 0 });
+    assert.deepEqual(read([raw("session.start", {})]), { input: 0, chatStart: true }, "No model call yet: the prompt starts the conversation");
+    assert.equal(read([raw("assistant.message", {})]), null, "A reply without a receipt is a call WIRE can't measure from");
+    const round = [raw("assistant.turn_start", {}), raw("assistant.message", {}), receipt(9000)];
+    assert.deepEqual(read(round), { input: 9000, at: "2026-12-02T00:00:00.000Z" });
+    assert.deepEqual(read([...round, raw("assistant.turn_start", {}, { agentId: "w" }), receipt(70000, { agentId: "w" })]).input, 9000, "Sub-agents keep their own conversations");
+    assert.equal(read([...round, raw("assistant.turn_start", {})]), null, "A later round without a receipt");
+    assert.deepEqual(read([...round, raw("assistant.turn_start", {}), receipt(0)]).input, 9000, "A receipt with no input wasn't sent the conversation");
+    assert.equal(read([...round, raw("wire.history_gap", {})]), null, "Missing history");
+});test("the index reader tells an absent index from one it cannot read", async t => {
     const {DatabaseSync} = await import("node:sqlite"), {mkdtemp,rm} = await import("node:fs/promises"), path = await import("node:path"), os = await import("node:os");
     const dir = await mkdtemp(path.join(os.tmpdir(),"wire-usage-index-")); t.after(() => rm(dir,{recursive:true,force:true}));
     const file = path.join(dir,"session-store.db"), db = new DatabaseSync(file);
@@ -508,34 +574,58 @@ test("only the model request that wrote the final answer measures the answer; th
         { responseTiming:{ ...timed.responseTiming, finalEventId:"reply-9" } }, { usageCalls:indexed }])
         assert.equal(usageMembers([{ ...timed, ...change }])[0].usage.answer,null);
 });
-test("new input counts only what Copilot processed for the first time, and becomes an upper bound when old context was written again", () => {
-    const step = (at, freshInput, cacheRead, cacheWrite, output = 1) => ({ model:"m", at:`2026-12-02T00:00:0${at}Z`, tokens:{ freshInput, cacheRead, cacheWrite, output } });
-    const growing = recordedUsage([step(1, 3, 1000, 200), step(2, 3, 1200, 50), step(3, 10, 1250, 30)]);
-    // A model that caches nothing records the re-sent conversation as new input on every later request.
-    const resent = recordedUsage([step(1, 10000, 0, 0, 500), step(2, 10600, 0, 0, 300)]);
-    assert.equal(resent.fresh.upperBound, true, "A request that re-sends the earlier input without the cache makes the figure a maximum");
-    assert.equal(recordedUsage([step(1, 5000, 0, 0), step(2, 700, 4300, 0)]).fresh.upperBound, false, "A shortfall within one cache block isn't a re-send");
-    assert.deepEqual(growing.fresh, { input:296, reread:3450, upperBound:false });
-    assert.equal(growing.total - growing.tokens.output, growing.fresh.input + growing.fresh.reread, "New and re-read together are the whole input");
-    assert.equal(recordedUsage([step(1, 3, 10000, 2000), step(2, 3, 4000, 9000)]).fresh.upperBound, true, "A shrunken cache means old context was written again");
-    assert.equal(recordedUsage([step(1, 3, 1000, 200), { ...step(2, 3, 400, 900), subagent:true }, step(3, 3, 1200, 10)]).fresh.upperBound, false,
-        "A sub-agent's own, smaller cache isn't a re-write in the main chat");
-    assert.equal(recordedUsage([{ ...step(1, 0, 0, 0), tokens:{ input:50, freshInput:null, cacheRead:null, cacheWrite:null, output:2 } }]).fresh, null,
-        "Without cache counts there's no split to show");
+test("a prompt's input is what its exchange brought into the conversation, the same whether Copilot's cache was reused or not", () => {
+    // Each call sends the whole conversation. Call 1 adds the message (234) to the 10,000 before it; call 2 adds call 1's
+    // reply (40, already in Output) and a 500-token tool result; call 3 condenses to 300; call 4 adds its reply (10) and 80.
+    const at = n => `2026-12-02T00:00:0${n}Z`, inputs = [10234, 10774, 300, 390], outputs = [40, 10, 10, 7];
+    const added = i => i === 2 ? inputs[2] : i ? inputs[i] - inputs[i - 1] : 234;
+    const warm = inputs.map((input, i) => ({ model:"m", at:at(i + 1), tokens:{ freshInput:3, cacheRead:input - added(i), cacheWrite:added(i) - 3, output:outputs[i] } }));
+    const cold = inputs.map((input, i) => ({ model:"m", at:at(i + 1), tokens:{ freshInput:input, cacheRead:0, cacheWrite:0, output:outputs[i] } }));
+    for (const calls of [warm, cold]) {
+        const p = recordedUsage(calls, { input:10000 }).prompt;
+        assert.equal(p.input, 234 + 500 + 80, "Re-read or re-sent conversation, setup and Copilot's own replies aren't counted");
+        assert.deepEqual([p.first, p.work, p.own, p.condensed], [234, 580, 50, [{ from:10774, to:300 }]]);
+    }
+    assert.equal(recordedUsage(cold, { input:10000 }).prompt.resent, 10000, "A cache miss resends what came before; that's named, not counted");
+    assert.equal(recordedUsage(warm, { input:10000 }).prompt.resent, 0, "Re-read from the cache isn't sent again");
+    assert.equal(recordedUsage(warm).prompt.input, 814, "Without the call before, a call that re-read its cache shows its new part");
+    const unknown = recordedUsage(cold).prompt;
+    assert.deepEqual([unknown.input, unknown.reason, unknown.resent, unknown.work], [null, "no-call-before", 10234, 580],
+        "A first call that sent everything again, with no earlier call on record, can't be separated");
+    const shrunk = recordedUsage(cold, { input:50000 }).prompt;
+    assert.deepEqual([shrunk.input, shrunk.basis, shrunk.first, shrunk.resent, shrunk.condensed[0]], [580, "condensed", 0, 0, { from:50000, to:10234 }],
+        "A conversation condensed before the prompt adds nothing; what came in after it is counted");
+    const start = recordedUsage(cold, { input:0, chatStart:true }).prompt;
+    assert.deepEqual([start.input, start.basis, start.first], [10234 + 580, "chat-start", 10234],
+        "A chat's first prompt brings in everything its first call sent, Copilot's setup included, once");
+    assert.equal(recordedUsage(cold, { input:0 }).prompt.input, null, "Only a recorded chat start begins from nothing");
+    const nested = [cold[0], { model:"s", at:"2026-12-02T00:00:01.500Z", subagent:true, tokens:{ freshInput:90000, cacheRead:0, cacheWrite:0, output:900 } }, ...cold.slice(1)];
+    const withChild = recordedUsage(nested, { input:10000 });
+    assert.equal(withChild.prompt.input, 814, "A sub-agent's own conversation isn't the main chat's");
+    assert.equal(withChild.tokens.output, 967, "Its writing is still in Output");
+    assert.equal(recordedUsage([{ model:"m", at:at(1), tokens:{ input:1234, freshInput:null, cacheRead:null, cacheWrite:null, output:2 } }], { input:1000 }).prompt.input, 234,
+        "Growth needs only the total input");
 });
-test("added input is grouped by recorded request amounts: the message, each Work IQ result, Copilot's earlier output and the rest", () => {
-    const step = (at, freshInput, cacheWrite, output, linkedToolStarts) => ({ model:"m", at:`2026-12-02T00:00:0${at}Z`, linkedToolStarts,
-        tokens:{ freshInput, cacheRead:1000 * at, cacheWrite, output } });
-    const usage = recordedUsage([step(1, 3, 800, 40, ["s1"]), step(2, 3, 5000, 300), step(3, 3, 900, 2000), step(4, 3, 60, 10)]);
-    const tools = [{ startEventId:"s1", tool:"workiq-retrieve" }];
-    // Request 2 holds the retrieve result plus request 1's 40 output; request 3 re-sends 300; request 4 can't hold 2,000, so it isn't split.
-    assert.deepEqual(addedSources(usage, tools), { message:803, tools:[{ tool:"workiq-retrieve", tokens:4963 }], earlier:340, other:666 });
-    const s = addedSources(usage, tools);
-    assert.equal(s.message + s.tools[0].tokens + s.earlier + s.other, usage.fresh.input, "The parts add up to the added input");
-    assert.deepEqual(addedSources(usage, []).tools, [], "A call WIRE can't name stays in the rest");
-    assert.equal(addedSources(recordedUsage([{ model:"m", at:"2026-12-02T00:00:01Z", tokens:{ input:5, freshInput:null, cacheRead:null, cacheWrite:null, output:1 } }])), null);
+test("the prompt's input is split into the message, each Work IQ result and other tools by the call each one followed", () => {
+    const step = (n, input, output, linkedToolStarts) => ({ model:"m", at:`2026-12-02T00:00:0${n}Z`, linkedToolStarts, tokens:{ freshInput:input, cacheRead:0, cacheWrite:0, output } });
+    const usage = recordedUsage([step(1, 1200, 40, ["s1"]), step(2, 5240, 300), step(3, 5800, 10)], { input:1000 });
+    const parts = addedSources(usage, [{ startEventId:"s1", tool:"workiq-retrieve" }]);
+    assert.deepEqual(parts, { message:200, tools:[{ tool:"workiq-retrieve", tokens:4000 }], other:260 });
+    assert.equal(parts.message + parts.tools[0].tokens + parts.other, usage.prompt.input, "The parts add up to the prompt's input");
+    assert.deepEqual(addedSources(usage, []).tools, [], "A call WIRE can't name stays in other tools and context");
+    assert.equal(addedSources(recordedUsage([step(1, 1200, 1)])), null, "No parts when the input can't be separated");
 });
-test("successive compactions of a run-linked exchange and its nesting marker never yield a smaller exact total", () => {
+test("the call before a prompt comes from the count that saved it, or from the immediately preceding saved interaction in the chat", () => {
+    const call = (at, input, output = 5, extra = {}) => ({ model:"m", at, tokens:{ freshInput:input, cacheRead:0, cacheWrite:0, output }, ...extra });
+    const earlier = { scenarioId:"a", sourceSessionId:"s", userPrompt:{ sourceEventId:"p1", sourceTimestamp:"2026-12-02T00:00:00Z" }, followUpPrompts:[{ sourceEventId:"p2" }],
+        usageCalls:[call("2026-12-02T00:00:01Z", 500), call("2026-12-02T00:00:02Z", 900), call("2026-12-02T00:00:03Z", 70000, 9, { subagent:true })] };
+    const later = { scenarioId:"b", sourceSessionId:"s", userPrompt:{ sourceEventId:"p2", sourceTimestamp:"2026-12-02T00:01:00Z" }, usageCalls:[call("2026-12-02T00:01:01Z", 950)] };
+    assert.deepEqual(previousCall(later, [earlier, later]), { input:900, at:"2026-12-02T00:00:02Z" }, "The main chat's last call, not a sub-agent's");
+    assert.equal(previousCall({ ...later, userPrompt:{ ...later.userPrompt, sourceEventId:"p3" } }, [earlier, later]), null, "Only the immediately preceding prompt");
+    assert.deepEqual(previousCall({ ...later, usageBaseline:{ input:940, at:"2026-12-02T00:00:59Z" } }, [earlier, later]).input, 940);
+    const [member] = usageMembers([earlier, later].map(r => ({ ...r, sourceHost:"copilot-app" }))).filter(m => m.record.scenarioId === "b");
+    assert.equal(member.usage.prompt.input, 50);
+});test("successive compactions of a run-linked exchange and its nesting marker never yield a smaller exact total", () => {
     for (const nested of [false, true]) {
         let n = 0;
         const e = (type, data) => ({ id: `c-${n}`, type, timestamp: new Date(1700000000000 + 1000 * n++).toISOString(), data });
@@ -594,6 +684,11 @@ test("a late last receipt after compaction reports missing history, not a smalle
         e("next-start", "assistant.turn_start", { turnId: "next-turn" }));
     late.timestamp = new Date(Date.parse(pending.at(-1).timestamp) + 1000).toISOString();
     assert.equal(recordedUsage(retainedUsage([...pending, late], record, false)).total, 1111);
+    const kept = retainedUsage(usageMatcherEvents([...continuingUsageContext(pending, [record], "s", { contextEvictions: 0 }), late]), record, false);
+    assert.equal(recordedUsage(kept).total, 1111, "An uncounted exchange keeps its rounds while the next one is open");
+    pending.push(e("third", "user.message", { content: "Another question", wireUsageOrigin: "third", wireDelivery: "idle" }),
+        e("third-start", "assistant.turn_start", { turnId: "third-turn" }));
+    late.timestamp = new Date(Date.parse(pending.at(-1).timestamp) + 1000).toISOString();
     let reason;
     const calls = retainedUsage(usageMatcherEvents([...continuingUsageContext(pending, [record], "s", { contextEvictions: 0 }), late]), record, false,
         value => { reason = value; return null; });

@@ -111,6 +111,8 @@ function documentationRecords() {
         // Invented token receipts; a few interactions stay unmetered so coverage gaps remain visible.
         // The second request re-reads the first one's context and writes the final answer.
         const first = { freshInput: 4000 + index * 1700, cacheRead: 9000 + (index % 5) * 6000, cacheWrite: index % 4 === 0 ? 1200 : 0 };
+        // The call before the prompt held the conversation the first request re-read, as collection records it.
+        if (![5, 9, 11].includes(index)) row.usageBaseline = { input: first.cacheRead, at: at(days, -60) };
         if (![5, 9, 11].includes(index)) row.usageCalls = [{
             receiptId: "documentation-usage-" + index, apiCallId: "documentation-api-" + index,
             model: ["gpt-5.4", "claude-sonnet-4.6"][index % 2], at: at(days, 8),
@@ -296,10 +298,10 @@ test("capture documentation through the normal renderer with isolated light-them
         await capture("interaction", { region: "workspace", pad: 0,
             hover: { target: outcome.locator('[data-icon-role="forward"]'), tooltip: "View call details" } });
         // The same card's Model tokens opens the reader at its token breakdown.
-        const tokens = card.getByRole("link", { name: /^Model tokens: input 6,100 added, output 800\./ });
+        const tokens = card.getByRole("link", { name: /^Model tokens: input 5,980, output 800\./ });
         await tokens.click();
         const usage = page.locator('#contextSidebar [data-reader-section="usage"]');
-        await expect(usage).toContainText("6,100");
+        await expect(usage).toContainText("5,980");
         await usage.evaluate(n => n.closest("#contextSidebarBody").scrollTo({ top: n.offsetTop - 8, behavior: "instant" }));
         await card.evaluate(n => scrollBy(0, n.getBoundingClientRect().top - document.querySelector(".app-header").getBoundingClientRect().bottom - 64));
         await capture("interaction-tokens", { region: "workspace", pad: 0, height: 680 });
