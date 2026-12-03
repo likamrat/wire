@@ -300,6 +300,43 @@ test("a large Work IQ result in the newer Copilot shape keeps its outcome, and C
     }
 });
 
+// As on a real Dec 2 chat: the postToolUse hook and the completion are each just under one 4 MiB read, and the completion
+// arrives after its hook was read. The completion's read back begins inside that hook and sees only its last few hundred KiB.
+test("a completion whose read back begins inside its large hook still finds the call's start", async t => {
+    const source = sourceEvents({ server: "cc-invented", payload: "EXCLUDED_BODY_" + "x".repeat(3800000) });
+    const late = source.events.splice(source.events.indexOf(source.completion));
+    const app = await installation(t, source, { managed: true });
+    assert.equal((await finish(app)).call.reportedOutcome, "unknown");
+    await fs.appendFile(app.file, encoded(late));
+    const { call } = await finish(app);
+    assert.deepEqual([call.reportedOutcome, call.completionEventId], ["succeeded", "completion"]);
+});
+
+test("after an update that accepts more, ordinary collection restores a saved call without a result once, with no new history", async t => {
+    const app = await installation(t, newerCopilot(sourceEvents({ server: "cc-invented" })), { managed: true });
+    const { call: collected } = await finish(app);
+    assert.equal(collected.reportedOutcome, "succeeded");
+    // As a store an older WIRE wrote: the call saved without its result, and the chat not yet rechecked under this reader.
+    await app.collector.close();
+    const initial = await loadBoardState(app.context);
+    await replaceEvidence(app.context, records => ({ records: records.map(record => ({ ...record, toolCalls: record.toolCalls.map(({ failureEvidence: _f, ...call }) => ({
+        ...call, reportedOutcome: "unknown", toolSucceeded: null, completionEventId: null, completedAt: null, durationMs: null })) })),
+    importCoverage: initial.importCoverage }));
+    const indexFile = path.join(app.context.dataDir, "collector", "index.json"), index = JSON.parse(await fs.readFile(indexFile, "utf8"));
+    assert.equal(index.sources[sourceId].completionQualification, 1);
+    delete index.sources[sourceId].completionQualification;
+    await fs.writeFile(indexFile, JSON.stringify(index));
+    const before = await fs.stat(app.file);
+    await app.restart();
+    const { call: restored, reads } = await finish(app);
+    assert.deepEqual(restored, collected);
+    assert.ok(reads[0].metrics.lastBytesRead >= before.size, "The chat was read again from its start");
+    assert.equal(JSON.parse(await fs.readFile(indexFile, "utf8")).sources[sourceId].completionQualification, 1);
+    // Once is enough: an unchanged chat is not read again, even if a call were still without a result.
+    assert.equal((await app.collector.collectNow()).metrics.lastBytesRead, 0);
+    assert.deepEqual((await fs.stat(app.file)).mtimeMs, before.mtimeMs);
+});
+
 test("Check chats for missing calls reads an app chat's saved calls past 32 MiB in continued steps", { timeout: 120000 }, async t => {
     const source = sourceEvents({ server: "cc-invented" });
     // About 35 MiB of other entries before the call, so its result lies past one step's 32 MiB.
@@ -895,8 +932,9 @@ test("deleted calls cannot be restored from a fresh source chain on late complet
 });
 
 test("complex discarded structures retain the real generated-token refusal", async t => {
-    const source = sourceEvents({ payload: "EXCLUDED_BODY_" + "x".repeat(1100000) });
-    source.completion.data.result.structuredContent = Array.from({ length: 35000 }, () => ({ value: "x" }));
+    // Digits are the densest JSON (1.5 parser tokens per byte), more than the one token per byte a large entry may use.
+    const source = sourceEvents({ payload: "EXCLUDED_BODY_" + "x".repeat(1000) });
+    source.completion.data.result.structuredContent = Array(1500000).fill(1);
     const projected = projectOversizedCompletion(Buffer.from(encoded([source.completion])), budgets);
     assert.equal(projected.reason, "token-limit");
     assert.ok(projected.work.consumedTokens <= COMPLETION_PROJECTION_LIMITS.tokens);
@@ -905,6 +943,22 @@ test("complex discarded structures retain the real generated-token refusal", asy
     assert.equal(result.call.reportedOutcome, "unknown");
     assert.equal(result.call.toolSucceeded, null);
     assert.equal(result.call.durationMs, null);
+});
+
+// As the Nov 5 result Check chats called "too many parts": far more than one 100,000-token page, but ordinary JSON.
+for (const size of ["in one read", "read in pieces"]) test(`a dense result ${size} keeps its outcome with parser pages proportional to its size`, async t => {
+    const items = size === "in one read" ? 60000 : 150000;
+    const source = sourceEvents({ server: "cc-invented", payload: "EXCLUDED_BODY_" + "x".repeat(1000) });
+    source.completion.data.result.structuredContent = Array.from({ length: items }, (_, i) => ({ id: i, name: "invented", ok: true }));
+    const bytes = Buffer.byteLength(encoded([source.completion]));
+    assert.ok(size === "in one read" ? bytes < TAIL_LIMITS.chunkBytes : bytes > TAIL_LIMITS.chunkBytes);
+    if (size === "in one read") assert.equal(projectOversizedCompletion(Buffer.from(encoded([source.completion])), budgets).reason, "token-limit", "One page isn't enough");
+    const late = source.events.splice(source.events.indexOf(source.completion));
+    const app = await installation(t, source, { managed: true });
+    await finish(app);
+    await fs.appendFile(app.file, encoded(late));
+    const { call } = await finish(app);
+    assert.deepEqual([call.reportedOutcome, call.completionEventId], ["succeeded", "completion"]);
 });
 
 test("qualified completion reaches normal cards, reader, report facts, analytics and literal Search", { timeout: 30000 }, async t => {

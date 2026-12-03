@@ -395,10 +395,19 @@ metadata.
 
 - Long scalar tails that can't be selected are validated without allocating
   their discarded string tokens.
-- Structural tokens still count toward the 100,000-token limit, with bounded
-  batches and a depth limit of 64.
+- Structural tokens count toward a 100,000-token parser page, with bounded
+  batches and a depth limit of 64. A large entry may use one page per
+  100,000 bytes it holds (`projectionPages`), so an ordinary dense result is
+  read to its end. Memory stays bounded by one batch; parsing time grows with
+  the bytes the read already admitted.
 - Excessively complex results stay unavailable. Neither omitted bodies nor a
   parser limit establishes a failure, timeout or returned API outcome.
+- When an update lets WIRE read or match results it used to refuse
+  (`COMPLETION_QUALIFICATION_VERSION`), ordinary collection reads each whole
+  chat that still has a Work IQ call without a result in the collection window
+  again from its start, once, within its usual read budget. Results it can now
+  use are recorded without **Check chats for missing calls**; nothing else
+  changes. A chat over the 64 MiB history window isn't reread this way.
 - Installing this reader doesn't rewrite already-consumed historical
   completions.
 
