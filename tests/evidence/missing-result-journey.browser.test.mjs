@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { mkdir, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { chromium, expect } from "@playwright/test";
 import { createCollector } from "../../lib/collector.mjs";
@@ -51,10 +51,10 @@ function sourceEvents() {
             start("start-5", "ask", { question: "Ask about the invented roadmap." }, 2),
             event("abort-5", "abort", { reason: "user_initiated" }, 22002),
             event("turn-end-5", "assistant.turn_end", { turnId: "turn-5" }, 22003)],
-        // Large results normal collection now reads but can't use: an entry over 24 MiB, an unrecognized field,
+        // Large results normal collection now reads but can't use: an entry over 64 MiB, an unrecognized field,
         // and a result whose recorded parent isn't in the chat, so it can't be matched to its call.
         [chats.tooLarge.id]: [session(chats.tooLarge.id), event("prompt-large", "user.message", { content: chats.tooLarge.prompt }, 1),
-            start("start-6", "fetch_blob", { path: "/me/drive/items/invented-video/content" }, 2), blob("end-6", 19000000, 10)],
+            start("start-6", "fetch_blob", { path: "/me/drive/items/invented-video/content" }, 2), blob("end-6", 51000000, 10)],
         [chats.field.id]: [session(chats.field.id), event("prompt-field", "user.message", { content: chats.field.prompt }, 1),
             start("start-7", "fetch_blob", { path: "/me/drive/items/invented-slides/content" }, 2), blob("end-7", 1500000, 10, { laterCopilotField: "invented" })],
         [chats.unmatched.id]: [session(chats.unmatched.id), event("prompt-unmatched", "user.message", { content: chats.unmatched.prompt }, 1),
@@ -67,22 +67,27 @@ test("each call without a usable result says what happened, why and what to do, 
     const { root, context } = await privateFixture(t, []);
     const config = { appDbPath: path.join(root, "data.db"), sessionRoot: path.join(root, "session-state") };
     const db = new DatabaseSync(config.appDbPath);
+    let sources;
     try {
         db.exec(`PRAGMA user_version=156; CREATE TABLE sessions(id TEXT PRIMARY KEY,title TEXT,session_type TEXT,archived_at TEXT,execution_location TEXT);
             CREATE TABLE projects(id TEXT PRIMARY KEY,name TEXT); CREATE TABLE workspaces(id TEXT PRIMARY KEY,session_id TEXT,project_id TEXT,name TEXT,archived_at TEXT,host_id TEXT,workspace_type TEXT);
             CREATE TABLE session_managed_mcp_event_display_names(session_id TEXT NOT NULL, event_id TEXT NOT NULL, display_name TEXT NOT NULL, PRIMARY KEY(session_id,event_id))`);
-        const sources = sourceEvents();
+        sources = sourceEvents();
         for (const chat of Object.values(chats)) {
             db.prepare("INSERT INTO sessions VALUES(?,?,?,?,?)").run(chat.id, chat.title, "chat", null, "local");
             for (const e of sources[chat.id].filter(e => e.type === "tool.execution_start")) {
                 db.prepare("INSERT INTO session_managed_mcp_event_display_names VALUES(?,?,?)").run(chat.id, e.id, "Work IQ");
             }
             await mkdir(path.join(config.sessionRoot, chat.id), { recursive: true });
-            await writeFile(path.join(config.sessionRoot, chat.id, "events.jsonl"), sources[chat.id].map(e => JSON.stringify(e) + "\n").join(""));
+            // The video result arrives after WIRE first read its chat, as a chat grows.
+            const written = chat === chats.tooLarge ? sources[chat.id].slice(0, -1) : sources[chat.id];
+            await writeFile(path.join(config.sessionRoot, chat.id, "events.jsonl"), written.map(e => JSON.stringify(e) + "\n").join(""));
         }
     } finally { db.close(); }
     const collector = await createCollector(context, { timers: false });
     await collector.configure({ ...config, approved: true, enabled: false, windowDays: 30, pollSeconds: 5 });
+    for (let n = 0; n < 12 && (await collector.collectNow()).metrics.backlogBytes; n++);
+    await appendFile(path.join(config.sessionRoot, chats.tooLarge.id, "events.jsonl"), JSON.stringify(sources[chats.tooLarge.id].at(-1)) + "\n");
     for (let n = 0; n < 12 && (await collector.collectNow()).metrics.backlogBytes; n++);
     await collector.setEnabled(true);
     await collector.close();
@@ -120,7 +125,7 @@ test("each call without a usable result says what happened, why and what to do, 
     // An app chat's card names the one cause that applies, says what's possible, and offers no check that can't help.
     const tooLarge = card(chats.tooLarge.prompt), field = card(chats.field.prompt), unmatched = card(chats.unmatched.prompt);
     await expect(problemOf(tooLarge)).toContainText("WIRE couldn’t read the result of Call #1 · workiq-fetch_blob.");
-    await expect(problemOf(tooLarge)).toContainText("This chat’s Copilot history has 1 entry over 24 MiB, more than WIRE reads, and the result may be in it.");
+    await expect(problemOf(tooLarge)).toContainText("This chat’s Copilot history has 1 entry over 64 MiB, more than WIRE reads, and the result may be in it.");
     await expect(problemOf(field)).toContainText("A large entry in this chat’s Copilot history uses a field WIRE doesn’t recognize, so WIRE didn’t read it");
     await expect(problemOf(field)).toContainText("This version of WIRE can’t recover it.");
     await expect(problemOf(unmatched)).toContainText("WIRE couldn’t use the result of Call #1 · workiq-fetch_blob.");
@@ -148,7 +153,7 @@ test("each call without a usable result says what happened, why and what to do, 
     const summary = page.locator('[data-view-key="problem:unknown-results"]');
     await expect(summary.locator('[data-missing-result="stopped"]')).toContainText("The request was stopped before 1 call finished.");
     await expect(summary.locator('[data-missing-result="uncounted"]').getByRole("button", { name: "Look for these 2 results again" })).toBeVisible();
-    await expect(summary.locator('[data-missing-result="over-limit"]')).toContainText("has entries over 24 MiB, more than WIRE reads");
+    await expect(summary.locator('[data-missing-result="over-limit"]')).toContainText("has entries over 64 MiB, more than WIRE reads");
     await expect(summary.locator('[data-missing-result="unknown-field"]')).toContainText("use a field WIRE doesn’t recognize");
     await expect(summary.locator('[data-missing-result="unmatched"]')).toContainText("couldn’t match to their calls’ recorded start and steps");
     for (const kind of ["over-limit", "unknown-field", "unmatched"]) await expect(summary.locator(`[data-missing-result="${kind}"]`).getByRole("button")).toHaveCount(0);

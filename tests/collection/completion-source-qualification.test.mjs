@@ -8,7 +8,7 @@ import { privateFixture, chooseTheme, navigateMain, navigateSettings } from "../
 import { createCollector } from "../../lib/collector.mjs";
 import { loadBoardState, replaceEvidence } from "../../lib/store.mjs";
 import { createCopilotRuntimeAccess } from "../../lib/runtime-access.mjs";
-import { readTail, readCompletionLookbehind, TAIL_LIMITS } from "../../lib/collector-io.mjs";
+import { readTail, readCompletionLookbehind, TAIL_LIMITS, LARGE_LINE_LIMITS } from "../../lib/collector-io.mjs";
 import { projectOversizedSourceEvent, projectOversizedCompletion, COMPLETION_PROJECTION_LIMITS } from "../../lib/completion-projection.mjs";
 import { recoverSameReadCompletions } from "../../lib/completion-recovery.mjs";
 import { eventIdentity } from "../../lib/deletion-identities.mjs";
@@ -286,6 +286,31 @@ test("Check chats for missing calls reads an app chat's saved calls past 32 MiB 
     assert.equal(preview.counts.verifiedCompletions, 1, JSON.stringify(preview.stillMissing));
     assert.deepEqual(preview.stillMissing, []);
     assert.equal(result.phase, "complete", JSON.stringify(result));
+    assert.deepEqual((await loadBoardState(app.context)).evidence.flatMap(r => r.toolCalls)[0], collected);
+});
+
+test("a Work IQ connector result over 24 MiB keeps its outcome in collection, and Check chats for missing calls restores an older gap", { timeout: 120000 }, async t => {
+    // About 26 MiB each for the postToolUse hook and the completion, as Copilot writes a large blob result.
+    const source = sourceEvents({ server: "cc-invented" });
+    const payload = "EXCLUDED_BODY_" + "x".repeat(13 * 1024 ** 2);
+    source.hooks[4].data.input.toolResult = { content: payload, detailedContent: payload };
+    source.completion.data = { ...source.completion.data, result: { content: payload, detailedContent: payload } };
+    assert.ok(JSON.stringify(source.completion).length > 24 * 1024 ** 2 && JSON.stringify(source.hooks[4]).length > 24 * 1024 ** 2);
+    const late = source.events.splice(source.events.indexOf(source.hooks[4]));
+    const app = await installation(t, source, { managed: true });
+    assert.equal((await finish(app)).call.reportedOutcome, "unknown");
+    await fs.appendFile(app.file, encoded(late));
+    let result;
+    for (let n = 0; n < 8 && (result = await app.collector.collectNow()).metrics.backlogBytes; n++) {
+        assert.ok(result.metrics.lastBytesRead <= LARGE_LINE_LIMITS.cycleBytes);
+    }
+    assert.equal(result.metrics.backlogBytes, 0);
+    const state = await loadBoardState(app.context), [collected] = state.evidence.flatMap(record => record.toolCalls);
+    assert.deepEqual([collected.reportedOutcome, collected.completionEventId, collected.durationMs], ["succeeded", "completion", 2021]);
+    assert.doesNotMatch(JSON.stringify(state.evidence), /EXCLUDED_BODY_/);
+    const { preview, result: confirmed } = await previewSavedCalls(app, collected, { confirm: true });
+    assert.equal(preview.counts.verifiedCompletions, 1, JSON.stringify(preview.stillMissing));
+    assert.equal(confirmed.phase, "complete", JSON.stringify(confirmed));
     assert.deepEqual((await loadBoardState(app.context)).evidence.flatMap(r => r.toolCalls)[0], collected);
 });
 
