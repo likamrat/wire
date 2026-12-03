@@ -115,7 +115,8 @@ test("each call without a usable result says what happened, why and what to do, 
 
     const capture = async name => { if (shots) await page.screenshot({ path: path.join(shots, name + ".png"), fullPage: false }); };
     // Analyze's No result recorded reading groups the same classes, including the stopped request.
-    await page.locator("#analyzeWidgets").getByText("No result recorded", { exact: true }).first().click();
+    await page.getByRole("region", { name: "Tool call results", exact: true })
+        .getByRole("link", { name: /^No result recorded: .* View matching records/ }).click();
     const summary = page.locator('[data-view-key="problem:unknown-results"]');
     await expect(summary.locator('[data-missing-result="stopped"]')).toContainText("The request was stopped before 1 call finished.");
     await expect(summary.locator('[data-missing-result="oversized"]').getByRole("button", { name: "Look for these 2 results again" })).toBeVisible();
@@ -141,8 +142,8 @@ test("each call without a usable result says what happened, why and what to do, 
     const dialog = page.locator("#recollectDialog");
     await expect(dialog).toBeVisible();
     await expect(page.locator("#recollectTitle")).toHaveText("Check chats for missing calls");
-    await expect(page.locator("#recollectStatus")).toContainText("1 chat and their dates are selected.");
-    await expect(page.locator("#recollectStatus")).toContainText("nothing changes until you confirm.");
+    await expect(page.locator("#recollectStatus")).toContainText(`Selected “${chats.files.title}”`);
+    await expect(page.locator("#recollectStatus")).toContainText("Nothing changes until you confirm.");
     await expect(page.locator("#recollectCorrections")).toBeChecked();
     await expect(page.locator(`#recollectSources input[value="${chats.files.id}"]`)).toBeChecked();
     await expect(page.locator("#recollectSources input:checked")).toHaveCount(1);
