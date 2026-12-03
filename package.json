@@ -40,6 +40,7 @@
     "release:prepare": "node scripts/prepare-release.mjs",
     "pretest": "npm run build",
     "test": "node --test \"tests/**/*.test.mjs\" web/*.test.mjs web/frontend/*.test.ts",
+    "test:files": "node scripts/test-files.mjs",
     "test:history-compatibility": "node --test --test-name-pattern=\"history compatibility:|a managed mapping published during a read|new managed identity does not reset consumed cursors|the reviewed subset and original receipts\" tests/collection/dynamic-collection.test.mjs tests/collection/recollection-verified-records.browser.test.mjs",
     "test:frontend": "npm run typecheck && npm run build && node --test --test-concurrency=1 tests/release/browser-assets.test.mjs tests/release/browser-bundle.browser.test.mjs tests/release/frontend-evaluation.browser.test.mjs web/frontend/*.test.ts",
     "test:packaging": "npm run build && node --test tests/release/production-packaging.qualification.mjs",
