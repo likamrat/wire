@@ -1100,6 +1100,25 @@ WIRE defect (`creator-kickoff-v1`).
 - Literal image-reference examples in the original prompt, or a supported canvas
   attachment, stay content, not host provenance.
 
+#### Messages sent without typed text
+
+When a person sends a Copilot app message without typing, for example a pasted
+image, the app saves its original as only the context it appended after the
+empty text: a blank line, then whole `canvas-context`, `system_notification` or
+`system_reminder` frames, and nothing else. Each `canvas-context` line names a
+canvas (`- name="…"`). WIRE keeps that original unchanged in the store, so
+identity, sender and recheck checks are unaffected, and reads the typed text as
+empty everywhere it presents the person's words: the card, the reader, Copy,
+Prompt size (**No typed text**), Search and newly prepared reports. The card
+and reader say **Sent without typed text** and name what the app added; the
+reader keeps the frames under **Added by the Copilot app**, collapsed and
+opaque. Any other text, or a frame WIRE doesn't recognize, stays the person's
+prompt. This is a read-time derivation, so prompts saved before it are shown
+the same way without a repair or recollection. The sender check is unchanged:
+these messages keep the sender Copilot recorded. Saved reports keep their
+frozen text; a report prepared now records the prompt as empty with that note,
+and its frozen size reads **0 characters (empty message)**.
+
 #### Sender versus requester
 
 The sender of a saved message is separate from the link between a call and its

@@ -78,14 +78,14 @@ export function createFilterState(results, authorship) {
 }
 
 // Refine only an accepted canonical snapshot. Private search never becomes a server filter.
-export function createAnalysisSlice(localSearch, projection) {
+export function createAnalysisSlice(localSearch, projection, typedText = prompt => prompt?.text) {
     function legacyScenarioIds(snapshot, search) {
         if (!search.trim()) return undefined;
         const sources = new Map((snapshot.sessions || []).map(source => [source.sessionId, source]));
         const records = new Map(snapshot.scenarios.map(scenario => [scenario.scenarioId, scenario]));
         return [...records.values()].filter(scenario => {
             const source = sources.get(scenario.sourceSessionId);
-            return localSearch.phrase(search, [scenario.userPrompt?.text,
+            return localSearch.phrase(search, [typedText(scenario.userPrompt),
                 ...(scenario.recordKind === "native-conversation" ? scenario.nativeConversation.messages
                     .filter(message => message.availability === "recorded").map(message => message.value.text) : []),
                 scenario.title, source?.project, source?.name,
@@ -355,7 +355,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     const filterState = createFilterState(results, authorship);
     // Display wording must not change the facts checked against the server's projection.
     const activityProjection = createActivityProjection(time, recordedCategories, Object.keys(results.labels("tool")));
-    const analysisSlice = createAnalysisSlice(localSearch, activityProjection);
+    const analysisSlice = createAnalysisSlice(localSearch, activityProjection, authorship.typedText);
     const timingPresentation = assessmentFactories.timing;
     const screenModelName = id => assessmentFactories.modelName?.(id, workspaceState.evidence?.modelNames) ?? { label:id, recognized:false };
     const percentageMath = createPercentageCharts({ dimensional, categories, results, ux, authorship, icons: dimensionalIcons,
@@ -2824,7 +2824,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         chartDownload,
         modelNameNode,
         hiddenInteraction: id => hiddenCards.has(id),
-        root: $("periodComparison"), setup: $("periodComparisonSetup"), toggle: $("comparePeriods"), api, time, ux, search: localSearch, categories, results,
+        root: $("periodComparison"), setup: $("periodComparisonSetup"), toggle: $("comparePeriods"), api, time, ux, search: localSearch, categories, results, typedText: authorship.typedText,
         projection: createActivityProjection(time, recordedCategories, resultKeys),
         createState: assessmentFactories.periodComparison.createState, assessmentFactories, bindDetails,
         getContext: () => {
@@ -6840,7 +6840,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const openPrompt = text => open(text, "prompt", target, "request-card-open recognition-row");
         const prompt = description.hasText ? textAccess.renderCardPreview(scenario.userPrompt, { openPrompt, home: !reportPicker }) : el("p", "request-card-prompt");
         if (!description.hasText) {
-            const notice = (description.automatic || /\bprompt\b/i.test(description.notice) ? "" : "Prompt: ") + description.notice;
+            const notice = (description.automatic || description.appContext || /\bprompt\b/i.test(description.notice) ? "" : "Prompt: ") + description.notice;
             prompt.append(reportPicker ? openPrompt(notice) : notice);
         }
         if (reportPicker) {
@@ -7329,7 +7329,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             }
             const opener = button("", () => {
                 const shown = opener.textContent;
-                if (shown && syncAction() === shown) collectionSettings.openChatLog(opener, selectedScenario, syncAction);
+                if (shown && syncAction() === shown) collectionSettings.openChatLog(opener, authorship.appContext(selectedScenario.userPrompt)
+                    ? { ...selectedScenario, userPrompt: { ...selectedScenario.userPrompt, text: "No typed text" } } : selectedScenario, syncAction);
             }, "quiet");
             syncReaderChatCheck = syncAction;
             usageSection.body.append(help, opener); syncAction();
@@ -8412,7 +8413,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     }
     function matchesReportRequest(scenario, query) {
         if (hiddenCards.has(scenario.scenarioId)) return !query.trim();
-        return localSearch.matches(query, [scenario.userPrompt?.text, scenario.title, scenario.sourceSessionName,
+        return localSearch.matches(query, [authorship.typedText(scenario.userPrompt), scenario.title, scenario.sourceSessionName,
             sessionSource(scenario.sourceSessionId)?.name, scenario.project, scenario.sourceSessionId,
             nativeActivity.isNative(scenario) ? filterState.sourceLabel(scenario.sourceId) : "GitHub Copilot"]);
     }

@@ -620,6 +620,12 @@ alone.
 - **At least** means only part of the prompt was retained.
 - **Not measured** means the original prompt wasn't available.
 - **No new message** means work continued without a new prompt.
+- **No typed text** means the person sent the message without typing, for
+  example a pasted image. The Copilot app saves such a message with only the
+  context it added, such as open canvases or a notice. The card says **Sent
+  without typed text** and names what the app added. The reader keeps that
+  context under **Added by the Copilot app**, collapsed, and there's no prompt
+  text to copy.
 - A recorded empty message shows **0 characters**.
 
 Choose **Largest prompt** in **Sort** above the Analyze list to put the largest

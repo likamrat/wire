@@ -20,13 +20,16 @@ export function createTextAccess(ux, presentation, authorship, metadata, message
     }
     const caption = (source, options) => authorship?.display?.(source, options).label ?? authorship?.label(source, options) ?? "Prompt";
     function retained(source) {
-        return source?.status !== "unavailable" && typeof source?.text === "string" && source.text.trim() ? source.text : null;
+        // Only what the person typed; context the Copilot app added is shown separately and never as their words.
+        const text = authorship?.typedText ? authorship.typedText(source) : source?.text;
+        return source?.status !== "unavailable" && typeof text === "string" && text.trim() ? text : null;
     }
     function describePrompt(source) {
         const availability = authorship?.availability?.(source);
         const display = authorship?.display?.(source);
         if (retained(source) !== null) return { hasText: true, label: caption(source), notice: availability?.notice ?? null,
             automatic: display?.automatic ?? false };
+        if (authorship?.appContext?.(source)) return { hasText: false, automatic: false, appContext: true, label: caption(source), notice: availability.notice };
         const author = authorship?.read(source), empty = source?.status === "full"
             && typeof source.text === "string" && !source.text.trim();
         if (empty && source.text.length && !authorship?.capture?.(source)?.reason && !source.capture?.conflict) {
@@ -42,7 +45,8 @@ export function createTextAccess(ux, presentation, authorship, metadata, message
     }
     function excerpt(source, limit = 170) {
         const retainedText = retained(source);
-        if (retainedText === null) return authorship?.availability?.(source).state === "automatic" ? describePrompt(source).label : "Prompt not available";
+        if (retainedText === null) return authorship?.availability?.(source).state === "automatic" ? describePrompt(source).label
+            : authorship?.appContext?.(source) ? "No typed text" : "Prompt not available";
         // Compact labels show what Markdown says, not its syntax; the exact text stays in the reader and Copy.
         const text = messageText?.project(retainedText) ?? retainedText;
         const compact = text.replace(/\s+/gu, " ").trim();
@@ -192,6 +196,18 @@ export function createTextAccess(ux, presentation, authorship, metadata, message
             root.append(passage);
         }
         passage.append(reading);
+        // The Copilot app's own additions stay readable but are never presented as the person's words.
+        const added = complete && subject === "request" ? authorship?.appContext?.(source) : null;
+        if (added) {
+            const disclosure = document.createElement("details"), summary = document.createElement("summary");
+            const addedText = document.createElement("pre");
+            disclosure.className = "reader-app-context";
+            summary.textContent = "Added by the Copilot app";
+            addedText.className = "reader-app-context-text";
+            addedText.textContent = added.frames.map(frame => frame.text).join("\n\n");
+            disclosure.append(summary, addedText);
+            passage.append(disclosure);
+        }
         if (complete && subject === "request" && text !== null && describePrompt(source).notice) {
             const note = document.createElement("p");
             note.className = "full-text-availability";
