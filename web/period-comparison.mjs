@@ -1,5 +1,5 @@
 // Serialized with the shell. Private text is used only to select the accepted roster.
-export function createPeriodComparisonState({ time, search, contract, projection, categories, comparePeriodCohorts, validateNativePeriods, searchContract, resultContract }) {
+export function createPeriodComparisonState({ time, search, contract, projection, categories, comparePeriodCohorts, validateNativePeriods, searchContract, resultContract, typedText = prompt => prompt?.text }) {
     if (typeof comparePeriodCohorts !== "function") throw new TypeError("The shared comparison derivation is required.");
     let generation = 0, pending = null, accepted = null;
     const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -28,7 +28,7 @@ export function createPeriodComparisonState({ time, search, contract, projection
         }
         const scenarioIds = semanticSearch === undefined ? snapshot.scenarios.filter(record => {
             const source = sources.get(record.sourceSessionId);
-            return !query.trim() || search.phrase(query, [record.userPrompt?.text, record.title, source?.project, source?.name,
+            return !query.trim() || search.phrase(query, [typedText(record.userPrompt), record.title, source?.project, source?.name,
                 record.project, record.sourceSessionName, record.sourceSessionId]);
         }).map(record => record.scenarioId).sort() : null;
         for (const range of Object.values(periods)) {
@@ -281,7 +281,7 @@ export function createPeriodComparisonPresentation(time) {
 }
 
 export function mountPeriodComparison({ root, setup = root, toggle, api, time, search, categories, results, projection, createState, chartDownload, modelNameNode = id => id,
-    assessmentFactories, getContext, navigate, open, useAnalyze, ux, onSearch, recordLink, syncFilters, createReport, openSearch, onAccepted, onPairChange, hiddenInteraction = () => false }) {
+    assessmentFactories, getContext, navigate, open, useAnalyze, ux, onSearch, recordLink, syncFilters, createReport, openSearch, onAccepted, onPairChange, hiddenInteraction = () => false, typedText }) {
     const doc = root.ownerDocument;
     const presentation = assessmentFactories.periodComparison.createPresentation(time);
     let machine, metricSlotKey, contractPromise, contextKey = "", requestKey = "", generation = 0, lastRoute = "", shown = false, blockedSnapshot = null, outcomeObserver = null;
@@ -560,7 +560,7 @@ export function mountPeriodComparison({ root, setup = root, toggle, api, time, s
             const [contract, { comparePeriodCohorts, validateNativePeriods }, resultContract] = await pending;
             if (!readCurrent(started, publication)) return false;
             if (!machine) {
-                machine = createState({ time, search, contract, projection, categories, comparePeriodCohorts, validateNativePeriods, resultContract });
+                machine = createState({ time, search, contract, projection, categories, comparePeriodCohorts, validateNativePeriods, resultContract, typedText });
                 metricSlotKey = contract.metricSlotKey;
                 resultObservationHasError = resultContract.reportObservationHasError;
             }

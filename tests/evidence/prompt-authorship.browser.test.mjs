@@ -337,6 +337,64 @@ test("host blocks appended after a prompt keep its verified sender, and an unrec
     }
 });
 
+test("a message sent without typed text shows no typed words, and the context the Copilot app added stays labeled", async t => {
+    const browser = await chromium.launch(); t.after(() => browser.close());
+    const app = await promptInstallation(t), file = app.sourceFiles[1];
+    const startup = JSON.parse((await readFile(file, "utf8")).split("\n")[0]);
+    let clock = Date.parse(startup.timestamp);
+    const event = (type, data) => ({ type, id: randomUUID(), timestamp: new Date(++clock).toISOString(), data });
+    // The recorded Copilot app layout for a pasted image sent with no typed text: the original holds only what the app appended.
+    const assetId = "sha256:" + "a".repeat(64);
+    const images = "\n\n<system_reminder>\nThe user mentioned images and they have been attached to this message in the order they were mentioned.\n</system_reminder>"
+        + "\n\nImage input references (select only for requested edits or reference-based generation). IDs use retained bytes; old or oversized attachments may be resized previews. Use an authorized file path when original fidelity is required:\n"
+        + JSON.stringify([{ attachment: 1, image_id: assetId }]);
+    const imageOnly = content => {
+        const e = event("user.message", { content, messageId: randomUUID(), delivery: "idle",
+            attachments: [{ type: "file", path: "C:\\invented\\image.png", displayName: "image.png", assetId, mimeType: "image/png", byteLength: 10 }] });
+        e.data.transformedContent = `<current_datetime>${e.timestamp}</current_datetime>\n\n${content}${images}`;
+        return e;
+    };
+    const call = () => {
+        const toolCallId = randomUUID();
+        return [event("tool.execution_start", { toolName: "workiq-retrieve", mcpServerName: "workiq", mcpToolName: "retrieve", toolCallId, arguments: { query: "invented" } }),
+            event("tool.execution_complete", { toolCallId, success: true })];
+    };
+    const canvas = "<canvas-context>\n- name=\"invented-brief\" type=\"word\" title=\"Invented brief\" panel=\"open\" active=\"true\"\n</canvas-context>";
+    const notice = "<system_notification>\n<copilot_pr_assessment_preference>\nInvented host notice.\n</copilot_pr_assessment_preference>\n</system_notification>";
+    const cases = [[imageOnly("\n\n" + canvas), "Sent without typed text. The Copilot app added an open canvas."],
+        [imageOnly("\n\n" + canvas + "\n\n" + notice), "Sent without typed text. The Copilot app added an open canvas and a notice."]];
+    // This chat was created by an agent; its first message follows the kickoff rule, so the cases come after it.
+    const first = event("user.message", { content: "Invented first request.", source: "agent-invented" });
+    await writeFile(file, [startup, first, ...call(), ...cases.flatMap(([e]) => [e, ...call()])].map(e => JSON.stringify(e) + "\n").join(""));
+    await app.runtime().collector.collectNow();
+    const state = await loadBoardState(app.context);
+    const page = await browser.newPage({ viewport: { width: 1200, height: 950 }, reducedMotion: "reduce" });
+    for (const [e, expected] of cases) {
+        const record = state.evidence.find(r => r.sourceSessionId === app.child && r.userPrompt.sourceEventId === e.id);
+        // The recorded original is kept unchanged; only what WIRE presents as the person's words changes.
+        assert.equal(record.userPrompt.text, e.data.content);
+        assert.deepEqual(record.userPrompt.authorship, { actor: "user", basis: "host-direct-input" });
+        await page.goto(app.runtime().url); await ready(page);
+        const row = card(page, record.scenarioId);
+        for (let n = 0; !await row.count() && n < 4; n++) await nextPage(page);
+        await expect(row.locator(".request-card-author")).toHaveText("Human prompt");
+        await expect(row.locator(".request-card-prompt")).toHaveText(expected);
+        await expect(row.locator(".prompt-size-value")).toHaveText("No typed text");
+        assert.doesNotMatch(await row.innerText(), /canvas-context|system_notification|Invented host notice/);
+        await page.goto(app.runtime().url + "#request?request=" + encodeURIComponent(record.scenarioId)); await ready(page);
+        const original = page.locator('[data-reader-section="prompt"] .request-original');
+        await expect(original.locator(".full-text-unavailable")).toHaveText(expected);
+        await expect(original.locator("pre.full-text-content")).toHaveCount(0);
+        await expect(page.locator('[data-reader-section="prompt"]').getByRole("button", { name: /^Copy/ })).toHaveCount(0);
+        await expect(page.locator('[data-reader-section="prompt"]')).toContainText("Prompt size: No typed text");
+        const added = original.locator("details.reader-app-context");
+        await expect(added).not.toHaveAttribute("open", "");
+        await added.locator("summary").click();
+        await expect(added.locator("summary")).toHaveText("Added by the Copilot app");
+        await expect(added.locator("pre")).toHaveText(e.data.content.slice(2));
+    }
+});
+
 test("a reply naming hidden skill context opens the run's own prompt, or no original when the run doesn't prove one", async t => {
     const browser = await chromium.launch(); t.after(() => browser.close());
     const app = await promptInstallation(t), file = app.sourceFiles[1];

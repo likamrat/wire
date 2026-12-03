@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { extractScenarios, scanHistory, readEventWindow } from "../../lib/history.mjs";
 import { readFile, writeFile, appendFile, rename, open, stat } from "node:fs/promises";
 import path from "node:path";
-import { promptAuthorship } from "../../lib/prompt-authorship.mjs";
+import { promptAuthorship, createPromptAuthorship } from "../../lib/prompt-authorship.mjs";
 import { loadBoardState, replaceEvidence } from "../../lib/store.mjs";
 import { createExportController } from "../../lib/export.mjs";
 import { buildAssessmentModel } from "../../lib/assessment-read-model.mjs";
@@ -23,7 +23,8 @@ import { buildTrends } from "../../lib/trends.mjs";
 import { collectFidelity, fidelityEvents, imageReminder, imageReferences } from "./evidence-fidelity-fixture.mjs";
 import { reportPromptOriginReason } from "../../lib/report-presentation.mjs";
 import { addGraphRecord } from "../../lib/collection.mjs";
-import { privateFixture } from "../support/helpers.mjs";
+import { fixture, privateFixture } from "../support/helpers.mjs";
+import { currentStatePayload } from "../../lib/server.mjs";
 
 function extract(data) {
     return extractScenarios([
@@ -1409,4 +1410,39 @@ test("same event ID and text in another source cannot change an ordinary follow-
         .find(prompt => prompt.sourceEventId === human.promptId);
     assert.deepEqual(followup.authorship, child.userPrompt.authorship);
     assert.equal(followup.authorshipVersion, child.userPrompt.authorshipVersion);
+});
+
+test("an early WIRE copy says what it is and where WIRE also holds its calls, without merging it or inferring a sender", async t => {
+    const call = (id, tool, requestArgs) => ({ tool, toolCallId: `call-${id}`, startEventId: `start-${id}`, requestArgs, toolSucceeded: true, reportedOutcome: "succeeded" });
+    const collected = { ...fixture("collected"), sourceSessionId: "seed-chat", followUpPrompts: [],
+        userPrompt: { text: "Invented typed request.", status: "full", provenance: "recorded-user-message-origin-unverified", sourceEventId: "typed",
+            sourceTimestamp: "2026-10-04T02:08:41.103Z", authorship: { actor: "user", basis: "host-direct-input" }, authorshipVersion: 3 },
+        toolCalls: [call("one", "workiq-search_paths", { query: "/me/messages" }), call("two", "workiq-get_schema", { path: "/me/messages", format: "jsonschema" })] };
+    // As saved before WIRE read Copilot history: a hand-built copy with that version's own label and no source message or call IDs.
+    const copy = (id, tool, requestArgs, chat = "seed-chat") => ({ ...fixture(id), sourceSessionId: chat, isLegacy: true, evidenceLayer: "legacy-snapshot",
+        workloadKind: "grounding-research-probe", followUpPrompts: [],
+        userPrompt: { text: "Invented typed request.", status: "full", provenance: "human-authored", sourceTimestamp: "2026-10-04T02:11:47.520Z" },
+        toolCalls: [{ tool, requestArgs, toolSucceeded: true, reportedOutcome: "succeeded" }] });
+    const records = [collected, copy("copy-same", "workiq-get_schema", { format: "jsonschema", path: "/me/messages" }),
+        copy("copy-other-request", "workiq-search_paths", { query: "/me/events" }), copy("copy-other-chat", "workiq-search_paths", { query: "/me/messages" }, "other-chat")];
+    const { context } = await privateFixture(t, records);
+    const state = await loadBoardState(context), snapshot = await currentStatePayload(context, state);
+    const byId = Object.fromEntries(snapshot.scenarios.map(record => [record.scenarioId, record]));
+    assert.deepEqual(byId["copy-same"].collectedCopy, { scenarioId: "collected" });
+    assert.equal(byId["copy-other-request"].collectedCopy, undefined);
+    assert.equal(byId["copy-other-chat"].collectedCopy, undefined);
+    assert.equal(byId.collected.collectedCopy, undefined);
+    const screen = createPromptAuthorship({ screen: true });
+    const problem = record => screen.senderProblem(record.userPrompt, { legacySnapshot: record.isLegacy === true,
+        collectedCopy: typeof record.collectedCopy?.scenarioId === "string" });
+    const early = "An early version of WIRE saved this copy before WIRE read Copilot's chat history. It kept no link to the original Copilot message, so WIRE can't check who sent it.";
+    assert.deepEqual(problem(byId["copy-same"]), { what: "WIRE couldn't read who sent this prompt. This is a problem in WIRE, not your data.", why: early,
+        next: "WIRE later collected the same calls, with the same requests, from this chat as a separate interaction, where Copilot's record names the sender. WIRE keeps this copy and counts those calls once. You don't need to do anything." });
+    assert.equal(problem(byId["copy-other-request"]).why, early);
+    assert.equal(problem(byId["copy-other-request"]).next, "WIRE counts it as a defect to fix. You don't need to do anything.");
+    // The copy keeps its unread sender and its own interaction; its call stays out of the call count beside the collected one.
+    assert.equal(screen.read(byId["copy-same"].userPrompt).actor, "unknown");
+    assert.deepEqual(await loadBoardState(context), state, "Presentation must not rewrite retained evidence.");
+    const tools = buildActivityAnalytics(snapshot.scenarios, { layer: "tool", filters: { scope: "all" } });
+    assert.equal(tools.rows.filter(row => row.sourceSessionId === "seed-chat").length, 2);
 });
