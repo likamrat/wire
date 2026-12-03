@@ -278,9 +278,36 @@ test("changed retained evidence forgets the old private disclosure state", async
     const read = page.waitForResponse(response => response.url().endsWith("/api/snapshot") && response.ok());
     await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
     await read; await ready(page); await settled(page);
-    await expect(page.locator("#unavailableCall")).toContainText("The matching evidence changed");
-    await expect(page.locator('[data-tool-call-id="activity-3"]')).toHaveCount(0);
+    await expect(page.locator("#unavailableCall")).toHaveCount(0);
+    await expect(page.locator('[data-tool-call-id="activity-3"] .reader-call-toggle')).toHaveAttribute("aria-expanded", "false");
     assert.ok(!(await page.locator("#requestContent").innerHTML()).includes("PRIVATE_CHANGED_ARGUMENT"));
+});
+
+test("completed calls stay open across a collection cycle and a changed call says what changed", async t => {
+    const record = activityRecord(3);
+    for (const call of record.toolCalls) Object.assign(call, { toolSucceeded: true, reportedOutcome: "succeeded", failureEvidence: undefined });
+    const app = await setup(t, record), { page, context } = app, original = app.snapshot();
+    await page.getByRole("link", { name: /^3 tool calls completed/ }).click(); await settled(page);
+    await expect(page.locator("#requestContent .reader-call-row")).toHaveCount(3);
+    const cycle = async change => {
+        const before = app.snapshot().revision;
+        await replaceEvidence(context, change);
+        await app.acceptFixtureChange();
+        await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+        await expect.poll(() => app.snapshot()?.revision).toBeGreaterThan(before);
+        await ready(page);
+    };
+    const later = { ...fixture("collected-during-reading"), userPrompt: { text: "A later prompt.", status: "full", provenance: "human-authored" } };
+    await cycle(() => ({ records: [record, later] }));
+    assert.ok(app.snapshot().revision > original.revision);
+    await expect(page.locator("#unavailableCall")).toHaveCount(0);
+    await expect(page.locator("#requestContent .reader-call-row")).toHaveCount(3);
+    Object.assign(record.toolCalls[1], { toolSucceeded: false, reportedOutcome: "failed" });
+    await cycle(() => ({ records: [record, later] }));
+    const notice = page.locator("#unavailableCall");
+    await expect(notice).toContainText("These completed calls are unavailable");
+    await expect(notice).toContainText("1 workiq-fetch call is now recorded as failed.");
+    await expect(notice).toContainText("Return to the card to open its current calls.");
 });
 
 test("forced colors retain keyboard focus and readable failure text without a second list mode", async t => {

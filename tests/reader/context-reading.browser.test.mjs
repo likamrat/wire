@@ -380,9 +380,10 @@ for (const interruption of ["reading", "switch", "revocation"]) test(`pending re
                     categories: [], revokedAt: "2026-10-01T12:00:00.000Z" };
             });
             await app.acceptFixtureChange();
+            const read = page.waitForResponse(response => response.url().endsWith("/api/snapshot") && response.ok());
             await page.evaluate(() => dispatchEvent(new Event("online")));
-            await expect(page.locator("#unavailableCall")).toContainText("The matching evidence changed");
-            await ready(page);
+            await read; await ready(page);
+            await expect(page.locator("#unavailableCall")).toHaveCount(0);
         }
         const current = await page.evaluate(() => ({ focus: document.activeElement.id, route: location.hash, page: scrollY }));
         release(); await Promise.all(deliveries); await frames(page);

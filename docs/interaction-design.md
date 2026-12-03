@@ -613,6 +613,11 @@ link.
 
 - The failed-call count opens the matching failure or set of failures, not the
   first member of a plural count.
+- A completed or failed count keeps opening the same calls after a collection
+  cycle saves newer activity, while each call is still in the interaction with
+  that outcome. If one changed, the reader names its tool and new state, for
+  example **1 workiq-fetch call is now recorded as failed**, and points back to
+  the card.
 - Under each call, a returned-entry link opens that entry in its parent call,
   even when siblings have the same status.
 - Unavailable reasons are text, not actions. Report selection is separate.

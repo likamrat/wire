@@ -3485,16 +3485,37 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         if (outcome === "failure" && ids.size === 1) return { ...target, layer: "tool", call: [...ids][0] };
         return { ...target, [outcome === "failure" ? "failedCalls" : "completedCalls"]: {
             key: crypto.randomUUID(), revision: workspaceState.evidence.revision, ids: [...ids],
+            tools: [...ids].map(id => rows.find(row => row.id === id)?.tool ?? null),
         } };
     }
-    function currentOutcomeCalls(route) {
+    // Call identities outlive a collection cycle, so the opened calls stay readable
+    // while each is still in this interaction with the outcome the card counted.
+    function outcomeCallStates(route) {
         const view = route.failedCalls ?? route.completedCalls;
-        if (!view || view.revision !== workspaceState.evidence.revision || !Array.isArray(view.ids) || !view.ids.length) return null;
-        const expected = new Set(view.ids);
+        if (!view || !Array.isArray(view.ids) || !view.ids.length) return null;
+        const outcome = route.failedCalls ? "failure" : "success";
         const rows = route.origin === "reports" ? fullRowsFor(route.request, "tool") : rowsFor(route.request);
-        const actual = callInvestigation.countedIds(rows, route.request, route.failedCalls ? "failure" : "success");
-        if (actual?.size !== expected.size || [...expected].some(id => !actual.has(id))) return null;
-        return expected;
+        const current = new Map((rows ?? []).filter(row => idsFor(row).includes(route.request)).map(row => [row.id, row]));
+        return view.ids.map((id, index) => ({ tool: view.tools?.[index] || current.get(id)?.tool || "Work IQ",
+            outcome: current.has(id) ? current.get(id).outcome : null, counted: current.get(id)?.outcome === outcome }));
+    }
+    function currentOutcomeCalls(route) {
+        const states = outcomeCallStates(route), view = route.failedCalls ?? route.completedCalls;
+        return states?.every(state => state.counted) ? new Set(view.ids) : null;
+    }
+    function outcomeCallsChange(route) {
+        const states = outcomeCallStates(route);
+        if (!states) return "WIRE couldn't match these calls to this interaction.";
+        const phrase = { success: "now recorded as completed", failure: "now recorded as failed", unknown: "now without a recorded result",
+            partial: "now recorded as partly completed", other: "now recorded with another result", transport: "now recorded as unable to connect" };
+        const groups = new Map();
+        for (const state of states.filter(state => !state.counted)) {
+            const change = state.outcome === null ? "no longer in this interaction" : phrase[state.outcome] ?? "recorded with a different result";
+            const key = JSON.stringify([state.tool, change]);
+            groups.set(key, { ...state, change, total: (groups.get(key)?.total ?? 0) + 1 });
+        }
+        return [...groups.values()].map(({ tool, change, total }) =>
+            `${count(total)} ${tool} ${total === 1 ? "call is" : "calls are"} ${change}.`).join(" ");
     }
     function sourceCallFor(row) {
         if (!row?.scenarioId) return null;
@@ -7280,7 +7301,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const stateLabel = workspaceState.route.failedCalls ? "failed" : "completed";
         const countedIds = scopedCalls ? currentOutcomeCalls(workspaceState.route) : null;
         if (scopedCalls && !countedIds) {
-            const notice = empty(`These ${stateLabel} calls are unavailable`, "The matching evidence changed. Return to the card to open its current calls.");
+            const notice = ux.problemMessage({ title: `These ${stateLabel} calls are unavailable`, what: outcomeCallsChange(workspaceState.route),
+                why: "WIRE saved newer activity for this interaction after you opened the card.", next: "Return to the card to open its current calls." });
             notice.id = "unavailableCall"; notice.tabIndex = -1; body.append(notice);
             return;
         }
