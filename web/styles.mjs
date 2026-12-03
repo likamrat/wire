@@ -771,7 +771,8 @@ ${textAction}.quiet:disabled::before {border-color:transparent}
 }
 #requestContent .reader-call-summary>.wire-icon {inline-size:1em;block-size:1em;vertical-align:-.13em}
 .card-metadata [data-prompt-actor]>.wire-icon {color:var(--prompt-author-ink)}
-.card-outcome {justify-self:start;font-weight:var(--weight-medium);overflow-wrap:anywhere}
+/* The pill keeps its words on one line when it fits; the action moves below it instead of squeezing it. */
+.card-outcome {justify-self:start;flex-wrap:wrap;row-gap:var(--space-xs);font-weight:var(--weight-medium);overflow-wrap:anywhere}
 .card-orientation .card-outcome {min-height:44px}
 .card-outcome-face {display:inline-flex;align-items:center;gap:6px;padding:3px 8px;border:1px solid currentColor;border-radius:6px;font:inherit}
 .card-outcome.result-tone-success {color:var(--tool-positive)}

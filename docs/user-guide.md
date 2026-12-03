@@ -252,9 +252,10 @@ why as far as the chat's history shows, and what you can do:
   stop, for example when you stopped the request in the chat. There's no
   result to recover; ask Copilot again in that chat.
 - **WIRE couldn't read the result of this call.** The card says why:
-  - The chat's history has entries over 1 MiB that WIRE hasn't read yet. For
-    CLI chats, normal collection skips them; for app chats, they come from
-    before WIRE read entries this large. Choose **Look for this result again**
+  - The chat's history has entries over 1 MiB that WIRE may not have read.
+    For CLI chats, normal collection skips them. For app chats, WIRE kept no
+    note of whether it read them, for example because an earlier version
+    collected that part of the chat. Choose **Look for this result again**
     to open **Check chats for missing calls** with that chat and day already
     chosen. **Preview what WIRE finds** lists the results WIRE can restore, up
     to 24 MiB each, and nothing changes until you confirm. If the check can't

@@ -112,8 +112,8 @@ test("each call without a usable result says what happened, why and what to do, 
     // The chip's arrow follows words that say what it opens.
     await expect(files.locator("a.card-outcome")).toContainText("Open Calls #1–2 · workiq-fetch_blob");
     const problem = problemOf(files);
-    await expect(problem).toContainText("WIRE couldn’t read the results of Calls #1–2 · workiq-fetch_blob.");
-    await expect(problem).toContainText("This chat’s Copilot history has 2 entries over 1 MiB that WIRE didn’t read when it collected this part of the chat.");
+    await expect(problem).toContainText("WIRE doesn’t have the results of Calls #1–2 · workiq-fetch_blob.");
+    await expect(problem).toContainText("This chat’s Copilot history has 2 entries over 1 MiB, and WIRE kept no note of whether it read them when it collected that part of the chat.");
     await expect(problem).toContainText("Nothing changes until you confirm.");
     const look = files.getByRole("button", { name: "Look for these 2 results again" });
     await expect(look).toBeVisible();
@@ -147,7 +147,7 @@ test("each call without a usable result says what happened, why and what to do, 
         .getByRole("link", { name: /^No result recorded: .* View matching records/ }).click();
     const summary = page.locator('[data-view-key="problem:unknown-results"]');
     await expect(summary.locator('[data-missing-result="stopped"]')).toContainText("The request was stopped before 1 call finished.");
-    await expect(summary.locator('[data-missing-result="skipped"]').getByRole("button", { name: "Look for these 2 results again" })).toBeVisible();
+    await expect(summary.locator('[data-missing-result="uncounted"]').getByRole("button", { name: "Look for these 2 results again" })).toBeVisible();
     await expect(summary.locator('[data-missing-result="over-limit"]')).toContainText("has entries over 24 MiB, more than WIRE reads");
     await expect(summary.locator('[data-missing-result="unknown-field"]')).toContainText("use a field WIRE doesn’t recognize");
     await expect(summary.locator('[data-missing-result="unmatched"]')).toContainText("couldn’t match to their calls’ recorded start and steps");
