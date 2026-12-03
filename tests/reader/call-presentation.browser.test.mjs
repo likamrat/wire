@@ -62,7 +62,7 @@ test("Analyze does not count the same saved model receipt under two different pr
     await day.press("End"); await expect(day).toHaveAttribute("aria-valuetext", /Token count unavailable · 0 of 1 measured$/);
     await expect(cards.getByRole("link", { name: /^Model tokens: No verified token count/ })).toHaveCount(2);
     const measured = cards.filter({ hasText: "invented separate-chat note" }).getByRole("link", { name: /^Model tokens: input/ });
-    await expect(measured).toBeVisible(); await expect.poll(() => tokenPairTotal(measured)).toBe(23);
+    await expect(measured.locator(".token-pair")).toHaveText("Input unavailable · Output 3", { useInnerText: true });
     await cards.filter({ hasText: "invented shipping note" }).getByRole("link", { name: /^Model tokens:/ }).click();
     await expect(page.locator("[data-reader-section=usage]")).toContainText("Different prompts in this chat claim the same model charge.");
     assert.deepEqual((await loadBoardState(context)).evidence, before, "Withholding a disputed reading must not rewrite either retained claim");

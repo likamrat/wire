@@ -756,7 +756,7 @@ test(`Check this chat log ${kind} a saved large Work IQ result`, { timeout: 3000
         if (anotherStep) {
             await page.goto("about:blank"); await restart(); await page.goto(runtime.url); await ready(page); await navigateMain(page, "analyze");
             const counted = page.locator("#activityList").getByRole("link", { name: /^Model tokens: input/ });
-            await expect(counted).toHaveCount(1); await expect.poll(() => tokenPairTotal(counted)).toBe(45);
+            await expect(counted).toHaveCount(1); await expect(counted.locator(".token-pair")).toHaveText("Input unavailable · Output 4", { useInnerText: true });
         }
         const [after] = (await loadBoardState(context)).evidence;
         assert.deepEqual(after.toolCalls, before.toolCalls);
@@ -1690,7 +1690,7 @@ test("Copilot's token records start on for a new source but stay unread until ap
     await later(20000);
     const counted = await tokens(11400);
     assert.match(counted, /Input tokens 11,000 Output tokens 400 Across 2 model requests/);
-    await expect(page.locator("#activityList .usage-chip .token-pair")).toHaveText("Input 1,500 (added) · Output 400");
+    await expect(page.locator("#activityList .usage-chip .token-pair")).toHaveText("Input unavailable · Output 400");
     assert.match(counted, /counted from the Copilot app's own usage records/);
 
     await navigateMain(page, "settings"); await openSourceEditor(page);
@@ -2028,7 +2028,7 @@ test("a delegated charge cannot be credited to a prompt recorded the following d
     await dialog.getByRole("button", { name: "Count 1 interaction", exact: true }).click(); await expect(dialog).toContainText("Tokens counted");
     await dialog.getByRole("button", { name: "Close", exact: true }).click();
     assert.match(await tokens(12300), /Input tokens 11,800 Output tokens 500 Across 3 model requests, including 1 by a sub-agent, counted from the Copilot app's own usage records/);
-    await expect(page.locator("#activityList .usage-chip .token-pair")).toHaveText("Input 2,300 (added) · Output 500");
+    await expect(page.locator("#activityList .usage-chip .token-pair")).toHaveText("Input unavailable · Output 500");
     setChargeTime(previousDay); await later(40000);
     assert.ok((await tokens("Unavailable")).includes(reason));
     const [after] = (await loadBoardState(context)).evidence;
@@ -2656,7 +2656,7 @@ for (const observed of ["while Copilot writes", "read once", "after another exch
         : { ...e, data: { ...e.data, toolCallId: "third-fetch" } })); await refresh();
     await read("Response in progress", "WIRE saw Copilot writing this response at", false);
     await append([{ type: "tool.execution_complete", data: { toolCallId: "third-fetch", success: true } }, receipt("third", 10), ...end]); await refresh();
-    await expect.poll(() => tokenPairTotal(chip())).toBe(140);
+    await expect(chip().locator(".token-pair")).toHaveText("Input unavailable · Output 20", { useInnerText: true });
     await chip().click();
     await expect.poll(() => tokenPairTotal(reader.locator(".usage-headline"))).toBe(140);
 });
