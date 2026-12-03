@@ -15,13 +15,14 @@ const chats = {
     files: { id: "33333333-3333-4333-8333-333333333331", title: "Invented budget files", prompt: "Find the invented budget files." },
     plan: { id: "33333333-3333-4333-8333-333333333332", title: "Invented planning chat", prompt: "Summarize the invented plan." },
     folder: { id: "33333333-3333-4333-8333-333333333333", title: "Invented folder check", prompt: "List the invented shared folder." },
+    stopped: { id: "33333333-3333-4333-8333-333333333334", title: "Invented stopped request", prompt: "Ask about the invented roadmap." },
 };
 const shots = process.env.WIRE_MISSING_RESULT_SHOTS;
 
 // Invented history: a 1.5 MiB result an older collector missed, a result too large to read, a call
 // Copilot never completed and a failure whose error format WIRE can't read.
 function sourceEvents() {
-    const now = Date.now() - 20000, connector = "cc-invented";
+    const now = Date.now() - 60000, connector = "cc-invented";
     const event = (id, type, data, offset) => ({ id, type, data, timestamp: new Date(now + offset).toISOString() });
     const start = (id, tool, args, offset) => event(id, "tool.execution_start", { toolCallId: id.replace("start", "call"),
         toolName: `${connector}-${tool}`, mcpServerName: connector, mcpToolName: tool, arguments: args }, offset);
@@ -41,6 +42,11 @@ function sourceEvents() {
             start("start-4", "fetch", { entityUrls: ["/me/drive/root/children"] }, 2),
             event("end-4", "tool.execution_complete", { toolCallId: "call-4", success: false, error: { code: "failure",
                 message: `MCP server '${connector}': ` + JSON.stringify({ sessionId: "invented", inspection: { state: "invented" } }) } }, 3)],
+        // The person stopped the request 22 seconds into the call; Copilot records the stop, not a completion.
+        [chats.stopped.id]: [session(chats.stopped.id), event("prompt-stopped", "user.message", { content: chats.stopped.prompt }, 1),
+            start("start-5", "ask", { question: "Ask about the invented roadmap." }, 2),
+            event("abort-5", "abort", { reason: "user_initiated" }, 22002),
+            event("turn-end-5", "assistant.turn_end", { turnId: "turn-5" }, 22003)],
     };
 }
 
@@ -96,7 +102,10 @@ test("each call without a usable result says what happened, why and what to do, 
     await expect(problem).toContainText("Nothing changes until you confirm.");
     const look = files.getByRole("button", { name: "Look for these results again" });
     await expect(look).toBeVisible();
-    const plan = card(chats.plan.prompt), folder = card(chats.folder.prompt);
+    const plan = card(chats.plan.prompt), folder = card(chats.folder.prompt), stopped = card(chats.stopped.prompt);
+    await expect(problemOf(stopped)).toContainText("The request was stopped before Call #1 · workiq-ask finished.");
+    await expect(problemOf(stopped)).toContainText("stopped from the chat (user_initiated) 22 seconds after the call started");
+    await expect(stopped.getByRole("button")).toHaveCount(0);
     await expect(problemOf(plan)).toContainText("Copilot didn’t record a result for Call #1 · workiq-ask.");
     await expect(problemOf(plan)).toContainText("There’s nothing more for WIRE to recover.");
     await expect(plan.getByRole("button")).toHaveCount(0);
@@ -107,7 +116,7 @@ test("each call without a usable result says what happened, why and what to do, 
     const capture = async name => { if (shots) await page.screenshot({ path: path.join(shots, name + ".png"), fullPage: false }); };
     for (const theme of ["light", "dark"]) {
         await chooseTheme(page, theme);
-        for (const [name, node] of [["unread", files], ["none", plan], ["failure-marker", folder]]) {
+        for (const [name, node] of [["unread", files], ["none", plan], ["failure-marker", folder], ["stopped", stopped]]) {
             await node.scrollIntoViewIfNeeded();
             if (shots) await node.screenshot({ path: path.join(shots, `card-${name}-${theme}.png`) });
         }

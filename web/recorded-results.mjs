@@ -388,6 +388,7 @@ export function createRecordedResults({ scope = () => null, screen = false } = {
             && typeof value.readToEnd === "boolean" ? value : null;
     }
     function missingResultKind(call) {
+        if (screen && call?.stoppedEvidence?.version === 1 && !call.completionEventId) return "stopped";
         const read = historyRead(call);
         if (read?.oversizedEntries) return "oversized";
         if (read?.unreadableEntries) return "unparsed";
@@ -403,6 +404,14 @@ export function createRecordedResults({ scope = () => null, screen = false } = {
         const read = historyRead(call), one = calls === 1, entries = n => `${n.toLocaleString()} ${n === 1 ? "entry" : "entries"}`;
         const result = one ? "result" : "results", it = one ? "it" : "them";
         switch (missingResultKind(call)) {
+        case "stopped": {
+            const stop = call.stoppedEvidence, seconds = Math.round((Date.parse(stop.at) - Date.parse(call.startedAt)) / 1000);
+            const after = Number.isSafeInteger(seconds) && seconds >= 0 ? ` ${seconds.toLocaleString()} ${seconds === 1 ? "second" : "seconds"} after ${one ? "the call" : "the first call"} started` : "";
+            return { what: `The request was stopped before ${name} finished.`,
+                why: stop.reason === "user_initiated" ? `Copilot recorded that the request was stopped from the chat (user_initiated)${after}, so the tool didn’t return a result.`
+                    : `Copilot recorded that it stopped the request${stop.reason ? ` (${stop.reason})` : ""}${after}, so the tool didn’t return a result.`,
+                next: `There’s no result to recover. To get ${one ? "it" : "them"}, ask Copilot again in that chat.` };
+        }
         case "oversized": return { what: `WIRE couldn’t read the ${result} of ${name}.`,
             why: `This chat’s Copilot history has ${entries(read.oversizedEntries)} over 1 MiB, which WIRE skips during normal collection. The ${result} may be in ${one ? "one of them" : "them"}.`,
             next: `To check, choose Look for ${one ? "this result" : "these results"} again. WIRE rereads this chat’s history for that day and lists what it can restore, up to 4 MiB each. Nothing changes until you confirm.` };
@@ -428,7 +437,7 @@ export function createRecordedResults({ scope = () => null, screen = false } = {
         return joined(missingResultMessage(call, calls === 1 ? "this call" : "these calls", calls));
     }
     function missingResultReason(call) {
-        return { oversized: "Result not read: in a history entry over 1 MiB", unparsed: "Result not read: unparsable history entries",
+        return { stopped: "Request stopped before the tool finished", oversized: "Result not read: in a history entry over 1 MiB", unparsed: "Result not read: unparsable history entries",
             running: "Response still running", none: "Copilot didn’t record a result", reading: "Chat not fully read yet" }[missingResultKind(call)]
             ?? "Completion not recorded";
     }
