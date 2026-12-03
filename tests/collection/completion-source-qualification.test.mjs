@@ -323,7 +323,7 @@ test("after an update that accepts more, ordinary collection restores a saved ca
         ...call, reportedOutcome: "unknown", toolSucceeded: null, completionEventId: null, completedAt: null, durationMs: null })) })),
     importCoverage: initial.importCoverage }));
     const indexFile = path.join(app.context.dataDir, "collector", "index.json"), index = JSON.parse(await fs.readFile(indexFile, "utf8"));
-    assert.equal(index.sources[sourceId].completionQualification, 1);
+    assert.equal(index.sources[sourceId].completionQualification, 2);
     delete index.sources[sourceId].completionQualification;
     await fs.writeFile(indexFile, JSON.stringify(index));
     const before = await fs.stat(app.file);
@@ -331,10 +331,33 @@ test("after an update that accepts more, ordinary collection restores a saved ca
     const { call: restored, reads } = await finish(app);
     assert.deepEqual(restored, collected);
     assert.ok(reads[0].metrics.lastBytesRead >= before.size, "The chat was read again from its start");
-    assert.equal(JSON.parse(await fs.readFile(indexFile, "utf8")).sources[sourceId].completionQualification, 1);
+    assert.equal(JSON.parse(await fs.readFile(indexFile, "utf8")).sources[sourceId].completionQualification, 2);
     // Once is enough: an unchanged chat is not read again, even if a call were still without a result.
     assert.equal((await app.collector.collectNow()).metrics.lastBytesRead, 0);
     assert.deepEqual((await fs.stat(app.file)).mtimeMs, before.mtimeMs);
+});
+
+// As on two real Oct chats: a saved blob call whose result an older reader skipped, now older than the collection window.
+test("after an update, ordinary collection restores a saved call from before the collection window once, with no Check or Confirm", async t => {
+    const app = await installation(t, newerCopilot(sourceEvents({ server: "cc-invented", ago: 10 * 86400000 })), { managed: true });
+    const { call: collected } = await finish(app);
+    assert.equal(collected.reportedOutcome, "succeeded");
+    await app.collector.configure({ ...app.config, approved: true, enabled: false, windowDays: 7, pollSeconds: 5 });
+    assert.deepEqual((await finish(app)).call, collected, "Collection keeps the saved call after the window moves");
+    await app.collector.close();
+    const initial = await loadBoardState(app.context);
+    await replaceEvidence(app.context, records => ({ records: records.map(record => ({ ...record, toolCalls: record.toolCalls.map(({ failureEvidence: _f, ...call }) => ({
+        ...call, reportedOutcome: "unknown", toolSucceeded: null, completionEventId: null, completedAt: null, durationMs: null })) })),
+    importCoverage: initial.importCoverage }));
+    // An older WIRE marked the chat checked because it rechecked only calls inside the window.
+    const indexFile = path.join(app.context.dataDir, "collector", "index.json"), index = JSON.parse(await fs.readFile(indexFile, "utf8"));
+    index.sources[sourceId].completionQualification = 1;
+    await fs.writeFile(indexFile, JSON.stringify(index));
+    await app.restart();
+    const { call: restored, state } = await finish(app);
+    assert.deepEqual(restored, collected);
+    assert.deepEqual(state.evidence.map(record => record.scenarioId), initial.evidence.map(record => record.scenarioId), "Nothing is added from those dates");
+    assert.equal((await app.collector.collectNow()).metrics.lastBytesRead, 0, "The chat is read again only once");
 });
 
 test("Check chats for missing calls reads an app chat's saved calls past 32 MiB in continued steps", { timeout: 120000 }, async t => {

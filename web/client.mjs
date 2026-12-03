@@ -12021,6 +12021,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     // A prompt WIRE couldn't read a sender for is a WIRE problem, shown with the shared problem message, never a third sender.
     function senderProblemNote(className, prompt, scenario) {
         const problem = authorship.senderProblem(prompt, { deleted: scenario?.chatState === "deleted",
+            inactiveDisposition: scenario?.collectionInactive === true ? scenario.currentSourceDisposition ?? "inactive" : null,
             legacySnapshot: scenario?.isLegacy === true, collectedCopy: typeof scenario?.collectedCopy?.scenarioId === "string" });
         const note = ux.problemMessage({ what: problem.what, why: problem.why, next: problem.next, tone: "warning" });
         note.classList.add(className);

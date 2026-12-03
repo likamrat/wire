@@ -447,10 +447,13 @@ metadata.
   parser limit establishes a failure, timeout or returned API outcome.
 - When an update lets WIRE read or match results it used to refuse
   (`COMPLETION_QUALIFICATION_VERSION`), ordinary collection reads each whole
-  chat that still has a Work IQ call without a result in the collection window
-  again from its start, once, within its usual read budget. Results it can now
-  use are recorded without **Check chats for missing calls**; nothing else
-  changes. A chat over the 64 MiB history window isn't reread this way.
+  collected chat that still has a saved Work IQ call without a result again
+  from its start, once, within its usual read budget. The call's age doesn't
+  matter: version 2 extends this to calls saved before the collection window,
+  which version 1 skipped. Only a call WIRE already saved can take a result, so
+  nothing else from before the window is added. Results it can now use are
+  recorded without **Check chats for missing calls**; nothing else changes. A
+  chat over the 64 MiB history window isn't reread this way.
 - Installing this reader doesn't rewrite already-consumed historical
   completions.
 
@@ -1145,7 +1148,10 @@ WIRE defect (`creator-kickoff-v1`).
   reopened. A prompt whose original is no longer available stays a defect.
   With **Include archived chats** on, archived chats are rechecked like
   active ones. A deleted chat can't be read again, so its card and reader say
-  its sender can't be rechecked.
+  its sender can't be rechecked. A chat WIRE no longer collects (Copilot no
+  longer links it to a workspace, or it no longer runs on this computer)
+  isn't read either; the card and reader say so and why, instead of promising
+  a recheck.
 - An HTTP request from WIRE's own network check in Settings runs only after a
   person confirms it, and no Copilot prompt started it. Its interaction is a
   **Human prompt** (`wire-settings-action`), including a copy saved before WIRE

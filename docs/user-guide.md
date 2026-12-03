@@ -293,8 +293,9 @@ To list them all, open **Filters** and choose **No result recorded** under
 these N results again** only where looking again can help.
 
 When an update lets WIRE read results it couldn't before, collection reads
-each chat that still has a call without a result in your collection window
-again, once, and fills in the results it can now use. You don't need to run a
+each chat it collects that still has a call without a result again, once,
+whatever the call's date, and fills in the results it can now use. It adds no
+other activity from before your collection window. You don't need to run a
 check or confirm anything. A chat whose history is over 64 MiB isn't reread
 this way.
 
@@ -707,8 +708,9 @@ saved it and the original chat is still available, WIRE rechecks it
 automatically while collection is on, follow-up messages included; you don't
 need to do anything. With **Include archived chats** on, that includes chats
 you archived in Copilot. A chat you deleted in Copilot can't be read again, so
-the card says its sender can't be rechecked. Otherwise WIRE counts it as a
-defect to fix.
+the card says its sender can't be rechecked. The same applies to a chat WIRE no
+longer collects, for example one Copilot no longer links to a workspace; the
+card says why. Otherwise WIRE counts it as a defect to fix.
 
 ### Archived and deleted chats
 

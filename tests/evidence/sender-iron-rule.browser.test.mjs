@@ -89,11 +89,14 @@ test("archived and deleted chats are labeled on the card and in the reader; only
         userPrompt: { text: `Invented request ${id}.`, status: "full", sourceEventId: `event-${id}`, sourceTimestamp: "2026-10-06T12:00:00.000Z",
             authorship: { actor: "unknown", basis: "unsupported-source" }, authorshipVersion: 10 }, followUpPrompts: [] });
     const archived = "aaaaaaaa-0000-4000-8000-000000000001", active = "bbbbbbbb-0000-4000-8000-000000000002", deleted = "cccccccc-0000-4000-8000-000000000003";
+    // As on a real chat Copilot still lists but no longer links to a workspace: WIRE no longer collects it.
+    const unlinked = "dddddddd-0000-4000-8000-000000000004";
     const cleanups = [], app = await searchFixture({ after: fn => cleanups.push(fn) },
-        { records: [copy("archived", archived), copy("active", active), copy("deleted", deleted)], reply: false });
+        { records: [copy("archived", archived), copy("active", active), copy("deleted", deleted), copy("unlinked", unlinked)], reply: false });
     await replaceEvidence(app.context, records => ({ records, importCoverage: { dynamic: { counts: { skippedByLimit: 0 } }, counts: { includedSessions: 2, includedProjects: 1 },
         roster: [{ sessionId: archived, eligible: true, disposition: "included", archivedAt: "2026-10-05T09:00:00.000Z" },
-            { sessionId: active, eligible: true, disposition: "included", archivedAt: null }] } }));
+            { sessionId: active, eligible: true, disposition: "included", archivedAt: null },
+            { sessionId: unlinked, eligible: false, disposition: "unmapped-workspace-session", archivedAt: null }] } }));
     const browser = await chromium.launch();
     t.after(async () => { await browser.close(); for (const cleanup of cleanups.reverse()) await cleanup(); });
     const page = await browser.newPage({ viewport: { width: 1440, height: 1100 }, locale: "en-US", timezoneId: "UTC" });
@@ -102,12 +105,15 @@ test("archived and deleted chats are labeled on the card and in the reader; only
     // Off by default: archived and deleted chats are hidden in every collection scope, not removed.
     await page.goto(app.runtime.url + "#analyze?scope=all");
     await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
-    await expect(page.locator("#activityList .activity-card")).toHaveCount(1);
+    await expect(page.locator("#activityList .activity-card")).toHaveCount(2);
     await expect(card("Invented request active.")).toHaveCount(1);
+    const notCollected = "WIRE no longer collects this chat because Copilot no longer links it to a workspace, so it can't check it again.";
+    await expect(card("Invented request unlinked.").locator(".problem-message")).toContainText(notCollected);
+    await expect(card("Invented request unlinked.").locator(".problem-message")).not.toContainText("rechecks");
     await updateBoardState(app.context, state => { state.chatVisibility = { archived: true, deleted: true }; state.evidenceRevision++; });
     await page.reload();
     await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
-    await expect(page.locator("#activityList .activity-card")).toHaveCount(3);
+    await expect(page.locator("#activityList .activity-card")).toHaveCount(4);
     const rechecks = "WIRE rechecks it against the original chat automatically while collection is on.";
     const gone = "This chat was deleted in the Copilot app, so WIRE can't check it again. Nothing in WIRE can change this.";
     await expect(card("Invented request archived.").locator(".card-metadata .chat-state-tag")).toHaveText("Archived chat");
@@ -128,6 +134,9 @@ test("archived and deleted chats are labeled on the card and in the reader; only
     await expect(reader.locator(".reader-source .chat-state-tag")).toHaveText("Deleted chat");
     await expect(reader.locator(".reader-chat-state")).toHaveText("This chat was deleted from the Copilot app. WIRE kept what it had already collected but can't read the chat again.");
     await expect(reader.locator(".reader-section-toggle .reader-chat-state-tag")).toHaveText("Deleted chat");
+    await page.keyboard.press("Escape");
+    await card("Invented request unlinked.").locator(".request-card-open").click();
+    await expect(reader.locator(".reader-sender-problem")).toContainText(notCollected);
     assert.doesNotMatch(await page.locator("body").innerText(), thirdSender);
 });
 
