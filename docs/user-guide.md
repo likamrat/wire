@@ -461,7 +461,7 @@ workiq-fetch**. In this example, the first mail fetch timed out and the second c
 The card shows the recorded reason under **Problem**; the reader adds WIRE's
 interpretation of the timeout.
 
-![An interaction card with a 747-character prompt, model tokens of 6,100 input and 800 output, and the timeout for call 1 under Open Call #1 · workiq-fetch. The reader shows the recorded reason, WIRE's interpretation and the completed call 2.](images/interaction.png)
+![An interaction card with a 747-character prompt, model tokens of 5,980 input and 800 output, and the timeout for call 1 under Open Call #1 · workiq-fetch. The reader shows the recorded reason, WIRE's interpretation and the completed call 2.](images/interaction.png)
 
 ### Calls and results
 
@@ -533,7 +533,7 @@ does not restore previously omitted replies.
 ### Tokens and returned text
 
 Alongside **Tools** and **Targets**, **Model tokens** shows one line, for
-example `Input 6,100 · Output 800`.
+example `Input 5,980 · Output 800`.
 
 - **Input** is what this prompt brought into the conversation, counted once:
   your message and what Copilot attached to it, Work IQ and other tool
@@ -558,7 +558,7 @@ The card can also show **Response in progress**, **No count yet** or
 **No verified token count for this prompt**. Hover or focus the value for its
 meaning, and select it for the known reason.
 
-![The card's Model tokens shows Input 6,100 · Output 800. Beside it, the reader's Token usage lists the input by source, what isn't counted, the output split into final answer and working steps, and a link to How to read token numbers.](images/interaction-tokens.png)
+![The card's Model tokens shows Input 5,980 · Output 800. Beside it, the reader's Token usage lists the input by source, what isn't counted, the output split into final answer and working steps, and a link to How to read token numbers.](images/interaction-tokens.png)
 
 
 **Response in progress** means WIRE saw Copilot writing the response when it
