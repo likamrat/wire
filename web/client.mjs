@@ -749,6 +749,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     const requestContext = createRequestContext();
     const callInvestigation = createCallInvestigation(requestContext.compare);
     let detailOwner = "page";
+    const missingTokenChips = new Set();
     let collection, collectionSettings, sourceSettings, firstConnection, recorderUI, accountUI, accountProfile, microsoftProfile, collectionBusy = false, collectionReadError = "", collectionReadReason = "", connectionNeedsSnapshot = false, pollTimer, pageInactive = false;
     const privateObjectUrls = new Set();
     function privateObjectUrl(bytes) {
@@ -6790,6 +6791,9 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             const u = scenario.usage, input = u && u.total - u.tokens.output, progress = !u ? scenario.usageProgress : null;
             const writing = progress?.state === "writing", seen = progress?.state === "seen", clock = progress ? time.formatTime(progress.at, workspaceState.scope.timeContext) : "";
             const label = u ? "" : writing ? "Response in progress" : seen ? "No count yet" : "No verified token count for this prompt";
+            // Offer a check only when the reader will show one for this prompt.
+            const offersCheck = () => !u && !progress && sourceCollection.copilotOnly && Boolean(collectionSettings?.chatLogControl(scenario)?.label);
+            const check = offersCheck();
             const link = open(label, "usage", target, "card-evidence-link usage-chip" + (u ? "" : progress ? " usage-pending" : " usage-missing"));
             const k = scenario.usageSubagentCalls, t = u && assessmentFactories.promptAnswer(scenario);
             // The prompt/answer pair leads; the summed work of every model request stays a labeled secondary line.
@@ -6797,14 +6801,21 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             const help = u ? `Model tokens for this prompt\nPrompt tokens: Copilot counts tokens per model request, not per prompt, so there's no prompt count.\nAnswer tokens: ${t.answerShort}\nThe line below adds up all model requests behind this response, mostly re-read context. Select for details.`
                 : writing ? `Response in progress\nWIRE saw Copilot writing this response at ${clock}, when it last checked. WIRE checks its token count after the response ends.`
                 : seen ? `No count yet\nWIRE last saw Copilot writing this response at ${clock} and hasn't seen it end. There's no token count to show yet.`
-                : "No verified token count\nWIRE couldn't verify the model token total for this prompt. This is not a measured zero. Select to see why and whether a check can find it.";
+                : "No verified token count\nWIRE couldn't verify the model token total for this prompt. This is not a measured zero. Select to see why.";
             // Say what opening the reader shows; an unlabeled arrow doesn't.
-            const next = u ? "See how these were counted" : progress ? "See details" : "See why and what to check";
+            const next = u ? "See how these were counted" : progress ? "See details" : check ? "See why and what to check" : "See why";
             link.setAttribute("aria-label", u ? `Model tokens: prompt tokens, ${t.cardPrompt}; answer tokens, ${typeof t.cardAnswer === "number" ? count(t.cardAnswer) : t.cardAnswer}. ${processing}. ${next}`
                 : `Model tokens: ${label}. ${next}`);
             link.setAttribute("aria-description", help);
-            const action = el("span", "usage-chip-line usage-chip-action");
-            action.append(el("span", "", next), ux.icon("forward"));
+            const action = el("span", "usage-chip-line usage-chip-action"), actionText = el("span", "", next);
+            action.append(actionText, ux.icon("forward"));
+            // Settings can report later whether this prompt has a check; the card follows the reader.
+            if (!u && !progress) missingTokenChips.add(() => {
+                if (!link.isConnected) return false;
+                const words = offersCheck() ? "See why and what to check" : "See why";
+                setText(actionText, words); link.setAttribute("aria-label", `Model tokens: ${label}. ${words}`);
+                return true;
+            });
             const body = el("span", "usage-chip-body");
             const pair = u && assessmentFactories.cardTokens(el, t);
             if (u) body.append(pair,
@@ -10455,7 +10466,10 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         setText($("collectionCoveragePending"), c?.pending
             ? `${count(c.pending)} ${c.pending === 1 ? "chat is" : "chats are"} awaiting or still importing history; some may already be readable.` : "");
         $("collectionCoveragePending").hidden = Boolean(nativeControl) || !c?.pending;
-        if (collectionSettings.receive(status, publication)) syncReaderChatCheck?.();
+        if (collectionSettings.receive(status, publication)) {
+            syncReaderChatCheck?.();
+            for (const refresh of missingTokenChips) if (!refresh()) missingTokenChips.delete(refresh);
+        }
         if (sourceCollection.controlsActive) sourceSettings?.receive(status.sourceAware, publication);
         if (sourceCollection.active) {
             const native = workspaceState.evidence?.nativeRead;

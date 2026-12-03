@@ -91,6 +91,13 @@ function toolTokenFields(call) {
     return [["Tool operation tokens",usage], ...(request ? [["Requesting model call", model]] : []), ["Returned text", Number.isSafeInteger(call.returnedTextBytes) && call.returnedTextBytes >= 0
         ? textSize(call.returnedTextBytes) : "Size unavailable"]];
 }
+// With no saved reason, say what the record itself shows and which possibilities that leaves open.
+function unrecordedReason(scenario, formatTime) {
+    if (!scenario?.userPrompt?.sourceEventId) return "This saved record doesn't keep its prompt's original chat entry, so WIRE can't match Copilot's per-request token records to it.";
+    if (!scenario.toolCalls?.length) return "WIRE counts model tokens only for prompts that started a Work IQ call, and this one didn't.";
+    const saved = Number.isFinite(Date.parse(scenario.capturedAt)) ? ` on ${formatTime(scenario.capturedAt)}` : "";
+    return `WIRE saved this interaction${saved} with no model token records and no reason. Either WIRE read it before it counted tokens, or the chat log had no per-request token records for it, as in older Copilot versions.`;
+}
 function usageReading(el, host, scenario, formatTime, callLabel, resolveName = modelName, problem = null) {
     // The reader passes the shared problem-message shape; other callers get the same parts as plain text.
     const limit = (parts, tone = "neutral") => problem ? problem({ ...parts, tone })
@@ -132,7 +139,7 @@ function usageReading(el, host, scenario, formatTime, callLabel, resolveName = m
         else {
             // The reader replaces "next" with a scoped check when one is offered for this prompt.
             const message = limit({ what: "WIRE has no verified token count for this prompt.",
-                why: reasons[scenario?.usageGap] ?? "WIRE didn't record why.", next: "Nothing in WIRE can add a count for this prompt now." }, "unknown");
+                why: reasons[scenario?.usageGap] ?? unrecordedReason(scenario, formatTime), next: "Nothing in WIRE can add a count for this prompt now." }, "unknown");
             if (problem) message.dataset.usageGap = scenario?.usageGap ?? "";
             host.append(message);
         }

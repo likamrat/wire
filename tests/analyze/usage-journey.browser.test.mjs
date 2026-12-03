@@ -233,7 +233,7 @@ test("Token usage keeps recorded zero distinct from an unmeasured period", async
     await page.goto(runtime.url);
     const chip=text=>page.locator("#activityList article").filter({hasText:text}).locator(".usage-chip");
     await expect(chip("Zero reading")).toHaveText("Prompt tokens: Copilot doesn't report these Answer tokens: the saved history doesn't show which request wrote it 1 model request: 0 input, 0 output See how these were counted");
-    await expect(chip("Recent question")).toHaveText("No verified token count for this prompt See why and what to check");
+    await expect(chip("Recent question")).toHaveText("No verified token count for this prompt See why");
     await page.goto(runtime.url+"reports");await page.locator('#workspace[aria-busy="false"]').waitFor();
     await chooseTheme(page,"dark");
     const read=async()=>{
@@ -563,7 +563,7 @@ for (const [frontend,width] of [["react",1360],["bundled",390]]) test(`${fronten
         }
         await expect(listControl).toHaveText(label);
         await expect(prompts(page)).toHaveText(order);
-        if (label==="Most tokens") await expect(page.locator("#activityList article .usage-chip")).toHaveText(["Prompt tokens: Copilot doesn't report these Answer tokens: the saved history doesn't show which request wrote it 1 model request: 30,000 input, 3,000 output See how these were counted","Prompt tokens: Copilot doesn't report these Answer tokens: 1,000 2 model requests: 28,000 input, 2,000 output See how these were counted","Prompt tokens: Copilot doesn't report these Answer tokens: the saved history doesn't show which request wrote it 1 model request: 11,000 input, 1,000 output See how these were counted","No verified token count for this prompt See why and what to check"]);
+        if (label==="Most tokens") await expect(page.locator("#activityList article .usage-chip")).toHaveText(["Prompt tokens: Copilot doesn't report these Answer tokens: the saved history doesn't show which request wrote it 1 model request: 30,000 input, 3,000 output See how these were counted","Prompt tokens: Copilot doesn't report these Answer tokens: 1,000 2 model requests: 28,000 input, 2,000 output See how these were counted","Prompt tokens: Copilot doesn't report these Answer tokens: the saved history doesn't show which request wrote it 1 model request: 11,000 input, 1,000 output See how these were counted","No verified token count for this prompt See why"]);
         assert.equal(page.url(),scope); assert.equal(await page.locator("#activityListSummary").innerText(),summary);
         await expect(page.locator("#analyzeUsage").getByRole("slider")).toHaveAccessibleDescription("75,000 tokens in this period. 3 of 4 interactions measured.");
         assert.deepEqual(await layout(page),initialLayout);
@@ -721,7 +721,7 @@ for (const [frontend,width] of [["react",1360],["bundled",390]]) test(`${fronten
     await expect(cards.first()).toContainText("Draft next steps");
     await selectActivityOption(page,"activityUsageSort","recent");
     const missing=cards.filter({hasText:"Search for notes"});
-    await expect(missing.locator(".usage-chip")).toHaveText("No verified token count for this prompt See why and what to check");
+    await expect(missing.locator(".usage-chip")).toHaveText("No verified token count for this prompt See why");
     await missing.locator(".request-card-open").first().click();
     const missingJump=page.getByRole("navigation",{name:"In this interaction"}).getByRole("button",{name:"Tokens",exact:true});
     await missingJump.scrollIntoViewIfNeeded();await missingJump.click();
