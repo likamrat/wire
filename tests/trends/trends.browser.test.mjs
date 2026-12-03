@@ -638,6 +638,58 @@ test("reach, call-share and count bars use their chart scale while selected tool
     await check(["1"], [25]);
 });
 
+test("maximized prompt-size coverage follows the same originals as View evidence", async t => {
+    const human = ["Find the draft.", "Which caf\u00e9 notes should we send to the editor?",
+        "List the decisions in the latest review and group the remaining questions by owner."];
+    const prompts = ["Review yesterday's draft.", "Only the start", ...human, "Find notes.", "Read notes.", "List notes."];
+    const records = currentRecords().slice(-prompts.length);
+    for (const [i, record] of records.entries()) {
+        const actor = i < 5 ? "user" : "agent";
+        Object.assign(record.userPrompt, { text: prompts[i],
+            status: i === 1 ? "partial" : "full", authorship: { actor, basis: actor === "user" ? "source-user" : "source-agent" } });
+    }
+    const { page } = await setupAllCharts(t, false, { records });
+    await chooseTheme(page, "light");
+    const maximize = page.getByRole("button", { name: "Maximize Prompt size", exact: true });
+    await maximize.click();
+    const panel = page.locator('.trends-panel[data-family="prompt-size"]');
+    const caption = panel.locator(".trends-point-scope > span:not([aria-hidden])");
+    const evidence = panel.getByRole("button", { name: "View evidence" });
+    const originals = page.getByRole("dialog").locator(".trends-evidence-context");
+    await expect(caption).toHaveText("Shown series · kB · 6 of 6 prompts measured");
+    const showAgent = panel.getByRole("checkbox", { name: "Show Agent", exact: true });
+    await showAgent.uncheck();
+    await expect(caption).toHaveText("Shown series · kB · 3 of 3 prompts measured");
+    await showAgent.check();
+    await panel.getByRole("button", { name: /Human, 47 bytes$/ }).press("Enter");
+    await expect(caption).toHaveText("Human · kB · 3 of 3 prompts measured");
+    await expect(page.locator(".trends-inspection-caption")).toContainText("6 of 6 prompts measured");
+    await expect(page.locator('.trends-value-row[data-selected="true"] .trends-value')).toHaveText("47 bytes");
+    await evidence.click();
+    assert.deepEqual((await originals.allTextContents()).sort(), [...human].sort());
+    await originals.filter({ hasText: human[1] }).click();
+    await expect(page.locator("#contextSidebar .prompt-size-value")).toHaveText("46 characters (47 bytes)");
+    await page.goBack();
+    await expect(evidence).toBeFocused();
+
+    await chooseTheme(page, "dark");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await selectMode(page, "characters");
+    await expect(page.locator('.trends-value-row[data-selected="true"] .trends-value')).toHaveText("46 characters");
+    const showHuman = panel.getByRole("checkbox", { name: "Show Human", exact: true });
+    await showHuman.uncheck();
+    await expect(caption).toHaveText("Human (hidden) · Characters · 3 of 3 prompts measured");
+    await evidence.click();
+    assert.deepEqual((await originals.allTextContents()).sort(), [...human].sort());
+    await page.keyboard.press("Escape");
+    await expect(evidence).toBeFocused();
+    await showHuman.check();
+    await panel.getByRole("button", { name: /Human, 25 characters$/ }).press("Enter");
+    await expect(caption).toHaveText("Human · Characters · 1 of 2 prompts measured; 1 partial");
+    await page.getByRole("button", { name: "Back to all charts" }).click();
+    await expect(maximize).toBeFocused();
+});
+
 test("author, overlapping service/model, error, timing and calendar marks open only their supporting calls", { timeout: 60000 }, async t => {
     const { page } = await setupAllCharts(t, false, { records: measureRecords() });
     await dates(page, "2026-08-01", "2026-08-01");

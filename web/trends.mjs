@@ -975,10 +975,10 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
         return { from, to, partial, label: `Week ${dates(from, to)}`,
             detail: `${number(day.values.rhythm[0].eligible)} ${day.values.rhythm[0].eligible === 1 ? "call" : "calls"} on selected dates ${dates(selectedFrom, selectedTo)}${partial ? " (partial week)" : ""}` };
     }
-    function dayScope(day, card) {
+    function dayScope(day, card, values = day.values[card.id]) {
         const usage = day.usagePopulation ?? day.values.usage?.[0];
         const scope = card.id === "usage" ? (usage.eligible ? usageCoverage(usage) : missingTokens(day,{...usage,id:data.usageQuestion === "all" ? "usage" : null}))
-            : card.id === "prompt-size" ? sizeCoverage(day.values[card.id]) : card.id === "timing" ? timingScope(day)
+            : card.id === "prompt-size" ? sizeCoverage(values) : card.id === "timing" ? timingScope(day)
             : ["authors", "models", "problems"].includes(card.id) || card.mode === "reach" ? `${day.interactions} interactions` : `${day.calls} calls`;
         const measure = card.id === "timing" ? "" : `${families[card.id].modes.find(([id]) => id === card.mode)[1]} · `;
         if (card.id === "rhythm" && card.mode === "share") {
@@ -987,21 +987,21 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
         }
         return `${measure}${scope}`;
     }
-    function pointScope(day, card, label, hidden = false) {
-        return `${label ?? "Call activity"}${hidden ? " (hidden)" : ""} · ${dayScope(day, card)}`;
+    function pointScope(label, scope, hidden = false) {
+        return `${label}${hidden ? " (hidden)" : ""} · ${scope}`;
     }
     function paintPoint(card) {
         const day = selectedDay(card), source = viewData(card);
-        const selected = day.values[card.id].find(value => value.id === card.selection?.id);
+        if (!allCharts && !card.selection) { card.point.hidden = true; return; }
+        const {values, ids} = readingEvidence(day, card);
+        const selected = card.selection?.id ? values[0] : null;
         if (!allCharts) {
-            card.point.hidden = !card.selection;
-            if (!card.selection) return;
-            const {ids} = readingEvidence(day,card);
+            card.point.hidden = false;
             const unit = ["authors", "models", "problems"].includes(card.id) || card.mode === "reach" ? "interaction" : "call";
             let measure = quantity(ids.size,"matching call");
             if (selected) {
                 if (card.id === "usage") measure = selected.total === null ? missingTokens(day,selected) : `${valueText(selected, card)} · ${usageCoverage(selected)}`;
-                else if (card.id === "prompt-size") measure = `${valueText(selected,card)} · ${sizeCoverage([selected])}`;
+                else if (card.id === "prompt-size") measure = `${valueText(selected,card)} · ${sizeCoverage(values)}`;
                 else if (card.id === "timing") measure = day.timedCalls ? `${valueText(selected, card)} · ${timingScope(day)}` : timingScope(day);
                 else if (card.mode === "count") measure = quantity(selected.count,card.id === "problems" ? "affected interaction" : unit);
                 else {
@@ -1023,7 +1023,8 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
         card.point.hidden = !source.totals.calls; card.evidence.firstChild.textContent = "View evidence";
         card.point.classList.toggle("trends-inspection-heading", family === card.id);
         scrub(card.pointDate); card.pointDate.append(doc.createTextNode(axisDate(day.date)));
-        scrub(card.pointText); card.pointText.append(doc.createTextNode(pointScope(day, card, selected?.label ?? "Shown series", selected && !shown(selected, card))));
+        scrub(card.pointText); card.pointText.append(doc.createTextNode(pointScope(
+            selected?.label ?? "Shown series", dayScope(day, card, values), selected && !shown(selected, card))));
         // Reserve the available subject labels before selection, so selecting long
         // source names never resizes this chart or shifts the widgets beneath it.
         const key = `${acceptedKey}:${card.mode}`;
@@ -1032,11 +1033,11 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
             const largest = source.days.reduce((a, b) => a.calls + a.interactions > b.calls + b.interactions ? a : b);
             const labels = ["Shown series", ...source.definitions[card.id].map(value => value.label)];
             const texts = card.id === "rhythm" && card.mode === "share"
-                ? [...new Set(source.days.map(day => pointScope(day, card)))]
-                : labels.map(label => pointScope(largest, card, label, true));
+                ? [...new Set(source.days.map(day => pointScope("Call activity", dayScope(day, card))))]
+                : labels.map(label => pointScope(label, dayScope(largest, card), true));
             for (const text of texts) card.pointSpace.append(el("span", "", text));
         }
-        card.evidence.disabled = !readingEvidence(day,card).ids.size;
+        card.evidence.disabled = !ids.size;
         if (family === card.id) card.pointActions.append(exactButton);
     }
     function paintInspection() {
