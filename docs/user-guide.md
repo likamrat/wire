@@ -17,6 +17,7 @@ Windows, see [platform setup](development.md#windows-wsl-and-linux).
   [token usage](#token-usage), [Guide](#analyze-guide), [homepage layout](#homepage-layout)
 - [Inspect an interaction](#inspect-an-interaction): [calls and results](#calls-and-results),
   [tokens](#tokens-and-returned-text), [token numbers](#how-to-read-token-numbers), [prompt sender](#prompt-sender),
+  [archived and deleted chats](#archived-and-deleted-chats),
   [reader size](#resize-or-maximize-the-reader), [hide and restore cards](#hide-and-restore-cards)
 - [Trends](#trends): [period and activity](#choose-the-period-and-activity),
   [measures](#read-the-measures), [compare two measures](#compare-two-measures),
@@ -710,7 +711,8 @@ defect to fix.
 
 ### Archived and deleted chats
 
-By default WIRE leaves out chats you archived or deleted in the Copilot app.
+By default WIRE leaves out chats you archived or deleted in the Copilot app,
+including activity it collected from them earlier, and also after an update.
 To include them, open **Settings** > **Sources** and, under **Schedule**, turn
 on **Include archived chats**, **Include deleted chats** or both, then save.
 
@@ -729,7 +731,9 @@ on **Include archived chats**, **Include deleted chats** or both, then save.
   showing nothing.
 - Turning a switch off hides that activity everywhere, including totals,
   Search and new reports. Nothing is removed, and turning it back on brings it
-  back. Saved reports stay as they are.
+  back. Saved reports stay as they are. A report draft with hidden activity
+  names the switch and can't be prepared until you turn it on; see
+  [Keep interactions in a draft](reporting.md#keep-interactions-in-a-draft).
 
 An active chat has no label. See
 [Archived and deleted chats](collection.md#archived-and-deleted-chats).
