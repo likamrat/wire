@@ -53,8 +53,6 @@ body:has(#appUpdateFence[open]) #appUpdateNotice,body:has(#workspace:not([hidden
 }
 @media(prefers-reduced-motion:reduce) {
  #appUpdateNotice,#appUpdateNotice[inert] {transition:none;transform:none}
- #appUpdateNotice[data-fading][inert] {transition:opacity 400ms ease-out,height 0s 400ms,padding-block 0s 400ms,margin-block 0s 400ms,
-  border-block-width 0s 400ms,visibility 0s linear 400ms,display 0s linear 400ms allow-discrete}
 }
 .app-update-copy p {margin:.25em 0 0;color:var(--muted)}
 .app-update-copy strong {display:block}

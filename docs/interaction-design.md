@@ -1164,8 +1164,8 @@ update result and the time of the last successful check when known.
   the tab is visible and keyboard focus is outside it. The pointer doesn't hold
   it, because after Update in the notice it rests where this one appears. X still
   closes it at once. In the page flow on narrow screens its space closes after
-  the fade. Reduced motion keeps the fade without any movement. While WIRE is
-  still checking, the notification for the same
+  the fade. With reduced motion it disappears at the same time without a fade
+  or movement. While WIRE is still checking, the notification for the same
   release stays in place and keeps focus; only the check's answer can change or
   withdraw it. Choosing Update then starts the update once the check confirms
   the same release.

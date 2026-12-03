@@ -1032,7 +1032,7 @@ test("WIRE updated fades out by itself once read, waits while focused, and X sti
     await expect(notice.getByRole("status")).toHaveText("WIRE updated to v1.2.0", { useInnerText: true, timeout: 15000 });
     await dismiss.click();
     await expect(notice).toBeHidden({ timeout: 1000 });
-    // Reduced motion keeps the fade but never slides.
+    // Reduced motion removes it at the same time, without a fade or movement.
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.reload();
     await expect(notice.getByRole("status")).toHaveText("WIRE updated to v1.2.0", { useInnerText: true, timeout: 15000 });
@@ -1040,7 +1040,7 @@ test("WIRE updated fades out by itself once read, waits while focused, and X sti
     const box = await notice.boundingBox();
     await page.mouse.move(box.x + box.width / 3, box.y + box.height / 2);
     await expect(notice).toHaveAttribute("data-fading", "", { timeout: updatedNoticeMs + 2000 });
-    assert.equal(await notice.evaluate(box => getComputedStyle(box).transform), "none");
+    assert.deepEqual(await notice.evaluate(box => [getComputedStyle(box).transform, getComputedStyle(box).opacity]), ["none", "0"]);
     await expect(notice).toBeHidden();
 });
 
