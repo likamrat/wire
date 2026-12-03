@@ -1,0 +1,18 @@
+# Reading `wire_compare_periods`
+
+| Field | Use it for |
+|---|---|
+| `baseline.totals`, `later.totals` | Calls, succeeded, failed and no result per period. |
+| `comparison.outcomes.change` | Change in each outcome share, in **percentage points** (`deltaUnit`). |
+| `comparison.outcomes.*.binaryOutcomeCoverage` | How many calls had a recorded success or failure. Below 100%, rates exclude unknown results. Say so. |
+| `comparison.outcomes.overlap` | Calls counted in both periods. Normally 0; a nonzero value means overlapping dates. |
+| `comparison.matchingCallTiming` | Median call duration per period, with `status`. If the status isn't `comparable`, don't compare timing. |
+| `baseline.topGroups`, `later.topGroups` | The busiest groups per period, with their own success rates. |
+| `*.changeSummary` | Interactions in the period and how many were affected by an issue. |
+| `resultComparison` | Changes in recorded result facts. `status` other than `available` means not comparable. |
+
+Wording:
+
+- "Success rose from 91.1% (113 of 124) to 94.9% (112 of 118), up 3.8 percentage points."
+- Never say "up 4%" for a percentage-point change.
+- When a group appears in only one period, say it was absent, not "dropped to zero", unless WIRE shows zero calls.

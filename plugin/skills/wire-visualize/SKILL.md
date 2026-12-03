@@ -1,0 +1,30 @@
+---
+name: wire-visualize
+description: Use when presenting WIRE numbers to the user, or when they ask to see, show, chart or plot Work IQ activity, trends, failures or comparisons.
+---
+
+# Present WIRE results
+
+Every WIRE answer has three layers, in this order:
+
+1. **Highlights:** 2–4 bullets with WIRE's numbers, the period and the time zone.
+2. **One visual** that makes the main point easier to see (below).
+3. **Explanation, evidence links and limits:** what WIRE can't show.
+
+## Choose the visual for the place you're running
+
+| You have the `open_canvas` tool (GitHub Copilot app) | You don't (Copilot CLI) |
+|---|---|
+| Draw an inline chart with a fenced `chart` block (format in [chart-format.md](references/chart-format.md)). | Draw a compact Markdown table: at most 8 rows, aligned numbers. |
+| Then open the matching WIRE view beside the chat: `open_canvas` with canvasId `wire` and input `{ "view": "<wireView>" }`. | Then give the matching `wireUrl` as a link. |
+
+Open the canvas only when the user asked to see something or the view adds what chat can't show, such as the evidence for one interaction. Open it once per answer, never in a loop.
+
+Pick the chart from the question, not from the data you happen to have. See [chart-recipes.md](references/chart-recipes.md).
+
+## Rules for the numbers
+
+- Plot only values a WIRE tool returned. Never interpolate missing days or estimate partial ones; mark today as incomplete when `complete` is false.
+- Follow the repo's display convention for shares: percentage first, then the count in parentheses, for example `12.7% (69)`.
+- Name the unit WIRE used (`countUnit`, such as "Work IQ tool calls" or "interactions"). Never mix units in one chart.
+- One chart per answer unless the user asked for several.

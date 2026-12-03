@@ -684,15 +684,23 @@ separate approval and a fresh verification.
 
 #### Open WIRE in the GitHub Copilot app
 
-`plugin/` is the WIRE plugin for the GitHub Copilot app. Its **WIRE** canvas
-opens your existing WIRE on port 4000 beside the conversation; it doesn't start,
-stop or write to WIRE. If WIRE isn't running, the panel says so and opens WIRE
-as soon as it answers.
+`plugin/` is the WIRE plugin for GitHub Copilot. It contains:
+
+- The **WIRE** canvas (`com.github.copilot/extensions/wire`). It opens your existing WIRE
+  on port 4000 beside the conversation and doesn't start, stop or write to WIRE.
+  If WIRE isn't running, the panel says so and opens WIRE as soon as it answers.
+  Tools can pass a `view`, a WIRE page address, to open that exact page.
+- Read-only WIRE tools (`wire_query`, `wire_trends`, `wire_compare_periods`,
+  `wire_find_failures`, …) that call WIRE's own APIs, so WIRE does the counting.
+  Prompt text has its own tool, which asks for permission.
+- The **WIRE** agent (`com.github.copilot/agents/wire.agent.md`), the single home
+  for the rules every answer follows.
+- One lean skill per job under `skills/`, with detail in `references/`.
 
 To try it from a checkout, run `copilot plugin install ./plugin`, then reload
-extensions and choose **WIRE** in the Canvas picker. Remove an older
-`~/.copilot/extensions/workiq-evidence` entry first so only one **WIRE** item
-appears.
+extensions and choose **WIRE** in the Canvas picker. In the CLI, use
+`copilot --agent wire:wire`. Remove an older `~/.copilot/extensions/workiq-evidence`
+entry first so only one **WIRE** item appears.
 
 #### Use the frozen WIRE canvas adapter with a checkout
 

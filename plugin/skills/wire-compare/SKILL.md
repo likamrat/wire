@@ -1,0 +1,24 @@
+---
+name: wire-compare
+description: Use when the user asks to compare two periods of Work IQ activity in WIRE, such as this week versus last week, before and after a change, or November first half versus second half.
+---
+
+# Compare two periods with WIRE
+
+Use `wire_compare_periods` with explicit `baseline` (earlier) and `later` dates and the same `filters` for both. WIRE computes the comparison. Don't compute it yourself from two `wire_query` calls.
+
+- Resolve relative dates to exact local dates and state them: "this week" is the last 7 days including today, and "last week" is the 7 days before that.
+- Prefer periods of equal length. If they differ, say so and compare rates, not counts.
+- If the user wants values inside each period ("for Mail and Calendar separately"), the `topGroups` per period give that without extra calls.
+
+## Read the result
+
+See [reading-comparisons.md](references/reading-comparisons.md) for which fields to use. Key rules:
+
+- Rate changes are in **percentage points**, not percent.
+- Small denominators swing widely. Under about 20 calls in either period, lead with counts and say the rate is unstable.
+- A difference shows *that* something changed, not *why*. Look for a cause with `wire-debug-failure` only if the user asks.
+
+Present with the `wire-visualize` skill. `wireView` opens WIRE's Compare page with both periods.
+
+A request involving Microsoft 365 Copilot sources may be refused with `compare_needs_wire`. Then offer to open Compare in WIRE instead.

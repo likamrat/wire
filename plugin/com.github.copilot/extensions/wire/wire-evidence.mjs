@@ -1,0 +1,403 @@
+// Read access to WIRE's recorded evidence for the WIRE agent's tools.
+// WIRE applies dates, access rules and counts; this module only reshapes its answer.
+import { TREND_MEASURES, views } from "./wire-views.mjs";
+
+const CAPABILITY = /^[a-f0-9]{64}$/;
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const SHOWN_MESSAGE = new Set(["recorded", "redacted"]);
+
+export class WireToolError extends Error {
+    constructor(code, message) { super(message); this.code = code; }
+}
+
+export function localTimeContext() {
+    const options = Intl.DateTimeFormat().resolvedOptions();
+    return { timeZone: options.timeZone || "UTC", locale: options.locale || "en-US" };
+}
+
+function civilDay(date, timeZone) {
+    return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
+}
+
+function shiftDay(day, delta) {
+    const date = new Date(`${day}T00:00:00Z`);
+    date.setUTCDate(date.getUTCDate() + delta);
+    return date.toISOString().slice(0, 10);
+}
+
+// A period is either explicit local dates or the last N days, today included.
+export function periodFilters({ from, to, days } = {}, { now, timeZone }) {
+    for (const value of [from, to]) {
+        if (value !== undefined && !DAY.test(value)) throw new WireToolError("invalid_period", "Use dates as YYYY-MM-DD.");
+    }
+    if (from !== undefined || to !== undefined) {
+        if (from && to && from > to) throw new WireToolError("invalid_period", "The start date is after the end date.");
+        return { ...(from && { from }), ...(to && { to }) };
+    }
+    const span = days ?? 7;
+    if (!Number.isInteger(span) || span < 1 || span > 366) throw new WireToolError("invalid_period", "Use between 1 and 366 days.");
+    const today = civilDay(now, timeZone);
+    return { from: shiftDay(today, 1 - span), to: today };
+}
+
+export function evidenceUrl(origin, scenario) {
+    const view = views.request(scenario?.interactionBookmark);
+    return view ? `${origin}${view}` : null;
+}
+
+function index(scenarios) {
+    const byId = new Map(), calls = new Map();
+    for (const scenario of scenarios ?? []) {
+        byId.set(scenario.scenarioId, scenario);
+        for (const call of scenario.toolCalls ?? []) if (call.toolCallId) calls.set(`${scenario.scenarioId}\n${call.toolCallId}`, call);
+    }
+    return { byId, calls };
+}
+
+function failureDetail(call) {
+    const failure = call?.failureEvidence;
+    if (!failure) return null;
+    const diagnostic = failure.diagnostic;
+    return {
+        reason: failure.reason ?? null,
+        code: failure.code ?? diagnostic?.code ?? null,
+        signal: failure.messageSignal ?? null,
+        message: diagnostic && SHOWN_MESSAGE.has(diagnostic.status) ? diagnostic.message : null,
+        messageStatus: diagnostic?.status ?? failure.messageStatus ?? null,
+    };
+}
+
+// One tool call as WIRE counted it, joined to the failure evidence WIRE recorded for it.
+function projectCall(row, evidence, origin) {
+    const scenario = evidence.byId.get(row.scenarioId);
+    const call = evidence.calls.get(`${row.scenarioId}\n${row.toolCallId}`);
+    const result = call?.resultEvidence;
+    return {
+        interactionId: row.scenarioId,
+        toolCallId: row.toolCallId ?? null,
+        startedAt: row.startedAt ?? null,
+        durationMs: row.durationMs ?? null,
+        tool: row.tool ?? null,
+        operation: row.endpoint?.path ?? null,
+        method: row.endpoint?.method ?? null,
+        queryFields: row.endpoint?.queryShape ?? [],
+        service: row.workload ?? null,
+        source: row.sourceOrigin ?? row.sourceId ?? null,
+        outcome: row.outcome ?? null,
+        httpStatus: row.status ?? result?.statusCode ?? null,
+        applicationError: result?.applicationError ?? null,
+        failure: row.outcome === "failure" ? failureDetail(call) : null,
+        evidenceUrl: evidenceUrl(origin, scenario),
+    };
+}
+
+function totals(value) {
+    if (!value) return null;
+    return {
+        calls: value.total, succeeded: value.success, failed: value.failure, noResultRecorded: value.unknown,
+        partial: value.partial, transport: value.transport,
+        successPercent: value.successRate?.percent == null ? null : Math.round(value.successRate.percent * 10) / 10,
+    };
+}
+
+function newestFirst(a, b) { return String(b.startedAt ?? "").localeCompare(String(a.startedAt ?? "")); }
+
+// Drops WIRE's internal row identifier lists, which are long and meaningless to a reader.
+const HIDDEN = new Set(["rowIds", "drilldownIds", "members", "scenarioIds", "memberIds", "callIds"]);
+function strip(value) {
+    if (Array.isArray(value)) return value.map(strip);
+    if (!value || typeof value !== "object") return value;
+    return Object.fromEntries(Object.entries(value).filter(([key]) => !HIDDEN.has(key)).map(([key, item]) => [key, strip(item)]));
+}
+
+function groupSummary(group) {
+    return {
+        label: group.label, ...totals(group),
+        sharePercent: group.sharePercent == null ? null : Math.round(group.sharePercent * 10) / 10,
+        medianMs: group.duration?.p50Ms ?? null, p95Ms: group.duration?.p95Ms ?? null,
+    };
+}
+
+// What made this call fail, as specifically as WIRE recorded it.
+function reasonKey(call) {
+    const failure = call.failure;
+    if (!failure) return null;
+    if (failure.signal) return `signal:${failure.signal}`;
+    if (call.httpStatus) return `http:${call.httpStatus}`;
+    if (failure.message) return `message:${failure.message}`;
+    return failure.code ? `code:${failure.code}` : null;
+}
+
+function groupFailures(calls) {
+    const groups = new Map();
+    for (const call of calls) {
+        const key = [call.tool, call.operation, reasonKey(call) ?? "unrecorded"].join("\n");
+        const group = groups.get(key) ?? { tool: call.tool, operation: call.operation, httpStatus: call.httpStatus,
+            signal: call.failure?.signal ?? null, code: call.failure?.code ?? null, message: call.failure?.message ?? null, count: 0, latest: null };
+        group.count += 1;
+        if (call.startedAt && (!group.latest || call.startedAt > group.latest)) group.latest = call.startedAt;
+        groups.set(key, group);
+    }
+    return [...groups.values()].sort((a, b) => b.count - a.count);
+}
+
+export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = localTimeContext, now = () => new Date() }) {
+    async function post(origin, path, body, capability) {
+        const response = await fetchImpl(origin + path, {
+            method: "POST", redirect: "error",
+            headers: {
+                Origin: origin, "Content-Type": "application/json",
+                ...(capability ? { "X-Board-Capability": capability } : {}),
+                ...(path === "/api/session" ? { "X-Wire-Session-Protocol": "1" } : {}),
+            },
+            body: JSON.stringify(body),
+            signal: AbortSignal.timeout(30000),
+        });
+        let payload = null;
+        try { payload = await response.json(); } catch {}
+        return { ok: response.ok, status: response.status, body: payload };
+    }
+    function refused(result, fallback) {
+        const reason = result.body?.error || fallback;
+        return Object.assign(new WireToolError(result.body?.code || `wire_http_${result.status}`, `${reason} (WIRE answered ${result.status}.)`),
+            { status: result.status });
+    }
+    // Runs one read through a short-lived WIRE read session, always released.
+    // A read that overlaps a collection update is refused with 409; it has no effect, so it is retried.
+    async function withSession(work, attempts = 3) {
+        for (let attempt = 1; ; attempt++) {
+            try { return await withSessionOnce(work); }
+            catch (error) {
+                if (error.status !== 409 || attempt >= attempts) throw error;
+                await new Promise(resolve => setTimeout(resolve, 250 * attempt));
+            }
+        }
+    }
+    async function withSessionOnce(work) {
+        const wire = await findWire();
+        if (!wire) throw new WireToolError("wire_unavailable", "WIRE isn't running, so its evidence can't be read.");
+        const context = timeContext();
+        const session = await post(wire.origin, "/api/session", {});
+        if (!session.ok || !CAPABILITY.test(session.body?.capability ?? "")) throw refused(session, "WIRE didn't open a read session.");
+        const capability = session.body.capability;
+        const call = async (path, body, fallback) => {
+            const result = await post(wire.origin, path, body, capability);
+            if (!result.ok) throw refused(result, fallback);
+            return result.body;
+        };
+        try {
+            return await work({ origin: wire.origin, build: wire.build, context, call });
+        } finally {
+            await post(wire.origin, "/api/session/release", {}, capability).catch(() => {});
+        }
+    }
+    function snapshotOf(session, options) {
+        const { filters = {}, ...rest } = options;
+        return session.call("/api/snapshot", { timeContext: session.context, ...rest, filters: { scope: "history", ...filters } },
+            "WIRE couldn't read your recorded activity.");
+    }
+    async function read(filters = {}) {
+        return withSession(async session => ({ origin: session.origin, build: session.build, context: session.context,
+            data: await snapshotOf(session, { filters }) }));
+    }
+    function calls(snapshot) {
+        const evidence = index(snapshot.data.scenarios);
+        return (snapshot.data.analytics?.calls ?? []).map(row => projectCall(row, evidence, snapshot.origin));
+    }
+    function scenarioOf(snapshot, interactionId) {
+        const scenario = snapshot.data.scenarios?.find(item => item.scenarioId === interactionId);
+        if (!scenario) throw new WireToolError("interaction_not_found", "WIRE has no recorded interaction with that ID in your current activity.");
+        return scenario;
+    }
+
+    return {
+        async status() {
+            const wire = await findWire();
+            return wire ? { running: true, url: `${wire.origin}/`, build: wire.build } : { running: false };
+        },
+
+        async findFailures({ days, from, to, tool, service, limit = 25 } = {}) {
+            const context = timeContext();
+            const period = periodFilters({ days, from, to }, { now: now(), timeZone: context.timeZone });
+            const filters = { ...period, ...(tool && { tools: [tool] }), ...(service && { workloads: [service] }) };
+            const snapshot = await read(filters);
+            const failed = calls(snapshot).filter(call => call.outcome === "failure").sort(newestFirst);
+            const shown = failed.slice(0, Math.min(Math.max(limit, 1), 100));
+            return {
+                period: { ...period, timeZone: context.timeZone },
+                filters: { tool: tool ?? null, service: service ?? null },
+                totals: totals(snapshot.data.analytics?.totals),
+                countUnit: snapshot.data.analytics?.unit ?? "Work IQ tool calls",
+                groups: groupFailures(failed),
+                failures: shown,
+                omitted: failed.length - shown.length,
+                wireView: views.analyze({ ...filters, outcomes: ["failure"] }),
+                wireUrl: `${snapshot.origin}${views.analyze({ ...filters, outcomes: ["failure"] })}`,
+            };
+        },
+
+        async getInteraction({ interactionId }) {
+            const snapshot = await read();
+            const scenario = scenarioOf(snapshot, interactionId);
+            return {
+                interactionId,
+                recordedAt: scenario.capturedAt ?? null,
+                sourceHost: scenario.sourceHost ?? null,
+                evidenceLayer: scenario.evidenceLayer ?? null,
+                coverageNote: scenario.coverageNote ?? null,
+                promptAvailable: Boolean(scenario.userPrompt?.text),
+                calls: calls(snapshot).filter(call => call.interactionId === interactionId),
+                evidenceUrl: evidenceUrl(snapshot.origin, scenario),
+            };
+        },
+
+        async compareCall({ interactionId, toolCallId, days, from, to }) {
+            const context = timeContext();
+            const period = from || to || days ? periodFilters({ days, from, to }, { now: now(), timeZone: context.timeZone }) : {};
+            const snapshot = await read(period);
+            const all = calls(snapshot);
+            const own = all.filter(call => call.interactionId === interactionId);
+            if (!own.length) throw new WireToolError("interaction_not_found", "That interaction has no Work IQ tool calls in this period.");
+            const target = toolCallId ? own.find(call => call.toolCallId === toolCallId)
+                : own.find(call => call.outcome === "failure") ?? own[0];
+            if (!target) throw new WireToolError("call_not_found", "That tool call isn't part of the interaction.");
+            const others = all.filter(call => call !== target);
+            const sameOperation = others.filter(call => call.tool === target.tool && call.operation === target.operation).sort(newestFirst);
+            const reason = reasonKey(target);
+            const sameReason = reason ? others.filter(call => reasonKey(call) === reason).sort(newestFirst) : [];
+            const byOutcome = list => list.reduce((counts, call) => ({ ...counts, [call.outcome]: (counts[call.outcome] ?? 0) + 1 }), {});
+            return {
+                period: Object.keys(period).length ? { ...period, timeZone: context.timeZone } : "all recorded activity",
+                call: target,
+                sameOperation: {
+                    outcomes: byOutcome(sameOperation),
+                    recentSucceeded: sameOperation.filter(call => call.outcome === "success").slice(0, 5),
+                    recentFailed: sameOperation.filter(call => call.outcome === "failure").slice(0, 5),
+                },
+                sameFailureReason: reason ? {
+                    reason,
+                    count: sameReason.length,
+                    operations: groupFailures(sameReason),
+                    recent: sameReason.slice(0, 5),
+                } : null,
+            };
+        },
+
+        async promptText({ interactionId }) {
+            const snapshot = await read();
+            const scenario = scenarioOf(snapshot, interactionId);
+            const prompt = value => value?.text ? { text: value.text, provenance: value.provenance ?? null, recordedAt: value.sourceTimestamp ?? null } : null;
+            return {
+                interactionId,
+                prompt: prompt(scenario.userPrompt),
+                followUps: (scenario.followUpPrompts ?? []).map(prompt).filter(Boolean),
+                association: scenario.promptAssociation ?? null,
+            };
+        },
+
+        // Analyze: any combination of WIRE's own filters, layer, grouping and time buckets.
+        async query({ days, from, to, filters = {}, layer, groupBy, bucket, limit } = {}) {
+            const { from: _from, to: _to, ...rest } = filters;
+            const period = periodFilters({ days, from: from ?? _from, to: to ?? _to }, { now: now(), timeZone: timeContext().timeZone });
+            const merged = { ...rest, ...period };
+            return withSession(async session => {
+                const snapshot = await snapshotOf(session, { filters: merged, ...(layer && { layer }), ...(groupBy && { groupBy }),
+                    ...(bucket && { bucket }), ...(limit && { limit }) });
+                const analytics = snapshot.analytics ?? {};
+                return {
+                    measure: analytics.label ?? null, countUnit: analytics.unit ?? null, layer: analytics.layer ?? layer ?? "tool",
+                    groupBy: analytics.groupBy ?? groupBy ?? null,
+                    period: { ...period, timeZone: session.context.timeZone },
+                    filters: merged,
+                    totals: totals(analytics.totals),
+                    groups: (analytics.visibleGroups ?? analytics.groups ?? []).map(groupSummary),
+                    otherGroup: analytics.otherGroup ? groupSummary(analytics.otherGroup) : null,
+                    timeSeries: analytics.timeSeries ? {
+                        bucket: analytics.timeSeries.bucket,
+                        points: (analytics.timeSeries.points ?? []).map(point => ({ from: point.from, to: point.to, ...totals(point) })),
+                    } : null,
+                    notes: [analytics.denominatorNote, ...(analytics.warnings ?? []).map(warning => warning.message)].filter(Boolean),
+                    wireView: views.analyze(merged, { layer, bucket }),
+                    wireUrl: `${session.origin}${views.analyze(merged, { layer, bucket })}`,
+                };
+            });
+        },
+
+        // Trends: WIRE's measures over a period, as totals and a daily series.
+        async trends({ days = 30, from, to, measures, filters = {} } = {}) {
+            const period = periodFilters({ days, from, to }, { now: now(), timeZone: timeContext().timeZone });
+            if (!period.from || !period.to) throw new WireToolError("invalid_period", "Trends needs both a start and an end date.");
+            const chosen = measures?.length ? measures : TREND_MEASURES;
+            if (chosen.some(measure => !TREND_MEASURES.includes(measure))) {
+                throw new WireToolError("invalid_measure", `Use these trend measures: ${TREND_MEASURES.join(", ")}.`);
+            }
+            return withSession(async session => {
+                const { revision } = await snapshotOf(session, { filters: { from: period.to, to: period.to } });
+                const value = await session.call("/api/trends", { expectedRevision: revision, from: period.from, to: period.to,
+                    timeContext: session.context, filters }, "WIRE couldn't read Trends.");
+                return {
+                    period: { ...period, timeZone: session.context.timeZone },
+                    filters,
+                    totals: { calls: value.totals?.calls ?? null, interactions: value.totals?.interactions ?? null },
+                    measures: Object.fromEntries(chosen.map(measure => [measure, {
+                        overall: (value.totals?.values?.[measure] ?? []).map(strip),
+                        daily: (value.days ?? []).map(day => ({ date: day.date, complete: day.complete,
+                            values: (day.values?.[measure] ?? []).map(strip) })),
+                    }])),
+                    coverage: strip(value.coverage ?? {}),
+                    wireViews: Object.fromEntries(chosen.map(measure => [measure, views.trends(measure, period)])),
+                    wireUrl: `${session.origin}${views.trends(chosen.length === 1 ? chosen[0] : undefined, period)}`,
+                };
+            });
+        },
+
+        // Compare: two periods over the same scope, computed by WIRE's period comparison.
+        async comparePeriods({ baseline, later, filters = {}, layer } = {}) {
+            for (const range of [baseline, later]) {
+                if (!range?.from || !range?.to || !DAY.test(range.from) || !DAY.test(range.to) || range.from > range.to) {
+                    throw new WireToolError("invalid_period", "Give each period a start and end date as YYYY-MM-DD.");
+                }
+            }
+            const { from: _from, to: _to, ...scope } = filters;
+            return withSession(async session => {
+                const snapshot = await snapshotOf(session, { filters: scope });
+                if (snapshot.nativeRead?.status === "bounded" && (!scope.sources?.length || scope.sources.some(source => source.startsWith("microsoft-")))) {
+                    throw new WireToolError("compare_needs_wire", "Comparing Microsoft 365 activity needs WIRE's own source view. Open Compare in WIRE, or limit the comparison to GitHub Copilot.");
+                }
+                const value = await session.call("/api/period-comparison", {
+                    schemaVersion: 1, expectedRevision: snapshot.revision,
+                    options: { timeContext: session.context, ...(layer && { layer }), filters: { scope: "history", ...scope } },
+                    periods: { baseline, later },
+                    scenarioIds: (snapshot.scenarios ?? []).map(record => record.scenarioId).sort(),
+                    withinServices: [],
+                }, "WIRE couldn't compare these periods.");
+                const side = (range, period) => ({
+                    ...range,
+                    totals: totals(period?.analytics?.totals),
+                    topGroups: (period?.analytics?.visibleGroups ?? period?.analytics?.groups ?? []).slice(0, 10).map(groupSummary),
+                    changeSummary: strip(period?.changeSummary ?? null),
+                });
+                return {
+                    baseline: side(baseline, value.periods?.baseline),
+                    later: side(later, value.periods?.later),
+                    timeZone: session.context.timeZone,
+                    countUnit: value.comparison?.outcomes?.unit ?? null,
+                    filters: scope,
+                    comparison: strip(value.comparison ?? null),
+                    resultComparison: strip(value.resultComparison ?? null),
+                    wireView: views.compare(baseline, later, scope, { layer }),
+                    wireUrl: `${session.origin}${views.compare(baseline, later, scope, { layer })}`,
+                };
+            });
+        },
+
+        async collectionStatus() {
+            return withSession(async session => {
+                const status = await session.call("/api/collection/status", {}, "WIRE couldn't read collection status.");
+                const keep = ["state", "connected", "lastCheckedAt", "lastNewDataAt", "checkedWindow", "lastCheck", "lastCheckWarning", "lastFailure", "error", "sources"];
+                return { status: strip(Object.fromEntries(keep.filter(key => status[key] !== undefined).map(key => [key, status[key]]))),
+                    wireUrl: `${session.origin}${views.collection()}` };
+            });
+        },
+    };
+}

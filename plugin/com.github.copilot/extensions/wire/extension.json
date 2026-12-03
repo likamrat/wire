@@ -1,12 +1,675 @@
 {
-    "version": 1,
-    "initialization": "module",
-    "canvases": [
-        {
-            "id": "wire",
-            "displayName": "WIRE",
-            "description": "Work IQ Request Explorer: your recorded Work IQ activity, results and reports. Opens your existing WIRE.",
-            "icon": "icon.png"
+  "schemaVersion": 1,
+  "initialization": "module",
+  "canvases": [
+    {
+      "id": "wire",
+      "displayName": "WIRE",
+      "description": "Work IQ Request Explorer: your recorded Work IQ activity, results and reports. Opens your existing WIRE. Pass view (a wireView from a WIRE tool result) to open that exact page.",
+      "icon": "icon.png",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "view": {
+            "type": "string",
+            "maxLength": 4000,
+            "pattern": "^/(analyze|trends|compare|reports|request|collection-status)(\\?.*)?$",
+            "description": "A wireView path from a WIRE tool result, for example /request?record=interaction-bookmark-v1-…"
+          }
         }
-    ]
+      }
+    }
+  ],
+  "tools": [
+    {
+      "name": "wire_status",
+      "title": "Check WIRE",
+      "description": "Check whether the user's WIRE (Work IQ Request Explorer) is running and get its address. Read-only.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      },
+      "skipPermission": true,
+      "exposure": "explicit"
+    },
+    {
+      "name": "wire_query",
+      "title": "Query WIRE activity",
+      "description": "Analyze recorded Work IQ activity with any combination of WIRE's filters, grouped by tool, operation (endpoint), Microsoft 365 service (workload) or service category, with an optional time series. Returns WIRE's own totals, groups, notes and the matching WIRE Analyze view. Defaults to the last 7 days. Read-only.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 366,
+            "description": "Last N days including today. Ignored when from or to is given."
+          },
+          "from": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "First local date, YYYY-MM-DD."
+          },
+          "to": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "Last local date, YYYY-MM-DD."
+          },
+          "filters": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "WIRE's own Analyze filters. Combine any of them; leave out what the user didn't ask for.",
+            "properties": {
+              "sources": {
+                "type": "array",
+                "maxItems": 50,
+                "uniqueItems": true,
+                "items": {
+                  "enum": [
+                    "github-copilot",
+                    "microsoft-365-chat",
+                    "microsoft-365-cowork"
+                  ]
+                },
+                "description": "Where the activity was recorded."
+              },
+              "origins": {
+                "type": "array",
+                "maxItems": 50,
+                "uniqueItems": true,
+                "items": {
+                  "enum": [
+                    "app",
+                    "cli-windows",
+                    "cli-wsl"
+                  ]
+                },
+                "description": "GitHub Copilot surface: the app, CLI on Windows, CLI in WSL."
+              },
+              "chatStates": {
+                "type": "array",
+                "maxItems": 50,
+                "uniqueItems": true,
+                "items": {
+                  "enum": [
+                    "active",
+                    "archived",
+                    "deleted"
+                  ]
+                },
+                "description": "Chat state."
+              },
+              "tools": {
+                "type": "array",
+                "maxItems": 50,
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "maxLength": 300
+                },
+                "description": "Work IQ tools, for example workiq-fetch, workiq-ask."
+              },
+              "workloads": {
+                "type": "array",
+                "maxItems": 50,
+                "uniqueItems": true,
+                "items": {
+                  "enum": [
+                    "Mail",
+                    "Calendar",
+                    "Files",
+                    "Teams",
+                    "People",
+                    "Tasks",
+                    "Notes",
+                    "Directory",
+                    "Search",
+                    "Discovery",
+                    "Multiple workloads",
+                    "Platform metadata",
+                    "Unknown"
+                  ]
+                },
+                "description": "Microsoft 365 services as WIRE names them."
+              },
+              "endpoints": {
+                "type": "array",
+                "maxItems": 50,
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "maxLength": 300
+                },
+                "description": "Requested operation paths, for example /me/messages."
+              },
+              "outcomes": {
+                "type": "array",
+                "maxItems": 50,
+                "uniqueItems": true,
+                "items": {
+                  "enum": [
+                    "success",
+                    "failure",
+                    "unknown",
+                    "partial",
+                    "other",
+                    "transport"
+                  ]
+                },
+                "description": "Recorded result."
+              },
+              "promptAuthors": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 3,
+                "uniqueItems": true,
+                "items": {
+                  "enum": [
+                    "user",
+                    "agent",
+                    "unknown"
+                  ]
+                },
+                "description": "Who wrote the prompt."
+              },
+              "projectIds": {
+                "type": "array",
+                "maxItems": 50,
+                "uniqueItems": true,
+                "items": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "maxLength": 300
+                },
+                "description": "Project IDs; null means no project."
+              },
+              "sourceSessionIds": {
+                "type": "array",
+                "maxItems": 50,
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "maxLength": 300
+                },
+                "description": "Specific chat IDs."
+              }
+            }
+          },
+          "layer": {
+            "enum": [
+              "tool",
+              "reported-api",
+              "http",
+              "direct-request",
+              "recorded-http",
+              "code-reference"
+            ],
+            "description": "What to count. Default tool: Work IQ tool calls."
+          },
+          "groupBy": {
+            "enum": [
+              "endpoint",
+              "tool",
+              "workload",
+              "service"
+            ]
+          },
+          "bucket": {
+            "enum": [
+              "day",
+              "week",
+              "month"
+            ],
+            "description": "Adds a time series in these buckets."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "Maximum groups."
+          }
+        }
+      },
+      "skipPermission": true,
+      "exposure": "explicit"
+    },
+    {
+      "name": "wire_find_failures",
+      "title": "Find failed Work IQ calls",
+      "description": "List failed Work IQ tool calls recorded by WIRE for a period, with WIRE's own totals, failures grouped by tool, operation and recorded reason, and each call's HTTP status, error code, recorded error message and evidence link. Never includes prompt text. Defaults to the last 7 days. Read-only.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 366,
+            "description": "Last N days including today. Ignored when from or to is given."
+          },
+          "from": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "First local date, YYYY-MM-DD."
+          },
+          "to": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "Last local date, YYYY-MM-DD."
+          },
+          "tool": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "Only this Work IQ tool, for example workiq-fetch."
+          },
+          "service": {
+            "type": "string",
+            "maxLength": 100,
+            "description": "Only this Microsoft 365 service as WIRE names it, for example Calendar or Mail."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "Most recent failed calls to list in full (default 25). Groups and totals always cover every call."
+          }
+        }
+      },
+      "skipPermission": true,
+      "exposure": "explicit"
+    },
+    {
+      "name": "wire_get_interaction",
+      "title": "Read a WIRE interaction",
+      "description": "Read every Work IQ tool call in one recorded interaction with its outcome, operation, HTTP status, recorded error and evidence link. Says whether prompt text exists but never returns it. Read-only.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "interactionId"
+        ],
+        "properties": {
+          "interactionId": {
+            "type": "string",
+            "maxLength": 300,
+            "description": "interactionId from another WIRE tool result."
+          }
+        }
+      },
+      "skipPermission": true,
+      "exposure": "explicit"
+    },
+    {
+      "name": "wire_compare_call",
+      "title": "Compare a Work IQ call",
+      "description": "Compare one recorded Work IQ tool call with others: how often the same tool and operation succeeded or failed, recent examples of each, and other calls that failed for the same recorded reason. Covers all recorded activity unless a period is given. Read-only.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "interactionId"
+        ],
+        "properties": {
+          "interactionId": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "toolCallId": {
+            "type": "string",
+            "maxLength": 300,
+            "description": "Which call in the interaction. Defaults to its first failed call."
+          },
+          "days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 366
+          },
+          "from": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "to": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          }
+        }
+      },
+      "skipPermission": true,
+      "exposure": "explicit"
+    },
+    {
+      "name": "wire_trends",
+      "title": "Read WIRE Trends",
+      "description": "Read WIRE Trends for a period: per measure, the overall values and a daily series. Measures: rhythm, problems (errors and failures), tools, services, timing, authors, prompt-size, models, usage. Returns the matching WIRE Trends views. Defaults to the last 30 days and all measures. Read-only.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 366,
+            "description": "Last N days including today. Ignored when from or to is given."
+          },
+          "from": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "First local date, YYYY-MM-DD."
+          },
+          "to": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "Last local date, YYYY-MM-DD."
+          },
+          "measures": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 9,
+            "uniqueItems": true,
+            "items": {
+              "enum": [
+                "rhythm",
+                "problems",
+                "tools",
+                "services",
+                "timing",
+                "authors",
+                "prompt-size",
+                "models",
+                "usage"
+              ]
+            }
+          },
+          "filters": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "author": {
+                "enum": [
+                  "user",
+                  "agent",
+                  "unknown"
+                ]
+              },
+              "tool": {
+                "type": "string",
+                "maxLength": 100
+              },
+              "service": {
+                "type": "string",
+                "maxLength": 100
+              },
+              "origins": {
+                "type": "array",
+                "maxItems": 50,
+                "uniqueItems": true,
+                "items": {
+                  "enum": [
+                    "app",
+                    "cli-windows",
+                    "cli-wsl"
+                  ]
+                }
+              },
+              "chatStates": {
+                "type": "array",
+                "maxItems": 50,
+                "uniqueItems": true,
+                "items": {
+                  "enum": [
+                    "active",
+                    "archived",
+                    "deleted"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "skipPermission": true,
+      "exposure": "explicit"
+    },
+    {
+      "name": "wire_compare_periods",
+      "title": "Compare two periods in WIRE",
+      "description": "Compare two date ranges over the same WIRE filters with WIRE's period comparison: outcomes, success and failure rates with the change in percentage points, timing, top groups per period and result changes. Returns the matching WIRE Compare view. Read-only.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "baseline": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "from": {
+                "type": "string",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              },
+              "to": {
+                "type": "string",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              }
+            },
+            "required": [
+              "from",
+              "to"
+            ]
+          },
+          "later": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "from": {
+                "type": "string",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              },
+              "to": {
+                "type": "string",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              }
+            },
+            "required": [
+              "from",
+              "to"
+            ]
+          },
+          "filters": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "WIRE's own Analyze filters. Combine any of them; leave out what the user didn't ask for.",
+            "properties": {
+              "sources": {
+                "type": "array",
+                "maxItems": 50,
+                "uniqueItems": true,
+                "items": {
+                  "enum": [
+                    "github-copilot",
+                    "microsoft-365-chat",
+                    "microsoft-365-cowork"
+                  ]
+                },
+                "description": "Where the activity was recorded."
+              },
+              "origins": {
+                "type": "array",
+                "maxItems": 50,
+                "uniqueItems": true,
+                "items": {
+                  "enum": [
+                    "app",
+                    "cli-windows",
+                    "cli-wsl"
+                  ]
+                },
+                "description": "GitHub Copilot surface: the app, CLI on Windows, CLI in WSL."
+              },
+              "chatStates": {
+                "type": "array",
+                "maxItems": 50,
+                "uniqueItems": true,
+                "items": {
+                  "enum": [
+                    "active",
+                    "archived",
+                    "deleted"
+                  ]
+                },
+                "description": "Chat state."
+              },
+              "tools": {
+                "type": "array",
+                "maxItems": 50,
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "maxLength": 300
+                },
+                "description": "Work IQ tools, for example workiq-fetch, workiq-ask."
+              },
+              "workloads": {
+                "type": "array",
+                "maxItems": 50,
+                "uniqueItems": true,
+                "items": {
+                  "enum": [
+                    "Mail",
+                    "Calendar",
+                    "Files",
+                    "Teams",
+                    "People",
+                    "Tasks",
+                    "Notes",
+                    "Directory",
+                    "Search",
+                    "Discovery",
+                    "Multiple workloads",
+                    "Platform metadata",
+                    "Unknown"
+                  ]
+                },
+                "description": "Microsoft 365 services as WIRE names them."
+              },
+              "endpoints": {
+                "type": "array",
+                "maxItems": 50,
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "maxLength": 300
+                },
+                "description": "Requested operation paths, for example /me/messages."
+              },
+              "outcomes": {
+                "type": "array",
+                "maxItems": 50,
+                "uniqueItems": true,
+                "items": {
+                  "enum": [
+                    "success",
+                    "failure",
+                    "unknown",
+                    "partial",
+                    "other",
+                    "transport"
+                  ]
+                },
+                "description": "Recorded result."
+              },
+              "promptAuthors": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 3,
+                "uniqueItems": true,
+                "items": {
+                  "enum": [
+                    "user",
+                    "agent",
+                    "unknown"
+                  ]
+                },
+                "description": "Who wrote the prompt."
+              },
+              "projectIds": {
+                "type": "array",
+                "maxItems": 50,
+                "uniqueItems": true,
+                "items": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "maxLength": 300
+                },
+                "description": "Project IDs; null means no project."
+              },
+              "sourceSessionIds": {
+                "type": "array",
+                "maxItems": 50,
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "maxLength": 300
+                },
+                "description": "Specific chat IDs."
+              }
+            }
+          },
+          "layer": {
+            "enum": [
+              "tool",
+              "reported-api",
+              "http",
+              "direct-request",
+              "recorded-http",
+              "code-reference"
+            ]
+          }
+        },
+        "required": [
+          "baseline",
+          "later"
+        ]
+      },
+      "skipPermission": true,
+      "exposure": "explicit"
+    },
+    {
+      "name": "wire_collection_status",
+      "title": "Check WIRE collection",
+      "description": "Check whether WIRE is collecting: state, last check, last new activity, the window checked and any recorded collection failure. Use when results look empty, stale or incomplete. Read-only.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      },
+      "skipPermission": true,
+      "exposure": "explicit"
+    },
+    {
+      "name": "wire_get_prompt_text",
+      "title": "Read prompt text from WIRE",
+      "description": "Read the original prompt and follow-up text the user wrote for one recorded interaction. Requires the user's permission each time unless they chose to allow it. Use only when outcome evidence is not enough to explain a failure.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "interactionId"
+        ],
+        "properties": {
+          "interactionId": {
+            "type": "string",
+            "maxLength": 300
+          }
+        }
+      },
+      "exposure": "explicit"
+    }
+  ]
 }
