@@ -53,14 +53,14 @@ function write(node, field) {
 }
 
 /**
- * @param {{ areas: () => (Element | null | undefined)[], onRestored?: (result: { restored: number, missing: number, otherStore?: boolean }) => void,
+ * @param {{ areas: () => (Element | null | undefined)[], onRestored?: (result: { restored: number, missing: number }) => void,
  *   ready?: () => boolean, storage?: Storage, wait?: number }} options
  */
 export function createUnsavedEdits({ areas, onRestored = () => {}, ready = () => true, storage = globalThis.sessionStorage, wait = 30000 }) {
     const touched = new Set();
     // While a restart is under way, or the page is leaving, editors may tear down their
     // drafts. Only Save or Cancel in a live page clears the record.
-    let scope = null, timer, restoring = false, available = true, preserving = false;
+    let scope = null, timer, restoring = false, available = true, preserving = false, era = 0;
     function current() {
         const containers = areas().filter(Boolean);
         if (!containers.length) return [];
@@ -92,12 +92,13 @@ export function createUnsavedEdits({ areas, onRestored = () => {}, ready = () =>
 
     async function restore(fields) {
         restoring = true;
+        const started = era;
         const pending = new Map(fields.map(field => [field.id, { field, writes: 0 }]));
         let restored = 0;
         try {
             // Editors receive restored values only once nothing blocks the page.
             while (!ready()) await new Promise(resolve => setTimeout(resolve, 200));
-            for (const deadline = Date.now() + wait; pending.size && Date.now() < deadline;) {
+            for (const deadline = Date.now() + wait; pending.size && Date.now() < deadline && started === era;) {
                 for (const [id, entry] of pending) {
                     const nodes = locate(id).filter(eligible), node = target(nodes, entry.field);
                     if (!node || node.disabled || node.readOnly) continue;
@@ -114,16 +115,25 @@ export function createUnsavedEdits({ areas, onRestored = () => {}, ready = () =>
             }
         } finally {
             restoring = false;
-            // Fields that couldn't be placed stay recorded for this tab's next load.
-            save(pending.size > 0);
-            if (fields.length) onRestored({ restored, missing: pending.size });
+            if (started === era) {
+                // Fields that couldn't be placed stay recorded for this tab's next load.
+                save(pending.size > 0);
+                if (fields.length) onRestored({ restored, missing: pending.size });
+            }
         }
     }
+    // Access was withdrawn or changed hands. Nothing typed before this point is kept or restored.
+    function withdraw() {
+        era++; scope = null; touched.clear(); clearTimeout(timer); timer = undefined; preserving = false;
+        try { storage.removeItem(unsavedKey); } catch { /* nothing else to clear */ }
+    }
     return {
+        withdraw,
         /** The runtime's store and source scope. The first one decides what this page may restore. */
         bind(next) {
-            if (typeof next !== "string" || !/^[a-f0-9]{64}$/.test(next)) return;
-            if (scope) { scope = next; return; }
+            if (typeof next !== "string" || !/^[a-f0-9]{64}$/.test(next) || next === scope) return;
+            // A different account, sign-in or source: earlier edits belong to someone else.
+            if (scope) { withdraw(); scope = next; return; }
             scope = next;
             let saved;
             try { saved = JSON.parse(storage.getItem(unsavedKey) ?? "null"); } catch { available = false; return; }
@@ -131,7 +141,6 @@ export function createUnsavedEdits({ areas, onRestored = () => {}, ready = () =>
             const fields = Array.isArray(saved.fields) ? saved.fields.filter(valid) : [];
             if (saved.v !== 1 || saved.scope !== scope || !fields.length) {
                 try { storage.removeItem(unsavedKey); } catch { /* nothing else to clear */ }
-                if (saved.v === 1 && saved.scope !== scope && fields.length) onRestored({ restored: 0, missing: 0, otherStore: true });
                 return;
             }
             void restore(fields);

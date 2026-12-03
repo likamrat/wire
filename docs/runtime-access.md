@@ -79,11 +79,12 @@ random capabilities, TTL and the 128-panel limit still apply.
   runs. The announcement carries no private data and can't authorize an update
   or renew data access.
 - Each tab saves its unsaved Settings and report choices to its own session
-  storage as you edit them. The record is bound to the store and the approved
-  source locations the runtime reports, so it isn't restored into another store
-  or source. The tab restores it after any reload, including an update, and
-  clears it on Save or Cancel. Prepared report copies and dialog editors stay in
-  page memory only.
+  storage as you edit them. The record is bound to the store, the approved
+  source locations, the current WIRE sign-in and the connected Microsoft
+  account. The tab restores it after any reload, including an update, and
+  clears it on Save or Cancel. Signing out, signing in again or changing
+  account discards it, even if you sign back in to the same account. Prepared
+  report copies and dialog editors stay in page memory only.
 - A page loaded from a version before one-click updates still observes a
   restarted runtime through `/api/app-update/discovery`. That version's own
   updater decides the update it starts; an installation gets this behavior only

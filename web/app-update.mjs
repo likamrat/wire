@@ -67,10 +67,10 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
     let panelVerified = false, restoredReceipt = false, lifetime = 0, following = false, restoredNote = "";
     let locallyDismissed, attemptedHere, announced, installWait = "", nextAutomatic = 0;
     // A user action waits for a background read instead of being dropped.
-    let shownBusy = false, settled = Promise.resolve();
-    const unsaved = createUnsavedEdits({ areas: unsavedAreas, ready: () => !dialog.open, onRestored({ restored, missing, otherStore }) {
-        restoredNote = otherStore ? "Unsaved changes from before the restart belong to another WIRE store or source, so they weren't restored."
-            : missing ? `${restored} unsaved ${restored === 1 ? "change is" : "changes are"} back. ${missing} couldn't be placed because ${missing === 1 ? "its field isn't" : "their fields aren't"} available now; ${missing === 1 ? "it stays" : "they stay"} saved in this tab.`
+    let shownBusy = false, settled = Promise.resolve(), seenGeneration;
+    // Edits from another account, sign-in or source are discarded without comment.
+    const unsaved = createUnsavedEdits({ areas: unsavedAreas, ready: () => !dialog.open, onRestored({ restored, missing }) {
+        restoredNote = missing ? `${restored} unsaved ${restored === 1 ? "change is" : "changes are"} back. ${missing} couldn't be placed because ${missing === 1 ? "its field isn't" : "their fields aren't"} available now; ${missing === 1 ? "it stays" : "they stay"} saved in this tab.`
             : restored === 1 ? "Your unsaved change is back. Save or cancel it." : "Your unsaved changes are back. Save or cancel them.";
         render();
     } });
@@ -185,6 +185,8 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
         }
         const next = decode(value);
         if (next.draftScope) unsaved.bind(next.draftScope);
+        // Signed out: the runtime offers no scope, so nothing typed so far is kept.
+        else if (["status", "auto-check", "check", "preferences"].includes(action)) unsaved.withdraw();
         return next;
     }
     function schedule() {
@@ -600,8 +602,16 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
     }
     return {
         render,
-        // The access transport saw a different runtime: follow it instead of observing it.
-        observeAccess(value) { if (uuid(value?.runtimeId) && value.runtimeId !== runtimeId) void followRestart(); },
+        observeAccess(value) {
+            // The access transport saw a different runtime: follow it instead of observing it.
+            if (uuid(value?.runtimeId) && value.runtimeId !== runtimeId) { void followRestart(); return; }
+            const access = value?.state;
+            if (!access) return;
+            if (access.wire === "signed-out" || access.retained === false) unsaved.withdraw();
+            // A sign-in or account change on this runtime: read the new edit scope.
+            else if (seenGeneration !== undefined && access.generation !== seenGeneration && !expected) void run("status");
+            seenGeneration = access.generation;
+        },
         allowEdit: () => !dialog.open,
         showNotes(tag) { notesTag = tag; if (tag !== null) render(); },
         reconnecting,

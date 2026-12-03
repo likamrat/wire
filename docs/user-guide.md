@@ -1049,7 +1049,8 @@ windows, tabs or browser profiles have WIRE open, and you don't need to close
 or refresh them. Open windows switch to the new version right away; a window
 that was asleep or offline switches when you return to it. Each window keeps
 your unsaved Settings changes and report choices and puts them back after the
-restart, so you can save or cancel them there.
+restart, so you can save or cancel them there. Signing out or changing
+account discards them.
 
 To read what changed first, choose **What's new** in the notice or **What's new
 in this update** in General. The notes open in WIRE, with **Update and restart**
