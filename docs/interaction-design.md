@@ -558,6 +558,8 @@ The selected subject and current measure stay visible above the date breakdown.
 
 - View evidence uses that mark's exact supporting call identities, not the union
   of other shown series.
+- On Prompt size, selecting an author shows how many of that author's original
+  prompts were measured. The date breakdown and daily table keep the whole-day count.
 - Hiding its series keeps this selection and labels it hidden. Changing measures
   keeps the series and date under the newly named measure.
 - Before a mark is selected, the scope is explicitly the shown series for the
