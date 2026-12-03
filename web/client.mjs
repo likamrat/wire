@@ -5800,7 +5800,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                     : workspaceState.scope.bucket === "month" ? "Monthly totals start on the first."
                     : "Each date shows one calendar day's records.")
                     + " Undated records are excluded; zero means no qualifying retained records, not proof no activity occurred."
-                : chartType === "origin" ? "Each GitHub Copilot source's calls, counted where they were recorded. A chat belongs to one source." : chartType === "workload" && layer === "tool" ? help.charts.activityCategory : help.charts[chartType]],
+                : chartType === "workload" && layer === "tool" ? help.charts.activityCategory : help.charts[chartType]],
             ["Evidence limits", explanations[layer]],
         ]) reading.append(el("dt", "", label), el("dd", "", text));
         notes.replaceChildren(reading);
