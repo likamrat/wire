@@ -1073,7 +1073,10 @@ initiating request.
   chain or the single requesting reply in the call's turn. The same applies to a
   call an older WIRE saved under skill instructions it treated as the prompt.
   A group left empty is removed, saved reports keep their bytes, and a call
-  with no recorded link stays where it is. **Read history again** still adds
+  with no recorded link stays where it is. Saved groups that already name the
+  same prompt, which an older collection could leave as separate cards for one
+  interaction, fold into one card when every folded call carries a recorded
+  link to that prompt. **Read history again** still adds
   only missing calls.
 - Each new call also keeps `agentMarkerEvidence`: whether Copilot recorded the
   sub-agent `agentId` on its start (`recorded`), recorded none

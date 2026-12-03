@@ -201,3 +201,39 @@ test("deleting activity removes a paused relink read, and a chat with nothing le
     await second.app.runtime().collector.collectNow();
     assert.deepEqual(await second.pages(), [], "No saved call left to move, so the paused read is dropped");
 });
+// The live shape after an older collection linked each unlinked group to the prompt in place: one interaction, several cards.
+test("saved groups that already name the same prompt fold into one card; an unproven call stays put", { timeout: 90000 }, async t => {
+    const app = await promptInstallation(t), file = app.sourceFiles[1], child = app.child;
+    await app.runtime().collector.collectNow();
+    let clock = Math.max(...(await readFile(file, "utf8")).trim().split("\n").map(line => Date.parse(JSON.parse(line).timestamp)));
+    const event = (type, data, agentId) => ({ type, id: randomUUID(), timestamp: new Date(++clock).toISOString(), ...(agentId ? { agentId } : {}), data });
+    const human = event("user.message", { content: "Invented request three sub-agent calls answer.", messageId: randomUUID(), delivery: "idle" });
+    human.data.transformedContent = `<current_datetime>${human.timestamp}</current_datetime>\n\n${human.data.content}${directMessageReference()}`;
+    const task = randomUUID(), subTurn = randomUUID(), callIds = [randomUUID(), randomUUID(), randomUUID()];
+    await appendFile(file, [human, event("assistant.message", { originatingMessageId: human.data.messageId, turnId: randomUUID(), toolRequests: [{ toolCallId: task }] }),
+        event("subagent.started", { toolCallId: task, agentName: "explore", agentDisplayName: "Explore", agentDescription: "Invented." }),
+        event("assistant.turn_start", { turnId: subTurn, parentToolCallId: task }, "explore-fold"),
+        ...callIds.flatMap(toolCallId => [event("assistant.message", { originatingMessageId: randomUUID(), turnId: subTurn, toolRequests: [{ toolCallId }] }, "explore-fold"),
+            event("tool.execution_start", { toolName: "workiq-ask", mcpServerName: "workiq", mcpToolName: "ask", toolCallId, turnId: subTurn, arguments: { question: "Invented." } }, "explore-fold"),
+            event("tool.execution_complete", { toolCallId, success: true }, "explore-fold")])].map(e => JSON.stringify(e) + "\n").join(""));
+    await app.runtime().collector.collectNow();
+    const current = await loadBoardState(app.context), whole = current.evidence.find(r => r.userPrompt?.sourceEventId === human.id);
+    assert.equal(whole.toolCalls.length, 3);
+    // Split it into one saved group per call, each already naming the prompt; the third call's link is withdrawn, so it stays apart.
+    const split = whole.toolCalls.map((call, index) => ({ ...whole, scenarioId: `history-${child}-${call.startEventId}`,
+        toolCalls: [{ ...(index === 2 ? (({ delegation: _d, ...rest }) => rest)(call) : call), order: 1 }] }));
+    await replaceEvidence(app.context, () => ({ importCoverage: current.importCoverage,
+        records: [...current.evidence.filter(r => r.scenarioId !== whole.scenarioId), ...split] }));
+    const before = await loadBoardState(app.context);
+    const cards = state => state.evidence.filter(r => r.userPrompt?.sourceEventId === human.id);
+    assert.equal(cards(before).length, 3);
+    await app.runtime().collector.collectNow();
+    const after = await loadBoardState(app.context);
+    const grouped = cards(after).map(r => r.toolCalls.map(c => c.toolCallId).sort());
+    assert.deepEqual(grouped.map(calls => calls.length).sort(), [1, 2], "The two linked calls share one card; the unproven one isn't folded");
+    assert.deepEqual(grouped.flat().sort(), callIds.toSorted());
+    assert.equal(new Set(cards(after).map(r => promptAuthorship.interactionIdentity(r))).size, 1, "Still one interaction");
+    await app.restart();
+    await app.runtime().collector.collectNow();
+    assert.deepEqual(cards(await loadBoardState(app.context)).map(r => [r.scenarioId, r.toolCalls]), cards(after).map(r => [r.scenarioId, r.toolCalls]));
+});
