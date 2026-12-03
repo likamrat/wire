@@ -8,7 +8,7 @@ const CLI = [
 ];
 
 function block({ key, origin, name }) {
-    return `<section id="${key}Source" class="settings-group source-block" aria-labelledby="${key}SourceName" data-cli-source>
+    return `<section id="${key}Source" class="settings-group source-block" aria-labelledby="${key}SourceName" data-cli-source="${origin}">
         <div class="source-block-heading">
           <h3 class="source-block-title"><button id="${key}SourceToggle" type="button" class="source-toggle" aria-expanded="false" aria-controls="${key}SourceBody">
             <span class="source-toggle-chevron">${uxIcons.chevron}</span><span class="source-toggle-name">${uxIcons["source-github"]}<span id="${key}SourceName">${name}</span></span></button></h3>
@@ -27,6 +27,11 @@ function block({ key, origin, name }) {
             <div class="source-records-heading"><div class="source-records-title"><h4>Token records</h4><span class="source-records-state">From chat history</span></div></div>
             <dl class="source-records-facts"><dt>Reads</dt><dd>The token counts the CLI writes into each chat. Chats from older CLI versions have none, and show tokens as unavailable.</dd></dl>
             <a id="${key}Tokens" class="button-link quiet source-records-link" href="/?origins=${origin}" data-settings-link hidden>View token counts in Analyze ${uxIcons.forward}</a>
+          </div>
+          <div id="${key}ChatStates" class="source-records settings-chat-states" hidden>
+            <div class="settings-task-row"><div class="settings-row-copy"><h4><label for="${key}DeletedChats">Include deleted chats</label></h4>
+              <p id="${key}DeletedChatsHelp" class="settings-help">Show what WIRE collected from CLI chats you later deleted, marked Deleted chat. When this is off, it stays saved but hidden. The CLI has no archive, so there's nothing archived to include.</p></div>
+              <label class="settings-switch"><input id="${key}DeletedChats" type="checkbox" role="switch" aria-describedby="${key}DeletedChatsHelp"><span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span></label></div>
           </div>
           <div class="settings-actions source-actions"><button id="${key}Approve" type="button" class="primary">Approve source</button><button id="${key}Cancel" type="button" class="quiet" hidden>Cancel changes</button><button id="${key}Remove" type="button" class="quiet source-remove" hidden>Remove source</button></div>
         </div>

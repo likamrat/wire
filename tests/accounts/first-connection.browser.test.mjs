@@ -2552,6 +2552,23 @@ test("each approved source shows Running or Paused with its own switch; a found 
     await page.locator("#toggleAllSources").click();
     await expect(windows.getByRole("switch", { name: "GitHub Copilot CLI (Windows)" })).toBeChecked();
     await expect(windows.locator(".source-run-state")).toHaveText("Running");
+    // The approved CLI has its own deleted-chats switch, off by default; it asks first and moves only once saved.
+    const cliDeleted = windows.getByRole("switch", { name: "Include deleted chats", exact: true });
+    await page.locator("#cliWindowsSourceToggle").click();
+    await expect(cliDeleted).not.toBeChecked();
+    await expect(windows.getByRole("switch", { name: "Include archived chats" })).toHaveCount(0);
+    await expect(windows.locator("#cliWindowsDeletedChatsHelp")).toContainText("The CLI has no archive");
+    await cliDeleted.click();
+    await expect(page.locator("#sourceChangeTitle")).toHaveText("Show deleted chats from GitHub Copilot CLI (Windows)?");
+    await expect(cliDeleted).not.toBeChecked();
+    await page.locator("#sourceChangeConfirm").click();
+    await expect(cliDeleted).toBeChecked();
+    assert.equal((await runtime.collector.status()).config.cliSources["cli-windows"].deletedChats, true);
+    assert.equal((await runtime.collector.status()).config.deletedChats, undefined, "The app's own switch is separate");
+    await cliDeleted.click(); await page.locator("#sourceChangeConfirm").click();
+    await expect(cliDeleted).not.toBeChecked();
+    assert.equal((await runtime.collector.status()).config.cliSources["cli-windows"].deletedChats, undefined);
+    await page.locator("#cliWindowsSourceToggle").click();
 
     // The app's switch asks first; Cancel leaves it on and unsaved, and the box stays collapsed.
     await appSwitch.hover(); await capture(page, "sources-switch-hover");

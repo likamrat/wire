@@ -75,7 +75,7 @@ or **Settings > Sources**.
 4. Choose **View activity**. Analyze shows calls as WIRE saves them. The first
    read can take a few minutes.
 
-<img src="images/sources-new-connection.png" alt="Sources for a new connection. GitHub Copilot app: suggested paths with Browse beside each, and Token records on. Windows CLI: Not connected, with a Connect button. WSL CLI: Not found on this device. Claude Code and Codex: Coming soon. Below them, the schedule with Include archived chats and Include deleted chats off, and What approving allows." width="744">
+<img src="images/sources-new-connection.png" alt="Sources for a new connection. GitHub Copilot app: suggested paths with Browse beside each, Token records on, and Include archived chats and Include deleted chats off. Windows CLI: Not connected, with a Connect button. WSL CLI: Not found on this device. Claude Code and Codex: Coming soon. Below them, the schedule and What approving allows." width="744">
 
 Approval covers this instance and these local files. WIRE doesn't rerun prompts,
 make new Work IQ requests or connect to Microsoft 365 Chat or Cowork. Saving
@@ -714,10 +714,16 @@ card says why. Otherwise WIRE counts it as a defect to fix.
 
 ### Archived and deleted chats
 
-By default WIRE leaves out chats you archived or deleted in the Copilot app,
-including activity it collected from them earlier, and also after an update.
-To include them, open **Settings** > **Sources** and, under **Schedule**, turn
-on **Include archived chats**, **Include deleted chats** or both, then save.
+By default WIRE leaves out chats you archived or deleted in Copilot, including
+activity it collected from them earlier, and also after an update. To include
+them, open **Settings** > **Sources** and expand the source:
+
+- **GitHub Copilot app**: turn on **Include archived chats**, **Include deleted
+  chats** or both, then save.
+- **GitHub Copilot CLI (Windows)** or **(WSL)**: turn on **Include deleted
+  chats** and confirm. The CLI has no archive, so there's nothing archived to
+  include. A CLI chat counts as deleted once its folder is gone, for example
+  after `/session delete`.
 
 - With archived chats included, WIRE reads them like any other chat, so their
   activity, senders and token counts stay current. A card from an archived
@@ -733,8 +739,9 @@ on **Include archived chats**, **Include deleted chats** or both, then save.
   switch off, a view that chose that kind of chat drops the choice instead of
   showing nothing.
 - Turning a switch off hides that activity everywhere, including totals,
-  Search and new reports. Nothing is removed, and turning it back on brings it
-  back. Saved reports stay as they are. A report draft with hidden activity
+  Search and new reports, and copies an early WIRE version saved from that
+  chat. Nothing is removed, and turning it back on brings it back. Saved
+  reports stay as they are. A report draft with hidden activity
   names the switch and can't be prepared until you turn it on; see
   [Keep interactions in a draft](reporting.md#keep-interactions-in-a-draft).
 
@@ -742,7 +749,8 @@ An active chat has no label. See
 [Archived and deleted chats](collection.md#archived-and-deleted-chats).
 
 An early WIRE version saved some copies of calls before it read Copilot's chat
-history, without a link to the original message. Their card says so. When WIRE
+history, without a link to the original message, so WIRE can't tell who sent
+them. Their card says so, and WIRE keeps them as they were saved. When WIRE
 later collected the same calls in another interaction, the card says that too,
 and WIRE counts those calls once.
 

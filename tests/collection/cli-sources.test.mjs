@@ -79,6 +79,36 @@ test("a managed CLI connector counts as Work IQ only with GitHub-managed identit
     assert.equal(isManagedCliWorkIq({ ...managed, mcpServerDisplayName: "Calendar" }), false);
 });
 
+test("a CLI chat whose folder the CLI deleted is hidden by default, shown labeled when that source's switch is on, and never removed", async t => {
+    const f = await recollectionFixture(t), cli = await addWslChat(f);
+    const shown = async () => (await currentStatePayload(f.context, await loadBoardState(f.context))).scenarios
+        .filter(s => s.sourceSessionId === cli).map(s => s.chatState ?? "active");
+    assert.deepEqual(await shown(), ["active"]);
+    const { config } = await f.collector.status(), cliRoot = config.cliSources["cli-wsl"].sessionRoot;
+    // `/session delete` in the CLI removes the chat's folder; nothing else marks it.
+    await rm(path.join(cliRoot, f.sourceId), { recursive: true, force: true });
+    await f.collector.collectNow();
+    assert.deepEqual(await shown(), [], "Hidden while Include deleted chats is off for this source");
+    const kept = (await loadBoardState(f.context)).evidence.filter(record => record.sourceSessionId === cli);
+    assert.equal(kept.length, 1, "Hiding never removes the record");
+    // The app's own switch doesn't show CLI chats; the CLI source's switch does, and a later save without it keeps it.
+    const save = async change => {
+        const { config: current, configVersion } = await f.collector.status();
+        await f.collector.configure({ appDbPath: current.appDbPath, sessionRoot: current.sessionRoot, approved: true, enabled: false, windowDays: 7, pollSeconds: 5,
+            ...change(current), expectedConfigVersion: configVersion });
+    };
+    await save(() => ({ deletedChats: true }));
+    assert.deepEqual(await shown(), []);
+    await save(current => ({ cliSources: { "cli-wsl": { sessionRoot: current.cliSources["cli-wsl"].sessionRoot, paused: false, deletedChats: true } } }));
+    assert.deepEqual(await shown(), ["deleted"]);
+    await save(current => ({ pollSeconds: 15, cliSources: { "cli-wsl": { sessionRoot: current.cliSources["cli-wsl"].sessionRoot, paused: false } } }));
+    assert.equal((await f.collector.status()).config.cliSources["cli-wsl"].deletedChats, true);
+    // A folder WIRE can't list completely this time keeps the last known state instead of guessing.
+    await rm(cliRoot, { recursive: true, force: true });
+    await f.collector.collectNow();
+    assert.deepEqual(await shown(), ["deleted"]);
+});
+
 test("the same session ID on Windows and WSL stays two chats", () => {
     const id = "516d2a07-1111-4222-8333-944455556666";
     const windows = qualifiedSessionId("cli-windows", id), wsl = qualifiedSessionId("cli-wsl", id);

@@ -3630,17 +3630,28 @@ test("synthetic: with archived chats off, archiving hides a chat everywhere with
     const collector = await createCollector(app.context, { timers: false });
     app.cleanup.push(() => collector.close());
     await collector.configure({ ...app.config, approved: true, enabled: true, windowDays: 30, pollSeconds: 5 });
+    // A copy an early WIRE version saved from the same chat, before WIRE read Copilot's history.
+    const early = { scenarioId: `recorded-${id.slice(0, 8)}-invented-copy`, isLegacy: true, evidenceLayer: "legacy-snapshot", workloadKind: "grounding-research-probe",
+        sourceSessionId: id, sourceHost: "copilot-app-chat", followUpPrompts: [],
+        userPrompt: { text: "Synthetic archive prompt", status: "full", provenance: "human-authored", sourceTimestamp: new Date().toISOString() },
+        toolCalls: [{ tool: "workiq-fetch", requestArgs: { entityUrls: ["/me/messages"] }, startedAt: new Date().toISOString(), toolSucceeded: true, reportedOutcome: "succeeded" }] };
+    await replaceEvidence(app.context, (records, importCoverage) => ({ records: [...records, early], importCoverage }));
     const original = await loadBoardState(app.context);
+    assert.equal(mergeEvidenceWithState(original).filter(record => record.sourceSessionId === id).length, 2);
     app.db.prepare("UPDATE sessions SET archived_at=? WHERE id=?").run(new Date().toISOString(), id);
     await collector.collectNow();
     const archived = await loadBoardState(app.context);
     for (const scope of ["history", "legacy", "all"]) assert.equal(buildActivityAnalytics(mergeEvidenceWithState(archived), { filters: { scope } }).totals.count, 0, scope);
+    assert.deepEqual(mergeEvidenceWithState(archived), [], "The early copy follows its chat out of view too");
     assert.deepEqual(archived.evidence, original.evidence);
     assert.deepEqual(archived.cards, original.cards);
-    assert.equal(mergeEvidenceWithState(archived, { includeHidden: true })[0].chatState, "archived");
+    assert.deepEqual(mergeEvidenceWithState(archived, { includeHidden: true }).map(record => record.chatState), ["archived", "archived"]);
+    await collector.configure({ ...app.config, approved: true, enabled: true, windowDays: 30, pollSeconds: 5, archivedChats: true });
+    assert.deepEqual(mergeEvidenceWithState(await loadBoardState(app.context)).map(record => [record.isLegacy === true, record.chatState]), [[false, "archived"], [true, "archived"]]);
+    await collector.configure({ ...app.config, approved: true, enabled: true, windowDays: 30, pollSeconds: 5, archivedChats: false });
     app.db.prepare("UPDATE sessions SET archived_at=NULL WHERE id=?").run(id);
     await collector.collectNow();
-    assert.equal(buildActivityAnalytics(mergeEvidenceWithState(await loadBoardState(app.context))).totals.count, 1);
+    assert.equal(mergeEvidenceWithState(await loadBoardState(app.context)).length, 2);
 });
 
 test("synthetic: with archived chats on, an archived chat is collected like an active one, and its label follows archive, unarchive and delete", async t => {

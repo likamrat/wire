@@ -156,6 +156,14 @@ export const settingsMarkup = `
               <p id="usageCountNotice" class="settings-help" role="status" hidden></p></div>
               <button id="countUsageRecords" type="button" aria-describedby="usageCountHelp usageCountNotice">Check chats</button></div>
           </div>
+          <div id="chatStateChoices" class="source-records settings-chat-states">
+            <div class="settings-task-row"><div class="settings-row-copy"><h4><label for="collectionArchivedChats">Include archived chats</label></h4>
+              <p id="collectionArchivedChatsHelp" class="settings-help">Read chats you archived in the Copilot app like any other chat. Their activity shows as Archived chat. When this is off, WIRE skips them and hides what it already has from them.</p></div>
+              <label class="settings-switch"><input id="collectionArchivedChats" type="checkbox" role="switch" aria-describedby="collectionArchivedChatsHelp"><span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span></label></div>
+            <div class="settings-task-row"><div class="settings-row-copy"><h4><label for="collectionDeletedChats">Include deleted chats</label></h4>
+              <p id="collectionDeletedChatsHelp" class="settings-help">Show what WIRE collected from chats you later deleted in the Copilot app, marked Deleted chat. When this is off, it stays saved but hidden.</p></div>
+              <label class="settings-switch"><input id="collectionDeletedChats" type="checkbox" role="switch" aria-describedby="collectionDeletedChatsHelp"><span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span></label></div>
+          </div>
         </div>
         </div>
       </section>
@@ -169,14 +177,6 @@ export const settingsMarkup = `
         <div id="nativeCollectionSourceField" class="settings-field" hidden><label for="nativeCollectionSurfaces">Microsoft sources</label><select id="nativeCollectionSurfaces" disabled></select></div>
         <div class="settings-field"><label for="collectionWindow">History to include</label><select id="collectionWindow"><option value="7">7 days</option><option value="30" selected>30 days</option><option value="90">90 days</option><option value="120">120 days</option></select></div>
         <div class="settings-field"><label for="collectionCadence">Check frequency</label><select id="collectionCadence"><option value="5" selected>Every 5 seconds</option><option value="15">Every 15 seconds</option><option value="30">Every 30 seconds</option><option value="60">Every 60 seconds</option></select></div>
-      </div>
-      <div id="chatStateChoices" class="settings-chat-states">
-        <div class="settings-task-row"><div class="settings-row-copy"><h4><label for="collectionArchivedChats">Include archived chats</label></h4>
-          <p id="collectionArchivedChatsHelp" class="settings-help">Read chats you archived in the Copilot app like any other chat. Their activity shows as Archived chat. When this is off, WIRE skips them and hides what it already has from them.</p></div>
-          <label class="settings-switch"><input id="collectionArchivedChats" type="checkbox" role="switch" aria-describedby="collectionArchivedChatsHelp"><span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span></label></div>
-        <div class="settings-task-row"><div class="settings-row-copy"><h4><label for="collectionDeletedChats">Include deleted chats</label></h4>
-          <p id="collectionDeletedChatsHelp" class="settings-help">Show what WIRE collected from chats you later deleted in the Copilot app, marked Deleted chat. When this is off, it stays saved but hidden.</p></div>
-          <label class="settings-switch"><input id="collectionDeletedChats" type="checkbox" role="switch" aria-describedby="collectionDeletedChatsHelp"><span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span></label></div>
       </div>
       <div id="preferenceActions" class="settings-actions"><button id="saveCollection" type="button" data-update-edit class="primary" disabled>Save preferences</button><button id="cancelPreferences" type="button" class="quiet" disabled>Cancel changes</button></div>
       <p id="settingsDraftStatus" class="settings-help" role="status"></p>
@@ -471,6 +471,19 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
                 run: () => change(source.origin, "Removing", () => act("/api/collection/configure", command(cli => { delete cli[source.origin]; return undefined; }), `${source.name} removed.`)),
             });
         }
+        // Showing or hiding deleted CLI chats changes only what WIRE shows; nothing new is read and nothing is removed.
+        function setDeletedChats(source, shown) {
+            confirm({
+                title: `${shown ? "Show" : "Hide"} deleted chats from ${source.name}?`,
+                body: shown ? "Activity WIRE already has from chats you deleted in the CLI shows as Deleted chat. Nothing new is read."
+                    : "Their activity stays saved and comes back when you turn this on again.",
+                confirmLabel: shown ? "Show deleted chats" : "Hide deleted chats", risk: "info",
+                run: () => change(source.origin, "Saving", () => act("/api/collection/configure", command(cli => {
+                    cli[source.origin] = { ...cli[source.origin], deletedChats: shown };
+                    return undefined;
+                }), `${source.name}: deleted chats ${shown ? "shown" : "hidden"}.`)),
+            });
+        }
         for (const source of CLI) {
             const key = source.key;
             $(`${key}SourceToggle`).addEventListener("click", () => {
@@ -482,6 +495,10 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
             $(`${key}Approve`).addEventListener("click", () => approve(source));
             $(`${key}Cancel`).addEventListener("click", () => { drafts.delete(source.origin); paintSource(source); ux.restoreFocus($(`${key}Sessions`)); });
             $(`${key}Remove`).addEventListener("click", () => remove(source));
+            $(`${key}DeletedChats`).addEventListener("click", event => {
+                event.preventDefault();
+                setDeletedChats(source, entry(source.origin)?.deletedChats !== true);
+            });
             $(`${key}SessionsBrowse`).addEventListener("click", async () => {
                 const button = $(`${key}SessionsBrowse`);
                 if (button.disabled) return;
@@ -585,6 +602,9 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
             $(`${key}Remove`).disabled = !canAct;
             // Counted tokens live in Analyze; Sources links to this source's activity there only when some is kept.
             $(`${key}Tokens`).hidden = !(status?.interactions > 0);
+            $(`${key}ChatStates`).hidden = !saved;
+            $(`${key}DeletedChats`).checked = saved?.deletedChats === true;
+            $(`${key}DeletedChats`).disabled = !canAct;
             const heading = $(`${key}Source`).querySelector(".source-block-heading");
             runControl(heading, source.origin, source.name, Boolean(saved), saved?.paused === true, problem(status));
             connectControl(heading, source, !saved && status?.detected?.available === true && !open && !pendingLabel);
@@ -608,6 +628,7 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
             anyExpanded: () => [...expanded.values()].some(Boolean),
             changing: () => Boolean(changing && configuring()),
             setExpanded(value) { for (const source of CLI) expanded.set(source.origin, value); },
+            expand(origin) { if (expanded.get(origin) === false) { expanded.set(origin, true); onExpand(); } },
             hasDraft: () => drafts.size > 0,
             reveal(origin) {
                 if (!expanded.has(origin)) return;
@@ -904,7 +925,8 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
         setText("sourceUsageRecordsFile", next.appDbPath ? usageRecordsFile(next.appDbPath) : "");
         const grantAccount = grantedRecords(latest) && !pathsChanged ? latest.config.usageRecordsGrant?.account : "";
         setText("sourceUsageRecordsAccount", grantAccount ? ` · ${grantAccount}` : "");
-        const sourcePartChanged = initialized && (pathsChanged || recordsChanged);
+        const sourcePartChanged = initialized && (pathsChanged || recordsChanged
+            || next.archivedChats !== sourceValues(baseline).archivedChats || next.deletedChats !== sourceValues(baseline).deletedChats);
         setText("connectionSourceSummary", !latest ? "" : !approved ? "Not connected" : !sourceExpanded && sourcePartChanged ? "Unsaved changes" : "");
         $("connectionSourceSummary").hidden = !$("connectionSourceSummary").textContent;
         setText("sourceChangeImpact", stale ? "Settings changed. Cancel edits to reload."
@@ -1800,6 +1822,7 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
             openCount({ currentTarget: trigger }, scenario.scenarioId, text.length > 120 ? text.slice(0, 119) + "…" : text, scenario.interactionBookmark, syncReaderAction, scenario.sourceOrigin ?? "app");
         },
         expandSource() { if (!sourceExpanded && current(capture())) { sourceExpanded = true; paint(); } },
+        expandCliSource(origin) { if (current(capture())) cliSources?.expand(origin); },
         setSharedRecovery(value) {
             sharedRecovery = value;
             if (current(capture())) hideRecovery(recoveryHidden);

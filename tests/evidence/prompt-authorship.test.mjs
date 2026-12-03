@@ -1457,7 +1457,8 @@ test("an early WIRE copy says what it is and where WIRE also holds its calls, wi
     assert.deepEqual(problem(byId["copy-same"]), { what: "WIRE couldn't read who sent this prompt. This is a problem in WIRE, not your data.", why: early,
         next: "WIRE later collected the same calls, with the same requests, from this chat as a separate interaction, where Copilot's record names the sender. WIRE keeps this copy and counts those calls once. You don't need to do anything." });
     assert.equal(problem(byId["copy-other-request"]).why, early);
-    assert.equal(problem(byId["copy-other-request"]).next, "WIRE counts it as a defect to fix. You don't need to do anything.");
+    // An early copy isn't called a defect: WIRE says plainly that it keeps the copy as it was saved.
+    assert.equal(problem(byId["copy-other-request"]).next, "WIRE keeps this copy as it was saved. You don't need to do anything.");
     // The copy keeps its unread sender and its own interaction; its call stays out of the call count beside the collected one.
     assert.equal(screen.read(byId["copy-same"].userPrompt).actor, "unknown");
     assert.deepEqual(await loadBoardState(context), state, "Presentation must not rewrite retained evidence.");

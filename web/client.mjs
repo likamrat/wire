@@ -1846,6 +1846,9 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             return $("connectCollection").checkVisibility() && $("connectCollection").dataset.intent === "save-preferences"
                 ? "connectCollection" : "settingsDraftStatus";
         }
+        // A CLI source's switch exists once that source is approved; before then, its box is where to connect it.
+        const cliBox = $(entry.target)?.closest("[data-cli-source]");
+        if (cliBox && !collection?.config?.cliSources?.[cliBox.dataset.cliSource]) return cliBox.querySelector(".source-toggle").id;
         return entry.target;
     }
     function renderSettingsSearch() {
@@ -1858,6 +1861,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 ? "Unavailable in this runtime" : $("wireMicrosoftStatus").textContent;
             if (!collection?.config?.approved && !historyStatus.native(collection)
                 && ["collection-state", "collect-now", "token-records"].includes(entry.id)) return "Source approval needed";
+            if (control?.classList.contains("source-toggle") && $(entry.target)?.closest("[data-cli-source]")) return "Connect this CLI source first";
             if (control?.disabled) return ux.disabledReason(control) || "Can't be used right now. Open this setting to see why.";
             return "";
         });
@@ -2003,6 +2007,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const heading = resolved.section === "release-notes" ? "releaseNotesHeading" : settingsNavigation.categories.find(category => category.id === resolved.section).heading;
         let target = $(entry ? settingsTarget(entry) : heading);
         if (target && $("connectionSourceBody").contains(target)) collectionSettings?.expandSource();
+        const cliSource = target?.closest?.("[data-cli-source]");
+        if (cliSource && target !== cliSource) collectionSettings?.expandCliSource(cliSource.dataset.cliSource);
         if (target?.tagName === "DETAILS") {
             target.open = true;
             presentation.setOpen(target.id, true);
@@ -6259,7 +6265,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const reasons = source.reasons?.map(reason => historyStatus.reasons[reason]?.label).filter(Boolean) || [];
         const coverage = source.missing ? "No retained records identify this source."
             : source.unavailable ? "Saved history is unavailable. Previously collected evidence is shown; reports may omit unread history."
-            : source.chatState === "deleted" ? chatStateCopy("deleted").note
+            : source.chatState === "deleted" ? chatStateCopy("deleted", null, /^(cli-windows|cli-wsl)\./.exec(source.sessionId ?? "")?.[1]).note
             : source.eligible === false ? "This source is no longer in Current activity. Previously collected evidence is preserved."
             : source.pending ? "History is still being collected. This analysis may be incomplete."
             : reasons.length ? "Partial history: " + reasons.join("; ") + "."
@@ -6745,13 +6751,14 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     function projectTypeLabel(project) {
         return project.projectType === "folder" ? "Folder project" : project.projectType === "repository" ? "Repository project" : "Project";
     }
-    // Where a chat stands in the Copilot app now. An active chat carries no label.
-    function chatStateCopy(state, archivedAt) {
+    // Where a chat stands in Copilot now. An active chat carries no label. Only the app archives chats; the app and the CLI can delete them.
+    function chatStateCopy(state, archivedAt, origin) {
         const date = typeof archivedAt === "string" && workspaceState.scope?.timeContext ? time.formatDate(archivedAt, workspaceState.scope.timeContext, true) : null;
         const when = date && date !== "Date not recorded" ? " on " + date : "";
+        const cli = ["cli-windows", "cli-wsl"].includes(origin);
         return {
             archived: { label: "Archived chat", note: `This chat was archived in the Copilot app${when}. WIRE still collects and rechecks it like any other chat.` },
-            deleted: { label: "Deleted chat", note: "This chat was deleted from the Copilot app. WIRE kept what it had already collected but can't read the chat again." },
+            deleted: { label: "Deleted chat", note: `This chat was deleted ${cli ? "in the Copilot CLI" : "from the Copilot app"}. WIRE kept what it had already collected but can't read the chat again.` },
         }[state] ?? null;
     }
     function chatStateTag(state) {
@@ -7844,7 +7851,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         appendCardSource(sourceFacts, scenario, { compact: true, includeModel: false, includeTime: false, includeProject: false, references });
         for (const term of sourceFacts.querySelectorAll("dt")) term.textContent = term.textContent.replace(/:$/, "");
         if (isSelected) readerFacts.append(sourceFacts);
-        const stateNote = isSelected && chatStateCopy(scenario.chatState, scenario.chatArchivedAt)?.note;
+        const stateNote = isSelected && chatStateCopy(scenario.chatState, scenario.chatArchivedAt, scenario.sourceOrigin)?.note;
         if (stateNote) readerFacts.append(el("p", "reader-chat-state", stateNote));
         readerFacts.append(modelFact);
         readerFacts.append(fields([["Project", sourceProject.projectId ? sourceProject.project || sourceProject.projectId
@@ -12023,6 +12030,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     function senderProblemNote(className, prompt, scenario) {
         const problem = authorship.senderProblem(prompt, { deleted: scenario?.chatState === "deleted",
             inactiveDisposition: scenario?.collectionInactive === true ? scenario.currentSourceDisposition ?? "inactive" : null,
+            deletedIn: ["cli-windows", "cli-wsl"].includes(scenario?.sourceOrigin) ? "the Copilot CLI" : "the Copilot app",
             legacySnapshot: scenario?.isLegacy === true, collectedCopy: typeof scenario?.collectedCopy?.scenarioId === "string" });
         const note = ux.problemMessage({ what: problem.what, why: problem.why, next: problem.next, tone: "warning" });
         note.classList.add(className);

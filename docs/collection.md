@@ -324,16 +324,19 @@ normally once the log changes or a wider window covers it.
 
 #### Archived and deleted chats
 
-Two switches under **Settings** > **Sources** > **Schedule** decide whether
-archived and deleted chats count. Both are off by default, including after an
-upgrade. Turning either off only hides activity: nothing WIRE saved is removed,
-and turning it back on shows the same records again. Saved reports don't
-change. A report draft or preview that holds hidden activity says which switch
-hides it and can't be prepared until that switch is on again.
+Two switches in the **GitHub Copilot app** source under **Settings** >
+**Sources** decide whether archived and deleted chats count. Each GitHub
+Copilot CLI source has its own **Include deleted chats** switch. All are off by
+default, including after an upgrade. Turning one off only hides activity:
+nothing WIRE saved is removed, and turning it back on shows the same records
+again. Saved reports don't change. A report draft or preview that holds hidden
+activity says which switch hides it and can't be prepared until that switch is
+on again.
 
 - **Include archived chats** off: WIRE doesn't read chats the Copilot app has
   archived, and activity it already has from them is hidden in Analyze,
   Trends, Compare, Search and report preparation, in every count and filter.
+  That includes copies an early WIRE version saved from those chats.
 - **Include archived chats** on: WIRE reads, rechecks and fills in an archived
   chat exactly like an active one, under the same history window and read
   limits. Its activity shows **Archived chat** on the card, in the reader,
@@ -346,15 +349,20 @@ hides it and can't be prepared until that switch is on again.
   deleted stays saved but hidden everywhere. On: it's shown with the
   **Deleted chat** label, and a sender WIRE couldn't read there can't be
   rechecked.
-- An active chat has no label. A GitHub Copilot CLI chat has no archive state
-  and isn't labeled.
-- While either switch is on, the Analyze **Filters** panel offers **Chats**:
-  **Active**, plus **Archived** or **Deleted** for each switch that's on. The
+- An active chat has no label.
+- The Copilot CLI has no archive. Its `/session delete`, `/session prune` and
+  `/session delete-all` commands, and **x** in the `/resume` picker, remove the
+  chat's folder from `session-state`. A CLI chat WIRE collected is deleted only
+  when a complete listing of that source's folder no longer has the chat's
+  folder. A source that's paused, a stopped WSL distribution or an unreadable
+  folder keeps the last known state.
+- While a switch is on, the Analyze **Filters** panel offers **Chats**:
+  **Active**, plus **Archived** or **Deleted** for each kind that's on. The
   choice applies to every count and chart, and carries into Trends and period
   comparison. A saved view or address that names a kind of chat whose switch is
   now off drops that choice. The reader shows the label beside the prompt
-  author, and **Source details** gives the archive date or says the chat was
-  deleted.
+  author, and **Source details** gives the archive date or says where the chat
+  was deleted.
 
 #### Split completions
 
