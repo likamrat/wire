@@ -1015,9 +1015,14 @@ When a new release is available, WIRE shows a notice with its version number.
 Choose **Update and restart** in the notice, in its release notes or in
 **Settings > General**. WIRE installs the verified release and restarts. When
 it's back, **WIRE updated** shows the installed version. Your saved activity,
-reports and settings don't change. The update runs once for this WIRE, even
-with several windows open. A window you're only reading in doesn't hold it up,
-and after the restart it returns to the same address.
+reports and settings don't change.
+
+One click is enough, in any WIRE window. The update installs once, however many
+windows, tabs or browser profiles have WIRE open, and you don't need to close
+or refresh them. Open windows switch to the new version right away; a window
+that was asleep or offline switches when you return to it. Each window keeps
+your unsaved Settings changes and report choices and puts them back after the
+restart, so you can save or cancel them there.
 
 To read what changed first, choose **What's new** in the notice or **What's new
 in this update** in General. The notes open in WIRE, with **Update and restart**
@@ -1044,12 +1049,10 @@ start command before it checks for updates; see
 
 #### If an update stops
 
-- **Something is unfinished.** WIRE doesn't restart while an edit is open or an
-  action's result isn't confirmed. The notice says what's pending. Save or
-  cancel the edit, or check the result of the pending save or deletion where
-  you started it. Then choose **Update and restart** again. If WIRE couldn't
-  confirm whether anything was unfinished, it also stops before restarting;
-  that alone doesn't mean you left an edit open.
+- **Waiting for…** WIRE finishes what it's doing first, such as a collection
+  pass or a report save, then installs on its own. You don't need to do
+  anything. If that work is still running after 10 minutes, WIRE stops, names
+  it and keeps your current version.
 - **Restart not confirmed.** Choose **Check restart status** instead of starting
   the update again.
 - **Update not installed.** General shows the reason; the notice shows the

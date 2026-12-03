@@ -1156,8 +1156,12 @@ update result and the time of the last successful check when known.
   the release notes when available and has one link to the exact release on
   GitHub. Back returns focus to the link that opened the reader. A direct
   reader address links to General.
-- Keep restart progress to one line. If the restart can't be confirmed, show
-  the reason and recovery action in full.
+- Restart progress names its actual stage in one line, such as **Waiting for
+  the current collection pass**, **Installing WIRE v…** or **Restarting WIRE**.
+  At most one short line beneath says what happens next or that unsaved
+  changes are kept. Background checks don't change the notice while they run.
+  If the restart can't be confirmed, show the reason and recovery action in
+  full.
 - After the restarted page verifies the build, show the confirmed version on
   the usual notice surface. Only the small circled check uses the success
   color. Keep Dismiss accessible.
