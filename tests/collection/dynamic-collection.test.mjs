@@ -6,7 +6,7 @@ import path from "node:path";
 import os from "node:os";
 import { randomUUID } from "node:crypto";
 import { discoverSources, validateSourcePaths } from "../../lib/source-discovery.mjs";
-import { createCollector } from "../../lib/collector.mjs";
+import { createCollector, contextAfter } from "../../lib/collector.mjs";
 import { SOURCE_CHANGE_RETRY_MS } from "../../lib/source-reader.mjs";
 import { loadBoardState, mergeEvidenceWithState, replaceEvidence, updateBoardState } from "../../lib/store.mjs";
 import { buildActivityAnalytics, buildRequestActivity } from "../../lib/activity-analytics.mjs";
@@ -3858,4 +3858,20 @@ test(`history compatibility: checking one chat log verifies a large structured e
     server = await serve();
     try { assert.equal((await read()).usage?.total, 157, "The saved count reopens"); }
     finally { await server.close(); }
+});
+
+// Real 30-day backfill shape: the newest prompt is a prompt capture, which a checkpoint may hold beside its context, and the
+// calls after it overflow the context, so an eviction marker lands after that prompt. The marker then counts as the newest
+// prompt-or-gap and the capture's bytes count toward the context: backfill refused that checkpoint on every cycle.
+test("a trimmed context still fits when an eviction marker follows a prompt capture", () => {
+    const at = i => new Date(Date.UTC(2026, 10, 5, 0, 0, i)).toISOString();
+    const events = [{ id: "prompt", type: "user.message", timestamp: at(0),
+        data: { content: "Invented captured prompt " + "x".repeat(200000), wirePromptCapture: { version: 1 } } }];
+    for (let i = 1; i <= 290; i++) events.push({ id: `start-${i}`, type: "tool.execution_start", timestamp: at(i),
+        data: { toolCallId: `call-${i}`, toolName: "invented-tool", arguments: { text: "y".repeat(2000) } } });
+    const diagnostics = { contextEvictions: 0 }, kept = contextAfter(events, diagnostics);
+    assert.ok(diagnostics.contextEvictions > 0, "The context had to be trimmed");
+    assert.ok(kept.some(e => e.type === "wire.history_gap" || e.data?.reason === "context-evicted"));
+    assert.equal(kept.find(e => e.id === "prompt")?.id, "prompt", "The newest prompt is kept");
+    assert.ok(contextFits(kept), `${Buffer.byteLength(JSON.stringify(kept))} bytes`);
 });
