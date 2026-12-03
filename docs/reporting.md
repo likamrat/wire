@@ -446,7 +446,20 @@ collection, browsing filters or screen-theme changes don't rewrite them.
   logo has poor contrast.
 - Reopening an older report doesn't add newer interpretations.
 - New reports need a compatible WIRE reader; an older version may refuse to
-  open them.
+  open them. With JSON and no HTML, WIRE says so when you choose formats.
+  Add HTML to keep a copy any browser can open.
+
+#### If an earlier WIRE can't open a report
+
+After going back to an earlier WIRE version, Report view can show **This saved
+JSON cannot be shown as a report. Its original files are unchanged.** Nothing
+was lost or rewritten:
+
+- In **Viewing**, choose **Structured data (JSON)** to inspect the saved file,
+  or **Download** to keep a copy of the original.
+- Update WIRE again. The report then opens as saved, with the same files.
+
+Don't edit or re-save the file to make an older version accept it.
 
 ### Find a saved report
 

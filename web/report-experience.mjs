@@ -287,6 +287,10 @@ export function createReportExperience({ root, time, ux, read, choose, changeDat
     formatGroup.append(formatButton);
     choices.append(dateButton, refineButton, privacyGroup, formatGroup);
     const datesRow = optionsRow("Dates", dateButton), fileRow = optionsRow("Formats", formatGroup);
+    // Older readers refuse newer frozen JSON in Report view; saved HTML still opens after a manual downgrade.
+    const formatHint = el("p", "report-format-hint", "With JSON and no HTML, an earlier WIRE version might not open this report. Add HTML to keep a copy any browser can open.");
+    formatHint.id = "reportFormatHint"; formatHint.hidden = true;
+    fileRow.append(formatHint);
     draftChoices.append(compactLabel, datesRow);
     const usageChoices = questionControls(doc, "report", changeUsage, { filters:true });
     const trendQuestion = button("View in Trends",viewUsageTrend);
@@ -627,6 +631,7 @@ export function createReportExperience({ root, time, ux, read, choose, changeDat
             if (scopeChoice.parentElement !== scopeHost) scopeHost.append(scopeChoice, draftMembership);
             if (!setupOpen && privacyButton.parentElement !== defaults) defaults.append(privacyButton);
         }
+        if (formatHint.previousElementSibling !== formatGroup) formatGroup.after(formatHint);
         if ((setupOpen || value.prepared) && privacyButton.parentElement !== privacyRow) privacyRow.append(privacyButton);
         selection.dataset.desk = String(!value.prepared);
         useActivity.hidden = value.prepared;
@@ -687,6 +692,8 @@ export function createReportExperience({ root, time, ux, read, choose, changeDat
         formatLabel.data = value.prepared ? "Formats: " + formatSummary : formatSummary;
         formatButton.setAttribute("aria-label", "Formats: " + formatSummary);
         formatGroup.hidden = value.prepared && value.saved;
+        formatHint.hidden = formatGroup.hidden || !value.options.formats.includes("json") || value.options.formats.includes("html");
+        if (formatHint.hidden) formatButton.removeAttribute("aria-describedby"); else formatButton.setAttribute("aria-describedby", formatHint.id);
         privacyButton.classList.toggle("chat-details-kept", value.options.promptMode === "original");
         outcome.value = value.options.reportFocus?.outcome ?? "all"; service.value = value.options.reportFocus?.services[0] ?? "";
         outcome.disabled = service.disabled = value.locked || !value.options.reportFocus;

@@ -224,6 +224,33 @@ test("narrow Reports keeps presets available while editing custom dates", async 
     assert.equal(await page.locator(":modal:visible").count(),0);
     assert(!requests.some(r=>["/api/preview","/api/export"].includes(r.path)));
 });
+
+test("choosing JSON without HTML says an earlier WIRE might not open the report and points to HTML", { timeout: 30000 }, async t => {
+    const { page, requests } = await setup(t, { frontend: "react" });
+    await page.locator("#reportCustomSetup").click();
+    const files = page.locator('[popovertarget="reportFileOptions"]'), hint = page.locator("#reportFormatHint");
+    await expect(hint).toBeHidden();
+    await files.click();
+    await page.locator("#formatOptions input[value=json]").check();
+    await expect(hint).toBeHidden();
+    await page.locator("#formatOptions input[value=markdown]").check();
+    await page.locator("#formatOptions input[value=html]").uncheck();
+    await expect(hint).toHaveText("With JSON and no HTML, an earlier WIRE version might not open this report. Add HTML to keep a copy any browser can open.");
+    await expect(hint).toBeVisible();
+    await expect(files).toHaveAttribute("aria-describedby", "reportFormatHint");
+    await page.locator("#formatOptions input[value=html]").check();
+    await expect(hint).toBeHidden();
+    await expect(files).not.toHaveAttribute("aria-describedby", /./);
+    assert(!requests.some(r => ["/api/preview", "/api/export"].includes(r.path)));
+    await page.locator("#formatOptions input[value=html]").uncheck();
+    await page.keyboard.press("Escape");
+    await prepareSelectedFocus(page);
+    await clickReportOption(page, /^Formats:/); await page.keyboard.press("Escape");
+    const prepared = page.locator('[popovertarget="reportFileOptions"]');
+    await expect(hint).toBeVisible();
+    assert.equal(await hint.evaluate(node => node.previousElementSibling.contains(document.querySelector('[popovertarget="reportFileOptions"]'))), true);
+    await expect(prepared).toHaveAttribute("aria-describedby", "reportFormatHint");
+});
 async function prepareSelectedFocus(page) {
     const response = page.waitForResponse(response => response.url().endsWith("/api/preview"));
     await prepareReportPreview(page);

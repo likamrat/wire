@@ -545,6 +545,13 @@ verified reading, not just the file inventory or download. A separately built
 reader is not the installation's fallback until the supported updater can
 select it and it is actually in place before the new writer.
 
+An unmodified v0.1.8 reader refuses Report view for these saves when they have
+no HTML file, including JSON with Markdown or PDF. It doesn't fall back or
+rewrite anything: its JSON file view and Download return the original bytes,
+and a later compatible reader opens the same report verified. Saved HTML still
+opens in v0.1.8. Format choice states this limit when JSON is chosen without
+HTML; WIRE never adds HTML for the user.
+
 ### Finding-first reading
 
 Focused reports prepared with `presentation.findingVersion: 1` or `2` use a
