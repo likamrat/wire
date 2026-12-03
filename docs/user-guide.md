@@ -16,7 +16,7 @@ Windows, see [platform setup](development.md#windows-wsl-and-linux).
   [services](#services-and-operations), [activity over time](#activity-over-time),
   [token usage](#token-usage), [Guide](#analyze-guide), [homepage layout](#homepage-layout)
 - [Inspect an interaction](#inspect-an-interaction): [calls and results](#calls-and-results),
-  [tokens](#tokens-and-returned-text), [prompt sender](#prompt-sender),
+  [tokens](#tokens-and-returned-text), [token numbers](#how-to-read-token-numbers), [prompt sender](#prompt-sender),
   [reader size](#resize-or-maximize-the-reader), [hide and restore cards](#hide-and-restore-cards)
 - [Trends](#trends): [period and activity](#choose-the-period-and-activity),
   [measures](#read-the-measures), [compare two measures](#compare-two-measures),
@@ -395,9 +395,9 @@ a tool request without showing where the interaction ended, WIRE explains why
 it can't save a total.
 
 Choose **Most tokens** in **Sort** above the Analyze list to put the largest
-total across all model requests first. Interactions without a token count come
-last. Each card shows the prompt and answer tokens, then that total as input
-and output; see [Tokens and returned text](#tokens-and-returned-text).
+total first: all input, including re-read text, plus output. Interactions
+without a token count come last. The card shows only the added input and the
+output; see [How to read token numbers](#how-to-read-token-numbers).
 In **Response models**, choose **Token share** to compare each model's share
 of the recorded tokens. Select a model to see only the interactions with token
 counts for that model. **Interactions** also includes uses without token counts.
@@ -529,32 +529,19 @@ does not restore previously omitted replies.
 
 ### Tokens and returned text
 
-Alongside **Tools** and **Targets**, **Model tokens** shows tokens for this
-prompt and its answer, then a line with the work behind the response, for
-example `3 model requests: 66,500 input, 870 output`.
+Alongside **Tools** and **Targets**, **Model tokens** shows how much new text
+the model read and how much it wrote for this prompt, for example
+`Input 12,350 (added) · Output 950`. Select it, or choose **Tokens** in the
+reader, for where the added tokens came from, how much was re-read, and the
+final answer apart from Copilot's working steps.
+[How to read token numbers](#how-to-read-token-numbers) explains each number.
 
-- **Prompt tokens: Copilot doesn't report these.** Copilot counts tokens per
-  model request, not per message, and every request re-reads the conversation
-  so far, instructions and tool results. No setting or check can add a prompt
-  count. **Prompt size** shows how long the prompt is.
-- **Answer tokens** is the output of the model request that wrote the final
-  answer, for example `Answer tokens: 870`. When WIRE can't tell which request
-  that was, the line says why in its place: the saved history doesn't show it,
-  or Copilot's usage file doesn't say. If the exchange stopped early, it says
-  there was no answer.
-- The line below adds up every model request for this prompt. Input there
-  includes everything each request re-read, often far more than the prompt.
-  Chat-log counts don't include sub-agent requests; counts from the Copilot
-  app's usage records include them and say how many.
+Chat-log counts don't include sub-agent requests; counts from the Copilot
+app's usage records include them and say how many.
 
 The card can also show **Response in progress**, **No count yet** or
 **No verified token count for this prompt**. Hover or focus the value for its
-meaning. Select **See how these were counted** on the card, or choose
-**Tokens** in the reader, for the breakdown or the known reason. The reader
-repeats the prompt and answer counts, then lists how much input across all
-requests wasn't cached, was read from cache or was written to cache, and the
-input and output of each model request, marking the one that wrote the final
-answer.
+meaning, or select it for the known reason.
 
 ![The card's Model tokens shows Prompt tokens: Copilot doesn't report these and Answer tokens: 680, with 2 model requests: 29,300 input, 800 output below. Beside it, the reader's Token usage repeats the prompt and answer counts, then the input not cached, read from cache and written to cache across both requests, and each request with the final answer marked.](images/interaction-tokens.png)
 
@@ -600,6 +587,46 @@ measured prompts first. Prompts without a complete measurement come last.
 To report on one interaction, choose **Add to report** on its card and add it
 to a new draft. Open that draft in Reports to save the same total. Adding more
 interactions gives you their combined total and how many had token counts.
+
+### How to read token numbers
+
+Copilot calls the model several times to answer one prompt. It plans, calls a
+tool, reads the result and finally writes the answer. Copilot records tokens
+for each call, and WIRE adds them up for the prompt.
+
+Each call reads everything so far, so most of its input is text the model has
+already seen. WIRE splits the input in two:
+
+- **Added** is text read for the first time while answering this prompt:
+  your message and Copilot's setup on the first call, each tool's results,
+  Copilot's own earlier output passed to the next call, and other new context.
+  The reader shows each part, with a Work IQ tool's results under that tool.
+- **Re-read** is the conversation, instructions and earlier results that the
+  model reads again on each call. It isn't counted as added. In a chat with
+  earlier prompts, those earlier turns are re-read too.
+
+Added plus re-read is the total input. **Output** is everything Copilot wrote:
+its working steps and the **final answer**. WIRE shows the final answer
+separately only when it can tell which call wrote it.
+
+For example, you ask a new chat to list the open questions from a meeting, and
+Copilot calls the model three times:
+
+| Call | What happens | Added | Re-read | Output |
+| --- | --- | ---: | ---: | ---: |
+| 1 | Reads your message and its setup, then asks Work IQ for the meeting notes | 9,000 | 0 | 150 |
+| 2 | Reads its request and the 3,000-token Work IQ result, then plans the answer | 3,150 | 9,000 | 200 |
+| 3 | Reads its plan, then writes the answer | 200 | 12,150 | 600 |
+| Total | | 12,350 | 21,150 | 950 |
+
+The card shows `Input 12,350 (added) · Output 950`. The total input was 33,500
+tokens, most of it re-read. The final answer is 600 of the 950 output tokens;
+the other 350 are working steps.
+
+**(added, at most)** means Copilot had to send older context again, for example
+after it expired from the cache. That resent text is counted as added, so the
+real added amount can be lower. If Copilot didn't record the cache details,
+WIRE shows the total input instead and says so.
 
 ### Prompt sender
 
@@ -1232,7 +1259,7 @@ profile is unavailable, not that collection needs a different GitHub CLI login.
 ## Help, Feedback and the sidebar
 
 Open **? (Help)** at the bottom of the sidebar for help with reports, missing
-activity, counts, tool results or a stopped update. Select a topic to read its
+activity, counts, token numbers, tool results or a stopped update. Select a topic to read its
 answer. Back and Forward revisit topics and earlier pages. Chart definitions
 and examples stay in the Analyze and Trends guides.
 

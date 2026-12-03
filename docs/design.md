@@ -178,14 +178,14 @@ Layout:
 - In the card and call reader, align field labels with their first value and
   list targets vertically, one icon and name per line. In the reader the outcome
   belongs to the call, not to its targets.
-- Keep **Model tokens** at the same reading interval as adjacent facts. Name
-  each measure on its own line: `Prompt tokens: Copilot doesn't report these`
-  and `Answer tokens: 870`. Copilot counts tokens per model request, so no count
-  measures the prompt alone; never relabel a request total as the prompt. When
-  the answer request isn't known, its line says why in a few words instead of a
-  bare label. A quiet line below gives the summed work of all model requests
-  (`3 model requests: 66,500 input, 870 output`), then the worded action
-  **See how these were counted**, following [Problem messages](#problem-messages).
+- Keep **Model tokens** at the same reading interval as adjacent facts, and keep
+  it to one line: `Input 12,350 (added) · Output 950`. **Added** is input the
+  model read for the first time while answering this prompt; re-read context,
+  the final answer apart from working steps, and where the added tokens came
+  from belong in the reader's token panel, which links to the Help topic
+  **How to read token numbers** (`/help?topic=tokens`). Never relabel a
+  request total as the prompt. Missing or unfinished counts follow
+  [Problem messages](#problem-messages).
   Its 44px link extends below the value toward the card actions.
 - Keep the card's two actions with these facts, not beneath the taller of the
   prompt and metadata columns.
