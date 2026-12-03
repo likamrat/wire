@@ -674,6 +674,49 @@ test("a preference change during a background check waits for it instead of bein
     await expect(auto).not.toBeChecked();
 });
 
+test("the lower-left offer stays put while WIRE is still checking the same release", async t => {
+    const { page, state, actions } = await workspace(t, { offer: null, automatic: true });
+    const notice = page.locator("#appUpdateNotice"), apply = page.locator("#appUpdateApply");
+    const held = Promise.withResolvers(), answer = Promise.withResolvers();
+    let statusReads = 0;
+    await page.route("**/api/app-update", async route => {
+        const { action } = route.request().postDataJSON();
+        // The reply to a background check is lost while the installation is still checking.
+        if (action === "auto-check") return route.abort("connectionreset");
+        if (action === "status" && ++statusReads <= 2) {
+            if (statusReads === 2) { held.resolve(); await answer.promise; }
+            return route.fulfill({ json: { ...state, phase: "checking", message: "Checking for updates…" } });
+        }
+        return route.fallback();
+    });
+    Object.assign(state, { phase: "available", candidate: next, message: "Update available.", nextAutoCheckAt: Date.now() + 2000 });
+    await page.locator("#appUpdateCheck").click();
+    await expect(notice).toHaveCSS("opacity", "1");
+    await page.waitForFunction(() => !document.getElementById("appUpdateNotice").getAnimations().length);
+    await apply.focus();
+    await notice.evaluate(n => {
+        window.offerFrames = [];
+        (function frame() {
+            const box = n.getBoundingClientRect(), style = getComputedStyle(n);
+            window.offerFrames.push([n === document.getElementById("appUpdateNotice"), n.inert, style.visibility, +style.opacity,
+                box.y, box.height, n.textContent, document.activeElement.id]);
+            window.offerFrame = requestAnimationFrame(frame);
+        })();
+    });
+    try {
+        await held.promise;
+        await expect(page.locator("#appUpdateStatus")).toHaveText("Checking for updates");
+        await expect(apply).toHaveAttribute("aria-disabled", "true");
+        await page.keyboard.press("Enter");
+    } finally { answer.resolve(); }
+    await expect(page.locator("#appUpdateStatus")).toHaveText("Update available.", { timeout: 10000 });
+    await expect(apply).not.toHaveAttribute("aria-disabled");
+    const frames = await page.evaluate(() => { cancelAnimationFrame(window.offerFrame); return window.offerFrames; });
+    assert.ok(actions.some(a => a.action === "auto-check") && actions.every(a => a.action !== "apply"));
+    assert.deepEqual([...new Set(frames.map(f => JSON.stringify(f)))].map(f => JSON.parse(f)), [frames[0]]);
+    assert.deepEqual([frames[0].slice(0, 4), frames[0][7]], [[true, false, "visible", 1], "appUpdateApply"]);
+});
+
 async function managedWorkspace(t, initial = {}, records) {
     const cleanup = new AsyncDisposableStack();
     t.after(() => cleanup.disposeAsync());

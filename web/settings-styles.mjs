@@ -52,6 +52,7 @@ body:has(#appUpdateFence[open]) #appUpdateNotice,body:has(#workspace:not([hidden
 #appUpdateDetail {text-wrap:balance}
 .app-update-actions {display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-xs);margin-top:var(--space-sm)}
 #appUpdateApply {padding-inline:var(--space-sm)}
+:is(#appUpdateApply,#settingsAppUpdate,#releaseReaderApply)[aria-disabled=true] {cursor:progress}
 #appUpdateDismiss {padding-inline:var(--space-xs)}
 button.app-update-action {--pill-fill:var(--update-fill);--pill-ink:var(--update-ink);--pill-hover:color-mix(in srgb,var(--update-fill) 90%,var(--ink));--pill-pressed:color-mix(in srgb,var(--update-fill) 82%,var(--ink))}
 [data-settings-section=general] .settings-actions {margin-top:0}

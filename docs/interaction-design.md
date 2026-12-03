@@ -1151,7 +1151,9 @@ update result and the time of the last successful check when known.
   the action in the notification above the account on desktop.
 - The notification glides in without moving the page or taking focus. Dismiss
   hides only the notification. With reduced motion it appears and disappears
-  without sliding.
+  without sliding. While WIRE is still checking, the notification for the same
+  release stays in place and keeps focus; only the check's answer can change or
+  withdraw it.
 - **Installed release notes** and **What's new** are navigation actions. Use
   the same arrows, hover tint and keyboard focus as other directional links.
 - The reader puts **Update and restart** beside the offered version. It keeps
