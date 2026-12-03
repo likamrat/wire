@@ -242,9 +242,10 @@ sender WIRE couldn't read are counted on their own, as **WIRE couldn't read the
 sender**. **View ranked interactions** opens the exact included records,
 including ones without a verified count. Recorded zero is not missing usage.
 Nothing estimates unrecorded tokens or billed spend.
-Each interaction's count adds up all its model requests, including the
-conversation, instructions and tool results each request re-read, so it's the
-work behind the response, not the size of the prompt or the answer.
+Report totals are input and output across model requests: each request's
+input includes the conversation, instructions and tool results it re-read, so
+they show the work behind the response. Analyze cards show the input Copilot
+added for each prompt instead.
 JSON-only token overviews need an updated WIRE reader. To read the full result
 with older software, include HTML or PDF in **Formats** and open that saved file.
 

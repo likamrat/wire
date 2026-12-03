@@ -94,8 +94,7 @@ test("Call details shows a shared model receipt without making it a tool charge"
     assert.ok(Math.abs((usage-size)-(size-operation))<=1,
         `Prompt size to Model tokens (${usage-size}px) should match Operation to Prompt size (${size-operation}px)`);
     assert.ok((await tokens.boundingBox()).height>=44);
-    await expect(tokens.locator(".usage-measures")).toHaveText("Prompt tokens: Copilot doesn't report these Answer tokens: 1,000");
-    await expect(tokens.locator(".usage-chip-note")).toHaveText("2 model requests: 28,000 input, 2,000 output");
+    await expect(tokens.locator(".token-pair")).toHaveText("Input 10,000 (added) · Output 2,000");
     await tokens.hover();
     assert.deepEqual(await tokens.evaluate(a=>[a,...a.querySelectorAll("*")].map(n=>getComputedStyle(n).textDecorationLine).filter(v=>v!=="none")),[],
         "Hovering the token pair underlines nothing");
@@ -232,7 +231,7 @@ test("Token usage keeps recorded zero distinct from an unmeasured period", async
     const page=await browser.newPage({viewport:{width:390,height:900},timezoneId:"UTC"});
     await page.goto(runtime.url);
     const chip=text=>page.locator("#activityList article").filter({hasText:text}).locator(".usage-chip");
-    await expect(chip("Zero reading")).toHaveText("Prompt tokens: Copilot doesn't report these Answer tokens: the saved history doesn't show which request wrote it 1 model request: 0 input, 0 output See how these were counted");
+    await expect(chip("Zero reading")).toHaveText("Input 0 (added) · Output 0 See how these were counted");
     await expect(chip("Recent question")).toHaveText("No verified token count for this prompt See why");
     await page.goto(runtime.url+"reports");await page.locator('#workspace[aria-busy="false"]').waitFor();
     await chooseTheme(page,"dark");
@@ -563,7 +562,7 @@ for (const [frontend,width] of [["react",1360],["bundled",390]]) test(`${fronten
         }
         await expect(listControl).toHaveText(label);
         await expect(prompts(page)).toHaveText(order);
-        if (label==="Most tokens") await expect(page.locator("#activityList article .usage-chip")).toHaveText(["Prompt tokens: Copilot doesn't report these Answer tokens: the saved history doesn't show which request wrote it 1 model request: 30,000 input, 3,000 output See how these were counted","Prompt tokens: Copilot doesn't report these Answer tokens: the saved history doesn't show which request wrote it 1 model request: 29,000 input, 1,500 output See how these were counted","Prompt tokens: Copilot doesn't report these Answer tokens: 1,000 2 model requests: 28,000 input, 2,000 output See how these were counted","Prompt tokens: Copilot doesn't report these Answer tokens: the saved history doesn't show which request wrote it 1 model request: 11,000 input, 1,000 output See how these were counted","No verified token count for this prompt See why"]);
+        if (label==="Most tokens") await expect(page.locator("#activityList article .usage-chip")).toHaveText(["Input 10,000 (added) · Output 3,000 See how these were counted","Input 8,000 (added) · Output 1,500 See how these were counted","Input 10,000 (added) · Output 2,000 See how these were counted","Input 4,000 (added) · Output 1,000 See how these were counted","No verified token count for this prompt See why"]);
         assert.equal(page.url(),scope); assert.equal(await page.locator("#activityListSummary").innerText(),summary);
         await expect(page.locator("#analyzeUsage").getByRole("slider")).toHaveAccessibleDescription("105,500 tokens in this period. 4 of 5 interactions measured.");
         assert.deepEqual(await layout(page),initialLayout);
@@ -743,13 +742,13 @@ for (const [frontend,width] of [["react",1360],["bundled",390]]) test(`${fronten
     await expect(page.locator("#activityUsageSort")).toHaveValue("recent");
     await page.reload(); await expect(cards.first()).toContainText("Draft next steps");
     const outline=cards.filter({hasText:"Meeting outline"});
-    await expect(outline.locator(".usage-chip")).toHaveText("Prompt tokens: Copilot doesn't report these Answer tokens: the saved history doesn't show which request wrote it 1 model request: 29,000 input, 1,500 output See how these were counted");
+    await expect(outline.locator(".usage-chip")).toHaveText("Input 8,000 (added) · Output 1,500 See how these were counted");
     const usageLink=outline.locator(".card-reading-details .usage-chip");
     await usageLink.scrollIntoViewIfNeeded();await page.mouse.move(0,0);
-    await usageLink.hover();await expect(page.getByRole("tooltip")).toContainText("model requests");
+    await usageLink.hover();await expect(page.getByRole("tooltip")).toContainText("Input (added) is what Copilot read for the first time");
     await page.keyboard.press("Escape");await page.mouse.move(0,0);
     await usageLink.press("Tab");await page.keyboard.press("Shift+Tab");
-    await expect(usageLink).toBeFocused();await expect(page.getByRole("tooltip")).toContainText("model requests");
+    await expect(usageLink).toBeFocused();await expect(page.getByRole("tooltip")).toContainText("Input (added) is what Copilot read for the first time");
     await usageLink.press("Enter");
     const reader=page.locator("[data-reader-section=usage]");
     await expect(reader.locator("h2")).toBeFocused();
@@ -760,11 +759,8 @@ for (const [frontend,width] of [["react",1360],["bundled",390]]) test(`${fronten
     const direct = cards.filter({hasText:"Find review owners"}).locator(".request-card-open").first();
     await direct.click(); await expect(reader.locator(".usage-timeline li").filter({hasText:"workiq-retrieve"})).toContainText("34,000 bytes (~8,500 tokens) of returned text");
     // Each limitation says what happened, why and what can be done, in that order.
-    await expect(reader.locator(".problem-message")).toHaveText([
-        "Copilot doesn't report how many tokens this prompt used by itself.It counts tokens per model request, and each request re-reads the conversation so far, instructions and tool results.No setting or check can add a prompt count. Prompt size on the card shows how long the prompt is.",
-        "WIRE can't tell which model request wrote this answer, so there's no answer count.The saved chat history doesn't link the final answer to one model request.WIRE identifies it only if the chat history it reads links the final answer to its request. The request totals below are complete.",
-    ]);
-    await expect(reader.locator(".usage-context").filter({hasText:/\S/})).toHaveText(["Each request's input includes everything it re-read, so these totals measure the work behind the response, not the prompt or the answer."]);
+    await expect(reader.locator(".problem-message")).toHaveCount(0);
+    await expect(reader.locator(".usage-explained")).toContainText("10,000 tokens of input were added for this prompt:Your message and Copilot's setup: 10,000Copilot called the model once and re-read 20,000 tokens it had already processed. Those aren't added.Output: 3,000 tokens.How to read token numbers");
     await page.keyboard.press("Escape"); await expect(direct).toBeFocused();
     const launchOpen=cards.filter({hasText:"Launch notes"}).locator(".request-card-open").first();
     await launchOpen.click();
@@ -843,10 +839,10 @@ for (const [frontend,width] of [["react",1360],["bundled",390]]) test(`${fronten
     await page.getByRole("button",{name:"Save report",exact:true}).click();
     await page.getByRole("button",{name:"Open saved report",exact:true}).click();
     await expect(page.locator("#savedReportReader")).toContainText("Tools in high-usage interactions");
-    await expect(page.locator("#savedReportReader .saved-brief")).toContainText("154,500 tokens");
+    await expect(page.locator("#savedReportReader .saved-brief")).toContainText("147,500 input / 7,000 output across model requests for 2 interactions");
     await selectActivityOption(page,"savedReaderFormat","document");
     const content = page.frameLocator("#savedReportReader iframe").locator("#usage-selected");
-    await expect(content).toContainText("154,500 tokens"); await expect(content).not.toContainText("Est. USD");
+    await expect(content).toContainText("147,500 input / 7,000 output across model requests for 2 interactions"); await expect(content).not.toContainText("Est. USD");
     await capture("saved-reading",page.locator("#savedReportReader iframe"));
     const home = await context.newPage(); await home.goto(runtime.url);
     await expect(home.locator("#analyzeUsageContent").getByRole("slider")).toHaveAccessibleDescription(/342,000 tokens/);
@@ -898,7 +894,7 @@ test("normal React entry exposes exact interaction tokens, scoped shares, reader
     await expect(cards).toHaveCount(8); await expect(page.locator(".usage-chip:not(.usage-missing)")).toHaveCount(7);
     await selectActivityOption(page,"activityUsageSort","tokens");
     await expect(cards.first()).toContainText("Draft next steps");await expect(cards.last()).toContainText("Search for notes");
-    await expect(cards.filter({hasText:"Find review owners"}).getByRole("link",{name:"Model tokens: prompt tokens, Copilot doesn't report these; answer tokens, the saved history doesn't show which request wrote it. 1 model request: 30,000 input, 3,000 output. See how these were counted"})).toHaveText("Prompt tokens: Copilot doesn't report these Answer tokens: the saved history doesn't show which request wrote it 1 model request: 30,000 input, 3,000 output See how these were counted");
+    await expect(cards.filter({hasText:"Find review owners"}).getByRole("link",{name:"Model tokens: input 10,000 added, output 3,000. See how these were counted"})).toHaveText("Input 10,000 (added) · Output 3,000 See how these were counted");
     await page.getByRole("button",{name:"Token share",exact:true}).click();
     await expect(page.locator(".usage-model").first()).toBeVisible();
     await expect(page.locator('.usage-model [data-recorded-model="gpt-6.2-sol"]')).toHaveText("GPT-6.2 Sol");
@@ -925,13 +921,13 @@ test("normal React entry exposes exact interaction tokens, scoped shares, reader
     await expect(reading).toContainText("Work IQ returned 48,000 bytes (~12,000 tokens) of text");
     await expect(reading.locator(".usage-timeline li")).toHaveCount(5);
     await chooseTheme(page, "dark");
-    await expect(reading.getByRole("row",{name:"Output 2,000"})).toBeVisible();
+    await reading.locator("details.usage-details > summary").click(); await expect(reading.getByRole("row",{name:"Output 2,000"})).toBeVisible();
     await page.setViewportSize({width:390,height:844});await page.keyboard.press("Escape");await expect(open).toBeFocused();
     await launch.getByRole("button",{name:"Hide",exact:true}).click();
     await expect(cards).toHaveCount(7);
     await page.getByRole("button",{name:"Hidden cards (1)"}).click();
     await page.getByRole("dialog",{name:"Hidden cards"}).getByRole("button",{name:"Restore",exact:true}).click();
-    await expect(launch.locator(".usage-chip")).toHaveText("Prompt tokens: Copilot doesn't report these Answer tokens: 1,000 2 model requests: 28,000 input, 2,000 output See how these were counted");
+    await expect(launch.locator(".usage-chip")).toHaveText("Input 10,000 (added) · Output 2,000 See how these were counted");
     await page.goto(new URL("/settings?section=reports",runtime.url).href);
     await expect(page.locator("#costRateReference")).toHaveCount(0);
     await page.goto(new URL("/trends?section=charts",runtime.url).href);
@@ -981,7 +977,7 @@ test("save the same single interaction total seen on its card and reader", async
     const browser=await chromium.launch(); cleanup.push(()=>browser.close());
     const page=await browser.newPage(); await page.goto(runtime.url);
     const card=page.locator("#activityList article").filter({hasText:"Launch notes"});
-    await expect(card.locator(".usage-chip")).toHaveText("Prompt tokens: Copilot doesn't report these Answer tokens: 1,000 2 model requests: 28,000 input, 2,000 output See how these were counted");
+    await expect(card.locator(".usage-chip")).toHaveText("Input 10,000 (added) · Output 2,000 See how these were counted");
     await card.locator(".request-card-open").first().click();
     await expect(page.locator("[data-reader-section=usage] .usage-scope")).toHaveText("Across 2 model requests recorded in this chat's log.");
     await page.keyboard.press("Escape"); await expect(card.locator(".request-card-open").first()).toBeFocused();
@@ -999,7 +995,7 @@ test("save the same single interaction total seen on its card and reader", async
     assert.deepEqual([snapshot.records.length,snapshot.usageFacts.cohorts.selected.eligible,snapshot.usageFacts.cohorts.selected.total],[1,1,30000]);
     await page.getByRole("button",{name:"Save report",exact:true}).click();
     await page.getByRole("button",{name:"Open saved report",exact:true}).click();
-    await expect(page.locator("#savedReportReader .saved-brief")).toContainText("30,000 tokens across all model requests for 1 interaction");
+    await expect(page.locator("#savedReportReader .saved-brief")).toContainText("28,000 input / 2,000 output across model requests for 1 interaction");
 });
 
 test("adjacent prompts in one chat show each prompt's own input and output, including receipts without a full cache breakdown", async t => {
@@ -1018,7 +1014,9 @@ test("adjacent prompts in one chat show each prompt's own input and output, incl
     // The oracle reads only producer fields; it shares no attribution or cache arithmetic with WIRE.
     const expected=adjacent.map(({receipts:rs})=>{
         const all=k=>rs.every(r=>Number.isInteger(r[k]));
+        const split=all("cacheReadTokens")&&all("cacheWriteTokens");
         return {input:sum(rs,"inputTokens"),output:sum(rs,"outputTokens"),requests:rs.length,answer:rs.at(-1).outputTokens,
+            card:split?`Input ${n(sum(rs,"inputTokens")-sum(rs,"cacheReadTokens"))} (added) · Output ${n(sum(rs,"outputTokens"))}`:`Input ${n(sum(rs,"inputTokens"))} · Output ${n(sum(rs,"outputTokens"))}`,
             parts:[all("cacheReadTokens")&&all("cacheWriteTokens")?n(rs.reduce((s,r)=>s+r.inputTokens-r.cacheReadTokens-r.cacheWriteTokens,0)):"Not recorded",
                 all("cacheReadTokens")?n(sum(rs,"cacheReadTokens")):"Not recorded",all("cacheWriteTokens")?n(sum(rs,"cacheWriteTokens")):"Not recorded"],
             steps:rs.map(r=>`Input ${n(r.inputTokens)} Output ${n(r.outputTokens)}`)};
@@ -1032,14 +1030,12 @@ test("adjacent prompts in one chat show each prompt's own input and output, incl
     for (const [i,{title}] of adjacent.entries()) {
         const e=expected[i], card=page.locator("#activityList article").filter({has:page.getByText(title,{exact:true})});
         const link=card.getByRole("link",{name:/^Model tokens:/});
-        await expect(link.locator(".usage-measures")).toHaveText(`Prompt tokens: Copilot doesn't report these Answer tokens: ${n(e.answer)}`);
-        await expect(link.locator(".usage-chip-note")).toHaveText(`${e.requests} model requests: ${n(e.input)} input, ${n(e.output)} output`);
+        await expect(link.locator(".token-pair")).toHaveText(e.card);
         await link.click();
-        await expect(reader.locator(".usage-prompt-answer")).toHaveText(`Prompt tokens: Copilot doesn't report these Answer tokens: ${n(e.answer)}`);
         await expect(reader.locator(".usage-headline")).toHaveText(`Input tokens ${n(e.input)} Output tokens ${n(e.output)}`);
         await expect(reader.locator(".usage-scope")).toHaveText(`Across ${e.requests} model requests recorded in this chat's log.`);
-        await expect(reader.locator(".usage-table tbody tr")).toHaveText([`Input${n(e.input)}`,`Not cached${e.parts[0]}`,
-            `Read from cache${e.parts[1]}`,`Written to cache${e.parts[2]}`,`Output${n(e.output)}`]);
+        await expect(reader.locator(".usage-table tbody tr")).toHaveText([`Input${n(e.input)}`,`Added, not cached${e.parts[0]}`,
+            `Added, written to cache${e.parts[2]}`,`Re-read${e.parts[1]}`,`Output${n(e.output)}`,`Of which the final answer${n(e.answer)}`]);
         await expect(reader.locator(".usage-timeline .token-pair")).toHaveText(e.steps);
         await expect(reader.locator(".usage-timeline [data-answer-request] .token-pair")).toHaveText(e.steps.at(-1));
         await page.keyboard.press("Escape"); await expect(link).toBeFocused();

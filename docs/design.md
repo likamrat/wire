@@ -178,14 +178,13 @@ Layout:
 - In the card and call reader, align field labels with their first value and
   list targets vertically, one icon and name per line. In the reader the outcome
   belongs to the call, not to its targets.
-- Keep **Model tokens** at the same reading interval as adjacent facts, and keep
-  it to one line: `Input 12,350 (added) · Output 950`. **Added** is input the
-  model read for the first time while answering this prompt; re-read context,
-  the final answer apart from working steps, and where the added tokens came
-  from belong in the reader's token panel, which links to the Help topic
-  **How to read token numbers** (`/help?topic=tokens`). Never relabel a
-  request total as the prompt. Missing or unfinished counts follow
-  [Problem messages](#problem-messages).
+- Keep **Model tokens** at the same reading interval as adjacent facts, as one
+  line: `Input 6,100 (added) · Output 800`, then the worded action **See how
+  these were counted**. Added input is not cached plus written to cache; never
+  show the total of re-reads as the headline. `(added, at most)` marks a
+  detected re-write; without cache counts the line shows plain `Input`. Any
+  explanation belongs in the reader, which links to the Help topic **How to
+  read token numbers** (`/help?topic=tokens`), never on the card.
   Its 44px link extends below the value toward the card actions.
 - Keep the card's two actions with these facts, not beneath the taller of the
   prompt and metadata columns.

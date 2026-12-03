@@ -47,11 +47,13 @@ export const analyzeLayoutStyles = `
 .usage-table .usage-group :is(th,td) {font-weight:var(--weight-medium)}
 .usage-table .usage-part th {padding-inline-start:1.5em;font-weight:var(--weight-regular);color:var(--muted)}
 .usage-reading>.usage-headline {margin-block-end:2px}
-.usage-reading>.usage-prompt-answer {margin-block:0 var(--space-sm);font-size:var(--type-reading)}
-.usage-reading>.problem-message+.problem-message {margin-block-start:var(--space-md)}
-.usage-reading>.usage-processing-heading {margin-block:var(--space-md) var(--space-xs)}
 .usage-timeline li>.usage-answer-mark {display:inline;color:var(--muted)}
 .usage-scope {margin-block:0 var(--space-md);color:var(--muted)}
+.usage-explained {display:grid;gap:var(--space-sm);margin-block-end:var(--space-md)}
+.usage-explained>p {margin:0}
+.usage-sources {margin:0;padding-inline-start:var(--space-lg)}.usage-sources li {padding-block:var(--space-xs)}
+.usage-help-link {display:inline-flex;align-items:center;gap:var(--space-xs);justify-self:start;min-height:var(--pill-height)}
+.token-pair-note {color:var(--muted)}
 .usage-context {padding:10px;background:var(--paper);border-radius:6px}
 .usage-timeline {padding-inline-start:1.5em;overflow-wrap:anywhere}.usage-timeline li {padding-block:5px}
 .usage-timeline li>span,.usage-timeline li>time{display:block}.usage-timeline time{font-size:var(--type-small)}
