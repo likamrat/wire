@@ -26,7 +26,7 @@ export const styles = `
 /* Shared screen presentation; saved output uses its own tokens. */
 ${screenTokens}
 ${fontFaceStyles}
-:root {--task-content-width:74rem;--task-field-height:max(44px,calc(1lh + 18px))}
+:root {--card-reading-inset:18px;--task-content-width:74rem;--task-field-height:max(44px,calc(1lh + 18px))}
 * {box-sizing:border-box}
 html,body {margin:0;min-width:0}
 html {background:var(--page);font-family:var(--font);scroll-padding-top:100px}
@@ -734,7 +734,7 @@ ${textAction}.quiet:disabled::before {border-color:transparent}
 .request-card-cause {flex-basis:100%;min-width:0;color:var(--ink)}
 .read-in-place {container-type:inline-size}
 .read-in-place[data-detail-active] .card-reading-body,.read-in-place[data-detail-active] .card-reading-actions {background:var(--accent-soft)}
-.card-reading-body {display:grid;grid-template-columns:minmax(0,1.35fr) minmax(17em,.85fr);gap:clamp(16px,3vw,48px);align-items:start;padding:16px 18px 0}
+.card-reading-body {display:grid;grid-template-columns:minmax(0,1.35fr) minmax(17em,.85fr);gap:clamp(16px,3vw,48px);align-items:start;padding:16px var(--card-reading-inset) 0}
 .card-reading-body:has(>.card-reading-details) {grid-template-columns:minmax(0,1fr) minmax(18rem,28rem);gap:clamp(16px,2vw,32px);padding-block-end:12px}
 .card-identities .request-card-source {display:inline-flex;align-items:baseline;gap:6px;min-width:0}
 .card-identities .request-card-source>.wire-icon {flex:none;width:1rem;height:1rem;align-self:flex-start;margin-block-start:calc((1lh - 1rem) / 2)}
@@ -821,7 +821,7 @@ ${textAction}.quiet:disabled::before {border-color:transparent}
 :is(.card-reading-details,.reader-call-services) .service-cue>.wire-icon {margin-block-start:calc((1lh - var(--cue-icon-size)) / 2)}
 .card-reading-details .card-gap-link {min-height:2em}
 @media(pointer:coarse) {.card-reading-details .card-gap-link {min-height:44px}}
-.card-reading-actions {display:flex;align-items:center;flex-wrap:wrap;gap:0 12px;padding:2px 18px 5px;color:var(--muted);font:var(--type-small)/1.5 var(--font)}
+.card-reading-actions {display:flex;align-items:center;flex-wrap:wrap;gap:0 12px;padding:2px var(--card-reading-inset) 5px;color:var(--muted);font:var(--type-small)/1.5 var(--font)}
 .card-evidence-link {display:inline-flex;align-items:center;gap:.3em;min-height:44px;max-width:100%;overflow-wrap:anywhere;color:var(--ink)}
 .request-row .card-evidence-link:any-link {background:transparent;text-decoration:none}
 button.card-evidence-link {margin:0;padding:0;border:0;background:transparent;font:inherit;text-align:start;cursor:pointer}
@@ -875,6 +875,8 @@ button.card-evidence-link {margin:0;padding:0;border:0;background:transparent;fo
 .problem-message>.problem-message-what {color:var(--ink);font:var(--weight-strong) var(--type-body)/1.5 var(--font)}
 .problem-message>.problem-message-action {margin-block-start:var(--space-xs)}
 @media(forced-colors:active){.problem-message {border-color:CanvasText}}
+/* Inside the Analyze list surface, align with the card body inset. */
+.wire-frontend-react #activityList .problem-message {margin:var(--space-lg) var(--card-reading-inset)}
 .request-row .returned-issue-ink,.reader-returned-cue {color:var(--screen-returned-issue)}
 .reader-call-secondary .card-identities {padding:0;border:0}
 .reader-section-jumps {column-gap:var(--space-sm);margin-bottom:0}
