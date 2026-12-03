@@ -1276,8 +1276,9 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     }
     function updateActiveCard() {
         const key = (fromReportCreation() ? "report:" : "request:") + workspaceState.route.request;
-        for (const node of document.querySelectorAll(".request-card-open,.card-evidence-link")) {
-            const active = sidebarIdentity !== null && node.closest(".request-row")?.dataset.viewKey === key;
+        // The reader reuses card link styles (e.g. Look for this result again); only links on a card mark it active.
+        for (const node of document.querySelectorAll(".request-row :is(.request-card-open,.card-evidence-link)")) {
+            const active = sidebarIdentity !== null && node.closest(".request-row").dataset.viewKey === key;
             node.setAttribute("aria-expanded", String(active));
             if (node.classList.contains("card-panel-link")) labelPanelLink(node, active);
             node.closest(".request-row").toggleAttribute("data-detail-active", active);

@@ -171,6 +171,12 @@ test("each call without a usable result says what happened, why and what to do, 
     }
     await chooseTheme(page, "light");
 
+    // The reader repeats the call's action; closing the reader still works and leaves no page error.
+    await files.locator("a.card-outcome").click();
+    await expect(page.locator('[data-tool-call-id="call-1"]').getByRole("button", { name: "Look for this result again" })).toBeVisible();
+    await page.locator("#closeContextSidebar").click();
+    await expect(page.locator("#contextSidebar[open]")).toHaveCount(0);
+    assert.deepEqual(errors, []);
     // Keyboard: the action is a real button, reached with Tab from the outcome link, with a visible focus ring.
     await files.locator("a.card-outcome").focus();
     await page.keyboard.press("Tab");
