@@ -1097,6 +1097,15 @@ WIRE defect (`creator-kickoff-v1`).
   person confirms it, and no Copilot prompt started it. Its interaction is a
   **Human prompt** (`wire-settings-action`), including a copy saved before WIRE
   kept a sender for it. Saved reports record it as a user source.
+- Before WIRE read Copilot's chat history, an early version saved some calls as
+  hand-built legacy snapshots, labeled `human-authored` or
+  `coordinator-message`, with no link to a Copilot message or call. No source
+  record names their sender, so they stay a WIRE defect and are never given
+  one. The card and reader say that an early version of WIRE saved the copy
+  without that link. When exactly one interaction WIRE collected from the same
+  chat has a call with the same tool and request for each of the copy's calls,
+  they also say WIRE later collected those calls separately. The copy stays its
+  own interaction; calls without IDs were already left out of call counts.
 - Literal image-reference examples in the original prompt, or a supported canvas
   attachment, stay content, not host provenance.
 
