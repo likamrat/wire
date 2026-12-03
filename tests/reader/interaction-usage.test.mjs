@@ -572,6 +572,7 @@ test("a prompt's input is what its exchange brought into the conversation, the s
         assert.deepEqual([p.first, p.work, p.own, p.condensed], [234, 580, 50, [{ from:10774, to:300 }]]);
     }
     assert.equal(recordedUsage(cold, { input:10000 }).prompt.resent, 10000, "A cache miss resends what came before; that's named, not counted");
+    assert.equal(recordedUsage(warm, { input:10000 }).prompt.resent, 0, "Re-read from the cache isn't sent again");
     assert.equal(recordedUsage(warm).prompt.input, 814, "Without the call before, a call that re-read its cache shows its new part");
     const unknown = recordedUsage(cold).prompt;
     assert.deepEqual([unknown.input, unknown.reason, unknown.resent, unknown.work], [null, "setup-sent", 10234, 580],

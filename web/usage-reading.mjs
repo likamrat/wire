@@ -138,7 +138,7 @@ function usageReading(el, host, scenario, formatTime, callLabel, resolveName = m
         else lead.append(el("p", "usage-lead", `Input: unavailable. Only sub-agents' model calls were recorded for this prompt: ${tokens(u.total - out)} in total.`));
         if (p) {
             const notCounted = [];
-            if (p.input != null && p.cold && p.resent) notCounted.push(`Copilot couldn't reuse its cache, so its first call sent its setup and the conversation again: ${tokens(p.resent)}. They were already in the conversation, so they aren't counted.`);
+            if (p.input != null && p.resent) notCounted.push(`Copilot couldn't reuse its cache, so its first call sent its setup and the conversation again: ${tokens(p.resent)}. They were already in the conversation, so they aren't counted.`);
             if (p.condensed.length) notCounted.push(`Copilot condensed the conversation ${p.condensed.length === 1 ? "once" : `${number(p.condensed.length)} times`}, from ${number(p.condensed[0].from)} to ${number(p.condensed.at(-1).to)} tokens. That rewrote what it already had, so it adds nothing.`);
             if (p.own) notCounted.push(`Copilot's own replies, read again by its later calls: ${tokens(p.own)}. They're counted once, in Output.`);
             if (p.reread !== null) notCounted.push(n === 1 ? `Copilot also re-read ${tokens(p.reread)} it had already processed. Those aren't counted.`
