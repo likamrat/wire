@@ -862,6 +862,7 @@ button.card-evidence-link {margin:0;padding:0;border:0;background:transparent;fo
 .card-problem-line {display:grid;justify-items:start;max-width:100%;min-width:0}
 .card-problem-line>.card-evidence-link {align-items:flex-start;line-height:1.5}
 .card-issue-detail {max-width:65ch;color:var(--ink);font:var(--weight-regular) var(--type-body)/1.5 var(--font);overflow-wrap:anywhere}
+.card-problem-next {margin:0;max-width:65ch;color:var(--ink);font:var(--weight-regular) var(--type-body)/1.5 var(--font);overflow-wrap:anywhere}
 .reader-issue-note {--issue-ink:var(--tool-negative);margin:0 0 5px 9px;padding:4px 0 5px 13px;border-inline-start:1px solid var(--issue-ink);max-width:65ch;color:var(--ink);overflow-wrap:anywhere}
 .reader-issue-note {display:block;list-style:none}
 .call-reason-list:has(>.reader-issue-note) {padding-inline-start:0}

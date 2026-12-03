@@ -192,7 +192,8 @@ test("Analyze explains a generic managed retrieval error and its reader preserve
     await expect(link).toBeVisible();
     await expect(card).toContainText("Search requested");
     const reason = "Work IQ reported InternalError. The saved error doesn’t say why the search stopped.";
-    await expect(card.locator(".request-card-cause")).toContainText(reason);
+    await expect(card.locator(".problem-message")).toContainText(reason);
+    await expect(card.locator(".problem-message")).toContainText("if it keeps failing, report it to Work IQ support");
     await expect(card).not.toContainText("Contact support");
     await link.press("Enter");
     const row = page.locator('[data-tool-call-id="workshop-search"]');
@@ -241,6 +242,63 @@ function record([id, status, signal]) {
     });
     return value;
 }
+
+// Invented copies of recorded Work IQ errors seen in real chats, plus one WIRE doesn't know.
+test("a failed call's recorded reason says what happened, what it means and what the person can do", { timeout: 60000 }, async t => {
+    const at = s => `2026-10-01T12:${String(s).padStart(2, "0")}:00.000Z`, server = "cc-invented";
+    const call = (id, tool, s, ms, message) => [
+        { id: `start-${id}`, type: "tool.execution_start", timestamp: at(s), data: { toolCallId: id, toolName: `${server}-${tool}`,
+            mcpServerName: server, mcpToolName: tool, arguments: { query: "Invented core identity link" } } },
+        { id: `end-${id}`, type: "tool.execution_complete", timestamp: new Date(Date.parse(at(s)) + ms).toISOString(),
+            data: { toolCallId: id, success: false, error: { code: "failure", message: `MCP server '${server}': ${message}` } } }];
+    const events = [
+        { id: "prompt-1", type: "user.message", timestamp: at(0), data: { content: "Find the invented core identity link." } },
+        ...call("slow-search", "retrieve", 1, 91091, "McpError: MCP error 1004: Work IQ took too long to respond"),
+        ...call("slow-ask", "ask", 3, 90610, "McpError: MCP error 1004: Work IQ took too long to respond"),
+        ...call("proxy", "fetch", 5, 333, "McpError: MCP error 1004: Connector proxy unavailable"),
+        { id: "prompt-2", type: "user.message", timestamp: at(10), data: { content: "Summarize the invented launch notes." } },
+        ...call("novel", "ask", 11, 1200, "McpError: MCP error 1099: Invented new condition"),
+    ];
+    const ids = new Set(events.filter(e => e.type === "tool.execution_start").map(e => e.id)), servers = managedErrorServers(events, [], ids);
+    const retained = events.map(e => retainEvent(e, {}, { managedWorkIqEventIds: ids, managedErrorServers: servers }));
+    const { scenarios } = extractScenarios(retained, { sessionId: "invented-session", managedWorkIqEventIds: [...ids] }, at(0), at(20));
+    const app = await searchFixture(t, { records: scenarios, frontend: "react", reply: false });
+    const browser = await chromium.launch(); t.after(() => browser.close());
+    const page = await browser.newPage({ viewport: { width: 1280, height: 1000 }, reducedMotion: "reduce" });
+    await page.goto(app.runtime.url);
+    const card = page.locator("#activityList article").filter({ hasText: "Find the invented core identity link." });
+    const problem = card.locator(".card-problem-area");
+    await expect(problem).toContainText("Work IQ reported “Work IQ took too long to respond” (MCP error 1004). Work IQ stopped waiting for the service to answer after 91 seconds.");
+    await expect(problem).toContainText("after 91 seconds");
+    await expect(problem).toContainText("Work IQ reported “Connector proxy unavailable” (MCP error 1004). A service Work IQ relies on couldn’t be reached when the call ran.");
+    await expect(problem).toContainText("Nothing in WIRE can run the call again. To retry, ask Copilot again in that chat; a narrower request");
+    await expect(problem).toContainText("Nothing in WIRE can fix this. To retry, ask Copilot again in that chat later.");
+    await expect(problem).not.toContainText("MCP server 'cc-invented'");
+    const novel = page.locator("#activityList article").filter({ hasText: "Summarize the invented launch notes." }).locator(".problem-message");
+    await expect(novel).toContainText("Call #1 · workiq-ask failed.");
+    await expect(novel).toContainText("Work IQ reported “Invented new condition” (MCP error 1099). WIRE doesn’t recognize this error, so it can’t say more about the cause.");
+    await expect(novel).toContainText("The full error is in Call details.");
+    const shots = process.env.WIRE_FAILURE_SHOTS, { chooseTheme } = await import("../support/helpers.mjs");
+    for (const theme of ["light", "dark"]) {
+        await chooseTheme(page, theme);
+        await card.scrollIntoViewIfNeeded();
+        if (shots) await card.screenshot({ path: path.join(shots, `card-recorded-reason-${theme}.png`) });
+    }
+    await chooseTheme(page, "light");
+    await card.getByRole("link", { name: /^3 tool calls failed/ }).press("Enter");
+    const row = page.locator('[data-tool-call-id="slow-search"]');
+    await expect(row.locator(".reader-call-summary")).toContainText("MCP error 1004: Work IQ took too long to respond");
+    await expect(row.locator(".reader-failure-guide")).toContainText("What this means: Work IQ stopped waiting for the service to answer after 91 seconds.");
+    await expect(row.locator(".reader-failure-guide")).toContainText("What you can do: Nothing in WIRE can run the call again.");
+    const toggle = row.locator(".reader-call-toggle");
+    if (await toggle.getAttribute("aria-expanded") !== "true") await toggle.click();
+    await expect(row.locator(".reader-error-message")).toContainText("MCP error 1004: Work IQ took too long to respond");
+    for (const theme of ["light", "dark"]) {
+        await chooseTheme(page, theme);
+        await row.scrollIntoViewIfNeeded();
+        if (shots) await row.screenshot({ path: path.join(shots, `reader-recorded-reason-${theme}.png`) });
+    }
+});
 
 test("the reader keeps eight recorded failure reasons distinct without inventing a repair action", { timeout: 60000 }, async t => {
     const cleanup = [], errors = [], unexpected = [];

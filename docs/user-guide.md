@@ -235,8 +235,11 @@ individual item.
 On an Analyze card:
 
 - **2 tool calls failed** opens both failed calls. The **Problem** area names
-  the affected calls and shows what went wrong. If no reason was saved, the
-  card says so.
+  the affected calls and shows what went wrong. When Work IQ recorded a reason,
+  the card quotes it with its code, says what it means (for example, Work IQ
+  stopped waiting for a slow service) and what you can do, which is usually to
+  ask Copilot again in that chat. If WIRE doesn't recognize the error, it says
+  so and keeps Work IQ's words. If no reason was saved, the card says so.
 - **Returned entry 2 · HTTP 400** opens that particular result, not the first
   error or another entry with the same status.
 

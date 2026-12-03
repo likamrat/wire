@@ -6986,7 +6986,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                     nameChip(el("span", "card-issue-owner", [results.callGroupLabel(numbers),
                         tools.size === 1 ? [...tools][0] : null].filter(Boolean).join(" · ")));
             }
-            const single = issues.length === 1 && issues[0].message ? issues[0] : null;
+            const single = issues.length === 1 && issues[0].message ? issues[0] : null, nextSteps = [];
             for (const group of issues.sort((a,b) => Number(ownsBadge(b)) - Number(ownsBadge(a))
                 || Number(b.rows[0].outcome === "failure") - Number(a.rows[0].outcome === "failure")
                 || (ordinal(a.rows[0]) ?? Infinity) - (ordinal(b.rows[0]) ?? Infinity))) {
@@ -6998,11 +6998,17 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 else item.append(owner);
                 item.setAttribute("aria-label", name);
                 if (group === single) continue;
-                if (group.detail || group.resultIssue) item.append(problemLine(
+                const message = group.message?.(name);
+                if (message) {
+                    // Several calls failed for different reasons: each says why, and the next step is shared when it's the same.
+                    item.append(problemLine(message.why));
+                    nextSteps.push([item, message.next]);
+                } else if (group.detail || group.resultIssue) item.append(problemLine(
                     group.detail && callIssueText(group.detail, group.recordedCause),
                     group.resultIssue ? evidenceLink("Tool result", exact(first, "tool"))
                         : group.action ? recheckChatButton(scenario, sourceCallFor(first), group.rows.length) : null));
                 if (group.resultDetail) item.append(problemLine(group.resultDetail));
+                if (!message && group.next) nextSteps.push([item, group.next]);
                 for (const entry of group.entries) {
                     const services = entry.row.serviceAssociation?.services;
                     const service = services?.length === 1 && services[0] !== "Unknown" ? serviceLabel(services[0]) : null;
@@ -7025,6 +7031,13 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             } else {
                 problem = el("div", "card-problem-area");
                 problem.append(el("h3", "card-problem-title", "Problem"), list);
+                const shared = new Set(nextSteps.map(([, next]) => next));
+                if (shared.size === 1 && nextSteps.length === issues.length) problem.append(el("p", "card-problem-next", [...shared][0]));
+                // Neighbouring calls with the same next step say it once, after the last of them.
+                else nextSteps.forEach(([item, next], index) => {
+                    const following = nextSteps[index + 1];
+                    if (!(following && following[1] === next && following[0] === item.nextElementSibling)) item.append(el("p", "card-problem-next", next));
+                });
             }
             orientation.replaceWith(feedback); feedback.append(orientation, problem);
         }
@@ -7908,6 +7921,20 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 const interpretation = el("div", "reader-interpretation call-reason-list");
                 interpretation.setAttribute("role", "list"); interpretation.append(...explanations);
                 item.append(interpretation);
+            }
+            // A recorded failure says what it means, unless WIRE's interpretation already does, and what the person can do.
+            const guide = row?.outcome === "failure" && !apiRows?.length ? results.failureGuide(tool) : null;
+            if (guide) {
+                const note = el("div", "reader-call-evidence reader-failure-guide");
+                if (!results.interpretation(tool, "failure").items.some(value => value.channel === "call")) {
+                    const meaning = el("p", "reader-failure-meaning");
+                    meaning.append(el("strong", "", "What this means:"), " ", guide.meaning);
+                    note.append(meaning);
+                }
+                const next = el("p", "reader-next-step");
+                next.append(el("strong", "", "What you can do:"), " ", guide.next);
+                note.append(next);
+                item.append(note);
             }
             if (row?.outcome === "unknown" && results.missingResultAction(tool)) {
                 const next = el("p", "reader-call-evidence reader-next-step");

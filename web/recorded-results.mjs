@@ -701,15 +701,91 @@ export function createRecordedResults({ scope = () => null, screen = false } = {
                 ...(resultDetail && !genericInvocation && { resultDetail }), recordedCause, entries, resultIssue };
             group.rows.push(row); groups.set(key, group);
         }
+        const failed = group => group.rows.every(row => row.outcome === "failure") && !group.entries.length;
         return [...groups.values()].map(({ missing, ...group }) => missing
             ? { ...group, detail: missingResultCue(missing, group.rows.length), recordedCause: false, resultIssue: false,
                 message: name => missingResultMessage(missing, name, group.rows.length), tone: "unknown" }
-            : group.rows.length === 1 && group.rows[0].outcome === "failure" && !group.entries.length && failureMessage(callFor(group.rows[0]))
-                ? { ...group, message: name => failureMessage(callFor(group.rows[0]), name), tone: "failure" } : group);
+            : failed(group) && !distinctResultCause(callFor(group.rows[0])) && failureMessage(callFor(group.rows[0]), undefined, group.rows.length)
+                ? { ...group, message: name => failureMessage(callFor(group.rows[0]), name, group.rows.length), tone: "failure" }
+                // A separate result error keeps its own lines; the call's recorded reason still says what the person can do.
+                : failed(group) && failureGuide(callFor(group.rows[0]), group.rows.length)
+                    ? { ...group, next: failureGuide(callFor(group.rows[0]), group.rows.length).next } : group);
     }
-    // Failures whose reason WIRE didn't keep. A recorded reason keeps its own wording and code instead.
-    function failureMessage(call, name = "This call") {
-        if (failureCause(call) || returnedErrorSummary(call) || call?.resultEvidence?.statusCode != null) return null;
+    // What a recorded failure means and what the person can do. Known signals, codes, statuses and messages get their
+    // own words; any other recorded reason is quoted as recorded, with what is still possible. Screen only.
+    function failureGuide(call, calls = 1) {
+        const evidence = call?.failureEvidence;
+        if (!screen || evidence?.version !== 1) return null;
+        const cause = failureCause(call, true, false), result = call?.resultEvidence?.version === 1 ? call.resultEvidence : null;
+        const diagnostic = evidence.diagnostic?.version === 1 ? evidence.diagnostic : null;
+        const status = [diagnostic?.statusCode, result?.statusConflict ? null : result?.statusCode].find(Number.isInteger) ?? null;
+        if (!cause && status == null) return null;
+        const messages = [diagnostic, ...diagnostic?.details ?? [], result?.diagnostic].map(part => part?.message)
+            .filter(message => typeof message === "string" && message.trim() && message.trim().toLowerCase() !== "failure");
+        const text = messages.join("\n"), mcp = /\bMCP error (-?\d+)\b/i.exec(text)?.[1] ?? null;
+        const codes = new Set([evidence.code, diagnostic?.code, ...(diagnostic?.details ?? []).map(part => part.code)]
+            .filter(code => code != null && code !== "failure").map(String));
+        const signal = evidence.messageStatus === "text-excluded" ? evidence.messageSignal : null;
+        const has = pattern => pattern.test(text), code = (...names) => names.some(name => codes.has(name));
+        const kind = signal === "workiq-sign-in-required" || has(/re-?authenticat|sign[ -]?in (?:again|required)/i) || status === 401 ? "sign-in"
+            : signal === "access-denial" || has(/access (?:is )?denied|required permissions|not authori[sz]ed|forbidden/i) || status === 403
+                || code("AccessDenied", "accessDenied", "ErrorAccessDenied", "Authorization_RequestDenied") ? "access"
+            : signal === "request-timeout" || mcp === "-32001" || has(/took too long|timed? ?out\b|deadline exceeded/i) || [408, 504].includes(status) ? "timeout"
+            : has(/proxy unavailable|service unavailable|transport send error|upstream connect|connection (?:refused|reset)|status 50[23]\b/i)
+                || [502, 503].includes(status) ? "unavailable"
+            : has(/too large|limited to \d+\s?[KMG]B/i) || status === 413 ? "too-large"
+            : has(/too many requests|throttl|rate limit/i) || status === 429 ? "throttled"
+            : signal === "mcp-server-path-not-found" || has(/not found|unknown path|no mcp server was found/i) || status === 404 ? "not-found"
+            : has(/invalid (?:tool )?(?:arguments|request|input|parameter)|bad request|syntax error/i) || status === 400
+                || code("BadRequest", "InvalidRequest", "invalidRequest") ? "invalid"
+            : ["response-processing-error", "retrieval-stopped-error"].includes(signal) || status === 500
+                || has(/an error occurred invoking|could not be completed|contact support|internal (?:server )?error/i)
+                || code("InternalError", "InternalServerError", "PolicyUnavailable") ? "service" : "unknown";
+        const subject = call.tool?.startsWith("workiq-") ? "Work IQ" : "The tool", it = calls === 1 ? "the call" : "the calls";
+        // Work IQ's own words without the transport prefix; codes and statuses it doesn't already say follow in parentheses.
+        const first = messages[0]?.replace(/\s+/g, " ").trim();
+        const plain = first?.replace(/^MCP server ['"][^'"]*['"]:\s*/i, "").replace(/^McpError:\s*/i, "")
+            .replace(/^MCP error -?\d+:\s*/i, "").replace(/^Error:\s*(?:Error executing tool:\s*)?/i, "").trim();
+        const refs = [mcp && `MCP error ${mcp}`, ...[...codes].filter(value => !first?.includes(value)),
+            status != null && !first?.includes(String(status)) && `HTTP ${status}`].filter(Boolean);
+        const quoted = plain && sourceExcerpt(plain);
+        const reported = first && cause && !cause.includes(first.slice(0, 40)) ? cause.trim().replace(/[.!]$/, "")
+            : plain ? `${subject} reported “${quoted}”${refs.length ? ` (${refs.join(", ")})` : ""}`
+            : refs.length ? `${subject} reported ${refs.join(", ")}` : `${subject} reported: ${cause}`;
+        const seconds = calls === 1 && Number.isFinite(call.durationMs) ? Math.round(call.durationMs / 1000) : null;
+        const after = seconds ? ` after ${seconds.toLocaleString()} ${seconds === 1 ? "second" : "seconds"}` : "";
+        const again = "ask Copilot again in that chat";
+        const copy = {
+            "sign-in": [`${subject} needed you to sign in again when ${it} ran. That doesn’t show whether you’re signed in now.`,
+                `Sign in to Work IQ again when Copilot asks, then ${again}. WIRE can’t sign in for you.`],
+            access: [`The service refused access to what ${it} asked for. The error doesn’t say which permission was missing.`,
+                `Nothing in WIRE can change access. If you need it, ask the item’s owner or your administrator, then ${again}.`],
+            timeout: [`${subject} stopped waiting for the service to answer${after}. It doesn’t say why the service was slow or whether the work finished.`,
+                `Nothing in WIRE can run ${it} again. To retry, ${again}; a narrower request, such as fewer items or a shorter period, is more likely to finish in time.`],
+            unavailable: [`A service ${subject} relies on couldn’t be reached when ${it} ran.`,
+                `Nothing in WIRE can fix this. To retry, ${again} later.`],
+            "too-large": [`What ${it} asked for was larger than the service returns.`,
+                `Nothing in WIRE can get it. In that chat, ask Copilot for a smaller item or part of it.`],
+            throttled: [`The service turned the request away because too many requests were being made.`,
+                `Nothing in WIRE can retry it. Wait a few minutes, then ${again}.`],
+            "not-found": [`The service couldn’t find what ${it} asked for, such as an item, path or tool.`,
+                `Nothing in WIRE can resend it. Check that the item still exists, then ${again} and name it more precisely.`],
+            invalid: [`The service rejected the request Copilot sent as invalid.`,
+                `Nothing in WIRE can correct the request. To retry, ${again}, rephrased if needed.`],
+            service: [`The service hit an error of its own while handling ${it}.`,
+                `Nothing in WIRE can fix this. To retry, ${again}; if it keeps failing, report it to Work IQ support with the time ${it} started, shown in Call details.`],
+            unknown: [`WIRE doesn’t recognize this error, so it can’t say more about the cause.`,
+                `Nothing in WIRE can run ${it} again. To retry, ${again}. The full error is in Call details.`],
+        }[kind];
+        const end = /[.!?]”$/.test(reported) ? "" : ".";
+        return { kind, meaning: copy[0], why: `${reported}${end} ${copy[0]}`, next: copy[1] };
+    }
+    // Failures whose reason WIRE didn't keep, and failures whose recorded reason it can explain or at least quote.
+    function failureMessage(call, name = "This call", calls = 1) {
+        if (returnedErrorSummary(call)) return null;
+        const guide = failureGuide(call, calls);
+        if (guide) return { what: `${name} failed.`, why: guide.why, next: guide.next };
+        if (failureCause(call) || call?.resultEvidence?.statusCode != null || calls !== 1) return null;
         const reason = failureReason(call, { contextual: true, includeReturned: false });
         const why = reason === "WIRE could not extract a readable reason from the recorded error"
             || /^The tool reported a failure, but WIRE couldn’t read the error it sent/.test(reason)
@@ -982,5 +1058,5 @@ export function createRecordedResults({ scope = () => null, screen = false } = {
             && callService.services[0] === resultService.services[0]
             && typeof parent.endpoint?.path === "string" && row.endpoint?.id === parent.endpoint.id;
     }
-    return { labels, icon, selection, filterValue, summarize, valid, entries, countedExecution, toolCardOutcome, failureReason, missingResultKind, missingResultAction, historyCheck, checkRejection, unreadableReasons, failureMessage, recordedCallCause, diagnosticDetails, resultDetails, explainedEntries, activitySummary, callLabel, callGroupLabel, callReasonItems, cardIssues, entryCue, callOperation, returnedErrorGroups, returnedCoverage, interpretation, interpretationItems, validateInterpretation, unit, populationLabel, columnUnit, canInspect, countLabel, heading, outcomeTitle, pathText, callPaths, returnedResult, returnedEntryLabel, returnedPath, inheritsCallService, layers: Object.keys(units) };
+    return { labels, icon, selection, filterValue, summarize, valid, entries, countedExecution, toolCardOutcome, failureReason, failureGuide, missingResultKind, missingResultAction, historyCheck, checkRejection, unreadableReasons, failureMessage, recordedCallCause, diagnosticDetails, resultDetails, explainedEntries, activitySummary, callLabel, callGroupLabel, callReasonItems, cardIssues, entryCue, callOperation, returnedErrorGroups, returnedCoverage, interpretation, interpretationItems, validateInterpretation, unit, populationLabel, columnUnit, canInspect, countLabel, heading, outcomeTitle, pathText, callPaths, returnedResult, returnedEntryLabel, returnedPath, inheritsCallService, layers: Object.keys(units) };
 }
