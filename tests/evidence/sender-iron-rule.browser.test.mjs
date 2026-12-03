@@ -160,6 +160,11 @@ test("the chat filter appears only with archived or deleted chats included, keep
     await expect(cards()).toHaveCount(1);
     await expect(cards().first()).toContainText("Invented request archived.");
     await expect(page.locator("#filterChips")).toContainText("Chats: Archived");
+    // Opening an address that names the filter shows the same view.
+    await page.goto("about:blank");
+    await page.goto(app.runtime.url + "#analyze?scope=all&chatStates=archived"); await ready();
+    await expect(cards()).toHaveCount(1);
+    await expect(page.locator("#filterChips")).toContainText("Chats: Archived");
     // Turning archived chats off drops that state from the address instead of failing or showing an empty view.
     await updateBoardState(app.context, state => { state.chatVisibility = { archived: false, deleted: true }; state.evidenceRevision++; });
     // WIRE notices the changed store on its next check and reads it again.
