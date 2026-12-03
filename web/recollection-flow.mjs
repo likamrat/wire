@@ -112,7 +112,7 @@ export function mountRecollection({ api, createCalendar, time, timeContext, sear
         const n = list => list.length.toLocaleString();
         const causes = list => [...new Set(list.map(row => explainCheck?.rejection?.(row.rejection)).filter(Boolean))];
         const phrase = { "not-found": list => `Copilot didn't record ${list.length === 1 ? "1 result" : `${n(list)} results`}`,
-            "entry-limit": list => `${n(list)} may be in entries over 24 MiB, more than WIRE reads`,
+            "entry-limit": list => `${n(list)} may be in entries over 64 MiB, more than WIRE reads`,
             "unknown-fields": list => `${n(list)} may be in entries with fields WIRE doesn't recognize (${[...new Set(list.flatMap(row => row.fields ?? []))].join(", ")})`,
             unmatched: list => `${n(list)} didn't match ${list.length === 1 ? "its saved call" : "their saved calls"}${causes(list).length ? `: ${causes(list).join("; ")}` : ""}`,
             unreadable: list => `${n(list)} may be in entries WIRE couldn't read${explainCheck?.reasons?.([...new Set(list.flatMap(row => row.reasons ?? []))]) ?? ""}`,

@@ -325,12 +325,22 @@ error wasn't read, so the reader says the details exceeded the saving limit.
 
 Copilot can save a blob result twice in one entry (`content` and
 `detailedContent`) and again in its `postToolUse` hook, so both entries can
-pass 4 MiB. WIRE reads an entry longer than one read in 1 MiB pieces, up to
-24 MiB, and keeps only the fields it keeps for any large entry. Fields it knows
+pass 4 MiB. WIRE reads an entry longer than one read in 1 MiB pieces and
+keeps only the fields it keeps for any large entry. Fields it knows
 but doesn't keep (`result`, `error`, `rte`, `toolTelemetry`) are skipped
 unread. An unrecognized top-level or `data` field still refuses the entry,
 because it could name another scope; **Check chats for missing calls** names
-that field. An entry over 24 MiB still leaves the call without a recorded result.
+that field.
+
+An ordinary read takes such an entry up to 24 MiB. A read that starts a
+collection cycle, or a reading step of **Check chats for missing calls**, takes
+one entry up to 64 MiB (`LARGE_LINE_LIMITS.entryBytes`); a later read in the
+cycle leaves it for the next cycle instead of skipping it. That cycle or step may
+then read up to 144 MiB (`LARGE_LINE_LIMITS.cycleBytes`), enough to read back
+over the call's `postToolUse` hook, which holds the same result, to its start.
+Memory stays at one 1 MiB piece, and nothing else is read in that cycle. An
+entry over 64 MiB still leaves the call without a recorded result, and its card
+says so.
 
 When the person stops a request, Copilot writes an `abort` event instead of a
 completion. WIRE keeps the main request's abort, with only its short reason code
@@ -344,10 +354,12 @@ in the chat", and only Confirm saves it.
 - For a newly observed completion split from its start by a chunk boundary or
   restart, WIRE can make one fresh lookbehind ending at that exact completion.
 - The lookbehind, including source guards, is at most 4 MiB and uses the same
-  32 MiB cycle budget.
+  cycle budget (32 MiB, or 144 MiB after an entry read whole).
 - When large entries, such as the call's own `postToolUse` hook, hide its
   start from that window, WIRE reads further back, up to 24 MiB, in bounded
-  reads that end exactly where the completion starts. It then adds the
+  reads that end exactly where the completion starts. After a completion
+  that one cycle read whole, it reads back as far as that completion's size
+  plus 4 MiB, up to 68 MiB. It then adds the
   completion it already verified, if the source is unchanged. Ordinary
   entries keep the 4 MiB bound.
 - A saved start isn't authority. If the cycle lacks room, the cursor stops
@@ -1661,12 +1673,12 @@ The preview names each proposed change (up to 32).
 - An unknown can become a completed call only through the bounded original
   start and completion qualification. Omitted bodies or HTTP statuses aren't
   recovered from success alone.
-- A verified Work IQ failure of 1 to 24 MiB that an older WIRE saved without a
+- A verified Work IQ failure of 1 to 64 MiB that an older WIRE saved without a
   result becomes a failed call with its recorded time.
 - One check reads a chat in consecutive bounded reads of the same unchanged
   file, so a call's start, hooks and completion can be matched across them.
 - For each saved call it couldn't fill, Preview says why: Copilot recorded no
-  result, the entry is over 24 MiB, large entries use a field WIRE doesn't
+  result, the entry is over 64 MiB, large entries use a field WIRE doesn't
   recognize (named), the result didn't match the call, entries couldn't be
   read, or the check didn't reach the end. When you confirm, or choose **Record
   what WIRE found** if nothing needs restoring, the card shows that outcome

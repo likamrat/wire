@@ -263,7 +263,7 @@ why as far as the chat's history shows, and what you can do:
   that part without noting whether it read them. Choose **Look for this result
   again** to open **Check chats for missing calls** with that chat and day
   already chosen. **Preview what WIRE finds** lists the results WIRE can
-  restore, up to 24 MiB each, and nothing changes until you confirm. One check
+  restore, up to 64 MiB each, and nothing changes until you confirm. One check
   reads up to 32 MiB of a chat's history; for a longer chat, choose **Read next
   part** until the preview is ready.
 
@@ -275,7 +275,7 @@ why as far as the chat's history shows, and what you can do:
   why, such as "nested too deeply".
 - **WIRE couldn't read the result of this call** or **WIRE couldn't use the
   result of this call**, in an app chat, with no action. An entry is over
-  24 MiB, a large entry uses a field WIRE doesn't recognize, or a result didn't
+  64 MiB, a large entry uses a field WIRE doesn't recognize, or a result didn't
   match its call's recorded start and steps. WIRE can't recover these;
   Copilot's reply in that chat may show what the tool returned.
 - **Copilot hasn't saved the result yet** or **WIRE hasn't read the result
