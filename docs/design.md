@@ -135,8 +135,9 @@ action, and the same target size and focus as their peers.
 
 Author and date:
 
-- Identify the prompt author with a high-contrast label and its Human, Agent or
-  unverified icon.
+- Identify the prompt author with a high-contrast label and its Human or Agent
+  icon. Every prompt has one of these two senders. A prompt whose sender WIRE
+  couldn't read shows a WIRE problem message instead, never a third sender.
 - Align the date to the author's text baseline, not the icon. When it wraps,
   start it under the author text.
 - On local Analyze cards the prompt is selectable text.

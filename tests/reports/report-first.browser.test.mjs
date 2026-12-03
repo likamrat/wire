@@ -380,10 +380,10 @@ test("Reports author pointer drafts stay inside their popover until Apply or Can
     await page.locator(".select-popup").getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(trigger).toBeFocused();
     assert.deepEqual(await page.locator("#reportPromptAuthorFilter").evaluate(node =>
-        [...node.selectedOptions].map(option => option.value)), ["user", "agent", "unknown"]);
+        [...node.selectedOptions].map(option => option.value)), ["user", "agent"]);
+    assert.deepEqual(await page.locator("#reportPromptAuthorFilter option").allTextContents(), ["Human prompts", "Agent prompts"]);
     await trigger.click();
     await page.getByRole("option", { name: "Human prompts", exact: true }).click();
-    await page.getByRole("option", { name: "Sender unclear", exact: true }).click();
     const pending = page.waitForResponse(response => response.url().endsWith("/api/preview"));
     await page.locator(".select-popup").getByRole("button", { name: "Apply", exact: true }).click();
     const updated = await (await pending).json();

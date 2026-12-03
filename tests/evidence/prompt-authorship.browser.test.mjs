@@ -35,9 +35,17 @@ async function setup(t, { reports = false } = {}) {
 }
 
 const ready = page => expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
+// A sender WIRE can't read is a WIRE problem in the shared problem message: what happened, why, and what to do next.
+const nothingToDo = "WIRE counts it as a defect to fix. You don't need to do anything.";
+const recheck = "WIRE rechecks it against the original chat automatically while collection is on. You don't need to do anything.";
+async function expectProblem(node, why, next) {
+    await expect(node.locator(".problem-message-what")).toHaveText("WIRE couldn't read who sent this prompt. This is a problem in WIRE, not your data.");
+    await expect(node.locator(".problem-message-detail")).toHaveText(why);
+    await expect(node.locator(".problem-message-next")).toHaveText(next);
+}
 const card = (page, id) => page.locator(`article[data-view-key="request:${id}"]`);
 const nextPage = page => page.locator("#activityPager").getByRole("button", { name: "Next", exact: true }).click();
-const label = item => ({ user: "Human prompt", agent: "Agent prompt", unknown: "Sender unclear" })[item.actor]
+const label = item => ({ user: "Human prompt", agent: "Agent prompt", unknown: "Prompt" })[item.actor]
     + (item.data.isAutopilotContinuation || item.data.source === "autopilot" ? " (automatic continuation)" : "");
 
 async function inspectOriginal(page, item, name) {
@@ -58,17 +66,18 @@ test("collecting the original event repairs an unverified human prompt without r
     await page.goto(app.runtime().url); await ready(page);
     if (!await card(page, human.scenarioId).count()) await nextPage(page);
     const row = card(page, human.scenarioId);
-    await expect(row.locator(".request-card-author")).toHaveText("Sender unclear");
+    await expect(row.locator(".request-card-author")).toHaveText("Prompt");
+    await expectProblem(row.locator(".request-card-origin-reason"), "When this was saved, WIRE's sender check didn't support the form Copilot saved this message in, and it didn't note which part.", recheck);
     await row.locator(".request-card-open").press("Enter");
-    await inspectOriginal(page, human, "Sender unclear");
-    await expect(page.locator(".request-original .reader-state")).toHaveText("WIRE couldn't verify the sender details Copilot saved.");
+    await inspectOriginal(page, human, "Prompt");
+    await expectProblem(page.locator(".request-original .reader-sender-problem"), "When this was saved, WIRE's sender check didn't support the form Copilot saved this message in, and it didn't note which part.", recheck);
     await app.runtime().collector.collectNow();
     await page.goto(app.runtime().url); await ready(page);
     if (!await row.count()) await nextPage(page);
     await expect(row.locator(".request-card-author")).toHaveText("Human prompt");
     await row.locator(".request-card-open").press("Enter");
     await inspectOriginal(page, human, "Human prompt");
-    await expect(page.locator(".request-original .reader-state")).toHaveCount(0);
+    await expect(page.locator(".request-original .reader-sender-problem")).toHaveCount(0);
     await page.locator("#closeContextSidebar").click();
     if (!await row.count()) await nextPage(page);
     await expect(row.locator(".request-card-author")).toHaveText("Human prompt");
@@ -97,10 +106,14 @@ test("Analyze, the reader and a saved report preserve the recorded author and ex
             await expect(row.locator(".request-card-author")).toHaveText(label(item));
             await expect(row.locator(".request-card-author")).toHaveAttribute("data-prompt-actor", item.actor);
             await link.press("Enter"); await inspectOriginal(page, item, label(item));
-            const reason = page.locator(".request-original .reader-state");
+            const reason = page.locator(".request-original .reader-sender-problem");
             if (item.actor !== "unknown") await expect(reason).toHaveCount(0);
-            else await expect(reason).toHaveText(item.issue ? "WIRE can't tell from this record whether a person or an agent sent this prompt." : item.basis === "conflicting-source"
-                ? "WIRE can't tell from this record whether a person or an agent sent this prompt." : "Copilot didn't record whether a person or an agent sent this.");
+            else await expectProblem(reason, item.issue ? "Copilot recorded this as sent by a person and also marked it as written or continued by an agent."
+                : item.basis === "conflicting-source" ? "The saved sender details for this prompt disagree." : "Copilot didn't record whether a person or an agent sent this.", nothingToDo);
+            // Source details says what named a known sender, including that relayed words keep the agent as sender.
+            const sender = { "source-agent": "Copilot recorded that an agent sent this prompt. If an agent passes on a person's words, the agent is still the sender.",
+                "host-direct-input": "Copilot recorded this prompt as typed directly into the chat." }[item.basis];
+            if (sender) await expect(page.locator(`.reader-source-record[data-context-group="${item.scenarioId}"] .reader-record-limits`)).toContainText(sender);
             if (selected.includes(item)) await page.getByRole("button", { name: "Add to report", exact: true }).click();
             await page.goBack(); await expect(link).toBeFocused();
         }
@@ -194,30 +207,31 @@ test("a system-delivered prompt keeps its delivery separate from a verified send
     await page.goto(app.runtime().url); await ready(page);
     for (const [e, actor, basis, name, why, issue] of [
         [relayed, "agent", "host-agent-envelope", "Agent prompt", null],
-        [delivered, "unknown", "system-source", "Sender unclear", "Copilot delivered this without saying whether a person or an agent wrote it."],
-        [unchecked, "unknown", "system-source", "Sender unclear", "Copilot delivered this itself, and WIRE couldn't check what the model received for a sender.", "delivery-layout-v1"],
+        // Copilot generated system-delivered messages itself; no person sent them.
+        [delivered, "agent", "host-system", "Agent prompt", null],
+        [unchecked, "agent", "host-system", "Agent prompt", null],
         [marked, "agent", "host-agent-authored", "Agent prompt", null],
         [scheduled, "agent", "host-automation", "Agent prompt", null],
         [automated, "agent", "host-automation", "Agent prompt", null],
-        [command, "unknown", "unsupported-source", "Sender unclear",
+        // A command doesn't say who ran it: a counted WIRE defect, never a third sender.
+        [command, "unknown", "unsupported-source", "Prompt",
             "A Copilot command created this prompt, and the record doesn't say whether a person or an agent ran it.", "command-source-v1"],
-        [fields, "unknown", "conflicting-source", "Sender unclear",
-            "WIRE can't tell from this record whether a person or an agent sent this prompt.", "sender-fields-v1"],
+        [fields, "agent", "host-agent-authored", "Agent prompt", null],
         [human, "user", "host-direct-input", "Human prompt", null],
-        [unclear, "unknown", "missing-source", "Sender unclear", "Copilot didn't record whether a person or an agent sent this."]].reverse()) {
+        [unclear, "user", "host-unmarked-input", "Human prompt", null]].reverse()) {
         const record = state.evidence.find(r => r.sourceSessionId === app.child && r.userPrompt.sourceEventId === e.id);
         assert.deepEqual(record.userPrompt.authorship, { actor, basis, ...(issue ? { issue } : {}) });
         const row = card(page, record.scenarioId), link = row.locator(".request-card-open");
         if (!await row.count()) await nextPage(page);
         await expect(row.locator(".request-card-author")).toHaveText(name);
-        if (why) await expect(row.locator(".request-card-origin-reason")).toHaveText(why);
+        if (why) await expectProblem(row.locator(".request-card-origin-reason"), why, nothingToDo);
         else await expect(row.locator(".request-card-origin-reason")).toHaveCount(0);
         await link.press("Enter");
         const original = page.locator('[data-reader-section="prompt"] .request-original');
         await expect(original.locator("[data-prompt-actor]").first()).toHaveAttribute("data-prompt-actor", actor);
         await expect(original.locator("pre")).toHaveText(e.data.content);
-        if (why) await expect(original.locator(".reader-state")).toHaveText(why);
-        else await expect(original.locator(".reader-state")).toHaveCount(0);
+        if (why) await expectProblem(original.locator(".reader-sender-problem"), why, nothingToDo);
+        else await expect(original.locator(".reader-sender-problem")).toHaveCount(0);
         await page.keyboard.press("Escape"); await expect(link).toBeFocused();
     }
 });
@@ -241,9 +255,9 @@ test("host blocks appended after a prompt keep its verified sender, and an unrec
     const notice = "\n\n<system_notification>\n<copilot_pr_assessment_preference>Invented host notice.</copilot_pr_assessment_preference>\n</system_notification>";
     const canvas = "\n\n<canvas-context>Invented canvas quoting <app_user_message_source_json> and </system_notification>.</canvas-context>";
     const relay = `\n\n<cross_session_message>\nfrom_session_id: ${app.parent}\n</cross_session_message>`;
-    const referent = "WIRE can't tell from this record whether a person or an agent sent this prompt.";
+    const referent = "The record names more than one sender for this prompt and doesn't say which one sent it.";
     const cases = [
-        [prompt("Invented request followed by a sender frame.", relay + directMessageReference()), "unknown", "conflicting-source", "Sender unclear", referent, "origin-referent-v1"],
+        [prompt("Invented request followed by a sender frame.", relay + directMessageReference()), "unknown", "conflicting-source", "Prompt", referent, "origin-referent-v1"],
         [prompt("Invented request typed with a canvas open.", canvas + notice + directMessageReference()), "user", "host-direct-input", "Human prompt", null],
         [prompt("Invented request with a canvas, notice, reference and image reminder.", canvas + notice + directMessageReference()
             + "\n\n<system_reminder>\nThe user mentioned images and they have been attached to this message in the order they were mentioned.\n</system_reminder>"),
@@ -253,23 +267,28 @@ test("host blocks appended after a prompt keep its verified sender, and an unrec
         [prompt("Invented relayed request with a host notice.", notice, "idle", relay.trim() + "\n\n"), "agent", "host-agent-envelope", "Agent prompt", null],
         [prompt("Invented request with peer sender guidance after the reference.",
             directMessageReference() + "\n\n<sender_guidance_json>\n{\"guidance\":\"Invented.\"}\n</sender_guidance_json>"),
-        "unknown", "conflicting-source", "Sender unclear", referent, "origin-referent-v1"],
+        "unknown", "conflicting-source", "Prompt", referent, "origin-referent-v1"],
         [prompt("Invented request with an unrecognized frame after the reference.", directMessageReference() + "\n\n<invented_frame>Invented.</invented_frame>"),
-            "unknown", "unsupported-source", "Sender unclear",
-            "Copilot added something after the prompt that WIRE doesn't recognize, so it can't confirm the sender.", "host-suffix-v1"],
-        [prompt("Invented request with unrecognized canvas framing.", canvas + "\n\nInvented trailing host text."), "unknown", "unsupported-source", "Sender unclear",
-            "Copilot attached canvas content in a layout WIRE can't check for a sender.", "canvas-layout-v1"],
-        [prompt("Invented request with large canvas context.", `\n\n<canvas-context>${"x".repeat(70000)}</canvas-context>`), "unknown", "unsupported-source", "Sender unclear",
-            "Copilot added more context than WIRE checks for a sender.", "host-context-bound-v1"],
+            "user", "host-unmarked-input", "Human prompt", null],
+        // Layouts WIRE can't parse no longer hide the sender: no agent marker means a person sent it.
+        [prompt("Invented request with unrecognized canvas framing.", canvas + "\n\nInvented trailing host text."), "user", "host-unmarked-input", "Human prompt", null],
+        [prompt("Invented request typed with a large canvas and no reference.", `\n\n<canvas-context>${"x".repeat(70000)}</canvas-context>`),
+            "user", "host-direct-input", "Human prompt", null],
         [prompt("Invented request typed with a large canvas open.", `\n\n<canvas-context>${"x".repeat(70000)}</canvas-context>` + notice + directMessageReference()),
             "user", "host-direct-input", "Human prompt", null],
         [prompt("Invented relayed request with a large canvas.", `\n\n<canvas-context>${"x".repeat(70000)}</canvas-context>` + notice, "idle", relay.trim() + "\n\n"),
             "agent", "host-agent-envelope", "Agent prompt", null],
         [prompt("Invented request with large host context before it.", directMessageReference(), "idle",
-            `<copilot_tauri_workspace>${"x".repeat(70000)}</copilot_tauri_workspace>\n\n`), "unknown", "unsupported-source", "Sender unclear",
-        "Copilot added more context than WIRE checks for a sender.", "host-context-bound-v1"]];
+            `<copilot_tauri_workspace>${"x".repeat(70000)}</copilot_tauri_workspace>\n\n`), "user", "host-unmarked-input", "Human prompt", null]];
     await writeFile(file, [startup, ...cases.flatMap(([e]) => [e, ...call()])].map(e => JSON.stringify(e) + "\n").join(""));
     await app.runtime().collector.collectNow();
+    // A restart keeps the verdicts, and a large-canvas prompt arriving after it is read the same way.
+    await app.restart();
+    const late = [prompt("Invented request typed with a large canvas after a restart.", `\n\n<canvas-context>${"x".repeat(70000)}</canvas-context>`),
+        "user", "host-direct-input", "Human prompt", null];
+    await appendFile(file, [late[0], ...call()].map(e => JSON.stringify(e) + "\n").join(""));
+    await app.runtime().collector.collectNow();
+    cases.push(late);
     const state = await loadBoardState(app.context);
     const page = await browser.newPage({ viewport: { width: 1200, height: 950 }, reducedMotion: "reduce" });
     await page.goto(app.runtime().url); await ready(page);
@@ -279,15 +298,42 @@ test("host blocks appended after a prompt keep its verified sender, and an unrec
         const row = card(page, record.scenarioId), link = row.locator(".request-card-open");
         if (!await row.count()) await nextPage(page);
         await expect(row.locator(".request-card-author")).toHaveText(name);
-        if (why) await expect(row.locator(".request-card-origin-reason")).toHaveText(why);
+        if (why) await expectProblem(row.locator(".request-card-origin-reason"), why, nothingToDo);
         else await expect(row.locator(".request-card-origin-reason")).toHaveCount(0);
         await link.press("Enter");
         const original = page.locator('[data-reader-section="prompt"] .request-original');
         await expect(original.locator("[data-prompt-actor]").first()).toHaveAttribute("data-prompt-actor", actor);
         await expect(original.locator("pre")).toHaveText(e.data.content);
-        if (why) await expect(original.locator(".reader-state")).toHaveText(why);
-        else await expect(original.locator(".reader-state")).toHaveCount(0);
+        if (why) await expectProblem(original.locator(".reader-sender-problem"), why, nothingToDo);
+        else await expect(original.locator(".reader-sender-problem")).toHaveCount(0);
         await page.keyboard.press("Escape"); await expect(link).toBeFocused();
+    }
+    // Older saved rules name what they couldn't check, and WIRE rechecks those prompts automatically.
+    const current = await loadBoardState(app.context), records = structuredClone(current.evidence);
+    const older = [[cases[1][0], "unsupported-source", 15, "When this was saved, WIRE's sender check couldn't get past the canvas or extra context Copilot attached."],
+        [cases[2][0], "invalid-source", 5, "When this was saved, WIRE's sender check didn't support the form Copilot saved this message in, and it didn't note which part."],
+        [cases[3][0], "system-source", 4, "Copilot delivered this itself, and when it was saved WIRE didn't check such messages for another chat's sender."]]
+        .map(([e, basis, version, why]) => {
+            const saved = records.find(r => r.sourceSessionId === app.child && r.userPrompt.sourceEventId === e.id);
+            Object.assign(saved.userPrompt, { authorship: { actor: "unknown", basis }, authorshipVersion: version });
+            return [saved, why];
+        });
+    await replaceEvidence(app.context, () => ({ records, importCoverage: current.importCoverage }));
+    await page.goto(app.runtime().url); await ready(page);
+    for (const [saved, why] of older) {
+        const row = card(page, saved.scenarioId);
+        for (let n = 0; !await row.count() && n < 4; n++) await nextPage(page);
+        await expect(row.locator(".request-card-author")).toHaveText("Prompt");
+        await expectProblem(row.locator(".request-card-origin-reason"), why, recheck);
+    }
+    // Collection rechecks them against the originals: each gets its sender and the WIRE problem disappears.
+    await app.runtime().collector.collectNow();
+    await page.goto(app.runtime().url); await ready(page);
+    for (const [saved] of older) {
+        const row = card(page, saved.scenarioId);
+        for (let n = 0; !await row.count() && n < 4; n++) await nextPage(page);
+        await expect(row.locator(".request-card-author")).toHaveText("Human prompt");
+        await expect(row.locator(".request-card-origin-reason")).toHaveCount(0);
     }
 });
 
@@ -630,7 +676,7 @@ test("a sender-less Copilot delivery joins an agent's request only while a recor
     assert.equal(request.userPrompt.sourceEventId, open.agent.id, "An open request keeps the delivery inside it");
     assert.deepEqual(request.userPrompt.authorship, { actor: "agent", basis: "source-agent" });
     assert.deepEqual(request.followUpPrompts.filter(p => p.sourceEventId === open.delivered.id).map(p => [p.association, p.authorship.basis]),
-        [["Copilot delivered this into the same request without saying who wrote it.", "system-source"]]);
+        [["Copilot delivered this into the same request without saying who wrote it.", "host-system"]]);
     assert.deepEqual(request.toolCalls[0].promptLink, { version: 1, promptEventId: open.agent.id, requestEventId: openCalls[0].id });
     // Work IQ and Graph use the same decision, so the reply's two calls share one interaction.
     assert.equal(request.graphActivities?.length, 1, "The Graph call stays with the same request");
@@ -643,22 +689,21 @@ test("a sender-less Copilot delivery joins an agent's request only while a recor
     for (const [calls, delivered, graph] of [[closedCalls, closed.delivered, 0], [unprovenCalls, unproven.delivered, 0], [lateCalls, late.delivered, 1]]) {
         const record = owner(calls);
         assert.equal(record.userPrompt.sourceEventId, delivered.id, "A closed, unproven or out-of-interval request doesn't absorb a later delivery");
-        assert.deepEqual(record.userPrompt.authorship, { actor: "unknown", basis: "system-source", issue: "delivery-layout-v1" });
+        assert.deepEqual(record.userPrompt.authorship, { actor: "agent", basis: "host-system" }, "Copilot sent the delivery itself");
         assert.equal(record.graphActivities?.length ?? 0, graph);
     }
     assert.equal(records.filter(r => [late.agent.id, late.delivered.id].includes(r.userPrompt.sourceEventId)).length, 1, "No second interaction for the late calls");
     const page = await browser.newPage({ viewport: { width: 1200, height: 950 }, reducedMotion: "reduce" });
     await page.goto(app.runtime().url); await ready(page);
-    const unchecked = "Copilot delivered this itself, and WIRE couldn't check what the model received for a sender.";
     for (const [record, actor, name, text, why] of [
-        [owner(unprovenCalls), "unknown", "Sender unclear", unproven.delivered.data.content, unchecked],
-        [owner(closedCalls), "unknown", "Sender unclear", closed.delivered.data.content, unchecked],
+        [owner(unprovenCalls), "agent", "Agent prompt", unproven.delivered.data.content, null],
+        [owner(closedCalls), "agent", "Agent prompt", closed.delivered.data.content, null],
         [request, "agent", "Agent prompt", open.agent.data.content, null],
         [interleaved, "agent", "Agent prompt", mixed.agent.data.content, null]]) {
         const row = card(page, record.scenarioId), link = row.locator(".request-card-open");
         if (!await row.count()) await nextPage(page);
         await expect(row.locator(".request-card-author")).toHaveText(name);
-        if (why) await expect(row.locator(".request-card-origin-reason")).toHaveText(why);
+        if (why) await expectProblem(row.locator(".request-card-origin-reason"), why, nothingToDo);
         else await expect(row.locator(".request-card-origin-reason")).toHaveCount(0);
         await link.press("Enter");
         const original = page.locator('[data-reader-section="prompt"] .request-original');
@@ -704,7 +749,7 @@ test("marked agent kickoffs and incremental shell inputs survive the compact che
     const checkpoint = JSON.parse(await readFile(path.join(dir, index.fingerprint, app.child + ".json"), "utf8"));
     const page = await browser.newPage(); await page.goto(app.runtime().url); await ready(page);
     for (const [e, actor, basis, label, issue] of [[agent, "agent", "host-agent-authored", "Agent prompt"],
-        [human, "user", "host-direct-input", "Human prompt"], [disputed, "unknown", "conflicting-source", "Sender unclear", "sender-fields-v1"]]) {
+        [human, "user", "host-direct-input", "Human prompt"], [disputed, "agent", "host-agent-authored", "Agent prompt"]]) {
         const record = state.evidence.find(r => r.sourceSessionId === app.child && r.userPrompt.sourceEventId === e.id);
         assert.deepEqual(record.userPrompt.authorship, { actor, basis, ...(issue ? { issue } : {}) });
         const compact = checkpoint.events.find(row => row.id === e.id).data;

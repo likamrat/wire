@@ -15,12 +15,14 @@ export function createReportScope(authorship) {
             const ids = kind === "all" ? null : [...new Set(kind === "current" ? currentIds : selectedIds)];
             const requested = ids && new Set(ids);
             const promptAuthors = authorship?.selection(authorSelection);
+            // Choosing every sender keeps prompts whose sender WIRE couldn't read; they are WIRE defects, not a third sender.
+            const authorFilter = promptAuthors && promptAuthors.length !== authorship.actors.length ? promptAuthors : null;
             const baseRequests = (catalog?.requests || []).filter(r => !requested || r.aliases.some(id => requested.has(id)));
             const origins = Array.isArray(originSelection) && originSelection.length ? originSelection : null;
-            const requests = baseRequests.filter(request => native(request) || (!promptAuthors || promptAuthors.includes(request.promptAuthor ?? "unknown"))
+            const requests = baseRequests.filter(request => native(request) || (!authorFilter || authorFilter.includes(request.promptAuthor ?? "unknown"))
                 && (!origins || origins.includes(request.sourceOrigin ?? "app")));
             const nativeRequests = requests.filter(native), githubRequests = requests.filter(request => !native(request));
-            const issue = nativeRequests.length && promptAuthors && promptAuthors.length !== authorship.actors.length
+            const issue = nativeRequests.length && authorFilter
                 ? "Choose all prompt authors for a native report; a native conversation has no single qualified originating author." : "";
             const sourceSessionIds = requests.map(request => request.sourceSessionId);
             const sourceSessionCount = Array.isArray(catalog?.requests) && sourceSessionIds.every(id => typeof id === "string" && id.length > 0)
@@ -35,7 +37,7 @@ export function createReportScope(authorship) {
                 available: Boolean(catalog) && !issue && [...Object.values(counts), ...Object.values(nativeCounts)].every(value => value !== null),
                 excludedRequestedGroups: ids?.filter(id => !baseRequests.some(request => request.aliases.includes(id))).length || 0,
                 selection: revision => ({ kind, revision, ...(ids ? { scenarioIds: ids } : {}),
-                    ...(authorSelection !== undefined ? { promptAuthors } : {}), ...(origins ? { origins: [...origins] } : {}) }),
+                    ...(authorSelection !== undefined && authorFilter ? { promptAuthors } : {}), ...(origins ? { origins: [...origins] } : {}) }),
             };
         },
         summary(value) {

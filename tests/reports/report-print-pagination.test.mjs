@@ -17,7 +17,7 @@ const contentText = pages => pages.map(page => page.text
     .replaceAll("WIRE - local report", "").replace(/Page\s*\d+\s*of\s*\d+$/, "")).join("").replace(/\s+/g, "");
 const lastPage = (pages, text) => pages.filter(page => page.text.replace(/\s+/g, "").includes(text.replace(/\s+/g, ""))).at(-1)?.number;
 const promptSummary = index => `Interaction ${index + 1}1 included copy`;
-const authorHeading = "Copilot chat promptAuthor not verified. This older record did not retain verifiable author metadata.";
+const authorHeading = "Copilot chat promptWIRE couldn't read who sent this prompt. This is a problem in WIRE, not your data. This older record did not retain verifiable author metadata.";
 const shortOpening = index => `SYNTHETIC UX FIXTURE ONLY: inspect the recorded ${index % 2 ? "Calendar" : "Mail"} request ${index + 1}. SHORT_BODY_${index + 1}`;
 function assertShortRecord(pages, preview, record, index) {
     const appendix = preview.previewHtml.includes(`class="prompt-record" id="${record.scenarioId}"`);

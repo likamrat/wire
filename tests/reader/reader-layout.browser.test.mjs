@@ -544,8 +544,9 @@ test("missing prompt and action facts stay explicit, while contradictory complet
     // No-action groups have no matching Analyze card; the supported exact link still opens them.
     await page.goto(runtime.url + "#request?request=" + encodeURIComponent(missing.scenarioId));
     const prompt = page.locator('[data-reader-section="prompt"]');
-    await expect(prompt).toContainText("Sender unclear");
-    await expect(prompt).toContainText("WIRE can't tell from this record whether a person or an agent sent this prompt.");
+    await expect(prompt).toContainText("WIRE couldn't read who sent this prompt. This is a problem in WIRE, not your data.");
+    await expect(prompt).toContainText("The saved sender details for this prompt disagree.");
+    await expect(prompt).not.toContainText("Sender unclear");
     await expect(prompt).toContainText("Prompt text unavailable");
     await expect(page.locator('[data-reader-section="activity"]')).toContainText("No individual action details were retained");
     await expect(prompt.locator("pre,.ux-copy")).toHaveCount(0);

@@ -911,7 +911,7 @@ test("aligned call heights agree and changing weeks keep their own denominators"
 test("compiled index applies every available filter, supports calendar navigation and pages without changing the full period", { timeout: 90000 }, async t => {
     const { page, reads } = await setup(t), region = page.locator("#trendsView"), card = panelOf(page, "rhythm");
     const period = page.locator("#trendsPeriod"), filter = region.locator(".filter-entry");
-    const cases = { trendsPromptauthors: { "": 4, user: 2, agent: 1, unknown: 1 }, trendsTool: { "": 4, "workiq-fetch": 3, "workiq-retrieve": 1 },
+    const cases = { trendsPromptauthors: { "": 4, user: 2, agent: 1 }, trendsTool: { "": 4, "workiq-fetch": 3, "workiq-retrieve": 1 },
         trendsService: { "": 4, Files: 2, Mail: 2, Calendar: 1, Discovery: 0, missing: 0 } };
     for (const [field, expected] of Object.entries(cases)) {
         await filter.click();
@@ -1034,21 +1034,21 @@ test("compiled Trends uses the exact daily populations on both chart types and k
         tokens:{freshInput:3000,cacheRead:200,cacheWrite:0,output:0}}];
     const { page, index, reads } = await setup(t,false,{records});
     const names = { problems: "Errors & failures", rhythm: "Tool calls", tools: "Tool usage", services: "Services", timing: "Call duration", authors: "Prompt authors", models: "Response models", usage:"Token usage" };
-    const series = { problems: 1, rhythm: 1, tools: 2, services: 3, timing: 2, authors: 3, models: 2, usage:1 };
+    const series = { problems: 1, rhythm: 1, tools: 2, services: 3, timing: 2, authors: 2, models: 2, usage:1 };
     // Hand-counted from the three source prompts above, not the Trends response.
     // Monday's Mail+Files call counts for both; its unrecorded third duration does not count as zero.
     const daily = {
         problems:[["1"],["1"]],rhythm:[["3"],["1"]],tools:[["2","1"],["1","0"]],
         services:[["2","0","2"],["0","1","0"]],timing:[["0 ms","180 ms","2"],["840 ms","840 ms","1"]],
-        authors:[["1","1","0"],["0","0","1"]],models:[["2","1"],["0","0"]],
+        authors:[["1","1"],["0","0"]],models:[["2","1"],["0","0"]],
         usage:[["3,200 tokens","1 of 2"],["No token count available","0 of 1"]],
     };
     const counts = {
         problems:[1,1],rhythm:[3,1],tools:[2,1,1,0],services:[2,0,2,0,1,0],
-        authors:[1,1,0,0,0,1],models:[2,1,0,0],timing:[0,180,840,840],usage:[3200],
+        authors:[1,1,0,0],models:[2,1,0,0],timing:[0,180,840,840],usage:[3200],
     };
     const percentages={problems:[50,100],rhythm:[75,25],tools:[66.7,33.3,100,0],
-        services:[66.7,0,66.7,0,100,0],authors:[50,50,0,0,0,100],models:[100,50,0,0]};
+        services:[66.7,0,66.7,0,100,0],authors:[50,50,0,0],models:[100,50,0,0]};
     const initial = reads.length;
     for (const [id, label] of Object.entries(names)) {
         await index.getByRole("button", { name: label, exact: true }).click(); const panel = panelOf(page, id);
@@ -1062,7 +1062,9 @@ test("compiled Trends uses the exact daily populations on both chart types and k
         assert.deepEqual(markText,counts[id],`${label}: dated mark values from the source fixture`);
         assert.deepEqual(await panel.locator(".trends-plot").evaluate(obscuredValues),[],`${label} column values`);
         if (id === "authors") {
-            for (const [actor, text, role] of [["user","Human prompts","author-user"],["agent","Agent prompts","author-agent"],["unknown","Sender unclear","author-unknown"]]) {
+            await expect(panel).toContainText("WIRE couldn't read who sent 1 prompt. This is a problem in WIRE, not your data; each card says why.");
+            await expect(panel.locator('[data-trend-mark][data-series="unknown"]')).toHaveCount(0);
+            for (const [actor, text, role] of [["user","Human prompts","author-user"],["agent","Agent prompts","author-agent"]]) {
                 const legend = panel.locator(".trends-series").filter({has:page.getByRole("checkbox",{name:`Show ${text}`,exact:true})});
                 const glyph = legend.locator(".trends-author-icon");
                 await expect(glyph).toHaveAttribute("data-icon-role",role);
@@ -1071,7 +1073,7 @@ test("compiled Trends uses the exact daily populations on both chart types and k
                 assert(iconBox && labelBox && iconBox.width > 0 && iconBox.height > 0 && iconBox.x + iconBox.width <= labelBox.x
                     && Math.abs((iconBox.y + iconBox.height / 2) - (labelBox.y + labelBox.height / 2)) <= 2,
                     `${actor}: glyph stays centered beside, not over, its readable label`);
-                const day = actor === "unknown" ? 6 : 4;
+                const day = 4;
                 await panel.locator(`[data-trend-mark][data-series="${actor}"]`).nth(day).focus();
                 await expect(page.locator("#trendsTooltip .trends-tip-series")).toHaveText(text);
                 await expect(page.locator("#trendsTooltip .trends-author-icon")).toHaveAttribute("data-icon-role",role);

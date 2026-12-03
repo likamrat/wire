@@ -423,7 +423,7 @@ test("normal request page leads with readable content and explicit, scoped reade
         await expect(prompt.locator(".full-text-toggle")).toHaveCount(0);
         assert.ok(await prompt.evaluate(node => Boolean(node.compareDocumentPosition(document.querySelector(".request-intro")) & Node.DOCUMENT_POSITION_FOLLOWING)));
         await expect(page.locator(".interaction-insights,[data-reader-section=reviews]")).toHaveCount(0);
-        if (await prompt.getByText("This older record doesn't say whether a person or an agent sent it.", { exact: true }).count() !== 1) failures.push(`${theme}/${width}: Missing sender details are not explained once`);
+        if (await prompt.locator(".reader-sender-problem", { hasText: "This older record doesn't say whether a person or an agent sent it." }).count() !== 1) failures.push(`${theme}/${width}: Missing sender details are not explained once`);
         if (await prompt.locator(".reader-details").count() !== 0) failures.push(`${theme}/${width}: Redundant About disclosure remains`);
         const description = await copy.getAttribute("aria-describedby");
         if (!(await page.locator(`[id="${description}"]`).textContent()).includes("unmasked")) failures.push(`${theme}/${width}: Copy privacy is not concise and explicit`);
@@ -643,7 +643,7 @@ test("a retained-evidence detail error cannot leave the response falsely busy or
 
 test("composed author helpers give truthful readable source and actor cues on the normal detail page", { timeout: 60000 }, async t => {
     const colors = {};
-    for (const [actor, label] of [["user", "Human prompt"], ["agent", "Agent prompt"], ["unknown", "Sender unclear"]]) {
+    for (const [actor, label] of [["user", "Human prompt"], ["agent", "Agent prompt"], ["unknown", "Prompt"]]) {
         const { page } = await setup(t, { actor });
         const heading = section(page, "prompt").locator(".reader-section-heading [data-prompt-actor]");
         assert.equal(await heading.textContent(), label);
@@ -651,7 +651,7 @@ test("composed author helpers give truthful readable source and actor cues on th
         await openSource(page);
         await expect(page.locator(".reader-source dt")).toHaveText("Chat");
         await expect(page.locator(".reader-source dd")).toHaveText("Synthetic planning chat");
-        if (actor === "unknown") await expect(page.locator(".request-original").getByText("This older record doesn't say whether a person or an agent sent it.", { exact: true })).toHaveCount(1);
+        if (actor === "unknown") await expect(page.locator(".request-original .reader-sender-problem", { hasText: "This older record doesn't say whether a person or an agent sent it." })).toHaveCount(1);
         for (const theme of ["light", "dark"]) for (const { width, scale } of [{ width: 1200, scale: 1 }, { width: 375, scale: 2 }]) {
             await readerTheme(page, theme, width, scale);
             const paint = await heading.evaluate(node => {
@@ -670,7 +670,7 @@ test("composed author helpers give truthful readable source and actor cues on th
     }
     for (const [theme, values] of Object.entries(colors)) assert.equal(new Set(Object.values(values).map(value => value.label)).size, 3, `${theme}: explicit role words distinguish user, agent and unknown without inventing color meaning`);
     const { page } = await setup(t, { chatOrigin: false });
-    assert.equal(await section(page, "prompt").locator(".reader-section-heading [data-prompt-actor]").textContent(), "Sender unclear");
+    assert.equal(await section(page, "prompt").locator(".reader-section-heading [data-prompt-actor]").textContent(), "Prompt");
     assert.match(await (await openSource(page)).innerText(), /No project associated/);
 });
 

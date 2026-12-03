@@ -101,7 +101,8 @@ test("real Search and all report formats agree on normal automatic activity with
     assert.equal(preview.snapshot.recordedContext.coverage.noNewMessage, 2);
     for (const name of ["product-report.html", "product-report.md"]) {
         assert.match(preview.files[name], /Agent prompt \(automatic continuation\)/);
-        assert.match(preview.files[name], /Author unverified \(automatic continuation\)/);
+        assert.match(preview.files[name], /[>*\s]Prompt \(automatic continuation\)/);
+        assert.doesNotMatch(preview.files[name], /Author unverified|Sender unclear/);
         assert.match(preview.files[name], /Work continued without a new message/);
         assert.doesNotMatch(preview.files[name], /Automatic continuation: Source text unavailable|Originating prompt omitted or unavailable/);
     }
@@ -115,7 +116,7 @@ test("real Search and all report formats agree on normal automatic activity with
     const frame = await createCorpusSources(context, { source: inventedSource }).scan();
     const interactions = frame.entries.filter(entry => entry.type === "interaction");
     assert.equal(interactions.length, 2);
-    assert.ok(interactions.every(entry => /^(Agent prompt|Author unverified) \(automatic continuation\)$/.test(entry.title) && entry.content === ""
+    assert.ok(interactions.every(entry => /^(Agent prompt|Prompt) \(automatic continuation\)$/.test(entry.title) && entry.content === ""
         && entry.coverage.activityState === "automatic" && entry.coverage.availabilityNote === "No new message was sent."));
     assert.equal(frame.issues.filter(issue => issue.types.includes("interaction") && issue.code === "text-unavailable").length, 0);
     const matches = await rankTextSearch(interactions.map(indexSearchText), "Automatic continuation", ["interaction"], new AbortController().signal);

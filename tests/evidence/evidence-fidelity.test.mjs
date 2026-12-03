@@ -34,24 +34,29 @@ test("host image-reference suffix does not erase direct input provenance during 
     assert.equal(record.userPrompt.text, events()[0].data.content);
 });
 
-test("rejected host layouts retain closed causes without relaxing original boundaries or sender guards", () => {
-    for (const [layout, basis, issue] of [
-        [content => "Different invented host body.", "invalid-source", "body-boundary-v1"],
-        [content => content + "\nInvented trailing text.", "invalid-source", "body-boundary-v1"],
+test("unmatched host layouts take Copilot's sender markers without relaxing original boundaries or sender-frame guards", () => {
+    const frame = "\n<cross_session_message>Invented unvalidated sender</cross_session_message>";
+    for (const [layout, expected] of [
+        [content => "Different invented host body.", { actor: "user", basis: "host-unmarked-input" }],
+        [content => content + "\nInvented trailing text.", { actor: "user", basis: "host-unmarked-input" }],
         [content => "<invented_context>UNTRUSTED_DIAGNOSTIC_MARKER</invented_context>\n\n" + content,
-            "unsupported-source", "host-wrapper-v1"],
+            { actor: "user", basis: "host-unmarked-input" }],
         [content => "<invented_context>UNTRUSTED_DIAGNOSTIC_MARKER</invented_context>\n\n" + content + imageReminder,
-            "unsupported-source", "host-wrapper-v1"],
+            { actor: "user", basis: "host-unmarked-input" }],
+        [content => content + frame, { actor: "unknown", basis: "invalid-source", issue: "body-boundary-v1" }],
+        [content => "<invented_context>UNTRUSTED_DIAGNOSTIC_MARKER</invented_context>\n\n" + content + frame,
+            { actor: "unknown", basis: "invalid-source", issue: "body-boundary-v1" }],
     ]) {
         const source = events(), event = source[0], original = event.data.content;
         event.data.transformedContent = `<current_datetime>${event.timestamp}</current_datetime>\n\n` + layout(original);
         const record = collect(source);
-        assert.deepEqual(record.userPrompt.authorship, { actor: "unknown", basis, issue });
+        assert.deepEqual(record.userPrompt.authorship, expected, "Only an unvalidated sender frame keeps the WIRE defect");
         assert.deepEqual(collect(source, { retained: false }).userPrompt.authorship, record.userPrompt.authorship);
         assert.equal(record.userPrompt.text, original);
         assert.equal(record.toolCalls[0].reportedOutcome, "failed");
         assert.doesNotMatch(JSON.stringify(record), /UNTRUSTED_DIAGNOSTIC_MARKER/);
-        assert.deepEqual(promptAuthorship.correlateKickoff(record.userPrompt), record.userPrompt.authorship);
+        assert.deepEqual(promptAuthorship.correlateKickoff(record.userPrompt),
+            expected.actor === "unknown" ? expected : { actor: "agent", basis: "parent-kickoff" });
         event.data.source = "user";
         assert.deepEqual(collect(source).userPrompt.authorship, { actor: "user", basis: "source-user" },
             "A separate explicit supported source is not inferred from the rejected envelope.");
@@ -73,7 +78,8 @@ test("ordinary collection preserves exact origin gaps through restart, normalize
     const source = (await readFile(file, "utf8")).trim().split("\n").map(line => JSON.parse(line));
     const human = app.cases.find(row => row.name === "human");
     const original = source.find(event => event.id === human.promptId);
-    original.data.transformedContent = `<current_datetime>${original.timestamp}</current_datetime>\n\nInvented unmatched host body.`;
+    original.data.transformedContent = `<current_datetime>${original.timestamp}</current_datetime>\n\nInvented unmatched host body.`
+        + "\n<cross_session_message>Invented unvalidated sender</cross_session_message>";
     await writeFile(file, source.map(event => JSON.stringify(event) + "\n").join(""));
     const sourceBytes = await readFile(file);
     await app.runtime().collector.collectNow();
@@ -132,12 +138,14 @@ test("direct extraction and retention agree without manufacturing returned entri
 });
 
 test("image references are neutral only when they match original attachment metadata", () => {
-    for (const [actor, basis] of [["user", "host-direct-input"], ["agent", "host-agent-envelope"], ["unknown", "missing-source"]]) {
+    for (const [actor, basis] of [["user", "host-direct-input"], ["agent", "host-agent-envelope"], ["unknown", "host-unmarked-input"]]) {
+        const expected = { actor: actor === "unknown" ? "user" : actor, basis };
         const source = events(actor), record = collect(source);
-        assert.deepEqual(record.userPrompt.authorship, { actor, basis });
+        assert.deepEqual(record.userPrompt.authorship, expected);
         assert.deepEqual(record.userPrompt.authorship, collect(source, { retained: false }).userPrompt.authorship);
         const model = buildAssessmentModel({ revision: 1, pseudonymKey: "a".repeat(64), evidence: [record], exports: [] });
-        assert.deepEqual([...model.details.values()][0].interaction.message.authorship, { actor, basis });
+        assert.deepEqual([...model.details.values()][0].interaction.message.authorship,
+            basis === "host-unmarked-input" ? { actor: "user", basis: "host-direct-input" } : expected, "Portable output keeps older readers' vocabulary");
     }
     const edit = change => {
         const source = events();
@@ -148,12 +156,13 @@ test("image references are neutral only when they match original attachment meta
         data => { delete data.attachments; },
         data => { data.attachments[0].assetId = "sha256:" + "2".repeat(64); },
         data => { data.attachments[0].mimeType = "text/plain"; },
-        data => { data.transformedContent += "\n<cross_session_message>Untrusted sender</cross_session_message>"; },
         data => { data.transformedContent = data.transformedContent.replace('"attachment":1', '"attachment":0'); },
         data => { data.transformedContent = data.transformedContent.replace('"attachment":1', '"attachment":1,"sender":"user"'); },
         data => { data.transformedContent = data.transformedContent.replace(/\]$/, ",null]"); },
         data => { data.transformedContent += "x".repeat(65537); },
-    ]) assert.deepEqual(edit(change), { actor: "unknown", basis: "invalid-source" });
+    ]) assert.deepEqual(edit(change), { actor: "user", basis: "host-unmarked-input" }, "No Copilot marker names an agent");
+    assert.deepEqual(edit(data => { data.transformedContent += "\n<cross_session_message>Untrusted sender</cross_session_message>"; }),
+        { actor: "unknown", basis: "invalid-source" }, "An unvalidated sender frame stays a WIRE defect");
     assert.equal(edit(data => {
         data.content += imageReminder + imageReferences + '[{"attachment":1,"image_id":"invented"}]';
         data.transformedContent = "<current_datetime>2026-10-01T12:00:00.000Z</current_datetime>\n\n" + data.content;
@@ -231,8 +240,8 @@ test("status-only display preserves exclusion and conflict limits rather than cl
 });
 
 test("new author and error facts reach exact filters and report artifacts without changing outcomes", async () => {
-    const records = ["user", "agent", "unknown"].map(actor => collect(events(actor), { sessionId: `invented-${actor}` }));
-    for (const actor of ["user", "agent", "unknown"]) {
+    const records = ["user", "agent"].map(actor => collect(events(actor), { sessionId: `invented-${actor}` }));
+    for (const actor of ["user", "agent"]) {
         const rows = buildActivityAnalytics(records, { layer: "tool", filters: { scope: "all", includeMetadata: true, promptAuthors: [actor] } }).rows;
         assert.equal(rows.length, 1);
         assert.equal(rows[0].outcome, "failure");
@@ -255,7 +264,7 @@ test("new author and error facts reach exact filters and report artifacts withou
     }
 });
 
-test("normal collection qualifies new envelopes but restart and ordinary append preserve faithful v5 author caches", async t => {
+test("normal collection qualifies new envelopes and rechecks older unclear author caches from the original", async t => {
     const app = await promptInstallation(t), human = app.cases.find(row => row.name === "human");
     const file = app.sourceFiles[1], source = (await readFile(file, "utf8")).trim().split("\n").map(line => JSON.parse(line));
     const original = source.find(event => event.id === human.promptId);
@@ -291,12 +300,11 @@ test("normal collection qualifies new envelopes but restart and ordinary append 
     await app.runtime().collector.collectNow();
     state = await loadBoardState(app.context);
     const legacy = state.evidence.find(row => row.scenarioId === human.scenarioId);
-    assert.deepEqual(legacy.userPrompt.authorship, { actor: "unknown", basis: "invalid-source" });
-    assert.equal(legacy.userPrompt.authorshipVersion, 5);
+    assert.deepEqual(legacy.userPrompt.authorship, { actor: "user", basis: "host-direct-input" }, "The automatic recheck reads the original");
+    assert.equal(legacy.userPrompt.authorshipVersion, promptAuthorship.version);
     const beforeAppend = JSON.parse(await readFile(indexFile, "utf8"));
     const cachedBefore = JSON.parse(await readFile(checkpointFile, "utf8")).events.find(event => event.id === human.promptId);
-    assert.deepEqual(cachedBefore.data.wirePromptAuthorship, legacy.userPrompt.authorship);
-    assert.equal(cachedBefore.data.wirePromptAuthorshipVersion, 5);
+    assert.equal(cachedBefore.data.wirePromptAuthorshipVersion, 5, "The saved record, not the replay cache, carries the rechecked sender");
     const added = events("user", Date.now() - 35000);
     for (const event of added) {
         event.id = randomUUID();
@@ -320,7 +328,8 @@ test("normal collection qualifies new envelopes but restart and ordinary append 
     state = afterAppend;
     const discovery = await discoverSources(app.config);
     const mapped = discovery.roster.find(row => row.sessionId === app.child);
-    const preview = await qualifyRetainedPromptEvents(app.config, mapped, [legacy], undefined, 32 * 1024 * 1024);
+    const preview = await qualifyRetainedPromptEvents(app.config, mapped,
+        [{ ...legacy, userPrompt: v5Prompt(legacy.userPrompt) }], undefined, 32 * 1024 * 1024);
     assert.deepEqual(preview.updates, [{ eventId: human.promptId, authorship: { actor: "user", basis: "host-direct-input" } }]);
     assert.deepEqual(await loadBoardState(app.context), state, "Read-only qualification does not publish an author correction");
     assert.equal(await readFile(file, "utf8"), source.map(event => JSON.stringify(event) + "\n").join("") + appended);

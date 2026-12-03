@@ -709,7 +709,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     }
     let periodReturnReading = null, trendPeriodVisit = null;
     const messageText = assessmentFactories.createMessageMarkdown?.();
-    const textAccess = createTextAccess(ux, presentation, authorship, metadata, messageText);
+    const textAccess = createTextAccess(ux, presentation, authorship, metadata, messageText, prompt => senderProblemNote("reader-sender-problem", prompt));
     const nativeActivity = assessmentFactories.createNativeActivityPresentation({
         api, ux, presentation, createReaderSections: assessmentFactories.readerSections, sourceLabel: filterState.sourceLabel,
         excerpt: textAccess.excerpt, timing: timingPresentation, results, pagedList, activityIdentities, messageText,
@@ -1342,9 +1342,12 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 readerSections?.reveal(reading);
                 const parentDisclosure = reading.closest("details.reader-returned-facts");
                 if (parentDisclosure) parentDisclosure.open = true;
-                contextBody.scrollTop = entry.focus === "prompt" ? 0
-                    : contextBody.scrollTop + reading.getBoundingClientRect().top - contextBody.getBoundingClientRect().top
-                        - (entry.focus === "activity" ? 0 : timingInset(reading));
+                const offset = node => contextBody.scrollTop + node.getBoundingClientRect().top - contextBody.getBoundingClientRect().top;
+                let top = entry.focus === "prompt" ? 0 : offset(reading) - (entry.focus === "activity" ? 0 : timingInset(reading));
+                // Opening on the calls still shows a WIRE problem about who sent the prompt above them.
+                const senderProblem = entry.focus === "activity" && $("selectedContext")?.closest("[data-reader-section]")?.querySelector(".reader-sender-problem");
+                if (senderProblem) top = Math.min(top, offset(senderProblem) - timingInset(senderProblem));
+                contextBody.scrollTop = top;
                 reading.tabIndex = -1;
                 reading.focus({ preventScroll: true });
                 return;
@@ -1383,7 +1386,13 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             : (workspaceState.route.completedCalls || workspaceState.route.failedCalls) && contextBody.querySelector('[data-reader-section="activity"] .reader-section-heading');
         const anchor = $("selectedCall") || $("unavailableCall") || completedHeading || $("selectedContext")?.closest("[data-reader-section]") || $("selectedContext");
         readerSections?.reveal(anchor);
-        contextBody.scrollTop = anchor ? contextBody.scrollTop + anchor.getBoundingClientRect().top - contextBody.getBoundingClientRect().top - timingInset(anchor) : 0;
+        let anchorTop = anchor ? contextBody.scrollTop + anchor.getBoundingClientRect().top - contextBody.getBoundingClientRect().top - timingInset(anchor) : 0;
+        // Opening on the calls still shows a WIRE problem about who sent the prompt above them.
+        const senderProblem = completedHeading && anchor === completedHeading
+            && $("selectedContext")?.closest("[data-reader-section]")?.querySelector(".reader-sender-problem");
+        if (senderProblem) anchorTop = Math.min(anchorTop, contextBody.scrollTop + senderProblem.getBoundingClientRect().top
+            - contextBody.getBoundingClientRect().top - timingInset(senderProblem));
+        contextBody.scrollTop = anchorTop;
         if (completedHeading) completedHeading.tabIndex = -1;
         const target = workspaceState.route.call ? $("selectedCall") || $("unavailableCall") : completedHeading || $("unavailableCall") || $("contextSidebarTitle");
         (target || $("contextSidebarTitle")).focus({ preventScroll: true });
@@ -6797,7 +6806,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         }
         const description = textAccess.describePrompt(scenario.userPrompt);
         const actor = authorship.read(scenario.userPrompt).actor;
-        const authorLabel = actor === "unknown" && !description.automatic ? authorship.unknownLabel : description.label;
+        const authorLabel = description.label;
         const moment = requestTiming.entry(scenario, workspaceState.scope.timeContext);
         const openPrompt = text => open(text, "prompt", target, "request-card-open recognition-row");
         const prompt = description.hasText ? textAccess.renderCardPreview(scenario.userPrompt, { openPrompt, home: !reportPicker }) : el("p", "request-card-prompt");
@@ -6830,7 +6839,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const body = el("div", "card-reading-body"), context = el("div", "card-request-context");
         const orientation = el("div", "card-orientation");
         context.append(header);
-        if (!reportPicker && actor === "unknown") context.append(el("p", "request-card-origin-reason", authorship.unverifiedReason(scenario.userPrompt)));
+        if (!reportPicker && actor === "unknown") context.append(senderProblemNote("request-card-origin-reason", scenario.userPrompt));
         context.append(prompt, facts, orientation);
         function inspectGap(entry, cue) {
             const exact = callInvestigation.firstToolCall(workspaceState.evidence.requestActivity,
@@ -7749,7 +7758,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const provenance = el("div", "reader-source-record");
         provenance.dataset.contextGroup = scenario.scenarioId;
         if (context.groups.length > 1) provenance.append(el("h3", "reader-source-heading", relationLabel(group.relation)));
-        const association = scenario.workloadKind === "recorded-history" ? authorship.requestLink(scenario).note : scenario.promptAssociation;
+        const callLinks = scenario.workloadKind === "recorded-history" ? authorship.requestLink(scenario) : null;
+        const association = callLinks ? callLinks.note : scenario.promptAssociation;
         const coverage = scenario.coverageNote === "Recorded Work IQ invocation, not observed Graph HTTP. Result entity/body content excluded. Missing completions and truncated logs are disclosed in the source roster."
             && !scenario.toolCalls?.some(tool => tool.observedGraphHttp)
             ? "These records show Work IQ calls, not Graph traffic or returned content." : scenario.coverageNote;
@@ -7758,11 +7768,12 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             ["Chat ID", scenario.sourceSessionId?.replace(/^cli-(?:windows|wsl)\./, "") ?? "Not recorded"],
         ];
         const limits = el("div", "reader-record-limits");
-        if (association) limits.append(el("p", "", association));
+        if (callLinks?.next) limits.append(ux.problemMessage({ what: association, next: callLinks.next, tone: "unknown" }));
+        else if (association) limits.append(el("p", "", association));
         if (isSelected && authorship.read(original).actor === "unknown") {
             const version = authorship.savedVersion(original);
             limits.append(el("p", "", `${version === null ? "Author rule version unavailable" : `Saved author rule v${version}`} · View revision ${workspaceState.evidence.revision}`));
-        }
+        } else if (isSelected && authorship.senderNote(original)) limits.append(el("p", "", authorship.senderNote(original)));
         if (coverage) limits.append(el("p", "", coverage));
         provenance.append(limits);
         support.append(provenance);
@@ -11834,6 +11845,13 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             if (workspaceState.route.view === "help" && (workspaceState.route.section || "reports") === section) return;
             navigate({ view: "help", section, analysisQuery: null });
         });
+    }
+    // A prompt WIRE couldn't read a sender for is a WIRE problem, shown with the shared problem message, never a third sender.
+    function senderProblemNote(className, prompt) {
+        const problem = authorship.senderProblem(prompt);
+        const note = ux.problemMessage({ what: problem.what, why: problem.why, next: problem.next, tone: "warning" });
+        note.classList.add(className);
+        return note;
     }
     document.querySelectorAll("[data-settings-link]").forEach(node => node.addEventListener("click", event => {
         if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;

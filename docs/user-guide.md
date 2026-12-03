@@ -208,14 +208,15 @@ try again.
 pages.
 
 - **Human prompts** came from a person.
-- **Agent prompts** came from an agent, or Copilot sent them automatically for
-  a schedule, automation or autopilot continuation.
-- **Sender unclear** means WIRE can't tell from the saved record which one sent
-  the prompt. Select that row to see the reason on each card. These prompts
-  still count.
+- **Agent prompts** came from an agent, or Copilot sent them itself: a
+  schedule, automation, autopilot continuation, skill or system message.
+
+Every prompt has one of these two senders. If WIRE couldn't read the sender
+from Copilot's record, that's a problem in WIRE, not a third kind of prompt:
+the widget counts those prompts below the rows and each card says why.
 
 Calls and follow-ups don't add prompts, and missing prompt text alone doesn't
-make the sender unclear.
+change the sender.
 
 In the reader, **Source** shows whether a call links directly to the prompt or
 is grouped by message order. A skill or system message before a call doesn't
@@ -436,8 +437,7 @@ interpretation of the timeout.
 ### Calls and results
 
 In the reader, choose **Prompt** to read and copy the retained original.
-**Human prompt**, **Agent prompt** or **Sender unclear** describes where the
-prompt came from, not its app.
+**Human prompt** or **Agent prompt** describes who sent the prompt, not its app.
 
 Outcome labels open the calls they count:
 
@@ -573,21 +573,21 @@ interactions gives you their combined total and how many had token counts.
 
 ### Prompt sender
 
-The sender label tells you who asked, not who carried out each call. Choosing
-Human and Agent excludes prompts whose sender is unclear. Those cards show the
-saved reason separately from the call result.
+The sender label tells you who asked, not who carried out each call. For each
+prompt, the reader's **Source details** says what Copilot recorded about the
+sender. When a coordinator or another agent passes on your words, the prompt is
+an Agent prompt, because the agent sent it.
 
-Two places explain an unclear sender:
+If WIRE couldn't read the sender, the card and reader say so as a WIRE problem,
+with the reason, separately from the call result. Such a prompt stays in **All
+prompts** and in totals, but not under Human or Agent. When an older WIRE rule
+saved it and the original chat is still available, WIRE rechecks it
+automatically while collection is on; you don't need to do anything. Otherwise
+WIRE counts it as a defect to fix.
 
-- In **Analyze > Guide > Recorded prompt authors**, **Why the sender is
-  unclear** counts the reasons across all pages of the current view and shows
-  the saved rule version when available.
-- In the reader, **Source details** shows the selected prompt's saved rule
-  version and whether its calls link directly to that prompt.
-
-Neither view rereads chats or changes an author. For example, WIRE may not
-recognize the host's message format even when the prompt text and tool result
-were saved. Older records may lack that specific reason.
+**Analyze > Guide > Recorded prompt authors** lists the reasons across all pages
+of the current view under **Why WIRE couldn't read the sender**, with the saved
+rule version when available.
 
 ### Resize or maximize the reader
 
@@ -656,7 +656,7 @@ matching dated calls.
 **Token usage** shows how many tokens the metered interactions used.
 
 - Narrow by prompt author or tool to see the whole interactions that match.
-- **Usage question** charts Human, Agent and unverified prompts, tools in
+- **Usage question** charts Human and Agent prompts, tools in
   interactions with at least 30,000 or 60,000 tokens, or the models that read
   from cache.
 - **View daily values** shows daily readings and coverage.
@@ -783,7 +783,7 @@ series hidden in the chart.
 | Chart | Measure |
 | --- | --- |
 | Tool usage | **Interactions %** shows the share of matching interactions that used a tool at least once (its reach). **Calls %** shows the tool's share of matching calls; **Calls** shows the count. Several tools can reach the same interaction. |
-| Prompt authors | Matching originating interactions, split into Human prompts, Agent prompts and Sender unclear. Prompts with an unclear sender still count. |
+| Prompt authors | Matching originating interactions, split into Human prompts and Agent prompts. A prompt whose sender WIRE couldn't read still counts in the total and is named as a WIRE problem, not a third row. |
 | Prompt size | Each author's median prompt size per day, in **kB** or **Characters**. Each original prompt counts once, on its first matching call date in the period. Only complete prompts count toward the median; the coverage line counts partial, unmeasured and no-new-message prompts separately. Prompt size isn't available in **Compare measures**. |
 | Tool calls | Matching tool calls per day. **Share within week** uses the matching calls in that calendar week within the selected dates. Point context names that week and denominator; a short rule along the date axis marks partial weeks. |
 | Services | Matching calls involving each service, as a share of all matching calls. One call can involve several services, so shares can overlap. Missing service detail and preparation calls remain separate. |

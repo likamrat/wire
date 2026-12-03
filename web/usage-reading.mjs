@@ -25,7 +25,7 @@ function questionControls(doc, prefix, change, { filters = false } = {}) {
     select("question", "Usage question", Object.entries(usageQuestions));
     select("threshold", "High usage means", usageThresholds.map(n => [n, `At least ${number(n)} tokens`]));
     if (filters) {
-        select("author", "Prompt author", [["","All authors"],["user","Human"],["agent","Agent"],["unknown","Sender unclear"]]);
+        select("author", "Prompt author", [["","All authors"],["user","Human"],["agent","Agent"]]);
         select("tool", "Interaction used", [["","All Work IQ tools"], ...usageTools.map(k => [k,k.replace(/^workiq-/,"")])]);
     }
     function sync(options = {}, disabled = false, fixedScope = false) {

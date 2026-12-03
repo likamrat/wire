@@ -21,7 +21,7 @@ test("known Both stays distinct from All including unverified", () => {
     assert.equal(promptAuthorship.filterValue(["unknown", "agent", "user"]), undefined);
     assert.equal(promptAuthorship.filterValue(["agent", "user"]), "user,agent");
     const screen = createPromptAuthorship({ screen: true });
-    assert.equal(screen.selectionLabel(["unknown"]), "Sender unclear");
+    assert.equal(screen.selectionLabel(["unknown"]), "All prompts", "A saved third-sender filter selects every prompt on screen");
     assert.equal(screen.selectionLabel(), "All prompts");
     assert.deepEqual(screen.read({}), promptAuthorship.read({}), "Screen wording must not reclassify a record.");
     assert.equal(promptAuthorship.selectionLabel(["unknown"]), "Author unverified", "Saved-report captions remain compatible.");
@@ -139,7 +139,7 @@ test("one originating author is resolved before filters and shared by cards, cou
     });
     assert.ok(bundle.snapshot.records.every(record =>
         record.prompts.find(prompt => prompt.kind === "origin").authorship.actor === "unknown"));
-    assert.match(bundle.files["product-report.html"], /Author not verified/);
-    assert.match(bundle.files["product-report.md"], /Author not verified/);
+    assert.match(bundle.files["product-report.html"], /WIRE couldn(?:'|&#39;)t read who sent this prompt\. This is a problem in WIRE, not your data\./);
+    assert.match(bundle.files["product-report.md"], /WIRE couldn(?:'|&#39;)t read who sent this prompt\. This is a problem in WIRE, not your data\./);
     assert.deepEqual(records, before);
 });

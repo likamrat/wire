@@ -635,7 +635,7 @@ export function mountPeriodComparison({ root, setup = root, toggle, api, time, s
         const combination = [
             route.comparisonFocus === "completed" ? "Completed calls" : route.comparisonFocus === "errors" ? "Errors & failures" : "",
             ...(options.filters.outcomes ?? []).map(outcome => results.labels(options.layer)[outcome]),
-            ...(authors ?? []).map(author => author === "user" ? "Human prompts" : author === "agent" ? "Agent prompts" : "Sender unclear"),
+            ...(authors ?? []).filter(author => author !== "unknown").map(author => author === "user" ? "Human prompts" : "Agent prompts"),
         ].filter(Boolean);
         quick.querySelector('[value="custom"]').textContent = combination.join(" + ") || "Custom activity";
         quick.dataset.preset = quick.value;
@@ -1326,7 +1326,7 @@ export function mountPeriodComparison({ root, setup = root, toggle, api, time, s
         }
         if (a.promptSizes && b.promptSizes && [a,b].some(side => Object.values(side.promptSizes).some(group => group.eligible))) {
             const section = panel("Prompt size", "compare-prompt-size");
-            const rows = [["user", "Human"], ["agent", "Agent"], ["unknown", "Sender unclear"]].map(([actor, label]) => {
+            const rows = [["user", "Human"], ["agent", "Agent"]].map(([actor, label]) => {
                 const sides = [a.promptSizes[actor], b.promptSizes[actor]];
                 return [label, ...sides.map(s => `${s.measured ? counted(s.bytes.median, "byte") : "Not measured"} (${number(s.measured)} of ${number(s.eligible)} measured)`),
                     sides.every(s => s.measured) ? `${signed(sides[1].bytes.median - sides[0].bytes.median)} bytes` : "Not comparable"];

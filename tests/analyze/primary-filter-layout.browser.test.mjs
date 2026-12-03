@@ -54,7 +54,7 @@ test("filter naming exposes real category, context and evidence-layer distinctio
     for (const category of ["Discovery", "Multiple workloads", "Unknown"]) {
         assert.equal(await page.locator(`#serviceFilter option[value="${category}"]`).innerText(), serviceCategories.display(category).label);
     }
-    assert.deepEqual(await page.locator("#promptAuthorFilter option").allTextContents(), ["Human prompts", "Agent prompts", "Sender unclear"]);
+    assert.deepEqual(await page.locator("#promptAuthorFilter option").allTextContents(), ["Human prompts", "Agent prompts"]);
     await selectActivityOption(page, "serviceFilter", "Mail"); await ready(page);
     assert.equal(await page.locator("#serviceFilter-control").innerText(), "Mail");
     await selectActivityOption(page, "serviceFilter", "all"); await ready(page);
@@ -110,7 +110,7 @@ test("narrow keyboard and touch reach each named filter directly without clipped
         await page.waitForFunction(() => document.querySelector(".select-popup").hidden);
         assert.equal(await page.locator("#layerFilter").inputValue(), "tool", "Closing More filters dismisses a menu without committing");
         await page.locator("#promptAuthorFilter-control").tap();
-        await page.locator('.select-popup [data-value="unknown"]').tap();
+        await page.locator('.select-popup [data-value="agent"]').tap();
         await page.keyboard.press("Escape");
         assert.equal(await page.locator("#activityCount").textContent(), "8", "Escape still discards the multiselect draft");
     }

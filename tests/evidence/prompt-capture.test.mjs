@@ -305,7 +305,7 @@ test("evicting a competing start cannot promote the survivor on restart or histo
     // The historical board already names a message. Only the checkpoint came from the new collector.
     const original = promptRecord(compact.events.find(e => e.id === "prompt"));
     const { promptLink, ...olderCall } = record.toolCalls[0];
-    await replaceEvidence(app.context, () => ({ records: [{ ...record, userPrompt: { ...original, authorshipVersion: 6 },
+    await replaceEvidence(app.context, () => ({ records: [{ ...record, userPrompt: { ...original, authorship: { actor: "unknown", basis: "missing-source" }, authorshipVersion: 6 },
         toolCalls: [olderCall] }], importCoverage: state.importCoverage }));
     const { dataDir } = app.context, { cases: [selected] } = await reviewPromptOriginClass({ dataDir, originatingOnly: true });
     const { links: [observation], fullSourceUniquenessChecked } = await inspectRetainedInitiatorLinks({ dataDir, linkCheck: selected.linkCheck });

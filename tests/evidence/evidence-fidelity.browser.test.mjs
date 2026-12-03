@@ -41,11 +41,14 @@ test("cards, reader and author filters explain fresh and retained failures witho
     const card = id => page.locator(`.request-row[data-view-key="request:${id}"]`);
     const reason = "Work IQ reported HTTP 503 (Service unavailable). No further error details are retained.";
     for (const [index, actor] of ["user", "agent", "unknown"].entries()) {
-        await expect(card(records[index].scenarioId)).toContainText({ user: "Human prompt", agent: "Agent prompt", unknown: "Sender unclear" }[actor]);
+        // Copilot recorded no agent marker for the sourceless message, so a person sent it.
+        await expect(card(records[index].scenarioId)).toContainText({ user: "Human prompt", agent: "Agent prompt", unknown: "Human prompt" }[actor]);
         await expect(card(records[index].scenarioId)).toContainText(reason);
     }
     await expect(card("invented-legacy")).toContainText("The tool reported HTTP 503 (Service unavailable). No further error details are retained.");
-    await expect(card("invented-legacy")).toContainText("Sender unclear");
+    await expect(card("invented-legacy").locator(".request-card-author")).toHaveText("Prompt");
+    await expect(card("invented-legacy")).toContainText("WIRE couldn't read who sent this prompt.");
+    await expect(page.locator("#activityList")).not.toContainText("Sender unclear");
     for (const theme of ["light", "dark"]) {
         await chooseTheme(page, theme);
         await card(records[0].scenarioId).locator(".request-card-open").click();
@@ -64,9 +67,9 @@ test("cards, reader and author filters explain fresh and retained failures witho
         await page.waitForFunction(() => !document.querySelector("#contextSidebar").getAnimations().length);
     }
     for (const [id, label, expectedReason] of [
-        ["invented-legacy", "Sender unclear", "The tool reported HTTP 503 (Service unavailable). No further error details are retained."],
+        ["invented-legacy", "WIRE couldn't read who sent this prompt.", "The tool reported HTTP 503 (Service unavailable). No further error details are retained."],
         [records[1].scenarioId, "Agent prompt", reason],
-        [records[2].scenarioId, "Sender unclear", reason],
+        [records[2].scenarioId, "Human prompt", reason],
     ]) {
         await card(id).locator(".request-card-open").click();
         await page.waitForFunction(() => !document.querySelector("#contextSidebar").getAnimations().length);
@@ -78,8 +81,9 @@ test("cards, reader and author filters explain fresh and retained failures witho
     }
     await selectActivityOption(page, "promptAuthorFilter", ["user"]);
     await closeAnalyzeFilters(page);
-    await expect(page.locator(".request-card-open")).toHaveCount(1);
+    await expect(page.locator(".request-card-open")).toHaveCount(2);
     await expect(card(records[0].scenarioId)).toBeVisible();
+    await expect(card(records[2].scenarioId)).toBeVisible();
     await page.setViewportSize({ width: 390, height: 900 });
     await card(records[0].scenarioId).locator(".request-card-open").click();
     await page.waitForFunction(() => !document.querySelector("#contextSidebar").getAnimations().length);
