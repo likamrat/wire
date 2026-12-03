@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { addedSources, firstUsageDays, recordedUsage, usageMembers, usageSummary, usageQuestionGroups } from "../../lib/interaction-usage.mjs";
+import { addedSources, firstUsageDays, previousCall, recordedUsage, usageMembers, usageSummary, usageQuestionGroups } from "../../lib/interaction-usage.mjs";
 import { createUsageReading } from "../../web/usage-reading.mjs";
 import { modelRequestKey, recoveredUsageStamp, responseProgress, withAnswer, retainedReceiptContext, retainedUsage, retainToolTokens, retainUsageReceipt, revisitsUsage, toolTokenReadings, usageMatcherEvents } from "../../lib/usage-receipts.mjs";
 import { retainInteractionModelMetadata } from "../../lib/interaction-model.mjs";
@@ -508,34 +508,51 @@ test("only the model request that wrote the final answer measures the answer; th
         { responseTiming:{ ...timed.responseTiming, finalEventId:"reply-9" } }, { usageCalls:indexed }])
         assert.equal(usageMembers([{ ...timed, ...change }])[0].usage.answer,null);
 });
-test("new input counts only what Copilot processed for the first time, and becomes an upper bound when old context was written again", () => {
-    const step = (at, freshInput, cacheRead, cacheWrite, output = 1) => ({ model:"m", at:`2026-12-02T00:00:0${at}Z`, tokens:{ freshInput, cacheRead, cacheWrite, output } });
-    const growing = recordedUsage([step(1, 3, 1000, 200), step(2, 3, 1200, 50), step(3, 10, 1250, 30)]);
-    // A model that caches nothing records the re-sent conversation as new input on every later request.
-    const resent = recordedUsage([step(1, 10000, 0, 0, 500), step(2, 10600, 0, 0, 300)]);
-    assert.equal(resent.fresh.upperBound, true, "A request that re-sends the earlier input without the cache makes the figure a maximum");
-    assert.equal(recordedUsage([step(1, 5000, 0, 0), step(2, 700, 4300, 0)]).fresh.upperBound, false, "A shortfall within one cache block isn't a re-send");
-    assert.deepEqual(growing.fresh, { input:296, reread:3450, upperBound:false });
-    assert.equal(growing.total - growing.tokens.output, growing.fresh.input + growing.fresh.reread, "New and re-read together are the whole input");
-    assert.equal(recordedUsage([step(1, 3, 10000, 2000), step(2, 3, 4000, 9000)]).fresh.upperBound, true, "A shrunken cache means old context was written again");
-    assert.equal(recordedUsage([step(1, 3, 1000, 200), { ...step(2, 3, 400, 900), subagent:true }, step(3, 3, 1200, 10)]).fresh.upperBound, false,
-        "A sub-agent's own, smaller cache isn't a re-write in the main chat");
-    assert.equal(recordedUsage([{ ...step(1, 0, 0, 0), tokens:{ input:50, freshInput:null, cacheRead:null, cacheWrite:null, output:2 } }]).fresh, null,
-        "Without cache counts there's no split to show");
+test("a prompt's input is what its exchange brought into the conversation, the same whether Copilot's cache was reused or not", () => {
+    // Each call sends the whole conversation. Call 1 adds the message (234) to the 10,000 before it; call 2 adds call 1's
+    // reply (40, already in Output) and a 500-token tool result; call 3 condenses to 300; call 4 adds its reply (10) and 80.
+    const at = n => `2026-12-02T00:00:0${n}Z`, inputs = [10234, 10774, 300, 390], outputs = [40, 10, 10, 7];
+    const added = i => i === 2 ? inputs[2] : i ? inputs[i] - inputs[i - 1] : 234;
+    const warm = inputs.map((input, i) => ({ model:"m", at:at(i + 1), tokens:{ freshInput:3, cacheRead:input - added(i), cacheWrite:added(i) - 3, output:outputs[i] } }));
+    const cold = inputs.map((input, i) => ({ model:"m", at:at(i + 1), tokens:{ freshInput:input, cacheRead:0, cacheWrite:0, output:outputs[i] } }));
+    for (const calls of [warm, cold]) {
+        const p = recordedUsage(calls, { input:10000 }).prompt;
+        assert.equal(p.input, 234 + 500 + 80, "Re-read or re-sent conversation, setup and Copilot's own replies aren't counted");
+        assert.deepEqual([p.first, p.work, p.own, p.condensed], [234, 580, 50, [{ from:10774, to:300 }]]);
+    }
+    assert.equal(recordedUsage(cold, { input:10000 }).prompt.resent, 10000, "A cache miss resends what came before; that's named, not counted");
+    assert.equal(recordedUsage(warm).prompt.input, 814, "Without the call before, a call that re-read its cache shows its new part");
+    const unknown = recordedUsage(cold).prompt;
+    assert.deepEqual([unknown.input, unknown.reason, unknown.resent, unknown.work], [null, "setup-sent", 10234, 580],
+        "A first call that sent everything again, with no earlier call on record, can't be separated");
+    assert.equal(recordedUsage(cold, { input:50000 }).prompt.reason, "condensed-before");
+    const nested = [cold[0], { model:"s", at:"2026-12-02T00:00:01.500Z", subagent:true, tokens:{ freshInput:90000, cacheRead:0, cacheWrite:0, output:900 } }, ...cold.slice(1)];
+    const withChild = recordedUsage(nested, { input:10000 });
+    assert.equal(withChild.prompt.input, 814, "A sub-agent's own conversation isn't the main chat's");
+    assert.equal(withChild.tokens.output, 967, "Its writing is still in Output");
+    assert.equal(recordedUsage([{ model:"m", at:at(1), tokens:{ input:1234, freshInput:null, cacheRead:null, cacheWrite:null, output:2 } }], { input:1000 }).prompt.input, 234,
+        "Growth needs only the total input");
 });
-test("added input is grouped by recorded request amounts: the message, each Work IQ result, Copilot's earlier output and the rest", () => {
-    const step = (at, freshInput, cacheWrite, output, linkedToolStarts) => ({ model:"m", at:`2026-12-02T00:00:0${at}Z`, linkedToolStarts,
-        tokens:{ freshInput, cacheRead:1000 * at, cacheWrite, output } });
-    const usage = recordedUsage([step(1, 3, 800, 40, ["s1"]), step(2, 3, 5000, 300), step(3, 3, 900, 2000), step(4, 3, 60, 10)]);
-    const tools = [{ startEventId:"s1", tool:"workiq-retrieve" }];
-    // Request 2 holds the retrieve result plus request 1's 40 output; request 3 re-sends 300; request 4 can't hold 2,000, so it isn't split.
-    assert.deepEqual(addedSources(usage, tools), { message:803, tools:[{ tool:"workiq-retrieve", tokens:4963 }], earlier:340, other:666 });
-    const s = addedSources(usage, tools);
-    assert.equal(s.message + s.tools[0].tokens + s.earlier + s.other, usage.fresh.input, "The parts add up to the added input");
-    assert.deepEqual(addedSources(usage, []).tools, [], "A call WIRE can't name stays in the rest");
-    assert.equal(addedSources(recordedUsage([{ model:"m", at:"2026-12-02T00:00:01Z", tokens:{ input:5, freshInput:null, cacheRead:null, cacheWrite:null, output:1 } }])), null);
+test("the prompt's input is split into the message, each Work IQ result and other tools by the call each one followed", () => {
+    const step = (n, input, output, linkedToolStarts) => ({ model:"m", at:`2026-12-02T00:00:0${n}Z`, linkedToolStarts, tokens:{ freshInput:input, cacheRead:0, cacheWrite:0, output } });
+    const usage = recordedUsage([step(1, 1200, 40, ["s1"]), step(2, 5240, 300), step(3, 5800, 10)], { input:1000 });
+    const parts = addedSources(usage, [{ startEventId:"s1", tool:"workiq-retrieve" }]);
+    assert.deepEqual(parts, { message:200, tools:[{ tool:"workiq-retrieve", tokens:4000 }], other:260 });
+    assert.equal(parts.message + parts.tools[0].tokens + parts.other, usage.prompt.input, "The parts add up to the prompt's input");
+    assert.deepEqual(addedSources(usage, []).tools, [], "A call WIRE can't name stays in other tools and context");
+    assert.equal(addedSources(recordedUsage([step(1, 1200, 1)])), null, "No parts when the input can't be separated");
 });
-test("successive compactions of a run-linked exchange and its nesting marker never yield a smaller exact total", () => {
+test("the call before a prompt comes from the count that saved it, or from the immediately preceding saved interaction in the chat", () => {
+    const call = (at, input, output = 5, extra = {}) => ({ model:"m", at, tokens:{ freshInput:input, cacheRead:0, cacheWrite:0, output }, ...extra });
+    const earlier = { scenarioId:"a", sourceSessionId:"s", userPrompt:{ sourceEventId:"p1", sourceTimestamp:"2026-12-02T00:00:00Z" }, followUpPrompts:[{ sourceEventId:"p2" }],
+        usageCalls:[call("2026-12-02T00:00:01Z", 500), call("2026-12-02T00:00:02Z", 900), call("2026-12-02T00:00:03Z", 70000, 9, { subagent:true })] };
+    const later = { scenarioId:"b", sourceSessionId:"s", userPrompt:{ sourceEventId:"p2", sourceTimestamp:"2026-12-02T00:01:00Z" }, usageCalls:[call("2026-12-02T00:01:01Z", 950)] };
+    assert.deepEqual(previousCall(later, [earlier, later]), { input:900, at:"2026-12-02T00:00:02Z" }, "The main chat's last call, not a sub-agent's");
+    assert.equal(previousCall({ ...later, userPrompt:{ ...later.userPrompt, sourceEventId:"p3" } }, [earlier, later]), null, "Only the immediately preceding prompt");
+    assert.deepEqual(previousCall({ ...later, usageBaseline:{ input:940, at:"2026-12-02T00:00:59Z" } }, [earlier, later]).input, 940);
+    const [member] = usageMembers([earlier, later].map(r => ({ ...r, sourceHost:"copilot-app" }))).filter(m => m.record.scenarioId === "b");
+    assert.equal(member.usage.prompt.input, 50);
+});test("successive compactions of a run-linked exchange and its nesting marker never yield a smaller exact total", () => {
     for (const nested of [false, true]) {
         let n = 0;
         const e = (type, data) => ({ id: `c-${n}`, type, timestamp: new Date(1700000000000 + 1000 * n++).toISOString(), data });
@@ -594,6 +611,11 @@ test("a late last receipt after compaction reports missing history, not a smalle
         e("next-start", "assistant.turn_start", { turnId: "next-turn" }));
     late.timestamp = new Date(Date.parse(pending.at(-1).timestamp) + 1000).toISOString();
     assert.equal(recordedUsage(retainedUsage([...pending, late], record, false)).total, 1111);
+    const kept = retainedUsage(usageMatcherEvents([...continuingUsageContext(pending, [record], "s", { contextEvictions: 0 }), late]), record, false);
+    assert.equal(recordedUsage(kept).total, 1111, "An uncounted exchange keeps its rounds while the next one is open");
+    pending.push(e("third", "user.message", { content: "Another question", wireUsageOrigin: "third", wireDelivery: "idle" }),
+        e("third-start", "assistant.turn_start", { turnId: "third-turn" }));
+    late.timestamp = new Date(Date.parse(pending.at(-1).timestamp) + 1000).toISOString();
     let reason;
     const calls = retainedUsage(usageMatcherEvents([...continuingUsageContext(pending, [record], "s", { contextEvictions: 0 }), late]), record, false,
         value => { reason = value; return null; });
