@@ -254,26 +254,28 @@ why as far as the chat's history shows, and what you can do:
 - **The request was stopped before this call finished.** Copilot recorded the
   stop, for example when you stopped the request in the chat. There's no
   result to recover; ask Copilot again in that chat.
-- **WIRE couldn't read the result of this call.** The card says why:
-  - The chat's history has entries over 1 MiB that WIRE may not have read.
-    For CLI chats, normal collection skips them. For app chats, WIRE kept no
-    note of whether it read them, for example because an earlier version
-    collected that part of the chat. Choose **Look for this result again**
-    to open **Check chats for missing calls** with that chat and day already
-    chosen. **Preview what WIRE finds** lists the results WIRE can restore, up
-    to 24 MiB each, and nothing changes until you confirm. If the check can't
-    find a result, confirming (or **Record what WIRE found** when nothing needs
-    restoring) makes the card say what it found instead of offering it again.
-    When the check finds a result it can't match to its call, the card names
-    what differed, such as a field WIRE doesn't expect in one of Copilot's
-    hook steps, followed by the rule's name. When it can't read an entry, the
-    card says why, for example "nested too deeply". A chat's history longer
-    than one check reads (32 MiB) is read in further steps: choose **Read next
-    part** until the preview is ready.
-  - In an app chat, an entry is over 24 MiB, a large entry uses a field WIRE
-    doesn't recognize, or WIRE found a result it couldn't match to its call's
-    recorded start. WIRE can't recover these; Copilot's reply in that chat may
-    show what the tool returned.
+- **WIRE couldn't read the result of this call** or **WIRE doesn't have the
+  result of this call**, with **Look for this result again**. The chat's
+  history has entries over 1 MiB that WIRE skipped or may not have read. CLI
+  collection skips them; for an app chat, an earlier WIRE may have collected
+  that part without noting whether it read them. Choose **Look for this result
+  again** to open **Check chats for missing calls** with that chat and day
+  already chosen. **Preview what WIRE finds** lists the results WIRE can
+  restore, up to 24 MiB each, and nothing changes until you confirm. One check
+  reads up to 32 MiB of a chat's history; for a longer chat, choose **Read next
+  part** until the preview is ready.
+
+  If the check can't restore the result, confirming (or **Record what WIRE
+  found** when nothing needs restoring) makes the card say what the check found
+  instead of offering it again. A result that didn't match its call names what
+  differed, such as a Copilot hook step with a field WIRE doesn't expect,
+  followed by the rule's ID in parentheses. An entry WIRE couldn't read says
+  why, such as "nested too deeply".
+- **WIRE couldn't read the result of this call** or **WIRE couldn't use the
+  result of this call**, in an app chat, with no action. An entry is over
+  24 MiB, a large entry uses a field WIRE doesn't recognize, or a result didn't
+  match its call's recorded start and steps. WIRE can't recover these;
+  Copilot's reply in that chat may show what the tool returned.
 - **Copilot hasn't saved the result yet** or **WIRE hasn't read the result
   yet.** A later check fills it in if Copilot recorded one. You don't need to
   do anything.
@@ -675,8 +677,15 @@ If WIRE couldn't read the sender, the card and reader say so as a WIRE problem,
 with the reason, separately from the call result. Such a prompt stays in **All
 prompts** and in totals, but not under Human or Agent. When an older WIRE rule
 saved it and the original chat is still available, WIRE rechecks it
-automatically while collection is on; you don't need to do anything. Otherwise
-WIRE counts it as a defect to fix.
+automatically while collection is on, follow-up messages included; you don't
+need to do anything. WIRE doesn't recheck chats you archived in Copilot: the
+card says so and offers two fixes, unarchive the chat or run the
+[sender review with archived chats included](collection.md#review-older-unverified-authors-as-a-group).
+Otherwise WIRE counts it as a defect to fix.
+
+A request from **Optional network diagnostic** in Settings is a Human prompt.
+It runs only after you confirm it, and no Copilot prompt started it;
+**Source details** says so.
 
 **Analyze > Guide > Recorded prompt authors** lists the reasons across all pages
 of the current view under **Why WIRE couldn't read the sender**, with the saved
@@ -892,7 +901,10 @@ More on specific charts:
   counts once in the whole period.
 - On **Prompt size**, select a day and choose its prompt count (for example,
   **View 2 prompts**) to list each prompt with its size. **Open interaction**
-  opens it in the reader.
+  opens it in the reader. In a maximized chart, selecting a sender's point
+  makes its caption count only that sender's prompts, such as **Human · kB · 3
+  of 3 prompts measured**, the same prompts **View evidence** lists. The date
+  breakdown and **View daily values** keep the whole day's count.
 
   ![Prompt size with November 26 selected: Human, 63 bytes, 2 of 2 prompts measured, and View 2 prompts below the chart.](images/trends-prompt-size.png)
 - **Call duration** shows Median and 95th percentile together. Its header
@@ -1088,15 +1100,18 @@ account discards them.
 To read what changed first, choose **What's new** in the notice or **What's new
 in this update** in General. The notes open in WIRE, with **Update and restart**
 beside the version. **Read v… release notes on GitHub** opens that exact
-release. If WIRE couldn't get the notes, read them there; WIRE can still verify
-and install the release. After the update, **Installed release notes** in
-General opens the installed version's notes. If WIRE couldn't get the notes,
-the reader says why, for example GitHub's rate limit, and WIRE tries again at
-its next update check.
+release. After the update, **Installed release notes** in General opens the
+installed version's notes.
 
-While WIRE updates, it names the current step, such as **Installing WIRE v…**,
-**Restarting WIRE** or **Checking the new version**. The line beneath changes
-every few seconds so you can see it's still working. It never shows a
+If WIRE couldn't get the notes, the reader says why, for example GitHub's rate
+limit, and points you to the GitHub link. WIRE can still verify and install the
+release, and it tries to get the notes again at its next update check.
+
+While WIRE updates, the notice names the current step, such as **Waiting for
+the current collection pass**, **Installing WIRE v…** or **Checking the new
+version**. The line beneath changes every few seconds, for example to "This can
+take a few minutes." or to say that your saved activity, reports and settings
+don't change, so you can see WIRE is still working. It never shows a
 percentage.
 
 On [supported installations](development.md#updating-wire), **Automatically
