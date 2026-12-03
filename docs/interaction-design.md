@@ -1152,14 +1152,20 @@ update result and the time of the last successful check when known.
   without sliding.
 - **Installed release notes** and **What's new** are navigation actions. Use
   the same arrows, hover tint and keyboard focus as other directional links.
-  The reader puts **Update and restart** beside the offered version. It keeps
+- The reader puts **Update and restart** beside the offered version. It keeps
   the release notes when available and has one link to the exact release on
-  GitHub. Back returns focus to the link that opened the reader. A direct
-  reader address links to General.
+  GitHub. When WIRE has no notes, a problem message names the version, GitHub's
+  recorded reason (such as its rate limit) and points to that link instead of
+  leaving the body blank. Back returns focus to the link that opened the
+  reader. A direct reader address links to General.
 - Restart progress names its actual stage in one line, such as **Waiting for
-  the current collection pass**, **Installing WIRE v…** or **Restarting WIRE**.
-  At most one short line beneath says what happens next or that unsaved
-  changes are kept. Background checks don't change the notice while they run.
+  the current collection pass**, **Installing WIRE v…**, **Restarting WIRE**,
+  **Reconnecting to WIRE** or **Checking the new version**. One short line
+  beneath changes every few seconds: what happens next, that saved data doesn't
+  change and that unsaved changes are kept. It never claims a percentage or a
+  stage WIRE hasn't confirmed, and only stage changes are announced. A long
+  stage adds that it's still running. Reduced motion keeps the changing text
+  without the fade. Background checks don't change the notice while they run.
   If the restart can't be confirmed, show the reason and recovery action in
   full.
 - After the restarted page verifies the build, show the confirmed version on

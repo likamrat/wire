@@ -1087,7 +1087,7 @@ test(discoveryOnly ? "open WIRE tabs discover a stable release published after t
             assert.equal(response.status(), 200, (await response.json()).error);
             for (const [page, layout] of [[settings, "desktop"], [analyze, "narrow"]]) {
                 const progress = page.locator("#appUpdateFence");
-                await expect(progress.getByRole("status")).toHaveText(/^(Installing the update|Restarting WIRE|Opening WIRE)/, {useInnerText:true});
+                await expect(progress.getByRole("status")).toHaveText(/^(Starting the update|Installing the update|Restarting WIRE|Reconnecting to WIRE|Opening WIRE)/, {useInnerText:true});
                 assert.ok(await progress.locator("h2").evaluate(title => {
                     const range = document.createRange(); range.selectNodeContents(title);
                     const lines = range.getClientRects(), bounds = title.getBoundingClientRect();
