@@ -390,11 +390,28 @@ export function createRecordedResults({ scope = () => null, screen = false } = {
     function missingResultKind(call) {
         if (screen && call?.stoppedEvidence?.version === 1 && !call.completionEventId) return "stopped";
         if (historyCheck(call)) return "checked";
-        const read = historyRead(call);
-        if (read?.oversizedEntries) return "oversized";
+        const read = historyRead(call), large = largeEntries(read);
+        if (large) {
+            if (large.earlierUnread) return "skipped";
+            if (large.unknownFields) return "unknown-field";
+            if (large.overLimit) return "over-limit";
+            if (large.unmatched) return "unmatched";
+        } else if (read?.oversizedEntries) return "oversized";
         if (read?.unreadableEntries) return "unparsed";
         if (read?.readToEnd) return read.responseOpen === true ? "running" : "none";
         return read ? "reading" : "unknown";
+    }
+    // App chats only: what collection's reads of entries over 1 MiB couldn't use, and how many it never read.
+    function largeEntries(read) {
+        const value = read?.large;
+        return value && ["overLimit", "unknownFields", "unmatched", "earlierUnread"].every(key => Number.isSafeInteger(value[key]) && value[key] >= 0) ? value : null;
+    }
+    // A chat can have more than one kind of unusable entry; the counters don't say which held this result.
+    function alsoLarge(large, shown) {
+        const more = [shown !== "overLimit" && large.overLimit ? `${large.overLimit.toLocaleString()} ${large.overLimit === 1 ? "entry" : "entries"} over 24 MiB` : "",
+            shown !== "unmatched" && large.unmatched ? `${large.unmatched === 1 ? "a result" : `${large.unmatched.toLocaleString()} results`} WIRE couldn’t match to ${large.unmatched === 1 ? "its call" : "their calls"}` : ""]
+            .filter(Boolean);
+        return more.length ? ` The chat also has ${more.join(" and ")}, so WIRE can’t tell which one held the result.` : "";
     }
     // What the last Check chats for missing calls found for this call. A check that already came back empty isn't offered again.
     const checkOutcomes = ["not-found", "entry-limit", "unknown-fields", "unmatched", "unreadable", "incomplete"];
@@ -404,9 +421,9 @@ export function createRecordedResults({ scope = () => null, screen = false } = {
             && [value.tooLarge, value.unreadable].every(n => Number.isSafeInteger(n) && n >= 0)
             && (value.outcome !== "unknown-fields" || Array.isArray(value.fields) && value.fields.length) ? value : null;
     }
-    // Only one class has a next step: rereading the chat can restore completed results up to 24 MiB.
+    // Only entries WIRE hasn't read yet have a next step: rereading the chat can restore completed results up to 24 MiB.
     function missingResultAction(call) {
-        return missingResultKind(call) === "oversized" ? { kind: "recheck-chat" } : null;
+        return ["oversized", "skipped"].includes(missingResultKind(call)) ? { kind: "recheck-chat" } : null;
     }
     // What happened, why as far as the evidence goes, and what the person can do: separate parts for ux.problemMessage.
     function missingResultMessage(call, name = "this call", calls = 1) {
@@ -424,6 +441,18 @@ export function createRecordedResults({ scope = () => null, screen = false } = {
         case "oversized": return { what: `WIRE couldn’t read the ${result} of ${name}.`,
             why: `This chat’s Copilot history has ${entries(read.oversizedEntries)} over 1 MiB, which WIRE skips during normal collection. The ${result} may be in ${one ? "one of them" : "them"}.`,
             next: `To check, choose ${one ? "Look for this result again" : `Look for these ${calls.toLocaleString()} results again`}. It opens Check chats for missing calls with this chat and day selected; Preview lists what WIRE can restore, up to 24 MiB each. Nothing changes until you confirm.` };
+        case "skipped": return { what: `WIRE couldn’t read the ${result} of ${name}.`,
+            why: `This chat’s Copilot history has ${entries(read.large.earlierUnread)} over 1 MiB that WIRE didn’t read when it collected this part of the chat. The ${result} may be in ${one ? "one of them" : "them"}.`,
+            next: `To check, choose ${one ? "Look for this result again" : `Look for these ${calls.toLocaleString()} results again`}. It opens Check chats for missing calls with this chat and day selected; Preview lists what WIRE can restore, up to 24 MiB each. Nothing changes until you confirm.` };
+        case "over-limit": return { what: `WIRE couldn’t read the ${result} of ${name}.`,
+            why: `This chat’s Copilot history has ${entries(read.large.overLimit)} over 24 MiB, more than WIRE reads, and the ${result} may be in ${read.large.overLimit === 1 ? "it" : "one of them"}.${alsoLarge(read.large, "overLimit")}`,
+            next: `Nothing in WIRE can recover ${it}. Copilot’s reply in that chat may show what the tool returned.` };
+        case "unknown-field": return { what: `WIRE couldn’t read the ${result} of ${name}.`,
+            why: `${read.large.unknownFields === 1 ? "A large entry" : `${read.large.unknownFields.toLocaleString()} large entries`} in this chat’s Copilot history ${read.large.unknownFields === 1 ? "uses" : "use"} a field WIRE doesn’t recognize, so WIRE didn’t read ${read.large.unknownFields === 1 ? "it" : "them"}, and the ${result} may be there.${alsoLarge(read.large, "unknownFields")}`,
+            next: `This version of WIRE can’t recover ${it}. Copilot’s reply in that chat may show what the tool returned.` };
+        case "unmatched": return { what: `WIRE couldn’t use the ${result} of ${name}.`,
+            why: `This chat’s Copilot history has ${read.large.unmatched === 1 ? "a result" : `${read.large.unmatched.toLocaleString()} results`} WIRE couldn’t match to ${read.large.unmatched === 1 ? "its call’s" : "their calls’"} recorded start and steps, so WIRE didn’t use ${read.large.unmatched === 1 ? "it" : "them"}. The ${result} of ${name} may be ${read.large.unmatched === 1 ? "that one" : "among them"}.`,
+            next: `Nothing in WIRE can recover ${it}. Copilot’s reply in that chat may show what the tool returned.` };
         case "checked": {
             const check = historyCheck(call), on = new Date(check.checkedAt).toLocaleDateString(undefined, { month: "short", day: "numeric" });
             const read = `Check chats for missing calls read this chat’s history on ${on}`, subject = one ? "this call" : "these calls";
@@ -471,7 +500,9 @@ export function createRecordedResults({ scope = () => null, screen = false } = {
         if (check) return { "not-found": "Checked: Copilot didn’t record a result", "entry-limit": "Checked: result in an entry over 24 MiB",
             "unknown-fields": "Checked: entries with fields WIRE doesn’t recognize", unmatched: "Checked: result didn’t match the call",
             unreadable: "Checked: unreadable history entries", incomplete: "Checked: history not read to the end" }[check.outcome];
-        return { stopped: "Request stopped before the tool finished", oversized: "Result not read: in a history entry over 1 MiB", unparsed: "Result not read: unparsable history entries",
+        return { stopped: "Request stopped before the tool finished", oversized: "Result not read: in a history entry over 1 MiB",
+            skipped: "Result not read: in a history entry WIRE hasn’t read", "over-limit": "Result not read: in a history entry over 24 MiB",
+            "unknown-field": "Result not read: entry with a field WIRE doesn’t recognize", unmatched: "Result didn’t match its call", unparsed: "Result not read: unparsable history entries",
             running: "Response still running", none: "Copilot didn’t record a result", reading: "Chat not fully read yet" }[missingResultKind(call)]
             ?? "Completion not recorded";
     }
