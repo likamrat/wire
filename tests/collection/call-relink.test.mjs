@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { appendFile, readFile } from "node:fs/promises";
+import { appendFile, readFile, readdir } from "node:fs/promises";
+import path from "node:path";
 import { promptInstallation, directMessageReference } from "../analyze/prompt-authorship-fixture.mjs";
 import { loadBoardState, replaceEvidence } from "../../lib/store.mjs";
 import { createExportController } from "../../lib/export.mjs";
@@ -121,4 +122,62 @@ test("saved calls move once to the prompt Copilot's recorded links name, through
         assert.deepEqual(placed(settled), placed(after));
     }
     assert.deepEqual(applyCallRelinks(settled.evidence, child, relinkProofs(relinkTargets(settled.evidence, child), [])).records, settled.evidence);
+});
+
+// A chat larger than one cycle's read bound: the original history is read in bounded pages over cycles, never refused for its size.
+test("a chat larger than one cycle's bound is read in pages across cycles before its saved call moves", { timeout: 240000 }, async t => {
+    const app = await promptInstallation(t), file = app.sourceFiles[1], child = app.child;
+    await app.runtime().collector.collectNow();
+    let clock = Math.max(...(await readFile(file, "utf8")).trim().split("\n").map(line => Date.parse(JSON.parse(line).timestamp)));
+    const event = (type, data, agentId) => ({ type, id: randomUUID(), timestamp: new Date(++clock).toISOString(), ...(agentId ? { agentId } : {}), data });
+    const human = event("user.message", { content: "Invented request a sub-agent answers in a long chat.", messageId: randomUUID(), delivery: "idle" });
+    human.data.transformedContent = `<current_datetime>${human.timestamp}</current_datetime>\n\n${human.data.content}${directMessageReference()}`;
+    const task = randomUUID(), rootTurn = randomUUID(), subTurn = randomUUID(), toolCallId = randomUUID();
+    const chain = [human, event("assistant.message", { originatingMessageId: human.data.messageId, turnId: rootTurn, toolRequests: [{ toolCallId: task }] }),
+        event("subagent.started", { toolCallId: task, agentName: "explore", agentDisplayName: "Explore", agentDescription: "Invented." }),
+        event("assistant.turn_start", { turnId: subTurn, parentToolCallId: task }, "explore-long"),
+        event("assistant.message", { originatingMessageId: randomUUID(), turnId: subTurn, toolRequests: [{ toolCallId }] }, "explore-long"),
+        event("tool.execution_start", { toolName: "workiq-ask", mcpServerName: "workiq", mcpToolName: "ask", toolCallId, turnId: subTurn, arguments: { question: "Invented." } }, "explore-long"),
+        event("tool.execution_complete", { toolCallId, success: true }, "explore-long")];
+    // Filler WIRE doesn't keep, so the chat passes 32 MB while its chain sits in the first page.
+    const filler = Array.from({ length: 40 }, () => event("session.info", { message: "x".repeat(950000) }));
+    await appendFile(file, [...chain, ...filler].map(e => JSON.stringify(e) + "\n").join(""));
+    const owner = state => state.evidence.find(r => r.toolCalls.some(c => c.toolCallId === toolCallId));
+    // Let ordinary collection finish the whole file first, so later cycles have nothing new to read.
+    const size = (await readFile(file)).length, indexFile = path.join(app.context.dataDir, "collector", "index.json");
+    for (let n = 0; n < 30 && JSON.parse(await readFile(indexFile, "utf8")).sources[child]?.cursor?.offset !== size; n++) await app.runtime().collector.collectNow();
+    assert.equal(JSON.parse(await readFile(indexFile, "utf8")).sources[child].cursor.offset, size);
+    const current = await loadBoardState(app.context), linked = owner(current);
+    assert.equal(linked.userPrompt.sourceEventId, human.id);
+    assert.ok((await readFile(file)).length > 32 * 1024 ** 2, "The invented chat is larger than one cycle's read bound");
+
+    // Before: the shape an older WIRE saved, with the call in its own group and no prompt.
+    const { delegation: _d, ...call } = linked.toolCalls.find(c => c.toolCallId === toolCallId);
+    const { originalModelEvidence: _m, responseTiming: _r, usageCalls: _u, usageProgress: _p, usageGap: _g, ...base } = linked;
+    const unlinked = { ...base, scenarioId: `history-${child}-${call.startEventId}`, userPrompt: unavailablePrompt("unlinked"),
+        promptAssociationEvidence: { version: 1, method: "unavailable" }, followUpPrompts: [], toolCalls: [{ ...call, order: 1 }] };
+    await replaceEvidence(app.context, () => ({ importCoverage: current.importCoverage,
+        records: [...current.evidence.filter(r => r.scenarioId !== linked.scenarioId), unlinked] }));
+    const relinkState = async () => JSON.parse(await readFile(indexFile, "utf8")).sources[child].callRelink;
+    const pages = async () => (await readdir(path.join(app.context.dataDir, "collector", "call-relink")).catch(() => [])).length;
+
+    await app.runtime().collector.collectNow();
+    const first = await loadBoardState(app.context);
+    assert.equal((await relinkState()).status, "pending", "One cycle's bound stops the read partway");
+    assert.equal(await pages(), 1, "Only the compact linkage pages and cursor wait for the next cycle");
+    assert.equal(owner(first).scenarioId, unlinked.scenarioId, "Nothing moves before the whole history is read");
+
+    for (let n = 0; n < 4 && (await relinkState()).status === "pending"; n++) await app.runtime().collector.collectNow();
+    const after = await loadBoardState(app.context), moved = owner(after);
+    assert.equal((await relinkState()).status, "complete");
+    assert.equal(await pages(), 0, "The pages are removed once the read completes");
+    assert.equal(moved.userPrompt.sourceEventId, human.id);
+    assert.equal(moved.toolCalls.find(c => c.toolCallId === toolCallId).delegation.taskCallId, task);
+    assert.ok(!after.evidence.some(r => r.scenarioId === unlinked.scenarioId));
+
+    await app.restart();
+    await app.runtime().collector.collectNow();
+    const settled = await loadBoardState(app.context);
+    assert.deepEqual([owner(settled).scenarioId, owner(settled).userPrompt, owner(settled).toolCalls], [moved.scenarioId, moved.userPrompt, moved.toolCalls]);
+    assert.equal(await pages(), 0);
 });
