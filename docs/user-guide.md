@@ -68,7 +68,8 @@ or **Settings > Sources**.
    reads the counts Copilot already recorded in the file shown there. Reading
    them uses no tokens and costs nothing. Turn it off if you'd rather WIRE
    didn't read that file.
-3. Under **Schedule**, set **History to include** and **Check frequency**.
+3. Under **Schedule**, set **History to include** (7, 30, 90 or 120 days)
+   and **Check frequency**.
    **What approving allows** lists what WIRE will read. When it's right, choose
    **Approve source and start collection**.
 4. Choose **View activity**. Analyze shows calls as WIRE saves them. The first
@@ -1265,6 +1266,11 @@ folds or opens the configurable sources. Claude Code and Codex are marked
 Edit anything and **What changes** lists the effect. Its button names what
 saving does, such as **Approve token records** or **Save preferences**, and
 **Cancel** puts everything back.
+
+To read older history, choose a longer **History to include** under
+**Schedule**, up to **120 days**, then **Save preferences**. While collection
+is on, its next checks read the older activity; you don't need to choose
+**Refresh**. Choosing a shorter window later keeps what WIRE already has.
 
 To read a different Copilot app, choose **Browse** beside **Metadata
 database** or **Chat history folder**, or type the full path. **Browse** opens
