@@ -243,7 +243,9 @@ On an Analyze card:
 - **Returned entry 2 · HTTP 400** opens that particular result, not the first
   error or another entry with the same status.
 
-Open the reader for the full retained wording, code and status.
+Open the reader for the full retained wording, code and status. Beneath the
+reason, **What you can do** gives the next step, and **What this means**
+explains the error when the reason doesn't already.
 
 ### Calls without a result
 
@@ -1103,9 +1105,13 @@ beside the version. **Read v… release notes on GitHub** opens that exact
 release. After the update, **Installed release notes** in General opens the
 installed version's notes.
 
-If WIRE couldn't get the notes, the reader says why, for example GitHub's rate
-limit, and points you to the GitHub link. WIRE can still verify and install the
-release, and it tries to get the notes again at its next update check.
+If WIRE couldn't get the notes, the reader says so and points you to the GitHub
+link. WIRE can still verify and install the release, and it tries to get the
+notes again at its next update check. The specific reason, such as GitHub's
+rate limit, comes from the launcher that started WIRE, which an in-app update
+doesn't replace. Until that launcher is from v0.2.5 or later, for example on a
+Start-menu WIRE installed earlier, the reader gives the general reason "GitHub
+didn't return them when WIRE checked."
 
 While WIRE updates, the notice names the current step, such as **Waiting for
 the current collection pass**, **Installing WIRE v…** or **Checking the new
