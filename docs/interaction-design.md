@@ -918,7 +918,10 @@ Prepare preview freezes the report and shows pending feedback until it is ready.
 A compact header keeps the name, Maximize/Restore and Save together. The
 preview shows the period, scope, text treatment and formats without opening Settings.
 The sticky section links pair horizontal labels with WIRE icons. Settings comes
-last, after Coverage when present. Hover and press tint one compact face around a
+last, after Coverage when present. The marked link follows the section at the
+top of the reading. At the end of the report, where a short last section can't
+reach the top, it marks the section you jumped to, or else the last one in view.
+Hover and press tint one compact face around a
 link's icon, label and any arrow, in the screen palette, as in Analyze. Pattern
 and call links tint only their arrow. Settings opens a right-hand panel beside wide
 previews and a modal drawer in narrow previews. Close, Escape and browser Back

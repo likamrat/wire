@@ -260,6 +260,53 @@ async function prepareSelectedFocus(page) {
     return body;
 }
 
+test("preview section links highlight a short last Prompt size section once the reading reaches the end", { timeout: 60000 }, async t => {
+    const source = Array.from({ length: 8 }, (_, index) => {
+        const record = fixture(`spy-${index}`);
+        record.capturedAt = new Date(Date.now() - index * 60000).toISOString();
+        record.toolCalls[0].startedAt = record.capturedAt;
+        record.userPrompt.text = `SPY prompt ${index} ${"word ".repeat(index * 7)}`;
+        return record;
+    });
+    const { page, errors } = await setup(t, { source, frontend: "react" });
+    await prepare(page, "all");
+    const nav = page.frameLocator("iframe[title='Prepared report']").locator(".report-nav");
+    const frame = page.frames().find(candidate => candidate.url() === "about:srcdoc");
+    const current = nav.locator("a[aria-current=location]"), link = name => nav.getByRole("link", { name, exact: true });
+    const reading = () => frame.evaluate(() => {
+        const edge = document.querySelector(".report-nav").getBoundingClientRect().bottom;
+        return { end: Math.ceil(scrollY + innerHeight) >= document.documentElement.scrollHeight,
+            promptBelowEdge: document.getElementById("prompt-size").getBoundingClientRect().top - edge > 18,
+            focused: document.activeElement.id };
+    });
+    for (const theme of ["light", "dark"]) {
+        await chooseTheme(page, theme);
+        await frame.evaluate(() => scrollTo(0, 0));
+        await expect(current).toHaveText("Outcomes");
+        await link("Interactions").click();
+        await expect(current).toHaveText("Interactions");
+        await link("Prompt size").click();
+        // The fixture's last section can't reach the edge: the old rule left Interactions highlighted here.
+        assert.deepEqual(await reading(), { end: true, promptBelowEdge: true, focused: "prompt-size" });
+        await expect(current).toHaveText("Prompt size");
+        await expect(current).not.toHaveCSS("border-bottom-color", "rgba(0, 0, 0, 0)");
+        await page.locator("iframe[title='Prepared report']").hover();
+        await page.mouse.wheel(0, -300);
+        await expect(current).toHaveText("Interactions");
+        await page.mouse.wheel(0, 300);
+        await expect(current).toHaveText("Prompt size");
+        await frame.evaluate(() => scrollTo(0, 0));
+        await expect(current).toHaveText("Outcomes");
+        await link("Prompt size").focus(); await page.keyboard.press("Enter");
+        await expect(current).toHaveText("Prompt size");
+        assert.equal((await reading()).focused, "prompt-size");
+        await link("Interactions").focus(); await page.keyboard.press("Enter");
+        await expect(current).toHaveText("Interactions");
+        await page.keyboard.press("End");
+        await expect(current).toHaveText("Prompt size");
+    }
+    assert.deepEqual(errors, []);
+});
 async function openReviewPicker(t) {
     const app = await setup(t, { source: reviewRecords(), frontend: "react", now: "2026-11-18T16:00:00Z",
         route: "#analyze?range=custom&from=2026-11-10&to=2026-11-16" });
