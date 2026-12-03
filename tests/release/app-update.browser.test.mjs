@@ -142,7 +142,7 @@ test("What's new opens the offered version's notes in WIRE without installing or
     const missingNote = page.locator("#releaseNotesBody .problem-message");
     await expect(missingNote.locator(".problem-message-what")).toHaveText("WIRE couldn't get the v1.2.0 release notes.");
     await expect(missingNote).toContainText("GitHub didn't return them when WIRE checked.");
-    await expect(missingNote.locator(".problem-message-next")).toHaveText("Read them on GitHub below. WIRE tries again at its next update check.");
+    await expect(missingNote.locator(".problem-message-next")).toHaveText("Read them on GitHub below. WIRE tries again in a few minutes.");
     await expect(page.locator(".release-reader a[target=_blank]")).toHaveCount(1);
     const [a,v] = await Promise.all([restart.boundingBox(),version.boundingBox()]);
     assert.ok(a.x > v.x+v.width && v.y+v.height/2 >= a.y && v.y+v.height/2 <= a.y+a.height,"restart beside version");

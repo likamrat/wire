@@ -134,7 +134,7 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
             // Missing notes explain themselves; the exact release link stays beneath.
             const missing = record && !record.notes.trim() ? { what: `WIRE couldn't get the ${record.tag} release notes.`,
                 why: record.notesUnavailable ?? "GitHub didn't return them when WIRE checked.",
-                next: "Read them on GitHub below. WIRE tries again at its next update check.", tone: "unknown" } : null;
+                next: "Read them on GitHub below. WIRE tries again in a few minutes.", tone: "unknown" } : null;
             const shownText = missing ? [missing.what, missing.why, missing.next].join(" ") : record?.notes;
             if (notesText !== shownText) {
                 body.replaceChildren(); notesText = shownText;
