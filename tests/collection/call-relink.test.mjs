@@ -1,0 +1,124 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { appendFile, readFile } from "node:fs/promises";
+import { promptInstallation, directMessageReference } from "../analyze/prompt-authorship-fixture.mjs";
+import { loadBoardState, replaceEvidence } from "../../lib/store.mjs";
+import { createExportController } from "../../lib/export.mjs";
+import { promptAuthorship, promptRecord } from "../../lib/prompt-authorship.mjs";
+import { unavailablePrompt } from "../../lib/prompt-linkage.mjs";
+import { applyCallRelinks, relinkProofs, relinkTargets } from "../../lib/call-relink.mjs";
+
+// Invented history: calls an older WIRE saved without their originating prompt, or under skill instructions it saved as the prompt.
+test("saved calls move once to the prompt Copilot's recorded links name, through restart, without changing frozen reports", { timeout: 90000 }, async t => {
+    const app = await promptInstallation(t), file = app.sourceFiles[1], child = app.child;
+    await app.runtime().collector.collectNow();
+    let clock = Math.max(...(await readFile(file, "utf8")).trim().split("\n").map(line => Date.parse(JSON.parse(line).timestamp)));
+    const event = (type, data, agentId) => ({ type, id: randomUUID(), timestamp: new Date(++clock).toISOString(), ...(agentId ? { agentId } : {}), data });
+    const prompt = (content, extra = {}) => {
+        const e = event("user.message", { content, messageId: randomUUID(), delivery: "idle", ...extra });
+        e.data.transformedContent = `<current_datetime>${e.timestamp}</current_datetime>\n\n${content}${directMessageReference()}`;
+        return e;
+    };
+    const workiq = (agentId, turnId, origin, extra = {}) => {
+        const toolCallId = randomUUID();
+        return { toolCallId, events: [
+            ...(origin ? [event("assistant.message", { originatingMessageId: origin, turnId, toolRequests: [{ toolCallId }], ...extra }, agentId)] : []),
+            event("tool.execution_start", { toolName: "workiq-ask", mcpServerName: "workiq", mcpToolName: "ask", toolCallId, turnId, arguments: { question: "Invented." } }, agentId),
+            event("tool.execution_complete", { toolCallId, success: true }, agentId)] };
+    };
+    const spawn = (human, agentId) => {
+        const task = randomUUID(), rootTurn = randomUUID(), subTurn = randomUUID();
+        return { task, subTurn, events: [event("assistant.message", { originatingMessageId: human.data.messageId, turnId: rootTurn, toolRequests: [{ toolCallId: task }] }),
+            event("subagent.started", { toolCallId: task, agentName: "explore", agentDisplayName: "Explore", agentDescription: "Invented." }),
+            event("assistant.turn_start", { turnId: subTurn, parentToolCallId: task }, agentId)] };
+    };
+    // A: a request with its own call and a sub-agent's call. B: a request whose only call a sub-agent made.
+    const humanA = prompt("Invented request with its own call and a sub-agent."), ownA = workiq(undefined, randomUUID(), humanA.data.messageId);
+    const spawnA = spawn(humanA, "explore-a"), delegatedA = workiq("explore-a", spawnA.subTurn, randomUUID());
+    const humanB = prompt("Invented request a sub-agent answers alone."), spawnB = spawn(humanB, "explore-b");
+    const delegatedB = workiq("explore-b", spawnB.subTurn, randomUUID());
+    // C: a reply naming a message that isn't recorded, which must stay unlinked. D: skill instructions inside a run whose reply names them.
+    const plain = workiq(undefined, randomUUID(), randomUUID());
+    const run = randomUUID(), humanD = prompt("Invented request that loads a skill.", { interactionId: run });
+    const skill = event("user.message", { content: "Invented skill instructions.", messageId: randomUUID(), source: "skill-invented", interactionId: run });
+    const skillTurn = randomUUID(), viaSkill = workiq(undefined, skillTurn, skill.data.messageId, { interactionId: run });
+    await appendFile(file, [humanA, ...ownA.events, ...spawnA.events, ...delegatedA.events, humanB, ...spawnB.events, ...delegatedB.events,
+        ...plain.events, humanD, skill, ...viaSkill.events].map(e => JSON.stringify(e) + "\n").join(""));
+    await app.runtime().collector.collectNow();
+    const owner = (state, call) => state.evidence.filter(r => r.toolCalls.some(c => c.toolCallId === call.toolCallId));
+    const current = await loadBoardState(app.context);
+    for (const [call, human] of [[delegatedA, humanA], [delegatedB, humanB], [viaSkill, humanD]]) {
+        assert.equal(owner(current, call)[0].userPrompt.sourceEventId, human.id, "Current collection links new calls by their recorded chain");
+    }
+
+    // Rewrite the saved store into the shape an older WIRE left: two unlinked groups and one group anchored on the skill.
+    const strip = ({ delegation: _d, promptLink: _l, ...call }) => ({ ...call, order: 1 });
+    const unlinkedCopy = (template, call) => {
+        const { originalModelEvidence: _m, responseTiming: _r, usageCalls: _u, usageProgress: _p, usageGap: _g, ...base } = template;
+        const saved = owner(current, call)[0].toolCalls.find(c => c.toolCallId === call.toolCallId);
+        return { ...base, scenarioId: `history-${child}-${saved.startEventId}`, userPrompt: unavailablePrompt("unlinked"),
+            promptAssociationEvidence: { version: 1, method: "unavailable" }, followUpPrompts: [], toolCalls: [strip(saved)] };
+    };
+    const ownerA = owner(current, ownA)[0];
+    const old = [unlinkedCopy(ownerA, delegatedA), unlinkedCopy(ownerA, delegatedB)];
+    const skillPrompt = { ...promptRecord(skill), authorship: { actor: "agent", basis: "host-skill" }, authorshipVersion: promptAuthorship.version };
+    const savedSkillCall = owner(current, viaSkill)[0].toolCalls.find(c => c.toolCallId === viaSkill.toolCallId);
+    old.push({ ...old[0], scenarioId: `history-${child}-${skill.id}`, userPrompt: skillPrompt,
+        promptAssociationEvidence: { version: 1, method: "recorded-order" }, toolCalls: [strip(savedSkillCall)] });
+    const movedIds = new Set([delegatedA, delegatedB, viaSkill].map(call => call.toolCallId));
+    await replaceEvidence(app.context, () => ({ importCoverage: current.importCoverage, records: [...current.evidence
+        .filter(r => !(r.sourceSessionId === child && [humanB.id, humanD.id].includes(r.userPrompt?.sourceEventId)))
+        .map(r => ({ ...r, toolCalls: r.toolCalls.filter(c => !movedIds.has(c.toolCallId)).map((c, i) => ({ ...c, order: i + 1 })) })), ...old] }));
+    const before = await loadBoardState(app.context);
+    assert.equal(relinkTargets(before.evidence, child).length, 4, "Three old groups plus the call with no recorded link");
+
+    // A report frozen before the move keeps its exact bytes.
+    const exports = createExportController(app.context);
+    const preview = await exports.preview("invented-relink", undefined, { promptMode: "original", formats: ["html", "json", "markdown"] },
+        { kind: "selected", scenarioIds: [ownerA.scenarioId, old[0].scenarioId], revision: before.revision });
+    await exports.review("invented-relink", preview.previewId, true);
+    const saved = await exports.confirm("invented-relink", preview.previewId, true);
+    const frozen = await Promise.all(Object.values(saved.bundle.files).map(path => readFile(path)));
+
+    await app.runtime().collector.collectNow();
+    const after = await loadBoardState(app.context);
+    const only = call => { const rows = owner(after, call); assert.equal(rows.length, 1, "Each call lives in exactly one interaction"); return rows[0]; };
+    const a = only(delegatedA);
+    assert.equal(a.scenarioId, ownerA.scenarioId);
+    assert.deepEqual(a.toolCalls.map(c => c.toolCallId), [ownA.toolCallId, delegatedA.toolCallId]);
+    assert.equal(a.toolCalls[1].delegation.taskCallId, spawnA.task);
+    assert.equal(a.promptAssociationEvidence.method, "delegated-task");
+    const b = only(delegatedB);
+    assert.equal(b.scenarioId, `history-${child}-${humanB.id}`);
+    assert.deepEqual(b.userPrompt.authorship, { actor: "user", basis: "host-direct-input" });
+    const d = only(viaSkill);
+    assert.equal(d.userPrompt.sourceEventId, humanD.id);
+    assert.equal(d.toolCalls[0].promptLink.promptEventId, humanD.id, "The run's reply links the call; the skill instructions aren't its prompt");
+    assert.equal(only(plain).userPrompt.capture.reason, "unlinked", "No recorded link, no move");
+    for (const record of old) assert.ok(!after.evidence.some(r => r.scenarioId === record.scenarioId), "Emptied old groups are gone");
+    const savedFacts = call => { const { delegation: _d, promptLink: _l, order: _o, ...facts } = call; return facts; };
+    for (const call of [delegatedA, delegatedB, viaSkill]) {
+        const prior = before.evidence.flatMap(r => r.toolCalls).find(c => c.toolCallId === call.toolCallId);
+        assert.deepEqual(savedFacts(only(call).toolCalls.find(c => c.toolCallId === call.toolCallId)), savedFacts(prior), "Saved call facts are unchanged");
+    }
+    const callIds = state => state.evidence.flatMap(r => r.toolCalls.map(c => c.toolCallId)).sort();
+    assert.deepEqual(callIds(after), callIds(before), "The move changes interactions, not the call total");
+    const interactions = state => new Set(state.evidence.filter(r => r.sourceSessionId === child).map(r => promptAuthorship.interactionIdentity(r))).size;
+    assert.equal(interactions(after), interactions(before) - 1, "The group whose prompt was already saved joins it and is counted once");
+    assert.deepEqual(await Promise.all(Object.values(saved.bundle.files).map(path => readFile(path))), frozen);
+
+    // Idempotent: restart, a later read of the same context and new activity leave the moved calls where they are.
+    await app.restart();
+    await app.runtime().collector.collectNow();
+    const later = prompt("Invented later request."), laterCall = workiq(undefined, randomUUID(), later.data.messageId);
+    await appendFile(file, [later, ...laterCall.events].map(e => JSON.stringify(e) + "\n").join(""));
+    await app.runtime().collector.collectNow();
+    const settled = await loadBoardState(app.context);
+    for (const call of [delegatedA, delegatedB, viaSkill, plain]) {
+        // The token reading can still add its own status to a new interaction; ownership, prompt, link and call facts can't change.
+        const placed = state => owner(state, call).map(r => [r.scenarioId, r.userPrompt, r.promptAssociationEvidence, r.toolCalls]);
+        assert.deepEqual(placed(settled), placed(after));
+    }
+    assert.deepEqual(applyCallRelinks(settled.evidence, child, relinkProofs(relinkTargets(settled.evidence, child), [])).records, settled.evidence);
+});
