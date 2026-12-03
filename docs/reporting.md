@@ -208,7 +208,8 @@ supply the frozen reference count, not more disclosed text.
 ![An Errors & failures preview: 4 of 12 interactions had recorded errors, with its patterns, one recorded example, text masking and Save report.](images/report-preview.png)
 
 - Use the section links to jump to patterns, interactions, timing, prompt
-  size, token breakdown or coverage.
+  size, token breakdown or coverage. The marked link follows where you're
+  reading, including a short last section such as Prompt size.
 - Open a section or interaction to read its full evidence.
 - **Expand sections** opens everything. Collapsing changes only the view, not
   the report's contents.
@@ -353,7 +354,9 @@ How edits survive text changes:
 
 **Formats** lets you select HTML, PDF, Markdown and JSON in any combination.
 PDF needs the [optional local browser setup](development.md#pdf-and-browser-tools);
-the other formats don't.
+the other formats don't. With JSON and no HTML, a note under **Formats** says an
+earlier WIRE version might not open the report
+([what to do](#if-an-earlier-wire-cant-open-a-report)).
 
 **Viewing** changes only what you're reading:
 

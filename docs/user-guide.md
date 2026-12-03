@@ -263,9 +263,9 @@ why as far as the chat's history shows, and what you can do:
   that part without noting whether it read them. Choose **Look for this result
   again** to open **Check chats for missing calls** with that chat and day
   already chosen. **Preview what WIRE finds** lists the results WIRE can
-  restore, up to 64 MiB each, and nothing changes until you confirm. One check
-  reads up to 32 MiB of a chat's history; for a longer chat, choose **Read next
-  part** until the preview is ready.
+  restore, up to 64 MiB each, and nothing changes until you confirm. A long
+  chat's history is read in steps; choose **Read next part** until the preview
+  is ready.
 
   If the check can't restore the result, confirming (or **Record what WIRE
   found** when nothing needs restoring) makes the card say what the check found
