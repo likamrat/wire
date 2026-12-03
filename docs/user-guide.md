@@ -421,7 +421,7 @@ and **Filters** apply to Results and stay out of the Guide.
 - **Results** or browser Back returns to the same filtered results and reading
   position.
 
-**Settings > Analyze > Open Guide to** chooses whether the Guide opens at
+**Settings > Analyze > First Guide topic** chooses whether the Guide opens at
 recorded outcomes (the default) or the last topic read in this tab. This
 preference doesn't change the charts.
 

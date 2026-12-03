@@ -95,7 +95,7 @@ test("page settings retain a nonempty format choice on reload and expose keyboar
     await expect(group.getByRole("link")).toHaveText(["Analyze", "Trends", "Reports", "Compare"]);
     await expect(nav.getByRole("link", { name: "Help" })).toHaveCount(0);
     const namedDefaults = {
-        analyze: [["defaultAnalyzeRange-control", "Default date range"], ["defaultGuideStart-control", "Open Guide to"]],
+        analyze: [["defaultAnalyzeRange-control", "Default date range"], ["defaultGuideStart-control", "First Guide topic"]],
         trends: [["defaultTrendChart-control", "Default trend chart"]],
         reports: [["defaultReportFormats", "Default formats"], ["defaultReportPeriod-control", "Default reporting period"]],
         compare: [["defaultCompareDays-control", "Default comparison period"]],
