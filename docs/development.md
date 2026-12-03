@@ -738,11 +738,16 @@ shared helpers. For example, to check literal Search matching:
 
 ```text
 npm run check
-node --test tests/search/search-text.test.mjs
+npm run test:files -- tests/search/search-text.test.mjs
 ```
 
 - `check` validates JavaScript syntax. Runtime validators and focused tests
   cover input contracts.
+- `test:files` runs only the test files you name, from the repository root.
+  It refuses an empty list, a glob, a directory, a missing path or a path
+  outside the repository, so a focused run can't discover other tests. Pass
+  runner options in `--test-*=value` form, for example
+  `--test-name-pattern=<pattern>`.
 - Use `npm test` for the default suite when a change needs broader coverage.
 - In your pull request, describe the scenario you checked and any failures or
   skips.
