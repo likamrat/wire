@@ -1057,9 +1057,12 @@ initiating request.
   Calls saved before this was supported move automatically: while collection
   is on, WIRE reads that chat's original history from its start in bounded
   pages across cycles, with no collection window and no limit on the chat's
-  size. Between cycles it keeps only a compact copy of the prompt-link fields
-  and its place in the file. It then moves each such call, with its saved facts
-  unchanged,
+  size. Between cycles it keeps only the link IDs and its place in the file,
+  never prompt, reply or argument text. Deleting activity, an ineligible
+  source or a chat with nothing left to move removes that paused read. A prompt
+  that has no saved interaction yet gets its text by rereading only its own
+  page when the move is applied. It then moves each such call, with its saved
+  facts unchanged,
   to the interaction its own recorded link names. That link is the sub-agent
   chain or the single requesting reply in the call's turn. The same applies to a
   call an older WIRE saved under skill instructions it treated as the prompt.

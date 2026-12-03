@@ -9,6 +9,7 @@ import { createExportController } from "../../lib/export.mjs";
 import { promptAuthorship, promptRecord } from "../../lib/prompt-authorship.mjs";
 import { unavailablePrompt } from "../../lib/prompt-linkage.mjs";
 import { applyCallRelinks, relinkProofs, relinkTargets } from "../../lib/call-relink.mjs";
+import { createDeletionController } from "../../lib/deletion.mjs";
 
 // Invented history: calls an older WIRE saved without their originating prompt, or under skill instructions it saved as the prompt.
 test("saved calls move once to the prompt Copilot's recorded links name, through restart, without changing frozen reports", { timeout: 90000 }, async t => {
@@ -124,34 +125,33 @@ test("saved calls move once to the prompt Copilot's recorded links name, through
     assert.deepEqual(applyCallRelinks(settled.evidence, child, relinkProofs(relinkTargets(settled.evidence, child), [])).records, settled.evidence);
 });
 
-// A chat larger than one cycle's read bound: the original history is read in bounded pages over cycles, never refused for its size.
-test("a chat larger than one cycle's bound is read in pages across cycles before its saved call moves", { timeout: 240000 }, async t => {
+
+// A chat larger than one cycle's read bound, with a sub-agent's call saved in the older unlinked shape and its read left pending.
+async function pendingLongChat(t) {
     const app = await promptInstallation(t), file = app.sourceFiles[1], child = app.child;
     await app.runtime().collector.collectNow();
     let clock = Math.max(...(await readFile(file, "utf8")).trim().split("\n").map(line => Date.parse(JSON.parse(line).timestamp)));
     const event = (type, data, agentId) => ({ type, id: randomUUID(), timestamp: new Date(++clock).toISOString(), ...(agentId ? { agentId } : {}), data });
-    const human = event("user.message", { content: "Invented request a sub-agent answers in a long chat.", messageId: randomUUID(), delivery: "idle" });
+    const human = event("user.message", { content: "INVENTED_LONG_CHAT_PROMPT for a sub-agent.", messageId: randomUUID(), delivery: "idle" });
     human.data.transformedContent = `<current_datetime>${human.timestamp}</current_datetime>\n\n${human.data.content}${directMessageReference()}`;
     const task = randomUUID(), rootTurn = randomUUID(), subTurn = randomUUID(), toolCallId = randomUUID();
-    const chain = [human, event("assistant.message", { originatingMessageId: human.data.messageId, turnId: rootTurn, toolRequests: [{ toolCallId: task }] }),
+    const chain = [human, event("assistant.message", { originatingMessageId: human.data.messageId, turnId: rootTurn, content: "INVENTED_REPLY_TEXT", toolRequests: [{ toolCallId: task }] }),
         event("subagent.started", { toolCallId: task, agentName: "explore", agentDisplayName: "Explore", agentDescription: "Invented." }),
         event("assistant.turn_start", { turnId: subTurn, parentToolCallId: task }, "explore-long"),
         event("assistant.message", { originatingMessageId: randomUUID(), turnId: subTurn, toolRequests: [{ toolCallId }] }, "explore-long"),
-        event("tool.execution_start", { toolName: "workiq-ask", mcpServerName: "workiq", mcpToolName: "ask", toolCallId, turnId: subTurn, arguments: { question: "Invented." } }, "explore-long"),
+        event("tool.execution_start", { toolName: "workiq-ask", mcpServerName: "workiq", mcpToolName: "ask", toolCallId, turnId: subTurn, arguments: { question: "INVENTED_ARGUMENT" } }, "explore-long"),
         event("tool.execution_complete", { toolCallId, success: true }, "explore-long")];
     // Filler WIRE doesn't keep, so the chat passes 32 MB while its chain sits in the first page.
     const filler = Array.from({ length: 40 }, () => event("session.info", { message: "x".repeat(950000) }));
     await appendFile(file, [...chain, ...filler].map(e => JSON.stringify(e) + "\n").join(""));
-    const owner = state => state.evidence.find(r => r.toolCalls.some(c => c.toolCallId === toolCallId));
     // Let ordinary collection finish the whole file first, so later cycles have nothing new to read.
     const size = (await readFile(file)).length, indexFile = path.join(app.context.dataDir, "collector", "index.json");
     for (let n = 0; n < 30 && JSON.parse(await readFile(indexFile, "utf8")).sources[child]?.cursor?.offset !== size; n++) await app.runtime().collector.collectNow();
-    assert.equal(JSON.parse(await readFile(indexFile, "utf8")).sources[child].cursor.offset, size);
+    assert.ok(size > 32 * 1024 ** 2, "The invented chat is larger than one cycle's read bound");
+    const owner = state => state.evidence.find(r => r.toolCalls.some(c => c.toolCallId === toolCallId));
     const current = await loadBoardState(app.context), linked = owner(current);
     assert.equal(linked.userPrompt.sourceEventId, human.id);
-    assert.ok((await readFile(file)).length > 32 * 1024 ** 2, "The invented chat is larger than one cycle's read bound");
-
-    // Before: the shape an older WIRE saved, with the call in its own group and no prompt.
+    // Before: the shape an older WIRE saved, with the call in its own group and no prompt, and no group for the prompt.
     const { delegation: _d, ...call } = linked.toolCalls.find(c => c.toolCallId === toolCallId);
     const { originalModelEvidence: _m, responseTiming: _r, usageCalls: _u, usageProgress: _p, usageGap: _g, ...base } = linked;
     const unlinked = { ...base, scenarioId: `history-${child}-${call.startEventId}`, userPrompt: unavailablePrompt("unlinked"),
@@ -159,25 +159,45 @@ test("a chat larger than one cycle's bound is read in pages across cycles before
     await replaceEvidence(app.context, () => ({ importCoverage: current.importCoverage,
         records: [...current.evidence.filter(r => r.scenarioId !== linked.scenarioId), unlinked] }));
     const relinkState = async () => JSON.parse(await readFile(indexFile, "utf8")).sources[child].callRelink;
-    const pages = async () => (await readdir(path.join(app.context.dataDir, "collector", "call-relink")).catch(() => [])).length;
-
+    const pageDir = path.join(app.context.dataDir, "collector", "call-relink");
+    const pages = async () => (await readdir(pageDir).catch(() => [])).map(name => path.join(pageDir, name));
     await app.runtime().collector.collectNow();
-    const first = await loadBoardState(app.context);
     assert.equal((await relinkState()).status, "pending", "One cycle's bound stops the read partway");
-    assert.equal(await pages(), 1, "Only the compact linkage pages and cursor wait for the next cycle");
-    assert.equal(owner(first).scenarioId, unlinked.scenarioId, "Nothing moves before the whole history is read");
+    assert.equal((await pages()).length, 1);
+    assert.equal(owner(await loadBoardState(app.context)).scenarioId, unlinked.scenarioId, "Nothing moves before the whole history is read");
+    return { app, human, task, toolCallId, unlinked, owner, relinkState, pages };
+}
 
+test("a chat larger than one cycle's bound is read in text-free pages across cycles before its saved call moves", { timeout: 240000 }, async t => {
+    const { app, human, task, toolCallId, unlinked, owner, relinkState, pages } = await pendingLongChat(t);
+    const kept = await readFile((await pages())[0], "utf8");
+    assert.doesNotMatch(kept, /INVENTED_LONG_CHAT_PROMPT|INVENTED_REPLY_TEXT|INVENTED_ARGUMENT|"content"/, "Pages keep link IDs, never prompt, reply or argument text");
     for (let n = 0; n < 4 && (await relinkState()).status === "pending"; n++) await app.runtime().collector.collectNow();
     const after = await loadBoardState(app.context), moved = owner(after);
     assert.equal((await relinkState()).status, "complete");
-    assert.equal(await pages(), 0, "The pages are removed once the read completes");
+    assert.deepEqual(await pages(), [], "The pages are removed once the read completes");
     assert.equal(moved.userPrompt.sourceEventId, human.id);
+    assert.equal(moved.userPrompt.text, human.data.content, "The new interaction's prompt text comes from rereading its own page");
     assert.equal(moved.toolCalls.find(c => c.toolCallId === toolCallId).delegation.taskCallId, task);
     assert.ok(!after.evidence.some(r => r.scenarioId === unlinked.scenarioId));
-
     await app.restart();
     await app.runtime().collector.collectNow();
     const settled = await loadBoardState(app.context);
     assert.deepEqual([owner(settled).scenarioId, owner(settled).userPrompt, owner(settled).toolCalls], [moved.scenarioId, moved.userPrompt, moved.toolCalls]);
-    assert.equal(await pages(), 0);
+    assert.deepEqual(await pages(), []);
+});
+
+test("deleting activity removes a paused relink read, and a chat with nothing left to move drops its pages", { timeout: 240000 }, async t => {
+    const first = await pendingLongChat(t);
+    const deletion = createDeletionController(first.app.context);
+    const preview = await deletion.preview("invented-owner", { scope: "all" });
+    assert.equal((await deletion.confirm("invented-owner", { operationId: preview.operationId, confirmed: true })).phase, "complete");
+    assert.deepEqual(await first.pages(), [], "Activity deletion removes the paused read with the rest of the chat's activity");
+
+    const second = await pendingLongChat(t);
+    const state = await loadBoardState(second.app.context);
+    await replaceEvidence(second.app.context, () => ({ importCoverage: state.importCoverage,
+        records: state.evidence.filter(r => r.scenarioId !== second.unlinked.scenarioId) }));
+    await second.app.runtime().collector.collectNow();
+    assert.deepEqual(await second.pages(), [], "No saved call left to move, so the paused read is dropped");
 });
