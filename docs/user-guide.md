@@ -251,14 +251,20 @@ why as far as the chat's history shows, and what you can do:
 - **The request was stopped before this call finished.** Copilot recorded the
   stop, for example when you stopped the request in the chat. There's no
   result to recover; ask Copilot again in that chat.
-- **WIRE couldn't read the result of this call.** The chat's history has
-  entries over 1 MiB, which normal collection skips. Choose **Look for this
-  result again** to open **Check chats for missing calls** with that chat and
-  day already chosen. **Preview what WIRE finds** lists the results WIRE can
-  restore, up to 24 MiB each, and nothing changes until you confirm. If the
-  check can't find a result, confirming (or **Record what WIRE found** when
-  nothing needs restoring) makes the card say what it found, such as an entry
-  over 24 MiB or a field WIRE doesn't recognize, instead of offering it again.
+- **WIRE couldn't read the result of this call.** The card says why:
+  - The chat's history has entries over 1 MiB that WIRE may not have read.
+    For CLI chats, normal collection skips them. For app chats, WIRE kept no
+    note of whether it read them, for example because an earlier version
+    collected that part of the chat. Choose **Look for this result again**
+    to open **Check chats for missing calls** with that chat and day already
+    chosen. **Preview what WIRE finds** lists the results WIRE can restore, up
+    to 24 MiB each, and nothing changes until you confirm. If the check can't
+    find a result, confirming (or **Record what WIRE found** when nothing needs
+    restoring) makes the card say what it found instead of offering it again.
+  - In an app chat, an entry is over 24 MiB, a large entry uses a field WIRE
+    doesn't recognize, or WIRE found a result it couldn't match to its call's
+    recorded start. WIRE can't recover these; Copilot's reply in that chat may
+    show what the tool returned.
 - **Copilot hasn't saved the result yet** or **WIRE hasn't read the result
   yet.** A later check fills it in if Copilot recorded one. You don't need to
   do anything.

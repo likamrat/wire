@@ -17,6 +17,9 @@ const chats = {
     plan: { id: "33333333-3333-4333-8333-333333333332", title: "Invented planning chat", prompt: "Summarize the invented plan." },
     folder: { id: "33333333-3333-4333-8333-333333333333", title: "Invented folder check", prompt: "List the invented shared folder." },
     stopped: { id: "33333333-3333-4333-8333-333333333334", title: "Invented stopped request", prompt: "Ask about the invented roadmap." },
+    tooLarge: { id: "33333333-3333-4333-8333-333333333335", title: "Invented video export", prompt: "Fetch the invented launch video." },
+    field: { id: "33333333-3333-4333-8333-333333333336", title: "Invented slides", prompt: "Fetch the invented slide deck." },
+    unmatched: { id: "33333333-3333-4333-8333-333333333337", title: "Invented spreadsheet", prompt: "Fetch the invented forecast sheet." },
 };
 const shots = process.env.WIRE_MISSING_RESULT_SHOTS;
 
@@ -48,6 +51,15 @@ function sourceEvents() {
             start("start-5", "ask", { question: "Ask about the invented roadmap." }, 2),
             event("abort-5", "abort", { reason: "user_initiated" }, 22002),
             event("turn-end-5", "assistant.turn_end", { turnId: "turn-5" }, 22003)],
+        // Large results normal collection now reads but can't use: an entry over 24 MiB, an unrecognized field,
+        // and a result whose recorded parent isn't in the chat, so it can't be matched to its call.
+        [chats.tooLarge.id]: [session(chats.tooLarge.id), event("prompt-large", "user.message", { content: chats.tooLarge.prompt }, 1),
+            start("start-6", "fetch_blob", { path: "/me/drive/items/invented-video/content" }, 2), blob("end-6", 19000000, 10)],
+        [chats.field.id]: [session(chats.field.id), event("prompt-field", "user.message", { content: chats.field.prompt }, 1),
+            start("start-7", "fetch_blob", { path: "/me/drive/items/invented-slides/content" }, 2), blob("end-7", 1500000, 10, { laterCopilotField: "invented" })],
+        [chats.unmatched.id]: [session(chats.unmatched.id), event("prompt-unmatched", "user.message", { content: chats.unmatched.prompt }, 1),
+            start("start-8", "fetch_blob", { path: "/me/drive/items/invented-sheet/content" }, 2),
+            { ...blob("end-8", 1500000, 10), parentId: "invented-missing-hook" }],
     };
 }
 
@@ -71,16 +83,18 @@ test("each call without a usable result says what happened, why and what to do, 
     } finally { db.close(); }
     const collector = await createCollector(context, { timers: false });
     await collector.configure({ ...config, approved: true, enabled: false, windowDays: 30, pollSeconds: 5 });
-    for (let n = 0; n < 8 && (await collector.collectNow()).metrics.backlogBytes; n++);
+    for (let n = 0; n < 12 && (await collector.collectNow()).metrics.backlogBytes; n++);
     await collector.setEnabled(true);
     await collector.close();
     const collected = await loadBoardState(context);
     const call = id => collected.evidence.flatMap(r => r.toolCalls).find(c => c.toolCallId === id);
-    assert.deepEqual(["call-1", "call-2", "call-3", "call-4"].map(id => call(id).reportedOutcome), ["succeeded", "unknown", "unknown", "failed"]);
-    // An older collector left the 1.5 MiB result unread.
+    assert.deepEqual(["call-1", "call-2", "call-3", "call-4", "call-6", "call-7", "call-8"].map(id => call(id).reportedOutcome),
+        ["succeeded", "unknown", "unknown", "failed", "unknown", "unknown", "unknown"]);
+    // An older collector left the 1.5 MiB result unread, and read neither large entry in that chat.
     await replaceEvidence(context, records => ({ records: records.map(record => ({ ...record, toolCalls: record.toolCalls.map(c => c.toolCallId !== "call-1" ? c
         : { ...c, reportedOutcome: "unknown", toolSucceeded: null, completionEventId: null, completedAt: null, durationMs: null }) })),
-    importCoverage: collected.importCoverage }));
+    importCoverage: { ...collected.importCoverage, roster: collected.importCoverage.roster.map(row => row.sessionId !== chats.files.id ? row
+        : { ...row, diagnostics: Object.fromEntries(Object.entries(row.diagnostics ?? {}).filter(([key]) => !key.startsWith("large"))) }) } }));
 
     let access;
     const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false },
@@ -98,11 +112,24 @@ test("each call without a usable result says what happened, why and what to do, 
     // The chip's arrow follows words that say what it opens.
     await expect(files.locator("a.card-outcome")).toContainText("Open Calls #1–2 · workiq-fetch_blob");
     const problem = problemOf(files);
-    await expect(problem).toContainText("WIRE couldn’t read the results of Calls #1–2 · workiq-fetch_blob.");
-    await expect(problem).toContainText("This chat’s Copilot history has 2 entries over 1 MiB");
+    await expect(problem).toContainText("WIRE doesn’t have the results of Calls #1–2 · workiq-fetch_blob.");
+    await expect(problem).toContainText("This chat’s Copilot history has 2 entries over 1 MiB, and WIRE kept no note of whether it read them when it collected that part of the chat.");
     await expect(problem).toContainText("Nothing changes until you confirm.");
     const look = files.getByRole("button", { name: "Look for these 2 results again" });
     await expect(look).toBeVisible();
+    // An app chat's card names the one cause that applies, says what's possible, and offers no check that can't help.
+    const tooLarge = card(chats.tooLarge.prompt), field = card(chats.field.prompt), unmatched = card(chats.unmatched.prompt);
+    await expect(problemOf(tooLarge)).toContainText("WIRE couldn’t read the result of Call #1 · workiq-fetch_blob.");
+    await expect(problemOf(tooLarge)).toContainText("This chat’s Copilot history has 1 entry over 24 MiB, more than WIRE reads, and the result may be in it.");
+    await expect(problemOf(field)).toContainText("A large entry in this chat’s Copilot history uses a field WIRE doesn’t recognize, so WIRE didn’t read it");
+    await expect(problemOf(field)).toContainText("This version of WIRE can’t recover it.");
+    await expect(problemOf(unmatched)).toContainText("WIRE couldn’t use the result of Call #1 · workiq-fetch_blob.");
+    await expect(problemOf(unmatched)).toContainText("a result WIRE couldn’t match to its call’s recorded start and steps");
+    for (const node of [tooLarge, field, unmatched]) {
+        await expect(problemOf(node)).toContainText("Copilot’s reply in that chat may show what the tool returned.");
+        await expect(problemOf(node)).not.toContainText("skips");
+        await expect(node.getByRole("button", { name: /Look for/ })).toHaveCount(0);
+    }
     const plan = card(chats.plan.prompt), folder = card(chats.folder.prompt), stopped = card(chats.stopped.prompt);
     await expect(problemOf(stopped)).toContainText("The request was stopped before Call #1 · workiq-ask finished.");
     await expect(problemOf(stopped)).toContainText("stopped from the chat (user_initiated) 22 seconds after the call started");
@@ -120,13 +147,19 @@ test("each call without a usable result says what happened, why and what to do, 
         .getByRole("link", { name: /^No result recorded: .* View matching records/ }).click();
     const summary = page.locator('[data-view-key="problem:unknown-results"]');
     await expect(summary.locator('[data-missing-result="stopped"]')).toContainText("The request was stopped before 1 call finished.");
-    await expect(summary.locator('[data-missing-result="oversized"]').getByRole("button", { name: "Look for these 2 results again" })).toBeVisible();
+    await expect(summary.locator('[data-missing-result="uncounted"]').getByRole("button", { name: "Look for these 2 results again" })).toBeVisible();
+    await expect(summary.locator('[data-missing-result="over-limit"]')).toContainText("has entries over 24 MiB, more than WIRE reads");
+    await expect(summary.locator('[data-missing-result="unknown-field"]')).toContainText("use a field WIRE doesn’t recognize");
+    await expect(summary.locator('[data-missing-result="unmatched"]')).toContainText("couldn’t match to their calls’ recorded start and steps");
+    for (const kind of ["over-limit", "unknown-field", "unmatched"]) await expect(summary.locator(`[data-missing-result="${kind}"]`).getByRole("button")).toHaveCount(0);
+    await expect(summary).not.toContainText("skips during normal collection");
     await capture("analyze-no-result-summary");
     await page.goBack();
     await page.locator('#workspace[aria-busy="false"]').waitFor();
     for (const theme of ["light", "dark"]) {
         await chooseTheme(page, theme);
-        for (const [name, node] of [["unread", files], ["none", plan], ["failure-marker", folder], ["stopped", stopped]]) {
+        for (const [name, node] of [["unread", files], ["none", plan], ["failure-marker", folder], ["stopped", stopped],
+            ["over-limit", tooLarge], ["unknown-field", field], ["unmatched", unmatched]]) {
             await node.scrollIntoViewIfNeeded();
             if (shots) await node.screenshot({ path: path.join(shots, `card-${name}-${theme}.png`) });
         }

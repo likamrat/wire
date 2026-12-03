@@ -344,7 +344,7 @@ test("a large Work IQ connector result is collected, and a result WIRE couldn't 
         await expect(row).not.toContainText("The call may have finished");
         await page.goBack();
     };
-    await read(prompts[0], ["This chat’s Copilot history has 3 entries over 1 MiB", "Look for this result again"]);
+    await read(prompts[0], ["A large entry in this chat’s Copilot history uses a field WIRE doesn’t recognize", "Copilot’s reply in that chat may show what the tool returned."]);
     await read(prompts[1], ["WIRE read all of this chat’s saved history and found no result."]);
 });
 
