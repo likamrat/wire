@@ -5,6 +5,7 @@ import { probeWire } from "../../plugin/com.github.copilot/extensions/wire/wire-
 import { createWaitingPage } from "../../plugin/com.github.copilot/extensions/wire/waiting-page.mjs";
 import { createWireEvidence } from "../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs";
 import { safeView, views } from "../../plugin/com.github.copilot/extensions/wire/wire-views.mjs";
+import { createInteropFetch, createWireFetch, isWsl } from "../../plugin/com.github.copilot/extensions/wire/wire-transport.mjs";
 
 async function listen(handler) {
     const server = createServer(handler);
@@ -146,4 +147,24 @@ test("WIRE agent trends are read at the revision WIRE just reported", async () =
     } finally {
         await wire.close();
     }
+});
+
+test("in WSL the plugin reaches the Windows WIRE through Windows curl when loopback can't connect", async () => {
+    assert.equal(isWsl({ platform: "linux", release: "5.15.167.4-microsoft-standard-WSL2", env: {} }), true);
+    assert.equal(isWsl({ platform: "win32", release: "10.0", env: {} }), false);
+    const calls = [];
+    const run = (file, args, options, done) => {
+        calls.push({ file, args });
+        let input = "";
+        setImmediate(() => done(null, `{"ok":true,"echo":${input || "null"}}\n200`));
+        return { stdin: { end: value => { input = value; } } };
+    };
+    const refused = async () => { throw new TypeError("fetch failed"); };
+    const wireFetch = createWireFetch({ wsl: true, direct: refused, interop: () => createInteropFetch({ run, curl: "curl.exe" }) });
+    const response = await wireFetch("http://127.0.0.1:4000/api/session", { method: "POST", headers: { Origin: "http://127.0.0.1:4000" }, body: "{\"a\":1}" });
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { ok: true, echo: { a: 1 } });
+    assert.equal(calls[0].file, "curl.exe");
+    assert.ok(calls[0].args.includes("Origin: http://127.0.0.1:4000"));
+    await assert.rejects(createWireFetch({ wsl: true, direct: refused, interop: () => createInteropFetch({ run, curl: "curl.exe" }) })("https://example.com/"));
 });

@@ -699,7 +699,11 @@ separate approval and a fresh verification.
 
 To try it from a checkout, run `copilot plugin install ./plugin`, then reload
 extensions and choose **WIRE** in the Canvas picker. In the CLI, use
-`copilot --agent wire:wire`. Remove an older `~/.copilot/extensions/workiq-evidence`
+`copilot --agent wire:wire`. CLI extensions are experimental, so start the CLI
+with `--experimental` or run `/settings experimental on` once. In WSL, install
+the plugin in the WSL CLI too. Its tools use the Windows WIRE through WSL
+interop (Windows `curl.exe`), so there's still one WIRE and one store.
+Remove an older `~/.copilot/extensions/workiq-evidence`
 entry first so only one **WIRE** item appears.
 
 #### Use the frozen WIRE canvas adapter with a checkout

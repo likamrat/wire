@@ -4,11 +4,13 @@ import { probeWire, wireOrigin } from "./wire-runtime.mjs";
 import { createWaitingPage } from "./waiting-page.mjs";
 import { createWireEvidence } from "./wire-evidence.mjs";
 import { safeView } from "./wire-views.mjs";
+import { createWireFetch } from "./wire-transport.mjs";
 
 const [declaration] = manifest.canvases;
-const findWire = () => probeWire(wireOrigin());
+const fetchImpl = createWireFetch();
+const findWire = () => probeWire(wireOrigin(), { fetchImpl });
 const waiting = createWaitingPage(findWire);
-const evidence = createWireEvidence({ findWire });
+const evidence = createWireEvidence({ findWire, fetchImpl });
 
 // Tool results are JSON for the model; failures explain themselves instead of a generic error.
 const handlers = {
