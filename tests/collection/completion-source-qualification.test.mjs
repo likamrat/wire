@@ -397,6 +397,39 @@ for (const mib of [13, 20, 30]) test(`a Work IQ connector result of ${2 * mib} M
     assert.deepEqual((await loadBoardState(app.context)).evidence.flatMap(r => r.toolCalls)[0], collected);
 });
 
+// Build's repro: the 40 MiB result arrives while the person keeps working in another chat. Chats read to their end come
+// first, but only the chat read first can take a large entry whole, so the waiting chat must still get its turn.
+for (const busy of [true, false]) test(`a 40 MiB result drains while another chat is ${busy ? "busy every cycle" : "quiet"}`, { timeout: 300000 }, async t => {
+    const source = sourceEvents({ server: "cc-invented" });
+    const payload = "EXCLUDED_BODY_" + "x".repeat(20 * 1024 ** 2);
+    source.hooks[4].data.input.toolResult = { content: payload, detailedContent: payload };
+    source.completion.data = { ...source.completion.data, result: { content: payload, detailedContent: payload } };
+    const late = source.events.splice(source.events.indexOf(source.hooks[4]));
+    const app = await installation(t, source, { managed: true });
+    const otherId = "33333333-3333-4333-8333-333333333333", otherFile = path.join(app.config.sessionRoot, otherId, "events.jsonl");
+    const db = new DatabaseSync(app.config.appDbPath);
+    try { db.prepare("INSERT INTO sessions VALUES(?,?,?,?,?)").run(otherId, "Invented busy chat", "chat", null, "local"); } finally { db.close(); }
+    await fs.mkdir(path.dirname(otherFile), { recursive: true });
+    const now = () => new Date().toISOString();
+    await fs.writeFile(otherFile, encoded([{ ...source.events[0], id: "other-start", data: { ...source.events[0].data, sessionId: otherId } },
+        { id: "other-u0", type: "user.message", timestamp: now(), data: { content: "Invented busy prompt." } }]));
+    for (let n = 0; n < 3; n++) await app.collector.collectNow();
+    await fs.appendFile(app.file, encoded(late));
+    const cycles = [];
+    let result;
+    for (let n = 0; n < 8; n++) {
+        if (busy) await fs.appendFile(otherFile, encoded([{ id: `other-m${n}`, type: "assistant.message", timestamp: now(),
+            data: { content: "Invented reply " + "y".repeat(2000), messageId: `m${n}` } }]));
+        result = await app.collector.collectNow();
+        cycles.push([result.metrics.lastBytesRead, result.metrics.backlogBytes]);
+        assert.ok(result.metrics.lastBytesRead <= LARGE_LINE_LIMITS.cycleBytes, JSON.stringify(cycles));
+        if (!result.metrics.backlogBytes) break;
+    }
+    assert.equal(result.metrics.backlogBytes, 0, JSON.stringify(cycles));
+    const call = (await loadBoardState(app.context)).evidence.flatMap(r => r.toolCalls).find(c => c.toolCallId === "call");
+    assert.equal(call?.reportedOutcome, "succeeded", JSON.stringify(cycles));
+});
+
 const largeFailure = source => {
     source.completion.data = { toolCallId: "call", turnId: "turn", success: false, error: { code: "failure",
         message: "MCP server 'cc-invented': " + JSON.stringify({ results: [{ statusCode: 200, data: "EXCLUDED_BODY_" + "x".repeat(1100000) }] }) } };
