@@ -84,7 +84,7 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
     let panelVerified = false, restoredReceipt = false, lifetime = 0, following = false, restoredNote = "";
     let locallyDismissed, attemptedHere, announced, installWait = "", nextAutomatic = 0;
     // A user action waits for a background read instead of being dropped.
-    let shownBusy = false, settled = Promise.resolve(), seenGeneration;
+    let shownBusy = false, settled = Promise.resolve(), seenGeneration, stillChecking = false;
     // Edits from another account, sign-in or source are discarded without comment.
     const unsaved = createUnsavedEdits({ areas: unsavedAreas, ready: () => !dialog.open, onRestored({ restored, missing }) {
         restoredNote = missing ? `${restored} unsaved ${restored === 1 ? "change is" : "changes are"} back. ${missing} couldn't be placed because ${missing === 1 ? "its field isn't" : "their fields aren't"} available now; ${missing === 1 ? "it stays" : "they stay"} saved in this tab.`
@@ -151,6 +151,7 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
             }
             $("releaseReaderApply").hidden = !available || !record || record !== offered;
             $("releaseReaderApply").disabled = shownBusy || Boolean(expected) || !panelVerified;
+            $("releaseReaderApply").ariaDisabled = stillChecking ? "true" : null;
         }
         notice.toggleAttribute("data-install-result", Boolean(result));
         notice.inert = Boolean(expected) || !shown && !success && !result;
@@ -167,7 +168,11 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
             $("appUpdateApply").hidden = !available || !shown || Boolean(success);
         }
         $("settingsAppUpdate").hidden = !available;
-        for (const id of ["appUpdateApply", "settingsAppUpdate"]) $(id).disabled = shownBusy || Boolean(expected) || !panelVerified;
+        for (const id of ["appUpdateApply", "settingsAppUpdate"]) {
+            $(id).disabled = shownBusy || Boolean(expected) || !panelVerified;
+            // Disabling would move focus off the offer; Update waits for the check instead.
+            $(id).ariaDisabled = stillChecking ? "true" : null;
+        }
         $("appUpdateDismiss").disabled = shownBusy || Boolean(expected);
                 const updating = ["preparing", "restarting", "checking"].includes(state?.phase);
         const manualMode = Boolean(manualOnly(state));
@@ -181,7 +186,7 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
             ? "Automatic installation is on. Turn this off to stop background checks and automatic installs."
             : "Check in the background. You can still check manually when this is off.";
         if ($("appUpdateAutoHelp").textContent !== checkHelp) $("appUpdateAutoHelp").textContent = checkHelp;
-        const checking = feedback === checkingMessage || state?.phase === "checking";
+        const checking = feedback === checkingMessage || state?.phase === "checking" || stillChecking;
         manual.setAttribute("aria-busy", String(manualChecking));
         manual.querySelector(".check-action-pending").hidden = !manualChecking;
         const status = feedback || (result ? `Update not installed. ${result}` : automaticOffer() && installWait ? installWait : checking ? checkingMessage
@@ -225,7 +230,7 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
         }
         if (!state?.supported || expected || manualOnly(state)) return;
         if (coordination) watchPeers();
-        if (["checking", "preparing", "restarting"].includes(state.phase)) scheduleTimer = setTimeout(() => void run("status"), 2500);
+        if (stillChecking || ["checking", "preparing", "restarting"].includes(state.phase)) scheduleTimer = setTimeout(() => void run("status"), 2500);
         else if (state.automatic) {
             // Older launchers do not advertise a deadline and still check daily.
             const delay = state.nextAutoCheckAt === undefined ? day : Math.max(1000, Math.min(day, state.nextAutoCheckAt - Date.now()));
@@ -282,6 +287,11 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
         if (openingStatusOnly) void readOpeningStatus();
         else if (statusRetryDelay) void run("status");
     }
+    // A check that is still running doesn't withdraw the offer this view shows; its answer does.
+    function adopt(next, background) {
+        stillChecking = background && next.phase === "checking" && state?.phase === "available" && next.installed === state.installed;
+        if (!stillChecking) state = next;
+    }
     async function run(action, fields, opening = false) {
         const background = ["status", "auto-check"].includes(action);
         if (busy && quiet && !background) { await settled; if (busy) return; }
@@ -311,7 +321,7 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
             if (generation !== lifetime) return;
             openingStatusOnly = false;
             statusRetryDelay = 0;
-            state = next;
+            adopt(next, quiet);
             if (state.candidate !== previousCandidate || changingPreferences) installWait = "";
             coordination ||= next.coordinated === true;
             panelVerified = true;
@@ -329,12 +339,12 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
             const keep = quiet && !opening && state && transportLost(error);
             if (error.expired) void followRestart();
             // Read back current state; never repeat a lost command.
-            if (!keep) { state = null; panelVerified = false; }
+            if (!keep) { state = null; panelVerified = false; stillChecking = false; }
             let readError = error;
             if (action !== "status") try {
                 const next = await post("status");
                 if (generation !== lifetime) return;
-                state = next; panelVerified = true;
+                adopt(next, keep); panelVerified = true;
             } catch (failure) { readError = failure; }
             if (generation !== lifetime) return;
             statusRetryDelay = (!state || quiet) && previouslyVerified && transportLost(readError)
@@ -421,7 +431,7 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
             || next.statusRevision <= (state.statusRevision ?? 0)) return;
         const changedPreference = next.automatic !== state.automatic;
         if (next.candidate !== state.candidate) success = result = feedback = installWait = "";
-        state = next;
+        state = next; stillChecking = false;
         render();
         if (changedPreference) schedule();
     }
@@ -436,7 +446,7 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
         void recover();
     }
     function considerInstall() {
-        if (!automaticOffer() || !panelVerified || busy || expected || Date.now() < nextAutomatic) return;
+        if (!automaticOffer() || stillChecking || !panelVerified || busy || expected || Date.now() < nextAutomatic) return;
         nextAutomatic = Date.now() + 5000;
         // Install from a view nobody is typing in; other views keep their edits.
         const hold = reason(true);
@@ -555,7 +565,7 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
     }
     async function apply(auto = false) {
         if (busy && quiet && !auto) await settled;
-        if (busy || expected || !panelVerified || !state?.supported || state.phase !== "available" || !sha(state.candidate)) return;
+        if (busy || expected || stillChecking || !panelVerified || !state?.supported || state.phase !== "available" || !sha(state.candidate)) return;
         success = "";
         const candidate = state.candidate;
         if (!uuid(runtimeId) || !sha(state.installed) || entry.origin !== location.origin || !asset(entry.pathname)) {
