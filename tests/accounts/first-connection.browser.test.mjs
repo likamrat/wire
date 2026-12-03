@@ -755,7 +755,7 @@ test(`Check this chat log ${kind} a saved large Work IQ result`, { timeout: 3000
     if (consecutive || anotherStep) {
         if (anotherStep) {
             await page.goto("about:blank"); await restart(); await page.goto(runtime.url); await ready(page); await navigateMain(page, "analyze");
-            const counted = page.locator("#activityList").getByRole("link", { name: /^Model tokens: prompt/ });
+            const counted = page.locator("#activityList").getByRole("link", { name: /^Model tokens: input/ });
             await expect(counted).toHaveCount(1); await expect.poll(() => tokenPairTotal(counted)).toBe(45);
         }
         const [after] = (await loadBoardState(context)).evidence;
@@ -1609,10 +1609,12 @@ async function tokenRecordChat(t, { repeatedSteering = false, twoRequestsInRound
         await refresh();
         const field = page.locator("#activityList").getByRole("link", { name: /^Model tokens:/ });
         if (total === "Unavailable") await expect(field).toHaveText("No verified token count for this prompt See why and what to check");
-        else await expect.poll(() => tokenPairTotal(field)).toBe(total);
+        else await expect(field.locator(".token-pair")).toBeVisible();
         await field.click();
         const reading = page.getByRole("dialog", { name: "Interaction" }).getByRole("region", { name: "Token usage" });
         await expect(reading).toBeVisible();
+        // The request totals sit in the folded breakdown; open it as a reader would.
+        if (await reading.locator("details.usage-details").count()) await reading.locator("details.usage-details > summary").click();
         if (total !== "Unavailable") assert.equal(await tokenPairTotal(reading.locator(".usage-headline")), total);
         const shown = (await reading.innerText()).replace(/\s+/g, " ");
         await page.locator("#closeContextSidebar").click();
@@ -1687,9 +1689,8 @@ test("Copilot's token records start on for a new source but stay unread until ap
 
     await later(20000);
     const counted = await tokens(11400);
-    assert.match(counted, /^Prompt tokens: Copilot doesn't report these Answer tokens: Copilot's usage file doesn't say which request wrote it .*Copilot's usage file lists each model request's tokens but not which request wrote the answer.*Input tokens 11,000 Output tokens 400 Across 2 model requests/);
-    await expect(page.locator("#activityList .usage-chip .usage-measures")).toHaveText("Prompt tokens: Copilot doesn't report these Answer tokens: Copilot's usage file doesn't say which request wrote it");
-    await expect(page.locator("#activityList .usage-chip-note")).toHaveText("2 model requests: 11,000 input, 400 output");
+    assert.match(counted, /Input tokens 11,000 Output tokens 400 Across 2 model requests/);
+    await expect(page.locator("#activityList .usage-chip .token-pair")).toHaveText("Input 1,500 (added) · Output 400");
     assert.match(counted, /counted from the Copilot app's own usage records/);
 
     await navigateMain(page, "settings"); await openSourceEditor(page);
@@ -2027,8 +2028,7 @@ test("a delegated charge cannot be credited to a prompt recorded the following d
     await dialog.getByRole("button", { name: "Count 1 interaction", exact: true }).click(); await expect(dialog).toContainText("Tokens counted");
     await dialog.getByRole("button", { name: "Close", exact: true }).click();
     assert.match(await tokens(12300), /Input tokens 11,800 Output tokens 500 Across 3 model requests, including 1 by a sub-agent, counted from the Copilot app's own usage records/);
-    await expect(page.locator("#activityList .usage-chip .usage-measures")).toHaveText("Prompt tokens: Copilot doesn't report these Answer tokens: Copilot's usage file doesn't say which request wrote it");
-    await expect(page.locator("#activityList .usage-chip-note")).toHaveText("3 model requests, 1 by a sub-agent: 11,800 input, 500 output");
+    await expect(page.locator("#activityList .usage-chip .token-pair")).toHaveText("Input 2,300 (added) · Output 500");
     setChargeTime(previousDay); await later(40000);
     assert.ok((await tokens("Unavailable")).includes(reason));
     const [after] = (await loadBoardState(context)).evidence;
@@ -2586,9 +2586,10 @@ test("each approved source shows Running or Paused with its own switch; a found 
     await tokens.click(); await ready(page);
     await expect(page.locator("#activityList .request-row")).toHaveCount(1);
     await expect(page.locator("#activityList .request-row")).toContainText("Read the invented CLI schedule.");
-    const counted = page.locator("#activityList").getByRole("link", { name: /^Model tokens: prompt/ });
-    await expect(counted).toHaveCount(1); await expect.poll(() => tokenPairTotal(counted)).toBe(43);
-    await page.goBack(); await ready(page);
+    const counted = page.locator("#activityList").getByRole("link", { name: /^Model tokens: input/ });
+    await expect(counted).toHaveCount(1); await counted.click();
+    await expect.poll(() => tokenPairTotal(page.locator("[data-reader-section=usage] .usage-headline"))).toBe(43);
+    await page.locator("#closeContextSidebar").click(); await page.goBack(); await ready(page);
     await expect(windows.locator(".source-run-state")).toHaveText("Collection paused");
 });
 for (const observed of ["while Copilot writes", "read once", "after another exchange's delayed receipt", "after a shared run's earlier receipt", "after another prompt's later turn"]) test(`Model tokens shows a response in progress only from entries Copilot adds to that response (${observed})`, { timeout: 45000 }, async t => {

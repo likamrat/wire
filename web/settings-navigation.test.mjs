@@ -128,3 +128,10 @@ test("old Help addresses open the corresponding topic, not a setting", () => {
         assert.deepEqual(model.resolve({ section: "troubleshooting", setting }), { view: "help", section, warning: "" });
     }
 });
+
+test("every Settings search result names a complete setting, not a phrase cut before its value", () => {
+    const model = createSettingsNavigation(createLocalSearch());
+    const dangling = /\b(to|for|of|in|on|at|by|with|from|the|a|an|and|or)$/i;
+    for (const entry of model.entries) assert.doesNotMatch(entry.title.trim(), dangling, `${entry.id}: "${entry.title}"`);
+    assert.ok(model.find("Open Guide to").some(entry => entry.id === "guide-start" && entry.title === "First Guide topic"));
+});

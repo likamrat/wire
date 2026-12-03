@@ -56,6 +56,9 @@ test("sidebar Help reads topics and returns to the exact workspace without chang
     await expect(page).toHaveURL(/\/help\?topic=updates$/);
     await page.reload();
     await expect(page.locator("#wireHelpView").getByText("Check restart status", { exact: true })).toBeVisible();
+    await page.goto(new URL("/help?topic=tokens", runtime.url).href);
+    await expect(page.getByRole("heading", { level: 2, name: "How to read token numbers" })).toBeVisible();
+    await expect(page).toHaveURL(/\/help\?topic=tokens$/);
     await expect(page.locator("#wireHelpView").getByText(/^Back to /)).toHaveCount(0);
     await page.goto(new URL("/settings?section=troubleshooting&setting=activity-counts", runtime.url).href);
     await expect(page.locator("#help-counts")).toBeVisible();

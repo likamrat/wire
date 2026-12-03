@@ -296,10 +296,10 @@ test("capture documentation through the normal renderer with isolated light-them
         await capture("interaction", { region: "workspace", pad: 0,
             hover: { target: outcome.locator('[data-icon-role="forward"]'), tooltip: "View call details" } });
         // The same card's Model tokens opens the reader at its token breakdown.
-        const tokens = card.getByRole("link", { name: /^Model tokens: prompt tokens, Copilot doesn't report these; answer tokens, 680\. 2 model requests: 29,300 input, 800 output/ });
+        const tokens = card.getByRole("link", { name: /^Model tokens: input 6,100 added, output 800\./ });
         await tokens.click();
         const usage = page.locator('#contextSidebar [data-reader-section="usage"]');
-        await expect(usage).toContainText("29,300");
+        await expect(usage).toContainText("6,100");
         await usage.evaluate(n => n.closest("#contextSidebarBody").scrollTo({ top: n.offsetTop - 8, behavior: "instant" }));
         await card.evaluate(n => scrollBy(0, n.getBoundingClientRect().top - document.querySelector(".app-header").getBoundingClientRect().bottom - 64));
         await capture("interaction-tokens", { region: "workspace", pad: 0, height: 680 });

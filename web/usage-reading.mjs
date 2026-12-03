@@ -1,15 +1,22 @@
-export function createUsageReading({ firstUsageDays, tokenKinds, usageSummary, usageQuestions, usageThresholds, usageTools, modelName }) {
+export function createUsageReading({ firstUsageDays, tokenKinds, usageSummary, usageQuestions, usageThresholds, usageTools, modelName, addedSources }) {
 const number = new Intl.NumberFormat().format;
-const names = { freshInput: "Not cached", cacheRead: "Read from cache", cacheWrite: "Written to cache" };
+const names = { freshInput: "Added, not cached", cacheRead: "Re-read", cacheWrite: "Added, written to cache" };
 // Label-then-value pairs share the card's fact rhythm; no glyph separates them.
-function tokenPair(el, input, output, { labels = ["Input", "Output"], className = "" } = {}) {
-    const line = el("span", ("token-pair " + className).trim());
+function tokenPair(el, input, output, { labels = ["Input", "Output"], className = "", inputNote = "", separator = "" } = {}) {
+    const line = el("span", ("token-pair " + className + (separator ? " token-pair-joined" : "")).trim());
     for (const [i, [label, value]] of [[labels[0], input], [labels[1], output]].entries()) {
         const unit = el("span", "token-pair-unit"), known = typeof value === "number";
         unit.append(el("span", "token-pair-label", label), " ", el("span", known ? "token-pair-value" : "token-pair-value token-pair-missing", known ? number(value) : value));
-        line.append(...(i ? [" ", unit] : [unit]));
+        if (!i && inputNote) unit.append(" ", el("span", "token-pair-note", inputNote));
+        line.append(...(i ? [separator ? ` ${separator} ` : " ", unit] : [unit]));
     }
     return line;
+}
+// The card's one line: added input when Copilot's records separate it, otherwise the plain total.
+function cardTokens(el, u) {
+    const f = u.fresh;
+    return f ? tokenPair(el, f.input, u.tokens.output, { inputNote: f.upperBound ? "(added, at most)" : "(added)", separator: "·" })
+        : tokenPair(el, u.total - u.tokens.output, u.tokens.output, { separator: "·" });
 }
 function questionControls(doc, prefix, change, { filters = false } = {}) {
     const host = doc.createElement("div"), controls = new Map();
@@ -38,42 +45,7 @@ function questionControls(doc, prefix, change, { filters = false } = {}) {
     }
     sync(); return { host, sync };
 }
-// Copilot meters whole model requests. No recorded count measures the prompt alone, and only
-// the request that wrote the final answer measures the answer. Card and reader share this reading.
-function promptAnswer(scenario) {
-    const u = scenario.usage, n = u.steps.length, index = scenario.usageBasis === "copilot-usage-index";
-    return {
-        requests: `${number(n)} model ${n === 1 ? "request" : "requests"}`,
-        // Card lines name the measure and, when it's missing, why in a few words.
-        cardPrompt: "Copilot doesn't report these",
-        cardAnswer: u.answer ? u.answer.output : scenario.usageUnfinished ? "none, the exchange stopped before an answer"
-            : index ? "Copilot's usage file doesn't say which request wrote it" : "the saved history doesn't show which request wrote it",
-        answerShort: u.answer ? "the output of the model request that wrote the final answer." : scenario.usageUnfinished ? "none, because the exchange stopped before a final answer."
-            : "not identified, so there's no answer count.",
-        // Each limitation keeps what happened, why and what the person can do apart (docs/design.md#problem-messages).
-        promptLimit: { what: "Copilot doesn't report how many tokens this prompt used by itself.",
-            why: "It counts tokens per model request, and each request re-reads the conversation so far, instructions and tool results.",
-            next: "No setting or check can add a prompt count. Prompt size on the card shows how long the prompt is." },
-        answerLimit: u.answer ? null : scenario.usageUnfinished
-            ? { what: "This exchange stopped before a final answer, so there's no answer to count.", why: null,
-                next: "Nothing in WIRE can add one. The totals below cover every model request it made." }
-            : index ? { what: "WIRE can't tell which model request wrote this answer, so there's no answer count.",
-                why: "Copilot's usage file lists each model request's tokens but not which request wrote the answer.",
-                next: "Nothing in WIRE can add it. The request totals below are complete." }
-            : { what: "WIRE can't tell which model request wrote this answer, so there's no answer count.",
-                why: "The saved chat history doesn't link the final answer to one model request.",
-                next: "WIRE identifies it only if the chat history it reads links the final answer to its request. The request totals below are complete." },
-        answerNote: u.answer ? "Answer tokens are the output of the one model request that wrote the final answer." : null,
-    };
-}function cardTokens(el, t) {
-    const lines = el("span", "usage-measures");
-    for (const [label, value] of [["Prompt tokens", t.cardPrompt], ["Answer tokens", t.cardAnswer]]) {
-        const line = el("span", "token-pair-unit usage-measure"), known = typeof value === "number";
-        line.append(el("span", "token-pair-label", label + ":"), " ", el("span", known ? "token-pair-value" : "usage-measure-limit", known ? number(value) : value));
-        lines.append(line, " ");
-    }
-    return lines;
-}function textSize(bytes) {
+function textSize(bytes) {
     if (bytes === 0) return "0 bytes";
     const estimate = Math.round(bytes / 4);
     const tokens = estimate === 0 ? "<1 token" : `~${number(estimate)} ${estimate === 1 ? "token" : "tokens"}`;
@@ -98,7 +70,7 @@ function unrecordedReason(scenario, formatTime) {
     const saved = Number.isFinite(Date.parse(scenario.capturedAt)) ? ` on ${formatTime(scenario.capturedAt)}` : "";
     return `WIRE saved this interaction${saved} with no model token records and no reason. Either WIRE read it before it counted tokens, or the chat log had no per-request token records for it, as in older Copilot versions.`;
 }
-function usageReading(el, host, scenario, formatTime, callLabel, resolveName = modelName, problem = null) {
+function usageReading(el, host, scenario, formatTime, callLabel, resolveName = modelName, problem = null, helpLink = null) {
     // The reader passes the shared problem-message shape; other callers get the same parts as plain text.
     const limit = (parts, tone = "neutral") => problem ? problem({ ...parts, tone })
         : el("p", "usage-context", [parts.what, parts.why, parts.next].filter(Boolean).join(" "));
@@ -144,15 +116,33 @@ function usageReading(el, host, scenario, formatTime, callLabel, resolveName = m
             host.append(message);
         }
     } else {
-        const k = scenario.usageSubagentCalls, t = promptAnswer(scenario);
-        const primary = el("p", "usage-prompt-answer");
-        primary.append(cardTokens(el, t));
-        host.append(primary, limit(t.promptLimit), ...(t.answerLimit ? [limit(t.answerLimit)] : [el("p", "usage-context", t.answerNote)]),
-            el("h3", "usage-processing-heading", "All model requests for this prompt"));
+        const n = u.steps.length, requests = `${number(n)} model ${n === 1 ? "request" : "requests"}`, k = scenario.usageSubagentCalls;
+        const f = u.fresh, src = addedSources?.(u, tools), out = u.tokens.output, tokens = v => `${number(v)} ${v === 1 ? "token" : "tokens"}`;
+        // Answer first: what was added and from where, why the rest isn't counted, then the output.
+        const lead = el("div", "usage-explained");
+        if (f && src) {
+            lead.append(el("p", "usage-lead", `${f.upperBound ? "At most " : ""}${tokens(f.input)} of input were added for this prompt:`));
+            const parts = el("ul", "usage-sources");
+            for (const [label, value] of [["Your message and Copilot's setup", src.message], ...src.tools.map(t => [`${t.tool} results`, t.tokens]),
+                ...(src.earlier ? [["Copilot's own earlier replies in this answer", src.earlier]] : []),
+                ...(src.other ? [["Other tools and context", src.other]] : [])]) {
+                const item = el("li"); item.append(el("span", "", label + ": "), el("span", "token-pair-value", number(value))); parts.append(item);
+            }
+            lead.append(parts);
+            if (f.upperBound) lead.append(el("p", "", "Copilot sent some earlier conversation again without reusing what it had already read, so this figure is a maximum."));
+            lead.append(el("p", "", n === 1 ? `Copilot called the model once and re-read ${tokens(f.reread)} it had already processed. Those aren't added.`
+                : `Copilot called the model ${number(n)} times and re-read the conversation each time: ${tokens(f.reread)}, not added.`));
+        } else lead.append(el("p", "usage-lead", `${tokens(u.total - out)} of input in total across ${requests}. Copilot's records for this prompt don't separate what was added from what was re-read.`));
+        lead.append(el("p", "", u.answer ? `Output: ${tokens(out)}. Final answer ${number(u.answer.output)}, working steps ${number(out - u.answer.output)}.`
+            : scenario.usageUnfinished ? `Output: ${tokens(out)}. This exchange stopped before a final answer.` : `Output: ${tokens(out)}.`));
+        const guide = helpLink?.("How to read token numbers");
+        if (guide) lead.append(guide);
+        host.append(lead);
+        const details = el("details", "usage-details"), summary = el("summary", "", "Details by token type and model request");
+        details.append(summary); host.append(details); host = details;
         renderModelCounts(el, host, u, scenario.usageBasis === "copilot-usage-index"
-            ? `Across ${t.requests}${k ? `, including ${number(k)} by ${k === 1 ? "a sub-agent" : "sub-agents"}` : ""}, counted from the Copilot app's own usage records.`
-            : `Across ${t.requests} recorded in this chat's log.`);
-        host.append(el("p", "usage-context", "Each request's input includes everything it re-read, so these totals measure the work behind the response, not the prompt or the answer."));
+            ? `Across ${requests}${k ? `, including ${number(k)} by ${k === 1 ? "a sub-agent" : "sub-agents"}` : ""}, counted from the Copilot app's own usage records.`
+            : `Across ${requests} recorded in this chat's log.`, scenario.usageUnfinished);
     }
     host.classList.add("usage-reading");
     if (tools.length && (sized.length !== 1 || tools.length !== 1)) {
@@ -173,7 +163,7 @@ function usageReading(el, host, scenario, formatTime, callLabel, resolveName = m
     }
     host.append(el("h3", "", u && sized.length ? "Model receipts and tool completions" : u ? "Model receipts" : "Tool completions"), timeline);
 }
-function renderModelCounts(el, host, u, scope) {
+function renderModelCounts(el, host, u, scope, unfinished = false) {
     const input = u.total - u.tokens.output;
     const headline = el("p", "usage-headline");
     headline.append(tokenPair(el, input, u.tokens.output, { labels: ["Input tokens", "Output tokens"] }));
@@ -183,11 +173,14 @@ function renderModelCounts(el, host, u, scope) {
     const body = table.createTBody();
     const row = (label, value, cls) => {
         const tr = body.insertRow(); tr.className = cls;
-        tr.append(el("th", "", label), el("td", "", value === null ? "Not recorded" : number(value)));
+        tr.append(el("th", "", label), el("td", "", value === null ? "Not recorded" : typeof value === "string" ? value : number(value)));
     };
     row("Input", input, "usage-group");
-    for (const key of tokenKinds.filter(k => k !== "output")) row(names[key], u.tokens[key], "usage-part");
+    for (const key of ["freshInput", "cacheWrite", "cacheRead"]) row(names[key], u.tokens[key], "usage-part");
     row("Output", u.tokens.output, "usage-group");
+    // The answer is one request's output; a stopped exchange has none, and an unlinked one isn't shown as a guess.
+    if (u.answer) row("Of which the final answer", u.answer.output, "usage-part usage-answer");
+    else if (unfinished) row("Of which the final answer", "None, it stopped before answering", "usage-part usage-answer");
     host.append(table);
 }
 function modelLabel(el, tag, id, resolveName) {
@@ -255,5 +248,5 @@ function usageCalendar(scenarios,rows,identity,dayOf) {
     }
     return {range,days:[...days.values()].sort((a,b) => (b.date ?? "").localeCompare(a.date ?? ""))};
 }
-return { usageReading, tokenPair, cardTokens, promptAnswer, toolTokenFields, modelShareReading, usageCalendar, usageSummary, questionControls };
+return { usageReading, tokenPair, cardTokens, toolTokenFields, modelShareReading, usageCalendar, usageSummary, questionControls };
 }

@@ -242,9 +242,10 @@ sender WIRE couldn't read are counted on their own, as **WIRE couldn't read the
 sender**. **View ranked interactions** opens the exact included records,
 including ones without a verified count. Recorded zero is not missing usage.
 Nothing estimates unrecorded tokens or billed spend.
-Each interaction's count adds up all its model requests, including the
-conversation, instructions and tool results each request re-read, so it's the
-work behind the response, not the size of the prompt or the answer.
+Report totals are input and output across model requests: each request's
+input includes the conversation, instructions and tool results it re-read, so
+they show the work behind the response. Analyze cards show the input Copilot
+added for each prompt instead.
 JSON-only token overviews need an updated WIRE reader. To read the full result
 with older software, include HTML or PDF in **Formats** and open that saved file.
 
@@ -560,9 +561,10 @@ multiplied.
 and Agent prompts, it shows each period's median size of complete original
 prompts in bytes, how many were measured, and the change in bytes. If either
 period has no measured prompt for that sender, the change is **Not
-comparable**. A prompt whose sender WIRE couldn't read isn't in this table.
+comparable**. Prompts whose sender WIRE couldn't read aren't in this table; a
+line below it gives how many there are in each period.
 
-![Compare's Prompt size: the Human median is 46 bytes in Baseline and 61 bytes in Selected, +15 bytes. The Agent median is 38 bytes in Baseline and 47 bytes in Selected, +9 bytes.](images/compare-prompt-size.png)
+![Compare's Prompt size: the Human median is 46 bytes in Baseline and 61 bytes in Selected, +15 bytes. The Agent median is 38 bytes in Baseline and 47 bytes in Selected, +9 bytes. Below, WIRE couldn't read who sent 0 baseline and 1 selected prompt.](images/compare-prompt-size.png)
 
 ### Report on a comparison
 

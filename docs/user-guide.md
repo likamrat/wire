@@ -398,9 +398,9 @@ a tool request without showing where the interaction ended, WIRE explains why
 it can't save a total.
 
 Choose **Most tokens** in **Sort** above the Analyze list to put the largest
-total first: all input, including re-read text, plus output. Interactions
-without a token count come last. The card shows only the added input and the
-output; see [How to read token numbers](#how-to-read-token-numbers).
+total across all model requests first. Interactions without a token count come
+last. Each card shows the input Copilot added and its output; see
+[How to read token numbers](#how-to-read-token-numbers).
 In **Response models**, choose **Token share** to compare each model's share
 of the recorded tokens. Select a model to see only the interactions with token
 counts for that model. **Interactions** also includes uses without token counts.
@@ -424,7 +424,7 @@ and **Filters** apply to Results and stay out of the Guide.
 - **Results** or browser Back returns to the same filtered results and reading
   position.
 
-**Settings > Analyze > Open Guide to** chooses whether the Guide opens at
+**Settings > Analyze > First Guide topic** chooses whether the Guide opens at
 recorded outcomes (the default) or the last topic read in this tab. This
 preference doesn't change the charts.
 
@@ -461,7 +461,7 @@ workiq-fetch**. In this example, the first mail fetch timed out and the second c
 The card shows the recorded reason under **Problem**; the reader adds WIRE's
 interpretation of the timeout.
 
-![An interaction card with a 747-character prompt, model tokens with a 680-token answer, prompt tokens not reported by Copilot, and the timeout for call 1 under Open Call #1 · workiq-fetch. The reader shows the recorded reason, WIRE's interpretation and the completed call 2.](images/interaction.png)
+![An interaction card with a 747-character prompt, model tokens of 6,100 added input and 800 output, and the timeout for call 1 under Open Call #1 · workiq-fetch. The reader shows the recorded reason, WIRE's interpretation and the completed call 2.](images/interaction.png)
 
 ### Calls and results
 
@@ -532,21 +532,35 @@ does not restore previously omitted replies.
 
 ### Tokens and returned text
 
-Alongside **Tools** and **Targets**, **Model tokens** shows how much new text
-the model read and how much it wrote for this prompt, for example
-`Input 12,350 (added) · Output 950`. Select it, or choose **Tokens** in the
-reader, for where the added tokens came from, how much was re-read, and the
-final answer apart from Copilot's working steps.
-[How to read token numbers](#how-to-read-token-numbers) explains each number.
+Alongside **Tools** and **Targets**, **Model tokens** shows one line, for
+example `Input 6,100 (added) · Output 800`.
 
-Chat-log counts don't include sub-agent requests; counts from the Copilot
-app's usage records include them and say how many.
+- **Input (added)** is what Copilot read for the first time while answering
+  this prompt: your message, Work IQ results, its own earlier replies and other
+  context. Text it re-read isn't added; see
+  [How to read token numbers](#how-to-read-token-numbers).
+- **Input (added, at most)** is the most Copilot could have added while
+  answering. It sent some earlier conversation again, so the exact amount
+  isn't known.
+- **Input** without **(added)** means Copilot's records for that prompt don't
+  separate new input from re-reads, so the card shows the total.
+- **Output** is everything Copilot wrote, including its working steps.
+
+Select **See how these were counted** on the card, or choose **Tokens** in the
+reader. The reader lists where the added input came from, with an amount for
+your message, each Work IQ tool's results and Copilot's other steps. It then
+gives how many times Copilot called the model and how much it re-read, and
+splits the output into the final answer and working steps when the answer's
+request is known. **How to read token numbers** opens the Help topic. Below,
+**Details by token type and model request** opens the full table and each
+request.
 
 The card can also show **Response in progress**, **No count yet** or
 **No verified token count for this prompt**. Hover or focus the value for its
-meaning, or select it for the known reason.
+meaning, and select it for the known reason.
 
-![The card's Model tokens shows Prompt tokens: Copilot doesn't report these and Answer tokens: 680, with 2 model requests: 29,300 input, 800 output below. Beside it, the reader's Token usage repeats the prompt and answer counts, then the input not cached, read from cache and written to cache across both requests, and each request with the final answer marked.](images/interaction-tokens.png)
+![The card's Model tokens shows Input 6,100 (added) · Output 800. Beside it, the reader's Token usage lists the added input by source, the model calls and re-read tokens, the output split into final answer and working steps, and a link to How to read token numbers.](images/interaction-tokens.png)
+
 
 **Response in progress** means WIRE saw Copilot writing the response when it
 last checked; WIRE checks its token count after the response ends. Finished
@@ -600,10 +614,11 @@ for each call, and WIRE adds them up for the prompt.
 Each call reads everything so far, so most of its input is text the model has
 already seen. WIRE splits the input in two:
 
-- **Added** is text read for the first time while answering this prompt:
-  your message and Copilot's setup on the first call, each tool's results,
-  Copilot's own earlier output passed to the next call, and other new context.
-  The reader shows each part, with a Work IQ tool's results under that tool.
+- **Added** is text read for the first time while answering this prompt. The
+  reader lists it as **Your message and Copilot's setup** (the first call),
+  one line per Work IQ tool such as **workiq-fetch results**, **Copilot's own
+  earlier replies in this answer**, passed to the next call, and **Other tools
+  and context**.
 - **Re-read** is the conversation, instructions and earlier results that the
   model reads again on each call. It isn't counted as added. In a chat with
   earlier prompts, those earlier turns are re-read too.
@@ -626,10 +641,13 @@ The card shows `Input 12,350 (added) · Output 950`. The total input was 33,500
 tokens, most of it re-read. The final answer is 600 of the 950 output tokens;
 the other 350 are working steps.
 
-**(added, at most)** means Copilot had to send older context again, for example
-after it expired from the cache. That resent text is counted as added, so the
-real added amount can be lower. If Copilot didn't record the cache details,
-WIRE shows the total input instead and says so.
+**(added, at most)** means Copilot sent some earlier conversation again without
+reusing what it had already read, for example after it expired from the cache
+or with a model that doesn't cache. That text is counted as added, so the
+number is the most Copilot could have added and the exact amount isn't known.
+WIRE checks this on the main chat's calls only, because a sub-agent keeps its
+own cache. If Copilot didn't record the cache details, the card shows plain
+**Input** with the total, and the reader says so.
 
 ### Prompt sender
 
@@ -844,7 +862,7 @@ series hidden in the chart.
 | --- | --- |
 | Tool usage | **Interactions %** shows the share of matching interactions that used a tool at least once (its reach). **Calls %** shows the tool's share of matching calls; **Calls** shows the count. Several tools can reach the same interaction. |
 | Prompt authors | Matching originating interactions, split into Human prompts and Agent prompts. A prompt whose sender WIRE couldn't read still counts in the total and is named as a WIRE problem, not a third row. |
-| Prompt size | Each sender's median prompt size per day, in **kB** or **Characters**. Each original prompt counts once, on its first matching call date in the period. Only complete prompts count toward the median; the coverage line counts partial, unmeasured and no-new-message prompts separately. A prompt whose sender WIRE couldn't read isn't in this chart or its coverage. Prompt size isn't available in **Compare measures**. |
+| Prompt size | Each sender's median prompt size per day, in **kB** or **Characters**. Each original prompt counts once, on its first matching call date in the period. Only complete prompts count toward the median; the coverage line counts partial, unmeasured and no-new-message prompts separately. A prompt whose sender WIRE couldn't read isn't in this chart; the coverage line says how many there are. Prompt size isn't available in **Compare measures**. |
 | Tool calls | Matching tool calls per day. **Share within week** uses the matching calls in that calendar week within the selected dates. Point context names that week and denominator; a short rule along the date axis marks partial weeks. |
 | Services | Matching calls involving each service, as a share of all matching calls. One call can involve several services, so shares can overlap. Missing service detail and preparation calls remain separate. |
 | Errors & failures | Matching interactions with a failed call or recorded application/API error, as a share of all matching interactions. Unknown call outcomes are separate; a tool can complete while its result contains an error. |

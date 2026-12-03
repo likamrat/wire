@@ -6901,16 +6901,15 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             const offersCheck = () => !u && !progress && sourceCollection.copilotOnly && Boolean(collectionSettings?.chatLogControl(scenario)?.label);
             const check = offersCheck();
             const link = open(label, "usage", target, "card-evidence-link usage-chip" + (u ? "" : progress ? " usage-pending" : " usage-missing"));
-            const k = scenario.usageSubagentCalls, t = u && assessmentFactories.promptAnswer(scenario);
-            // The prompt/answer pair leads; the summed work of every model request stays a labeled secondary line.
-            const processing = u && `${t.requests}${scenario.usageBasis === "copilot-usage-index" && k ? `, ${count(k)} by ${k === 1 ? "a sub-agent" : "sub-agents"}` : ""}: ${count(input)} input, ${count(u.tokens.output)} output`;
-            const help = u ? `Model tokens for this prompt\nPrompt tokens: Copilot counts tokens per model request, not per prompt, so there's no prompt count.\nAnswer tokens: ${t.answerShort}\nThe line below adds up all model requests behind this response, mostly re-read context. Select for details.`
+            const help = u ? (u.fresh?.upperBound ? `Model tokens for this prompt\nInput (added, at most) is the most Copilot could have added while answering. It sent some earlier conversation again, so the exact amount isn't known. Output is everything it wrote. Select to see where they came from.`
+                : u.fresh ? `Model tokens for this prompt\nInput (added) is what Copilot read for the first time while answering, not the conversation it re-read. Output is everything it wrote. Select to see where they came from.`
+                : `Model tokens for this prompt\nInput is everything Copilot read across its model requests, including what it re-read. Output is everything it wrote. Select for details.`)
                 : writing ? `Response in progress\nWIRE saw Copilot writing this response at ${clock}, when it last checked. WIRE checks its token count after the response ends.`
                 : seen ? `No count yet\nWIRE last saw Copilot writing this response at ${clock} and hasn't seen it end. There's no token count to show yet.`
                 : "No verified token count\nWIRE couldn't verify the model token total for this prompt. This is not a measured zero. Select to see why.";
             // Say what opening the reader shows; an unlabeled arrow doesn't.
             const next = u ? "See how these were counted" : progress ? "See details" : check ? "See why and what to check" : "See why";
-            link.setAttribute("aria-label", u ? `Model tokens: prompt tokens, ${t.cardPrompt}; answer tokens, ${typeof t.cardAnswer === "number" ? count(t.cardAnswer) : t.cardAnswer}. ${processing}. ${next}`
+            link.setAttribute("aria-label", u ? `Model tokens: input ${count(u.fresh ? u.fresh.input : input)}${u.fresh ? u.fresh.upperBound ? " added, at most" : " added" : ""}, output ${count(u.tokens.output)}. ${next}`
                 : `Model tokens: ${label}. ${next}`);
             link.setAttribute("aria-description", help);
             const action = el("span", "usage-chip-line usage-chip-action"), actionText = el("span", "", next);
@@ -6923,9 +6922,11 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 return true;
             });
             const body = el("span", "usage-chip-body");
-            const pair = u && assessmentFactories.cardTokens(el, t);
-            if (u) body.append(pair,
-                " ", el("span", "usage-chip-note", processing), " ", action);
+            if (u) {
+                const line = el("span", "usage-chip-line");
+                line.append(assessmentFactories.cardTokens(el, u));
+                body.append(line, " ", action);
+            }
             else body.append(el("span", "usage-chip-status", label), " ", action);
             link.replaceChildren(body);
             ux.tooltip(link, help, { tone: "chart" });
@@ -7268,7 +7269,12 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const selectedScenario = context.groups.find(group => group.relation === "selected").scenario;
         const selectedOrdinals = requestContext.actionOrdinals(selectedScenario);
         assessmentFactories.usageReading(el, usageSection.body, selectedScenario, at => time.formatTime(at, workspaceState.scope.timeContext),
-            call => results.callLabel(selectedOrdinals.get(call)), screenModelName, ux.problemMessage);
+            call => results.callLabel(selectedOrdinals.get(call)), screenModelName, ux.problemMessage, label => {
+                const link = el("a", "text-link usage-help-link", label);
+                link.href = "/help?topic=tokens"; link.append(ux.icon("forward"));
+                link.addEventListener("click", event => openHelpTopic("tokens", event));
+                return link;
+            });
         if (sourceCollection.copilotOnly && collectionSettings) {
             const help = el("p", "usage-context");
             help.id = "readerChatCountHelp";
@@ -11844,6 +11850,13 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     });
     $("checkActivity").addEventListener("click", checkActivity);
     $("settingsGeneralBack").onclick = () => { if (!$("settingsGeneralBack").hidden && !appUpdate?.locked()) history.back(); };
+    // Open a Help topic in place, like the Help sidebar's own links; modified clicks keep the browser's behavior.
+    function openHelpTopic(section, event) {
+        if (event && (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)) return;
+        event?.preventDefault();
+        if (!api.publicationToken()) { navigateAccessShell("help"); return; }
+        navigate({ view: "help", section, analysisQuery: null });
+    }
     function renderWireHelp() {
         const topic = workspaceState.route.section || "reports";
         for (const article of $("wireHelpView").querySelectorAll("[data-help-article]")) article.hidden = article.dataset.helpArticle !== topic;
