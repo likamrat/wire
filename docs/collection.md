@@ -340,7 +340,11 @@ then read up to 144 MiB (`LARGE_LINE_LIMITS.cycleBytes`), enough to read back
 over the call's `postToolUse` hook, which holds the same result, to its start.
 Memory stays at one 1 MiB piece, and nothing else is read in that cycle. An
 entry over 64 MiB still leaves the call without a recorded result, and its card
-says so.
+says so. If a cycle that read a large entry whole fails for that chat, the next
+cycle reads from the same position under the ordinary limits, so a failure can't
+make WIRE reread the same entry every cycle. **Check chats for missing calls**
+still can't check a chat over the 64 MiB history window to its start; it reports
+the call as not read to the end (`read-budget`).
 
 When the person stops a request, Copilot writes an `abort` event instead of a
 completion. WIRE keeps the main request's abort, with only its short reason code

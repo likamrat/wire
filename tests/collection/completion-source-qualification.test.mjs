@@ -24,7 +24,7 @@ import { createRecordedResults } from "../../web/recorded-results.mjs";
 import { usageMembers } from "../../lib/interaction-usage.mjs";
 import { usageCharges } from "../../lib/usage-receipts.mjs";
 import { loadHistoryChecks, saveHistoryChecks } from "../../lib/history-checks.mjs";
-import { describeRecollection } from "../../web/recollection-flow.mjs";
+import { describeRecollection, RECOLLECTION_STEP_LIMITS } from "../../web/recollection-flow.mjs";
 
 const sourceId = "22222222-2222-4222-8222-222222222222";
 const budgets = { maxInputBytes: TAIL_LIMITS.chunkBytes, maxOutputBytes: 16384 };
@@ -289,26 +289,43 @@ test("Check chats for missing calls reads an app chat's saved calls past 32 MiB 
     assert.deepEqual((await loadBoardState(app.context)).evidence.flatMap(r => r.toolCalls)[0], collected);
 });
 
-test("a Work IQ connector result over 24 MiB keeps its outcome in collection, and Check chats for missing calls restores an older gap", { timeout: 120000 }, async t => {
-    // About 26 MiB each for the postToolUse hook and the completion, as Copilot writes a large blob result.
+// The postToolUse hook and the completion each hold the result twice, as Copilot writes a large blob result:
+// about 26, 40 and 60 MiB per entry. Build found the 40 MiB case rereading 84 MiB every cycle without progress.
+for (const mib of [13, 20, 30]) test(`a Work IQ connector result of ${2 * mib} MiB keeps its outcome in collection in bounded cycles, and Check chats for missing calls restores an older gap or says why it can't`, { timeout: 180000 }, async t => {
     const source = sourceEvents({ server: "cc-invented" });
-    const payload = "EXCLUDED_BODY_" + "x".repeat(13 * 1024 ** 2);
+    const payload = "EXCLUDED_BODY_" + "x".repeat(mib * 1024 ** 2);
     source.hooks[4].data.input.toolResult = { content: payload, detailedContent: payload };
     source.completion.data = { ...source.completion.data, result: { content: payload, detailedContent: payload } };
-    assert.ok(JSON.stringify(source.completion).length > 24 * 1024 ** 2 && JSON.stringify(source.hooks[4]).length > 24 * 1024 ** 2);
+    const entryBytes = JSON.stringify(source.completion).length;
+    assert.ok(entryBytes > 24 * 1024 ** 2 && entryBytes < LARGE_LINE_LIMITS.entryBytes && JSON.stringify(source.hooks[4]).length > 24 * 1024 ** 2);
     const late = source.events.splice(source.events.indexOf(source.hooks[4]));
     const app = await installation(t, source, { managed: true });
     assert.equal((await finish(app)).call.reportedOutcome, "unknown");
     await fs.appendFile(app.file, encoded(late));
-    let result;
+    // Each cycle reads at most its bound, and every cycle makes progress until the chat is read to its end.
+    let result, backlog = Infinity;
+    const cycles = [];
     for (let n = 0; n < 8 && (result = await app.collector.collectNow()).metrics.backlogBytes; n++) {
-        assert.ok(result.metrics.lastBytesRead <= LARGE_LINE_LIMITS.cycleBytes);
+        cycles.push([result.metrics.lastBytesRead, result.metrics.backlogBytes]);
+        assert.ok(result.metrics.lastBytesRead <= LARGE_LINE_LIMITS.cycleBytes, JSON.stringify(cycles));
+        assert.ok(result.metrics.backlogBytes < backlog, `Each cycle must make progress: ${JSON.stringify(cycles)}`);
+        backlog = result.metrics.backlogBytes;
     }
-    assert.equal(result.metrics.backlogBytes, 0);
+    assert.equal(result.metrics.backlogBytes, 0, JSON.stringify(cycles));
     const state = await loadBoardState(app.context), [collected] = state.evidence.flatMap(record => record.toolCalls);
     assert.deepEqual([collected.reportedOutcome, collected.completionEventId, collected.durationMs], ["succeeded", "completion", 2021]);
     assert.doesNotMatch(JSON.stringify(state.evidence), /EXCLUDED_BODY_/);
-    const { preview, result: confirmed } = await previewSavedCalls(app, collected, { confirm: true });
+    const fitsCheck = (await fs.stat(app.file)).size <= TAIL_LIMITS.initialFileBytes;
+    const { preview, steps, result: confirmed } = await previewSavedCalls(app, collected, { confirm: fitsCheck });
+    // Each reading step stays within what the Check chats page accepts.
+    assert.ok(LARGE_LINE_LIMITS.cycleBytes <= RECOLLECTION_STEP_LIMITS.stepBytes);
+    for (const step of steps) assert.ok(step.bytesRead <= RECOLLECTION_STEP_LIMITS.stepBytes
+        && step.totalBytesRead <= RECOLLECTION_STEP_LIMITS.totalBytes, JSON.stringify(steps));
+    if (!fitsCheck) {
+        // A chat over the 64 MiB history window can't be checked to its start; the check says so instead of failing.
+        assert.deepEqual(preview.stillMissing.map(({ outcome, reasons }) => [outcome, reasons]), [["incomplete", ["read-budget"]]]);
+        return;
+    }
     assert.equal(preview.counts.verifiedCompletions, 1, JSON.stringify(preview.stillMissing));
     assert.equal(confirmed.phase, "complete", JSON.stringify(confirmed));
     assert.deepEqual((await loadBoardState(app.context)).evidence.flatMap(r => r.toolCalls)[0], collected);

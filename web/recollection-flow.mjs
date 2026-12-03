@@ -1,5 +1,9 @@
 import { searchFieldMarkup } from "./search-field.mjs";
 
+// The runtime's bounds on one reading step of Check chats for missing calls (lib/collector-io.mjs LARGE_LINE_LIMITS.cycleBytes)
+// and on all three steps together.
+export const RECOLLECTION_STEP_LIMITS = Object.freeze({ stepBytes: 144 * 1024 ** 2, totalBytes: 3 * 144 * 1024 ** 2 });
+
 export function describeRecollection(phase, { preview, result, busy = false, error = false } = {}) {
     const count = value => Number.isSafeInteger(value) && value >= 0 ? value : null;
     const data = phase === "complete" ? result : preview;
@@ -479,9 +483,10 @@ export function mountRecollection({ api, createCalendar, time, timeContext, sear
             || value.mode !== undefined && (value.mode === exactMode) !== exact
             || !Number.isFinite(Date.parse(value.expiresAt)) || original && (value.operationId !== original.operationId || value.expiresAt !== original.expiresAt)
             || !Number.isSafeInteger(value.progress?.remainingBytes) || value.progress.remainingBytes < 1
-            || !Number.isSafeInteger(value.progress.bytesRead) || value.progress.bytesRead < 1 || value.progress.bytesRead > 32 * 1024 ** 2
+            // A step reads up to 32 MiB, or more when it reads one entry up to 64 MiB whole.
+            || !Number.isSafeInteger(value.progress.bytesRead) || value.progress.bytesRead < 1 || value.progress.bytesRead > RECOLLECTION_STEP_LIMITS.stepBytes
             || !Number.isSafeInteger(value.progress.totalBytesRead) || value.progress.totalBytesRead < value.progress.bytesRead
-            || value.progress.totalBytesRead > 96 * 1024 ** 2) {
+            || value.progress.totalBytesRead > RECOLLECTION_STEP_LIMITS.totalBytes) {
             throw new Error("The runtime did not return a valid bounded reading step.");
         }
         part = value; phase = expected;

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { recoverSameReadCompletions } from "../../lib/completion-recovery.mjs";
+import { LARGE_LINE_LIMITS } from "../../lib/collector-io.mjs";
 import { callIdentity, eventIdentity } from "../../lib/deletion-identities.mjs";
 
 function fixture() {
@@ -279,7 +280,7 @@ test("preserves existing model precedence and optional field absence", () => {
 });
 
 test("rejects invalid caller read windows and overlapping/out-of-read entry positions", () => {
-    for (const patch of [{ sourceIdentity: "" }, { since: "invalid" }, { readStart: -1 }, { readEnd: 65 * 1024 ** 2 },
+    for (const patch of [{ sourceIdentity: "" }, { since: "invalid" }, { readStart: -1 }, { readEnd: 100 + LARGE_LINE_LIMITS.spanBytes + 1 },
         { readEnd: 50 }, { original: null }]) {
         const f = fixture(); Object.assign(f.input, patch);
         assert.throws(() => recoverSameReadCompletions(f.input), TypeError);
