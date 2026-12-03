@@ -198,7 +198,7 @@ other CLI's.
   turns on a source, changes its collection position or reads a CLI token database.
   To correct a saved call that still says it has no result, open **Settings >
   Privacy & saved data > Missing calls and results > Choose chats**, select the CLI chat and one day, and choose
-  **Also review source-verified corrections to saved calls**. For a large
+  **Also add results Copilot saved later for calls WIRE already has**. For a large
   successful result, the review can show the end time, duration and UTF-8 size
   of `result.content` when the original call and its hook chain agree. It
   doesn't count a second copy of the text in `detailedContent` or
@@ -1183,7 +1183,9 @@ override the current owner.
 Each version covers newly consumed originals. From version 24, the automatic
 recheck also reads the original of every saved prompt an older version couldn't
 read. A sender already read as Human or Agent isn't reopened or relabeled;
-correcting one needs a separately approved, source-qualified repair.
+correcting one needs a separately approved, source-qualified repair. Rows
+before version 24 keep the label of their time: **Sender unclear** is now a
+WIRE problem message, not a sender.
 
 | Version | Adds |
 | --- | --- |
@@ -1594,15 +1596,17 @@ activity**.
 
 ### Steps
 
-1. Open **Missing calls and results > Choose chats** and select eligible approved local
-   chats. Selection survives paging. Inclusive dates intersect the approved
-   window; they do not grant wider history or a new source.
-2. Read the preview's deleted, newly available, already-present and unavailable
-   counts. Bounds are 128 chats, 32 MiB per read, the last 64 MiB per file
-   and 20,000 candidate records.
-3. Confirm only the changes you reviewed. If the result is uncertain, use
-   **Check recollection result**, including after reload/restart, rather than
-   confirming again.
+1. Open **Missing calls and results > Choose chats**. **Check chats for missing
+   calls** opens; select eligible approved local chats. Selection survives
+   paging. Inclusive dates intersect the approved window; they do not grant
+   wider history or a new source. **Look for these results again** in Analyze
+   opens the same panel with the chats and days already chosen.
+2. Choose **Preview what WIRE finds** and read the deleted, newly available,
+   already-present and unavailable counts. Bounds are 128 chats, 32 MiB per
+   read, the last 64 MiB per file and 20,000 candidate records.
+3. Confirm only the changes you reviewed (**Save N records**). If the result is
+   uncertain, use **Check recollection result**, including after reload/restart,
+   rather than confirming again.
 
 An edit in a different Copilot chat doesn't invalidate your preview by itself.
 WIRE rechecks the physical source database and the selected chats, their
@@ -1623,12 +1627,17 @@ histories and the proposed changes before saving.
 
 ### Corrections to saved calls
 
-**Also review source-verified corrections to saved calls** is off by default.
+**Also add results Copilot saved later for calls WIRE already has** is off by
+default; **Look for these results again** turns it on for its chats and days.
 The preview names each proposed change (up to 32).
 
 - An unknown can become a completed call only through the bounded original
   start and completion qualification. Omitted bodies or HTTP statuses aren't
   recovered from success alone.
+- A verified Work IQ failure of 1 to 4 MiB that an older WIRE saved without a
+  result becomes a failed call with its recorded time.
+- When Copilot recorded that the request was stopped before the tool finished,
+  the unknown call is marked as stopped, with the recorded reason.
 - For an already completed call, WIRE can fill an absent result or failure
   carrier when the start, completion, outcome and retained entries agree. It
   never replaces conflicting facts.

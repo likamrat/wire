@@ -281,7 +281,8 @@ test("capture documentation through the normal renderer with isolated light-them
             hover: { target: failedLabel, tooltip: "4 of 20 tool calls" } });
         await page.setViewportSize({ width: 1600, height: 1000 });
         const card = page.locator("#activityList article").filter({ hasText: "jordan@example.invalid" });
-        const outcome = card.getByRole("link", { name: "1 tool call failed", exact: true });
+        // The chip's name continues with the calls it opens, for example "Open call 1 · workiq-fetch".
+        const outcome = card.getByRole("link", { name: /^1 tool call failed Open / });
         await outcome.click();
         await expect(page.locator("#contextSidebar")).toBeVisible();
         await expect(page.locator("#contextSidebar")).toContainText("Request timed out");
@@ -502,7 +503,8 @@ test("capture documentation through the normal renderer with isolated light-them
     // One chart at a time, as from Trend measures: selecting a day offers its prompts.
     await page.getByRole("navigation", { name: "Trend measures" }).getByRole("button", { name: "Prompt size", exact: true }).click();
     const promptSize = page.locator('.trends-panel[data-family="prompt-size"]');
-    await expect(promptSize).toContainText("12 of 12 prompts measured");
+    // The invented prompt whose sender WIRE couldn't read isn't a sender series, so 11 of the 12 prompts are charted.
+    await expect(promptSize).toContainText("11 of 11 prompts measured");
     // The day before the capture day always has two Human prompts, 63 bytes at their lower median.
     const yesterday = new Date(Date.parse(at(1))).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
     const humanDay = promptSize.getByRole("button", { name: `${yesterday}: Human, 63 bytes`, exact: true });

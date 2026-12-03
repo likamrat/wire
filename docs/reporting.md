@@ -56,7 +56,7 @@ Only **Custom report** opens setup rather than preparing immediately.
 
 | Report | Includes |
 | --- | --- |
-| All activity | Recorded prompts, Work IQ calls and results. Eligible interactions with an unverified author remain included. |
+| All activity | Recorded prompts, Work IQ calls and results. Interactions whose sender WIRE couldn't read stay included. |
 | Errors & failures | Interactions with any recorded failed call or explicit application/API error, including mixed results. |
 | Token usage | The largest recorded token contributors, author breakdown and measurement coverage, followed by token/cache counts and linked interactions. Other report sections remain available. |
 | Completed calls | Interactions with at least one recorded call, all calls completed and no recorded errors. This does not establish task success. |
@@ -222,7 +222,8 @@ supply the frozen reference count, not more disclosed text.
 with how many prompts were measured. Each interaction also shows its
 **Original prompt size**. Sizes describe the original prompt when the report
 was prepared, not the masked or edited copy. Partial or missing prompts and
-continuations without a new message stay out of the median.
+continuations without a new message stay out of the median. A prompt whose
+sender WIRE couldn't read isn't in the table; a line below it gives the count.
 
 ![A report's Prompt size section: Human prompts have a 61-byte median and a 747-byte 95th percentile, 3 of 3 measured. Agent prompts have a 60-byte median, 1 of 1 measured.](images/report-prompt-size.png)
 
@@ -236,8 +237,9 @@ Reopening the same unfinished report keeps its frozen activity.
 Choose **Token usage** under **New report** to start with the recorded token
 overview in preview and saved output. Its leading finding uses up to three
 largest positive recorded counts and names the measured-token denominator.
-The author breakdown uses those same eligible interactions, with Sender unclear
-kept separate. **View ranked interactions** opens the exact included records,
+The author breakdown uses those same eligible interactions. Prompts whose
+sender WIRE couldn't read are counted on their own, as **WIRE couldn't read the
+sender**. **View ranked interactions** opens the exact included records,
 including ones without a verified count. Recorded zero is not missing usage.
 Nothing estimates unrecorded tokens or billed spend.
 Each interaction's count adds up all its model requests, including the
@@ -248,7 +250,7 @@ with older software, include HTML or PDF in **Formats** and open that saved file
 
 In **Custom report**, **Usage question** lets you compare Human and Agent prompts,
 find tools used in high-usage interactions, or compare model mix and cache
-reuse. An unverified sender stays separate. For an interaction report, the
+reuse. A prompt whose sender WIRE couldn't read stays in its own group. For an interaction report, the
 author, tool and minimum token count narrow the interactions included in the
 report, including its prompt copies. Pick **All interaction usage** to go back
 to the ordinary breakdown. A report started from Compare keeps both accepted
@@ -516,8 +518,8 @@ These views keep the same accepted pair.
 
 - Hover or focus a mark for its exact values. Select it to inspect supporting
   records.
-- In **What changed**, select a measure name for both exact readings, or a
-  period's value for the calls on that side.
+- In **What changed**, choose **Each period** under a measure for both exact
+  readings, or a period's value for the calls on that side.
 - The call-count action opens Selected first, or Baseline when only it has
   calls.
 - **View numbers** shows the values for the current chart.
@@ -554,13 +556,13 @@ multiplied.
 
 ### Prompt size
 
-**Prompt size** follows Token usage when either period has prompts. For Human,
-Agent and Sender unclear, it shows each period's median size of complete
-original prompts in bytes, how many were measured, and the change in bytes. If
-either period has no measured prompt for that author, the change is **Not
-comparable**.
+**Prompt size** follows Token usage when either period has prompts. For Human
+and Agent prompts, it shows each period's median size of complete original
+prompts in bytes, how many were measured, and the change in bytes. If either
+period has no measured prompt for that sender, the change is **Not
+comparable**. A prompt whose sender WIRE couldn't read isn't in this table.
 
-![Compare's Prompt size: the Human median is 46 bytes in Baseline and 61 bytes in Selected, +15 bytes. Sender unclear has no measured baseline prompt, so its change is Not comparable.](images/compare-prompt-size.png)
+![Compare's Prompt size: the Human median is 46 bytes in Baseline and 61 bytes in Selected, +15 bytes. The Agent median is 38 bytes in Baseline and 47 bytes in Selected, +9 bytes.](images/compare-prompt-size.png)
 
 ### Report on a comparison
 

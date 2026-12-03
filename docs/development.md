@@ -1003,7 +1003,7 @@ fixture paths.
 
    ```text
    npm run build
-   node --test tests/documentation/documentation-screenshots.mjs
+   npm run test:files -- tests/documentation/documentation-screenshots.mjs
    ```
 
 3. Inspect the captures before copying the applicable PNGs into `docs/images`.
@@ -1022,8 +1022,8 @@ The capture uses the feature checkout's compiled React renderer and needs
 committed product source. It uses an available loopback port with collection
 timers disabled, and closes its browsers, runtimes and temporary stores. It
 records source and fixture hashes, image hashes and sizes, and inspected file
-formats in the private evidence directory. Use `--test-name-pattern="first
-connection"` to run only the connection captures.
+formats in the private evidence directory. To run only the connection captures,
+add `--test-name-pattern=connection` after the file name.
 
 #### Individual controls
 

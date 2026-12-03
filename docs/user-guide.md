@@ -11,7 +11,8 @@ Windows, see [platform setup](development.md#windows-wsl-and-linux).
 - [Pages and addresses](#pages-and-addresses)
 - [Connect local history](#connect-local-history): [Copilot CLI](#connect-a-copilot-cli)
 - [Analyze](#analyze): [charts](#read-the-charts), [prompt authors](#prompt-authors),
-  [failed calls](#failed-calls-and-returned-entries), [filters and dates](#filters-and-dates),
+  [failed calls](#failed-calls-and-returned-entries), [calls without a result](#calls-without-a-result),
+  [filters and dates](#filters-and-dates),
   [services](#services-and-operations), [activity over time](#activity-over-time),
   [token usage](#token-usage), [Guide](#analyze-guide), [homepage layout](#homepage-layout)
 - [Inspect an interaction](#inspect-an-interaction): [calls and results](#calls-and-results),
@@ -239,8 +240,31 @@ On an Analyze card:
 - **Returned entry 2 · HTTP 400** opens that particular result, not the first
   error or another entry with the same status.
 
-Open the reader for the full retained wording, code and status. A missing
-completion doesn't establish that anyone cancelled the call.
+Open the reader for the full retained wording, code and status.
+
+### Calls without a result
+
+**No result recorded** means WIRE saved the call but has no result for it. That
+isn't a failure. The card's **Problem** area and the reader say what happened,
+why as far as the chat's history shows, and what you can do:
+
+- **The request was stopped before this call finished.** Copilot recorded the
+  stop, for example when you stopped the request in the chat. There's no
+  result to recover; ask Copilot again in that chat.
+- **WIRE couldn't read the result of this call.** The chat's history has
+  entries over 1 MiB, which normal collection skips. Choose **Look for this
+  result again** to open **Check chats for missing calls** with that chat and
+  day already chosen. **Preview what WIRE finds** lists the results WIRE can
+  restore, up to 4 MiB each, and nothing changes until you confirm.
+- **Copilot hasn't saved the result yet** or **WIRE hasn't read the result
+  yet.** A later check fills it in if Copilot recorded one. You don't need to
+  do anything.
+- **Copilot didn't record a result for this call.** WIRE read the whole chat
+  and found nothing, so there's nothing more to recover.
+
+To list them all, open **Filters** and choose **No result recorded** under
+**Outcome**. Above the cards, WIRE groups the calls by cause, with **Look for
+these N results again** only where looking again can help.
 
 ### Filters and dates
 
@@ -357,7 +381,9 @@ Trends. Choose **View by day** for the whole period.
 
 For a missing reading, select the date, then the counted action in Trends
 (for example, **View 2 calls**) and open the affected call. You can also select
-**Unavailable** under **Model tokens** on its Analyze card. **Check this chat log**
+**No verified token count for this prompt** under **Model tokens** on its
+Analyze card. When the card adds **See why and what to check**, the reader
+offers **Check this chat log**. It
 reads only that interaction's approved Copilot app chat and saves nothing. It
 isn't offered while the card shows **Response in progress** or **No count yet**. If
 the chat log can't establish the total and **Token records** is approved, it
@@ -369,9 +395,9 @@ a tool request without showing where the interaction ended, WIRE explains why
 it can't save a total.
 
 Choose **Most tokens** in **Sort** above the Analyze list to put the largest
-input and output total first. Interactions without a token count come last.
-Each card shows input and output separately; see
-[Tokens and returned text](#tokens-and-returned-text).
+total across all model requests first. Interactions without a token count come
+last. Each card shows the prompt and answer tokens, then that total as input
+and output; see [Tokens and returned text](#tokens-and-returned-text).
 In **Response models**, choose **Token share** to compare each model's share
 of the recorded tokens. Select a model to see only the interactions with token
 counts for that model. **Interactions** also includes uses without token counts.
@@ -427,12 +453,12 @@ the contributing chats, projects and source coverage. An actual coverage
 warning stays beside the affected activity.
 
 Select the outcome below a prompt to open the matching calls in the reader on
-the right. Hover over its arrow or focus the link for **View call details**.
-In this example, the first mail fetch timed out and the second call completed.
+the right. The link names the calls it opens, such as **Open Call #1 ·
+workiq-fetch**. In this example, the first mail fetch timed out and the second call completed.
 The card shows the recorded reason under **Problem**; the reader adds WIRE's
 interpretation of the timeout.
 
-![An interaction card with a 747-character prompt, model tokens with a 680-token answer, prompt tokens not reported by Copilot, and the timeout for call 1. The reader shows the recorded reason, WIRE's interpretation and the completed call 2.](images/interaction.png)
+![An interaction card with a 747-character prompt, model tokens with a 680-token answer, prompt tokens not reported by Copilot, and the timeout for call 1 under Open Call #1 · workiq-fetch. The reader shows the recorded reason, WIRE's interpretation and the completed call 2.](images/interaction.png)
 
 ### Calls and results
 
@@ -520,8 +546,10 @@ example `3 model requests: 66,500 input, 870 output`.
   includes everything each request re-read, often far more than the prompt.
   Chat-log counts don't include sub-agent requests; counts from the Copilot
   app's usage records include them and say how many.
+
 The card can also show **Response in progress**, **No count yet** or
-**No verified token count for this prompt**. Hover or focus the value for its meaning. Select it, or choose
+**No verified token count for this prompt**. Hover or focus the value for its
+meaning. Select **See how these were counted** on the card, or choose
 **Tokens** in the reader, for the breakdown or the known reason. The reader
 repeats the prompt and answer counts, then lists how much input across all
 requests wasn't cached, was read from cache or was written to cache, and the
@@ -536,8 +564,10 @@ tool calls don't end the response. If a later check finds nothing new for it,
 the card shows **No count yet**: WIRE hasn't seen the response end. That doesn't
 mean Copilot is still running or that a count will appear. Hover over either
 label for the time WIRE last saw Copilot writing. Once the response ends, the
-card shows the verified count or **Unavailable**. **Unavailable** means no total
-was verified. It isn't a measured zero, and some counts stay unavailable.
+card shows the verified count or **No verified token count for this prompt**.
+That isn't a measured zero, and some counts stay unverified. The card's link
+says **See why**, or **See why and what to check** when the reader has a check
+you can run.
 
 To inspect one invocation, open **Call details** for its numbered row:
 
@@ -784,7 +814,7 @@ series hidden in the chart.
 | --- | --- |
 | Tool usage | **Interactions %** shows the share of matching interactions that used a tool at least once (its reach). **Calls %** shows the tool's share of matching calls; **Calls** shows the count. Several tools can reach the same interaction. |
 | Prompt authors | Matching originating interactions, split into Human prompts and Agent prompts. A prompt whose sender WIRE couldn't read still counts in the total and is named as a WIRE problem, not a third row. |
-| Prompt size | Each author's median prompt size per day, in **kB** or **Characters**. Each original prompt counts once, on its first matching call date in the period. Only complete prompts count toward the median; the coverage line counts partial, unmeasured and no-new-message prompts separately. Prompt size isn't available in **Compare measures**. |
+| Prompt size | Each sender's median prompt size per day, in **kB** or **Characters**. Each original prompt counts once, on its first matching call date in the period. Only complete prompts count toward the median; the coverage line counts partial, unmeasured and no-new-message prompts separately. A prompt whose sender WIRE couldn't read isn't in this chart or its coverage. Prompt size isn't available in **Compare measures**. |
 | Tool calls | Matching tool calls per day. **Share within week** uses the matching calls in that calendar week within the selected dates. Point context names that week and denominator; a short rule along the date axis marks partial weeks. |
 | Services | Matching calls involving each service, as a share of all matching calls. One call can involve several services, so shares can overlap. Missing service detail and preparation calls remain separate. |
 | Errors & failures | Matching interactions with a failed call or recorded application/API error, as a share of all matching interactions. Unknown call outcomes are separate; a tool can complete while its result contains an error. |
@@ -957,10 +987,10 @@ and a preview with its colors.
 
 Type in **Search settings**. Matching destinations appear under their
 categories. Search includes setting descriptions and keywords: `record` finds
-reply saving, token records, deletion, rereading history and the network
-diagnostic; `city` finds Time zone.
+reply saving, token records, deletion, **Missing calls and results** and the
+network diagnostic; `city` finds Time zone.
 
-<img src="images/settings-search.png" alt="Settings results for record include saved replies, token records and the network diagnostic." width="248">
+<img src="images/settings-search.png" alt="Settings results for record include saved replies, deletion, Missing calls and results, token records and the network diagnostic." width="248">
 
 Select a result, or use Tab and Enter, to reveal and focus the setting. Its
 help and consequences stay beside the control.
@@ -982,7 +1012,9 @@ When a new release is available, WIRE shows a notice with its version number.
 Choose **Update and restart** in the notice, in its release notes or in
 **Settings > General**. WIRE installs the verified release and restarts. When
 it's back, **WIRE updated** shows the installed version. Your saved activity,
-reports and settings don't change.
+reports and settings don't change. The update runs once for this WIRE, even
+with several windows open. A window you're only reading in doesn't hold it up,
+and after the restart it returns to the same address.
 
 To read what changed first, choose **What's new** in the notice or **What's new
 in this update** in General. The notes open in WIRE, with **Update and restart**
@@ -1165,13 +1197,16 @@ In **Privacy & saved data**:
 
 - **Review deletion** previews the activity you choose before you confirm
   deletion.
-- **Missing calls and results > Choose chats** checks selected approved history for
-  missing activity. It can't restore deleted calls or prompts in a normal
-  installation.
+- **Missing calls and results > Choose chats** opens **Check chats for missing
+  calls**. Choose chats and dates, then **Preview what WIRE finds**. Nothing
+  changes until you confirm the save. With **Also add results Copilot saved
+  later for calls WIRE already has**, the preview can also fill in a saved
+  call's result or mark it as stopped when Copilot recorded the stop. It can't
+  restore deleted calls or prompts in a normal installation.
 
 When two or more sources have activity, both actions show **Sources** with
 **All sources** and one tick per source. Untick a source to leave its
-activity out. In **Choose history to read again**, each chat ends with its
+activity out. In **Check chats for missing calls**, each chat ends with its
 source, such as **· CLI (WSL)**.
 
 Neither Reset filters nor Refresh performs these actions. Saved reports and

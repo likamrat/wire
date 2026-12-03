@@ -122,7 +122,7 @@ from [`web/ux.mjs`](../web/ux.mjs). It shares the card **Problem** area's edge,
 inset and body type. `tone` is an outcome role (`failure`, `returned`,
 `warning`, `unknown` or `neutral`), never a new color. The optional `action` is
 an ordinary WIRE button or link whose words say what it does, for example
-**Check these 7 chats for results**. Status lines and disabled-control reasons
+**Look for these 3 results again**. Status lines and disabled-control reasons
 follow the same three questions in one or two sentences.
 
 An arrow, chevron or icon may only accompany words that say what activating it
