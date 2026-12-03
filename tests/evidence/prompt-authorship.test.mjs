@@ -1247,6 +1247,24 @@ test("targeted qualification stops at its byte budget and resumes rather than re
     assert.ok(second.bytesRead <= budget);
 });
 
+test("an agent-created chat's later automatic continuation reads as Agent when a large startup pushes the first message past 64 KB", async t => {
+    const app = await promptInstallation(t);
+    const events = (await readFile(app.sourceFiles[1], "utf8")).trim().split("\n").map(line => JSON.parse(line));
+    const firstPrompt = events.find(event => event.type === "user.message");
+    // A large startup before the chat's first message, as in a real chat whose first message started at byte 114,533.
+    const startup = Array.from({ length: 3 }, () => ({ id: randomUUID(), type: "session.info",
+        timestamp: events[0].timestamp, data: { message: "Invented startup padding. ".repeat(1600) } }));
+    const continuation = { id: randomUUID(), type: "user.message", timestamp: new Date(Date.parse(events.at(-1).timestamp) + 50).toISOString(),
+        data: { content: "", source: "system", isAutopilotContinuation: true, agentMode: "autopilot", delivery: "idle", messageId: randomUUID() } };
+    await writeFile(app.sourceFiles[1], [events[0], ...startup, ...events.slice(1), continuation].map(event => JSON.stringify(event) + "\n").join(""));
+    const source = (await discoverSources(app.config)).roster.find(row => row.sessionId === app.child);
+    assert.equal(source.promptCreation?.actor, "agent");
+    const record = { userPrompt: { sourceEventId: continuation.id, text: "", sourceTimestamp: continuation.timestamp } };
+    const result = await qualifyRetainedPromptEvents(app.config, source, [record], undefined, TAIL_LIMITS.cycleBytes);
+    assert.equal(result.checkpoint.firstPromptEventId, firstPrompt.id);
+    assert.deepEqual(result.updates, [{ eventId: continuation.id, authorship: { actor: "agent", basis: "autopilot" } }]);
+});
+
 test("ordinary retained-message qualification resumes within its shared byte budget", async t => {
     const app = await promptInstallation(t);
     const events = (await readFile(app.sourceFiles[1], "utf8")).trim().split("\n").map(line => JSON.parse(line));
