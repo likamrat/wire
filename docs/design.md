@@ -181,8 +181,9 @@ Layout:
 - Keep **Model tokens** at the same reading interval as adjacent facts, as one
   line: `Input 6,100 (added) · Output 800`, then the worded action **See how
   these were counted**. Added input is not cached plus written to cache; never
-  show the total of re-reads as the headline. `(added, at most)` marks a
-  detected re-write; without cache counts the line shows plain `Input`. Any
+  show the total of re-reads as the headline. `(added, at most)` marks
+  earlier input sent again without the cache; never call that input "read
+  for the first time". Without cache counts the line shows plain `Input`. Any
   explanation belongs in the reader, which links to the Help topic **How to
   read token numbers** (`/help?topic=tokens`), never on the card.
   Its 44px link extends below the value toward the card actions.

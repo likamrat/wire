@@ -536,8 +536,9 @@ example `Input 6,100 (added) · Output 800`.
   this prompt: your message, Work IQ results, its own earlier replies and other
   context. Text it re-read isn't added; see
   [How to read token numbers](#how-to-read-token-numbers).
-- **(added, at most)** means Copilot wrote some earlier conversation again
-  during the answer, so the figure is a maximum.
+- **Input (added, at most)** is the most Copilot could have added while
+  answering. It sent some earlier conversation again, so the exact amount
+  isn't known.
 - **Input** without **(added)** means Copilot's records for that prompt don't
   separate new input from re-reads, so the card shows the total.
 - **Output** is everything Copilot wrote, including its working steps.
@@ -637,12 +638,13 @@ The card shows `Input 12,350 (added) · Output 950`. The total input was 33,500
 tokens, most of it re-read. The final answer is 600 of the 950 output tokens;
 the other 350 are working steps.
 
-**(added, at most)** means Copilot wrote some earlier conversation again
-during the answer, for example after it expired from the cache. That text is
-counted as added, so the real added amount can be lower. WIRE checks this on
-the main chat's calls only, because a sub-agent keeps its own cache. If
-Copilot didn't record the cache details, the card shows plain **Input** with
-the total, and the reader says so.
+**(added, at most)** means Copilot sent some earlier conversation again without
+reusing what it had already read, for example after it expired from the cache
+or with a model that doesn't cache. That text is counted as added, so the
+number is the most Copilot could have added and the exact amount isn't known.
+WIRE checks this on the main chat's calls only, because a sub-agent keeps its
+own cache. If Copilot didn't record the cache details, the card shows plain
+**Input** with the total, and the reader says so.
 
 ### Prompt sender
 

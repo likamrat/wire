@@ -129,7 +129,7 @@ function usageReading(el, host, scenario, formatTime, callLabel, resolveName = m
                 const item = el("li"); item.append(el("span", "", label + ": "), el("span", "token-pair-value", number(value))); parts.append(item);
             }
             lead.append(parts);
-            if (f.upperBound) lead.append(el("p", "", "Copilot wrote some earlier conversation again during this answer, so the added figure is a maximum."));
+            if (f.upperBound) lead.append(el("p", "", "Copilot sent some earlier conversation again without reusing what it had already read, so this figure is a maximum."));
             lead.append(el("p", "", n === 1 ? `Copilot called the model once and re-read ${tokens(f.reread)} it had already processed. Those aren't added.`
                 : `Copilot called the model ${number(n)} times and re-read the conversation each time: ${tokens(f.reread)}, not added.`));
         } else lead.append(el("p", "usage-lead", `${tokens(u.total - out)} of input in total across ${requests}. Copilot's records for this prompt don't separate what was added from what was re-read.`));
