@@ -328,7 +328,10 @@ When the person stops a request, Copilot writes an `abort` event instead of a
 completion. WIRE keeps the main request's abort, with only its short reason code
 such as `user_initiated`, and links it to calls still open before it in the
 same read. A history gap or the call's own completion breaks that link, so a
-stop is never inferred from a missing completion.
+stop is never inferred from a missing completion. **Check chats for missing
+calls** applies the same rule to calls WIRE already saved without a result:
+with saved-call results selected, Preview lists each as "mark as stopped by you
+in the chat", and only Confirm saves it.
 
 - For a newly observed completion split from its start by a chunk boundary or
   restart, WIRE can make one fresh lookbehind ending at that exact completion.

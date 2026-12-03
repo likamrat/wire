@@ -517,7 +517,8 @@ export function mountRecollection({ api, createCalendar, time, timeContext, sear
                 $("recollectCorrectionList").hidden = true;
             } else {
                 const kinds = [[c?.reauthorized, "previously deleted"], [c?.newRecords, "newly available"], [c?.promptOnly, "existing with prompt restoration"],
-                    [c?.verifiedCompletions, n => `missing ${n === 1 ? "result" : "results"} restored to saved calls`], [c?.verifiedMetadata, n => `result ${n === 1 ? "detail" : "details"} added to saved calls`]]
+                    [c?.verifiedCompletions, n => `missing ${n === 1 ? "result" : "results"} restored to saved calls`], [c?.verifiedMetadata, n => `result ${n === 1 ? "detail" : "details"} added to saved calls`],
+                    [c?.verifiedStops, n => `saved ${n === 1 ? "call" : "calls"} marked as stopped`]]
                     .filter(([count]) => Number.isSafeInteger(count) && count > 0).map(([count, label]) => `${count.toLocaleString()} ${typeof label === "function" ? label(count) : label}`).join(", ");
                 $("recollectSummary").textContent = view.records === null ? "WIRE didn't get a count of what it found, so nothing can be saved. Choose Change scope and preview again."
                     : (view.records ? `${view.records.toLocaleString()} record${view.records === 1 ? "" : "s"} to save${kinds ? `: ${kinds}` : ""}.` : "Nothing to add.")
@@ -526,11 +527,13 @@ export function mountRecollection({ api, createCalendar, time, timeContext, sear
                         + (c?.checkpointConflicts ? ` Conflicting saved checkpoint evidence: ${c.checkpointConflicts.toLocaleString()}.` : "");
                 const corrections = result.correctable ?? [];
                 if (result.scope.correctExisting && (!Array.isArray(result.correctable) || corrections.length > 32
-                    || corrections.length !== c.verifiedCompletions + c.verifiedMetadata)) throw new Error("Saved-call corrections were not identified. Preview again.");
+                    || corrections.length !== c.verifiedCompletions + c.verifiedMetadata + (c.verifiedStops ?? 0))) throw new Error("Saved-call corrections were not identified. Preview again.");
                 $("recollectCorrectionList").hidden = !corrections.length;
                 $("recollectCorrectionList").replaceChildren(...corrections.map(item => {
                     const li = document.createElement("li");
-                    li.textContent = `${item.tool} (${time.formatMoment(item.startedAt, result.scope.timeContext)}): ${item.kind === "completion"
+                    li.textContent = `${item.tool} (${time.formatMoment(item.startedAt, result.scope.timeContext)}): ${item.kind === "stopped"
+                        ? item.stopReason === "user_initiated" ? "mark as stopped by you in the chat" : "mark as stopped by Copilot before the tool finished"
+                        : item.kind === "completion"
                         ? item.toOutcome === "failed" ? "change unknown to failed (its error was too large to save)" : "change unknown to verified tool completion"
                         : "add verified result details; outcome unchanged"}. ${item.kind === "completion"
                         && Number.isSafeInteger(item.durationMs) && Number.isSafeInteger(item.returnedTextBytes)

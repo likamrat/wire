@@ -245,6 +245,61 @@ for (const outcome of ["succeeded", "failed"]) test(`a large ${outcome} Work IQ 
     } finally { await runtime?.close(); await access?.close(); }
 });
 
+test("Check chats for missing calls marks an older call stopped from Copilot's recorded stop, only on confirm", async t => {
+    // Invented copy of the shape: an ask call, the person stops the request 22 s later, then a new prompt.
+    const base = Date.now() - 300000, at = ms => new Date(base + ms).toISOString();
+    const prompt = "Ask about the invented roadmap.";
+    const events = [
+        { id: "startup", type: "session.start", timestamp: at(0), data: { sessionId: sourceId, version: 1 } },
+        { id: "prompt", type: "user.message", timestamp: at(1000), data: { content: prompt } },
+        { id: "ask-start", type: "tool.execution_start", timestamp: at(16000), data: { toolCallId: "ask-call", toolName: "workiq-ask",
+            mcpServerName: "workiq", mcpToolName: "ask", turnId: "turn", arguments: { question: "Invented roadmap?" } } },
+        { id: "stop", type: "abort", timestamp: at(38000), data: { reason: "user_initiated" } },
+        { id: "turn-end", type: "assistant.turn_end", timestamp: at(38006), data: { turnId: "turn" } },
+        { id: "next", type: "user.message", timestamp: at(126000), data: { content: "Never mind, another invented question." } },
+    ];
+    const app = await installation(t, { events });
+    const collected = (await finish(app)).call;
+    assert.deepEqual(collected.stoppedEvidence, { version: 1, eventId: "stop", at: at(38000), reason: "user_initiated" });
+    await app.collector.setEnabled(true);
+    await app.collector.close();
+    // An older collector kept neither the stop nor its link.
+    const initial = await loadBoardState(app.context);
+    await replaceEvidence(app.context, records => ({ records: records.map(record => ({ ...record,
+        toolCalls: record.toolCalls.map(({ stoppedEvidence: _s, ...call }) => call) })), importCoverage: initial.importCoverage }));
+    const index = JSON.parse(await fs.readFile(path.join(app.context.dataDir, "collector", "index.json")));
+    const checkpoint = path.join(app.context.dataDir, "collector", index.fingerprint, `${sourceId}.json`);
+    const saved = JSON.parse(await fs.readFile(checkpoint));
+    await fs.writeFile(checkpoint, JSON.stringify({ ...saved, events: saved.events.filter(e => e.type !== "abort") }));
+    let access, runtime, browser;
+    try {
+        runtime = await startServer(app.context, createExportController(app.context), { port: 0, collector: { timers: false },
+            createAccess: async () => access = await createCopilotRuntimeAccess(app.context) });
+        browser = await chromium.launch();
+        const page = await browser.newPage({ reducedMotion: "reduce", timezoneId: "UTC" });
+        await page.goto(runtime.url); await page.locator("#workspace[aria-busy=false]").waitFor();
+        const card = page.locator("#activityList article").filter({ hasText: prompt });
+        await expect(card.locator(".problem-message")).toContainText("Copilot didn’t record a result for Call #1 · workiq-ask.");
+        await navigateMain(page, "settings"); await navigateSettings(page, "data");
+        await page.locator("#recollectActivity").click();
+        await page.locator(`#recollectSources input[value="${sourceId}"]`).check();
+        await page.locator("#recollectFrom").fill(at(0).slice(0, 10)); await page.locator("#recollectTo").fill(at(126000).slice(0, 10));
+        await page.locator("#recollectCorrections").check();
+        await page.locator("#recollectPreview").click();
+        await expect(page.locator("#recollectCorrectionList")).toContainText("workiq-ask");
+        await expect(page.locator("#recollectCorrectionList")).toContainText("mark as stopped by you in the chat");
+        assert.equal((await loadBoardState(app.context)).evidence[0].toolCalls[0].stoppedEvidence, undefined, "Preview changes nothing.");
+        const confirmed = page.waitForResponse(r => new URL(r.url()).pathname === "/api/recollection/confirm");
+        await page.locator("#recollectConfirm").click();
+        assert.equal((await (await confirmed).json()).phase, "complete");
+        await page.locator("#recollectClose").click();
+        assert.deepEqual((await loadBoardState(app.context)).evidence[0].toolCalls[0], collected);
+        await navigateMain(page, "analyze");
+        await expect(card.locator(".problem-message")).toContainText("The request was stopped before Call #1 · workiq-ask finished.");
+        await expect(card.locator(".problem-message")).toContainText("stopped from the chat (user_initiated) 22 seconds after the call started");
+    } finally { await browser?.close(); await runtime?.close(); await access?.close(); }
+});
+
 test("a Work IQ connector failure too large to read keeps its failed outcome, not a missing result", async t => {
     const app = await installation(t, largeFailure(sourceEvents({ server: "cc-invented" })), { managed: true });
     const { call, state } = await finish(app);
