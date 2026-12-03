@@ -627,7 +627,7 @@ alone.
   context it added, such as open canvases or a notice. The card says **Sent
   without typed text** and names what the app added. The reader keeps that
   context under **Added by the Copilot app**, collapsed, and there's no prompt
-  text to copy.
+  text to copy. Search and new reports use only the typed text.
 - A recorded empty message shows **0 characters**.
 
 Choose **Largest prompt** in **Sort** above the Analyze list to put the largest
@@ -701,6 +701,11 @@ need to do anything. WIRE doesn't recheck chats you archived in Copilot: the
 card says so and offers two fixes, unarchive the chat or run the
 [sender review with archived chats included](collection.md#review-older-unverified-authors-as-a-group).
 Otherwise WIRE counts it as a defect to fix.
+
+An early WIRE version saved some copies of calls before it read Copilot's chat
+history, without a link to the original message. Their card says so. When WIRE
+later collected the same calls in another interaction, the card says that too,
+and WIRE counts those calls once.
 
 A request from **Optional network diagnostic** in Settings is a Human prompt.
 It runs only after you confirm it, and no Copilot prompt started it;
@@ -1138,7 +1143,9 @@ don't change, so you can see WIRE is still working. It never shows a
 percentage. The WIRE mark fills a little more at each step, and the steps
 beneath it (Prepare, Install, Restart, Reconnect, Check) show where the update
 is. Each message stays at least three seconds so you can read it, and **WIRE
-v… is ready** appears briefly before WIRE returns.
+v… is ready** appears briefly before WIRE returns. If you choose **Update and
+restart** while WIRE is still checking for updates, the update starts as soon
+as the check confirms the same release.
 
 On [supported installations](development.md#updating-wire), **Automatically
 check for updates** in General is on by default. WIRE checks when it opens and
