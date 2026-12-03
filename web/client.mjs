@@ -6885,7 +6885,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             const offersCheck = () => !u && !progress && sourceCollection.copilotOnly && Boolean(collectionSettings?.chatLogControl(scenario)?.label);
             const check = offersCheck();
             const link = open(label, "usage", target, "card-evidence-link usage-chip" + (u ? "" : progress ? " usage-pending" : " usage-missing"));
-            const help = u ? (u.fresh ? `Model tokens for this prompt\nInput (added) is what Copilot read for the first time while answering, not the conversation it re-read. Output is everything it wrote. Select to see where they came from.`
+            const help = u ? (u.fresh?.upperBound ? `Model tokens for this prompt\nInput (added, at most) is the most Copilot could have added while answering. It sent some earlier conversation again, so the exact amount isn't known. Output is everything it wrote. Select to see where they came from.`
+                : u.fresh ? `Model tokens for this prompt\nInput (added) is what Copilot read for the first time while answering, not the conversation it re-read. Output is everything it wrote. Select to see where they came from.`
                 : `Model tokens for this prompt\nInput is everything Copilot read across its model requests, including what it re-read. Output is everything it wrote. Select for details.`)
                 : writing ? `Response in progress\nWIRE saw Copilot writing this response at ${clock}, when it last checked. WIRE checks its token count after the response ends.`
                 : seen ? `No count yet\nWIRE last saw Copilot writing this response at ${clock} and hasn't seen it end. There's no token count to show yet.`

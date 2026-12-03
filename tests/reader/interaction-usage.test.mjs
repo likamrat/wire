@@ -511,9 +511,13 @@ test("only the model request that wrote the final answer measures the answer; th
 test("new input counts only what Copilot processed for the first time, and becomes an upper bound when old context was written again", () => {
     const step = (at, freshInput, cacheRead, cacheWrite, output = 1) => ({ model:"m", at:`2026-12-02T00:00:0${at}Z`, tokens:{ freshInput, cacheRead, cacheWrite, output } });
     const growing = recordedUsage([step(1, 3, 1000, 200), step(2, 3, 1200, 50), step(3, 10, 1250, 30)]);
+    // A model that caches nothing records the re-sent conversation as new input on every later request.
+    const resent = recordedUsage([step(1, 10000, 0, 0, 500), step(2, 10600, 0, 0, 300)]);
+    assert.equal(resent.fresh.upperBound, true, "A request that re-sends the earlier input without the cache makes the figure a maximum");
+    assert.equal(recordedUsage([step(1, 5000, 0, 0), step(2, 700, 4300, 0)]).fresh.upperBound, false, "A shortfall within one cache block isn't a re-send");
     assert.deepEqual(growing.fresh, { input:296, reread:3450, upperBound:false });
     assert.equal(growing.total - growing.tokens.output, growing.fresh.input + growing.fresh.reread, "New and re-read together are the whole input");
-    assert.equal(recordedUsage([step(1, 3, 1000, 200), step(2, 3, 400, 900)]).fresh.upperBound, true, "A shrunken cache means old context was written again");
+    assert.equal(recordedUsage([step(1, 3, 10000, 2000), step(2, 3, 4000, 9000)]).fresh.upperBound, true, "A shrunken cache means old context was written again");
     assert.equal(recordedUsage([step(1, 3, 1000, 200), { ...step(2, 3, 400, 900), subagent:true }, step(3, 3, 1200, 10)]).fresh.upperBound, false,
         "A sub-agent's own, smaller cache isn't a re-write in the main chat");
     assert.equal(recordedUsage([{ ...step(1, 0, 0, 0), tokens:{ input:50, freshInput:null, cacheRead:null, cacheWrite:null, output:2 } }]).fresh, null,

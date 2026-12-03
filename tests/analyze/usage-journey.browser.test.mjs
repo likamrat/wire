@@ -94,7 +94,7 @@ test("Call details shows a shared model receipt without making it a tool charge"
     assert.ok(Math.abs((usage-size)-(size-operation))<=1,
         `Prompt size to Model tokens (${usage-size}px) should match Operation to Prompt size (${size-operation}px)`);
     assert.ok((await tokens.boundingBox()).height>=44);
-    await expect(tokens.locator(".token-pair")).toHaveText("Input 10,000 (added) · Output 2,000");
+    await expect(tokens.locator(".token-pair")).toHaveText("Input 10,000 (added, at most) · Output 2,000");
     await tokens.hover();
     assert.deepEqual(await tokens.evaluate(a=>[a,...a.querySelectorAll("*")].map(n=>getComputedStyle(n).textDecorationLine).filter(v=>v!=="none")),[],
         "Hovering the token pair underlines nothing");
@@ -562,7 +562,7 @@ for (const [frontend,width] of [["react",1360],["bundled",390]]) test(`${fronten
         }
         await expect(listControl).toHaveText(label);
         await expect(prompts(page)).toHaveText(order);
-        if (label==="Most tokens") await expect(page.locator("#activityList article .usage-chip")).toHaveText(["Input 10,000 (added) · Output 3,000 See how these were counted","Input 8,000 (added) · Output 1,500 See how these were counted","Input 10,000 (added) · Output 2,000 See how these were counted","Input 4,000 (added) · Output 1,000 See how these were counted","No verified token count for this prompt See why"]);
+        if (label==="Most tokens") await expect(page.locator("#activityList article .usage-chip")).toHaveText(["Input 10,000 (added) · Output 3,000 See how these were counted","Input 8,000 (added) · Output 1,500 See how these were counted","Input 10,000 (added, at most) · Output 2,000 See how these were counted","Input 4,000 (added) · Output 1,000 See how these were counted","No verified token count for this prompt See why"]);
         assert.equal(page.url(),scope); assert.equal(await page.locator("#activityListSummary").innerText(),summary);
         await expect(page.locator("#analyzeUsage").getByRole("slider")).toHaveAccessibleDescription("105,500 tokens in this period. 4 of 5 interactions measured.");
         assert.deepEqual(await layout(page),initialLayout);
@@ -927,7 +927,7 @@ test("normal React entry exposes exact interaction tokens, scoped shares, reader
     await expect(cards).toHaveCount(7);
     await page.getByRole("button",{name:"Hidden cards (1)"}).click();
     await page.getByRole("dialog",{name:"Hidden cards"}).getByRole("button",{name:"Restore",exact:true}).click();
-    await expect(launch.locator(".usage-chip")).toHaveText("Input 10,000 (added) · Output 2,000 See how these were counted");
+    await expect(launch.locator(".usage-chip")).toHaveText("Input 10,000 (added, at most) · Output 2,000 See how these were counted");
     await page.goto(new URL("/settings?section=reports",runtime.url).href);
     await expect(page.locator("#costRateReference")).toHaveCount(0);
     await page.goto(new URL("/trends?section=charts",runtime.url).href);
@@ -977,7 +977,7 @@ test("save the same single interaction total seen on its card and reader", async
     const browser=await chromium.launch(); cleanup.push(()=>browser.close());
     const page=await browser.newPage(); await page.goto(runtime.url);
     const card=page.locator("#activityList article").filter({hasText:"Launch notes"});
-    await expect(card.locator(".usage-chip")).toHaveText("Input 10,000 (added) · Output 2,000 See how these were counted");
+    await expect(card.locator(".usage-chip")).toHaveText("Input 10,000 (added, at most) · Output 2,000 See how these were counted");
     await card.locator(".request-card-open").first().click();
     await expect(page.locator("[data-reader-section=usage] .usage-scope")).toHaveText("Across 2 model requests recorded in this chat's log.");
     await page.keyboard.press("Escape"); await expect(card.locator(".request-card-open").first()).toBeFocused();
