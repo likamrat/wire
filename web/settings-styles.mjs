@@ -69,18 +69,51 @@ button.app-update-action {--pill-fill:var(--update-fill);--pill-ink:var(--update
 #appUpdateFence:has(#appUpdateActivity:not([hidden])) .app-update-title {flex-direction:column;gap:var(--space-md);text-align:center}
 #appUpdateFence:has(#appUpdateActivity:not([hidden])) h2 {font:var(--weight-regular) var(--type-reading)/var(--leading-ui) var(--font)}
 #appUpdateFence:has(#appUpdateActivity:not([hidden])):focus-visible {outline:none}
-#appUpdateActivity {display:grid;place-items:center;border-radius:50%}
+#appUpdateActivity {display:grid;place-items:center;border-radius:var(--radius)}
 #appUpdateActivity>* {grid-area:1/1}
-#appUpdateActivity>.update-spinner {box-sizing:border-box;width:2.5rem;height:2.5rem}
+#appUpdateActivity>.update-mark {width:6rem;height:6rem;overflow:visible}
+/* The outline uses the control-border role so the unfilled mark stays visible (>=3:1) on every palette. */
+.update-mark-track {fill:none;stroke:var(--control);stroke-width:4;stroke-linejoin:round}
+.update-mark-light {fill:none;stroke:var(--wire-brand-high);stroke-width:7;stroke-linecap:round;stroke-dasharray:13 87;opacity:0}
+:root[data-evidence-theme=dark] .update-mark-light {stroke:var(--wire-brand-dark-high)}
+@media(prefers-color-scheme:dark) {:root:not([data-evidence-theme]) .update-mark-light {stroke:var(--wire-brand-dark-high)}}
+#appUpdateFence[open] .update-mark-light {opacity:1;animation:wire-update-trace 2.6s linear infinite}
+@keyframes wire-update-trace {to {stroke-dashoffset:-100}}
+#appUpdateLevel {transform:translateY(136px);transition:transform .9s cubic-bezier(.16,1,.3,1)}
+#appUpdateActivity[data-step="1"] #appUpdateLevel {transform:translateY(103px)}
+#appUpdateActivity[data-step="2"] #appUpdateLevel {transform:translateY(72px)}
+#appUpdateActivity[data-step="3"] #appUpdateLevel {transform:translateY(42px)}
+#appUpdateActivity[data-step="4"] #appUpdateLevel {transform:translateY(15px)}
+#appUpdateActivity[data-step="5"] #appUpdateLevel {transform:none}
+.update-mark-done {opacity:0;transition:opacity .3s}
+.update-mark-done circle {fill:var(--success)}
+.update-mark-done path {fill:none;stroke:var(--paper);stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:14;stroke-dashoffset:14;transition:stroke-dashoffset .5s .15s ease-out}
+#appUpdateActivity[data-step="5"] .update-mark-done {opacity:1}
+#appUpdateActivity[data-step="5"] .update-mark-done path {stroke-dashoffset:0}
+#appUpdateFence[open] #appUpdateActivity[data-step="5"] .update-mark-light {animation:none;opacity:0}
+.update-steps {display:flex;flex-wrap:wrap;justify-content:center;gap:var(--space-xs);margin:var(--space-md) 0 0;padding:0;list-style:none;color:var(--muted);font-size:var(--type-caption);line-height:var(--leading-caption)}
+.update-steps li {display:flex;align-items:center;gap:var(--space-xs);padding:2px var(--space-sm);border-radius:var(--radius-pill)}
+.update-steps li::before {content:"";box-sizing:border-box;width:7px;height:7px;border:1.5px solid currentColor;border-radius:50%}
+.update-steps li[data-state=done] {color:var(--success)}
+.update-steps li[data-state=done]::before {background:currentColor}
+.update-steps li[data-state=current] {color:var(--ink);font-weight:var(--weight-medium);background:color-mix(in srgb,var(--ink) 7%,transparent)}
+.update-steps li[data-state=current]::before {background:currentColor;animation:wire-update-step 1.4s ease-in-out infinite}
+@keyframes wire-update-step {50% {transform:scale(1.45)}}
+#appUpdateFence:not(:has(#appUpdateActivity:not([hidden]))) #appUpdateSteps {display:none}
+@media(prefers-reduced-motion:reduce) {
+ .update-mark-light {display:none}
+ #appUpdateLevel,.update-mark-done,.update-mark-done path {transition:none}
+ .update-steps li[data-state=current]::before {animation:none}
+}
 #appUpdateFence:focus-visible #appUpdateActivity {outline:2px solid var(--focus);outline-offset:4px}
 .update-spinner {width:1.125em;height:1.125em;flex:none;border:2px solid var(--rule);border-top-color:var(--ink);border-radius:50%}
 #appUpdateCheck {display:inline-grid;place-items:center}
 #appUpdateCheck>span {grid-area:1 / 1}
 #appUpdateCheck[aria-busy=true] .check-action-label {visibility:hidden}
 .check-action-pending {display:inline-flex;align-items:center;gap:var(--space-sm)}
-#appUpdateFence[open] #appUpdateActivity:not([hidden]) .update-spinner,#appUpdateCheck[aria-busy=true] .update-spinner {animation:wire-update-spin .9s linear infinite}
+#appUpdateCheck[aria-busy=true] .update-spinner {animation:wire-update-spin .9s linear infinite}
 @keyframes wire-update-spin {to {transform:rotate(1turn)}}
-@media(prefers-reduced-motion:reduce) {#appUpdateFence[open] #appUpdateActivity:not([hidden]) .update-spinner,#appUpdateCheck[aria-busy=true] .update-spinner {animation:none}}
+@media(prefers-reduced-motion:reduce) {#appUpdateCheck[aria-busy=true] .update-spinner {animation:none}}
 #appUpdateHint {margin:.25em 0 0 calc(1.125em + var(--space-sm));color:var(--muted)}
 #appUpdateHint:empty {display:none}
 #appUpdateFence:has(#appUpdateActivity[hidden]) #appUpdateHint {margin-inline-start:0}

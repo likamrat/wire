@@ -43,26 +43,29 @@ function decode(value) {
 // The title names only a stage WIRE has confirmed. The line beneath it changes
 // every few seconds so a long stage visibly continues; it never claims progress.
 export const progressLineMs = 6000;
+// Each stage stays readable at least this long, even when WIRE moves on sooner.
+export const stageMinimumMs = 3000;
 const slowStageMs = 120000;
 const savedData = "Your saved activity, reports and settings don't change.";
 const stages = {
-    starting: { title: "Starting the update", lines: ["WIRE checks for unfinished work first.", savedData] },
-    restarting: { title: "Restarting WIRE", lines: ["The new version is starting at the same address.", "This page reconnects on its own. Keep it open.", savedData] },
-    reconnecting: { title: "Reconnecting to WIRE", lines: ["WIRE is briefly offline while the new version starts.", "This page reconnects on its own. Keep it open.", savedData],
+    starting: { title: "Starting the update", step: 0, lines: ["WIRE checks for unfinished work first.", savedData] },
+    restarting: { title: "Restarting WIRE", step: 2, lines: ["The new version is starting at the same address.", "This page reconnects on its own. Keep it open.", savedData] },
+    reconnecting: { title: "Reconnecting to WIRE", step: 3, lines: ["WIRE is briefly offline while the new version starts.", "This page reconnects on its own. Keep it open.", savedData],
         slow: "Still reconnecting. If WIRE doesn't come back, this page says what to do." },
-    opening: { title: "Opening WIRE", lines: ["WIRE is back. Loading it in this page."] },
-    verifying: { title: "Checking the new version", lines: ["WIRE confirms which version is running before you continue.", savedData] },
+    opening: { title: "Opening WIRE", step: 3, lines: ["WIRE is back. Loading it in this page."] },
+    verifying: { title: "Checking the new version", step: 4, lines: ["WIRE confirms which version is running before you continue.", savedData] },
 };
-const installing = tag => ({ title: tag ? `Installing WIRE ${tag}` : "Installing the update",
+const ready = tag => ({ title: tag ? `WIRE ${tag} is ready` : "WIRE is ready", step: 5, lines: ["Your saved activity, reports and settings are unchanged."] });
+const installing = tag => ({ title: tag ? `Installing WIRE ${tag}` : "Installing the update", step: 1,
     lines: ["WIRE keeps running until it restarts.", "WIRE is downloading and building the new version on this computer.", "This can take a few minutes.", savedData],
     slow: "Still installing. Some updates take longer." });
 // The restart's real stage, as the runtime reports it.
 function progress(value) {
     if (!value || !["preparing", "restarting"].includes(value.phase)) return null;
     const { step, waitingFor } = value.updateStage ?? {};
-    if (step === "waiting") return { title: `Waiting for ${waitingFor}`, lines: ["WIRE installs the update as soon as it finishes.",
+    if (step === "waiting") return { title: `Waiting for ${waitingFor}`, step: 0, lines: ["WIRE installs the update as soon as it finishes.",
         "Nothing is installed yet. WIRE is still running this version.", "If it's still running after 10 minutes, WIRE keeps this version and says why.", savedData] };
-    if (step === "finishing") return { title: `Finishing ${waitingFor}`, lines: ["WIRE restarts as soon as it finishes.", "Nothing new starts until WIRE reopens.", savedData] };
+    if (step === "finishing") return { title: `Finishing ${waitingFor}`, step: 2, lines: ["WIRE restarts as soon as it finishes.", "Nothing new starts until WIRE reopens.", savedData] };
     if (step === "restarting" || value.phase === "restarting") return stages.restarting;
     return installing(value.availableRelease?.tag);
 }
@@ -258,6 +261,7 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
                 if (current && current.runtimeId !== runtimeId) {
                     unsaved.preserve();
                     fence(stages.opening);
+                    await paced();
                     allowReload = true; location.reload(); return;
                 }
                 if (current && !current.updating) {
@@ -389,7 +393,33 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
         if (fade && !matchMedia("(prefers-reduced-motion: reduce)").matches) hint.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: 240, easing: "ease-out" });
     }
     function stopLines() { clearInterval(lineTimer); lineTimer = undefined; shownStage = null; }
+    // Stages queue so each stays readable for stageMinimumMs; a newer report of a queued
+    // stage only refreshes it. A problem (retry) shows at once.
+    let stageQueue = [], queueTimer;
+    const shownFor = () => shownStage ? Date.now() - shownStage.since : Infinity;
+    function clearQueue() { clearTimeout(queueTimer); queueTimer = undefined; stageQueue = []; }
+    function pump() {
+        if (queueTimer || !stageQueue.length) return;
+        queueTimer = setTimeout(() => {
+            queueTimer = undefined;
+            if (!dialog.open) { stageQueue = []; return; }
+            showStage(stageQueue.shift()); pump();
+        }, Math.max(0, stageMinimumMs - shownFor()));
+    }
     function fence(stage, retry = false) {
+        if (retry || !dialog.open || !shownStage) { clearQueue(); showStage(stage, retry); return; }
+        if (shownStage.title === stage.title) { if (!stageQueue.length) showStage(stage); return; }
+        const queued = stageQueue.find(s => s.title === stage.title);
+        if (queued) Object.assign(queued, stage);
+        else if (!stageQueue.length && shownFor() >= stageMinimumMs) showStage(stage);
+        else { stageQueue.push(stage); pump(); }
+    }
+    // Resolves once every queued stage has been readable for its minimum time.
+    async function paced() {
+        while (dialog.open && (stageQueue.length || shownFor() < stageMinimumMs))
+            await new Promise(resolve => setTimeout(resolve, Math.max(50, stageMinimumMs - shownFor())));
+    }
+    function showStage(stage, retry = false) {
         const heading = retry ? "Restart not confirmed" : stage.title;
         const hint = $("appUpdateHint");
         if ($("appUpdateFenceTitle").textContent !== heading) $("appUpdateFenceTitle").textContent = heading;
@@ -410,6 +440,10 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
             }
             Object.assign(shownStage, { lines: stage.lines ?? [], slow: stage.slow });
             paintLine(false);
+            if (Number.isInteger(stage.step)) {
+                $("appUpdateActivity").dataset.step = stage.step;
+                [...$("appUpdateSteps").children].forEach((item, i) => { item.dataset.state = i < stage.step ? "done" : i === stage.step ? "current" : ""; });
+            }
         }
         if (!retry && document.activeElement === $("appUpdateRecover")) dialog.focus({ preventScroll: true });
         $("appUpdateRecover").hidden = !retry;
@@ -493,8 +527,14 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
             }
         }
     }
-    function finish(message, completed = false, deferred = false) {
-        clearTimeout(recoveryTimer); receipt(null); allowReload = false;
+    async function finish(message, completed = false, deferred = false) {
+        clearTimeout(recoveryTimer);
+        // A confirmed update ends on a short ready moment once every stage was readable.
+        if (completed && dialog.open) {
+            const tag = state?.installedRelease?.tag ?? (state?.packageVersion && `v${state.packageVersion}`);
+            fence(ready(tag)); await paced();
+        }
+        receipt(null); allowReload = false;
         unsaved.resume();
         if (dialog.open) dialog.close();
         if (completed) { success = message; result = feedback = ""; }
@@ -541,6 +581,7 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
                     unsaved.flush();
                     receipt({ ...wanted, entry: current.clientEntry, targetRuntime: current.runtimeId });
                     fence({ ...stages.opening, title: state?.availableRelease?.tag ? `Opening WIRE ${state.availableRelease.tag}` : "Opening WIRE" });
+                    await paced();
                     allowReload = true; location.reload(); return;
                 }
             }
@@ -603,6 +644,7 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
         await recover();
     }
     dialog.addEventListener("cancel", event => event.preventDefault());
+    dialog.addEventListener("close", () => { clearQueue(); stopLines(); });
     for (const type of ["click", "auxclick", "keydown", "pointerdown", "beforeinput", "input", "change", "paste", "drop", "submit"]) {
         window.addEventListener(type, event => {
             if (dialog.open && !dialog.contains(event.target)) { event.preventDefault(); event.stopImmediatePropagation(); }

@@ -43,15 +43,15 @@ p {max-width:72ch}
 .brand .brand-logo[data-brand-theme=dark] {display:none}
 :root[data-evidence-theme=dark] .brand .brand-logo[data-brand-theme=light] {display:none}
 :root[data-evidence-theme=dark] .brand .brand-logo[data-brand-theme=dark] {display:block}
-.brand-compact .brand-low {stop-color:var(--wire-brand-low)}
-.brand-compact .brand-high {stop-color:var(--wire-brand-high)}
-:root[data-evidence-theme=dark] .brand-compact .brand-low {stop-color:var(--wire-brand-dark-low)}
-:root[data-evidence-theme=dark] .brand-compact .brand-high {stop-color:var(--wire-brand-dark-high)}
+.brand-compact .brand-low,.update-mark .brand-low {stop-color:var(--wire-brand-low)}
+.brand-compact .brand-high,.update-mark .brand-high {stop-color:var(--wire-brand-high)}
+:root[data-evidence-theme=dark] :is(.brand-compact,.update-mark) .brand-low {stop-color:var(--wire-brand-dark-low)}
+:root[data-evidence-theme=dark] :is(.brand-compact,.update-mark) .brand-high {stop-color:var(--wire-brand-dark-high)}
 @media(prefers-color-scheme:dark) {
  :root:not([data-evidence-theme]) .brand .brand-logo[data-brand-theme=light] {display:none}
  :root:not([data-evidence-theme]) .brand .brand-logo[data-brand-theme=dark] {display:block}
- :root:not([data-evidence-theme]) .brand-compact .brand-low {stop-color:var(--wire-brand-dark-low)}
- :root:not([data-evidence-theme]) .brand-compact .brand-high {stop-color:var(--wire-brand-dark-high)}
+ :root:not([data-evidence-theme]) :is(.brand-compact,.update-mark) .brand-low {stop-color:var(--wire-brand-dark-low)}
+ :root:not([data-evidence-theme]) :is(.brand-compact,.update-mark) .brand-high {stop-color:var(--wire-brand-dark-high)}
 }
 .header-inner {min-height:72px}
 .app-header {z-index:var(--layer-header)}

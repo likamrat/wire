@@ -8,11 +8,11 @@ import { loadBrowserAssets } from "../../lib/browser-assets.mjs";
 import { renderHtmlShell } from "../../lib/render.mjs";
 import { createExportController } from "../../lib/export.mjs";
 import { startServer } from "../../lib/server.mjs";
-import { progressLineMs } from "../../web/app-update.mjs";
+import { progressLineMs, stageMinimumMs } from "../../web/app-update.mjs";
 import { buildActivityAnalytics, buildRequestActivity } from "../../lib/activity-analytics.mjs";
 import { defaultConsent } from "../../lib/assessment-contract.mjs";
 import { fixture, privateFixture, exportCatalogFor, UNBOUND_FIXTURE_BOOTSTRAP, automaticScoreOffSummary, chooseTheme, selectActivityOption } from "../support/helpers.mjs";
-import { paintedLabelContrast } from "../support/color-measurements.mjs";
+import { paintedLabelContrast, contrast, rgb } from "../support/color-measurements.mjs";
 
 // No listener or real updater. Serve the normal built module and shell solely via intercepted requests.
 const origin = "http://127.0.0.1:48197", capability = "c".repeat(64);
@@ -601,6 +601,44 @@ test("an unsaved Settings edit survives a reload in its tab, and Update keeps it
     assert.deepEqual(actions.filter(a => a.action === "apply"), [{ action: "apply", candidate: next }]);
 });
 
+test("each update stage stays readable for its minimum time, and the mark's outline is visible on every palette", async t => {
+    const { page, setup, state } = await workspace(t);
+    const stage = step => ({ ...state, phase: step === "restarting" ? "restarting" : "preparing",
+        operation: "00000000-0000-4000-8000-0000000000bb", updateStage: { step } });
+    // The runtime moves on at once; the page still shows each stage long enough to read.
+    setup.apply = route => route.fulfill({ json: stage("installing") });
+    setup.status = route => route.fulfill({ json: stage("restarting") });
+    await page.evaluate(() => {
+        const title = document.getElementById("appUpdateFenceTitle");
+        window.titles = [];
+        new MutationObserver(() => window.titles.push([title.textContent, performance.now()]))
+            .observe(title, { childList: true, characterData: true, subtree: true });
+    });
+    await page.locator("#appUpdateApply").click();
+    await expect(page.locator("#appUpdateFenceTitle")).toHaveText("Restarting WIRE", { timeout: 3 * stageMinimumMs });
+    await expect(page.locator("#appUpdateActivity")).toHaveAttribute("data-step", "2");
+    await expect(page.locator("#appUpdateSteps li[data-state=current]")).toHaveText("Restart");
+    const titles = await page.evaluate(() => window.titles);
+    assert.deepEqual(titles.map(([text]) => text), ["Starting the update", "Installing the update", "Restarting WIRE"]);
+    for (let i = 1; i < titles.length; i++) assert.ok(titles[i][1] - titles[i - 1][1] >= stageMinimumMs - 50, JSON.stringify(titles));
+    const measured = [];
+    for (const palette of ["petrol", "midnight", "linen", "blue", "field"]) for (const mode of ["light", "dark"]) {
+        const { stroke, width, backdrop, under } = await page.evaluate(([palette, mode]) => {
+            Object.assign(document.documentElement.dataset, { evidencePalette: palette, evidenceTheme: mode });
+            const track = document.querySelector(".update-mark-track"), dialog = document.getElementById("appUpdateFence");
+            return { stroke: getComputedStyle(track).stroke, width: track.getBoundingClientRect().width,
+                backdrop: getComputedStyle(dialog, "::backdrop").backgroundColor, under: getComputedStyle(document.body).backgroundColor };
+        }, [palette, mode]);
+        // The backdrop is translucent page paint over the page; compose it before measuring.
+        const alpha = Number(/\/\s*([\d.]+)\)$/.exec(backdrop)?.[1] ?? 1), [top, base] = [rgb(backdrop), rgb(under)];
+        const surface = "#" + top.map((c, i) => Math.round(c * alpha + base[i] * (1 - alpha)).toString(16).padStart(2, "0")).join("");
+        const ratio = contrast(stroke, surface);
+        measured.push({ palette, mode, ratio: Math.round(ratio * 100) / 100 });
+        assert.ok(width > 0 && ratio >= 3, JSON.stringify({ palette, mode, stroke, surface, ratio }));
+    }
+    t.diagnostic(JSON.stringify(measured));
+});
+
 test("a clean managed tab retains its capability for bfcache and releases only its original page on departure", async t => {
     const { page, releases, actions } = await workspace(t);
     await expect(page.locator("#appUpdateAuto")).toBeEnabled();
@@ -886,13 +924,14 @@ test("single activation stays fenced through transport loss until the authentica
         "the focused update status must not paint a heading marker");
     await expect(modal).toBeFocused();
     await expect(page.locator("#appUpdateHint")).toHaveText("WIRE checks for unfinished work first.");
-    const spinner = activity.locator(".update-spinner");
-    await expect(spinner).toBeVisible();
-    const rotation = () => spinner.evaluate(ring => getComputedStyle(ring).transform);
-    const start = await rotation();
-    await expect.poll(rotation).not.toBe(start);
-    await expect.poll(() => activity.locator("img").evaluate(mark => mark.naturalWidth)).toBeGreaterThan(0);
-    await page.emulateMedia({ reducedMotion: "reduce" }); await expect(spinner).toHaveCSS("animation-name", "none");
+    const light = activity.locator(".update-mark-light");
+    await expect(activity.locator(".update-mark")).toBeVisible();
+    await expect(activity).toHaveAttribute("data-step", "0");
+    await expect(page.locator("#appUpdateSteps li[data-state=current]")).toHaveText("Prepare");
+    const travel = () => light.evaluate(path => getComputedStyle(path).strokeDashoffset);
+    const start = await travel();
+    await expect.poll(travel).not.toBe(start);
+    await page.emulateMedia({ reducedMotion: "reduce" }); await expect(light).toBeHidden();
     await expect(modal.locator("h2")).toHaveText("Starting the update");
     await page.evaluate(() => {
         document.getElementById("settingsAppUpdate").click();
@@ -930,7 +969,10 @@ test("single activation stays fenced through transport loss until the authentica
     delete state.packageVersion;
     await page.locator("#appUpdateRecover").click();
     const notice = page.locator("#appUpdateNotice");
-    await expect(notice.getByRole("status")).toHaveText("WIRE updated", { useInnerText: true });
+    // A confirmed update ends on a short ready moment before the notice.
+    await expect(modal.locator("h2")).toHaveText("WIRE is ready");
+    await expect(activity).toHaveAttribute("data-step", "5");
+    await expect(notice.getByRole("status")).toHaveText("WIRE updated", { useInnerText: true, timeout: 10000 });
     await expect(modal).not.toBeVisible();
     assert.deepEqual(actions.filter(a => a.action === "apply"), [{ action: "apply", candidate: next }, { action: "apply", candidate: next }]);
     assert.equal(actions.filter(a => a.action === "preferences").length, 0);
