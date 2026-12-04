@@ -69,8 +69,9 @@ async function lastError(home, since) {
     }
 }
 
-export async function launchDetached(exe, { exec = run } = {}) {
-    const command = `"${exe}"`.replaceAll("'", "''");
+// Starts one command line through WMI so it isn't part of Copilot's process tree.
+export async function launchDetached(commandLine, { exec = run } = {}) {
+    const command = commandLine.replaceAll("'", "''");
     const { stdout } = await exec("powershell.exe",
         [...POWERSHELL, `$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = '${command}' }; "$($r.ReturnValue) $($r.ProcessId)"`],
         { windowsHide: true, timeout: 30000 });
@@ -82,7 +83,18 @@ export async function launchDetached(exe, { exec = run } = {}) {
  * Tracks one start per plugin process. stage: idle | starting | waiting | ready | failed | missing.
  * WIRE.exe itself refuses a second launcher, so concurrent sessions can't start two.
  */
-export function createLauncher({ port, findWire, appData = () => localAppData(), launch = launchDetached, now = Date.now,
+// WIRE set up in WSL by the plugin, started by the script setup left there.
+export const WSL_START = 'wsl.exe -e bash -lc "bash ~/.local/share/WIRE/wire-wsl.sh start"';
+export async function wslSetUp({ exec = run } = {}) {
+    try {
+        await exec("wsl.exe", ["-e", "bash", "-lc", 'test -f "$HOME/.local/share/WIRE/copilot-wsl.json"'], { windowsHide: true, timeout: 30000 });
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+export function createLauncher({ port, findWire, appData = () => localAppData(), launch = launchDetached, now = Date.now, wsl = wslSetUp,
     pollMs = 750, timeoutMs = 180000, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
     let current = null;
     let status = { stage: "idle" };
@@ -90,19 +102,20 @@ export function createLauncher({ port, findWire, appData = () => localAppData(),
 
     async function attempt() {
         const host = await findWindowsHost({ port, appData: await appData() });
-        if (!host) return set({ stage: "missing" });
+        const inWsl = !host && await wsl();
+        if (!host && !inWsl) return set({ stage: "missing" });
         const started = now();
-        if (await hostOwned(host.home)) set({ stage: "waiting" });
+        if (host && await hostOwned(host.home)) set({ stage: "waiting" });
         else {
             set({ stage: "starting" });
-            try { await launch(host.exe); }
+            try { await launch(host ? `"${host.exe}"` : WSL_START); }
             catch (error) { return set({ stage: "failed", message: error.message }); }
             set({ stage: "waiting" });
         }
         while (now() - started < timeoutMs) {
             const wire = await findWire();
             if (wire) return set({ stage: "ready", url: `${wire.origin}/` });
-            const error = await lastError(host.home, started);
+            const error = host ? await lastError(host.home, started) : null;
             if (error) return set({ stage: "failed", message: error });
             await sleep(pollMs);
         }

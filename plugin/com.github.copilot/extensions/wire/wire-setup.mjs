@@ -1,0 +1,153 @@
+// First-time setup on a computer without WIRE, started only by the user's click.
+// It installs WIRE the documented way (a clone of the public repository, built with
+// Node.js 24) into WIRE's standard folders, then registers WIRE's own launcher.
+// Every step refuses rather than overwriting an existing installation or store.
+import { execFile, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { promisify } from "node:util";
+
+const run = promisify(execFile);
+export const WIRE_REPOSITORY = "https://github.com/likamrat/wire.git";
+const NODE_MAJOR = 24;
+
+export class SetupError extends Error {}
+
+function commandLine(file, args, { cwd, env, onLine = () => {}, timeoutMs = 20 * 60000 } = {}) {
+    return new Promise((resolve, reject) => {
+        const child = spawn(file, args, { cwd, env: { ...process.env, ...env }, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+        let tail = "";
+        const timer = setTimeout(() => child.kill(), timeoutMs);
+        const read = chunk => { tail = (tail + chunk).slice(-2000); for (const line of String(chunk).split(/\r?\n/)) if (line.trim()) onLine(line.trim()); };
+        child.stdout.on("data", read); child.stderr.on("data", read);
+        child.on("error", error => { clearTimeout(timer); reject(error); });
+        child.on("exit", code => { clearTimeout(timer); code === 0 ? resolve() : reject(new SetupError(`${path.basename(file)} exited with ${code}: ${tail.trim().split(/\r?\n/).at(-1) ?? ""}`)); });
+    });
+}
+
+async function nodeVersion(file) {
+    try {
+        const { stdout } = await run(file, ["--version"], { windowsHide: true, timeout: 15000 });
+        const major = Number(/^v(\d+)\./.exec(stdout.trim())?.[1]);
+        return Number.isInteger(major) ? major : null;
+    } catch {
+        return null;
+    }
+}
+
+async function onPath(name, { platform = process.platform } = {}) {
+    try {
+        const { stdout } = platform === "win32"
+            ? await run(path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "where.exe"), [name], { windowsHide: true })
+            : await run("sh", ["-c", `command -v ${name}`]);
+        return stdout.split(/\r?\n/).map(line => line.trim()).find(Boolean) ?? null;
+    } catch {
+        return null;
+    }
+}
+
+// Node.js 24 already on this computer, or the official build downloaded for this user and checked
+// against nodejs.org's published SHA-256.
+export async function ensureNode({ toolsDir, platform = process.platform, arch = process.arch, fetchImpl = fetch, report = () => {}, useSystem = true }) {
+    const system = useSystem ? await onPath(platform === "win32" ? "node.exe" : "node", { platform }) : null;
+    if (system && (await nodeVersion(system)) >= NODE_MAJOR) return system;
+    const index = await (await fetchImpl("https://nodejs.org/dist/index.json")).json();
+    const release = index.find(item => item.version.startsWith(`v${NODE_MAJOR}.`) && item.lts);
+    if (!release) throw new SetupError(`nodejs.org didn't list a Node.js ${NODE_MAJOR} release.`);
+    const cpu = arch === "arm64" ? "arm64" : "x64";
+    const name = platform === "win32" ? `node-${release.version}-win-${cpu}` : `node-${release.version}-linux-${cpu}`;
+    const file = `${name}${platform === "win32" ? ".zip" : ".tar.xz"}`;
+    const home = path.join(toolsDir, name);
+    const binary = platform === "win32" ? path.join(home, "node.exe") : path.join(home, "bin", "node");
+    if (existsSync(binary) && (await nodeVersion(binary)) >= NODE_MAJOR) return binary;
+    report("Downloading Node.js");
+    const base = `https://nodejs.org/dist/${release.version}/`;
+    const sums = await (await fetchImpl(base + "SHASUMS256.txt")).text();
+    const expected = sums.split("\n").map(line => line.trim().split(/\s+/)).find(([, entry]) => entry === file)?.[0];
+    if (!/^[a-f0-9]{64}$/.test(expected ?? "")) throw new SetupError("nodejs.org didn't publish a checksum for this download.");
+    const response = await fetchImpl(base + file);
+    if (!response.ok) throw new SetupError(`Downloading Node.js failed (${response.status}).`);
+    const bytes = Buffer.from(await response.arrayBuffer());
+    if (createHash("sha256").update(bytes).digest("hex") !== expected) throw new SetupError("The Node.js download didn't match its published checksum, so it wasn't used.");
+    await mkdir(toolsDir, { recursive: true });
+    const archive = path.join(toolsDir, file);
+    await writeFile(archive, bytes);
+    try {
+        await commandLine(platform === "win32" ? path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe") : "tar",
+            [platform === "win32" ? "-xf" : "-xJf", archive, "-C", toolsDir]);
+    } finally {
+        await rm(archive, { force: true });
+    }
+    if ((await nodeVersion(binary)) < NODE_MAJOR) throw new SetupError("The downloaded Node.js didn't start.");
+    return binary;
+}
+
+// Git on PATH, else the Git for Windows that the GitHub Copilot app installs for itself.
+export async function findGit({ platform = process.platform, localAppData = process.env.LOCALAPPDATA } = {}) {
+    const system = await onPath(platform === "win32" ? "git.exe" : "git", { platform });
+    if (system) return system;
+    if (platform !== "win32" || !localAppData) return null;
+    let names = [];
+    try { names = await readdir(localAppData); } catch {}
+    const bundled = names.filter(name => name.startsWith("github-copilot-git-")).sort().reverse()
+        .map(name => path.join(localAppData, name, "cmd", "git.exe")).find(file => existsSync(file));
+    return bundled ?? null;
+}
+
+function npmCli(node) {
+    const dir = path.dirname(node);
+    for (const candidate of [path.join(dir, "node_modules", "npm", "bin", "npm-cli.js"), path.join(dir, "..", "lib", "node_modules", "npm", "bin", "npm-cli.js")]) {
+        if (existsSync(candidate)) return candidate;
+    }
+    throw new SetupError("npm wasn't found next to Node.js.");
+}
+
+/**
+ * Sets up WIRE on Windows. Paths are WIRE's standards unless a test supplies its own.
+ * Returns { installation, store, host } once WIRE's Windows host is registered.
+ */
+export async function setupWindows({ localAppData = process.env.LOCALAPPDATA, port = 4000, repository = WIRE_REPOSITORY,
+    report = () => {}, fetchImpl = fetch } = {}) {
+    if (process.platform !== "win32") throw new SetupError("Windows setup runs on Windows.");
+    const base = path.join(localAppData, "WorkIQEvidence");
+    const installation = path.join(base, "installation-main"), store = path.join(base, "data");
+    report("Checking this computer");
+    const node = await ensureNode({ toolsDir: path.join(localAppData, "WIRE", "node"), fetchImpl, report });
+    const git = await findGit({ localAppData });
+    if (!git) throw new SetupError("Git wasn't found. Install Git for Windows, then try again.");
+    if (existsSync(installation)) {
+        if (!existsSync(path.join(installation, ".git")) || !existsSync(path.join(installation, "scripts", "windows-host", "install.mjs"))) {
+            throw new SetupError(`${installation} already exists and isn't a WIRE installation. Nothing was changed.`);
+        }
+    } else {
+        report("Downloading WIRE");
+        await mkdir(base, { recursive: true });
+        await commandLine(git, ["clone", "--quiet", repository, installation]);
+    }
+    report("Building WIRE");
+    const env = { PATH: `${path.dirname(node)};${path.dirname(git)};${process.env.PATH ?? ""}`, NODE_OPTIONS: "" };
+    await commandLine(node, [npmCli(node), "ci", "--no-audit", "--no-fund"], { cwd: installation, env });
+    await commandLine(node, [npmCli(node), "run", "build"], { cwd: installation, env });
+    await mkdir(store, { recursive: true });
+    report("Registering WIRE's launcher");
+    const { stdout } = await run(node, [path.join(installation, "scripts", "windows-host", "install.mjs"),
+        "--installation", installation, "--data-dir", store, "--port", String(port), "--git", git], { cwd: installation, windowsHide: true, env: { ...process.env, ...env } });
+    const host = stdout.trim().split(/\r?\n/).at(-1);
+    if (!host?.endsWith("WIRE.exe")) throw new SetupError("WIRE's launcher wasn't registered.");
+    return { installation, store, host };
+}
+
+// Sets up and starts WIRE inside the default WSL distribution with WIRE's standard Linux folders.
+// The script mirrors setupWindows (verified Node.js download, clone, build) and stays in WSL so
+// WIRE's launcher can start that same WIRE again later.
+export const WSL_SCRIPT = "$HOME/.local/share/WIRE/wire-wsl.sh";
+export async function setupWsl({ port = 4000, repository = WIRE_REPOSITORY, report = () => {}, exec = commandLine } = {}) {
+    report("Setting up WIRE in WSL");
+    const script = await readFile(new URL("./wsl-setup.sh", import.meta.url), "utf8");
+    const bash = (command, ...args) => process.platform === "win32" ? ["wsl.exe", ["-e", "bash", "-lc", command, "wire", ...args]] : ["bash", ["-lc", command, "wire", ...args]];
+    await exec(...bash(`mkdir -p "$HOME/.local/share/WIRE" && printf '%s' "$1" > "${WSL_SCRIPT}"`, script.replaceAll("\r\n", "\n")));
+    await exec(...bash(`bash "${WSL_SCRIPT}" setup "$1" "$2"`, repository, String(port)),
+        { onLine: line => { if (line.startsWith("WIRE-SETUP: ")) report(line.slice(12)); } });
+}

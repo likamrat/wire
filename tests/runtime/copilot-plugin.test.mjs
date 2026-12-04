@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
-import { mkdir, mkdtemp, open, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, open, readdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { probeWire } from "../../plugin/com.github.copilot/extensions/wire/wire-runtime.mjs";
@@ -109,14 +109,14 @@ async function fakeHost(port, { owned = false } = {}) {
 test("the plugin starts WIRE once through its Windows host and waits for it", async () => {
     const host = await fakeHost(4000);
     let up = false, launches = [];
-    const launcher = createLauncher({ port: 4000, appData: async () => host.appData, pollMs: 1, sleep: async () => {},
+    const launcher = createLauncher({ port: 4000, appData: async () => host.appData, pollMs: 1, sleep: async () => {}, wsl: async () => false,
         findWire: async () => up ? { origin: "http://127.0.0.1:4000" } : null,
         launch: async exe => { launches.push(exe); setTimeout(() => { up = true; }, 5); } });
     try {
         const [first, second] = await Promise.all([launcher.ensure(), launcher.ensure()]);
         assert.equal(first.stage, "ready");
         assert.equal(second, first, "a second open joins the start under way");
-        assert.deepEqual(launches, ["C:\\Local\\WIRE\\WindowsHost\\abc\\WIRE.exe"]);
+        assert.deepEqual(launches, ["\"C:\\Local\\WIRE\\WindowsHost\\abc\\WIRE.exe\""]);
     } finally {
         await host.close();
     }
@@ -125,7 +125,7 @@ test("the plugin starts WIRE once through its Windows host and waits for it", as
 test("the plugin never starts WIRE for another port, and reports a failed start instead of retrying", async () => {
     const other = await fakeHost(4100);
     try {
-        const launcher = createLauncher({ port: 4000, appData: async () => other.appData, findWire: async () => null, launch: async () => assert.fail("launched") });
+        const launcher = createLauncher({ port: 4000, appData: async () => other.appData, wsl: async () => false, findWire: async () => null, launch: async () => assert.fail("launched") });
         assert.equal((await launcher.ensure()).stage, "missing");
     } finally {
         await other.close();
@@ -133,7 +133,7 @@ test("the plugin never starts WIRE for another port, and reports a failed start 
     const host = await fakeHost(4000);
     try {
         let launches = 0;
-        const launcher = createLauncher({ port: 4000, appData: async () => host.appData, pollMs: 1, sleep: async () => {},
+        const launcher = createLauncher({ port: 4000, appData: async () => host.appData, pollMs: 1, sleep: async () => {}, wsl: async () => false,
             findWire: async () => null,
             launch: async () => { launches++; await writeFile(path.join(host.home, "last-error.txt"), "The data folder is in use."); } });
         const result = await launcher.ensure();
@@ -351,5 +351,38 @@ test("the WIRE agent builds report drafts through WIRE and never prepares or sav
         assert.equal((await evidence.reportDrafts()).drafts[0].interactions, 2);
     } finally {
         await server.close();
+    }
+});
+
+test("setup uses Node.js only when nodejs.org's published checksum matches", async () => {
+    const { ensureNode } = await import("../../plugin/com.github.copilot/extensions/wire/wire-setup.mjs");
+    const toolsDir = await mkdtemp(path.join(os.tmpdir(), "wire-node-"));
+    const body = Buffer.from("not really node");
+    const fetchImpl = async url => ({
+        ok: true, status: 200,
+        json: async () => [{ version: "v24.9.0", lts: "Krypton" }],
+        text: async () => `${"0".repeat(64)}  node-v24.9.0-win-x64.zip\n`,
+        arrayBuffer: async () => body,
+    });
+    try {
+        await assert.rejects(ensureNode({ toolsDir, platform: "win32", arch: "x64", fetchImpl, useSystem: false }), /didn't match its published checksum/);
+        assert.deepEqual(await readdir(toolsDir), [], "a mismatched download is never written");
+    } finally {
+        await rm(toolsDir, { recursive: true, force: true });
+    }
+});
+
+test("setup finds the Git that the Copilot app installs", async () => {
+    const { findGit } = await import("../../plugin/com.github.copilot/extensions/wire/wire-setup.mjs");
+    const root = await mkdtemp(path.join(os.tmpdir(), "wire-git-"));
+    try {
+        for (const version of ["github-copilot-git-2.53.0-3", "github-copilot-git-2.56.1-7"]) {
+            await mkdir(path.join(root, version, "cmd"), { recursive: true });
+            await writeFile(path.join(root, version, "cmd", "git.exe"), "");
+        }
+        const found = await findGit({ platform: "linux-without-git", localAppData: root });
+        assert.equal(found, null, "the bundled Git is a Windows fallback only");
+    } finally {
+        await rm(root, { recursive: true, force: true });
     }
 });

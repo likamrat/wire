@@ -692,8 +692,13 @@ separate approval and a fresh verification.
   start motion as WIRE's update screen until Analyze opens. The host is started
   through Windows Management Instrumentation, so WIRE doesn't belong to Copilot's
   processes and keeps running after Copilot quits. A failed start shows its
-  reason and isn't retried until you open WIRE again. Without a Windows host, the
-  panel waits for you to start WIRE the usual way.
+  reason and isn't retried until you open WIRE again. On a computer without WIRE,
+  the panel offers **Set up and start WIRE** (or **Use WSL instead**). Only that
+  click installs anything: Node.js 24 if it's missing (the official build,
+  checked against nodejs.org's published SHA-256, for this user only), a clone
+  of this repository in WIRE's standard folders, a build, and WIRE's own
+  launcher (the Windows host, or a start script in WSL). Existing folders that
+  aren't a WIRE installation are never overwritten.
   Tools can pass a `view`, a WIRE page address, to open that exact page.
 - Inside the panel, WIRE runs in a frame served by the plugin. The frame tells
   WIRE it's inside Copilot (`web/copilot-host.mjs`), so the reader offers

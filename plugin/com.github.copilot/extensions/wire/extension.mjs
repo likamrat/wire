@@ -7,6 +7,7 @@ import { safeView, views } from "./wire-views.mjs";
 import { createWireFetch } from "./wire-transport.mjs";
 import { createLauncher } from "./wire-launcher.mjs";
 import { createAgentHandoff } from "./wire-handoff.mjs";
+import { setupWindows, setupWsl } from "./wire-setup.mjs";
 
 const [declaration] = manifest.canvases;
 const fetchImpl = createWireFetch();
@@ -14,6 +15,17 @@ const findWire = () => probeWire(wireOrigin(), { fetchImpl });
 const launcher = createLauncher({ port: DEFAULT_WIRE_PORT, findWire });
 let session;
 let currentView = null;
+let setup = null;
+
+// First-time setup, started only by the user's click on the panel's setup button.
+function install(target) {
+    if (setup?.stage === "installing" || setup?.stage === "starting") return;
+    setup = { stage: "installing", message: "Getting ready" };
+    const report = message => { setup = { stage: "installing", message }; };
+    const work = target === "wsl" ? setupWsl({ port: DEFAULT_WIRE_PORT, report }) : setupWindows({ port: DEFAULT_WIRE_PORT, report });
+    work.then(() => { setup = null; return launcher.ensure(); })
+        .catch(error => { setup = { stage: "missing", message: `Setup stopped: ${error.message}` }; });
+}
 
 // Agent tools start WIRE the same way as the canvas, then read it.
 async function wireForTools() {
@@ -33,6 +45,7 @@ const panels = createPanelServer({
     status: async () => {
         const wire = await findWire();
         if (wire) return { stage: "ready" };
+        if (setup) return setup;
         const { stage, message } = launcher.status();
         if (stage === "idle") { void launcher.ensure(); return { stage: "starting" }; }
         return { stage, ...(message && { message }) };
@@ -42,6 +55,7 @@ const panels = createPanelServer({
         return wire ? `${wire.origin}${safeView(view) ?? "/"}` : null;
     },
     ask: request => handoff.ask(request),
+    install,
     onView: (path, record) => {
         const reading = views.request(record);
         const view = reading ?? safeView(path);
