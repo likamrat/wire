@@ -34,208 +34,149 @@ Windows, see [platform setup](development.md#windows-wsl-and-linux).
 
 ## Pages and addresses
 
-Open the address WIRE prints to start in **Analyze**. Bookmark `/trends`,
-`/reports`, `/compare` or `/settings` to start on another page. Settings
-categories and [Documentation sections](#documentation) can be bookmarked too.
+Open the address WIRE prints to start in **Analyze**. To start elsewhere,
+bookmark `/trends`, `/reports`, `/compare`, `/settings`, a Settings category or
+a [Documentation](#documentation) section.
 
-Dates and filters change the results, not the address. A copied address opens
-the page in a fresh tab with its own defaults, not your filtered results. Older
-date and filter links still open their original scope with a clean address.
-
-You can copy an ordinary interaction's address or refresh its reader. WIRE
-reopens the same record only while it is still in the same local store. The
-address doesn't contain its chat or record ID.
-
-Search words, exact calls and source-specific filters stay private. Use
-**Back** in the same tab to return to them. They live only in the open page,
-never in browser history, so a reload or a copied address doesn't bring them
-back. WIRE then says so and shows a broader result only if you choose **Open
-this view without the private selection**.
+- Dates and filters aren't part of the address, so a copied address opens the
+  page with its defaults. Older links that include dates or filters still open
+  that scope.
+- An interaction's address reopens the same record while it's in the same
+  local store. It doesn't contain the chat or record ID.
+- Search words, exact calls and chat or source filters stay only in the open
+  page. **Back** in the same tab returns to them; a reload or a copied address
+  doesn't. WIRE then offers **Open this view without the private selection**.
 
 ## Connect local history
 
-Choose **Review and connect** to check the source before WIRE reads your history.
-If you choose **Not now**, nothing connects. You can start later from Analyze
-or **Settings > Sources**.
+Choose **Review and connect** to check the source before WIRE reads anything.
+**Not now** connects nothing; you can start later from Analyze or **Settings >
+Sources**.
 
 <img src="images/first-connection.png" alt="Connect your Copilot history, with Review and connect and Not now." width="561">
 
 1. Under **GitHub Copilot app**, check that **Metadata database** (`data.db`)
-   and **Chat history folder** (`session-state`) point to the Copilot app you
-   want to read. If a suggestion is wrong, choose **Browse** beside it to pick
-   the file or folder, or type its full path. Picking a path doesn't connect
-   anything.
-2. Leave **Token records** on if you want token counts for older chats. WIRE
-   reads the counts Copilot already recorded in the file shown there. Reading
-   them uses no tokens and costs nothing. Turn it off if you'd rather WIRE
-   didn't read that file.
-3. Under **Schedule**, set **History to include** (7, 30, 90 or 120 days)
-   and **Check frequency**.
-   **What approving allows** lists what WIRE will read. When it's right, choose
-   **Approve source and start collection**.
-4. Choose **View activity**. Analyze shows calls as WIRE saves them. The first
-   read can take a few minutes.
+   and **Chat history folder** (`session-state`) point to the right Copilot
+   app. To change one, choose **Browse** or type its full path.
+2. Leave **Token records** on to get token counts for older chats. WIRE reads
+   the counts Copilot already recorded, which uses no tokens and costs nothing.
+3. Under **Schedule**, set **History to include** (7, 30, 90 or 120 days) and
+   **Check frequency**.
+4. Read **What approving allows**, then choose **Approve source and start
+   collection**.
+5. Choose **View activity**. The first read can take a few minutes.
 
 <img src="images/sources-new-connection.png" alt="Sources for a new connection. GitHub Copilot app: suggested paths with Browse beside each, Token records on, and Include archived chats and Include deleted chats off. Windows CLI: Not connected, with a Connect button. WSL CLI: Not found on this device. Claude Code and Codex: Coming soon. Below them, the schedule and What approving allows." width="744">
 
-Approval covers this instance and these local files. WIRE doesn't rerun prompts,
-make new Work IQ requests or connect to Microsoft 365 Chat or Cowork. Saving
-Copilot replies is off by default and has its own control under **Settings >
+Approval covers this instance and these local files. WIRE doesn't rerun
+prompts, make Work IQ requests or connect to Microsoft 365 Chat or Cowork.
+Saving Copilot replies is off by default; turn it on under **Settings >
 Privacy & saved data > Recorded replies**.
 
-Token records apply the next time collection reads a changed chat. For chats
-already read, [check which totals WIRE can count](collection.md#count-tokens-in-chats-already-read)
-before deciding whether to save them. If WIRE can't identify the Copilot
-account, the source still connects and token records stay off. To change them
-later, see [Token records for a connected source](#token-records-for-a-connected-source).
-
-If something looks wrong:
+Token records apply the next time collection reads a changed chat; for chats
+already read, see [Count tokens in chats already read](collection.md#count-tokens-in-chats-already-read).
+If WIRE can't identify the Copilot account, the source connects with token
+records off ([change them later](#token-records-for-a-connected-source)).
 
 | What you see | What to do |
 | --- | --- |
 | A source is missing or a read failed | Read the reason in Settings. If the source settings **were not saved**, correct the paths or restore access before approving again. |
 | A change is **unconfirmed** | Check the current connection in Settings. Don't repeat the approval while its result is unknown. |
-| Some calls are missing | Open **Collection status**. It shows which history is pending, blocked, missing or only partly checked. Collection can be on before older history has finished. |
+| Some calls are missing | Open **Collection status**. It shows which history is pending, blocked, missing or only partly checked. |
 
-Dismissing the welcome lasts for this browser at this WIRE address. Reopening
-a configured instance doesn't resume paused collection. A second instance has
-its own approval, settings, collection progress and saved reports.
+Each instance has its own approval, settings, collection progress and saved
+reports. Dismissing the welcome lasts for this browser and address, and
+reopening WIRE doesn't resume paused collection.
 
 ### Connect a Copilot CLI
 
-WIRE can also read the GitHub Copilot CLI on Windows and in WSL. Each one is a
-separate source with its own approval. Its chats are never merged with the
-app's or the other CLI's.
+WIRE reads the GitHub Copilot CLI on Windows and in WSL as separate sources,
+each with its own approval. Their chats are never merged with the app's.
 
-1. Open **Settings > Sources**. Under **Local sources**, choose **Connect**
-   beside a CLI marked **Not connected**, or expand **GitHub Copilot CLI
-   (Windows)** or **GitHub Copilot CLI (WSL)**.
-2. Check **Chat history folder**. If the heading says **Not found on this
-   device**, choose **Browse** or type the folder's full path.
-3. Choose **Approve source**. **Approve GitHub Copilot CLI (Windows)?** lists
-   what WIRE will read. Choose **Approve**, or **Don't approve** to leave it
-   unread.
+1. In **Settings > Sources**, choose **Connect** beside a CLI marked **Not
+   connected**.
+2. Check **Chat history folder**. If it says **Not found on this device**,
+   choose **Browse** or type the folder's full path.
+3. Choose **Approve source**, then **Approve**.
 
-WIRE reads a WSL CLI only while its distribution is running; it never starts
-WSL for you. Until then, the heading says **WSL isn't running**.
-
-A CLI's token counts come from each chat's own records. Chats from older CLI
-versions have none, so their token usage shows as unavailable, not zero.
-Counting tokens in chats already read covers app chats only.
-
-When WIRE finds a CLI you haven't connected, Analyze shows a one-line notice,
-such as **GitHub Copilot CLI (Windows) found.** Choose **Review and connect**
-to open **Settings > Sources**, or **Dismiss**.
+- WIRE reads a WSL CLI only while its distribution is running, and never
+  starts WSL. Until then the heading says **WSL isn't running**.
+- A CLI's token counts come from each chat's own records. Chats from older CLI
+  versions have none, so their usage shows as unavailable, not zero.
+- When WIRE finds a CLI you haven't connected, Analyze offers **Review and
+  connect**.
 
 <a id="read-the-overview"></a>
 
 ## Analyze
 
 **Analyze** shows recorded outcomes, activity over time, token usage, tools,
-services, available response-model names and prompt authors. The interaction
-list follows the same filters.
-
-Open **Filters** to narrow the view by Dates, Tool, Service involved, Outcome or
-Prompt author. **More filters** holds the additional choices.
+services, response models and prompt authors, with the matching interactions
+below. **Filters** narrows all of them.
 
 ![Analyze shows 20 tool calls over 11 days: 15 completed, 4 failed and 1 had no recorded result. The reading for Tool failed shows 20% (4 of 20 tool calls).](images/analyze.png)
 
 ### Read the charts
 
-When Analyze opens, the charts build to the recorded counts. This isn't
-collection progress. With reduced motion, the final values appear immediately.
+The charts build to their counts when Analyze opens; this isn't collection
+progress.
 
-Read the number above a daily column for that day's calls. In the example,
-November 23 had three, and November 20 had none. The ring and strip under
-**Tool call results** cover all 11 days.
-
-Hover over **Tool failed**, or focus the label with the keyboard. Its reading
-shows **4 of 20 tool calls**. The blue segment counts completed calls; the
-coral segment counts failures. The striped segment means **No result
-recorded**. Even when a segment is tiny, its label gives the exact count.
-Only outcomes with calls are listed; the others are defined in Help and under
-**Filters > Outcome**.
-
-Select an outcome to inspect its calls, or the total in the ring to list them
-all, eight per page. Open a call by its tool or path. Returned entries keep
-their own statuses. **Show all matching activity** takes you back to the
-interaction list.
-
-In the charts:
-
-- Select a model or author to see its matching interactions.
-- Select a segment of a dated bar to see that result for the interval.
-- Selecting a zero opens the chart definition instead of a list of records.
+- The number above a daily column is that day's calls. In the example,
+  November 23 had three and November 20 had none.
+- In **Tool call results**, hover or focus an outcome to read it, such as
+  **4 of 20 tool calls**. Blue is completed, coral is failed and striped is
+  **No result recorded**. Only outcomes with calls are listed.
+- Select an outcome to list its calls, or the ring's total to list them all.
+  **Show all matching activity** returns to the interactions.
+- Select a model, an author or a segment of a dated bar to see its matching
+  interactions.
 - With two or more sources, **By source** beside **Over time** counts each
-  source's calls. A chat belongs to one source. Select a bar to see that
   source's calls.
 
-An interaction groups a prompt with its recorded calls. One interaction can
-contain several calls, and one call can involve several services, so service
-shares can overlap. When you read the numbers:
+When you read the numbers:
 
-- Tool completion means the source recorded completion, not that the answer was
-  correct.
+- An interaction groups a prompt with its calls. One call can involve several
+  services, so service shares can overlap.
+- A completed call means the source recorded completion, not that the answer
+  was correct.
 - Returned API entries, Graph call sites and HTTP recorder captures have their
   own units. Don't add them to tool-call totals.
-- In **Response models**, hover or focus a row to read the original model ID.
-  WIRE shows the name from your Copilot app account, or the recorded ID if the
-  app has no name for it. A missing model ID doesn't mean zero usage.
-- Breakdowns show the percentage first, with the count in parentheses, and
-  list only rows with matching interactions. On wide tool and model cards,
-  read each pair from left to right, then down.
-- Model percentages use all matching interactions, including those without
-  model names. An interaction with several recorded models counts under each.
+- Breakdowns show the percentage first, then the count, and list only rows
+  with matching interactions.
+- In **Response models**, hover a row for the original model ID. Percentages
+  include interactions without a model name, and an interaction with several
+  models counts under each. A missing model ID doesn't mean zero usage.
 
 ### Download a chart
 
-To put a chart in a slide, document or message, choose the download button
-(**Download chart as PNG**) in the chart's header, next to **View trend** or
-**View by day** and the collapse arrow. Your browser saves a high-resolution
-PNG named after the chart, such as `WIRE-Tool call results.png`.
+Choose **Download chart as PNG** in a chart's header to save a high-resolution
+image, such as `WIRE-Tool call results.png`. It shows the title, dates, filters
+and any switch or reading you selected, without buttons or hover tips. If the
+chart scrolls sideways, only the part in view is saved. Check the names it
+shows before you share it.
 
-The image matches what you see: the chart title, the dates and filters in use,
-and any switch or day reading you've selected. Buttons, menus, hover tips and
-scrollbars are left out. If the chart scrolls sideways, the image shows the
-part in view. Check the tool, model and author names it shows before sharing it.
-
-The button appears on charts with data. Collapse a chart and it hides until you
-expand it again. Trends and Compare charts have the same button; see
-[Trends](#download-a-trends-chart) and [Compare](reporting.md#read-the-changes).
-
-The download saves one chart, not the whole page, a table of values or the
-interaction list. To share findings with their supporting calls,
-[make a report](reporting.md). If WIRE can't create the image, a message says
-why. For a chart too large for a sharp image, narrow the dates or filters and
-try again.
+The button appears on charts with data and hides while a chart is collapsed.
+Trends and Compare charts have it too. To share findings with their calls,
+[make a report](reporting.md). For a chart too large for a sharp image, narrow
+the dates or filters.
 
 ### Prompt authors
 
-**Prompt authors** counts each originating interaction once across all matching
-pages.
+**Prompt authors** counts each originating interaction once. **Human prompts**
+came from a person. **Agent prompts** came from an agent or from Copilot
+itself: a schedule, automation, autopilot continuation, skill or system
+message. Calls and follow-ups don't add prompts.
 
-- **Human prompts** came from a person.
-- **Agent prompts** came from an agent, or Copilot sent them itself: a
-  schedule, automation, autopilot continuation, skill or system message.
-
-Every prompt has one of these two senders. If WIRE couldn't read the sender
-from Copilot's record, that's a problem in WIRE, not a third kind of prompt:
-the widget counts those prompts below the rows and each card says why.
-
-Calls and follow-ups don't add prompts, and missing prompt text alone doesn't
-change the sender.
-
-In the reader, **Source** shows whether a call links directly to the prompt or
-is grouped by message order. A skill or system message before a call doesn't
-tell you who asked for the work.
+If WIRE couldn't read a sender, that's a WIRE problem, not a third kind of
+prompt. The widget counts those prompts below the rows; see
+[Prompt sender](#prompt-sender).
 
 ### Failed calls and returned entries
 
 A failed tool call and an error in a returned entry are different problems: a
 call can complete and still return an error for one item. The card's outcome
-link says which, such as **1 tool call failed** or **Reported result issue**,
-and opens the matching calls in the reader. **Returned entry 2 · HTTP 400**
-opens that particular result, not the first error with the same status.
+link, such as **1 tool call failed** or **Reported result issue**, opens the
+matching calls. **Returned entry 2 · HTTP 400** opens that exact result.
 
 On a card with failed calls, the **Problem** area shows:
 
@@ -249,460 +190,251 @@ On a card with failed calls, the **Problem** area shows:
   "Of the workiq-ask calls WIRE kept since Sep 8, 9.3% (5 of 54) timed out, in
   3 requests from Nov 9 to Dec 3." These are counts, not a diagnosis.
 
-When the reason is incomplete, the card says so:
-
-- If WIRE doesn't recognize the error, it keeps Work IQ's words.
-- If Copilot couldn't deliver the call to Work IQ, for example because the
-  connector's address answered **HTTP 404 Not Found**, the card quotes Copilot
-  and says Work IQ never ran the call.
-- If no reason was saved, the card says so. When a reason is still in the
-  chat's history but wasn't read, collection reads it once on its own.
-
-The reader shows the same facts with the full retained wording, code and
-status, under **What this means** and **What you can do**.
+If WIRE doesn't recognize an error, it keeps Work IQ's words. If Copilot
+couldn't deliver the call to Work IQ, for example because the connector
+answered **HTTP 404 Not Found**, the card quotes Copilot instead. If no reason
+was saved, the card says so; a reason still in the chat's history is read once
+on its own. The reader shows the full wording, code and status.
 
 ### Calls without a result
 
-**No result recorded** means WIRE saved the call but has no result for it. It
-isn't a failure. The card's **Problem** area and the reader say which case
-applies:
+**No result recorded** means WIRE saved the call but not its result. It isn't a
+failure. The card and reader say which case applies:
 
-- **The request was stopped before this call finished.** Copilot recorded the
-  stop, for example when you stopped the request in the chat. Nothing can be
-  recovered; ask Copilot again in that chat.
-- **Copilot hasn't saved the result yet** or **WIRE hasn't read the result
-  yet.** A later check fills it in if Copilot recorded one.
-- **Copilot didn't record a result for this call.** WIRE read the whole chat
-  and found nothing to recover.
-- **WIRE couldn't read the result of this call**, **WIRE doesn't have the
-  result of this call** or **WIRE couldn't use the result of this call.** With
-  **Look for this result again**, WIRE may be able to restore it; see below.
-  Without it, the entry is over 64 MiB, uses a field WIRE doesn't recognize, or
-  didn't match its call, so WIRE can't recover it. Copilot's reply in that chat
-  may show what the tool returned.
+| Message | What it means |
+| --- | --- |
+| **The request was stopped before this call finished.** | Copilot recorded the stop. Ask Copilot again in that chat. |
+| **Copilot hasn't saved the result yet** or **WIRE hasn't read the result yet** | A later check fills it in. |
+| **Copilot didn't record a result for this call.** | WIRE read the whole chat; there's nothing to recover. |
+| **WIRE couldn't read**, **doesn't have** or **couldn't use the result of this call** | With **Look for this result again**, WIRE may restore it. Without it, the entry is too large or doesn't match its call; Copilot's reply in that chat may show what the tool returned. See [Large results](collection.md#large-results). |
 
-To list them all, open **Filters** and choose **No result recorded** under
-**Outcome**. Above the cards, WIRE groups the calls by cause, with **Look for
-these N results again** where looking again can help.
-
-When a WIRE update can read results it couldn't before, collection rereads
-each chat with a call that still has no result, once, and fills in what it
-can. It adds no other activity from before your collection window. Chats
-whose history is over 64 MiB aren't reread this way.
+To list them all, choose **No result recorded** under **Filters > Outcome**.
+WIRE groups them by cause, with **Look for these N results again** where that
+can help. When a WIRE update can read results it couldn't before, collection
+fills them in on its own; see [Large results](collection.md#large-results).
 
 #### Look for a missing result again
 
-WIRE offers this when the chat's history has entries over 1 MiB that it
-skipped or may not have read. CLI collection skips such entries.
-
 1. Choose **Look for this result again**. **Check chats for missing calls**
    opens with that chat and day chosen.
-2. Choose **Preview what WIRE finds**. It lists the results WIRE can restore,
-   up to 64 MiB each, without changing anything. For a long chat, choose
-   **Read next part** until the preview is ready.
-3. Confirm to restore them, or choose **Record what WIRE found** when nothing
-   needs restoring.
+2. Choose **Preview what WIRE finds**. Nothing changes yet. For a long chat,
+   choose **Read next part** until the preview is ready.
+3. Confirm to restore the results, or choose **Record what WIRE found** when
+   nothing needs restoring.
 
-If the Copilot app saves its chats while WIRE reads the list, the dialog
-offers **Read chats again**, with the chat and day still chosen.
-
-When the check can't restore a result, the card says what it found instead of
-offering the check again. A result that didn't match its call names what
-differed, followed by the rule's ID in parentheses. An entry WIRE couldn't
-read says why, such as "nested too deeply".
+If the check can't restore a result, the card then says what it found instead
+of offering the check again.
 
 ### Filters and dates
 
-Analyze Filters, Trends, Reports and Compare share the same date choices.
+Analyze, Trends, Reports and Compare share the same date choices.
 
-1. Open **Dates** and choose a preset, or choose **Custom dates** to edit below
-   the presets.
-2. For custom dates, select a start and end on the calendar, or type them.
-3. Choose **Apply dates**. **Cancel** keeps the previous range.
+1. Open **Dates** and choose a preset, or **Custom dates**.
+2. For custom dates, select or type a start and end.
+3. Choose **Apply dates**.
 
-In Compare, select a period's date label to edit just that period.
+- Custom dates include both days, in your **Settings > Regional > Time zone**.
+  Today is the latest date.
+- Dates filter retained activity; they don't read older history. No matches
+  means no retained evidence, not proof that nothing happened.
+- In Compare, select a period's date label to edit just that period.
 
-- Custom dates include both days in the time zone chosen under
-  **Settings > Regional > Time zone**.
-- Today is the latest date you can use. **This week** and **This month** also
-  end today.
-- Dates filter retained activity. They don't approve older source reads.
-- Missing history and records without qualified times stay marked as such. No
-  matches means no matching retained evidence, not proof that no activity
-  occurred.
+Other filters:
 
-Author and Outcome choices remain a draft until **Apply**. **Reset filters**
-clears browsing restrictions, not collected activity or report selections.
-
-When two or more GitHub Copilot sources have activity, **Source** appears
-beside **Prompt author**. Choose **App**, **CLI (Windows)**, **CLI (WSL)** or
-any combination; **All sources** shows them all. The choice applies at once
-and combines with your other filters.
-
-**Filters** also shows how much history WIRE has checked. A routine partial
-check stays there while results are available. An empty result can explain
-what history was checked; an actual read error still appears with the results.
-
-To read one conversation:
-
-1. Open **Filters** and expand **More filters** if needed.
-2. Choose **Chat**. In a long list, type part of its title to narrow the
-   choices.
-3. Choose the row. Escape leaves the selection alone.
-
-A chat is a conversation recorded by the Copilot app or CLI. A WIRE sign-in session
-controls access to this local instance. Choosing a chat doesn't switch
-accounts, sign out or read new history.
-
-The chat filter isn't kept when you reload the page. WIRE says so and offers
-**Open this view without the private selection**; choose it, then pick the chat
-again.
+- **Prompt author** and **Outcome** apply when you choose **Apply**. **Reset
+  filters** clears browsing restrictions only.
+- With two or more sources, **Source** chooses **App**, **CLI (Windows)**,
+  **CLI (WSL)** or a combination.
+- To read one conversation, choose **More filters > Chat** and pick it; type to
+  narrow a long list. Choosing a chat doesn't switch accounts or read new
+  history, and it isn't kept on reload.
+- **Filters** also says how much history WIRE has checked. A read error
+  appears with the results.
 
 ### Services and operations
 
-In **Services and operations**:
+In **Services and operations**, each row opens its matching records. A call
+with several targets can appear in more than one row. Some labels name less
+than they seem:
 
-- **Search endpoint** means the recorded path identifies a search endpoint.
-- **Search requested** means the tool requested a search without naming a
-  target app.
-- **Business app not named** means the recorded path was `/businessapps/me`;
-  WIRE can't identify the app.
+- **Search endpoint**: the recorded path is a search endpoint.
+- **Search requested**: the tool asked for a search without naming an app.
+- **Business app not named**: the path was `/businessapps/me`.
+- **Exchange ID conversion**: a request to convert item IDs. It doesn't
+  identify the mailbox item.
+- **API discovery**: the call that looked for available paths, not a later
+  fetch.
 
-Each row opens its matching records. A call with several targets can appear in
-more than one row.
-
-On an interaction card, an operation or service detail with a right arrow opens
-the matching call:
-
-- **API discovery**, for example, opens the call that looked for available
-  paths, not a later call that fetched data.
-- **Exchange ID conversion** identifies a request to convert item IDs. It
-  doesn't identify the mailbox item.
-- If several calls match, the link says **first of N calls**.
-- Without a matching retained call, the label has no link.
-
-To inspect a path:
-
-1. Choose **Guide > Paths and operations > See exact numbers**.
-2. Select the path or batch, then open the matching interaction.
-3. In the reader, expand a numbered call to see its target and result.
-
-Read the targets and outcome on the individual call rather than inferring them
-from the interaction summary.
+On a card, an operation or service with an arrow opens its call, or the
+**first of N calls**. To inspect a path, choose **Guide > Paths and operations
+> See exact numbers**, select it, open the interaction and expand the call.
+Read targets and outcomes on the call itself.
 
 ### Activity over time
 
-The **Work IQ tool calls over time** chart shows individual calendar days by
-default, even with All dates or a long range.
+**Work IQ tool calls over time** shows calendar days, even for long ranges.
 
-- If the days don't fit across the chart, scroll horizontally. The numbered
-  axis starts at zero and fits the days in view. The total above each column
-  is the exact count; scrolling doesn't change the filters or totals.
-- Long timelines show up to 90 intervals at a time, starting with the latest
-  dates. Scroll within that window, or use **Earlier dates**, **Later dates**,
-  **First dates** and **Latest dates** to reach the rest.
-- The window names its dates. Totals and filters still cover the whole selected
-  period, and paging doesn't change which interactions a report includes.
-- If an old link points outside the current dated activity, **First dates** or
-  **Latest dates** returns to its recorded dates without clearing your filters.
-
-**Guide > Activity over time > See exact numbers** has the window's exact daily
-rows and the dated total for the full selected period.
-
-A zero means no qualifying retained calls that day, not proof that no activity
-occurred. Undated calls stay outside the timeline.
-
-Existing links that explicitly request weekly or monthly grouping keep that
-interval when dates change. Compare's separate Day/Week/Month control doesn't
-change Analyze.
+- When the days don't fit, scroll the chart. Long timelines show 90 days at a
+  time; **Earlier dates**, **Later dates**, **First dates** and **Latest
+  dates** reach the rest. Totals and filters cover the whole period.
+- A zero means no matching retained calls that day. Undated calls stay outside
+  the timeline.
+- **Guide > Activity over time > See exact numbers** lists the daily values.
 
 ### Token usage
 
-**Token usage** labels each day in the chosen range, including days without a
-count. WIRE doesn't estimate missing usage.
+**Token usage** labels each day in the range. A column is a token count, a dot
+on the baseline is a measured zero, and the reading on an empty day says
+whether there was activity without a count. WIRE doesn't estimate missing
+usage.
 
-- A column shows a positive token count. A dot on the baseline marks a
-  measured zero. On a day without a mark, the reading says whether there was
-  activity without a token count or no matching activity.
-- Hover over a column, tap a day or use the arrow keys to read it. Click or
-  tap to hold the reading, then select its date to open the evidence in
-  Trends. **View by day** shows the whole period.
-- On narrow screens or long ranges, scroll along the date axis. Periods over
-  90 days have earlier and later windows.
+- Hover, tap or use the arrow keys to read a day. Select its date to open the
+  evidence in Trends; **View by day** shows the whole period.
+- **Most tokens** in **Sort** puts the largest totals first; interactions without a count come last.
+- In **Response models**, **Token share** compares models by recorded tokens.
+  Selecting a model filters the cards; the chart keeps showing every model.
 
 #### Check a missing count
 
-1. Select the date, then the counted action in Trends (for example, **View 2
-   calls**), and open the affected call. You can also select **No verified
-   token count for this prompt** under **Model tokens** on its Analyze card.
-2. If the card says **See why and what to check**, the reader offers **Check
-   this chat log**. It reads only that interaction's approved Copilot app chat
-   and saves nothing. If the chat log can't establish the total and **Token
-   records** is approved, it also reads that chat's rows in Copilot's token
-   records file, and nothing else from that file. The check isn't offered
-   while the card shows **Response in progress** or **No count yet**.
-3. Review the total and **View model calls**, then choose **Save count** to add
-   it. **Cancel** leaves it blank.
+1. Select **No verified token count for this prompt** on the card, or open the
+   day's calls from Trends.
+2. If the card says **See why and what to check**, choose **Check this chat
+   log** in the reader. It reads only that chat, plus that chat's rows in
+   Copilot's token records when they're approved, and saves nothing.
+3. Review the total and **View model calls**, then choose **Save count**, or
+   **Cancel**.
 
-If a model call has no count, or the log stops at a tool request without
-showing where the interaction ended, WIRE explains why it can't save a total.
-A timed-out tool can still have model usage.
-
-#### Sort and compare by tokens
-
-- Choose **Most tokens** in **Sort** above the Analyze list to put the largest
-  total first. Interactions without a token count come last. Each card shows
-  the input Copilot added and its output; see
-  [How to read token numbers](#how-to-read-token-numbers).
-- In **Response models**, choose **Token share** to compare each model's share
-  of the recorded tokens. Select a model to see only its interactions with
-  token counts. **Interactions** mode also includes uses without token counts.
-- In **Interactions** mode, choosing a model narrows the card list; the chart
-  still shows all models in your date range and filters. Remove the model
-  under **Filters > Applied filters**.
+If the log can't support a total, WIRE says why. See
+[Check one chat log](collection.md#check-one-chat-log).
 
 ### Analyze Guide
 
-Under **Analyze**, choose **Results** to inspect activity or **Guide** to read
-about recorded outcomes. The underline marks the current section. **Refresh**
-and **Filters** apply to Results and stay out of the Guide.
-
-- Pick another topic beside the explanation, or use **Topics** on a narrow
-  screen.
-- Worked examples illustrate distinctions, such as a completed call returning
-  an error for one item. They aren't records from your activity.
-- **See exact numbers** shows values in your current scope, with matching
-  records where available.
-- **Results** or browser Back returns to the same filtered results and reading
-  position.
-
-**Settings > Analyze > First Guide topic** chooses whether the Guide opens at
-recorded outcomes (the default) or the last topic read in this tab. This
-preference doesn't change the charts.
+**Guide** beside **Results** explains recorded outcomes. Pick a topic, or
+**Topics** on a narrow screen. **See exact numbers** shows values for your
+current view; worked examples aren't your records. **Results** or Back returns
+to the same results. **Settings > Analyze > First Guide topic** chooses where
+Guide opens.
 
 <a id="analyze-homepage-layout"></a>
 
 ### Homepage layout
 
-Use the arrow at the right of any Analyze widget, including Interactions, to
-collapse or expand it. **Collapse all** and **Expand all** beside Refresh
-change all visible widgets at once. Each heading and View trend or View by day link stays
-available. Collapsing does not hide individual interactions, change report
-selection or filter the data. Your choices stay while you browse in this page;
-reloading starts with every widget expanded.
-
-In **Settings > Analyze > Homepage layout**, use the arrows to move a widget or the
-**Interactions** list. The preview outlines the section you moved and shows which
-breakdowns share a row. The time chart, tool call results, token usage and
-Interactions each keep their own row.
-Your browser remembers each move. Choose **View Analyze** to open the homepage.
-**Restore WIRE Default Layout** returns the sections to their original order.
-An older custom layout keeps its order and adds the usage widget at the end.
-**Default interaction sort** sets the starting order; sorting above the list
-changes this visit only. Neither setting changes your filters or activity.
+- Use a widget's arrow, or **Collapse all** and **Expand all**, to fold
+  widgets. Folding doesn't filter anything, and reloading expands them all.
+- In **Settings > Analyze > Homepage layout**, use the arrows to move widgets
+  and the **Interactions** list. The time chart, tool call results, token
+  usage and Interactions keep their own rows. **Restore WIRE Default Layout**
+  resets the order.
+- **Default interaction sort** sets the starting order. **Sort** above the
+  list changes only this visit.
 
 ## Inspect an interaction
 
-The count above the cards follows your filters. **Collection status** shows
-the contributing chats, projects and source coverage. An actual coverage
-warning stays beside the affected activity.
-
-Select the outcome below a prompt to open the matching calls in the reader on
-the right. The link names the calls it opens, such as **Open Call #1 ·
-workiq-fetch**. In this example, the first mail fetch timed out and the second call completed.
-Under **Problem**, the card says Work IQ reported "Request timed out" (MCP
-error -32001), what that means and what you can do. The reader adds the
-recorded reason and WIRE's interpretation of the timeout.
+Select the outcome under a prompt, such as **Open Call #1 · workiq-fetch**, to
+open its calls in the reader. In this example, the first mail fetch timed out
+and the second completed. The card's **Problem** area explains the timeout;
+the reader adds the recorded reason and WIRE's interpretation.
 
 ![An interaction card with a 747-character prompt, model tokens of 5,980 input and 800 output, and the explained timeout for call 1 under Open Call #1 · workiq-fetch. The reader shows the recorded reason, WIRE's interpretation, what you can do and call 2.](images/interaction.png)
 
+**Collection status** above the cards shows the contributing chats and source
+coverage.
+
 ### Calls and results
 
-In the reader, choose **Prompt** to read and copy the retained original.
-**Human prompt** or **Agent prompt** describes who sent the prompt, not its app.
+The reader's **Prompt**, **Activity**, **Tokens** and **Source** sections, and
+**Reply** when one was saved, each open with one click. Close or Back returns
+to your results.
 
-Outcome labels open the calls they count:
+- **1 tool call failed** opens the failed call; it doesn't mean the whole
+  request failed. **4 tool calls completed** opens those calls within your
+  filters.
+- Each call has its own outcome and **Call duration**. Its returned entries
+  keep their order, status and timing. **Full diagnostic** opens a shortened
+  error in full.
+- Tools, requested targets and operations are separate. A search or Copilot
+  request doesn't show which apps were used.
+- **Source details** names where the interaction was recorded and its
+  identifiers. For a CLI chat, the chat ID works with `copilot --resume`.
+- **WIRE interpretation** explains a recorded condition or gap with fixed
+  local rules, without AI. It doesn't suggest fixes.
+- **Tool latency** is the recorded call interval. **Prompt to final response**
+  runs from the message to its final response. Concurrent calls aren't added
+  together, and missing timing isn't zero.
 
-- **1 tool call failed** opens the failed call. It doesn't mean the whole
-  request failed.
-- **4 tool calls completed** opens those four calls. Calls your filters exclude
-  stay out of that list.
-- A completed call can still contain a returned API error. When a tool fails
-  and another call returns an issue, use their separate links.
-
-Repeated tools show a count with its unit. Tools, requested targets and
-operations are separate; a search or Copilot request doesn't confirm which apps
-were used.
-
-Long prompts start with a six-line preview so the recorded activity stays
-close.
-
-- Use a heading's chevron to fold its section. **Show full prompt** or
-  **Show less** changes the excerpt while the prompt section stays open.
-- **Copy prompt** still copies the whole retained prompt.
-- Search opens the full prompt rather than hiding a match behind the preview.
-- Choose **Prompt**, **Activity**, **Tokens** or **Source** to open that
-  section. **Reply** appears when the interaction has a recorded reply.
-
-Each call shows its own outcome, such as **1 tool call completed**, even if one
-returned entry reported an error.
-
-- **Call duration** measures the whole call.
-- Returned entries stay in order and carry their own statuses and timing.
-- If an error message is shortened, **Full diagnostic** opens its saved
-  wording.
-- Open the call for its exact input. Each card's **Source** and the reader's
-  header name where the interaction was recorded, such as **GitHub Copilot
-  app** or **GitHub Copilot CLI (WSL)**. **Source details** holds provenance
-  and identifiers; for a CLI chat, the chat ID is the one `copilot --resume`
-  accepts.
-
-Close or Back returns to the originating results.
-
-**WIRE interpretation** explains a recorded condition or evidence gap,
-separately from the source diagnostic. It uses fixed local rules, without AI or
-provider calls. It says what the evidence establishes and doesn't suggest fixes
-or next steps. A clear source explanation needs no extra interpretation.
-
-Timing:
-
-- **Tool latency** is the recorded call interval.
-- **Prompt to final response** measures from the originating message to its
-  recorded final response, when that link is available.
-- Concurrent calls aren't added into a task duration. Missing timing isn't
-  zero.
-
-A file attachment may appear as a label such as `notes.md` rather than its
-contents. WIRE keeps the text recorded in Copilot; it does not open the attachment
-or add its local path.
-
-Copy controls copy the exact retained original, unmasked. Readers show
-Markdown in prompts and replies as formatted text, including tables and links;
-Copy still returns the original Markdown. A saved Copilot reply
-is the assistant's text, not a tool result. After folding a reply, reopen its
-section and choose **Read response** to read it again. Enabling reply saving
-does not restore previously omitted replies.
+Prompts and replies show Markdown formatted. Long prompts start as a short
+preview; **Show full prompt** expands it. Copy controls copy the exact
+original, unmasked. An attachment appears as its label, such as `notes.md`;
+WIRE doesn't open it. A saved reply is Copilot's text, not a tool result, and
+turning on reply saving doesn't restore replies already omitted.
 
 ### Tokens and returned text
 
-Alongside **Tools** and **Targets**, **Model tokens** shows one line, for
-example `Input 5,980 · Output 800`.
+**Model tokens** on the card shows one line, for example
+`Input 5,980 · Output 800`.
 
 - **Input** is what this prompt brought into the conversation, counted once:
-  your message and what Copilot attached to it, Work IQ and other tool
-  results, and anything else that came in while Copilot worked. The
-  conversation Copilot re-reads or sends again isn't counted; see
-  [How to read token numbers](#how-to-read-token-numbers).
-- **Output** is everything Copilot wrote, including its working steps and
+  your message and attachments, tool results and anything else that came in
+  while Copilot worked.
+- **Output** is everything Copilot wrote, including working steps and
   sub-agents.
-- **Input unavailable** means WIRE can't separate this prompt's part from what
-  came before. When the card knows why, it adds **(no record of the request
-  before it)** or **(the request before it has no token count)**, for example
-  because that request was cut off when the chat stopped. The reader gives the
-  amounts.
+- **Input unavailable** means WIRE can't separate this prompt's part. When it
+  knows why, the card adds **(no record of the request before it)** or **(the
+  request before it has no token count)**.
 
-WIRE fills in counts it can establish on its own over the next collection
-checks, including for prompts in very long chats or from before your
-collection window. You don't need to do anything. If the chat's history can't
-support a count, the reader says why.
-
-Select **See how these were counted** on the card, or choose **Tokens** in the
-reader. The reader lists:
-
-- where the input came from, with an amount for your message, each Work IQ
-  tool's results and other tools;
-- what isn't counted, with amounts: setup or conversation sent again,
-  condensing, Copilot's own replies and re-reads;
-- the output, split into the final answer and working steps when the answer's
-  request is known.
-
-**How to read token numbers** opens the Help topic, and **Details by token type
-and model request** opens the full table and each request.
+Choose **See how these were counted** on the card, or **Tokens** in the reader,
+for where the input came from, what isn't counted and how the output splits
+into the final answer and working steps.
 
 ![The card's Model tokens shows Input 5,980 · Output 800. Beside it, the reader's Token usage lists the input by source, what isn't counted, the output split into final answer and working steps, and a link to How to read token numbers.](images/interaction-tokens.png)
 
-When a count isn't ready, the card shows one of these. Hover or focus it for
-its meaning and the time WIRE last saw Copilot writing; select it for the
-reason.
+WIRE fills in counts on its own over the next collection checks, including in
+very long chats. Until a count is ready, the card shows:
 
-- **Response in progress**: WIRE saw Copilot writing the response at its last
-  check. It reads the count after the response ends. Finished tool calls don't
-  end the response.
-- **No count yet**: a later check found nothing new, so WIRE hasn't seen the
-  response end. That doesn't mean Copilot is still running or that a count
-  will appear.
+- **Response in progress**: Copilot was still writing at the last check.
+- **No count yet**: WIRE hasn't seen the response end. It doesn't mean Copilot
+  is still running.
 - **No verified token count for this prompt**: the response ended, but WIRE
-  can't verify a total. It isn't a measured zero. **See why** gives the
-  reason; **See why and what to check** also offers a
-  [check you can run](#check-a-missing-count).
+  can't verify a total. It isn't zero. **See why** gives the reason, and **See
+  why and what to check** offers a [check](#check-a-missing-count).
 
-To inspect one invocation, open **Call details** for its numbered row:
+**Call details** on a call row adds three figures. Don't add them to the model
+total:
 
-- **Tool operation tokens** shows what the tool service reported for that call,
-  when available.
-- **Requesting model call** appears when a recorded model receipt links directly
-  to the tool start. Its tokens are already in the interaction total. If the
-  same model call started several Work IQ calls, they share that one charge.
-- **Returned text** shows the recorded byte count and a rough token estimate.
-  A returned entry or a timeout is not a size measurement. A missing size
-  stays unavailable, even when the response model's token count is known.
+- **Tool operation tokens**: what the tool service reported for that call.
+- **Requesting model call**: the model call that started the tool, already in
+  the total. Calls it started together share one charge.
+- **Returned text**: the recorded byte count and a rough token estimate.
 
-Don't add tool operation tokens or the returned-text estimate to the model total.
+**Prompt size** counts the characters and UTF-8 bytes of the original prompt,
+including spaces and Markdown; `東京` is 2 characters (6 bytes). It isn't a
+token count. **At least** means only part was retained, **Not measured** that
+the original wasn't available, **No new message** that work continued without
+one, and **No typed text** that the message was sent without typing, such as a
+pasted image. **Largest prompt** in **Sort** puts the largest first.
 
-**Prompt size** on the card, and the line under the prompt's date in the
-reader, counts the characters and UTF-8 bytes of the retained original prompt,
-including spaces and Markdown. For example, `東京` is 2 characters (6 bytes).
-Attachments, text the host adds and tool results aren't counted, so prompt
-size isn't a token count. Copilot doesn't record a token count for the prompt
-alone.
-
-- **At least** means only part of the prompt was retained.
-- **Not measured** means the original prompt wasn't available.
-- **No new message** means work continued without a new prompt.
-- **No typed text** means the person sent the message without typing, for
-  example a pasted image. The Copilot app saves such a message with only the
-  context it added, such as open canvases or a notice. The card says **Sent
-  without typed text** and names what the app added. The reader keeps that
-  context under **Added by the Copilot app**, collapsed, and there's no prompt
-  text to copy. Search and new reports use only the typed text.
-- A recorded empty message shows **0 characters**.
-
-Choose **Largest prompt** in **Sort** above the Analyze list to put the largest
-measured prompts first. Prompts without a complete measurement come last.
-
-To report on one interaction, choose **Add to report** on its card and add it
-to a new draft. Open that draft in Reports to save the same total. Adding more
-interactions gives you their combined total and how many had token counts.
+To report on token totals, choose **Add to report** on the card; see
+[Keep interactions in a draft](reporting.md#keep-interactions-in-a-draft).
 
 ### How to read token numbers
 
-Copilot calls the model several times to answer one prompt. It plans, calls a
-tool, reads the result and finally writes the answer. Copilot records tokens
-for each call, and WIRE adds them up for the prompt.
+Copilot calls the model several times for one prompt: it plans, calls a tool,
+reads the result and writes the answer. Each call sends the whole conversation
+again, so WIRE counts **Input** as how much each call grew from the one before
+it, starting from the last call before your prompt.
 
-Each call sends the whole conversation again, so most of its input is text
-already there. WIRE counts **Input** as what the prompt brought in: how much
-each call grew from the call before it, starting from the last call before
-your prompt. It doesn't matter whether Copilot reused its cache.
+- **Counted:** your message and attachments, one line per Work IQ tool such as
+  **workiq-fetch results**, and **Other tools and context**.
+- **Not counted:** the conversation each call re-reads, setup or conversation
+  sent again when Copilot's cache expired, and Copilot's own replies read by
+  its next call (they're in **Output**). Condensing shrinks the input and adds
+  nothing.
 
-- **Counted:** your message and what Copilot attached to it, one line per Work
-  IQ tool such as **workiq-fetch results**, and **Other tools and context**.
-- **Not counted:** the conversation each call re-reads, Copilot's setup and
-  earlier conversation sent again when its cache expired, and Copilot's own
-  replies read by its next call (they're in **Output**). When Copilot
-  condenses a long conversation, the input shrinks and nothing is added, even
-  just before your prompt.
+A chat's first prompt includes Copilot's setup once. WIRE shows the final
+answer separately only when it can tell which call wrote it.
 
-A chat's first prompt has no call before it, so its input includes Copilot's
-setup, its instructions and tools, sent once. Later prompts don't count the
-setup again.
-
-**Output** is everything Copilot wrote, including sub-agents: its working steps
-and the **final answer**. WIRE shows the final answer separately only when it
-can tell which call wrote it.
-
-For example, a chat already holds 20,000 tokens. You ask it to list the open
-questions from a meeting, and Copilot calls the model three times:
+For example, a chat already holds 20,000 tokens and you ask for the open
+questions from a meeting:
 
 | Call | What happens | Call input | Brought in | Output |
 | --- | --- | ---: | ---: | ---: |
@@ -712,381 +444,184 @@ questions from a meeting, and Copilot calls the model three times:
 | 3 | Its plan (200, already in Output); writes the answer | 23,950 | 0 | 600 |
 | Total | | | 3,600 | 950 |
 
-The card shows `Input 3,600 · Output 950`. If Copilot's cache had expired, call
-1 would send all 20,600 tokens again, and the card would still show 3,600.
-
-**Input unavailable** means your prompt's part can't be separated. Copilot
-couldn't reuse its cache, so the first call sent its setup and the
-conversation again, and either WIRE has no record of the call before your
-prompt or the request just before it has no token count. WIRE reads that call
-from the chat's log or Copilot's token records on its own. The card says which
-case applies, and the reader gives the amounts.
+The card shows `Input 3,600 · Output 950`, even if the cache expired and call 1
+sent all 20,600 tokens again. When the call before your prompt is missing or
+has no count, the card shows **Input unavailable** with the reason. See
+[The call before a prompt](collection.md#the-call-before-a-prompt).
 
 ### Prompt sender
 
-The sender label tells you who asked, not who carried out each call. For each
-prompt, the reader's **Source details** says what Copilot recorded about the
-sender. When a coordinator or another agent passes on your words, the prompt is
-an Agent prompt, because the agent sent it.
+The sender tells you who asked, not who carried out each call. When a
+coordinator or another agent passes on your words, it's an Agent prompt.
+**Source details** says what Copilot recorded about the sender and whether a
+call links directly to the prompt or by message order.
 
-If WIRE couldn't read the sender, the card and reader say so as a WIRE problem,
-with the reason, separately from the call result. The prompt stays in **All
-prompts** and in totals, but not under Human or Agent.
+If WIRE couldn't read the sender, the card says so, with the reason. The prompt
+stays in **All prompts** and totals, but not under Human or Agent. WIRE rechecks
+it on its own while collection is on, unless the chat was deleted or is no
+longer collected. **Analyze > Guide > Recorded prompt authors** lists the
+reasons. See [Prompt authorship](collection.md#prompt-authorship).
 
-- While collection is on, WIRE rechecks such a prompt and its follow-up
-  messages on its own when the original chat is still available. With
-  **Include archived chats** on, that includes chats you archived in Copilot.
-- A chat you deleted in Copilot, or one WIRE no longer collects (for example
-  because Copilot doesn't link it to a workspace), can't be rechecked. The
-  card says why.
-- Otherwise WIRE counts the prompt as a defect to fix.
+A request from **Optional network diagnostic** in Settings is a Human prompt
+that you confirmed; no Copilot prompt started it.
 
 ### Archived and deleted chats
 
-By default WIRE leaves out chats you archived or deleted in Copilot, including
-activity it collected from them earlier, and also after an update. To include
-them, open **Settings** > **Sources** and expand the source:
+WIRE leaves out chats you archived or deleted in Copilot unless you include
+them. Open **Settings > Sources** and expand the source:
 
 - **GitHub Copilot app**: turn on **Include archived chats**, **Include deleted
   chats** or both, then save.
 - **GitHub Copilot CLI (Windows)** or **(WSL)**: turn on **Include deleted
-  chats** and confirm. The CLI has no archive, so there's nothing archived to
-  include. A CLI chat counts as deleted once its folder is gone, for example
-  after `/session delete`.
+  chats** and confirm. A CLI chat counts as deleted once its folder is gone,
+  for example after `/session delete`.
 
-- With archived chats included, WIRE reads them like any other chat, so their
-  activity, senders and token counts stay current. A card from an archived
-  chat shows **Archived chat** next to the sender. The reader shows the same
-  tag beside the prompt author, and **Source details** says when the chat was
-  archived. The **Chat** filter, **Filtered to chat** and Search results show
-  the same label.
-- With deleted chats included, WIRE shows what it collected before you deleted
-  the chat, labeled **Deleted chat**. It can't read that chat again.
-- While either switch is on, **Filters** has a **Chats** choice: **Active**,
-  plus **Archived** or **Deleted** for each switch that's on. It narrows every
-  chart and total, and carries into Trends and Compare. If you later turn a
-  switch off, a view that chose that kind of chat drops the choice instead of
-  showing nothing.
-- Turning a switch off hides that activity everywhere, including totals,
-  Search and new reports, and copies an early WIRE version saved from that
-  chat. Nothing is removed, and turning it back on brings it back. Saved
-  reports stay as they are. A report draft with hidden activity
-  names the switch and can't be prepared until you turn it on; see
-  [Keep interactions in a draft](reporting.md#keep-interactions-in-a-draft).
+Archived chats are read like any other and labeled **Archived chat**. Deleted
+chats show what WIRE collected before, labeled **Deleted chat**. While either
+switch is on, **Filters > Chats** chooses **Active**, **Archived** or
+**Deleted**, across Analyze, Trends and Compare.
 
-An active chat has no label. See
+Turning a switch off hides that activity everywhere, including Search and new
+reports, without deleting it. Saved reports don't change. A draft with hidden
+activity can't be prepared until you turn the switch back on. See
 [Archived and deleted chats](collection.md#archived-and-deleted-chats).
-
-An early WIRE version saved some copies of calls before it read Copilot's chat
-history, without a link to the original message, so WIRE can't tell who sent
-them. Their card says so, and WIRE keeps them as they were saved. When WIRE
-later collected the same calls in another interaction, the card says that too,
-and WIRE counts those calls once.
-
-A request from **Optional network diagnostic** in Settings is a Human prompt.
-It runs only after you confirm it, and no Copilot prompt started it;
-**Source details** says so.
-
-**Analyze > Guide > Recorded prompt authors** lists the reasons across all pages
-of the current view under **Why WIRE couldn't read the sender**, with the saved
-rule version when available.
 
 ### Resize or maximize the reader
 
-Drag the reader's left edge or use its minus and plus buttons to change its
-width. On a narrow screen, the reader uses one pane without sizing controls;
-**Close interaction** is beside the title.
-
-Choose **Maximize interaction** to give calls, long replies and tables more room
-at the same text size. A failure reason stays beside its call. Choose **Call
-details** on that row to inspect its evidence.
-
-**Restore reader width** keeps your place. **Close interaction** returns to the
-previous view.
+Drag the reader's left edge or use its minus and plus buttons to resize it.
+**Maximize interaction** gives calls, replies and tables more room;
+**Restore reader width** keeps your place. On a narrow screen the reader fills
+the window.
 
 ![Maximized reader with the full prompt and its size, the timed-out mail fetch with its recorded reason, WIRE's interpretation and what you can do, and Call details on each row.](images/interaction-maximized.png)
 
 ### Add to a report
 
-Use **Add to report** on the card or in its reader. Choose a draft to add the
-entire interaction without leaving Analyze. Reopen the picker to add it to
-another draft or remove it from one.
-
-See [Keep interactions in a draft](reporting.md#keep-interactions-in-a-draft)
-to prepare, save or delete that selection.
+Choose **Add to report** on the card or in the reader, then pick a draft. Open
+the picker again to add it to another draft or remove it. See
+[Keep interactions in a draft](reporting.md#keep-interactions-in-a-draft).
 
 ### Hide and restore cards
 
-On a local Copilot interaction card in Analyze, choose **Hide**. To bring cards
-back:
-
-- Right away: choose **Undo hide** above the list.
-- Later: open **Hidden cards** and choose **Restore** beside a card.
-- All at once: choose **Restore all** below the list.
+Choose **Hide** on a card. To bring it back, choose **Undo hide**, **Restore**
+in **Hidden cards**, or **Restore all**.
 
 <img src="images/hidden-cards.png" alt="Hidden cards lists each card by number and the time you hid it, without showing its prompt." width="481">
 
-Cards stay hidden until you restore them. For a shorter time, go to
-**Settings > Analyze > Keep hidden cards out of view** and choose **Only in
-this tab**. The setting applies the next time you hide a card.
-
-What hiding changes:
-
-- Counts in Analyze, Trends and Compare stay the same.
-- The card's prompt and call details stay out of view, including in Search.
-- A report draft keeps its selection, but WIRE won't show a preview that could
-  reveal the card.
-- While any card is hidden in this tab, **all saved reports and comparisons**
-  stay closed in WIRE and out of Search. Even a report about other work can
-  quote the hidden interaction.
-- Files you've saved or shared don't change.
+- Cards stay hidden until you restore them. To hide them only in this tab,
+  choose **Settings > Analyze > Keep hidden cards out of view > Only in this
+  tab**. It applies to cards you hide after that.
+- Counts in Analyze, Trends and Compare don't change. The card's text stays
+  out of view, including in Search.
+- While any card is hidden in a tab, saved reports and comparisons stay
+  closed there and out of Search, because they could quote it. Drafts keep
+  their selection, and files you've saved don't change.
 
 ## Trends
 
-Choose **Trends** in the sidebar. **Overview** opens first and shows how many
-interactions had a recorded error or failure each day.
-
-Hover or focus a day on the line. A dashed guide lines it up with the date.
-In the example, November 22 shows **0 of 2 interactions**: there was activity,
-but no recorded error. A cross at zero on today's date means there were no
-matching dated calls.
+Choose **Trends** in the sidebar. **Overview** shows how many interactions had
+a recorded error or failure each day. Hover or focus a day to read it: in the
+example, November 22 shows **0 of 2 interactions**, so there was activity but
+no error.
 
 ![Trends reading for November 22: two interactions, no failed tool calls and no calls with API errors.](images/trends-overview.png)
 
-**Charts** lists nine measures. **Chart guide** explains their units.
+**Charts** lists nine measures, explained in **Chart guide** and
+[What each chart measures](#what-each-chart-measures).
 
-**Token usage** shows how many tokens the metered interactions used.
-
-- Narrow by prompt author or tool to see the whole interactions that match.
-- **Usage question** charts Human and Agent prompts, tools in
-  interactions with at least 30,000 or 60,000 tokens, or the models that read
-  from cache.
-- **View daily values** shows daily readings and coverage.
-- Tool groups overlap. An interaction that used both fetch and retrieve appears
-  in both, but its tokens count once in the period total.
-
-On Analyze, choose **View trend** on a widget to open its measure here:
-
-- With **All dates**, the trend spans the first through last dated calls in the
-  current view.
-- **Response models** opens interaction counts or measured tokens by model,
-  following the switch on the widget.
-- From **Tool call results**, WIRE asks before showing **Errors & failures**,
-  because that chart counts affected interactions, not call outcomes.
-- **Back to Analyze** restores the original widget.
+From Analyze, **View trend** on a widget opens its measure here, and **Back to
+Analyze** returns. From **Tool call results**, WIRE asks first, because
+**Errors & failures** counts interactions, not calls.
 
 ### Choose the period and activity
 
 Open **Dates** for **Last 7 days**, **Last 14 days**, **Last 30 days** or
-**Custom dates**. Dates use the display time zone and include both endpoints.
-Choosing older dates doesn't collect older history.
+**Custom dates**. Trends starts with the last seven days; if they're empty,
+**Latest activity** shows the week ending on the latest matching call.
 
-With no period selected, Trends starts with the last seven days.
-
-- If that week is empty and older dated calls exist, **Latest activity** shows
-  the seven days ending on the most recent matching call.
-- An explicit period or Analyze widget never moves automatically. An empty
-  period can offer **Show week ending …** without dropping the active filters.
-- While a new read is pending, the period control shows the accepted dates.
-
-Reloading the same tab keeps its chart measure and ordinary date choices. The
-address can reopen the Charts section, not a chart's settings. Search and
-filters for a specific chat, project or tool stay in the open page, so a reload
-doesn't bring them back. WIRE says so; choose **Open this view without the
-private selection**, then pick them again. If a result opened from another tab
-can't be restored, reopen it from that tab. Neither action deletes saved
-activity.
-
-Long periods:
-
-- Every civil day is available in **View daily values**.
-- Long single-series charts space out date labels to show more of the period.
-- If the chart scrolls, the dates in view are shown below it. The index first
-  shows the span with the most calls.
-- Custom ranges over 90 days page through days without changing full-period
-  totals. The table caption names the daily rows shown.
-- **Earlier days** and **Later days** change pages. At either end, keyboard
-  focus moves to the direction still available.
-
-**Filters** changes the activity included, even while a chart is maximized.
-Apply author, tool and service choices together. Cancel leaves the scope alone,
-and **Clear filters** restores the unrestricted period. When two or more
-GitHub Copilot sources have activity, **Source** above Prompt authors chooses
-one source or **All sources**. A source chosen in Analyze carries over. The
-series checkboxes only show or hide series; they don't recalculate percentage
-denominators.
+- Long periods page through 90 days at a time with **Earlier days** and
+  **Later days**; totals cover the whole period.
+- **Filters** chooses authors, tools, services and, with several sources,
+  **Source**. A source chosen in Analyze carries over.
+- Series checkboxes show or hide series without changing percentages.
+- A reload keeps the measure and dates, but not private chat or tool filters.
 
 ### Read the measures
 
-Period breakdowns summarize the whole chosen range. A dated point uses that
-day's matching population.
+Period breakdowns cover the whole range; a dated point covers that day.
 
-Chart controls:
-
-- **Count / Percentage** changes compatible measures. Tool percentages can use
-  calls or originating interactions. Duration stays in milliseconds.
+- **Count / Percentage** switches compatible measures. Tool percentages can
+  use calls or interactions.
 - **Columns / Lines** changes the drawing, not the values.
-- Select a point for its exact daily reading and matching calls.
+- **View daily values** shows each day's numbers and period totals, including
+  hidden series.
+- A dash means a measurement is unavailable. A blank date has no matching
+  calls. Missing history and undated calls stay distinct from zero.
+
+**Token usage** shows how many tokens the counted interactions used. Each
+interaction counts once, on its first matching date, even when several tools
+reach it. **Usage question** charts Human and Agent prompts, tools in
+interactions of at least 30,000 or 60,000 tokens, or models that read from
+cache.
 
 #### Compare two measures
 
-**Compare measures** lets you choose two readings for the same dates, or start
-from an example on Overview.
+**Compare measures** plots two readings for the same dates, for example
+**Errors & failures · interaction share** with a tool's **interaction reach**.
+Measures with different units or denominators get aligned charts instead.
+**Remove comparison** drops the second measure. A correlation, when shown,
+describes the paired daily values, not causation.
 
-For example, compare **Errors & failures · interaction share** with a tool's
-**interaction reach**. Both count matching interactions that day, so they can
-share one graph.
-
-Measures with different denominators or units use aligned charts instead. Call
-share uses a different denominator; call volume and duration use different
-units. Aligned charts share a vertical scale when their units and denominators
-match.
-
-- **Share within week** marks each week boundary. Its line stops there because
-  the next point uses a different denominator. Select a date to see that week's
-  selected dates.
-- **Remove comparison** drops the second measure. **Collapse chart** keeps your
-  choices.
-- **Daily values** includes both measures on the current date page.
-- The optional correlation describes that page's paired daily values, not
-  causation or individual calls.
-
-**Compare periods** is different: it compares this period with the preceding
-period of equal length. Review the dates and scope before opening Compare.
-Compare keeps the chosen source for both periods, shown as, for example,
-**Source: CLI (WSL)**. **Back to Trends** returns to the pair and selected day.
-
-#### Columns, zeros and gaps
-
-Grouped columns sit above the date they belong to, in the legend's colors.
-Select a column for its name and exact reading.
-
-- One zero under a date means all **shown** series are zero.
-- A dash means the measurement is unavailable.
-- If none of the matching interactions has a token count, WIRE shows the
-  coverage instead of an empty plot.
-
-**Token usage** starts as a line:
-
-- A measured zero sits on the zero axis.
-- A dash marks work with no reading for that day.
-- A date without matching calls stays blank.
-- Select a measured day to open its contributing calls. On an unmetered day,
-  open a call to see why its interaction has no count.
-- Later calls from an interaction already counted on an earlier date don't add
-  its tokens again. If the interaction has no verified total, its later calls
-  still show that the count is unavailable.
-
-**View daily values** includes daily numbers and period totals, including
-series hidden in the chart.
+**Compare periods** is different: it opens [Compare](#compare) with this period
+and the one before it, keeping the source. **Back to Trends** returns.
 
 #### What each chart measures
 
 | Chart | Measure |
 | --- | --- |
-| Tool usage | **Interactions %** shows the share of matching interactions that used a tool at least once (its reach). **Calls %** shows the tool's share of matching calls; **Calls** shows the count. Several tools can reach the same interaction. |
-| Prompt authors | Matching originating interactions, split into Human prompts and Agent prompts. A prompt whose sender WIRE couldn't read still counts in the total and is named as a WIRE problem, not a third row. |
-| Prompt size | Each sender's median prompt size per day, in **kB** or **Characters**. Each original prompt counts once, on its first matching call date in the period. Only complete prompts count toward the median; the coverage line counts partial, unmeasured and no-new-message prompts separately. A prompt whose sender WIRE couldn't read isn't in this chart; the coverage line says how many there are. Prompt size isn't available in **Compare measures**. |
-| Tool calls | Matching tool calls per day. **Share within week** uses the matching calls in that calendar week within the selected dates. Point context names that week and denominator; a short rule along the date axis marks partial weeks. |
-| Services | Matching calls involving each service, as a share of all matching calls. One call can involve several services, so shares can overlap. Missing service detail and preparation calls remain separate. |
-| Errors & failures | Matching interactions with a failed call or recorded application/API error, as a share of all matching interactions. Unknown call outcomes are separate; a tool can complete while its result contains an error. |
-| Response models | Each model counts once per matching interaction. An interaction can use several models. Percentages include interactions without a verified model in the denominator. In **View daily values**, select a partial, missing, unverified or conflicting model count to open its matching calls. The interaction reader shows what was recorded. |
-| Call duration | Median and 95th percentile of recorded durations, in milliseconds. A blank date has no matching calls; a dash means calls had no recorded duration. **View daily values** shows both the number of calls and how many were timed. |
-| Token usage | Each matching interaction contributes its tokens once, on its first matching call date in the period. The coverage count shows how many interactions have a token reading. |
+| Tool usage | **Interactions %**: share of interactions that used the tool. **Calls %** and **Calls**: its share and count of calls. Tools can overlap. |
+| Prompt authors | Interactions split into Human and Agent prompts, each counted once per period. A prompt whose sender WIRE couldn't read counts in the total only. |
+| Prompt size | Each sender's median prompt size per day, in **kB** or **Characters**, from complete prompts. The coverage line counts the rest. |
+| Tool calls | Calls per day. **Share within week** divides by that week's calls. |
+| Services | Each service's share of calls. Shares can overlap. |
+| Errors & failures | Share of interactions with a failed call or a recorded API error. Unknown outcomes are separate. |
+| Response models | Each model counts once per interaction. Percentages include interactions without a verified model. |
+| Call duration | Median and 95th percentile, in milliseconds. A dash means calls had no recorded duration. |
+| Token usage | Each interaction's tokens, once, on its first matching date. The coverage count shows how many have a count. |
 
-More on specific charts:
+On **Prompt size**, select a day and choose its count, such as **View 2
+prompts**, to list each prompt with its size.
 
-- **Prompt authors** counts interactions with activity that day, not every
-  message sent in Copilot. One interaction can appear on several days but
-  counts once in the whole period.
-- On **Prompt size**, select a day and choose its prompt count (for example,
-  **View 2 prompts**) to list each prompt with its size. **Open interaction**
-  opens it in the reader. In a maximized chart, selecting a sender's point
-  makes its caption count only that sender's prompts, such as **Human · kB · 3
-  of 3 prompts measured**, the same prompts **View evidence** lists. The date
-  breakdown and **View daily values** keep the whole day's count.
-
-  ![Prompt size with November 26 selected: Human, 63 bytes, 2 of 2 prompts measured, and View 2 prompts below the chart.](images/trends-prompt-size.png)
-- **Call duration** shows Median and 95th percentile together. Its header
-  buttons are shortcuts for the same series checkboxes. Hiding either series
-  leaves the timing sample and coverage unchanged.
-
-Missing or partial history, undated calls and unavailable measurements stay
-distinct from zero. Collection status covers source-wide read and import
-problems, which don't establish which dates are affected. Limits specific to a
-chart stay beside its values.
+![Prompt size with November 26 selected: Human, 63 bytes, 2 of 2 prompts measured, and View 2 prompts below the chart.](images/trends-prompt-size.png)
 
 ### Inspect a change
 
-Hover or focus a dated mark to read its values. Arrow keys move between dates
-and series. Hover a legend entry to emphasize its line without filtering the
-activity.
+1. Select a point. Arrow keys move between dates and series.
+2. Choose the action with its call count, such as **View 2 calls**.
+3. Open a call to read its result and the whole interaction, which can include
+   calls outside the selection.
 
-1. Select a point. Selection keeps the chart in place, and there's no need to
-   maximize first.
-2. Choose the action showing its matching call count. Other series' calls
-   aren't added to this list.
-3. Open a call to read its result and full parent interaction. That parent can
-   contain calls outside the chart selection.
-
-Closing the reader returns focus to the supporting-calls action. Reopening the
-list returns to the call you were inspecting.
-
-- Maximizing keeps the selected point.
-- Changing the scope retires that return position.
-- Hiding the selected series doesn't change its evidence.
-- The list's title and Close stay available while it scrolls.
-
-Choose **View daily values** below the chart for the numbers. On a narrow
-screen, scroll within the table; keyboard users can focus it and use the arrow
-keys. Dates and column headers stay attached to the values.
+Closing the reader returns to that list.
 
 ### Show several charts
 
-To read several charts for the same dates:
-
 1. Choose **Show or hide charts** above the chart.
-2. Check the charts to show below it.
-3. Choose **Apply**.
+2. Check the charts to add, then choose **Apply**.
 
-Uncheck them all to keep just the current chart. Choosing another measure in
-the index starts with that chart alone. Extra charts aren't kept on reload.
-
-For the full-width stack, choose **Show or hide charts > Open all charts**.
-
-- **Back to selected charts** returns to your selection.
-- From a maximized chart, **Back to all charts** returns to its row.
-- **Collapse all** folds the current stack; **Expand all** opens every chart in
-  it. Neither changes your measures, series choices or selected date.
-
-Collapsed widgets show their names and applied dates. Click anywhere on a
-collapsed row to open it, or on the open widget's header to close it. The arrow
-button does the same with Enter or Space; the other controls keep their own
-actions.
+**Open all charts** stacks every chart; **Back to selected charts** returns.
+**Collapse all** and **Expand all** fold the stack without changing your
+choices. Extra charts aren't kept on reload.
 
 ![Collapsed Trends rows with their applied date range and sizing controls.](images/trends-collapsed.png)
 
 ### Download a Trends chart
 
-**Download chart as PNG** saves the chart as it's set up: the measure, dates,
-filters, **Count** or **Percentage**, the series you've left visible and the
-selected point's reading. It works like [the Analyze button](#download-a-chart).
+**Download chart as PNG** saves the chart as it's set up, like [the Analyze
+button](#download-a-chart). On **Overview** it's beside **View chart**; in
+**Charts** and **Compare measures**, it's in the chart's header.
 
-- On **Overview**, the button is to the right of **View chart**. **View chart**
-  opens the full **Errors & failures** chart in Charts; the button downloads
-  the Overview chart where it is.
-- In **Charts**, each open chart has the button in its header. It hides while
-  the chart is collapsed, has no data or has every series hidden.
-- In **Compare measures**, the button beside **Collapse chart** (or **Collapse
-  both charts**) saves the plotted measures and the selected day's reading.
-
-When the header runs out of room, the button and the control beside it wrap
-below the title together.
-
-Trends shows retained Work IQ patterns. It isn't a census of Copilot prompts,
-an answer-quality judgment, a productivity score or evidence of causation. For
-a two-period comparison or a saved copy, use [Compare](#compare) or
-[Reports](reporting.md).
+Trends shows retained Work IQ patterns. It isn't a count of every Copilot
+prompt, a quality judgment or evidence of causation.
 
 <a id="compare-periods"></a>
 
@@ -1098,201 +633,110 @@ for baseline and selected dates, missing values, token usage, prompt size and th
 
 ## Make a report
 
-In **Reports**, choose a report under **New report** to open its preview.
-**Token usage** follows **Errors & failures**. Use **Custom report** to change
-the setup first, or open a name in **Drafts** and choose **Prepare preview**.
-Preparing does not save files. Read the finding and its examples before choosing
-**Save report**. Open an existing report by name in **Saved library**.
+In **Reports**, choose a report under **New report** to open its preview, or
+**Custom report** to change the setup first. To report on chosen interactions,
+open a draft under **Drafts** and choose **Prepare preview**. Preparing doesn't
+save files; read the finding, then choose **Save report**. Saved reports are in
+**Saved library**.
 
-[Create and read reports](reporting.md) covers scope, text masking, file
-inspection, and what happens when you delete a draft or a saved copy.
+See [Create and read reports](reporting.md) for scope, text masking, files and
+deletion.
 
 ## Find saved text
 
-Type in the stationary **Search** field. Results appear as you type; there's no
-Submit step.
+Type in **Search**. Results appear as you type.
 
 - Matching is literal and ignores case: `POWER` and `owerp` both find
-  `PowerPoint`.
-- A phrase matches that exact sequence, not scattered words, inferred intent or
-  synonyms.
-- Text matches as its card shows it, without Markdown marks: `incident record
-  evaluator` finds a prompt saved as `**incident record** evaluator`. Searching
-  for the marks themselves, such as `**`, still finds them.
+  `PowerPoint`. A phrase matches that exact sequence.
+- Text matches as its card shows it: `incident record evaluator` finds a prompt
+  saved as `**incident record** evaluator`. Searching for `**` still finds the
+  marks.
 
 <img src="images/literal-search.png" alt="Search for POWER finds PowerPoint in two prompts and a saved report." width="477">
 
-Choose where to search:
+- **Everywhere** searches saved activity, reports and pages. **Current Analyze
+  scope** searches the current view.
+- **All types** narrows results to types such as Replies or Reports; **×**
+  shows every type again.
+- Back from a result returns to its row.
 
-- **Everywhere** searches authorized retained content and navigation
-  destinations across pages.
-- **Current Analyze scope** narrows to the analytical population and the
-  current view's report membership.
-
-Selected interactions and All collected activity report scopes stay separate.
-Availability notices name any content Search can't include.
-
-To narrow Everywhere results, open **All types** and turn on one or more
-types, such as Replies and Reports. Each choice applies at once. The menu shows
-how many matches each type has, and the count reads, for example, "4 of 28
-matches". Use **×** beside the type choice to show every type again; your query
-and scope stay. Clearing the query keeps your types.
-
-Open a result to inspect its exact verified destination. Back returns to the
-matching row while it's still available. If you start a new search while the
-reader is closing, WIRE keeps the new query.
-
-Missing, changed or unreadable content isn't silently replaced with a nearby
-result. Search runs locally, without AI, providers, new collection or credit
-spending. Your query isn't placed in addresses or saved as a persistent Search
-index.
+Search runs on this device, without AI, providers or new collection. Your
+query isn't saved or put in the address. A notice names any content Search
+can't include.
 
 <a id="find-a-setting"></a>
 
 ## Settings
 
-Open **Settings** at the bottom of the left sidebar. It opens in **General**,
-which shows your WIRE version, update status and last successful check.
-
-Below updates, **Current theme** shows your palette name, Light or Dark mode,
-and a preview with its colors.
-
-- **Change theme** opens **Themes**.
-- **Time zone** opens **Regional**.
-- **Back to General** returns to the shortcut with your current choice.
+Open **Settings** at the bottom of the left sidebar. **General** shows your
+WIRE version, update status and current theme, with shortcuts to **Themes**
+and **Regional**.
 
 ### Search settings
 
-Type in **Search settings**. Matching destinations appear under their
-categories. Search includes setting descriptions and keywords: `record` finds
-reply saving, token records, deletion, **Missing calls and results** and the
-network diagnostic; `city` finds Time zone.
+Type in **Search settings** to find a setting by its name, description or
+keywords: `record` finds reply saving, token records and deletion; `city`
+finds Time zone.
 
 <img src="images/settings-search.png" alt="Settings results for record include saved replies, deletion, Missing calls and results, token records and the network diagnostic." width="248">
 
-Select a result, or use Tab and Enter, to reveal and focus the setting. Its
-help and consequences stay beside the control.
-
-- Selecting a result never changes a setting, deletes activity or starts
-  collection or a diagnostic.
-- Unavailable actions stay findable, with their explanation at the
-  destination.
-- Clear the field or press Escape to return to the categories. Browser Back
-  returns to the query and link you came from.
-
-This search runs on your device over fixed setting information. It's separate
-from the main Search field for saved activity and reports, and it doesn't read
-private path values.
+Selecting a result reveals the setting without changing anything. Escape
+clears the search. It's separate from the main Search and doesn't read your
+private paths.
 
 ### Update WIRE
 
-When a release is available, WIRE shows a notice with its version number.
-Choose **Update and restart** in the notice, in its release notes or in
-**Settings > General**. WIRE installs the verified release and restarts. Your
-saved activity, reports and settings don't change.
+When a release is available, WIRE shows a notice with its version.
 
-#### Read what changed
+1. To read what changed, choose **What's new** in the notice or **What's new
+   in this update** in General.
+2. Choose **Update and restart** in the notice, the notes or **Settings >
+   General**.
+3. WIRE installs the verified release and restarts. **WIRE updated** then
+   shows the new version. **Installed release notes** in General reopens its
+   notes.
 
-Choose **What's new** in the notice or **What's new in this update** in
-General. The notes open in WIRE, with **Update and restart** beside the version
-and **Read v… release notes on GitHub** for that exact release. After the
-update, **Installed release notes** in General opens the installed version's
-notes.
+Your saved activity, reports and settings don't change. One click updates
+every open WIRE window, and each window puts back your unsaved Settings
+changes and report choices. Signing out discards them.
 
-If WIRE couldn't get the notes, the reader says so and points to the GitHub
-link; WIRE can still verify and install the release. WIRE reads notes from
-GitHub's public release feed and tries again within a few minutes, and an open
-reader fills in. The specific reason, such as GitHub's rate limit, comes from
-the launcher that started WIRE. A launcher older than v0.2.5, such as an older
-Start-menu WIRE, gives the general reason "GitHub didn't return them when WIRE
-checked."
+While it updates, the screen names the current step and moves through
+**Prepare**, **Install**, **Restart**, **Reconnect** and **Check**, each for
+about five seconds, then shows **WIRE v… is ready**.
 
-#### While WIRE updates
-
-The update screen shows where the update is:
-
-- The title names the current step, such as **Waiting for the current
-  collection pass**, **Installing WIRE v…** or **Checking the new version**.
-  The line beneath changes every few seconds so you can see WIRE is still
-  working. There's no percentage.
-- The steps below the WIRE mark, **Prepare**, **Install**, **Restart**,
-  **Reconnect** and **Check**, each stay about five seconds, even when WIRE
-  restarts in a second. None are skipped.
-- **WIRE v… is ready** shows before the page returns. Then **WIRE updated**
-  shows the installed version for about five seconds. It stays while keyboard
-  focus is in it; **X** closes it at once.
-
-If you choose **Update and restart** while WIRE is still checking for updates,
-the update starts as soon as the check confirms the same release.
-
-#### Open windows and unsaved changes
-
-One click in any WIRE window is enough. The update installs once, however many
-windows, tabs or browser profiles have WIRE open, and they switch to the new
-version without a refresh. A window that was asleep or offline switches when
-you return to it.
-
-- Each window keeps your unsaved Settings changes and report choices and puts
-  them back after the restart, so you can save or cancel them there. Signing
-  out or changing account discards them.
-- A page left unused for more than 30 minutes, for example while your
-  computer slept, reloads itself before it checks for updates. It doesn't
-  reload over a dialog or an unsaved edit: General says the page's update
-  connection expired. Reload the page yourself; your unsaved changes are kept.
-
-#### Update checks
-
-On [supported installations](development.md#updating-wire), **Automatically
-check for updates** in General is on by default. WIRE checks when it opens and
-about every five minutes after that. With automatic checks off, choose **Check
-for updates** in General. **Dismiss** hides the notice until WIRE next loads
-while the update is still available.
-
-If an earlier version saved your permission to install automatically, General
-says **Automatic installation is on** beneath the switch, and WIRE installs
-each verified release once nothing is in progress. Turning automatic checks
-off stops both; turning them back on restores only the checks.
-
-An update applies to this WIRE instance only, not to another instance with its
-own port and data. An older installation may need a one-time change to its
-start command; see
-[When WIRE offers an update](development.md#when-wire-offers-an-update).
+- **Automatically check for updates** is on by default on [supported
+  installations](development.md#updating-wire); otherwise choose **Check for
+  updates**. **Dismiss** hides the notice until WIRE next loads.
+- If WIRE couldn't get the release notes, the reader links to GitHub. WIRE can
+  still install the release.
+- A page left unused for over 30 minutes reloads before it checks, unless a
+  dialog or unsaved edit is open; General then asks you to reload.
+- If an earlier version saved permission to install automatically, General
+  says **Automatic installation is on**. Turning checks off stops both.
+- An update applies only to this instance. An older installation may need a
+  [one-time change](development.md#when-wire-offers-an-update) first.
 
 #### If an update stops
 
-- **Waiting for…** WIRE finishes what it's doing first, such as a collection
-  pass or a report save, then installs on its own. You don't need to do
-  anything. If that work is still running after 10 minutes, WIRE stops, names
-  it and keeps your current version.
-- **Restart not confirmed.** Choose **Check restart status** instead of starting
-  the update again.
-- **Update not installed.** General shows the reason; the notice shows the
-  same message.
+- **Waiting for…** WIRE finishes a collection pass or report save first, then
+  installs. After 10 minutes it stops, names the work and keeps your version.
+- **Restart not confirmed.** Choose **Check restart status**; don't start the
+  update again.
+- **Update not installed.** General shows the reason.
 - **Reopen WIRE to install or change update settings.** Open WIRE again at its
   usual address.
-- **Earliest retry.** GitHub asked WIRE to wait, for example because its rate
-  limit for release checks ran out. General shows the time and the **Last
-  successful check**. Until then, **Check for updates** doesn't ask GitHub
-  again. Other failures show their HTTP status; you can check again whenever
-  you like.
-- **Previously verified.** WIRE couldn't reach GitHub on a later check. General
-  keeps the version and notes from the last verified offer; WIRE checks again
-  before installing it.
+- **Earliest retry.** GitHub asked WIRE to wait. **Check for updates** waits
+  until the time shown.
+- **Previously verified.** WIRE couldn't reach GitHub; it keeps the last
+  verified offer and checks again before installing.
 - If your copy can't check for updates, General links to **Update
-  instructions** instead.
+  instructions**.
 
 ### Themes
 
-In **Themes**, choose Light or Dark and one of five color palettes for this
-browser. The toolbar switch changes only Light or Dark. Change the time zone
-separately in **Regional**.
-
-- Select a palette card to change the screen immediately.
-- **Compare Light and Dark** shows the selected palette in both modes.
-- **Reset palette** restores Petrol & coral without changing the mode.
-
-If storage is unavailable, the choice applies to this panel only. Changing
-appearance doesn't rewrite saved reports or their original time zone.
+In **Themes**, choose Light or Dark and one of five palettes for this browser.
+**Compare Light and Dark** previews both modes, and **Reset palette** restores
+Petrol & coral. Themes don't change saved reports.
 
 <img src="images/settings-display.png" alt="Themes with five compact palette previews. Petrol & coral is active in Light mode." width="744">
 
@@ -1303,209 +747,123 @@ comparisons start in this browser:
 
 | Category | What you can change |
 | --- | --- |
-| Analyze | Open on All dates (the initial default) or the last 7, 14 or 30 days, including today. **View Analyze** and the sidebar use this range for a fresh view and keep any dates or filters you chose in an existing view. This filters saved activity. Start the list with **Most recent**, **Most tokens** or **Largest prompt**, choose Guide's opening topic, or [reorder the homepage widgets and Interactions](#homepage-layout). |
-| Trends | Choose the trend chart to show on a fresh visit. Changing measures within Charts does not change its address. |
-| Reports | Preselect HTML, PDF, Markdown or JSON (at least one), and the last 7, 14 or 30 days including today. These choices start a fresh draft; they do not prepare or save files. |
-| Compare | Start with the last 7, 14 or 30 complete days, ending yesterday, versus the preceding period of the same length. A comparison from Trends keeps its chosen dates. |
+| Analyze | Open on All dates or the last 7, 14 or 30 days. Start the list with **Most recent**, **Most tokens** or **Largest prompt**, choose Guide's opening topic, or [reorder the homepage](#homepage-layout). |
+| Trends | The chart a fresh visit shows. |
+| Reports | Preselected formats (at least one) and the last 7, 14 or 30 days. |
+| Compare | The last 7, 14 or 30 complete days, ending yesterday, versus the period before. |
 
-Defaults don't rewrite a view you return to, an existing draft or a saved
-report. If the browser can't save a preference, Settings says the choice
-applies only to the current panel.
+Defaults apply to fresh views and drafts, not ones already open or saved.
 
 <a id="keep-collection-and-saved-data-separate"></a>
 
 ## Collection, privacy and account
 
-**Settings > Sources** shows collection state, each source WIRE reads with its
-optional token records, and the schedule. **Collapse all** / **Expand all**
-folds or opens the configurable sources. Claude Code and Codex are marked
-**Coming soon** and can't be connected.
+**Settings > Sources** shows each source, its token records and the schedule.
+Edit anything and **What changes** lists the effect before you save; **Cancel**
+puts everything back. Claude Code and Codex are **Coming soon**.
 
-Edit anything and **What changes** lists the effect. Its button names what
-saving does, such as **Approve token records** or **Save preferences**, and
-**Cancel** puts everything back.
+- **Read older history**: choose a longer **History to include**, up to 120
+  days, then **Save preferences**. A shorter window keeps what WIRE has.
+- **Read a different Copilot app**: choose **Browse** beside **Metadata
+  database** or **Chat history folder**, or type the path, then **Approve and
+  switch source**. Cancelling **Browse** keeps the current path.
+- **Pause one source**: turn off its switch and confirm. Turning it back on
+  reads what's new. The **Collection** switch pauses every source.
+- **Change a CLI's folder**: saving a new **Chat history folder** reads it from
+  the beginning. **Remove source** forgets the approval but keeps its activity.
+  **View token counts in Analyze** opens Analyze filtered to that CLI.
 
-To read older history, choose a longer **History to include** under
-**Schedule**, up to **120 days**, then **Save preferences**. While collection
-is on, its next checks read the older activity; you don't need to choose
-**Refresh**. Choosing a shorter window later keeps what WIRE already has.
-
-To read a different Copilot app, choose **Browse** beside **Metadata
-database** or **Chat history folder**, or type the full path. **Browse** opens
-the file or folder chooser on the computer running WIRE; cancelling it keeps
-the current path. If WIRE can't open a chooser there, a message says so and you
-can type the path instead. A new path is only a draft until you choose
-**Approve and switch source** in **What changes**.
-
-Each approved source's heading shows its state and a switch: **Running**,
-**Paused**, **Collection paused** when all collection is paused, or a problem
-such as **Folder unavailable**. Turn the switch off to pause only that source,
-after you confirm; the others keep collecting. Turning it back on reads
-anything new since the pause. Turning off the **Collection** switch still
-stops every source. While a confirmed change is saving, that source's heading
-shows **Connecting**, **Pausing** or **Resuming** with a spinner and "This may
-take a few seconds." The switch moves only once WIRE confirms the change. If
-the answer is lost, the heading shows **Change unconfirmed** until you read the
-current connection.
-
-A Copilot CLI box confirms each change in a dialog that names the source.
-Saving a new **Chat history folder** reads that folder from the beginning;
-activity already collected stays. **Remove source** stops reading the CLI and
-forgets its approval. Its collected activity stays until you delete it in
-**Privacy & saved data**. Once WIRE has activity from a CLI, **View token
-counts in Analyze** opens Analyze filtered to that source, where each
-interaction shows its counted model tokens.
+If a change's result is lost, the source says **Change unconfirmed**. Check its
+status instead of repeating the change.
 
 <a id="token-records-for-a-connected-source"></a>
 
-A connection keeps its saved **Token records** choice; the switch starts on
-only for a new source. The **File** row shows which file WIRE reads. It follows
-the metadata database's folder, so you can't edit it separately. To change
-the choice:
+To change **Token records** for the Copilot app:
 
 1. Open **Settings > Sources**. Under **GitHub Copilot app**, **Token records**
-   shows **On** or **Off**.
-2. Turn the switch on or off. **What changes** marks the change **Reads more**
-   or **Reads less**.
-3. Choose **Approve token records** or **Stop reading token records**.
+   shows **On**, **Off** or **Off until you approve**.
+2. Turn the switch on or off, or choose **Approve token records** or **Keep
+   off**.
+3. Confirm **Approve token records** or **Stop reading token records**.
 
-A source connected before WIRE asked about token records has no saved choice.
-**Token records** shows **Off until you approve**, and WIRE doesn't read the
-file. Below the file it names, choose **Approve token records** to start
-reading it; Settings says **Token records approved.** and the switch shows
-**On** from then on. Choose **Keep off** to save Off instead. Both buttons wait
-until other Sources edits are saved or cancelled, and saving the schedule
-doesn't answer the question. If WIRE can't identify the Copilot account, it
-won't approve token records and says so; you can choose **Keep off** and carry
-on.
+Turning them off keeps totals already counted, and approving them doesn't
+recount chats already read ([count those](collection.md#count-tokens-in-chats-already-read)).
+Changing the source's paths turns them off until you approve again.
 
-Reading token records uses no tokens and costs nothing. Turning them off keeps
-the totals WIRE already counted. Approving them doesn't recount chats WIRE has
-already read; use [Count tokens in chats already read](collection.md#count-tokens-in-chats-already-read)
-for those. Changing the source's paths turns the switch off until you approve
-it again.
+### Collection status
 
-- **Refresh** checks approved local history.
-- **Read stored activity** only rereads WIRE's retained view.
-- Paused collection stays paused after a deliberate local-history check.
-- **Collection status** explains missing files, bounded reads and other known
-  coverage gaps.
+- **Refresh** checks approved local history now. Paused collection stays
+  paused. **Read stored activity** only rereads what WIRE already saved.
+- **Collection status** explains missing files, partial reads and other gaps.
+- **Collection cannot check history** means a check failed; open **Collection
+  status** for the reason. Your saved activity stays available, and the next
+  check resumes where WIRE stopped.
+- **Checking history again** means the Copilot app was saving while WIRE read
+  its chat list. WIRE retries on its own. If it lasts more than a few minutes,
+  close and reopen the Copilot app.
+- **HTTP recorder** shows a saved network diagnostic, if any. It's separate
+  from collection.
 
-If **Collection cannot check history** appears, open **Collection status** for
-the failing operation and reason. Retained activity stays available.
+See [Refresh and uncertain outcomes](collection.md#refresh-and-uncertain-outcomes).
 
-Copilot can update its database while WIRE is checking which chats to read.
-If that happens, WIRE reads the chat list again a few times within the same
-check. If the app is still saving, Collection status shows **Checking history
-again**, Analyze keeps showing saved activity without a warning, and WIRE
-checks again automatically when collection is on. While it's paused,
-**Refresh** in Analyze checks once without resuming collection. Only if the
-app keeps changing its chats for three checks in a row does Analyze show an
-error; if it lasts more than a few minutes, close and reopen the Copilot app.
+### Privacy & saved data
 
-If WIRE detects that the database was replaced, or the chats kept changing
-across checks, Analyze shows **Collection cannot check history** instead. Choose **View
-collection status** for the reason. The next check resumes from the last
-position WIRE saved, reading any history that's still available. **Technical
-details** lists the last failed check and when a later check completed. A later
-completed check doesn't establish that nothing was missed; Collection status
-lists the gaps WIRE knows about.
-
-In Collection status, **HTTP recorder** shows any saved diagnostic. Normal WIRE
-launches can't start a new network test, and a saved diagnostic is separate
-from Copilot collection status.
-
-Collector updates improve supported reads. They don't automatically repair
-older retained activity or rewrite saved reports.
-
-In **Privacy & saved data**:
-
-- **Review deletion** previews the activity you choose before you confirm
-  deletion.
+- **Review deletion** previews the activity you choose before you delete it.
+  Saved reports and downloads can keep copies.
 - **Missing calls and results > Choose chats** opens **Check chats for missing
-  calls**. Choose chats and dates, then **Preview what WIRE finds**. Nothing
-  changes until you confirm the save. With **Also add results Copilot saved
-  later for calls WIRE already has**, the preview can also fill in a saved
-  call's result or mark it as stopped when Copilot recorded the stop. It can't
-  restore deleted calls or prompts in a normal installation.
+  calls**. Choose chats and dates, then **Preview what WIRE finds**; nothing
+  changes until you confirm. **Also add results Copilot saved later for calls
+  WIRE already has** can fill in a saved call's result. It can't restore
+  deleted calls or prompts.
+- With several sources, both show **Sources** so you can leave one out.
 
-When two or more sources have activity, both actions show **Sources** with
-**All sources** and one tick per source. Untick a source to leave its
-activity out. In **Check chats for missing calls**, each chat ends with its
-source, such as **· CLI (WSL)**.
+See [Deletion](collection.md#deletion) and
+[Explicit recollection](collection.md#explicit-recollection).
 
-Neither Reset filters nor Refresh performs these actions. Saved reports and
-external downloads can keep copies after activity is deleted.
+### Account
 
-If a change's result is uncertain, use its offered status or result check
-rather than repeating the action. The [collection and recovery reference](collection.md)
-explains each operation's effects and limits.
+Open **Account** at the bottom of the sidebar. **Sign out of this instance**
+stops collection and hides saved activity in every tab of this WIRE, without
+deleting it. It doesn't sign you out of GitHub or the Copilot app.
 
-Open **Account** at the bottom of the navigation (inside the navigation drawer
-on small screens).
-
-**Account > Sign out of this instance** stops collection and hides saved
-private activity in every tab of that WIRE instance, without deleting it. It
-doesn't sign out of GitHub, the Copilot app or another independent WIRE
-instance.
-
-WIRE reads the GitHub name and avatar from the approved Copilot app source: the
-recorded workspace's linked account, otherwise the app's GitHub default. This
-display profile doesn't control access to history. A neutral icon means the
-profile is unavailable, not that collection needs a different GitHub CLI login.
+The name and avatar come from the Copilot app source's GitHub account. A
+neutral icon means the profile isn't available; it doesn't affect collection.
 
 ## Help, Feedback and the sidebar
 
-Open **? (Help)** at the bottom of the sidebar for help with reports, missing
-activity, counts, token numbers, tool results or a stopped update. Select a topic to read its
-answer. Back and Forward revisit topics and earlier pages. Chart definitions
-and examples stay in the Analyze and Trends guides.
+**? (Help)** at the bottom of the sidebar answers common questions about
+reports, missing activity, counts, token numbers, tool results and stopped
+updates. Chart definitions are in the Analyze and Trends guides.
 
-Use **Feedback** beside Help to report a WIRE bug or suggest a feature:
+To report a bug or suggest a feature:
 
-1. Enter a title and, optionally, a description.
-2. Choose **Open on GitHub**. GitHub opens WIRE's new issue form with those
-   fields filled in.
-3. Review the issue on GitHub and submit it there.
+1. Choose **Feedback** and enter a title and, optionally, a description.
+2. Choose **Open on GitHub**. WIRE fills in a new issue form.
+3. Review the issue and submit it on GitHub. It's public only after you
+   submit.
 
-The issue is public only after you submit it.
-
-To resize the sidebar, drag its right edge, or focus the divider and use the
-left and right arrow keys. WIRE remembers your width in this browser.
-Double-click the edge or press Enter on it to restore the default.
+Drag the sidebar's right edge, or use the arrow keys on it, to resize it.
+WIRE remembers the width; double-click the edge to restore the default.
 
 ## Documentation
 
-Select **Documentation** at the bottom of the sidebar, just above your account,
-to read these guides inside WIRE.
-
-Use **All guides** on the left to open another guide. **On this page** on the
-right jumps to a section in the current guide and marks where you're reading.
-Select either panel's heading to close it and give the article more room.
-Select its icon to reopen it. You can close both without leaving your place.
+Select **Documentation** at the bottom of the sidebar to read these guides in
+WIRE. **All guides** opens another guide and **On this page** jumps within one;
+select a panel's heading to close it.
 
 ![The Architecture guide between All guides and On this page. Installed version is beside Documentation above both panels.](images/documentation-guide-tree.png)
 
-In a narrow window the two controls sit above the article. Open the list you
-need, then select a guide or section. You can bookmark a section, share its
-address or use Back and Forward to return to it.
+- **Enlarge image** opens a screenshot at **Actual size** or **Fit image**;
+  Escape returns.
+- You can bookmark or share a section's address.
 
-To inspect a screenshot or diagram, choose **Enlarge image** on it. **Actual
-size** lets you scroll through its details; **Fit image** shows the whole
-picture. Use the **Close image** (X) button or press Escape to return to the
-same image in the guide. **Previous** and **Next** at the foot of a guide name
-the guides they open.
-
-**Installed version** shows the guides and images that came with the running
-build. To preview a pushed branch in an official Git-backed installation:
+**Installed version** shows the guides that came with the running build. To
+preview a pushed branch in an official Git-backed installation:
 
 1. Open **Installed version** beside **Documentation** and choose the branch.
-2. Open a guide. Every page and image in this tab now comes from that commit.
+2. Open a guide. Pages and images in this tab come from that commit.
 3. To return, open the branch name and choose **Installed version**.
 
-Previewing a branch doesn't run its code or change which updates WIRE offers.
-A docs-only release uses the same update preference. Images hosted on
-other sites appear as links instead of loading in WIRE.
-
-If you're editing guides in your own clone or fork, see
-[Preview documentation changes](development.md#preview-documentation-changes).
+Previewing doesn't run the branch's code or change updates. Images hosted on
+other sites appear as links. To preview your own
+edits, see [Preview documentation changes](development.md#preview-documentation-changes).
