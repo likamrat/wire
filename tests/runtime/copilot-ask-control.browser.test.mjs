@@ -13,26 +13,35 @@ import { createWireEvidence } from "../../plugin/com.github.copilot/extensions/w
 import { createCurrentView } from "../../plugin/com.github.copilot/extensions/wire/wire-current-view.mjs";
 
 // One invented interaction whose three Work IQ calls failed, as on the Dec 3 card the user asked about.
-function failedInteraction() {
+// With `earlier`, a preceding request adds one more workiq-ask timeout and two workiq-fetch calls that
+// worked, so the card's facts use each wording: a recurring share, "None of the other N" and "The one other".
+function failedInteraction({ earlier = false } = {}) {
     const at = s => `2026-10-01T12:${String(s).padStart(2, "0")}:00.000Z`, server = "cc-invented";
     const call = (id, tool, s, ms, message) => [
         { id: `start-${id}`, type: "tool.execution_start", timestamp: at(s), data: { toolCallId: id, toolName: `${server}-${tool}`,
             mcpServerName: server, mcpToolName: tool, arguments: { query: "Invented core identity link" } } },
         { id: `end-${id}`, type: "tool.execution_complete", timestamp: new Date(Date.parse(at(s)) + ms).toISOString(),
             data: { toolCallId: id, success: false, error: { code: "failure", message: `MCP server '${server}': ${message}` } } }];
+    const worked = (id, tool, s) => [
+        { id: `start-${id}`, type: "tool.execution_start", timestamp: at(s), data: { toolCallId: id, toolName: `${server}-${tool}`,
+            mcpServerName: server, mcpToolName: tool, arguments: { query: "Invented notes" } } },
+        { id: `end-${id}`, type: "tool.execution_complete", timestamp: at(s + 1), data: { toolCallId: id, success: true, result: { content: "Invented result" } } }];
     const events = [
-        { id: "prompt-1", type: "user.message", timestamp: at(0), data: { content: "Find the invented core identity link." } },
-        ...call("slow-search", "retrieve", 1, 91091, "McpError: MCP error 1004: Work IQ took too long to respond"),
-        ...call("slow-ask", "ask", 3, 90610, "McpError: MCP error 1004: Work IQ took too long to respond"),
-        ...call("proxy", "fetch", 5, 333, "McpError: MCP error 1004: Connector proxy unavailable"),
+        ...(earlier ? [
+            { id: "prompt-0", type: "user.message", timestamp: at(0), data: { content: "Summarize the invented launch notes." } },
+            ...call("earlier-ask", "ask", 1, 90500, "McpError: MCP error 1004: Work IQ took too long to respond"),
+            ...worked("earlier-fetch-1", "fetch", 3), ...worked("earlier-fetch-2", "fetch", 5),
+        ] : []),
+        { id: "prompt-1", type: "user.message", timestamp: at(10), data: { content: "Find the invented core identity link." } },
+        ...call("slow-search", "retrieve", 11, 91091, "McpError: MCP error 1004: Work IQ took too long to respond"),
+        ...call("slow-ask", "ask", 13, 90610, "McpError: MCP error 1004: Work IQ took too long to respond"),
+        ...call("proxy", "fetch", 15, 333, "McpError: MCP error 1004: Connector proxy unavailable"),
         // One call that worked, so the reader opened on the failures also offers "Show full activity".
-        { id: "start-ok", type: "tool.execution_start", timestamp: at(7), data: { toolCallId: "ok", toolName: `${server}-retrieve`,
-            mcpServerName: server, mcpToolName: "retrieve", arguments: { query: "Invented core identity link" } } },
-        { id: "end-ok", type: "tool.execution_complete", timestamp: at(8), data: { toolCallId: "ok", success: true, result: { content: "Invented result" } } },
+        ...worked("ok", "retrieve", 17),
     ];
     const ids = new Set(events.filter(e => e.type === "tool.execution_start").map(e => e.id)), servers = managedErrorServers(events, [], ids);
     const retained = events.map(e => retainEvent(e, {}, { managedWorkIqEventIds: ids, managedErrorServers: servers }));
-    return extractScenarios(retained, { sessionId: "invented-session", managedWorkIqEventIds: [...ids] }, at(0), at(20)).scenarios;
+    return extractScenarios(retained, { sessionId: "invented-session", managedWorkIqEventIds: [...ids] }, at(0), at(30)).scenarios;
 }
 
 test("inside Copilot, one control on a card's Problem heading and the reader heading asks about all its problems at once", { timeout: 180000 }, async t => {
@@ -190,4 +199,29 @@ test("the WIRE panel tells the agent which cards are on screen and which one the
     assert.equal(seen.focused.interactionId, records[0].scenarioId);
     assert.equal(seen.focused.calls, 4);
     assert.deepEqual(seen.focused.problemTools.sort(), ["workiq-ask", "workiq-fetch", "workiq-retrieve"]);
+});
+
+test("the WIRE agent gets the card's own Problem sentences, word for word", { timeout: 60000 }, async t => {
+    const records = failedInteraction({ earlier: true });
+    const app = await searchFixture(t, { records, frontend: "react", reply: false });
+    const browser = await chromium.launch(); t.after(() => browser.close());
+    const page = await browser.newPage({ viewport: { width: 1280, height: 1000 }, reducedMotion: "reduce" });
+    await page.goto(app.runtime.url);
+    const card = page.locator("#activityList article").filter({ hasText: "Find the invented core identity link." });
+    await expect(card.locator(".card-problem-facts").first()).toBeVisible();
+    const shownOnCard = await card.locator(".card-problem-facts").allTextContents();
+    const run = await card.locator(".card-problem-run").textContent();
+    const origin = app.runtime.url.replace(/\/$/, "");
+    const evidence = createWireEvidence({ findWire: async () => ({ origin }) });
+    const facts = (await evidence.getInteraction({ record: await card.getAttribute("data-interaction-record") })).failureFacts;
+    // The agent's sentences are the card's sentences: one formatter, no copy that can drift.
+    assert.equal(facts.shown.completion, run);
+    assert.deepEqual(facts.shown.failures.map(entry => entry.sentences.join(" ")).filter(Boolean).sort(), shownOnCard.map(text => text.trim()).sort());
+    // Each wording, with its verb: a recurring share, "The one other …" and "None of the other N …".
+    const all = shownOnCard.join("\n");
+    assert.match(run, /^Tool calls completed in this request: 25% \(1 of 4\)\.$/);
+    assert.match(all, /Of the workiq-ask calls WIRE kept since \w+ \d+, 100% \(2 of 2\) timed out, in 2 requests/);
+    assert.match(all, /The one other workiq-retrieve call WIRE kept since \w+ \d+ didn’t fail this way\./);
+    assert.match(all, /None of the other 2 workiq-fetch calls WIRE kept since \w+ \d+ couldn’t reach the service\./);
+    assert.doesNotMatch(all, /workiq-fetch calls WIRE kept since \w+ \d+, \d/, "a first-time failure isn't presented as a recurring share");
 });

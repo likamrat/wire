@@ -162,6 +162,11 @@ const failedCall = (id, call, startedAt, message) => ({
         diagnostic: { status: "recorded", code: "failure", message } }, resultEvidence: { statusCode: 403 } },
 });
 
+// The facts WIRE's card shows for a failed request, passed to the agent unchanged.
+const FACTS = { version: 1, unit: "Work IQ tool calls", retainedFrom: "2026-09-08T15:35:54Z", calls: { total: 11, completed: 8, failed: 3, noResult: 0, other: 0 },
+    failures: [{ toolCallIds: ["c-2"], tool: "workiq-fetch", kind: "access",
+        recurrence: { failed: 5, interactions: 3, toolCalls: 54, firstAt: "2026-11-10T00:17:30Z", lastAt: "2026-12-03T23:07:00Z" } }] };
+
 // A WIRE stand-in that records what the plugin asked for.
 async function fakeWire({ conflicts = 0 } = {}) {
     const seen = [];
@@ -170,7 +175,7 @@ async function fakeWire({ conflicts = 0 } = {}) {
     const ok = { scenarioId: "s-3", toolCallId: "c-3", startedAt: "2026-12-01T10:00:00Z", tool: "workiq-fetch",
         endpoint: { path: "/shares/{id}/driveItem" }, outcome: "success", status: 200 };
     const scenario = (id, call) => ({ scenarioId: id, interactionBookmark: BOOKMARK, toolCalls: [call],
-        userPrompt: { text: "secret prompt", provenance: "human-authored" } });
+        userPrompt: { text: "secret prompt", provenance: "human-authored" }, ...(id === "s-2" && { failureFacts: FACTS }) });
     const server = await listen(async (req, res) => {
         let body = "";
         for await (const chunk of req) body += chunk;
@@ -207,6 +212,9 @@ test("WIRE agent tools report WIRE's counts and recorded reasons without prompt 
         assert.equal(result.failures[0].httpStatus, 403);
         assert.equal(result.failures[0].evidenceUrl, `${wire.origin}/request?record=${BOOKMARK}`);
         assert.doesNotMatch(JSON.stringify(result), /secret prompt/);
+        assert.deepEqual(result.interactions.map(item => [item.interactionId, item.failureFacts?.calls ?? null]), [["s-1", null], ["s-2", FACTS.calls]],
+            "each failure's request carries WIRE's own facts");
+        assert.deepEqual((await wire.evidence.getInteraction({ interactionId: "s-2" })).failureFacts, FACTS, "WIRE's facts pass through unchanged");
 
         const comparison = await wire.evidence.compareCall({ interactionId: "s-2" });
         assert.deepEqual(comparison.sameOperation.outcomes, { failure: 1, success: 1 });

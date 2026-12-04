@@ -259,8 +259,15 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             const period = periodFilters({ days, from, to }, { now: now(), timeZone: context.timeZone });
             const filters = { ...period, ...(tool && { tools: [tool] }), ...(service && { workloads: [service] }) };
             const snapshot = await read(filters);
-            const failed = calls(snapshot).filter(call => call.outcome === "failure").sort(newestFirst);
+            const all = calls(snapshot), failed = all.filter(call => call.outcome === "failure").sort(newestFirst);
             const shown = failed.slice(0, Math.min(Math.max(limit, 1), 100));
+            // WIRE's own facts for each request these failures belong to, as its card shows them.
+            const shownIds = new Set(shown.map(call => call.interactionId));
+            const interactions = (snapshot.data.scenarios ?? []).filter(scenario => shownIds.has(scenario.scenarioId)).map(scenario => {
+                const own = all.filter(call => call.interactionId === scenario.scenarioId);
+                return { interactionId: scenario.scenarioId, ...cardTime(snapshot, scenario, own), failureFacts: scenario.failureFacts ?? null,
+                    evidenceUrl: evidenceUrl(snapshot.origin, scenario) };
+            });
             return {
                 period: { ...period, timeZone: context.timeZone },
                 filters: { tool: tool ?? null, service: service ?? null },
@@ -269,6 +276,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 groups: groupFailures(failed),
                 failures: shown,
                 omitted: failed.length - shown.length,
+                interactions,
                 wireView: views.analyze({ ...filters, outcomes: ["failure"] }),
                 wireUrl: `${snapshot.origin}${views.analyze({ ...filters, outcomes: ["failure"] })}`,
             };
@@ -306,6 +314,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 evidenceLayer: scenario.evidenceLayer ?? null,
                 coverageNote: scenario.coverageNote ?? null,
                 promptAvailable: Boolean(scenario.userPrompt?.text),
+                failureFacts: scenario.failureFacts ?? null,
                 calls: own,
                 evidenceUrl: evidenceUrl(snapshot.origin, scenario),
             };

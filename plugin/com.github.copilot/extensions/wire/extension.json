@@ -36,7 +36,7 @@
         {
             "name": "wire_current_view",
             "title": "See what's open in WIRE",
-            "description": "Return what the user has open in the WIRE panel beside this chat: the page and its filters, the interaction open in the reader, the card they last clicked, and the cards on screen with their recorded time, calls and problems. Call it first whenever the user says 'this card', 'this', 'what I'm seeing', 'on the canvas', 'in the panel' or 'in this view', with or without naming WIRE. Its note says which card is meant or which cards to offer as choices. Read-only.",
+            "description": "Load wire-debug-failure or wire-analyze first. Return what the user has open in the WIRE panel beside this chat: the page and its filters, the interaction open in the reader, the card they last clicked, and the cards on screen with their recorded time, calls and problems. Call it first whenever the user says 'this card', 'this', 'what I'm seeing', 'on the canvas', 'in the panel' or 'in this view', with or without naming WIRE. Its note says which card is meant or which cards to offer as choices. Read-only.",
             "parameters": {
                 "type": "object",
                 "additionalProperties": false,
