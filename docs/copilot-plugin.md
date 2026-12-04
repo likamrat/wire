@@ -107,7 +107,10 @@ Answers start with a few highlights using WIRE's numbers, then the explanation
 and links that open the matching WIRE page. In the CLI, those are links you
 open in your browser.
 
-<img src="images/copilot-agent-answer.png" alt="The WIRE agent answers why Work IQ calls failed on November 24: highlights say 2 of 5 calls failed and workiq-retrieve also succeeded twice, then a table of the two failed calls with their recorded causes and durations, the exact messages, an interpretation and links to the failed calls in WIRE." width="600">
+<img src="images/copilot-agent-answer.png" alt="An example WIRE agent answer from the Copilot CLI, shown as a page, not a screenshot of the Copilot app. Asked why Work IQ calls failed on November 24, it opens with highlights: 2 of 5 calls failed and workiq-retrieve also succeeded twice. Then a table of the two failed calls with their recorded causes and durations, the exact messages, an interpretation and links to the failed calls in WIRE." width="600">
+
+*An example WIRE agent answer from the Copilot CLI, shown as a page. It isn't a
+screenshot of the Copilot app.*
 
 The agent can't prepare, save, export or delete reports, retry calls, change
 settings or sources, or start collection. It tells you what to do in WIRE
