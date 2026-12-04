@@ -277,8 +277,11 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 if (!scenario) return { record, found: false };
                 const own = all.filter(call => call.interactionId === scenario.scenarioId);
                 const problems = own.filter(call => ["failure", "partial", "transport"].includes(call.outcome));
+                // The time the card shows: the message's own time, else its first timed call.
+                const starts = own.map(call => call.startedAt).filter(Boolean).sort();
+                const when = [scenario.userPrompt?.sourceTimestamp, starts[0], scenario.capturedAt].find(value => value && !Number.isNaN(Date.parse(value))) ?? null;
                 return {
-                    record, interactionId: scenario.scenarioId, recordedAt: scenario.capturedAt ?? null, recorded: label(scenario.capturedAt),
+                    record, interactionId: scenario.scenarioId, recordedAt: when, recorded: label(when),
                     calls: own.length, failed: own.filter(call => call.outcome === "failure").length, problems: problems.length,
                     problemTools: [...new Set(problems.map(call => call.tool).filter(Boolean))],
                     wireView: views.request(record),
@@ -447,15 +450,15 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             if (typeof query !== "string" || !query.trim() || query.length > 500) throw new WireToolError("invalid_query", "Search for 1 to 500 characters of literal text.");
             const shown = Math.min(Math.max(limit, 1), 100);
             return withSession(async session => {
-                let results = null, final = null, sent = false;
+                // "stale" means the activity changed while Search was reading it; asking again reads the new state.
+                let results = null, final = null, requestId = 0;
+                const ask = () => session.call("/api/search/query", { schemaVersion: 3, purpose: "navigation", query, requestId: ++requestId, ...(types?.length && { types }) },
+                    "WIRE couldn't start this search.");
                 await session.stream("/api/search/events", { schemaVersion: 3 }, async event => {
-                    if (event.event === "connected" && !sent) {
-                        sent = true;
-                        await session.call("/api/search/query", { schemaVersion: 3, purpose: "navigation", query, requestId: 1, ...(types?.length && { types }) },
-                            "WIRE couldn't start this search.");
-                    }
-                    if (event.event === "results" && event.requestId === 1) results = event.matches;
-                    if (event.event === "status" && event.requestId === 1 && !["queued", "searching", "building", "changing"].includes(event.state)) {
+                    if (event.event === "connected" && !requestId) await ask();
+                    if (event.event === "results" && event.requestId === requestId) results = event.matches;
+                    if (event.event === "status" && event.requestId === requestId && !["queued", "searching", "building", "changing"].includes(event.state)) {
+                        if (["stale", "superseded"].includes(event.state) && requestId < 3) { results = null; await ask(); return false; }
                         final = event;
                         return true;
                     }
@@ -480,6 +483,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                             ...(interactionId && { interactionId }), ...(view && { wireView: view, wireUrl: `${session.origin}${view}` }) };
                     }),
                     omitted: Math.max(0, hits.length - shown),
+                    ...(!hits.length && { note: "WIRE's Search found no match for this exact text. Say so plainly; don't look for it outside WIRE. For a card the user can see, use wire_current_view; otherwise offer wire_find_failures by date or tool." }),
                 };
             });
         },
