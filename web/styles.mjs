@@ -819,6 +819,8 @@ ${textAction}.quiet:disabled::before {border-color:transparent}
 }
 @container (max-width:32rem) {
  .card-glance-row {grid-template-columns:minmax(0,1fr) 44px}
+ /* Enlarged text on a narrow row: who and when wrap instead of running under Hide. */
+ .card-glance-when>* {white-space:normal;min-width:0;overflow-wrap:anywhere}
  .card-glance-outcome {grid-area:3/1/4/3;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),max-content));column-gap:var(--space-sm)}
  .card-glance-tail {grid-area:1/2}
 }

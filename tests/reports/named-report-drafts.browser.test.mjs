@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { chromium, expect } from "@playwright/test";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { privateFixture, fixture, navigateMain } from "../support/helpers.mjs";
 import { createCopilotRuntimeAccess } from "../../lib/runtime-access.mjs";
@@ -38,10 +38,16 @@ test("Analyze keeps adjacent cards' call actions with their identities even when
     t.after(async()=>{await browser.close();await server.close();await access.close();for(const f of cleanup.reverse())await f();});
     await page.clock.setFixedTime(new Date("2026-11-18T12:00:00Z"));
     await page.goto(server.url+"#analyze?range=custom&from=2026-11-10&to=2026-11-16");
-    const cards=page.locator("#activityList .activity-card"), proof=process.env.WIRE_CARD_LAYOUT_PROOFS, gaps=[];
+    const cards=page.locator("#activityList .activity-card"), proof=process.env.WIRE_CARD_LAYOUT_PROOFS;
     await expect(cards).toHaveCount(3);
-    await expect(cards.first().locator(".card-problem-area")).toBeVisible();
-    await expect(cards.first().locator(".report-draft-trigger")).toBeVisible();
+    // The glance row says the first interaction failed; its Problem and Add to report live in the reader the row opens.
+    await expect(cards.first().locator(".card-outcome-face")).toHaveText("3 of 8 tool calls failed");
+    await expect(cards.first().locator(".report-draft-trigger,.card-problem-area")).toHaveCount(0);
+    await cards.first().locator(".card-glance-open").press("Enter");
+    const reader=page.locator("#contextSidebar");
+    await expect(reader.locator(".reader-section-jumps .report-draft-trigger")).toBeVisible();
+    await expect(reader.locator('[data-tool-call-id="layout-0-0-0"]')).toContainText("ToolUnavailable");
+    await page.goBack(); await expect(cards.first().locator(".card-glance-open")).toBeFocused();
     if(proof) await mkdir(proof,{recursive:true});
     for(const [width,scale] of [[1440,1],[768,1],[390,1.5]]) for(const theme of ["light","dark"]) {
         await page.setViewportSize({width,height:1000}); await page.evaluate(([scale,theme])=>{
@@ -51,20 +57,16 @@ test("Analyze keeps adjacent cards' call actions with their identities even when
         await page.evaluate(()=>document.fonts.ready);
         await cards.first().evaluate(n=>scrollBy(0,n.getBoundingClientRect().top-document.querySelector(".app-header").getBoundingClientRect().bottom-12));
         if(proof) await page.screenshot({path:path.join(proof,`${theme}-${width}.png`)});
-        for(const card of await cards.all()){
-            const bounds=await card.evaluate(n=>{
-                const key=n.querySelector(".card-identities").getBoundingClientRect(),foot=n.querySelector(".card-reading-actions").getBoundingClientRect();
-                return {gap:foot.top-key.bottom,clipped:n.scrollWidth>n.clientWidth+1};
-            });
-            assert.equal(bounds.clipped,false); gaps.push({width,theme,...bounds});
-        }
+        for(const card of await cards.all())
+            assert.equal(await card.evaluate(n=>n.scrollWidth>n.clientWidth+1),false,`${theme}/${width}: the row is not clipped`);
     }
-    const op=cards.nth(1).getByRole("link",{name:/Reply-all draft: open call/});
-    if(proof) await writeFile(path.join(proof,"gaps.json"),JSON.stringify(gaps));
-    assert.ok(gaps.every(r=>r.gap>=-1 && r.gap<=16), JSON.stringify(gaps));
-    await expect(cards.locator(".card-tool-list svg")).toHaveCount(0);
-    await op.press("Enter"); await expect(page.locator('[data-tool-call-id="layout-1-1-0"]')).toBeFocused();
-    await page.goBack(); await expect(op).toBeFocused();
+    // The call's operation now names it in the reader the adjacent row opens.
+    const opener=cards.nth(1).locator(".card-glance-open");
+    await opener.press("Enter");
+    const call=page.locator('#requestContent [data-tool-call-id="layout-1-1-0"]');
+    await expect(call).toContainText("workiq-do_action");
+    await expect(page.locator("#requestContent .reader-call-services").getByText("Reply-all draft").first()).toBeAttached();
+    await page.goBack(); await expect(opener).toBeFocused();
 });
 
 test("report actions stay aligned across counts while palettes distinguish add and remove", { timeout: 90000 }, async t => {
@@ -83,30 +85,39 @@ test("report actions stay aligned across counts while palettes distinguish add a
     t.after(async () => { await browser.close(); await server.close(); await access.close(); for (const fn of cleanup.reverse()) await fn(); });
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, reducedMotion: "reduce" });
     await page.goto(server.url + "#analyze");
-    const rows = page.locator("#activityList .card-reading-actions"), action = rows.first().locator(".report-draft-trigger");
+    // Add to report lives in the reader's section strip, so the action is checked there for the row with the most calls.
+    const rows = page.locator("#activityList .card-glance");
     await expect(rows).toHaveCount(4);
-    const geometry = () => rows.evaluateAll(footers => footers.map(footer => {
-        const b = footer.querySelector(".report-draft-trigger");
-        const rect = el => el.getBoundingClientRect();
+    await expect(rows.locator(".report-draft-trigger")).toHaveCount(0);
+    await rows.first().locator(".card-glance-open").press("Enter");
+    const action = page.locator("#contextSidebar .reader-section-jumps .report-draft-trigger");
+    await expect(action).toBeVisible();
+    // The label may wrap to its own strip row when it names a draft, so the action keeps its icon-to-label spacing and stays inside the strip.
+    const geometry = () => action.evaluate(b => {
+        const rect = el => el.getBoundingClientRect(), strip = rect(b.closest(".reader-section-jumps"));
         const text = node => { const range = document.createRange(); range.selectNodeContents(node); return range.getBoundingClientRect(); };
-        return [rect(b.querySelector("svg")).x, text(b.lastElementChild).x, rect(footer).height];
-    }));
+        return [Math.round(text(b.lastElementChild).x - rect(b.querySelector("svg")).x), rect(b).right <= strip.right + 1 && rect(b).left >= strip.left - 1];
+    });
     const picker = page.getByRole("dialog", { name: "Report drafts", exact: true });
     const notice = page.locator(".report-draft-confirmation");
     const ink = button => button.evaluate(node => {
         // Chromium can report interpolated colors in OKLab. Sample their actual sRGB paint.
         const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
-        return [getComputedStyle(node).color, getComputedStyle(node, node.matches(".report-draft-trigger") ? "::before" : null).backgroundColor]
+        // The reader's action has no plate of its own: it reads on the nearest painted surface behind it.
+        let surface = node;
+        while (surface.parentElement && /^rgba\(.*,\s*0\)$|^transparent$/.test(getComputedStyle(surface).backgroundColor)) surface = surface.parentElement;
+        return [getComputedStyle(node).color, getComputedStyle(surface).backgroundColor]
             .map(value => {
-                ctx.fillStyle = value; ctx.fillRect(0, 0, 1, 1);
+                ctx.clearRect(0, 0, 1, 1); ctx.fillStyle = value; ctx.fillRect(0, 0, 1, 1);
                 return `rgb(${[...ctx.getImageData(0, 0, 1, 1).data].slice(0, 3).join(",")})`;
             });
     });
     for (const [width, scale] of [[1440, 1], [390, 1.25]]) {
         await page.setViewportSize({ width, height: 900 }); await page.evaluate(n => document.documentElement.style.fontSize = `${n * 100}%`, scale);
         await expect(action.locator("span")).toBeVisible(); await expect(action.locator("svg")).toHaveAttribute("data-lucide-icon", "clipboard-plus");
+        const settled = () => page.waitForFunction(() => !document.getAnimations().some(a => a.playState === "running"));
+        await settled();
         const before = await geometry();
-        for (const row of before) assert.deepEqual(row, before[0]);
         for (const palette of Object.keys(palettes)) for (const theme of ["light", "dark"]) {
             await page.evaluate(([palette, theme]) => {
                 document.documentElement.dataset.evidencePalette = palette; document.documentElement.dataset.evidenceTheme = theme;
@@ -156,9 +167,19 @@ test("Analyze and its reader edit named drafts through Save and Open, then delet
     }
     await page.goto(server.url + "#analyze");
     const card = id => page.locator(`#activityList [data-view-key="request:${id}"]`);
-    const action = id => card(id).locator(".report-draft-trigger");
     const panel = page.getByRole("dialog", { name: "Report drafts", exact: true });
     const reader = page.locator("#contextSidebar"), readerAction = reader.locator(".reader-section-jumps .report-draft-trigger");
+    // Add to report lives in the reader, so each interaction's draft state is read from the reader its row opens.
+    const prompts = { x: records[0].userPrompt.text, y: records[1].userPrompt.text };
+    async function readerFor(tab, id) {
+        await tab.locator(`#activityList [data-view-key="request:${id}"] .card-glance-open`).press("Enter");
+        const sidebar = tab.locator("#contextSidebar");
+        await expect(sidebar.locator(".request-original")).toContainText(prompts[id]);
+        return sidebar.locator(".reader-section-jumps .report-draft-trigger");
+    }
+    const action = id => readerFor(page, id);
+    await expect(card("x").locator(".report-draft-trigger")).toHaveCount(0);
+    const firstAction = await action("x");
     const delayedList = Promise.withResolvers(), releaseList = Promise.withResolvers();
     await page.route("**/api/report-drafts/list", async route => {
         delayedList.resolve(); await releaseList.promise; await route.continue();
@@ -166,8 +187,9 @@ test("Analyze and its reader edit named drafts through Save and Open, then delet
     t.after(() => releaseList.resolve());
     const staleTab = await profile.newPage();
     await staleTab.goto(server.url + "#analyze");
-    await expect(staleTab.locator("#activityList .report-draft-trigger").first()).toBeVisible();
-    await action("x").click();
+    const staleAction = await readerFor(staleTab, "x");
+    await expect(staleAction).toBeVisible();
+    await firstAction.click();
     await delayedList.promise;
     await expect(panel.getByRole("searchbox")).toBeVisible();
     try {
@@ -193,10 +215,10 @@ test("Analyze and its reader edit named drafts through Save and Open, then delet
     await panel.getByRole("button", { name: "New draft", exact: true }).press("Enter");
     await panel.getByLabel("Draft name").fill("Release review");
     await panel.getByRole("button", { name: "Create draft and add" }).click();
-    await expect(action("x")).toContainText("Release review");
+    await expect(firstAction).toContainText("Release review");
     const openDraft = text => page.getByRole("button", { name: `Added to ${text}. Open draft`, exact: true });
     await expect(panel).toHaveCount(0);
-    await expect(action("x")).toHaveText("In draft: Release review"); await expect(action("y")).toHaveText("Add to report");
+    await expect(firstAction).toHaveText("In draft: Release review");
     await capture("card-confirmed");
     await page.keyboard.press("Tab"); await expect(openDraft("Release review")).toBeFocused();
     await page.keyboard.press("Enter");
@@ -205,15 +227,16 @@ test("Analyze and its reader edit named drafts through Save and Open, then delet
     assert.deepEqual(preparations, []);
     await capture("opened-from-card");
     await navigateMain(page, "analyze");
+    await expect(await action("y")).toHaveText("Add to report");
     // This panel's accepted Analyze snapshot predates creation in the other panel.
-    await staleTab.locator("#activityList .report-draft-trigger").first().click();
+    await staleAction.click();
     const stalePicker = staleTab.getByRole("dialog", { name: "Report drafts", exact: true });
     await expect(stalePicker.locator(".draft-choice")).toHaveText(/Release review/);
     await stalePicker.getByRole("link", { name: "Saved library", exact: true }).click();
     await expect(staleTab).toHaveURL(/\/reports\?.*task=library/);
     await expect(stalePicker).toHaveCount(0);
     await staleTab.close();
-    await card("y").locator(".request-card-open").click(); await expect(readerAction).toBeVisible();
+    await expect(readerAction).toBeVisible();
     await page.waitForFunction(() => !document.querySelector("#contextSidebar").getAnimations().length);
     await page.waitForFunction(() => document.querySelector("#contextSidebar").dataset.mode === "docked" && !document.getAnimations().some(a => a.playState === "running"));
     const anchor = () => page.evaluate(() => [location.href, scrollY,
@@ -278,7 +301,6 @@ test("Analyze and its reader edit named drafts through Save and Open, then delet
     const handoff = "Handoff: regional checklist, support coverage and rollout readiness across all workspaces";
     await panel.getByLabel("Draft name").fill(handoff); await panel.getByRole("button", { name: "Create draft and add" }).click();
     await expect(readerAction).toHaveText(`In drafts: Release review, ${handoff}`);
-    await expect(action("y")).toHaveText(`In drafts: Release review, ${handoff}`);
     const newTab = profile.waitForEvent("page");
     await openDraft(handoff).click();
     const openedDraft = await newTab;
@@ -287,7 +309,7 @@ test("Analyze and its reader edit named drafts through Save and Open, then delet
     await expect(reader).toBeVisible(); await expect(page).toHaveURL(/\/request/);
     assert.deepEqual(preparations, []);
     await openedDraft.close(); await page.bringToFront();
-    await expect(action("y").locator("svg")).toHaveAttribute("data-lucide-icon", "clipboard-check");
+    await expect(readerAction.locator("svg")).toHaveAttribute("data-lucide-icon", "clipboard-check");
     await readerAction.focus();
     const beforeRemove = await anchor();
     await readerAction.press("Enter"); await panel.getByRole("searchbox").fill("lease");
@@ -296,9 +318,10 @@ test("Analyze and its reader edit named drafts through Save and Open, then delet
     await expect(readerAction).toContainText("Handoff"); await expect(readerAction).not.toContainText("Release review");
     assert.deepEqual(await anchor(), beforeRemove); await capture("added");
     await page.locator("#closeContextSidebar").click(); await page.reload();
-    await expect(action("x")).toHaveText("In draft: Release review"); await expect(action("y")).toHaveText(`In draft: ${handoff}`);
+    await expect(await action("x")).toHaveText("In draft: Release review"); await expect(await action("y")).toHaveText(`In draft: ${handoff}`);
+    await page.locator("#closeContextSidebar").click();
     await page.setViewportSize({ width: 390, height: 844 }); await page.evaluate(() => document.documentElement.style.fontSize = "125%");
-    await card("y").locator(".request-card-open").click(); await readerAction.hover();
+    await card("y").locator(".card-glance-open").press("Enter"); await readerAction.hover();
     await expect(page.getByRole("tooltip")).toHaveText(`In draft: ${handoff}`);
     const box = await readerAction.boundingBox(), strip = await reader.locator(".reader-section-jumps").boundingBox();
     assert.ok(box.height >= 44 && box.x + box.width <= strip.x + strip.width + 1, "The long name fits the strip at enlarged text");
@@ -321,7 +344,7 @@ test("Analyze and its reader edit named drafts through Save and Open, then delet
         if (!i) {
             // A later edit from a second panel must not recapture the currently prepared selection.
             const other = await page.context().newPage(); await other.goto(server.url + "#analyze");
-            const otherButton = other.locator('#activityList [data-view-key="request:y"] .report-draft-trigger');
+            const otherButton = await readerFor(other, "y");
             await otherButton.click(); await other.getByRole("button", { name: "Add to Release review", exact: true }).click();
             await expect(otherButton).toContainText(`In drafts: Release review, ${handoff}`); await other.close();
         }
@@ -346,9 +369,9 @@ test("Analyze and its reader edit named drafts through Save and Open, then delet
     const beforeDelete = await loadBoardState(context);
     const original = await profile.newPage();
     await original.goto(server.url + "#analyze");
-    const originalCard = id => original.locator(`#activityList [data-view-key="request:${id}"] .report-draft-trigger`);
-    await expect(originalCard("x")).toHaveText("In draft: Release review");
-    await expect(originalCard("y")).toHaveText(`In drafts: Release review, ${handoff}`);
+    const originalCard = id => readerFor(original, id);
+    await expect(await originalCard("y")).toHaveText(`In drafts: Release review, ${handoff}`);
+    await expect(await originalCard("x")).toHaveText("In draft: Release review");
     await page.bringToFront();
     const filePaths = beforeDelete.exports.flatMap(bundle => Object.values(bundle.files));
     const savedBytes = await Promise.all(filePaths.map(file => readFile(file)));
@@ -374,15 +397,17 @@ test("Analyze and its reader edit named drafts through Save and Open, then delet
     await remove.click();
     await decision.getByRole("button", { name: "Delete draft" }).click();
     await expect(page.locator("#namedReportDraft option:checked")).toHaveText("New report");
-    await expect(originalCard("x")).toHaveText("Add to report");
-    await expect(originalCard("y")).toHaveText(`In draft: ${handoff}`);
+    // The open reader in the other panel follows the deletion; the other interaction keeps only its other draft.
+    await expect(original.locator("#contextSidebar .reader-section-jumps .report-draft-trigger")).toHaveText("Add to report");
+    await expect(await originalCard("y")).toHaveText(`In draft: ${handoff}`);
     await original.close();
     await navigateMain(page, "analyze");
-    await expect(action("x")).toHaveText("Add to report");
-    await expect(action("y")).toHaveText(`In draft: ${handoff}`);
+    await expect(await action("x")).toHaveText("Add to report");
+    await expect(await action("y")).toHaveText(`In draft: ${handoff}`);
     await page.reload();
-    await expect(action("x").locator("svg")).toHaveAttribute("data-icon-role", "report-add");
-    await expect(action("y")).toHaveText(`In draft: ${handoff}`);
+    await expect((await action("x")).locator("svg")).toHaveAttribute("data-icon-role", "report-add");
+    await expect(await action("y")).toHaveText(`In draft: ${handoff}`);
+    await page.locator("#closeContextSidebar").click();
     await card("y").scrollIntoViewIfNeeded();
     await capture("cards-after-deletion");
     const lastDecision = await reviewDeletion(handoff);
@@ -410,8 +435,8 @@ test("Analyze and its reader edit named drafts through Save and Open, then delet
     await expect(page.getByRole("button", { name: "Activity source: All retained activity" })).toBeVisible();
     await page.setViewportSize({ width: 1280, height: 880 });
     await navigateMain(page, "analyze"); await page.reload();
-    await expect(action("x")).toHaveText("Add to report"); await expect(action("y")).toHaveText("Add to report");
-    await action("x").click(); await expect(panel).toContainText("No drafts yet.");
+    await expect(await action("x")).toHaveText("Add to report"); await expect(await action("y")).toHaveText("Add to report");
+    await (await action("x")).click(); await expect(panel).toContainText("No drafts yet.");
     assert.equal(deleteRequests.length, 2);
     const afterDelete = await loadBoardState(context);
     assert.deepEqual(afterDelete.evidence, beforeDelete.evidence);
@@ -440,16 +465,24 @@ test("a report draft holding an archived chat's interaction names the Settings s
     t.after(async () => { await browser.close(); await server.close(); await access.close(); for (const fn of cleanup.reverse()) await fn(); });
     const page = await browser.newPage({ viewport: { width: 1280, height: 880 } });
     await page.goto(server.url + "#analyze");
-    const action = id => page.locator(`#activityList [data-view-key="request:${id}"] .report-draft-trigger`);
+    // Add to report lives in the reader the row opens.
+    const action = async id => {
+        await page.locator(`#activityList [data-view-key="request:${id}"] .card-glance-open`).press("Enter");
+        await expect(page).toHaveURL(/\/request/);
+        return page.locator("#contextSidebar .reader-section-jumps .report-draft-trigger");
+    };
     const panel = page.getByRole("dialog", { name: "Report drafts", exact: true });
-    await action("x").click();
+    const first = await action("x");
+    await first.click();
     await panel.getByRole("button", { name: "New draft", exact: true }).click();
     await panel.getByLabel("Draft name").fill("Planning");
     await panel.getByRole("button", { name: "Create draft and add" }).click();
-    await expect(action("x")).toHaveText("In draft: Planning");
-    await action("y").click();
+    await expect(first).toHaveText("In draft: Planning");
+    const second = await action("y");
+    await expect(second).toHaveText("Add to report");
+    await second.click();
     await panel.locator(".draft-choice").filter({ hasText: "Planning" }).click();
-    await expect(action("y")).toHaveText("In draft: Planning");
+    await expect(second).toHaveText("In draft: Planning");
     await show(false);
     await page.goto(server.url + "reports");
     const draft = page.locator("[data-report-draft]").filter({ hasText: "Planning" });
