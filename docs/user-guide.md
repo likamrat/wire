@@ -1169,7 +1169,9 @@ that was asleep or offline switches when you return to it. A WIRE page left
 unused for more than 30 minutes, for example while your computer slept,
 reloads itself before it checks for updates, so new releases keep appearing
 without a manual refresh. If you chose **Check for updates** at that moment,
-the check runs right after the reload. Each window keeps
+the check runs right after the reload. It doesn't reload while a dialog or an
+unsaved edit is open; General then says the page's update connection expired.
+Reload the page yourself; your unsaved changes are kept. Each window keeps
 your unsaved Settings changes and report choices and puts them back after the
 restart, so you can save or cancel them there. Signing out or changing
 account discards them.
