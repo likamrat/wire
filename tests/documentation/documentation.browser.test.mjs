@@ -266,6 +266,8 @@ test("the bundled renderer offers the same Documentation entry", async t => {
     const compareImage = page.getByRole("button", { name: /^Enlarge image: Compare with call results/ });
     await page.setViewportSize({ width: 390, height: 800 });
     await compareImage.scrollIntoViewIfNeeded();
+    // Images still loading above the Compare image would move scrollY after it's read.
+    await expect.poll(() => page.evaluate(() => [...document.querySelectorAll(".docs-article img")].filter(i => i.getClientRects().length).every(i => i.complete))).toBe(true);
     const origin = await page.evaluate(() => scrollY);
     await compareImage.click();
     const viewer = page.getByRole("dialog", { name: "Guide image" });
