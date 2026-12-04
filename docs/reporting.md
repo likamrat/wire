@@ -40,12 +40,14 @@ For a different starting point:
 - A recent report opens its saved copy. Use **Saved library** to find older reports.
 
 In the preview, you can still change the dates, included activity, text and
-formats. If new activity arrives, a note tells you the preview still uses the
-original selection. **Mask detected details** is the default for both the
-readable report and its files. You can leave out prompts and replies or keep
-chat details; [check the text](#report-text-and-privacy) before saving.
-If you keep chat details, Save asks you to confirm the named formats. Files
-are saved locally.
+formats. If new activity arrives, a note says the preview still uses the
+original selection.
+
+- **Mask detected details** is the default for both the readable report and
+  its files. You can also leave out prompts and replies, or keep chat details.
+- [Check the text](#report-text-and-privacy) before saving. If you keep chat
+  details, Save asks you to confirm the named formats.
+- Files are saved locally.
 
 <a id="what-show-includes"></a>
 
@@ -242,32 +244,36 @@ Reopening the same unfinished report keeps its frozen activity.
 ### Usage and tokens
 
 Choose **Token usage** under **New report** to start with the recorded token
-overview in preview and saved output. Its leading finding uses up to three
-largest positive recorded counts and names the measured-token denominator.
-The author breakdown uses those same eligible interactions. Prompts whose
-sender WIRE couldn't read are counted on their own, as **WIRE couldn't read the
-sender**. **View ranked interactions** opens the exact included records,
-including ones without a verified count. Recorded zero is not missing usage.
-Nothing estimates unrecorded tokens or billed spend.
-Report totals are input and output across model requests: each request's
-input includes the conversation, instructions and tool results it re-read, so
-they show the work behind the response. Analyze cards show the input Copilot
-added for each prompt instead.
-JSON-only token overviews need an updated WIRE reader. To read the full result
-with older software, include HTML or PDF in **Formats** and open that saved file.
+overview, in the preview and the saved output.
 
-In **Custom report**, **Usage question** lets you compare Human and Agent prompts,
-find tools used in high-usage interactions, or compare model mix and cache
-reuse. A prompt whose sender WIRE couldn't read stays in its own group. For an interaction report, the
-author, tool and minimum token count narrow the interactions included in the
-report, including its prompt copies. Pick **All interaction usage** to go back
-to the ordinary breakdown. A report started from Compare keeps both accepted
-periods: the usage question breaks down those periods, without replacing
-their original evidence.
-**View in Trends** opens the same question, dates, author and tool for a new
-GitHub interaction report. Trends measures interactions with matching dated
-tool calls. Its **Preview this report** action carries that selection into
-Reports and leaves an unrelated unfinished report alone.
+- The leading finding uses up to three of the largest recorded counts and
+  names the measured-token denominator. The author breakdown uses the same
+  interactions; prompts whose sender WIRE couldn't read are counted on their
+  own, as **WIRE couldn't read the sender**.
+- **View ranked interactions** opens the exact included records, including
+  ones without a verified count. A recorded zero isn't missing usage, and
+  nothing estimates unrecorded tokens or billed spend.
+- Report totals add input and output across model requests. Each request's
+  input includes the conversation, instructions and tool results it re-read,
+  so the totals show the work behind the response. Analyze cards show only the
+  input each prompt added.
+- A JSON-only token overview needs a WIRE reader that supports it. To read the
+  full result with older software, include HTML or PDF in **Formats** and open
+  that file.
+
+In **Custom report**, **Usage question** compares Human and Agent prompts,
+finds tools used in high-usage interactions, or compares model mix and cache
+reuse. **All interaction usage** returns to the ordinary breakdown.
+
+- A prompt whose sender WIRE couldn't read stays in its own group.
+- In an interaction report, the author, tool and minimum token count narrow
+  the included interactions, including their prompt copies.
+- A report started from Compare keeps both periods; the usage question breaks
+  them down without replacing their evidence.
+- **View in Trends** opens the same question, dates, author and tool. Trends
+  measures interactions with matching dated tool calls. Its **Preview this
+  report** carries that selection back into Reports and leaves an unrelated
+  unfinished report alone.
 
 Token and cache counts start on. To see each interaction beside the total,
 choose **Settings > Change what's included > Include per-interaction table**. The saved
