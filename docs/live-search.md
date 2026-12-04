@@ -19,6 +19,13 @@ For the user task, see [Find saved text](user-guide.md#find-saved-text).
 2. Independently normalize query and fields with
    `normalize("NFKC").toLowerCase().replace(/\u03c2/gu, "\u03c3")`.
 3. Use literal `indexOf` within each admitted title, content or source label.
+4. If a field misses as stored, match it again as WIRE displays it: runs of the
+   inline Markdown emphasis and code markers `*`, `~`, `` ` `` and `_` that touch
+   text are skipped. A marker between spaces and an `_` inside a word, such as
+   `fetch_blob`, remain text. So `incident record evaluator` finds
+   `**incident record** evaluator`, and a search for `**` or a backtick still
+   matches the stored characters. The range maps back to the stored text and
+   includes any markers inside the match.
 
 Internal whitespace, accents and punctuation are not stripped. A match cannot
 cross field boundaries. `POWER` and `owerp` find `PowerPoint`;

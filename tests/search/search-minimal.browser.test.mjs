@@ -100,6 +100,39 @@ test("compact Search keeps one stationary field and readable live rows without a
     await expect(page.locator(".wire-search-filters")).toBeVisible();
 });
 
+test("Search finds a prompt by the words its card shows, across Markdown emphasis", { timeout: 30000 }, async t => {
+    const records = searchRecords();
+    records[0].userPrompt.text = "You are the **Guardian T1 incident record** evaluator. Run `workiq-fetch_blob` on _every_ item.";
+    const cleanup = [], app = await searchFixture({ after: fn => cleanup.push(fn) }, { records, reply: false });
+    const browser = await chromium.launch(), page = await browser.newPage({ viewport: { width: 1280, height: 950 } });
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+    t.after(async () => { await browser.close(); for (const fn of cleanup) await fn(); assert.deepEqual(errors, []); });
+    await page.goto(app.runtime.url);
+    await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
+    const card = page.locator("#activityList .activity-card").filter({ hasText: "Guardian T1 incident record evaluator" });
+    await expect(card, "the card shows the prompt with its Markdown rendered").toHaveCount(1);
+    const input = page.getByRole("searchbox", { name: "Search", exact: true });
+    for (const [query, marked] of [
+        ["Guardian T1 incident record evaluator", "Guardian T1 incident record** evaluator"],
+        ["workiq-fetch_blob on every item", "workiq-fetch_blob` on _every_ item"],
+        ["**Guardian", "**Guardian"],
+    ]) {
+        await input.fill(query);
+        const row = page.locator("#wireSearchResults button").first();
+        await expect(row.locator("mark")).toHaveText(marked, { timeout: 15000 });
+        await expect(page.locator("#wireSearchResults button")).toHaveCount(1);
+    }
+    await input.fill("Guardian T1 incident record evaluator");
+    const row = page.locator("#wireSearchResults button").first();
+    await expect(row.locator("mark")).toHaveText("Guardian T1 incident record** evaluator", { timeout: 15000 });
+    await input.focus(); await input.press("ArrowDown"); await expect(row).toBeFocused(); await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/\/request\?/);
+    await page.goBack();
+    await expect(input).toHaveValue("Guardian T1 incident record evaluator");
+    await expect(row).toBeFocused();
+});
+
 test("minimal row accessible names retain recorded outcomes and partial/unavailable text facts", { timeout: 15000 }, async t => {
     const results = createRecordedResults({ screen: true });
     const records = searchRecords();

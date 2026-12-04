@@ -82,6 +82,30 @@ test("length-changing Unicode normalization maps onto intact original graphemes"
     }
 });
 
+test("text shown with Markdown rendered matches as displayed, with stored markers still literal", async () => {
+    const prompt = "You are the **Guardian T1 incident record** evaluator. Run `workiq-fetch_blob` on _every_ ~~old~~ item * twice.";
+    const entry = { id: "markdown", revision: "1", type: "interaction", title: prompt.slice(0, 40), content: prompt, source: { label: "" } };
+    const search = async query => (await rankTextSearch([indexSearchText(entry)], query, [], new AbortController().signal))
+        .map(hit => textSearchHit(entry, hit));
+    for (const [query, marked] of [
+        ["Guardian T1 incident record evaluator", "Guardian T1 incident record** evaluator"],
+        ["run workiq-fetch_blob on every old item", "Run `workiq-fetch_blob` on _every_ ~~old~~ item"],
+        ["**Guardian", "**Guardian"],
+        ["`workiq", "`workiq"],
+        ["item * twice", "item * twice"],
+    ]) {
+        const [hit] = await search(query);
+        assert.ok(hit, query);
+        const field = hit.textMatch.field === "title" ? entry.title : entry.content;
+        assert.equal(field.slice(hit.textMatch.start, hit.textMatch.end), marked, query);
+        assert.equal(hit.excerpt, field.slice(hit.textMatch.excerptStart, hit.textMatch.excerptStart + hit.excerpt.length));
+    }
+    const [titleHit] = await search("You are the Guardian");
+    assert.equal(titleHit.textMatch.field, "title", "the displayed title still ranks as a title match");
+    assert.deepEqual(await search("fetchblob"), [], "an underscore inside a word is text, not emphasis");
+    assert.deepEqual(await search("item twice"), [], "a lone marker between spaces is text");
+});
+
 test("Greek sigma casing matches literal partial text in both final and nonfinal contexts", async () => {
     for (const text of ["\u039F\u03A3", "\u039F\u03A3\u0391", "\u03BF\u03C3", "\u03BF\u03C2", "\u03BF\u03C2\u03B1"]) {
         for (const query of ["\u03A3", "\u03C3", "\u03C2", "\u039F\u03A3", "\u03BF\u03C3", "\u03BF\u03C2"]) {
