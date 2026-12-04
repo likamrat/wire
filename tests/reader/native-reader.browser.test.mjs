@@ -415,7 +415,7 @@ for (const width of [1440, 390]) test(`reader copy states limits once without de
     }
     await page.locator("#closeContextSidebar").click();
     await expect(page.locator("#contextSidebar")).not.toBeVisible();
-    await page.locator("#activityList [data-source-id=github-copilot] .request-card-open").click();
+    await page.locator("#activityList [data-source-id=github-copilot] .card-glance-open").press("Enter");
     await expect(reader.locator(".reader-call-row")).toHaveCount(1);
     await reader.locator("[data-reader-section=source] .reader-section-toggle").click();
     await expect(reader).not.toContainText("unsaved parts of the conversation may be missing");
@@ -790,7 +790,8 @@ test("Chat shares the card and reader without borrowing call inputs or inventing
     const { page, card } = await setup(t, [...chatFixture(), multiCallChatFixture()], 2);
     await expect(card).toContainText("An invented question.");
     await expect(card.getByText("No result recorded", { exact: true })).toBeVisible();
-    await expect(card.locator(".request-card-count")).toHaveText("2 tool calls");
+    // The row keeps the outcome; the reader lists both recorded calls.
+    await expect(page.locator('#requestContent [data-reader-section="activity"] .reader-call')).toHaveCount(2);
     const messages = page.locator("#requestContent [data-reader-section=prompt] .reader-message");
     await expect(messages).toHaveCount(4);
     const image = page.locator(".reader-call").filter({ hasText: "image_gen" });
@@ -803,7 +804,7 @@ test("Chat shares the card and reader without borrowing call inputs or inventing
     await expect(lookup).not.toContainText("First invented input.");
     await expect(page.locator(".reader-call-summary")).toContainText(["result unverified", "result unverified"]);
     await page.locator("#closeContextSidebar").click();
-    await page.locator("#activityList [data-source-id=github-copilot] .request-card-open").click();
+    await page.locator("#activityList [data-source-id=github-copilot] .card-glance-open").press("Enter");
     await expect(page.locator("#requestContent .reader-call-row")).toHaveCount(1);
     await expect(page.locator("#requestContent")).not.toContainText("invented_native_lookup");
 });

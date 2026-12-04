@@ -31,12 +31,10 @@ test("a failed request's card and calls reader show WIRE's counted failure facts
         await page.goto(runtime.url);
         await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
         const card = page.locator("#activityList article", { hasText: "Invented request run." });
-        const problem = card.locator(".card-problem-area");
-        // The badge says how many of the request's calls failed; the reader keeps WIRE's sentences word for word.
+        // The row's badge says how many of the request's calls failed; the reader keeps WIRE's sentences word for word.
         await expect(card.locator(".card-failure .card-outcome-face")).toHaveText("1 of 4 tool calls failed");
-        await expect(card.locator(".request-card-count")).toHaveCount(0);
-        await expect(problem.locator(".card-problem-run, .card-problem-facts")).toHaveCount(0);
-        await card.getByRole("link", { name: /Open Call #1/ }).click();
+        await expect(card.locator(".request-card-count, .card-problem-area")).toHaveCount(0);
+        await card.getByRole("link", { name: /Opens on its failed call$/ }).click();
         await expect(page.locator(".reader-failure-run")).toHaveText("Tool calls completed in this request: 75% (3 of 4).");
         await expect(page.locator(".reader-failure-facts .reader-failure-sentences")).toHaveText("The other workiq-ask call in this request completed. "
             + "Of the workiq-ask calls WIRE kept since Nov 9, 66.7% (2 of 3) timed out, in 2 requests from Nov 9 to Nov 20.");
@@ -55,12 +53,15 @@ test("a failure group's counted facts appear once in the reader, on its first ca
     await page.goto(runtime.url);
     await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
     const card = page.locator("#activityList article", { hasText: "Invented request pair." });
-    // One row for both calls: the tool leads, then what happened; the chip names the calls it opens.
-    await expect(card.locator(".card-problem-tool")).toHaveText("workiq-ask");
-    await expect(card.locator(".card-problem-kind")).toHaveText("Timed out");
-    await expect(card.locator(".card-problem-codes")).toHaveText("MCP error 1004");
-    await expect(card.locator(".card-failure .card-outcome-action")).toHaveText("Open Calls #1–2");
-    await card.locator(".card-failure").click();
+    // The row opens the reader on both failed calls; each names its tool, what happened and the recorded code.
+    await expect(card.locator(".card-failure .card-outcome-face")).toHaveText("2 of 3 tool calls failed");
+    await card.getByRole("link", { name: /Opens on its failed calls$/ }).click();
+    for (const id of ["pair-call-0", "pair-call-1"]) {
+        const call = page.locator(`[data-tool-call-id="${id}"]`);
+        await expect(call).toContainText("workiq-ask");
+        await expect(call.locator(".reader-failure-kind")).toHaveText("Timed out");
+        await expect(call).toContainText("MCP error 1004");
+    }
     const facts = page.locator(".reader-failure-facts");
     await expect(facts).toHaveCount(1);
     await expect(facts.locator("strong")).toHaveText("Calls #1–2:");
