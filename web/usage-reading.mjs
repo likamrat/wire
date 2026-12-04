@@ -12,10 +12,12 @@ function tokenPair(el, input, output, { labels = ["Input", "Output"], className 
     }
     return line;
 }
-// The card's one line: the prompt's own input and its answer's output.
+// The card's one line: the prompt's own input and its answer's output. A missing input says why in a few words.
 function cardTokens(el, u) {
-    const input = u.prompt?.input;
-    return tokenPair(el, typeof input === "number" ? input : "unavailable", u.tokens.output, { separator: "·" });
+    const input = u.prompt?.input, known = typeof input === "number";
+    const inputNote = known || !u.prompt ? "" : u.prompt.reason === "call-before-unmetered"
+        ? "(the request before it has no token count)" : "(no record of the request before it)";
+    return tokenPair(el, known ? input : "unavailable", u.tokens.output, { separator: "·", inputNote });
 }
 function questionControls(doc, prefix, change, { filters = false } = {}) {
     const host = doc.createElement("div"), controls = new Map();
@@ -137,7 +139,9 @@ function usageReading(el, host, scenario, formatTime, callLabel, resolveName = m
                 const item = el("li"); item.append(el("span", "", label + ": "), el("span", "token-pair-value", number(value))); parts.append(item);
             }
             lead.append(parts);
-        } else if (p) lead.append(el("p", "usage-lead", `Input: unavailable. WIRE has no record of the model call before this prompt, and Copilot couldn't reuse its cache, so its first call sent Copilot's setup and the conversation in full (${tokens(p.resent)}) and the prompt's own part can't be separated.`
+        } else if (p) lead.append(el("p", "usage-lead", (p.reason === "call-before-unmetered"
+                ? `Input: unavailable. After its last counted request${p.lastCountedAt ? ` at ${formatTime(p.lastCountedAt)}` : ""}, Copilot started another one that has no token count before this prompt, for example because it was cut off when the chat stopped. WIRE measures a prompt's input from the request just before it, so it can't tell this prompt's part from what that request added. Copilot also couldn't reuse its cache, so its first call sent its setup and the conversation in full (${tokens(p.resent)}).`
+                : `Input: unavailable. WIRE has no record of the model call before this prompt, and Copilot couldn't reuse its cache, so its first call sent Copilot's setup and the conversation in full (${tokens(p.resent)}) and the prompt's own part can't be separated.`)
                 + (p.work ? ` While Copilot worked, ${tokens(p.work)} more came in.` : "")));
         else lead.append(el("p", "usage-lead", `Input: unavailable. Only sub-agents' model calls were recorded for this prompt: ${tokens(u.total - out)} in total.`));
         if (p) {

@@ -7060,6 +7060,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             const link = open(label, "usage", target, "card-evidence-link usage-chip" + (u ? "" : progress ? " usage-pending" : " usage-missing"));
             const promptInput = u?.prompt?.input;
             const help = u ? (typeof promptInput === "number" ? `Model tokens for this prompt\nInput is what this prompt brought into the conversation: your message, what Copilot attached and what tools returned while it worked, plus Copilot's setup when the prompt started the chat. Output is everything Copilot wrote. Select to see where they came from.`
+                : u.prompt?.reason === "call-before-unmetered" ? `Model tokens for this prompt\nThe model request just before this prompt has no token count, for example because it was cut off, so this prompt's own input can't be separated from what came before. Output is everything Copilot wrote. Select to see why.`
                 : `Model tokens for this prompt\nWIRE has no record of the model call before this prompt, so its own input can't be separated from Copilot's setup and the earlier conversation it sent again. Output is everything Copilot wrote. Select to see why.`)
                 : writing ? `Response in progress\nWIRE saw Copilot writing this response at ${clock}, when it last checked. WIRE checks its token count after the response ends.`
                 : seen ? `No count yet\nWIRE last saw Copilot writing this response at ${clock} and hasn't seen it end. There's no token count to show yet.`

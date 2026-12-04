@@ -1840,6 +1840,47 @@ test("history compatibility: a count saved before WIRE kept the call before its 
     assert.deepEqual((await loadBoardState(app.context)).evidence, evidence, "Reading again changes nothing");
 });
 
+test("history compatibility: a request with no token count right before a prompt is saved as the reason its input can't be measured", async t => {
+    const app = await installation(t), id = app.session(), start = call("resumed-fetch");
+    const model = "claude-sonnet-5-5";
+    const receipt = (n, apiCallId, interactionId, input, read, output) => event("session.usage_record", { usage: { apiCallId, model, interactionId,
+        accounting: { sequence: n, sourceSessionId: id, usageId: `usage-${n}` }, inputTokens: input, cacheReadTokens: read, cacheWriteTokens: 0, outputTokens: output } });
+    const message = (messageId, apiCallId, turnId, fields) => event("assistant.message", { apiCallId, turnId, model, originatingMessageId: messageId, ...fields });
+    start.data.turnId = "turn-three";
+    // The earlier exchange's last request opened and never got a token count; the app then resumed the chat.
+    const batch = [event("user.message", { messageId: "earlier", interactionId: "run-one", content: "An invented long task." }),
+        message("earlier", "api-earlier", "turn-one", { content: "Invented step", toolRequests: [] }),
+        event("assistant.turn_end", { turnId: "turn-one" }), receipt(1, "api-earlier", "run-one", 30000, 29000, 200),
+        event("assistant.turn_start", { turnId: "turn-two" }), event("session.resume", {}),
+        event("user.message", { messageId: "later", interactionId: "run-two", content: "Continue from where you left off." }),
+        message("later", "api-one", "turn-three", { toolRequests: [{ toolCallId: "resumed-fetch" }] }), start,
+        event("tool.execution_complete", { toolCallId: "resumed-fetch", success: true, result: { content: "INVENTED_RETURN_TEXT" } }),
+        receipt(2, "api-one", "run-two", 31000, 2000, 100),
+        event("assistant.turn_start", { turnId: "turn-four" }),
+        message("later", "api-two", "turn-four", { phase: "final_answer", content: "Invented answer", toolRequests: [] }),
+        event("assistant.turn_end", { turnId: "turn-four" }), receipt(3, "api-two", "run-two", 31500, 31000, 300)];
+    const base = Date.now() - 20000;
+    batch.forEach((e, index) => { e.timestamp = new Date(base + index * 100).toISOString(); });
+    await logFor(app, id, batch);
+    const collector = await createCollector(app.context, { timers: false });
+    app.cleanup.push(() => collector.close());
+    await collector.configure({ ...app.config, approved: true, enabled: false, windowDays: 30, pollSeconds: 5 });
+    await collector.collectNow();
+    const read = async () => (await currentStatePayload(app.context, await loadBoardState(app.context))).scenarios[0].usage;
+    const reason = async () => { const u = await read(); return [u.prompt.input, u.prompt.reason, u.prompt.lastCountedAt, u.tokens.output]; };
+    const expected = [null, "call-before-unmetered", batch[3].timestamp, 400];
+    assert.deepEqual(await reason(), expected);
+    // A store an earlier version read has the count, no call before it, and a finished version-2 read of the chat.
+    await replaceEvidence(app.context, (records, importCoverage) => ({ records: records.map(({ usageBaseline, ...r }) => r), importCoverage }));
+    const file = path.join(app.context.dataDir, "collector", "index.json"), index = JSON.parse(await readFile(file));
+    const prompt = (await currentStatePayload(app.context, await loadBoardState(app.context))).scenarios[0].userPrompt.sourceEventId;
+    index.sources[id].usageBaselineRead = { version: 2, status: "complete", identity: index.sources[id].cursor.identity, targetKeys: [prompt] };
+    await writeFile(file, JSON.stringify(index));
+    assert.equal((await read()).prompt.reason, "no-call-before");
+    await collector.collectNow();
+    assert.deepEqual(await reason(), expected, "The next collection names the reason on its own; the count doesn't change");
+});
+
 test("history compatibility: two explicitly linked usage receipts survive restart without cumulative totals or result text", async t => {
     const app = await installation(t), id = app.session(), start = call("metered-fetch");
     const model = "claude-sonnet-5-5", messageId = "metered-prompt", interactionId = "interaction-one";

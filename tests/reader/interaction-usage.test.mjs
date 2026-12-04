@@ -354,7 +354,8 @@ test("the call before a prompt is the last main-chat charge the log recorded, ne
     events.splice(2, 0, { id: "gap", type: "wire.history_gap", timestamp: events[1].timestamp, data: { reason: "context-evicted" } });
     assert.equal(journalPreviousCall(events, record), null);
     events.splice(2, 1, e("round", "assistant.turn_start", { turnId: "t" }));
-    assert.equal(journalPreviousCall(events, record), null, "A main-chat round after the last receipt may be the real call before");
+    assert.deepEqual(journalPreviousCall(events, record), { input: null, unmetered: true, at: events[0].timestamp },
+        "A main-chat round after the last receipt may be the real call before: the input can't be measured, and the record says why");
     events.splice(3, 0, charge("empty", { freshInput: 0, cacheRead: 0, cacheWrite: 0, output: 0 }));
     assert.deepEqual(journalPreviousCall(events, record), { input: 1000, at: events[0].timestamp },
         "A receipt with no input closes its round, as reading the log from its start does");
@@ -368,7 +369,7 @@ test("reading a chat's log from its start finds each prompt's call before it, a 
     const round = [raw("assistant.turn_start", {}), raw("assistant.message", {}), receipt(9000)];
     assert.deepEqual(read(round), { input: 9000, at: "2026-12-02T00:00:00.000Z" });
     assert.deepEqual(read([...round, raw("assistant.turn_start", {}, { agentId: "w" }), receipt(70000, { agentId: "w" })]).input, 9000, "Sub-agents keep their own conversations");
-    assert.equal(read([...round, raw("assistant.turn_start", {})]), null, "A later round without a receipt");
+    assert.deepEqual(read([...round, raw("assistant.turn_start", {})]), { input: null, unmetered: true, at: "2026-12-02T00:00:00.000Z" }, "A later round without a receipt");
     assert.deepEqual(read([raw("assistant.turn_start", {}), ...round]).input, 9000, "An earlier round that never got a receipt doesn't hide later calls");
     assert.deepEqual(read([...round, raw("assistant.turn_start", {}), receipt(0)]).input, 9000, "A receipt with no input wasn't sent the conversation");
     assert.equal(read([...round, raw("wire.history_gap", {})]), null, "Missing history");
@@ -627,6 +628,13 @@ test("the call before a prompt comes from the count that saved it, or from the i
     assert.deepEqual(previousCall(later, [earlier, later]), { input:900, at:"2026-12-02T00:00:02Z" }, "The main chat's last call, not a sub-agent's");
     assert.equal(previousCall({ ...later, userPrompt:{ ...later.userPrompt, sourceEventId:"p3" } }, [earlier, later]), null, "Only the immediately preceding prompt");
     assert.deepEqual(previousCall({ ...later, usageBaseline:{ input:940, at:"2026-12-02T00:00:59Z" } }, [earlier, later]).input, 940);
+    // A request opened after the earlier exchange's last counted call: the saved call before is not the call before this prompt.
+    const unmetered = { ...later, usageBaseline:{ input:null, unmetered:true, at:"2026-12-02T00:00:02Z" },
+        usageCalls:[{ model:"m", at:"2026-12-02T00:01:01Z", tokens:{ freshInput:4, cacheRead:100, cacheWrite:946, output:5 } }] };
+    assert.equal(previousCall(unmetered, [earlier, unmetered]), unmetered.usageBaseline);
+    assert.deepEqual(recordedUsage(unmetered.usageCalls, previousCall(unmetered, [earlier, unmetered])).prompt,
+        { input:null, first:null, basis:null, work:0, own:0, growth:[], condensed:[], resent:1050, reread:100, reason:"call-before-unmetered", lastCountedAt:"2026-12-02T00:00:02Z" });
+    assert.equal(recordedUsage(unmetered.usageCalls).prompt.reason, "no-call-before");
     const [member] = usageMembers([earlier, later].map(r => ({ ...r, sourceHost:"copilot-app" }))).filter(m => m.record.scenarioId === "b");
     assert.equal(member.usage.prompt.input, 50);
 });test("successive compactions of a run-linked exchange and its nesting marker never yield a smaller exact total", () => {
