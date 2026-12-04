@@ -11,6 +11,33 @@ import { usagePreview } from "./usage-preview-fixture.mjs";
 import { selectActivityOption, chooseTheme, openAnalyzeFilters, closeAnalyzeFilters, navigateMain, navigateSettings } from "../support/helpers.mjs";
 import { prepareLandingReport, chooseLandingReportDates, clickReportOption } from "../reports/report-journey-helpers.mjs";
 
+// A card is a glance row; its token reading lives in the reader's Tokens section.
+async function readerTokens(page, card) {
+    const key=await card.getAttribute("data-view-key");
+    await card.locator(".card-glance-open").press("Enter");
+    await expect(page.locator("#requestContent")).toHaveAttribute("data-view-key",key);
+    const jump=page.locator(".reader-section-jumps").getByRole("button",{name:"Tokens",exact:true});
+    await jump.focus(); await jump.press("Enter");
+    const usage=page.locator("[data-reader-section=usage]");
+    await expect(usage.locator("h2")).toBeFocused();
+    return usage;
+}
+async function expectTokenReading(usage, input, output) {
+    const lead=usage.locator(".usage-explained");
+    await expect(lead.locator(".usage-lead")).toContainText(`Input: ${input} tokens this prompt brought into the conversation`);
+    await expect(lead).toContainText(`Output: ${output} tokens.`);
+    await expect(usage.locator(".problem-message[data-usage-gap]")).toHaveCount(0);
+}
+// The card's "No verified token count… See why" (no check offered) reads as the reader's problem message without a chat log check:
+// this fixture's collection is paused, so its next step says so instead of offering "Check this chat log".
+async function expectNoVerifiedCount(usage) {
+    const missing=usage.locator(".problem-message[data-usage-gap]");
+    await expect(missing).toContainText("WIRE has no verified token count for this prompt.");
+    await expect(missing.locator(".problem-message-next")).toHaveText("Chat log checks are paused. Resume collection to check this interaction.");
+    await expect(missing.getByRole("button",{name:/^Check /})).toHaveCount(0);
+    await expect(usage.locator(".usage-explained")).toHaveCount(0);
+}
+
 for (const frontend of ["react","bundled"]) test(`${frontend}: model readings follow the selected app catalog without changing evidence`, async t => {
     const cleanup=[];t.after(async()=>{for(const close of cleanup.reverse())await close();});
     const {runtime,context,config}=await usagePreview({after:f=>cleanup.push(f)},frontend,{catalogModels:true});
@@ -49,7 +76,7 @@ for (const frontend of ["react","bundled"]) test(`${frontend}: model readings fo
     await expect(share("deployment-z9")).toHaveText("Northern Lantern");
     await share("deployment-z9").click();
     const cards=page.locator("#activityList article");await expect(cards).toHaveCount(1);await expect(cards.first()).toContainText("Meeting outline");
-    const opener=cards.first().getByRole("link",{name:/^Model tokens:/});await opener.click();
+    const opener=cards.first().locator(".card-glance-open");await readerTokens(page,cards.first());
     const receipt=page.locator('.usage-timeline [data-recorded-model="deployment-z9"]');await expect(receipt).toHaveText("Northern Lantern");
     await expect(page.locator(".usage-headline")).toHaveText("Input tokens 29,000 Output tokens 1,500");
     await page.locator('[data-reader-section="source"] .reader-section-toggle').click();
@@ -57,7 +84,7 @@ for (const frontend of ["react","bundled"]) test(`${frontend}: model readings fo
     await page.keyboard.press("Escape");await expect(opener).toBeFocused();
     setName("Orchard Atlas");assert.equal((await refresh())["deployment-z9"],"Orchard Atlas");
     await expect(share("deployment-z9")).toHaveText("Orchard Atlas");await expect(cards).toHaveCount(1);
-    await opener.click();await expect(receipt).toHaveText("Orchard Atlas");await page.keyboard.press("Escape");
+    await opener.press("Enter");await expect(receipt).toHaveText("Orchard Atlas");await page.keyboard.press("Escape");
     await page.goto(new URL("/trends?section=charts",runtime.url).href);
     await page.getByRole("navigation",{name:"Trend measures"}).getByRole("button",{name:"Response models",exact:true}).click();
     const trends=page.locator('.trends-panel[data-family="models"]');
@@ -87,22 +114,13 @@ test("Call details shows a shared model receipt without making it a tool charge"
     const page=await browser.newPage({viewport:{width:1440,height:1000},colorScheme:"dark"});
     await page.goto(runtime.url);
     const card=page.locator("#activityList article").filter({hasText:"Launch notes"});
-    const tokens=card.getByRole("link",{name:/^Model tokens:/});
+    const tokens=card.locator(".card-glance-open");
     await expect(tokens).toBeVisible();
-    const [operation,size,usage]=await Promise.all(["Operation","Prompt size","Model tokens"].map(async name=>
-        (await card.getByText(name,{exact:true}).and(card.locator("dt")).boundingBox()).y));
-    assert.ok(Math.abs((usage-size)-(size-operation))<=1,
-        `Prompt size to Model tokens (${usage-size}px) should match Operation to Prompt size (${size-operation}px)`);
-    assert.ok((await tokens.boundingBox()).height>=44);
-    await expect(tokens.locator(".token-pair")).toHaveText("Input 14,000 · Output 2,000");
-    await tokens.hover();
-    assert.deepEqual(await tokens.evaluate(a=>[a,...a.querySelectorAll("*")].map(n=>getComputedStyle(n).textDecorationLine).filter(v=>v!=="none")),[],
-        "Hovering the token pair underlines nothing");
-    await expect(tokens.locator("[data-icon-role=forward]")).not.toHaveCSS("background-color","rgba(0, 0, 0, 0)");
-    await tokens.press("Enter");
+    const usage=await readerTokens(page,card);
+    await expectTokenReading(usage,"14,000","2,000");
     await expect(page.locator(".usage-headline")).toHaveText("Input tokens 28,000 Output tokens 2,000");
     await page.keyboard.press("Escape");await expect(tokens).toBeFocused();
-    await card.locator(".request-card-open").first().click();
+    await card.locator(".card-glance-open").press("Enter");
     const calls=page.locator("[data-reader-section=activity] .reader-call-row");
     for (const [ordinal,service] of [[2,"27 tokens (0 input, 27 output)"],[3,"No verified count for this call."]]) {
         const call=calls.filter({has:page.locator(".reader-entry-label",{hasText:`Call #${ordinal}`})});
@@ -230,9 +248,11 @@ test("Token usage keeps recorded zero distinct from an unmeasured period", async
     const browser=await chromium.launch();cleanup.push(()=>browser.close());
     const page=await browser.newPage({viewport:{width:390,height:900},timezoneId:"UTC"});
     await page.goto(runtime.url);
-    const chip=text=>page.locator("#activityList article").filter({hasText:text}).locator(".usage-chip");
-    await expect(chip("Zero reading")).toHaveText("Input 0 · Output 0 See how these were counted");
-    await expect(chip("Recent question")).toHaveText("No verified token count for this prompt See why");
+    const chip=text=>page.locator("#activityList article").filter({hasText:text});
+    await expectTokenReading(await readerTokens(page,chip("Zero reading")),"0","0");
+    await page.keyboard.press("Escape");await expect(chip("Zero reading").locator(".card-glance-open")).toBeFocused();
+    await expectNoVerifiedCount(await readerTokens(page,chip("Recent question")));
+    await page.keyboard.press("Escape");
     await page.goto(runtime.url+"reports");await page.locator('#workspace[aria-busy="false"]').waitFor();
     await chooseTheme(page,"dark");
     const read=async()=>{
@@ -562,7 +582,14 @@ for (const [frontend,width] of [["react",1360],["bundled",390]]) test(`${fronten
         }
         await expect(listControl).toHaveText(label);
         await expect(prompts(page)).toHaveText(order);
-        if (label==="Most tokens") await expect(page.locator("#activityList article .usage-chip")).toHaveText(["Input 30,000 · Output 3,000 See how these were counted","Input 29,000 · Output 1,500 See how these were counted","Input 14,000 · Output 2,000 See how these were counted","Input 11,000 · Output 1,000 See how these were counted","No verified token count for this prompt See why"]);
+        if (label==="Most tokens") {
+            const cards=page.locator("#activityList article");
+            for (const [i,reading] of [["30,000","3,000"],["29,000","1,500"],["14,000","2,000"],["11,000","1,000"],null].entries()) {
+                const usage=await readerTokens(page,cards.nth(i));
+                if (reading) await expectTokenReading(usage,...reading); else await expectNoVerifiedCount(usage);
+                await page.keyboard.press("Escape"); await expect(cards.nth(i).locator(".card-glance-open")).toBeFocused();
+            }
+        }
         assert.equal(page.url(),scope); assert.equal(await page.locator("#activityListSummary").innerText(),summary);
         await expect(page.locator("#analyzeUsage").getByRole("slider")).toHaveAccessibleDescription("105,500 tokens in this period. 4 of 5 interactions measured.");
         assert.deepEqual(await layout(page),initialLayout);
@@ -637,8 +664,9 @@ for (const [frontend,width] of [["react",1360],["bundled",390]]) test(`${fronten
     const readings = models.locator(".usage-model");
     await expect(readings).toHaveCount(4);
     await page.setViewportSize({width:1800,height:900});
-    const first = await readings.nth(0).boundingBox(), second = await readings.nth(1).boundingBox();
-    assert.ok(Math.abs(first.y-second.y)<1 && second.x>=first.x+first.width-1, "Wide token readings share a row");
+    // The layout settles after the resize; poll rather than read one frame.
+    await expect.poll(async()=>{const first = await readings.nth(0).boundingBox(), second = await readings.nth(1).boundingBox();
+        return Math.abs(first.y-second.y)<1 && second.x>=first.x+first.width-1;},{message:"Wide token readings share a row"}).toBe(true);
     const totals = await readings.locator(".percentage-value").allTextContents();
     assert.deepEqual(totals,["45% (154,500 tokens)","33% (112,000 tokens)","13% (45,000 tokens)","9% (30,500 tokens)"]);
     await capture("model-shares-paired",models);
@@ -698,7 +726,7 @@ for (const [frontend,width] of [["react",1360],["bundled",390]]) test(`${fronten
     await page.goBack(); await expect(scopedModel).toBeFocused();
     await interactions.click();
     await modelRow.click(); await expect(rows).toHaveCount(1);
-    await rows.first().locator(".request-card-open").first().click(); await page.goBack();
+    await rows.first().locator(".card-glance-open").press("Enter"); await page.goBack();
     await expect(rows).toHaveCount(1); await openAnalyzeFilters(page); await expect(clearModel).toBeVisible();
     await page.locator("#resetView").click(); await closeAnalyzeFilters(page);
     await expect(rows).toHaveCount(8); await expect(filterButton).toHaveText("Filters");
@@ -720,11 +748,7 @@ for (const [frontend,width] of [["react",1360],["bundled",390]]) test(`${fronten
     await expect(cards.first()).toContainText("Draft next steps");
     await selectActivityOption(page,"activityUsageSort","recent");
     const missing=cards.filter({hasText:"Search for notes"});
-    await expect(missing.locator(".usage-chip")).toHaveText("No verified token count for this prompt See why");
-    await missing.locator(".request-card-open").first().click();
-    const missingJump=page.getByRole("navigation",{name:"In this interaction"}).getByRole("button",{name:"Tokens",exact:true});
-    await missingJump.scrollIntoViewIfNeeded();await missingJump.click();
-    await expect(page.locator("[data-reader-section=usage] h2")).toBeFocused();
+    await expectNoVerifiedCount(await readerTokens(page,missing));
     await expect(page.locator("[data-reader-section=usage]")).toContainText("No token counts matched this prompt's model calls.");
     const tokenReader=page.locator("[data-reader-section=usage]");
     await expect(tokenReader.locator(".usage-timeline li").filter({hasText:"Call #1"})).toContainText("1,028 bytes (~257 tokens) of returned text");
@@ -738,32 +762,26 @@ for (const [frontend,width] of [["react",1360],["bundled",390]]) test(`${fronten
     await expect(failedCall).toContainText("11 input");
     await expect(failedCall).toContainText("output not recorded");
     await expect(failedCall).toContainText("Size unavailable");
-    await page.keyboard.press("Escape"); await expect(missing.locator(".request-card-open").first()).toBeFocused();
+    await page.keyboard.press("Escape"); await expect(missing.locator(".card-glance-open")).toBeFocused();
     await expect(page.locator("#activityUsageSort")).toHaveValue("recent");
     await page.reload(); await expect(cards.first()).toContainText("Draft next steps");
     const outline=cards.filter({hasText:"Meeting outline"});
-    await expect(outline.locator(".usage-chip")).toHaveText("Input 29,000 · Output 1,500 See how these were counted");
-    const usageLink=outline.locator(".card-reading-details .usage-chip");
-    await usageLink.scrollIntoViewIfNeeded();await page.mouse.move(0,0);
-    await usageLink.hover();await expect(page.getByRole("tooltip")).toContainText("plus Copilot's setup when the prompt started the chat");
-    await page.keyboard.press("Escape");await page.mouse.move(0,0);
-    await usageLink.press("Tab");await page.keyboard.press("Shift+Tab");
-    await expect(usageLink).toBeFocused();await expect(page.getByRole("tooltip")).toContainText("plus Copilot's setup when the prompt started the chat");
-    await usageLink.press("Enter");
-    const reader=page.locator("[data-reader-section=usage]");
-    await expect(reader.locator("h2")).toBeFocused();
+    const usageLink=outline.locator(".card-glance-open");
+    const reader=await readerTokens(page,outline);
+    await expectTokenReading(reader,"29,000","1,500");
+    await expect(reader.locator(".usage-lead")).toContainText("including Copilot's setup, because this prompt started the chat.");
     await expect(reader.locator(".usage-headline")).toHaveText("Input tokens 29,000 Output tokens 1,500"); await expect(reader).toContainText("preview-model");
     await capture("reader-tokens",reader);
     await page.keyboard.press("Escape");
     await expect(usageLink).toBeFocused();
-    const direct = cards.filter({hasText:"Find review owners"}).locator(".request-card-open").first();
-    await direct.click(); await expect(reader.locator(".usage-timeline li").filter({hasText:"workiq-retrieve"})).toContainText("34,000 bytes (~8,500 tokens) of returned text");
+    const direct = cards.filter({hasText:"Find review owners"}).locator(".card-glance-open");
+    await direct.press("Enter"); await expect(reader.locator(".usage-timeline li").filter({hasText:"workiq-retrieve"})).toContainText("34,000 bytes (~8,500 tokens) of returned text");
     // Each limitation says what happened, why and what can be done, in that order.
     await expect(reader.locator(".problem-message")).toHaveCount(0);
     await expect(reader.locator(".usage-explained")).toContainText("Input: 30,000 tokens this prompt brought into the conversation, including Copilot's setup, because this prompt started the chat.Copilot's setup, your message and what Copilot attached to it: 30,000Copilot also re-read 20,000 tokens it had already processed. Those aren't counted.Output: 3,000 tokens.How to read token numbers");
     await page.keyboard.press("Escape"); await expect(direct).toBeFocused();
-    const launchOpen=cards.filter({hasText:"Launch notes"}).locator(".request-card-open").first();
-    await launchOpen.click();
+    const launchOpen=cards.filter({hasText:"Launch notes"}).locator(".card-glance-open");
+    await launchOpen.press("Enter");
     await expect(reader.locator(".usage-headline")).toHaveText("Input tokens 28,000 Output tokens 2,000");
     const fetchDetails=await callDetails(2);
     await expect(fetchDetails).toContainText("27 tokens");
@@ -891,43 +909,55 @@ test("normal React entry exposes exact interaction tokens, scoped shares, reader
     page.on("pageerror",e=>errors.push(e.message));page.setDefaultTimeout(7500);
     await page.goto(runtime.url);
     const cards=page.locator("#activityList article");
-    await expect(cards).toHaveCount(8); await expect(page.locator(".usage-chip:not(.usage-missing)")).toHaveCount(7);
+    await expect(cards).toHaveCount(8);
+    let measured=0;
+    for (let i=0;i<8;i++) {
+        const reading=await readerTokens(page,cards.nth(i));
+        await expect(reading.locator(".usage-explained,.problem-message[data-usage-gap]")).toHaveCount(1);
+        measured+=await reading.locator(".usage-explained").count();
+        await page.keyboard.press("Escape");await expect(cards.nth(i).locator(".card-glance-open")).toBeFocused();
+    }
+    assert.equal(measured,7,"7 of 8 readers show a verified token reading");
     await selectActivityOption(page,"activityUsageSort","tokens");
     await expect(cards.first()).toContainText("Draft next steps");await expect(cards.last()).toContainText("Search for notes");
-    await expect(cards.filter({hasText:"Find review owners"}).getByRole("link",{name:"Model tokens: input 30,000, output 3,000. See how these were counted"})).toHaveText("Input 30,000 · Output 3,000 See how these were counted");
+    const owners=await readerTokens(page,cards.filter({hasText:"Find review owners"}));
+    await expectTokenReading(owners,"30,000","3,000");
+    await expect(owners.getByRole("link",{name:"How to read token numbers"})).toBeVisible();
+    await page.keyboard.press("Escape");
     await page.getByRole("button",{name:"Token share",exact:true}).click();
     await expect(page.locator(".usage-model").first()).toBeVisible();
     await expect(page.locator('.usage-model [data-recorded-model="gpt-6.2-sol"]')).toHaveText("GPT-6.2 Sol");
-    const receiptLink=cards.filter({hasText:"Find review owners"}).getByRole("link",{name:/^Model tokens:/});
-    await receiptLink.click();
+    const receiptLink=cards.filter({hasText:"Find review owners"}).locator(".card-glance-open");
+    await readerTokens(page,cards.filter({hasText:"Find review owners"}));
     await expect(page.locator('.usage-timeline [data-recorded-model="gpt-6.2-sol"]')).toHaveText("GPT-6.2 Sol");
     await page.keyboard.press("Escape");await expect(receiptLink).toBeFocused();
-    const unsized=cards.filter({hasText:"Read project brief"}).locator(".request-card-open").first();
-    await unsized.click();
+    const unsized=cards.filter({hasText:"Read project brief"}).locator(".card-glance-open");
+    await unsized.press("Enter");
     await expect(page.locator("[data-reader-section=activity]")).toContainText("2 returned entries");
     const usage=page.locator("[data-reader-section=usage]");
     await expect(usage.locator(".usage-headline")).toHaveText("Input tokens 11,000 Output tokens 1,000");
     await expect(usage).toContainText("No returned-text size was saved for this interaction.");
     await page.keyboard.press("Escape");await expect(unsized).toBeFocused();
-    const partial=cards.filter({hasText:"Search for notes"}).locator(".request-card-open").first();
-    await partial.click();
+    const partial=cards.filter({hasText:"Search for notes"}).locator(".card-glance-open");
+    await partial.press("Enter");
     await expect(usage).toContainText("1,028 bytes (~257 tokens) of text. Measured for 1 of 2 calls.");
     await expect(page.locator("[data-reader-section=activity]")).toContainText("1004: Work IQ took too long to respond");
     await page.keyboard.press("Escape");await expect(partial).toBeFocused();
     await expect(page.locator("[data-percentage-card=models]").getByRole("list",{name:"Model token counts from 7 of 8 matching interactions"})).toBeVisible();
-    const launch=cards.filter({hasText:"Launch notes"}), open=launch.locator(".request-card-open").first();
-    await open.click();const reading=page.locator("[data-reader-section=usage]");
+    const launch=cards.filter({hasText:"Launch notes"}), open=launch.locator(".card-glance-open");
+    await open.press("Enter");const reading=page.locator("[data-reader-section=usage]");
     await expect(reading.locator(".usage-headline")).toHaveText("Input tokens 28,000 Output tokens 2,000");
     await expect(reading).toContainText("Work IQ returned 48,000 bytes (~12,000 tokens) of text");
     await expect(reading.locator(".usage-timeline li")).toHaveCount(5);
     await chooseTheme(page, "dark");
     await reading.locator("details.usage-details > summary").click(); await expect(reading.getByRole("row",{name:"Output 2,000"})).toBeVisible();
     await page.setViewportSize({width:390,height:844});await page.keyboard.press("Escape");await expect(open).toBeFocused();
-    await launch.getByRole("button",{name:"Hide",exact:true}).click();
+    await launch.getByRole("button",{name:"Hide this card",exact:true}).click();
     await expect(cards).toHaveCount(7);
     await page.getByRole("button",{name:"Hidden cards (1)"}).click();
     await page.getByRole("dialog",{name:"Hidden cards"}).getByRole("button",{name:"Restore",exact:true}).click();
-    await expect(launch.locator(".usage-chip")).toHaveText("Input 14,000 · Output 2,000 See how these were counted");
+    await expectTokenReading(await readerTokens(page,launch),"14,000","2,000");
+    await page.keyboard.press("Escape");
     await page.goto(new URL("/settings?section=reports",runtime.url).href);
     await expect(page.locator("#costRateReference")).toHaveCount(0);
     await page.goto(new URL("/trends?section=charts",runtime.url).href);
@@ -977,16 +1007,17 @@ test("save the same single interaction total seen on its card and reader", async
     const browser=await chromium.launch(); cleanup.push(()=>browser.close());
     const page=await browser.newPage(); await page.goto(runtime.url);
     const card=page.locator("#activityList article").filter({hasText:"Launch notes"});
-    await expect(card.locator(".usage-chip")).toHaveText("Input 14,000 · Output 2,000 See how these were counted");
-    await card.locator(".request-card-open").first().click();
-    await expect(page.locator("[data-reader-section=usage] .usage-scope")).toHaveText("Across 2 model requests recorded in this chat's log.");
-    await page.keyboard.press("Escape"); await expect(card.locator(".request-card-open").first()).toBeFocused();
-    await card.getByRole("button",{name:"Add to report",exact:true}).click();
+    const usage=await readerTokens(page,card);
+    await expectTokenReading(usage,"14,000","2,000");
+    await expect(usage.locator(".usage-scope")).toHaveText("Across 2 model requests recorded in this chat's log.");
+    const reader=page.locator(".reader-section-jumps");
+    await reader.getByRole("button",{name:"Add to report",exact:true}).click();
     const picker=page.getByRole("dialog",{name:"Report drafts",exact:true});
     await picker.getByRole("button",{name:"New draft",exact:true}).click();
     await picker.getByLabel("Draft name").fill("Launch notes review");
     await picker.getByRole("button",{name:"Create draft and add"}).click();
-    await expect(card.locator(".report-draft-trigger")).toContainText("Launch notes review");
+    await expect(reader.locator(".report-draft-trigger")).toContainText("Launch notes review");
+    await page.keyboard.press("Escape"); await expect(card.locator(".card-glance-open")).toBeFocused();
     await navigateMain(page,"reports");
     await page.locator("#reportDraftsPanel").getByRole("button",{name:/^Launch notes review\b/}).click();
     const read=page.waitForResponse(r=>r.url().endsWith("/api/preview"));
@@ -1019,7 +1050,7 @@ test("adjacent prompts in one chat show each prompt's own input and output, incl
     const expected=adjacent.map(({receipts:rs},i)=>{
         const all=k=>rs.every(r=>Number.isInteger(r[k]));
         return {input:sum(rs,"inputTokens"),output:sum(rs,"outputTokens"),requests:rs.length,answer:rs.at(-1).outputTokens,
-            card:`Input ${n(promptInput(i))} · Output ${n(sum(rs,"outputTokens"))}`,
+            card:`Input ${n(promptInput(i))} · Output ${n(sum(rs,"outputTokens"))}`,cardInput:n(promptInput(i)),cardOutput:n(sum(rs,"outputTokens")),
             parts:[all("cacheReadTokens")&&all("cacheWriteTokens")?n(rs.reduce((s,r)=>s+r.inputTokens-r.cacheReadTokens-r.cacheWriteTokens,0)):"Not recorded",
                 all("cacheReadTokens")?n(sum(rs,"cacheReadTokens")):"Not recorded",all("cacheWriteTokens")?n(sum(rs,"cacheWriteTokens")):"Not recorded"],
             steps:rs.map(r=>`Input ${n(r.inputTokens)} Output ${n(r.outputTokens)}`)};
@@ -1032,9 +1063,8 @@ test("adjacent prompts in one chat show each prompt's own input and output, incl
     const reader=page.locator("[data-reader-section=usage]");
     for (const [i,{title}] of adjacent.entries()) {
         const e=expected[i], card=page.locator("#activityList article").filter({has:page.getByText(title,{exact:true})});
-        const link=card.getByRole("link",{name:/^Model tokens:/});
-        await expect(link.locator(".token-pair")).toHaveText(e.card);
-        await link.click();
+        const link=card.locator(".card-glance-open");
+        await expectTokenReading(await readerTokens(page,card),e.cardInput,e.cardOutput);
         await expect(reader.locator(".usage-headline")).toHaveText(`Input tokens ${n(e.input)} Output tokens ${n(e.output)}`);
         await expect(reader.locator(".usage-scope")).toHaveText(`Across ${e.requests} model requests recorded in this chat's log.`);
         await expect(reader.locator(".usage-table tbody tr")).toHaveText([`Input${n(e.input)}`,`Added, not cached${e.parts[0]}`,

@@ -73,9 +73,10 @@ async function expectCallStatus(call, ordinal, status) {
     await expect(call.locator(".reader-call-summary .card-outcome-label")).toHaveText(`1 tool call ${status}`);
 }
 const interactionCard = (page, id) => page.locator(`#activityList article[data-view-key=${JSON.stringify("request:" + id)}]`);
-const promptLink = (page, id) => interactionCard(page, id).locator(".request-card-open");
+// The glance row's opener lies under the whole row; its text columns sit above it, so keyboard Enter opens it directly.
+const promptLink = (page, id) => interactionCard(page, id).locator(".card-glance-open");
 
-test("service limits open their own calls, not a neighboring named target or the prompt", async t => {
+test("service limits are read on their own calls, not a neighboring named target or the prompt", async t => {
     const record = records()[0], sample = record.toolCalls[0];
     const values = [["workiq-fetch", { entityUrls: ["/me/messages", "/me/calendar/events"] }],
         ["workiq-ask", { question: "Plan the workshop" }], ["workiq-ask", { question: "Review the plan" }],
@@ -84,7 +85,7 @@ test("service limits open their own calls, not a neighboring named target or the
         startEventId: `service-start-${i}`, startedAt: new Date(Date.parse(sample.startedAt) + [0, 2, 1, 3, 4][i] * 1000).toISOString(),
         toolSucceeded: true, reportedOutcome: "succeeded", apiResults: [] }));
     const { page } = await setup(t, [record]);
-    const card = page.locator("#activityList .card-identities");
+    const open = page.locator("#activityList .card-glance-open");
     for (const [label, index, via, words] of [
         ["Asked Copilot", 2, "keyboard", /which apps, if any, Copilot used/],
         ["Exchange ID conversion", 3, "pointer", /Exchange item IDs/],
@@ -92,24 +93,22 @@ test("service limits open their own calls, not a neighboring named target or the
     ]) {
         await chooseTheme(page, via === "keyboard" ? "light" : "dark");
         await page.setViewportSize({ width: via === "keyboard" ? 1440 : 390, height: 1000 });
-        const link = card.getByRole("link", { name: new RegExp(label) });
-        await expect(link).toHaveCount(1);
-        if (via === "keyboard") {
-            await expect(link.locator(".semantic-cue")).toHaveText("Asked Copilot (first of 2 calls)");
-            await expect(card).not.toContainText("Apps unknown");
-            await link.focus(); await page.keyboard.press("Enter");
-        } else await link.click();
+        // The reader lists every call, so each service limit is read on its own call rather than through a "first of N calls" link.
+        if (via === "keyboard") await open.press("Enter");
+        else await page.locator("#activityList .card-glance-when").click();
         const call = page.locator(`[data-tool-call-id="service-exact-${index}"]`);
-        await expect(call).toBeFocused();
+        await expect(call.locator(".reader-call-services")).toContainText(label);
+        await expect(page.locator("#requestContent")).not.toContainText("Apps unknown");
         const inspect = call.locator(".reader-call-toggle");
         await expect(inspect).toHaveAttribute("aria-expanded", "false", "Opening a service explanation does not reveal the recorded input.");
         await inspect.click();
         await expect(call).toContainText(words);
+        assert.ok(await call.locator(".reader-call-services").evaluate(n => n.scrollWidth <= n.clientWidth + 1));
         await page.keyboard.press("Escape");
-        await expect(link).toBeFocused();
-        assert.ok(await link.evaluate(n => n.scrollWidth <= n.clientWidth + 1));
+        await expect(page.locator("#contextSidebar")).toBeHidden();
+        await expect(open).toBeFocused();
     }
-    await expect(card.getByRole("link", { name: /Mail|Calendar/ })).toHaveCount(0);
+    await expect(page.locator("#activityList article").getByRole("link", { name: /Mail|Calendar/ })).toHaveCount(0);
 });
 
 async function capture(page, name, metrics) {
@@ -267,14 +266,14 @@ test("the reader's Prompt shortcut reaches the original and closing restores the
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.evaluate(() => document.documentElement.style.fontSize = "100%");
     const first = promptLink(page, "top-first");
-    await first.click();
+    await first.press("Enter");
     await settle();
     for (const [visit, more] of [
         ["same-open", first],
         ["another-open", promptLink(page, "top-second")],
     ]) {
         await body.evaluate(node => node.scrollTop = node.scrollHeight - node.clientHeight);
-        await more.click();
+        await more.press("Enter");
         await settle();
         await visitPrompt();
         const top = await body.evaluate(node => node.scrollTop);
@@ -284,13 +283,13 @@ test("the reader's Prompt shortcut reaches the original and closing restores the
     await close();
     const ordinary = promptLink(page, "top-ordinary");
     await expect(ordinary.locator(".request-card-read-more")).toBeHidden();
-    await ordinary.click();
+    await ordinary.press("Enter");
     await settle();
     await body.evaluate(node => node.scrollTop = node.scrollHeight - node.clientHeight);
     const saved = await body.evaluate(node => node.scrollTop);
     assert.ok(saved > 0);
     await close();
-    await ordinary.click();
+    await ordinary.press("Enter");
     await settle();
     await visitPrompt();
     await expect(body.locator('[data-reader-section="prompt"] .reader-section-heading')).toBeInViewport();
@@ -794,7 +793,7 @@ test("recognized joined UUIDs gain a visible preview gap without inserting text 
                 path: path.join(proof, `${theme}-${width}-${scale}-separated.png`),
             });
         }
-        await open.click();
+        await open.press("Enter");
         const original = page.locator('[data-reader-section="prompt"] .full-text-content');
         assert.equal(await original.textContent(), cases[0][1]);
         await expect(original.locator(".text-preview-identifier")).toHaveCount(0);
@@ -865,7 +864,7 @@ test("counted failures stay separate from a completed sibling’s nine returned 
 
 test("Reader call disclosure groups identity and result without a blank target row and labels its service", async t => {
     const { page } = await setup(t);
-    await promptLink(page, "card-clarity-0").click();
+    await promptLink(page, "card-clarity-0").press("Enter");
     const call = page.locator('#requestContent [data-tool-call-id="clarity-call-0-0"]');
     const toggle = call.locator(".reader-call-toggle");
     await expect(toggle.locator(".reader-call-summary")).toContainText("Work IQ required sign-in at the time");
@@ -925,17 +924,17 @@ test("service identity is stated once for an inherited target and keeps independ
     for (const theme of ["light", "dark"]) {
         await page.setViewportSize({ width: 1440, height: 1000 });
         await chooseTheme(page, theme);
-        const card = page.locator(".request-card-open");
+        const card = page.locator(".card-glance-open"), cardRow = page.locator("#activityList article");
         await expect(card).toHaveCount(1);
-        const cardIdentity = await card.innerText();
+        const cardIdentity = await cardRow.innerText();
         for (const width of [1440, 390]) {
             await page.setViewportSize({ width, height: 1000 });
-            await card.scrollIntoViewIfNeeded();
-            if (proof) await card.screenshot({ path: path.join(proof, `${theme}-${width}-card.png`) });
+            await cardRow.scrollIntoViewIfNeeded();
+            if (proof) await cardRow.screenshot({ path: path.join(proof, `${theme}-${width}-card.png`) });
             assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
         }
         await page.setViewportSize({ width: 1440, height: 1000 });
-        await card.click();
+        await card.press("Enter");
         await expect(page.locator("#contextSidebar")).toBeVisible();
         const activity = page.locator('[data-reader-section="activity"]');
         const row = id => activity.locator(`[data-tool-call-id="${id}"]`);
@@ -1035,9 +1034,9 @@ test("Agent author cues use a distinct shared role while Teams keeps its service
     ]) {
         await chooseTheme(page, theme);
         await expect(card.locator("xpath=ancestor::article[1]").locator(".request-card-author")).toHaveText("Agent prompt (automatic continuation)");
-        await expect(card.locator("xpath=ancestor::article[1]").locator("[data-service=Teams]")).toHaveCount(1);
-        assert.equal(await card.locator("xpath=ancestor::article[1]").locator("[data-service=Teams]").evaluate(n => getComputedStyle(n).color), teams);
-        await card.click();
+        // Services are named per call in the reader, not on the row.
+        await expect(card.locator("xpath=ancestor::article[1]").locator("[data-service]")).toHaveCount(0);
+        await card.press("Enter");
         const reader = page.locator('[data-reader-section="prompt"]');
         assert.equal(await reader.locator('.reader-section-heading [data-prompt-actor="agent"] svg').evaluate(node => getComputedStyle(node).color), author);
         assert.equal(await reader.locator(".full-text-body").evaluate(node => getComputedStyle(node).borderInlineStartColor), author);
@@ -1050,7 +1049,7 @@ test("Agent author cues use a distinct shared role while Teams keeps its service
 test("Source details starts collapsed only for new reading state and preserves later intent", async t => {
     const { page } = await setup(t);
     const card = promptLink(page, "card-clarity-0");
-    await card.click();
+    await card.press("Enter");
     const source = page.locator('[data-reader-section="source"]');
     const toggle = source.locator(".reader-section-toggle");
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
@@ -1058,11 +1057,11 @@ test("Source details starts collapsed only for new reading state and preserves l
     await toggle.click();
     await expect(toggle).toHaveAttribute("aria-expanded", "true");
     await page.goBack();
-    await card.click();
+    await card.press("Enter");
     await expect(toggle).toHaveAttribute("aria-expanded", "true");
     await toggle.click();
     await page.goBack();
-    await card.click();
+    await card.press("Enter");
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
     await expect(page.locator('[data-reader-section="activity"] .reader-section-clip')).toBeVisible();
 });
@@ -1073,8 +1072,8 @@ test("An empty retained agent message remains recognizable without pretending it
     await expect(card.locator(".request-card-author")).toHaveText("Agent prompt (automatic continuation)");
     await expect(preview).toHaveText("Work continued without a new message.");
     await expect(card).not.toContainText("SYNTHETIC_ARGUMENT_NOT_A_PROMPT");
-    const open = card.locator(".request-card-open");
-    await open.click();
+    const open = card.locator(".card-glance-open");
+    await open.press("Enter");
     await expect(page.locator("#requestContent")).toContainText("Work IQ required sign-in at the time");
     await expect(page.locator("#requestContent .reader-tool-name")).toHaveText("workiq-retrieve");
     await expect(page.locator("#requestContent .reader-call-row")).toHaveCount(1);
@@ -1123,7 +1122,7 @@ test("unavailable and empty nonautomatic records retain their own identity witho
         await expect(card).toContainText(notice);
         await expect(card).not.toContainText("Automatic continuation");
         await expect(card).not.toContainText("EXCLUDED_TEXT_MUST_NOT_APPEAR");
-        await card.locator(".request-card-open").click();
+        await card.locator(".card-glance-open").press("Enter");
         const prompt = page.locator('[data-reader-section="prompt"]');
         await expect(prompt).toContainText(notice + ".");
         await expect(prompt.locator("pre, .ux-copy")).toHaveCount(0);
@@ -1153,7 +1152,7 @@ test("cards and the reader distinguish observed automatic control, known gaps an
         if (index === 1) {
             await expect(card.locator("[data-prompt-actor=agent]")).toHaveCount(0);
         }
-        await card.locator(".request-card-open").click();
+        await card.locator(".card-glance-open").press("Enter");
         const prompt = page.locator('[data-reader-section="prompt"]');
         await expect(prompt).toContainText(notice);
         await expect(prompt.locator("pre, .ux-copy")).toHaveCount(0);
@@ -1173,12 +1172,12 @@ test("immutable first-saved prompt text keeps its shared qualification in card a
         capture: { version: 1, kind: "message", original: "recorded", hostContext: "unknown", reason: null, conflict: true } };
     const { page } = await setup(t, [record]);
     const notice = "The source changed this message. The first saved text is shown.";
-    const card = page.locator(".request-card-open");
+    const card = page.locator(".card-glance-open");
     await expect(card.locator("xpath=ancestor::article[1]").locator(".request-card-author")).toHaveText("Prompt");
     await expect(card.locator("xpath=ancestor::article[1]").locator(".request-card-prompt")).toHaveText(shortPrompt);
     await expect(card.locator("xpath=ancestor::article[1]").locator(".request-card-availability")).toHaveText(notice);
     await expect(card.locator("xpath=ancestor::article[1]").locator(".request-card-categories")).toHaveCount(0);
-    await card.click();
+    await card.press("Enter");
     const prompt = page.locator('[data-reader-section="prompt"]');
     await expect(prompt.locator(".full-text-content")).toHaveText(shortPrompt);
     await expect(prompt).toContainText(notice);
