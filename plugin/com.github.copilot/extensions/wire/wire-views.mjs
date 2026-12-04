@@ -5,7 +5,7 @@ const BOOKMARK = /^interaction-bookmark-v1-[0-9a-f]{32}$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const PAGES = new Set(["analyze", "trends", "compare", "reports", "request", "collection-status"]);
 const PARAMS = new Set(["layer", "bucket", "from", "to", "source", "origins", "chatStates", "tool", "service", "services", "result",
-    "authors", "endpoint", "session", "project", "measure", "period", "section", "aFrom", "aTo", "bFrom", "bTo", "record"]);
+    "authors", "endpoint", "session", "project", "scope", "measure", "period", "section", "aFrom", "aTo", "bFrom", "bTo", "record"]);
 
 function single(values) { return Array.isArray(values) && values.length === 1 ? values[0] : undefined; }
 

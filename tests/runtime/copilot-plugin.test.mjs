@@ -269,3 +269,45 @@ test("in WSL the plugin reaches the Windows WIRE through Windows curl when loopb
     assert.ok(calls[0].args.includes("Origin: http://127.0.0.1:4000"));
     await assert.rejects(createWireFetch({ wsl: true, direct: refused, interop: () => createInteropFetch({ run, curl: "curl.exe" }) })("https://example.com/"));
 });
+
+test("WIRE agent Search runs WIRE's own literal search and says what it couldn't read", async () => {
+    const seen = [];
+    let streamResponse;
+    const server = await listen(async (req, res) => {
+        let body = "";
+        for await (const chunk of req) body += chunk;
+        seen.push({ url: req.url, body: body ? JSON.parse(body) : null });
+        if (req.url === "/api/session") { res.setHeader("Content-Type", "application/json"); return res.end(JSON.stringify({ capability: CAPABILITY })); }
+        if (req.url === "/api/search/events") {
+            streamResponse = res;
+            res.writeHead(200, { "Content-Type": "application/x-ndjson" });
+            return res.write(JSON.stringify({ event: "connected" }) + "\n");
+        }
+        if (req.url === "/api/search/query") {
+            res.setHeader("Content-Type", "application/json");
+            res.end(JSON.stringify({ state: "queued" }));
+            streamResponse.write(JSON.stringify({ event: "results", requestId: 1, matches: { total: 2, hits: [
+                { type: "interaction", category: "Interactions", title: "Plan the review", excerpt: "…the review…", target: { kind: "route", href: "#request?request=history-a-b" } },
+                { type: "service", category: "Services", title: "Calendar", excerpt: "Calendar", target: { kind: "route", href: "#analyze?layer=tool&scope=all&services=Calendar" } }] } }) + "\n");
+            streamResponse.write(JSON.stringify({ event: "status", requestId: 1, state: "partial", status: { corpus: { issues: [{ code: "unauthorized", types: ["reply"] }] } } }) + "\n");
+            return;
+        }
+        res.setHeader("Content-Type", "application/json");
+        res.end("{}");
+    });
+    try {
+        const evidence = createWireEvidence({ findWire: async () => ({ origin: server.origin }) });
+        const result = await evidence.search({ query: "review" });
+        assert.deepEqual(seen.find(item => item.url === "/api/search/query").body, { schemaVersion: 3, purpose: "navigation", query: "review", requestId: 1 });
+        assert.equal(result.total, 2);
+        assert.deepEqual(result.coverage, { complete: false, unreadableSources: [{ reason: "unauthorized", type: "reply", sources: 1 }] });
+        assert.equal(result.matches[0].interactionId, "history-a-b");
+        assert.equal(result.matches[0].wireView, undefined, "WIRE's private interaction routes aren't reopened by address");
+        assert.equal(result.matches[1].wireView, "/analyze?layer=tool&scope=all&services=Calendar");
+        assert.ok(seen.some(item => item.url === "/api/session/release"));
+        await assert.rejects(evidence.search({ query: " " }), { code: "invalid_query" });
+    } finally {
+        streamResponse?.end();
+        await server.close();
+    }
+});

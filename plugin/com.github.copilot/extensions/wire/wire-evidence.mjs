@@ -1,6 +1,6 @@
 // Read access to WIRE's recorded evidence for the WIRE agent's tools.
 // WIRE applies dates, access rules and counts; this module only reshapes its answer.
-import { TREND_MEASURES, views } from "./wire-views.mjs";
+import { TREND_MEASURES, safeView, views } from "./wire-views.mjs";
 
 const CAPABILITY = /^[a-f0-9]{64}$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -185,8 +185,37 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             if (!result.ok) throw refused(result, fallback);
             return result.body;
         };
+        // Line-delimited event stream, read until onEvent returns true. Needs a streaming fetch.
+        const stream = async (path, body, onEvent, { timeoutMs = 120000 } = {}) => {
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), timeoutMs);
+            try {
+                const response = await fetchImpl(wire.origin + path, { method: "POST", redirect: "error", signal: controller.signal,
+                    headers: { Origin: wire.origin, "Content-Type": "application/json", "X-Board-Capability": capability }, body: JSON.stringify(body) });
+                if (!response.ok || !response.body?.getReader) throw new WireToolError("search_unavailable", "WIRE Search can't be read from here.");
+                const reader = response.body.getReader(), decoder = new TextDecoder();
+                let buffer = "";
+                for (;;) {
+                    const { value, done } = await reader.read();
+                    if (done) return;
+                    buffer += decoder.decode(value, { stream: true });
+                    let line;
+                    while ((line = buffer.indexOf("\n")) >= 0) {
+                        const text = buffer.slice(0, line);
+                        buffer = buffer.slice(line + 1);
+                        if (text.trim() && await onEvent(JSON.parse(text))) return;
+                    }
+                }
+            } catch (error) {
+                if (error.name === "AbortError") throw new WireToolError("search_timeout", "WIRE Search didn't finish within 2 minutes.");
+                throw error;
+            } finally {
+                clearTimeout(timer);
+                controller.abort();
+            }
+        };
         try {
-            return await work({ origin: wire.origin, build: wire.build, context, call });
+            return await work({ origin: wire.origin, build: wire.build, context, call, stream });
         } finally {
             await post(wire.origin, "/api/session/release", {}, capability).catch(() => {});
         }
@@ -388,6 +417,48 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                     resultComparison: strip(value.resultComparison ?? null),
                     wireView: views.compare(baseline, later, scope, { layer }),
                     wireUrl: `${session.origin}${views.compare(baseline, later, scope, { layer })}`,
+                };
+            });
+        },
+
+        // WIRE's literal, on-device Search: the same matches the Search box shows, with excerpts.
+        async search({ query, types, limit = 25 } = {}) {
+            if (typeof query !== "string" || !query.trim() || query.length > 500) throw new WireToolError("invalid_query", "Search for 1 to 500 characters of literal text.");
+            const shown = Math.min(Math.max(limit, 1), 100);
+            return withSession(async session => {
+                let results = null, final = null, sent = false;
+                await session.stream("/api/search/events", { schemaVersion: 3 }, async event => {
+                    if (event.event === "connected" && !sent) {
+                        sent = true;
+                        await session.call("/api/search/query", { schemaVersion: 3, purpose: "navigation", query, requestId: 1, ...(types?.length && { types }) },
+                            "WIRE couldn't start this search.");
+                    }
+                    if (event.event === "results" && event.requestId === 1) results = event.matches;
+                    if (event.event === "status" && event.requestId === 1 && !["queued", "searching", "building", "changing"].includes(event.state)) {
+                        final = event;
+                        return true;
+                    }
+                    return false;
+                });
+                const hits = results?.hits ?? [];
+                const issues = final?.status?.corpus?.issues ?? [];
+                const unreadable = issues.reduce((counts, issue) => {
+                    for (const type of issue.types ?? []) counts[`${issue.code}:${type}`] = (counts[`${issue.code}:${type}`] ?? 0) + 1;
+                    return counts;
+                }, {});
+                return {
+                    query, state: final?.state ?? "unknown", total: results?.total ?? 0,
+                    coverage: final?.state === "partial"
+                        ? { complete: false, unreadableSources: Object.entries(unreadable).map(([key, sources]) => ({ reason: key.split(":")[0], type: key.split(":")[1], sources })) }
+                        : { complete: final?.state === "complete" || final?.state === "ready" },
+                    matches: hits.slice(0, shown).map(hit => {
+                        const href = String(hit.target?.href ?? "");
+                        const view = hit.target?.kind === "route" ? safeView(href.replace(/^#/, "/")) : null;
+                        const interactionId = /^#request\?/.test(href) ? new URLSearchParams(href.split("?")[1]).get("request") : null;
+                        return { type: hit.type, category: hit.category, title: hit.title, excerpt: hit.excerpt, field: hit.textMatch?.field ?? null,
+                            ...(interactionId && { interactionId }), ...(view && { wireView: view, wireUrl: `${session.origin}${view}` }) };
+                    }),
+                    omitted: Math.max(0, hits.length - shown),
                 };
             });
         },

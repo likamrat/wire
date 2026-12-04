@@ -67,6 +67,7 @@ const handlers = {
     wire_find_failures: input => evidence.findFailures(input),
     wire_get_interaction: input => evidence.getInteraction(input),
     wire_compare_call: input => evidence.compareCall(input),
+    wire_search: input => evidence.search(input),
     wire_get_prompt_text: input => evidence.promptText(input),
 };
 

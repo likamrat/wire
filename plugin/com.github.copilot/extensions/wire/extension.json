@@ -658,6 +658,52 @@
             "skipPermission": true
         },
         {
+            "name": "wire_search",
+            "title": "Search WIRE",
+            "description": "Search the user's recorded activity in WIRE for literal text, exactly like WIRE's Search box: case-insensitive, on this computer, no AI. Returns matching interactions, replies, tools, services, reports and settings with a short excerpt of the matching text and a WIRE link. Excerpts can contain the user's own words, so the user approves each use unless they chose to allow it.",
+            "parameters": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                    "query"
+                ],
+                "properties": {
+                    "query": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 500,
+                        "description": "Literal text to find."
+                    },
+                    "types": {
+                        "type": "array",
+                        "uniqueItems": true,
+                        "maxItems": 10,
+                        "items": {
+                            "enum": [
+                                "interaction",
+                                "context",
+                                "reply",
+                                "action",
+                                "tool",
+                                "service",
+                                "report",
+                                "comparison",
+                                "view",
+                                "setting"
+                            ]
+                        },
+                        "description": "Limit to these kinds of match. Default: all."
+                    },
+                    "limit": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 100,
+                        "description": "Matches to return in full (default 25)."
+                    }
+                }
+            }
+        },
+        {
             "name": "wire_get_prompt_text",
             "title": "Read prompt text from WIRE",
             "description": "Read the original prompt and follow-up text the user wrote for one recorded interaction. Requires the user's permission each time unless they chose to allow it. Use only when outcome evidence is not enough to explain a failure.",
