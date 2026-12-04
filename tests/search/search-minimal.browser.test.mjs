@@ -103,7 +103,8 @@ test("compact Search keeps one stationary field and readable live rows without a
 test("Search finds a prompt by the words its card shows, across Markdown emphasis", { timeout: 30000 }, async t => {
     const records = searchRecords();
     records[0].userPrompt.text = "You are the **Guardian T1 incident record** evaluator. Run `workiq-fetch_blob` on _every_ item.";
-    const cleanup = [], app = await searchFixture({ after: fn => cleanup.push(fn) }, { records, reply: false });
+    // Saved replies are searchable here, so applying Search to Analyze has complete coverage.
+    const cleanup = [], app = await searchFixture({ after: fn => cleanup.push(fn) }, { records });
     const browser = await chromium.launch(), page = await browser.newPage({ viewport: { width: 1280, height: 950 } });
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
@@ -131,6 +132,11 @@ test("Search finds a prompt by the words its card shows, across Markdown emphasi
     await page.goBack();
     await expect(input).toHaveValue("Guardian T1 incident record evaluator");
     await expect(row).toBeFocused();
+    // Applying the same phrase to Analyze keeps only that card.
+    await selectActivityOption(page, "wireSearchScope", "analysis");
+    await expect(page.locator("#activityListScope")).toContainText("Search applied");
+    await expect(page.locator("#activityList article")).toHaveCount(1);
+    await expect(page.locator("#activityList article")).toContainText("Guardian T1 incident record evaluator");
 });
 
 test("minimal row accessible names retain recorded outcomes and partial/unavailable text facts", { timeout: 15000 }, async t => {
