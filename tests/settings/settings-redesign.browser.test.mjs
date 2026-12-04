@@ -461,6 +461,42 @@ test("Settings search locates without acting; source and preference drafts survi
     await page.locator("#sourceSessions").fill(config.sessionRoot + "-draft");
     await navigateMain(page, "analyze");
     await expect(page.locator("#settingsDraftNotice")).toBeVisible();
+    // Each sentence and its inline action share one text baseline on one line; wrapped, the action
+    // starts on the sentence's left edge. Checked for the draft notice and the collection notice.
+    const collection = page.locator("#collectionNotice");
+    const shown = await collection.evaluate(notice => {
+        const text = notice.querySelector("#collectionNoticeText"), before = { hidden: notice.hidden, text: text.textContent };
+        notice.hidden = false; text.textContent = "Collection is paused. WIRE keeps what it already saved.";
+        return before;
+    });
+    const parts = { "#settingsDraftNotice": ["span", "a"], "#collectionNotice": ["#collectionNoticeText", "#collectionNoticeAction"] };
+    const measure = selector => page.locator(selector).evaluate((notice, names) => names.map(name => {
+        const part = notice.querySelector(name), probe = document.createElement("span");
+        probe.style.cssText = "display:inline-block;width:0;height:0";
+        part.prepend(probe);
+        const { bottom } = probe.getBoundingClientRect(); probe.remove();
+        // A wrapped action lines up with the start of the sentence's row, its warning icon included.
+        const row = [...notice.children].find(child => child.contains(part));
+        return { baseline: Math.round(bottom * 10) / 10, left: Math.round(row.getBoundingClientRect().left) };
+    }), parts[selector]);
+    const seen = [];
+    for (const width of [1440, 360]) for (const theme of ["light", "dark"]) for (const severity of [null, "error"]) {
+        await page.setViewportSize({ width, height: 1000 }); await chooseTheme(page, theme);
+        await collection.evaluate((notice, severity) => { if (severity) notice.dataset.severity = severity; else delete notice.dataset.severity; }, severity);
+        for (const selector of severity ? ["#collectionNotice"] : Object.keys(parts)) {
+            const [text, link] = await measure(selector), offset = Math.round((link.baseline - text.baseline) * 10) / 10;
+            const wrapped = offset > 10;
+            seen.push({ selector, width, theme, severity, offset, wrapped });
+            assert.ok(wrapped ? Math.abs(link.left - text.left) <= 1 : Math.abs(offset) <= 1, JSON.stringify({ selector, width, theme, severity, text, link }));
+            if (proofs) await page.locator(selector).screenshot({ path: path.join(proofs, `${selector.slice(1)}-${width}-${theme}${severity ? "-" + severity : ""}.png`) });
+        }
+    }
+    assert.ok(seen.some(s => s.selector === "#settingsDraftNotice" && s.width === 1440 && !s.wrapped) && seen.some(s => s.width === 360 && s.wrapped), JSON.stringify(seen));
+    t.diagnostic(JSON.stringify(seen));
+    await collection.evaluate((notice, before) => {
+        notice.hidden = before.hidden; notice.querySelector("#collectionNoticeText").textContent = before.text; delete notice.dataset.severity;
+    }, shown);
+    await page.setViewportSize({ width: 1440, height: 1000 }); await chooseTheme(page, "light");
     await page.locator("#settingsDraftNotice a").click();
     await expect(page.locator("#sourceSessions")).toHaveValue(config.sessionRoot + "-draft");
     await page.locator("#cancelSource").click();

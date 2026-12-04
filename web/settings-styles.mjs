@@ -576,7 +576,9 @@ button.app-update-action {--pill-fill:var(--update-fill);--pill-ink:var(--update
 .collection-notice:not([data-severity=error]) p>.wire-icon {display:none}
 .collection-notice a {min-height:44px;align-content:center}
 .collection-notice[data-severity=error] {color:var(--danger)}
-.settings-draft-notice {display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin-bottom:16px}
+/* A sentence and its inline action share one text baseline, on one line or wrapped. */
+.settings-draft-notice {display:flex;flex-wrap:wrap;align-items:baseline;gap:0 var(--space-lg);margin-bottom:var(--space-lg)}
+body .notice.settings-draft-notice>* {margin-block:0}
 .settings-draft-notice a {min-height:44px;align-content:center}
 @container settings (max-width:52rem) {
  .settings-view .settings-section>h2,.settings-view .settings-section-heading h2 {font-size:1.375rem;line-height:var(--leading-heading)}
