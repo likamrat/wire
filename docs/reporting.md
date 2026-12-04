@@ -119,9 +119,9 @@ The narrow layout also has a **Drafts** shortcut beside **New report**.
 Quick additions keep their membership across reloads, not a copy of the chat.
 They never write an export or change an already prepared or saved report.
 
-If a draft holds interactions from chats you archived or deleted in the
-Copilot app while **Include archived chats** or **Include deleted chats** is
-off, the draft names that switch and **Prepare preview** stays unavailable.
+If a draft holds interactions from chats you archived or deleted in Copilot
+while **Include archived chats** or **Include deleted chats** is off for that
+source, the draft names that switch and **Prepare preview** stays unavailable.
 The draft keeps those interactions. Turn the switch on in
 [Settings](user-guide.md#archived-and-deleted-chats) to prepare it.
 
