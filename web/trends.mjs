@@ -974,6 +974,7 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
         const selectedFrom = from < data.from ? data.from : from, selectedTo = to > data.to ? data.to : to;
         const partial = from !== selectedFrom || to !== selectedTo;
         const dates = (from, to) => from === to ? time.formatDate(from, data.timeContext, true)
+            : from.slice(0, 4) !== to.slice(0, 4) ? time.formatDateSpan(from, to, data.timeContext, " – ")
             : `${time.formatDate(from, data.timeContext)} – ${time.formatDate(to, data.timeContext, true)}`;
         return { from, to, partial, label: `Week ${dates(from, to)}`,
             detail: `${number(day.values.rhythm[0].eligible)} ${day.values.rhythm[0].eligible === 1 ? "call" : "calls"} on selected dates ${dates(selectedFrom, selectedTo)}${partial ? " (partial week)" : ""}` };

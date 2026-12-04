@@ -5465,7 +5465,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             host.append(chip);
         }
         if (workspaceState.route.from || workspaceState.route.to) {
-            const label = `${date(workspaceState.route.from)} - ${date(workspaceState.route.to)}`;
+            const label = time.formatDateSpan(workspaceState.route.from, workspaceState.route.to, workspaceState.scope?.timeContext || viewerTime);
             const chip = button(label, () => refineScope({ from: undefined, to: undefined, range: undefined }), "filter-chip");
             chip.setAttribute("aria-label", "Remove date filter: " + label);
             chip.append(ux.icon("close"));
@@ -5841,7 +5841,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             ...(native?.timeSeries.window ? [native.timeSeries.window.first, native.timeSeries.window.last]
                 : native?.timeSeries.points.filter(point => point.count).map(point => point.date) ?? [])].filter(Boolean).sort();
         $("periodLabel").textContent = workspaceState.scope.filters.from || workspaceState.scope.filters.to || recordedDates.length
-            ? `${date(workspaceState.scope.filters.from || recordedDates[0])} - ${date(workspaceState.scope.filters.to || recordedDates.at(-1))}`
+            ? time.formatDateSpan(workspaceState.scope.filters.from || recordedDates[0], workspaceState.scope.filters.to || recordedDates.at(-1), workspaceState.scope?.timeContext || viewerTime)
             : "No dated activity in this view";
         $("meaningMatched").textContent = native
             ? [...(workspaceState.analytics.totals.count ? [`GitHub: ${count(workspaceState.analytics.totals.count)} ${results.unit(layer, workspaceState.analytics.totals.count)}`] : []),

@@ -195,3 +195,12 @@ describe("civil date/time contract", () => {
         assert.equal(bounded.timeSeries.points[0].to, from);
     });
 });
+
+test("a date span names both years only when it crosses a year", () => {
+    const pacific = context("America/Los_Angeles");
+    assert.equal(time.formatDateSpan("2025-12-04", "2026-12-04", pacific), "Dec 4, 2025 - Dec 4, 2026");
+    assert.equal(time.formatDateSpan("2026-11-04", "2026-12-04", pacific), "Nov 4 - Dec 4");
+    assert.equal(time.formatDateSpan("2026-01-01T07:30:00.000Z", "2026-12-04T12:00:00.000Z", pacific), "Dec 31, 2025 - Dec 4, 2026",
+        "an instant's year is its local calendar year");
+    assert.equal(time.formatDateSpan("2025-12-29", "2026-01-04", pacific, " – "), "Dec 29, 2025 – Jan 4, 2026");
+});
