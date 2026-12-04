@@ -386,3 +386,14 @@ test("setup finds the Git that the Copilot app installs", async () => {
         await rm(root, { recursive: true, force: true });
     }
 });
+
+test("the plugin's version and marketplace pin follow the WIRE release", async () => {
+    const { marketplaceFor, pluginReleaseProblems } = await import("../../lib/plugin-release.mjs");
+    const manifest = JSON.parse(readFileSync(new URL("../../plugin/plugin.json", import.meta.url), "utf8"));
+    const marketplace = JSON.parse(readFileSync(new URL("../../.github/plugin/marketplace.json", import.meta.url), "utf8"));
+    const tag = marketplace.plugins[0].source.ref;
+    assert.deepEqual(pluginReleaseProblems(tag, manifest, marketplace), [], "the committed files agree on one release");
+    assert.deepEqual(pluginReleaseProblems("v9.9.9", manifest, marketplace).length, 3);
+    assert.deepEqual(marketplaceFor("v1.2.3", "d").plugins[0].source, { source: "github", repo: "likamrat/wire", ref: "v1.2.3", path: "plugin" });
+    assert.throws(() => marketplaceFor("main", "d"), /release tag/);
+});

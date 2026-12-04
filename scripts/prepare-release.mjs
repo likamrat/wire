@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { parseArgs } from "node:util";
 import { pathToFileURL } from "node:url";
 import { latestRelease, newerRelease, releaseTag } from "../lib/wire-release.mjs";
+import { MARKETPLACE_PATH, PLUGIN_MANIFEST_PATH, pluginReleaseProblems } from "../lib/plugin-release.mjs";
 
 const repository = "likamrat/wire";
 const remote = `https://github.com/${repository}.git`;
@@ -41,6 +42,11 @@ async function run() {
     const latest = await latestRelease();
     if (latest && values.baseline) throw Error("--baseline is only for the first release.");
     const tag = versionFor(target, values.version, latest);
+    const show = file => { try { return JSON.parse(execFileSync("git", ["show", `${target}:${file}`], { encoding: "utf8", windowsHide: true, stdio: ["ignore", "pipe", "ignore"] })); } catch { return null; } };
+    const manifest = show(PLUGIN_MANIFEST_PATH);
+    // Commits from before the plugin existed have nothing to pin.
+    const problems = manifest ? pluginReleaseProblems(tag, manifest, show(MARKETPLACE_PATH)) : [];
+    if (problems.length) throw Error(`The plugin isn't set to ${tag} at this commit: ${problems.join("; ")}. Run node scripts/prepare-plugin-release.mjs ${tag}, commit, and prepare from that commit.`);
     let from = values.baseline;
     if (latest) {
         const ref = `refs/tags/${latest.tag}`;

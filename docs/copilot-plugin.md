@@ -13,31 +13,26 @@ browser; nothing is copied.
 
 ## Install the plugin
 
-The plugin isn't in a marketplace yet, so you install it from a copy of the
-WIRE repository (a checkout). Use a checkout at the same version as the WIRE
-you run; **Settings > General** shows your version. For example:
+The WIRE repository is also a Copilot plugin marketplace. In a terminal, run:
 
 ```sh
-git clone https://github.com/likamrat/wire.git
-cd wire
-git checkout v0.2.8
-copilot plugin install ./plugin
+copilot plugin marketplace add likamrat/wire
+copilot plugin install wire@wire
 ```
 
-Copilot keeps its own copy of the plugin, so updating WIRE doesn't update it.
-After WIRE updates, bring your checkout to the new version (for example
-`git fetch --tags` and `git checkout v0.2.9`), then run:
+The app and the CLI share installed plugins, so this installs it for both.
+**Settings > Plugins** in the Copilot app then lists **wire** with the same
+version as the latest WIRE release.
 
-```sh
-copilot plugin update wire
-```
+### Update the plugin
 
-This copies the plugin again from the folder you installed it from. Running
-`copilot plugin install ./plugin` again does the same. You don't need to
-uninstall first. If you install from a different folder, that folder replaces
-the earlier one. Copilot warns that installing from a local folder is
-deprecated; that's expected until the plugin has a marketplace entry.
+When a new WIRE release comes out, update WIRE as usual, then choose
+**Update** next to **wire** in the app's **Settings > Plugins** (or run
+`copilot plugin update wire`). Copilot fetches the plugin from that release,
+never from unreleased changes, and its version matches WIRE's again.
 
+If you installed the plugin from a checkout before, switch to the marketplace
+once: run `copilot plugin uninstall wire`, then the two commands above.
 After installing or updating, reload extensions in the Copilot app. If an older **WIRE** item from a
 personal extension (`~/.copilot/extensions/workiq-evidence`) is still there,
 remove that folder first so only one **WIRE** appears.

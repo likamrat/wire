@@ -1,0 +1,22 @@
+{
+  "name": "wire",
+  "owner": {
+    "name": "likamrat"
+  },
+  "metadata": {
+    "description": "WIRE (Work IQ Request Explorer) for GitHub Copilot."
+  },
+  "plugins": [
+    {
+      "name": "wire",
+      "version": "0.2.8",
+      "description": "WIRE (Work IQ Request Explorer) inside GitHub Copilot: open WIRE as a canvas and investigate failed Work IQ calls with the WIRE agent.",
+      "source": {
+        "source": "github",
+        "repo": "likamrat/wire",
+        "ref": "v0.2.8",
+        "path": "plugin"
+      }
+    }
+  ]
+}
