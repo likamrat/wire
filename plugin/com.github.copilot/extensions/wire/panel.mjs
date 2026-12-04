@@ -134,7 +134,7 @@ frame.src = wireUrl;
 </html>`;
 }
 
-async function readJson(req, limit = 16384) {
+async function readJson(req, limit = 65536) {
     let body = "";
     for await (const chunk of req) {
         body += chunk;
@@ -147,7 +147,7 @@ async function readJson(req, limit = 16384) {
  * One loopback server for every WIRE panel in this session.
  * - status(view): { stage, url?, message? } while WIRE starts; install(target) begins a user-approved setup.
  * - wireUrl(view): the WIRE address for a panel, or null while WIRE isn't answering.
- * - ask(request): hands one failed call to the WIRE agent; onView(path): the page WIRE shows now.
+ * - ask(request): hands a card's problems to the WIRE agent; onView(path): the page WIRE shows now.
  */
 export function createPanelServer({ status, wireUrl, ask = null, onView = () => {}, install = null }) {
     let started;

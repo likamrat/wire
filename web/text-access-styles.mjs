@@ -430,9 +430,6 @@ body[data-reader-expanded]>main {visibility:hidden}
 #requestContent .reader-attribution-context {margin:12px 0 0;color:var(--muted);font:var(--weight-regular) var(--type-small)/1.5 var(--font);max-width:none}
 #requestContent .reader-failure-guide {display:grid;gap:4px;margin:8px 0 0;max-width:84ch}
 #requestContent .reader-failure-guide>p {margin:0;color:var(--ink);font:var(--weight-regular) var(--type-small)/1.5 var(--font)}
-#requestContent .reader-failure-guide>.reader-ask-agent {display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;margin-top:4px}
-#requestContent .reader-ask-agent-status {color:var(--muted)}
-#requestContent .reader-ask-agent-status:empty {display:none}
 #requestContent .reader-operation-context {margin:0 0 16px;color:var(--muted);font:var(--weight-regular) var(--type-small)/1.5 var(--font);max-width:none}
 #requestContent .reader-call-toggle {display:flex;flex-direction:column;align-items:stretch;gap:6px;width:100%;font:inherit;min-height:44px;padding:0;border:0;background:transparent;text-align:start;color:var(--ink);user-select:text}
 #requestContent .reader-call-identity-line {display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;min-width:0;font-size:var(--type-body)}

@@ -23,3 +23,5 @@ export {
     LuBookOpenText, LuExternalLink, LuImageOff, LuLightbulb, LuCircleAlert, LuOctagonAlert, LuGitBranch, LuGitCommitHorizontal, LuWifiOff,
     LuGithub, LuShieldAlert, LuAppWindow, LuSquareTerminal,
 } from "react-icons/lu";
+// WIRE's own mark, drawn on the same grid; it is not React Icons artwork.
+export { WireMark } from "./wire-mark-icon.mjs";

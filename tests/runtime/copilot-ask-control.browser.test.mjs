@@ -1,0 +1,125 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdir } from "node:fs/promises";
+import path from "node:path";
+import { chromium, expect } from "@playwright/test";
+import { retainEvent } from "../../lib/collector.mjs";
+import { extractScenarios, managedErrorServers } from "../../lib/history.mjs";
+import { searchFixture } from "../search/live-search-fixture.mjs";
+import { chooseTheme } from "../support/helpers.mjs";
+import { contrast, measureControlSurface } from "../support/color-measurements.mjs";
+import { createPanelServer } from "../../plugin/com.github.copilot/extensions/wire/panel.mjs";
+
+// One invented interaction whose three Work IQ calls failed, as on the Dec 3 card the user asked about.
+function failedInteraction() {
+    const at = s => `2026-10-01T12:${String(s).padStart(2, "0")}:00.000Z`, server = "cc-invented";
+    const call = (id, tool, s, ms, message) => [
+        { id: `start-${id}`, type: "tool.execution_start", timestamp: at(s), data: { toolCallId: id, toolName: `${server}-${tool}`,
+            mcpServerName: server, mcpToolName: tool, arguments: { query: "Invented core identity link" } } },
+        { id: `end-${id}`, type: "tool.execution_complete", timestamp: new Date(Date.parse(at(s)) + ms).toISOString(),
+            data: { toolCallId: id, success: false, error: { code: "failure", message: `MCP server '${server}': ${message}` } } }];
+    const events = [
+        { id: "prompt-1", type: "user.message", timestamp: at(0), data: { content: "Find the invented core identity link." } },
+        ...call("slow-search", "retrieve", 1, 91091, "McpError: MCP error 1004: Work IQ took too long to respond"),
+        ...call("slow-ask", "ask", 3, 90610, "McpError: MCP error 1004: Work IQ took too long to respond"),
+        ...call("proxy", "fetch", 5, 333, "McpError: MCP error 1004: Connector proxy unavailable"),
+    ];
+    const ids = new Set(events.filter(e => e.type === "tool.execution_start").map(e => e.id)), servers = managedErrorServers(events, [], ids);
+    const retained = events.map(e => retainEvent(e, {}, { managedWorkIqEventIds: ids, managedErrorServers: servers }));
+    return extractScenarios(retained, { sessionId: "invented-session", managedWorkIqEventIds: [...ids] }, at(0), at(20)).scenarios;
+}
+
+test("inside Copilot, one control on a card's Problem heading and the reader heading asks about all its problems at once", { timeout: 180000 }, async t => {
+    const app = await searchFixture(t, { records: failedInteraction(), frontend: "react", reply: false });
+    const browser = await chromium.launch(); t.after(() => browser.close());
+    const errors = [];
+    const page = await browser.newPage({ viewport: { width: 1280, height: 1000 }, reducedMotion: "reduce" });
+    page.on("pageerror", error => errors.push(error.message));
+    await page.goto(app.runtime.url);
+    const plain = page.locator("#activityList article").filter({ hasText: "Find the invented core identity link." });
+    await expect(plain.locator(".card-problem-area")).toBeVisible();
+    await expect(page.getByRole("button", { name: /Ask the WIRE agent/ }), "browser WIRE never offers the Copilot action").toHaveCount(0);
+
+    const asked = [];
+    const panels = createPanelServer({ status: async () => ({ stage: "ready" }), wireUrl: async () => app.runtime.url,
+        ask: async request => { asked.push(request); return { ok: true }; } });
+    t.after(() => panels.close());
+    const copilot = await browser.newPage({ viewport: { width: 1280, height: 1000 }, reducedMotion: "reduce" });
+    copilot.on("pageerror", error => errors.push(error.message));
+    await copilot.goto(await panels.panelUrl(null, { ready: true }));
+    const wire = copilot.frameLocator("#wire");
+    const card = wire.locator("#activityList article").filter({ hasText: "Find the invented core identity link." });
+    const ask = card.locator(".card-problem-head").getByRole("button", { name: "Ask the WIRE agent about all 3 problems on this card" });
+    await expect(ask).toBeVisible();
+    await expect(card.locator(".card-problem-head h3")).toHaveText("Problem");
+    await expect(card.getByRole("button", { name: /Ask the WIRE agent/ }), "one control per card").toHaveCount(1);
+
+    // Hover shows what one click does; keyboard focus is visible and different from hover.
+    await ask.hover();
+    await expect(wire.locator("#evidence-tooltip")).toHaveText("Ask the WIRE agent about all 3 problems on this card. It answers in your Copilot chat.");
+    const hovered = await ask.evaluate(measureControlSurface);
+    await copilot.mouse.move(0, 0);
+    const rest = await ask.evaluate(measureControlSurface);
+    assert.notEqual(hovered.face, rest.face, "hover tints the face");
+    assert.equal(await ask.evaluate(node => getComputedStyle(node).textDecorationLine), "none", "no underline on hover");
+    await card.getByRole("link", { name: /^3 tool calls failed/ }).focus();
+    await copilot.keyboard.press("Tab");
+    await expect(ask).toBeFocused();
+    const focused = await ask.evaluate(node => ({ visible: node.matches(":focus-visible"), outline: getComputedStyle(node).outlineStyle }));
+    assert.deepEqual(focused, { visible: true, outline: "solid" });
+
+    // One click sends every failed call on the card in one request, and focus stays on the control.
+    await copilot.keyboard.press("Enter");
+    await expect(card.locator(".ask-agent-status")).toHaveText("Sent. The WIRE agent answers in your chat.");
+    await expect(ask).toBeFocused();
+    assert.equal(asked.length, 1);
+    assert.match(asked[0].record, /^interaction-bookmark-v1-[0-9a-f]{32}$/);
+    assert.deepEqual(asked[0].calls.map(call => [call.number, call.tool, call.toolCallId]),
+        [[1, "workiq-retrieve", "slow-search"], [2, "workiq-ask", "slow-ask"], [3, "workiq-fetch", "proxy"]]);
+    assert.doesNotMatch(JSON.stringify(asked), /invented core identity|took too long/i, "only references leave WIRE");
+    await copilot.keyboard.press("Enter");
+    assert.equal(asked.length, 1, "a sent request isn't sent twice");
+
+    // The reader's failed-calls heading has the same single control; the per-call buttons are gone.
+    await card.getByRole("link", { name: /^3 tool calls failed/ }).press("Enter");
+    const reader = wire.locator('[data-tool-call-id="slow-search"]');
+    await expect(reader.locator(".reader-failure-guide")).toBeVisible();
+    const readerAsk = wire.locator(".reader-section-actions").getByRole("button", { name: "Ask the WIRE agent about all 3 problems on this card" });
+    await expect(readerAsk).toBeVisible();
+    if (process.env.WIRE_ASK_SHOTS) {
+        await mkdir(process.env.WIRE_ASK_SHOTS, { recursive: true });
+        await readerAsk.hover();
+        await copilot.screenshot({ path: path.join(process.env.WIRE_ASK_SHOTS, "ask-reader-hover.png") });
+    }
+    await expect(wire.locator("#contextSidebar").getByRole("button", { name: /Ask the WIRE agent/ }), "one control in the reader").toHaveCount(1);
+    await expect(wire.locator(".reader-failure-guide button")).toHaveCount(0);
+    await readerAsk.click();
+    await expect.poll(() => asked.length).toBe(2);
+    assert.deepEqual(asked[1].calls.map(call => call.toolCallId), ["slow-search", "slow-ask", "proxy"]);
+    await expect(readerAsk).toBeFocused();
+
+    // Readable in every palette, Light and Dark: label on its face, and the edge against the card.
+    const shots = process.env.WIRE_ASK_SHOTS;
+    if (shots) await mkdir(shots, { recursive: true });
+    for (const palette of ["petrol", "linen", "blue", "field", "midnight"]) for (const mode of ["light", "dark"]) {
+        // The framed WIRE keeps its own appearance preference, so choose it there.
+        const frame = copilot.frames().find(item => item.url().startsWith(app.runtime.url));
+        await frame.goto(app.runtime.url + "settings?section=themes");
+        await chooseTheme(frame, mode);
+        await frame.locator(`.palette-option:has(#palette-${palette})`).click();
+        await expect(frame.locator("html")).toHaveAttribute("data-evidence-palette", palette);
+        await frame.goto(app.runtime.url);
+        await expect(ask).toBeVisible();
+        await expect(wire.locator("html")).toHaveAttribute("data-evidence-theme", mode);
+        for (const state of ["rest", "hover"]) {
+            if (state === "hover") await ask.hover(); else await copilot.mouse.move(0, 0);
+            const paint = await ask.evaluate(measureControlSurface);
+            assert.ok(contrast(paint.ink, paint.face) >= 4.5, `${palette}/${mode} ${state} label ${paint.ink} on ${paint.face}`);
+            assert.ok(contrast(paint.border, paint.backdrop) >= 3, `${palette}/${mode} ${state} edge ${paint.border} on ${paint.backdrop}`);
+        }
+        if (shots && palette === "petrol") {
+            await card.locator(".card-feedback").screenshot({ path: path.join(shots, `ask-card-${mode}.png`) });
+        }
+    }
+    assert.deepEqual(errors, []);
+});

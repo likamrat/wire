@@ -55,13 +55,18 @@ export function createCopilotHost({ win = window, doc = document, timeoutMs = 20
         onAvailable(callback) { onHost = callback; if (host) callback(); },
         // The interaction the reader shows now, as its opaque record reference.
         reading(value) { record = BOOKMARK.test(value ?? "") ? value : null; report(); },
-        // Hands one failed call to the WIRE agent in the user's current Copilot conversation.
-        askAgent({ interactionId, toolCallId, record, tool, startedAt }) {
+        // Hands every problem on one interaction to the WIRE agent in the user's current Copilot conversation.
+        askAgent({ interactionId, record, calls = [] }) {
             if (!host?.features.has("ask-agent")) return Promise.resolve({ ok: false, message: "Open WIRE inside GitHub Copilot to ask the WIRE agent." });
             const id = (win.crypto?.randomUUID?.() ?? String(Math.random()).slice(2));
             const request = {
-                interactionId: String(interactionId ?? "").slice(0, 300), toolCallId: String(toolCallId ?? "").slice(0, 300),
-                record: BOOKMARK.test(record ?? "") ? record : null, tool: String(tool ?? "").slice(0, 100), startedAt: String(startedAt ?? "").slice(0, 40),
+                interactionId: String(interactionId ?? "").slice(0, 300),
+                record: BOOKMARK.test(record ?? "") ? record : null,
+                calls: (Array.isArray(calls) ? calls : []).slice(0, 50).map(call => ({
+                    toolCallId: String(call?.toolCallId ?? "").slice(0, 300), tool: String(call?.tool ?? "").slice(0, 100),
+                    startedAt: String(call?.startedAt ?? "").slice(0, 40),
+                    ...(Number.isSafeInteger(call?.number) && call.number > 0 && { number: call.number }),
+                })),
             };
             return new Promise(resolve => {
                 const timer = win.setTimeout(() => { pending.delete(id); resolve({ ok: false, message: "Copilot didn't confirm. Check your chat before trying again." }); }, timeoutMs);

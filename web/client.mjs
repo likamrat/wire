@@ -365,8 +365,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     const dimensional = createDimensionalCharts();
     const reportScopes = createReportScope(authorship);
     const results = createRecordedResults({ scope: () => workspaceState.analytics, screen: true });
-    // A reader rendered before the Copilot panel announced itself gains its Copilot-only actions.
-    copilotHost.onAvailable?.(() => { if (workspaceState.route?.view === "request") render(); });
+    // A card or reader rendered before the Copilot panel announced itself gains its Copilot-only actions.
+    copilotHost.onAvailable?.(() => { if (["request", "analyze"].includes(workspaceState.route?.view)) render(); });
     const filterState = createFilterState(results, authorship);
     // Display wording must not change the facts checked against the server's projection.
     const activityProjection = createActivityProjection(time, recordedCategories, Object.keys(results.labels("tool")));
@@ -6887,24 +6887,36 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         node.setAttribute("aria-label", label);
     }
     // Opens Check chats for missing calls scoped to this call's own chat and day. Preview comes before any change.
-    // Inside GitHub Copilot only: hands this failed call to the WIRE agent in the chat beside WIRE.
-    // The reader stays open; the agent answers in chat instead of opening WIRE again.
-    function askAgentAction(scenario, call) {
-        const wrap = el("p", "reader-call-evidence reader-ask-agent");
-        const button = el("button", "card-evidence-link reader-ask-agent-action", "Ask the WIRE agent in chat");
+    // Inside GitHub Copilot only: hands every problem on this interaction to the WIRE agent in the
+    // chat beside WIRE, in one request. WIRE stays where it is; the agent answers in chat.
+    function problemCalls(scenario, issues) {
+        const ordinals = requestContext.actionOrdinals(scenario), seen = new Set(), calls = [];
+        for (const row of issues.flatMap(group => group.rows)) {
+            if (seen.has(row.id)) continue;
+            seen.add(row.id);
+            const source = sourceCallFor(row);
+            calls.push({ toolCallId: source?.toolCallId ?? row.toolCallId, tool: row.tool, startedAt: row.startedAt, number: ordinals.get(source) });
+        }
+        return calls.sort((a, b) => (a.number ?? Infinity) - (b.number ?? Infinity));
+    }
+    function askAgentControl(scenario, calls, place) {
+        const wrap = el("span", "ask-agent");
+        const button = el("button", "ask-agent-action", "Ask the WIRE agent");
         button.type = "button";
         button.prepend(ux.icon("ask-agent"));
-        const status = el("span", "reader-ask-agent-status");
+        const problems = calls.length === 1 ? "the problem" : `all ${count(calls.length)} problems`;
+        button.setAttribute("aria-label", `Ask the WIRE agent about ${problems} ${place}`);
+        const status = el("span", "ask-agent-status");
         status.setAttribute("role", "status");
-        ux.tooltip(button, "Sends this failed call to the WIRE agent in your Copilot chat. This reader stays open.");
+        ux.tooltip(button, `Ask the WIRE agent about ${problems} ${place}. It answers in your Copilot chat.`);
         button.addEventListener("click", async event => {
             event.preventDefault(); event.stopPropagation();
-            if (button.disabled) return;
-            button.disabled = true; status.textContent = "Sending to chat…";
-            const result = await copilotHost.askAgent({ interactionId: scenario.scenarioId, toolCallId: call.toolCallId,
-                record: scenario.interactionBookmark, tool: call.tool, startedAt: call.startedAt });
+            // aria-disabled, not disabled: focus stays on the control while it sends and after.
+            if (button.getAttribute("aria-disabled") === "true") return;
+            button.setAttribute("aria-disabled", "true"); status.textContent = "Sending to chat…";
+            const result = await copilotHost.askAgent({ interactionId: scenario.scenarioId, record: scenario.interactionBookmark, calls });
             status.textContent = result.ok ? "Sent. The WIRE agent answers in your chat." : result.message || "Copilot couldn't take this request.";
-            button.disabled = result.ok;
+            if (!result.ok) button.removeAttribute("aria-disabled");
         });
         wrap.append(button, status);
         return wrap;
@@ -7170,6 +7182,12 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                     if (!(following && following[1] === next && following[0] === item.nextElementSibling)) item.append(el("p", "card-problem-next", next));
                 });
             }
+            if (!reportPicker && copilotHost.available("ask-agent")) {
+                // One control on the Problem heading asks about every problem on this card at once.
+                const title = problem.querySelector(":scope>:is(.card-problem-title,.problem-message-what)"), head = el("div", "card-problem-head");
+                title.replaceWith(head);
+                head.append(title, askAgentControl(scenario, problemCalls(scenario, issues), "on this card"));
+            }
             orientation.replaceWith(feedback); feedback.append(orientation, problem);
         }
         if (!outcome) {
@@ -7426,6 +7444,11 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const usageSection = sections.add("usage", "Token usage", { key: sectionKey("usage") });
         const selectedScenario = context.groups.find(group => group.relation === "selected").scenario;
         const selectedOrdinals = requestContext.actionOrdinals(selectedScenario);
+        if (copilotHost.available("ask-agent")) {
+            const id = selectedScenario.scenarioId, layerRows = workspaceState.scope.layer === "tool" ? rowsFor(id) : fullRowsFor(id, "tool");
+            const issues = results.cardIssues(layerRows, fullRowsFor(id, "reported-api"), sourceCallFor);
+            if (issues.length) activitySection.actions.append(askAgentControl(selectedScenario, problemCalls(selectedScenario, issues), "on this card"));
+        }
         assessmentFactories.usageReading(el, usageSection.body, selectedScenario, at => time.formatTime(at, workspaceState.scope.timeContext),
             call => results.callLabel(selectedOrdinals.get(call)), screenModelName, ux.problemMessage, label => {
                 const link = el("a", "text-link usage-help-link", label);
@@ -8073,7 +8096,6 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 const next = el("p", "reader-next-step");
                 next.append(el("strong", "", "What you can do:"), " ", guide.next);
                 note.append(next);
-                if (copilotHost.available("ask-agent")) note.append(askAgentAction(scenario, tool));
                 item.append(note);
             }
             if (row?.outcome === "unknown" && results.missingResultAction(tool)) {

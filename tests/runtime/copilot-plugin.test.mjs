@@ -79,16 +79,23 @@ test("only the panel's own page can hand a call to the WIRE agent", async () => 
 test("the WIRE agent receives references, not recorded text, and is selected first", async () => {
     assert.equal(validateAsk({ interactionId: "s 1" }), null);
     assert.equal(validateAsk({ interactionId: "s-1", record: "../x" }), null);
-    const ask = validateAsk({ interactionId: "history-a-b", toolCallId: "call_1", tool: "workiq-ask", record: BOOKMARK, startedAt: "2026-12-03T22:54:00Z" });
+    assert.equal(validateAsk({ interactionId: "s-1", calls: [{ toolCallId: "bad id" }] }), null);
+    assert.equal(validateAsk({ interactionId: "s-1", calls: Array.from({ length: 51 }, () => ({})) }), null);
+    const ask = validateAsk({ interactionId: "history-a-b", record: BOOKMARK, calls: [
+        { toolCallId: "call_1", tool: "workiq-ask", startedAt: "2026-12-03T22:54:00Z", number: 1 },
+        { toolCallId: "call_3", tool: "workiq-ask", startedAt: "2026-12-03T23:04:00Z", number: 3 },
+        { toolCallId: "call_11", tool: "workiq-fetch_blob", startedAt: "2026-12-03T23:21:00Z", number: 11 },
+    ] });
     const { prompt, displayPrompt } = askPrompts(ask);
-    assert.match(displayPrompt, /^Debug this failed Work IQ call: workiq-ask, /);
-    assert.match(prompt, /interactionId: history-a-b\ntoolCallId: call_1/);
+    assert.match(displayPrompt, /^Analyze all 3 problems on this WIRE card: workiq-ask, workiq-fetch_blob, /);
+    assert.match(prompt, /all together in one answer/);
+    assert.match(prompt, /interactionId: history-a-b\n- Call #1 · workiq-ask · toolCallId call_1\n- Call #3 · workiq-ask · toolCallId call_3\n- Call #11 · workiq-fetch_blob · toolCallId call_11/);
     assert.match(prompt, /don't open the WIRE canvas again/);
     const calls = [];
     const session = { rpc: { agent: { list: async () => ({ agents: [{ name: "other" }, { name: "wire:wire", displayName: "WIRE" }] }),
         select: async request => calls.push(["select", request.name]) } }, send: async options => calls.push(["send", options.displayPrompt]) };
     assert.deepEqual(await createAgentHandoff({ session: () => session }).ask({ interactionId: "history-a-b" }), { ok: true });
-    assert.deepEqual(calls, [["select", "wire:wire"], ["send", "Debug this failed Work IQ call"]]);
+    assert.deepEqual(calls, [["select", "wire:wire"], ["send", "Analyze the problems on this WIRE card"]]);
 });
 test("the plugin's update mark is WIRE's own", async () => {
     const { updateMark } = await import("../../lib/branding.mjs");

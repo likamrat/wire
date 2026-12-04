@@ -875,6 +875,18 @@ button.card-evidence-link {margin:0;padding:0;border:0;background:transparent;fo
 .call-reason-list:has(>.reader-issue-note)>.call-reason-item:not(.reader-issue-note) {margin-inline-start:1.5em}
 .reader-issue-note[data-issue-channel=entry] {--issue-ink:var(--screen-returned-issue)}
 @media(forced-colors:active){.card-problem-area,.reader-issue-note {border-color:CanvasText}}
+/* Inside GitHub Copilot: one outline control in the palette accent asks the WIRE agent about every problem. */
+.card-problem-head {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0 12px;justify-self:stretch;min-width:0}
+.card-problem-head>:is(h3,h4) {margin:0}
+.ask-agent {display:inline-flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:0 12px;min-width:0}
+.ask-agent-action {--pill-ink:var(--accent);--pill-border:var(--accent);--pill-hover-border:var(--accent);
+ --pill-fill:color-mix(in srgb,var(--accent) 8%,var(--paper));--pill-hover:color-mix(in srgb,var(--accent) 16%,var(--paper));
+ --pill-pressed:color-mix(in srgb,var(--accent) 24%,var(--paper));display:inline-flex;align-items:center;gap:8px;font-weight:var(--weight-medium)}
+.ask-agent-action[aria-disabled=true] {cursor:default}
+.ask-agent-action>.wire-icon {flex:none}
+.ask-agent-status {color:var(--muted);font:var(--weight-regular) var(--type-small)/1.45 var(--font)}
+.ask-agent-status:empty {display:none}
+@media(forced-colors:active){.ask-agent-action {--pill-ink:ButtonText;--pill-border:ButtonText}}
 /* Problem messages share the card Problem area's edge, inset and reading type. */
 .problem-message {--problem-ink:var(--surface-edge);display:grid;justify-items:start;align-content:start;gap:var(--space-xs);max-width:100%;min-width:0;margin-block:var(--space-sm);padding-inline-start:var(--space-md);border-inline-start:1px solid var(--problem-ink);color:var(--ink);font:var(--weight-regular) var(--type-body)/1.5 var(--font)}
 .problem-message[data-problem-tone=failure] {--problem-ink:var(--tool-negative)}
