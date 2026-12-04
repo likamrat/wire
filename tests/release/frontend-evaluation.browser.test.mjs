@@ -456,7 +456,7 @@ test("failed-call and returned-entry cards keep all counted evidence, exact dest
                 text.selectNodeContents(problem.querySelector(selector));
                 return text.getClientRects()[0];
             };
-            const title = textBox(".card-problem-title"), detail = textBox(".card-issue-detail");
+            const title = textBox(".card-problem-title"), detail = textBox(".card-problem-cause");
             return { inset: detail.left - title.left, gap: detail.top - title.bottom };
         });
         const [directReason, entryReason] = await Promise.all([firstLine(top), firstLine(lower)]);
@@ -474,12 +474,15 @@ test("failed-call and returned-entry cards keep all counted evidence, exact dest
             await page.goBack(); await expect(top.locator(".card-failure")).toBeFocused();
         }
     }
-    await expect(top.locator(".card-failure .card-outcome-face")).toHaveText("2 tool calls failed");
-    await expect(top.locator(".card-orientation .card-issue-owner")).toHaveText("Calls #2–3 · workiq-ask", { timeout: 1000 });
+    await expect(top.locator(".card-failure .card-outcome-face")).toHaveText("2 of 3 tool calls failed");
+    await expect(top.locator(".card-failure .card-outcome-action")).toHaveText("Open Calls #2–3", { timeout: 1000 });
+    await expect(top.locator(".card-problem-tool")).toHaveText("workiq-ask");
     await expect(top.getByRole("heading", { name: "Problem", exact: true })).toHaveCount(1);
-    await expect(top.locator(".card-issue-detail")).toHaveText(`${message} (PolicyUnavailable)`);
+    await expect(top.locator(".card-problem-why")).toHaveText(`Work IQ: “${message}”`);
+    await expect(top.locator(".card-problem-codes")).toHaveText("PolicyUnavailable");
     await expect(cardFor(mixed)).toContainText("NotReady");
-    await expect(cardFor(mixed).locator(".card-orientation .card-issue-owner")).toHaveText("Calls #1–2 · workiq-retrieve");
+    await expect(cardFor(mixed).locator(".card-failure .card-outcome-action")).toHaveText("Open Calls #1–2");
+    await expect(cardFor(mixed).locator(".card-problem-tool")).toHaveText("workiq-retrieve");
     await expect(cardFor(mixed)).toContainText("No failure reason was saved.");
     await expect(cardFor(mixed).locator("a").filter({hasText:"No failure reason was saved."})).toHaveCount(0);
     await expect(lower.getByRole("heading", { name: "Problem", exact: true })).toHaveCount(1);
@@ -516,7 +519,7 @@ test("reader outcomes keep the card’s status icon without borrowing its total 
     const { page } = await setup(t, "react", records);
     const row = page.locator('#activityList [data-view-key="request:review-plural-activity"]');
     const leftFailure = row.locator(".card-outcome-face");
-    await expect(leftFailure).toHaveText("2 tool calls failed");
+    await expect(leftFailure).toHaveText("2 of 5 tool calls failed");
     const leftSuccess = page.locator("#activityList .card-outcome.result-tone-success .card-outcome-face").first();
     await row.locator(".request-card-open").click();
     await page.getByRole("link", { name: "Show full activity", exact: true }).click();
@@ -553,16 +556,17 @@ test("compact summaries name the scoped causes and open the full diagnostic in t
     const card = page.locator('#activityList [data-view-key="request:review-plural-activity"]');
     const promptLink = card.locator(".request-card-open");
     await expect(card).toContainText("Review the Cedar handover");
-    await expect(card.locator(".request-card-exception")).toHaveText(["1 tool call failedOpen Call #2 · workiq-retrieve", "Returned entry 2 · HTTP 403 · Mail"]);
+    await expect(card.locator(".request-card-exception")).toHaveText(["1 of 4 tool calls failedOpen Call #2", "Returned entry 2 · HTTP 403 · Mail"]);
     await expect(card.locator(".card-tool-item").filter({hasText:"workiq-fetch"})).toHaveText("workiq-fetch (3 calls)");
     await expect(card.locator(".card-identities")).toContainText("Mail");
     await expect(card).not.toContainText(/Partial completion|No result recorded|Read more|More services/i);
-    await expect(card.getByRole("listitem", { name: "Call #2 · workiq-retrieve" })).toContainText("ToolUnavailable");
-    await expect(card.locator(".request-card-cause").filter({ hasText: "returned entry 2" })).toContainText("AccessDenied");
+    await expect(card.locator(".card-problem-cause").first()).toContainText("ToolUnavailable");
+    await expect(card.locator(".card-problem-cause").filter({ hasText: "returned entry 2" })).toContainText("AccessDenied");
     const timestampSize = await card.locator(".request-card-time").evaluate(el => parseFloat(getComputedStyle(el).fontSize));
-    const reasons = await card.locator(".request-card-cause").evaluateAll(nodes => nodes.map(el => parseFloat(getComputedStyle(el).fontSize)));
+    const reasons = await card.locator(".card-problem-cause").evaluateAll(nodes => nodes.map(el => parseFloat(getComputedStyle(el).fontSize)));
     assert.ok(reasons.every(size => size >= timestampSize), "Both failure explanations must read at least at the size of the card's details, not as captions.");
-    await expect(card.locator(".card-issue-owner")).toHaveText(["Call #2 · workiq-retrieve", "Call #1 · workiq-fetch", "Call #4 · workiq-fetch"]);
+    await expect(card.locator(".card-problem-tool")).toHaveText(["workiq-retrieve", "workiq-fetch"]);
+    await expect(card.locator(".card-problem-calls")).toHaveText(["Call #1", "Call #4"]);
     await expect(card).not.toContainText(/Requested:|WIRE interpretation|flag alone|completion event|end time/);
     await expect(card.locator(".call-reason-list,[data-interpretation],.request-card-reasons")).toHaveCount(0);
     await expect(card.locator(".request-card-prompt a,.card-panel-link")).toHaveCount(0);
@@ -657,7 +661,7 @@ test("wrapped card identities keep their value edge, named counts and distinct o
     const { page } = await setup(t, "react", records);
     const row = page.locator('#activityList [data-view-key="request:review-plural-activity"]');
     const count = row.locator(".card-tool-count"), failure = row.locator(".card-failure"), author = row.locator(".request-card-author");
-    await expect(count).toHaveText("(13 calls)"); await expect(failure).toHaveAccessibleName(/^1 tool call failed Open Call #\d+/);
+    await expect(count).toHaveText("(13 calls)"); await expect(failure).toHaveAccessibleName(/^1 of 15 tool calls failed Open Call #\d+/);
     await expect(author).toContainText("Human prompt"); await expect(author.locator("svg")).toHaveCount(1);
     await expect(failure.locator(".card-failure-face svg")).toHaveCount(1); await expect(row.locator(".returned-issue-ink")).toBeVisible();
     await expect(row.locator(".request-card-source")).toHaveText("GitHub Copilot app");
@@ -780,7 +784,7 @@ test("exact evidence links keep hover and press paint off the full hit target", 
         await page.setViewportSize({width, height: 900});
         await chooseTheme(page, mode);
         await page.evaluate(scale => { document.documentElement.style.fontSize = `${scale * 100}%`; }, scale);
-        for (const [selector, name] of [[".returned-issue-ink", "Call #1 · workiq-fetch, Returned entry 2 · HTTP 403 · Mail"], [".card-failure", "1 tool call failed Open Call #2 · workiq-retrieve"]]) {
+        for (const [selector, name] of [[".returned-issue-ink", "Call #1, workiq-fetch, Returned entry 2 · HTTP 403 · Mail"], [".card-failure", "1 of 4 tool calls failed Open Call #2"]]) {
             const link = card.locator(selector);
             await link.scrollIntoViewIfNeeded();
             await page.mouse.move(0, 0);
@@ -822,10 +826,10 @@ test("the failed outcome shows a tip without changing size and restores focus on
     const {page} = await setup(t,"react",compactCardRecords());
     const row=page.locator('#activityList [data-view-key="request:review-plural-activity"]');
     const panel=row.locator(".request-card-open"), issue=row.locator(".returned-issue-ink");
-    await expect(row.locator(".request-card-count")).toHaveText("4 tool calls");
-    await expect(row.locator(".request-card-count a")).toHaveCount(0);
+    // The badge says how many of the card's calls failed, so no separate count line repeats it.
+    await expect(row.locator(".request-card-count")).toHaveCount(0);
     const settle=()=>page.waitForFunction(()=>document.getAnimations().every(a=>a.playState!=="running" || a.effect?.getTiming().iterations===Infinity));
-    await panel.scrollIntoViewIfNeeded(); await settle(); await expect(panel).toHaveAccessibleName(/^1 tool call failed Open Call #\d+/);
+    await panel.scrollIntoViewIfNeeded(); await settle(); await expect(panel).toHaveAccessibleName(/^1 of 4 tool calls failed Open Call #\d+/);
     const initial=await panel.boundingBox(); await panel.hover(); await page.mouse.down();
     assert.deepEqual(await panel.boundingBox(),initial);
     await page.mouse.up(); await expect(panel).toHaveAttribute("aria-expanded","true"); await settle();

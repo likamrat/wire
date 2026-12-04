@@ -174,11 +174,11 @@ prompt. The widget counts those prompts below the rows; see
 ### Failed calls and returned entries
 
 A failed tool call and an error in a returned entry are different problems: a
-call can complete and still return an error for one item. The card's outcome
-link, such as **1 tool call failed** or **Reported result issue**, opens the
-matching calls. **Returned entry 2 · HTTP 400** opens that exact result.
+call can complete and still return an error for one item. Select an interaction
+to open it in the reader; one with failed calls opens on those calls. In the
+reader, **Returned entry 2 · HTTP 400** opens that exact result.
 
-On a card with failed calls, the **Problem** area shows:
+For a request with failed calls, the reader shows:
 
 - How many of the request's tool calls completed, for example **Tool calls
   completed in this request: 25% (1 of 4)**.
@@ -192,14 +192,14 @@ On a card with failed calls, the **Problem** area shows:
 
 If WIRE doesn't recognize an error, it keeps Work IQ's words. If Copilot
 couldn't deliver the call to Work IQ, for example because the connector
-answered **HTTP 404 Not Found**, the card quotes Copilot instead. If no reason
-was saved, the card says so; a reason still in the chat's history is read once
+answered **HTTP 404 Not Found**, the reader quotes Copilot instead. If no reason
+was saved, it says so; a reason still in the chat's history is read once
 on its own. The reader shows the full wording, code and status.
 
 ### Calls without a result
 
 **No result recorded** means WIRE saved the call but not its result. It isn't a
-failure. The card and reader say which case applies:
+failure. The reader says which case applies:
 
 | Message | What it means |
 | --- | --- |
@@ -222,7 +222,7 @@ fills them in on its own; see [Large results](collection.md#large-results).
 3. Confirm to restore the results, or choose **Record what WIRE found** when
    nothing needs restoring.
 
-If the check can't restore a result, the card then says what it found instead
+If the check can't restore a result, the reader then says what it found instead
 of offering the check again.
 
 ### Filters and dates
@@ -265,8 +265,7 @@ than they seem:
 - **API discovery**: the call that looked for available paths, not a later
   fetch.
 
-On a card, an operation or service with an arrow opens its call, or the
-**first of N calls**. To inspect a path, choose **Guide > Paths and operations
+To inspect a path, choose **Guide > Paths and operations
 > See exact numbers**, select it, open the interaction and expand the call.
 Read targets and outcomes on the call itself.
 
@@ -296,10 +295,10 @@ usage.
 
 #### Check a missing count
 
-1. Select **No verified token count for this prompt** on the card, or open the
-   day's calls from Trends.
-2. If the card says **See why and what to check**, choose **Check this chat
-   log** in the reader. It reads only that chat, plus that chat's rows in
+1. Open the interaction and choose **Tokens**, or open the day's calls from
+   Trends.
+2. If **Token usage** offers **Check this chat log**, choose it. It reads only
+   that chat, plus that chat's rows in
    Copilot's token records when they're approved, and saves nothing.
 3. Review the total and **View model calls**, then choose **Save count**, or
    **Cancel**.
@@ -330,15 +329,26 @@ Guide opens.
 
 ## Inspect an interaction
 
-Select the outcome under a prompt, such as **Open Call #1 · workiq-fetch**, to
-open its calls in the reader. In this example, the first mail fetch timed out
-and the second completed. The card's **Problem** area explains the timeout;
-the reader adds the recorded reason and WIRE's interpretation.
+Each interaction in Analyze is one row: when it was asked, whether a person or
+an agent asked (**Human prompt** or **Agent prompt**), where (for example
+**GitHub Copilot app**), the start of the prompt and its outcome, such as **1 of
+2 tool calls failed**. Select the row to open it in the reader; a row with
+failed calls opens on them. In this example the first mail fetch timed out and
+the second completed. The reader shows the recorded reason, what it means and
+what you can do.
 
 ![An interaction card with a 747-character prompt, model tokens of 5,980 input and 800 output, and the explained timeout for call 1 under Open Call #1 · workiq-fetch. The reader shows the recorded reason, WIRE's interpretation, what you can do and call 2.](images/interaction.png)
 
-**Collection status** above the cards shows the contributing chats and source
+**Collection status** above the list shows the contributing chats and source
 coverage.
+
+### Ask the WIRE agent
+
+Inside GitHub Copilot, each row has **Ask the WIRE agent** under its outcome.
+On a row with failed calls it asks the WIRE agent about all of them at once; on
+other rows it asks the agent to analyze the interaction. The answer appears in
+your Copilot chat, and the button then reads **Sent to your chat**. WIRE in a
+browser doesn't show it.
 
 ### Calls and results
 
@@ -370,33 +380,27 @@ turning on reply saving doesn't restore replies already omitted.
 
 ### Tokens and returned text
 
-**Model tokens** on the card shows one line, for example
-`Input 5,980 · Output 800`.
+Choose **Tokens** in the reader. **Token usage** starts with the prompt's
+**Input** and **Output**, for example 5,980 and 800 tokens.
 
 - **Input** is what this prompt brought into the conversation, counted once:
   your message and attachments, tool results and anything else that came in
   while Copilot worked.
 - **Output** is everything Copilot wrote, including working steps and
   sub-agents.
-- **Input unavailable** means WIRE can't separate this prompt's part. When it
-  knows why, the card adds **(no record of the request before it)** or **(the
-  request before it has no token count)**.
+- **Input: unavailable** means WIRE can't separate this prompt's part, and the
+  reader says why.
 
-Choose **See how these were counted** on the card, or **Tokens** in the reader,
-for where the input came from, what isn't counted and how the output splits
-into the final answer and working steps.
+It also shows where the input came from, what isn't counted and how the output
+splits into the final answer and working steps.
 
 ![The card's Model tokens shows Input 5,980 · Output 800. Beside it, the reader's Token usage lists the input by source, what isn't counted, the output split into final answer and working steps, and a link to How to read token numbers.](images/interaction-tokens.png)
 
 WIRE fills in counts on its own over the next collection checks, including in
-very long chats. Until a count is ready, the card shows:
-
-- **Response in progress**: Copilot was still writing at the last check.
-- **No count yet**: WIRE hasn't seen the response end. It doesn't mean Copilot
-  is still running.
-- **No verified token count for this prompt**: the response ended, but WIRE
-  can't verify a total. It isn't zero. **See why** gives the reason, and **See
-  why and what to check** offers a [check](#check-a-missing-count).
+very long chats. Until a count is ready, **Token usage** says when WIRE last saw
+Copilot writing the response, or that WIRE has no verified token count for this
+prompt. That isn't zero: it gives the reason, and offers a
+[check](#check-a-missing-count) when one can help.
 
 **Call details** on a call row adds three figures. Don't add them to the model
 total:
@@ -413,7 +417,7 @@ the original wasn't available, **No new message** that work continued without
 one, and **No typed text** that the message was sent without typing, such as a
 pasted image. **Largest prompt** in **Sort** puts the largest first.
 
-To report on token totals, choose **Add to report** on the card; see
+To report on token totals, choose **Add to report** in the reader; see
 [Keep interactions in a draft](reporting.md#keep-interactions-in-a-draft).
 
 ### How to read token numbers
@@ -444,9 +448,10 @@ questions from a meeting:
 | 3 | Its plan (200, already in Output); writes the answer | 23,950 | 0 | 600 |
 | Total | | | 3,600 | 950 |
 
-The card shows `Input 3,600 · Output 950`, even if the cache expired and call 1
-sent all 20,600 tokens again. When the call before your prompt is missing or
-has no count, the card shows **Input unavailable** with the reason. See
+The reader shows an input of 3,600 and an output of 950, even if the cache
+expired and call 1 sent all 20,600 tokens again. When the call before your
+prompt is missing or has no count, it shows **Input: unavailable** with the
+reason. See
 [The call before a prompt](collection.md#the-call-before-a-prompt).
 
 ### Prompt sender
@@ -456,7 +461,7 @@ coordinator or another agent passes on your words, it's an Agent prompt.
 **Source details** says what Copilot recorded about the sender and whether a
 call links directly to the prompt or by message order.
 
-If WIRE couldn't read the sender, the card says so, with the reason. The prompt
+If WIRE couldn't read the sender, the row says so, with the reason. The prompt
 stays in **All prompts** and totals, but not under Human or Agent. WIRE rechecks
 it on its own while collection is on, unless the chat was deleted or is no
 longer collected. **Analyze > Guide > Recorded prompt authors** lists the
@@ -497,13 +502,13 @@ the window.
 
 ### Add to a report
 
-Choose **Add to report** on the card or in the reader, then pick a draft. Open
+Open the interaction and choose **Add to report** in the reader, then pick a draft. Open
 the picker again to add it to another draft or remove it. See
 [Keep interactions in a draft](reporting.md#keep-interactions-in-a-draft).
 
 ### Hide and restore cards
 
-Choose **Hide** on a card. To bring it back, choose **Undo hide**, **Restore**
+Choose **Hide this card**, the eye icon at the end of a row. To bring it back, choose **Undo hide**, **Restore**
 in **Hidden cards**, or **Restore all**.
 
 <img src="images/hidden-cards.png" alt="Hidden cards lists each card by number and the time you hid it, without showing its prompt." width="481">

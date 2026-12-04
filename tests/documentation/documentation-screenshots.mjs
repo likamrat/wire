@@ -277,14 +277,14 @@ test("capture documentation through the normal renderer with isolated light-them
     await chooseTheme(page, "light");
     if (!reportsOnly) {
         await expect(page.locator("#activityListSummary")).toContainText("16 interactions · 20 matching tool calls");
-        await expect(page.locator("#activityList .report-draft-trigger").first()).toBeVisible();
+        await expect(page.locator("#activityList article.card-glance").first()).toBeVisible();
         const failedLabel = page.locator("#outcomeChart").getByText("Tool failed", { exact: true });
         await capture("analyze", { region: [page.locator(".analyze-chart-grid")], pad: 12,
             hover: { target: failedLabel, tooltip: "4 of 20 tool calls" } });
         await page.setViewportSize({ width: 1600, height: 1000 });
         const card = page.locator("#activityList article").filter({ hasText: "jordan@example.invalid" });
-        // The chip's name continues with the calls it opens, for example "Open call 1 · workiq-fetch".
-        const outcome = card.getByRole("link", { name: /^1 tool call failed Open / });
+        // The row opens the reader on its failed call.
+        const outcome = card.getByRole("link", { name: /^Open interaction: .*Opens on its failed call$/ });
         await outcome.click();
         await expect(page.locator("#contextSidebar")).toBeVisible();
         await expect(page.locator("#contextSidebar")).toContainText("Request timed out");
@@ -295,16 +295,13 @@ test("capture documentation through the normal renderer with isolated light-them
         await page.setViewportSize({ width: 1440, height: 1000 });
         await page.locator("#contextSidebarBody").evaluate(n => n.scrollTo({ top: 0, behavior: "instant" }));
         await card.evaluate(n => scrollBy(0, n.getBoundingClientRect().top - document.querySelector(".app-header").getBoundingClientRect().bottom - 64));
-        await capture("interaction", { region: "workspace", pad: 0,
-            hover: { target: outcome.locator('[data-icon-role="forward"]'), tooltip: "View call details" } });
-        // The same card's Model tokens opens the reader at its token breakdown.
-        const tokens = card.getByRole("link", { name: /^Model tokens: input 5,980, output 800\./ });
-        await tokens.click();
+        await capture("interaction", { region: "workspace", pad: 0 });
+        // The reader's Tokens section holds the token breakdown.
+        await page.locator("#requestContent .reader-section-jumps").getByRole("button", { name: "Tokens", exact: true }).click();
         const usage = page.locator('#contextSidebar [data-reader-section="usage"]');
         await expect(usage).toContainText("5,980");
         await usage.evaluate(n => n.closest("#contextSidebarBody").scrollTo({ top: n.offsetTop - 8, behavior: "instant" }));
         await card.evaluate(n => scrollBy(0, n.getBoundingClientRect().top - document.querySelector(".app-header").getBoundingClientRect().bottom - 64));
-        // Tall enough for the card's explained Problem and its Model tokens row beside the reader's breakdown.
         await capture("interaction-tokens", { region: "workspace", pad: 0, height: 760 });
         if (analyzeOnly) { await finish(); return; }
         await page.getByRole("button", { name: "Maximize interaction", exact: true }).click();
@@ -333,7 +330,7 @@ test("capture documentation through the normal renderer with isolated light-them
         await page.locator("#wireSearchClear").click();
         await page.locator("#wireSearch").press("Escape");
         if (!widgetsOnly) {
-            const hide = page.locator("#activityList").getByRole("button", { name: "Hide", exact: true });
+            const hide = page.locator("#activityList").getByRole("button", { name: "Hide this card", exact: true });
             await hide.first().click(); await hide.first().click();
             await page.getByRole("button", { name: "Hidden cards (2)" }).click();
             const dialog = page.getByRole("dialog", { name: "Hidden cards", exact: true });
@@ -361,12 +358,14 @@ test("capture documentation through the normal renderer with isolated light-them
     if (reportsOnly) {
         await page.locator('nav [data-nav=analyze]').click();
         await ready();
-        await page.locator("#activityList .report-draft-trigger").first().click();
+        await page.locator("#activityList article.card-glance .card-glance-open").first().click();
+        await page.locator("#contextSidebar .report-draft-trigger").click();
         const picker = page.getByRole("dialog", { name: "Report drafts" });
         await picker.getByRole("button", { name: "New draft", exact: true }).click();
         await picker.getByLabel("Draft name").fill("Launch follow-up");
         await picker.getByRole("button", { name: "Create draft and add" }).click();
         await page.getByRole("button", { name: "Dismiss confirmation" }).click();
+        await page.getByRole("button", { name: "Close interaction", exact: true }).click();
     }
     await page.locator('nav [data-nav=reports]').click();
     await ready();

@@ -587,14 +587,6 @@ ${reportJourneyStyles}
 .reader-section-jumps:has(.report-draft-trigger)>button{flex:none}
 .wire-section-nav.reader-section-jumps>.report-draft-trigger{min-width:0;max-width:min(24em,100%);color:var(--report-action-ink)}
 .reader-section-jumps>.report-draft-trigger>.wire-icon{color:var(--accent)}
-#activityList .card-reading-actions>:is(.report-draft-trigger,.card-hide-action){justify-self:start;display:inline-flex;align-items:center;gap:.45em;min-width:0;max-width:100%;height:max(44px,calc(2em + 8px));min-height:44px;margin:0;padding:0 .65em;position:relative;isolation:isolate;border:0;background:none;box-shadow:none;color:var(--report-action-ink);font:var(--weight-regular) var(--type-small)/1.4 var(--font);text-decoration:none}
-#activityList .card-reading-actions>.card-hide-action::before{content:"";position:absolute;inset:calc((100% - 2em)/2) 0;z-index:-1;border-radius:var(--radius-control);background:transparent}
-#activityList .card-reading-actions>.card-hide-action:is(:hover,:focus-visible)::before{background:var(--report-action-hover)}
-#activityList .card-reading-actions>.card-hide-action:active::before{background:var(--report-action-pressed)}
-#activityList .card-reading-actions>.card-hide-action>.wire-icon{width:1.125em;height:1.125em;flex:none}
-#activityList .card-reading-actions:has(.card-hide-action){flex-wrap:nowrap;min-width:0}
-#activityList .card-reading-actions>.card-hide-action{flex:none}
-@container(max-width:13rem){#activityList .card-reading-actions:has(.card-hide-action){flex-wrap:wrap}}
 .card-visibility-actions,.hidden-card-row{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-sm)}
 .hidden-cards-dialog{width:min(30rem,calc(100% - 24px))}
 .hidden-cards-dialog .dialog-body{padding-block:var(--space-sm)}
@@ -790,6 +782,46 @@ ${textAction}.quiet:disabled::before {border-color:transparent}
 .card-orientation .result-tone-unknown {color:var(--unknown)}
 .card-orientation .result-tone-other {color:var(--muted)}
 .card-orientation .result-tone-partial {color:var(--warning)}
+/* Glance row: when, who and source | the prompt | the outcome with Ask the WIRE agent | Hide. The whole row opens the reader. */
+#activityList>.activity-card.card-glance {padding:0}
+.card-glance-row {position:relative;display:grid;grid-template-columns:minmax(8.5rem,10rem) minmax(0,1fr) minmax(13rem,max-content) 44px;gap:var(--space-sm) var(--space-xl);align-items:start;padding:var(--space-md) var(--space-sm) var(--space-md) var(--space-xl);border-radius:inherit;cursor:pointer}
+/* One reader link lies under the whole row, like a search result row; the outcome, Ask and Hide sit above it. */
+.card-glance-open {position:absolute;inset:0;z-index:0;border-radius:inherit}
+.card-glance-open:focus-visible {outline:2px solid var(--focus);outline-offset:-2px}
+.card-glance :is(.card-glance-when,.card-glance-prompt,.card-glance-outcome,.card-glance-tail) {position:relative;z-index:1}
+.card-glance-row:hover {background:var(--hover)}
+.card-glance[data-detail-active] .card-glance-row {background:var(--accent-soft)}
+.card-glance-when {display:grid;justify-items:start;gap:2px;min-width:0;padding-block-start:var(--space-sm);color:var(--muted);font:var(--type-small)/1.5 var(--font)}
+.card-glance-when>* {white-space:nowrap}
+.card-glance-when .request-card-time {color:var(--ink);font-weight:var(--weight-medium)}
+.card-glance-when :is(.request-card-author,.request-card-source) {display:inline-flex;align-items:center;gap:6px}
+.card-glance-when .request-card-author {color:var(--ink)}
+.card-glance-when :is(.request-card-author,.request-card-source)>.wire-icon {flex:none;width:var(--icon-size-small);height:var(--icon-size-small)}
+.card-glance-when [data-prompt-actor]>.wire-icon {color:var(--prompt-author-ink)}
+.card-glance-prompt {display:grid;align-content:start;gap:var(--space-xs);min-width:0;padding-block-start:var(--space-sm)}
+#activityList .card-glance :is(.card-excerpt,.recognition-row>.request-card-prompt) {-webkit-line-clamp:2;line-clamp:2}
+.card-glance-outcome {display:grid;grid-template-columns:minmax(0,1fr);align-content:start;min-width:0}
+/* The outcome and Ask share one round face: the pill radius, the 32px control face, one inset, one 16px glyph and one gap. */
+.card-glance .card-outcome {display:grid;justify-self:stretch;min-height:44px;align-content:center}
+.card-glance .card-outcome-face {box-sizing:border-box;min-height:32px;padding:0 calc(var(--pill-inset) - 1px);gap:var(--pill-gap);border-radius:var(--radius-pill)}
+.card-glance .card-outcome>[data-icon-role=forward] {display:none}
+.card-glance .ask-agent-action {justify-content:flex-start;width:100%;border-radius:var(--radius-pill)}
+.card-glance :is(.card-outcome-face,.ask-agent-action)>.wire-icon {width:16px;height:16px}
+.card-glance-tail {display:grid;justify-items:end;padding-block-start:var(--space-xs)}
+.card-glance .ask-agent-status {text-align:start}
+/* Beside the reader or in the Copilot panel: who and when become one line above the prompt; the outcome pair keeps its column. */
+@container (max-width:52rem) {
+ .card-glance-row {grid-template-columns:minmax(0,1fr) 13rem 44px;row-gap:var(--space-xs);padding-inline-start:var(--space-lg)}
+ .card-glance-when {grid-area:1/1;display:flex;flex-wrap:wrap;column-gap:var(--space-md)}
+ .card-glance-prompt {grid-area:2/1;padding-block-start:0}
+ .card-glance-outcome {grid-area:1/2/3/3}
+ .card-glance-tail {grid-area:1/3/3/4}
+}
+@container (max-width:32rem) {
+ .card-glance-row {grid-template-columns:minmax(0,1fr) 44px}
+ .card-glance-outcome {grid-area:3/1/4/3;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),max-content));column-gap:var(--space-sm)}
+ .card-glance-tail {grid-area:1/2}
+}
 .card-request-context .request-card-open.recognition-row {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:start;width:100%;min-block-size:44px;padding:0;border:0;background:transparent;text-decoration:none;color:var(--ink);font:var(--weight-regular) var(--type-reading)/1.5 var(--font);white-space:pre-wrap}
 .recognition-row>:is(.card-excerpt,.request-card-prompt) {min-width:0}
 .recognition-row>[data-icon-role=read] {width:1.5em;height:1.5em;padding:.2em;border-radius:4px;color:var(--muted)}
@@ -815,18 +847,12 @@ ${textAction}.quiet:disabled::before {border-color:transparent}
 .card-identities .service-cue>.wire-icon {align-self:flex-start;margin-block-start:.15em}
 :is(.card-reading-details,.tool-call-heading) {--call-key-width:4.5rem;--call-key-gap:var(--space-sm)}
 /* The final token link includes the gutter before the card actions in its hit area. */
-.card-reading-details:has(.usage-chip) {--call-key-width:5.75rem;row-gap:0}
-.card-reading-details .usage-chip {align-items:flex-start;padding-block-end:12px}
-.card-reading-details .prompt-size-value {min-block-size:1.75em}
 :is(.card-reading-details,.reader-call-services) .card-identity-field {grid-template-columns:var(--call-key-width) minmax(0,1fr);gap:var(--call-key-gap)}
-.card-reading-details .card-identity-field+.card-identity-field {margin-top:6px}
 :is(.card-reading-details,.reader-call-services) .card-targets .card-identity-values {flex-flow:column nowrap;align-items:flex-start;gap:2px}
 :is(.card-reading-details,.reader-call-services) :is(dt,dd,.semantic-cue,.card-gap-link) {font:inherit}
 :is(.card-reading-details,.reader-call-services) .service-cue {--cue-icon-size:1rem;gap:6px}
 :is(.card-reading-details,.reader-call-services) .service-cue>span {color:var(--ink)}
 :is(.card-reading-details,.reader-call-services) .service-cue>.wire-icon {margin-block-start:calc((1lh - var(--cue-icon-size)) / 2)}
-.card-reading-details .card-gap-link {min-height:2em}
-@media(pointer:coarse) {.card-reading-details .card-gap-link {min-height:44px}}
 .card-reading-actions {display:flex;align-items:center;flex-wrap:wrap;gap:0 12px;padding:2px var(--card-reading-inset) 5px;color:var(--muted);font:var(--type-small)/1.5 var(--font)}
 .card-evidence-link {display:inline-flex;align-items:center;gap:.3em;min-height:44px;max-width:100%;overflow-wrap:anywhere;color:var(--ink)}
 .request-row .card-evidence-link:any-link {background:transparent;text-decoration:none}
@@ -845,10 +871,6 @@ button.card-evidence-link {margin:0;padding:0;border:0;background:transparent;fo
 .token-pair-joined>.token-pair-unit:not(:last-child) {margin-inline-end:0}
 .token-pair-label {color:var(--muted)}
 .token-pair-value {color:var(--ink);font-variant-numeric:tabular-nums}
-.usage-chip-body {display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:0}
-.usage-chip-line {display:inline-flex;align-items:center;gap:.3em;min-width:0}
-.usage-chip-note {color:var(--muted)}
-.usage-chip-action {color:var(--accent);font-weight:var(--weight-medium)}
 .usage-table .usage-answer th {padding-inline-start:var(--space-2xl)}
 .card-reading-actions .request-card-open-label {margin-inline-start:auto}
 .card-reading-actions .card-panel-link {min-height:44px;gap:8px;padding-inline:6px;border-radius:4px;color:var(--ink);text-decoration:none}
@@ -862,14 +884,35 @@ button.card-evidence-link {margin:0;padding:0;border:0;background:transparent;fo
 .card-problem-area {display:grid;align-content:start;gap:4px;margin-block:2px 4px;padding-inline-start:12px;border-inline-start:1px solid var(--screen-returned-issue);min-width:0}
 .card-feedback:has(.card-failure) .card-problem-area {border-color:var(--tool-negative)}
 .card-problem-title {margin:0;color:var(--ink);font:var(--weight-strong) var(--type-body)/1.5 var(--font)}
-.card-issue-list {margin:0;padding:0;list-style:none;display:grid;gap:8px;min-width:0}
-.card-issue-list>li {display:grid;justify-items:start;gap:2px;min-width:0}
+.card-problem-area {container-type:inline-size}
+.card-problem-area[data-problem-tone=unknown] {border-color:var(--unknown)}
+/* One row per reason, led by its tool, like the card's Source/Recorded/Tools facts. */
+.card-problem-rows {display:grid;grid-template-columns:minmax(7.5rem,max-content) minmax(0,1fr);gap:12px 20px;margin:2px 0 0;min-width:0}
+.card-problem-tool,.card-problem-more {grid-column:1;margin:0;overflow-wrap:anywhere}
+.card-problem-tool {color:var(--ink);font-weight:var(--weight-strong)}
+.card-problem-more {color:var(--muted)}
+.card-problem-cause {grid-column:2;display:grid;justify-items:start;gap:2px;max-width:65ch;margin:0;min-width:0;overflow-wrap:anywhere}
+.card-problem-what {display:flex;flex-wrap:wrap;align-items:center;gap:0 14px;margin:0;min-width:0}
+.card-problem-kind {color:var(--tool-negative);font-weight:var(--weight-medium)}
+.card-problem-cause[data-problem-tone=returned] .card-problem-kind {color:var(--screen-returned-issue)}
+.card-problem-cause[data-problem-tone=unknown] .card-problem-kind {color:var(--unknown)}
+.card-problem-codes {display:inline-flex;flex-wrap:wrap;gap:0 8px;min-width:0}
+.card-problem-codes>code {padding:0;border:0;background:none;color:var(--ink);font:var(--weight-regular) var(--type-caption)/1.5 var(--mono);overflow-wrap:anywhere}
+.card-problem-calls {color:var(--muted)}
+.card-problem-why {margin:0;color:var(--ink)}
+/* The recorded words are capped at two lines; the reader keeps the full diagnostic. Codes sit above, never clipped. */
+.card-problem-quote {display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden}
+.card-entry-links {display:flex;flex-wrap:wrap;gap:0 14px}
+.card-problem-action {margin-top:4px}
+@container (max-width:26rem) {
+ .card-problem-rows {grid-template-columns:minmax(0,1fr);row-gap:2px}
+ .card-problem-cause {grid-column:1;margin-bottom:10px}
+}
 .card-issue-owner {color:var(--muted);font:var(--weight-regular) var(--type-small)/1.45 var(--font);min-width:0;overflow-wrap:anywhere}
 .card-problem-line {display:grid;justify-items:start;max-width:100%;min-width:0}
 .card-problem-line>.card-evidence-link {align-items:flex-start;line-height:1.5}
 .card-issue-detail {max-width:65ch;color:var(--ink);font:var(--weight-regular) var(--type-body)/1.5 var(--font);overflow-wrap:anywhere}
 .card-problem-next {margin:0;max-width:65ch;color:var(--ink);font:var(--weight-regular) var(--type-body)/1.5 var(--font);overflow-wrap:anywhere}
-.card-problem-run,.card-problem-facts {margin:0;max-width:65ch;color:var(--muted);font:var(--weight-regular) var(--type-small)/1.45 var(--font);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .reader-issue-note {--issue-ink:var(--tool-negative);margin:0 0 5px 9px;padding:4px 0 5px 13px;border-inline-start:1px solid var(--issue-ink);max-width:65ch;color:var(--ink);overflow-wrap:anywhere}
 .reader-issue-note {display:block;list-style:none}
 .call-reason-list:has(>.reader-issue-note) {padding-inline-start:0}

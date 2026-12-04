@@ -711,7 +711,9 @@ test("Check chats for missing calls marks an older call stopped from Copilot's r
         const page = await browser.newPage({ reducedMotion: "reduce", timezoneId: "UTC" });
         await page.goto(runtime.url); await page.locator("#workspace[aria-busy=false]").waitFor();
         const card = page.locator("#activityList article").filter({ hasText: prompt });
-        await expect(card.locator(".problem-message")).toContainText("Copilot didn’t record a result for Call #1 · workiq-ask.");
+        const problem = card.locator(".card-problem-area");
+        await expect(problem.locator(".card-problem-tool")).toHaveText("workiq-ask");
+        await expect(problem.locator(".card-problem-kind")).toHaveText("Copilot didn’t record a result");
         await navigateMain(page, "settings"); await navigateSettings(page, "data");
         await page.locator("#recollectActivity").click();
         await page.locator(`#recollectSources input[value="${sourceId}"]`).check();
@@ -727,8 +729,8 @@ test("Check chats for missing calls marks an older call stopped from Copilot's r
         await page.locator("#recollectClose").click();
         assert.deepEqual((await loadBoardState(app.context)).evidence[0].toolCalls[0], collected);
         await navigateMain(page, "analyze");
-        await expect(card.locator(".problem-message")).toContainText("The request was stopped before Call #1 · workiq-ask finished.");
-        await expect(card.locator(".problem-message")).toContainText("stopped from the chat (user_initiated) 22 seconds after the call started");
+        await expect(problem.locator(".card-problem-kind")).toHaveText("Request stopped before the tool finished");
+        await expect(problem).toContainText("stopped from the chat (user_initiated) 22 seconds after the call started");
     } finally { await browser?.close(); await runtime?.close(); await access?.close(); }
 });
 

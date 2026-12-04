@@ -133,68 +133,88 @@ action, and the same target size and focus as their peers.
 
 ### Interaction cards
 
+An Analyze card is a glance row: it says in seconds who asked what, when, where
+and how the calls went. Everything else is one click away in the reader.
+
+| Column | Contents |
+| --- | --- |
+| When, who and source | Time and date, then the Human or Agent prompt label with its icon, then the source with its icon (for example **GitHub Copilot app**). Each item stays on one line. |
+| Prompt | The prompt's first two lines, clamped with an ellipsis. |
+| Outcome | The recorded outcome badge. Inside GitHub Copilot, **Ask the WIRE agent** sits under it at the same width. |
+| Hide | One icon-only **Hide this card** utility. |
+
 Author and date:
 
-- Identify the prompt author with a high-contrast label and its Human or Agent
-  icon. Every prompt has one of these two senders. A prompt whose sender WIRE
-  couldn't read shows a WIRE problem message instead, never a third sender.
-- Align the date to the author's text baseline, not the icon. When it wraps,
-  start it under the author text.
-- On local Analyze cards the prompt is selectable text.
+- Every prompt has one of two senders, Human or Agent, with a high-contrast
+  label and icon. A prompt whose sender WIRE couldn't read shows a WIRE problem
+  message above the prompt instead, never a third sender.
+- The prompt stays selectable text. A plain click on the row opens the reader;
+  dragging selects.
 
-Outcome and **Problem** area:
+Outcome:
 
-- Below the prompt, keep the recorded outcome with the affected calls and their
-  explanations.
-- When a reason covers the full badge count, place its call numbers and tool
-  beside that count.
-- Use one **Problem** area for the card, with different reasons under their own
-  call numbers. Omit the area on clean cards.
-- Start each explanation at the same text inset and heading gap, and place its
-  exact evidence link below it. A link's touch target must not push the
-  explanation down or sideways.
-- A code-only failure that repeats its entry's code need not repeat it on the
-  card; the reader keeps both records. Missing reasons are plain text.
-- Blue/check indicates recorded tool completion; coral/cross marks failed calls.
-  Neither is a verdict on the prompt or the task. Returned issues keep a
-  separate link.
+- The badge is the shipped `ux.cardOutcome` status: blue with a circled check
+  for recorded tool completion, coral with a circled cross for failed calls.
+  Neither is a verdict on the prompt or the task. When every failure is on the
+  card it reads **3 of 11 tool calls failed**.
+- The badge isn't a second link. The row opens the reader, and on a card with
+  failures it opens on the failed calls first.
+- Reasons, codes, counted facts and next steps are in the reader's call
+  results, never on the row.
+
+Ask the WIRE agent:
+
+- Inside GitHub Copilot every row with a record reference offers **Ask the WIRE
+  agent**, visible at rest. On a row with failures it asks about all of them in
+  one answer; on a clean row it asks the agent to analyze the interaction. The
+  tooltip and accessible name say which.
+- It keeps its shipped accent treatment, wire-mark glyph and the badge's round
+  face (`--radius-pill`), height, inset and glyph slot, so the two read as one
+  stacked pair with their glyphs on one axis.
+- After sending, the control reads **Sent to your chat**; only a failure adds a
+  visible line under it. Browser WIRE never shows the control.
 
 Sources:
 
-- When only the Copilot app supplies activity, omit the source picker and
-  repeated source labels.
-- Name the app when someone is choosing which history WIRE can read.
-- Keep provenance in saved reports, and name a source on the card when it
-  distinguishes activity.
+- Every row names its source, even when only the Copilot app supplies
+  activity: the source is how someone recognizes where the request came from.
+- Omit the source picker when only one source supplies activity, and name the
+  app when someone is choosing which history WIRE can read.
+- Keep provenance in saved reports.
 
 Layout:
 
-- Keep date and availability quieter.
+- Rows share one grid: the columns line up from row to row and every row is the
+  same height for the same prompt length.
+- Keep time, author and source quieter than the prompt; the badge is the only
+  strong colour.
+- The whole row is one link to the reader, like a search result row, and tints
+  on hover. Keyboard focus rings the whole row. Ask and Hide sit above it with
+  their own focus and hover.
+- In a narrow list, such as beside the reader or in the Copilot panel, time,
+  author and source become one line above the prompt and the outcome pair keeps
+  its column.
+
+In the reader:
+
 - Group tool names separately from requested targets, operation and missing
   attribution. Keep the glyph beside its label.
-- On Analyze, use a gutter between the prompt and the details. When they stack,
-  use a horizontal rule above the details. Don't run a divider beside the report
-  actions.
-- In the card and call reader, align field labels with their first value and
-  list targets vertically, one icon and name per line. In the reader the outcome
-  belongs to the call, not to its targets.
-- Keep **Model tokens** at the same reading interval as adjacent facts, as one
-  line: `Input 6,100 · Output 800`, then the worded action **See how these
-  were counted**. Input is what the prompt brought into the conversation,
-  measured as each main-chat call's growth over the call before it; never show
-  re-reads, setup sent again or the conversation total as the headline, and
-  never qualify the figure on the card. A chat's first prompt includes
-  Copilot's setup, sent once. Only when WIRE has no record of the call before
-  the prompt and the cache wasn't reused does the line show `Input unavailable`,
-  and the reader says why. Any
-  explanation belongs in the reader, which links to the Help topic **How to
-  read token numbers** (`/help?topic=tokens`), never on the card.
-  Its 44px link extends below the value toward the card actions.
-- Keep the card's two actions with these facts, not beneath the taller of the
-  prompt and metadata columns.
+- Align field labels with their first value and list targets vertically, one
+  icon and name per line. The outcome belongs to the call, not to its targets.
+- **Model tokens** read as one line, `Input 6,100 · Output 800`. Input is what
+  the prompt brought into the conversation, measured as each main-chat call's
+  growth over the call before it; never show re-reads, setup sent again or the
+  conversation total as the headline. A chat's first prompt includes Copilot's
+  setup, sent once. Only when WIRE has no record of the call before the prompt
+  and the cache wasn't reused does it show `Input unavailable` and say why. The
+  reader links to the Help topic **How to read token numbers**
+  (`/help?topic=tokens`).
 - Use the same text scale for labels, targets and operations.
-- Name the recorded operation for the reader (for example **Reply-all draft**);
-  its exact API path stays in the call reader.
+- Name the recorded operation (for example **Reply-all draft**); its exact API
+  path stays in the call reader.
+
+The report picker's activity cards keep their fuller layout, with the Problem
+area and facts, because choosing evidence for a report needs them.
 
 ### Tool names
 
@@ -237,9 +257,8 @@ same workspace edges as the sidebars resize.
   control and leave the full row available for the applied restrictions.
 - The charts and the list each have one rounded surface. A single divider
   separates adjacent rows, without individual card borders or shadows.
-- The prompt leads and keeps its shorter reading measure. An adjacent identity
-  key stacks below it in narrow columns.
-- A tool failure and a separate returned issue each lead to their own evidence;
+- Each interaction is one glance row (see [interaction cards](#interaction-cards)).
+  Failures, returned issues and their evidence are in the reader the row opens;
   routine rows need no four-state ledger.
 
 The time chart, tool call results and usage each span the workspace in their
@@ -435,10 +454,11 @@ whitespace. Keep official Lucide's 24-unit viewBox.
 
 #### Evidence links and openers
 
-- On activity cards, a trailing arrow opens supporting evidence.
-- A completed count opens all the calls it counts, preserving any filter and
-  original call numbers. A failure opens its recorded call; a returned issue
-  opens its own entry.
+- An Analyze row opens the reader as one link; it has no trailing arrows.
+- On report-picker activity cards and in the reader, a trailing arrow opens
+  supporting evidence. A completed count opens all the calls it counts,
+  preserving any filter and original call numbers. A failure opens its recorded
+  call; a returned issue opens its own entry.
 - Hover and press tint only the arrow; keyboard focus outlines the link.
 - Use the shared tooltip on an outcome link, anchored to its arrow.
   Noninteractive outcome labels have no arrow.
