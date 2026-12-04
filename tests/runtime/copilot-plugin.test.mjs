@@ -97,6 +97,15 @@ test("the WIRE agent receives references, not recorded text, and is selected fir
         select: async request => calls.push(["select", request.name]) } }, send: async options => calls.push(["send", options.displayPrompt]) };
     assert.deepEqual(await createAgentHandoff({ session: () => session }).ask({ interactionId: "history-a-b" }), { ok: true });
     assert.deepEqual(calls, [["select", "wire:wire"], ["send", "Analyze this WIRE card"]]);
+    // The chat label names the card by the time the row shows, not its first failed call's time.
+    const sent = [];
+    const labelled = { ...session, send: async options => sent.push(options.displayPrompt) };
+    const handoff = createAgentHandoff({ session: () => labelled, cardTime: async record => record === BOOKMARK ? "Dec 3, 2:54 PM" : null });
+    await handoff.ask({ interactionId: "history-a-b", record: BOOKMARK, calls: [{ tool: "workiq-ask", startedAt: "2026-12-03T23:04:00Z" }] });
+    await handoff.ask({ interactionId: "history-a-b", record: BOOKMARK });
+    await createAgentHandoff({ session: () => labelled, cardTime: async () => { throw new Error("WIRE busy"); } })
+        .ask({ interactionId: "history-a-b", record: BOOKMARK });
+    assert.deepEqual(sent, ["Analyze the failed Work IQ call on this WIRE card: workiq-ask, Dec 3, 2:54 PM", "Analyze this WIRE card: Dec 3, 2:54 PM", "Analyze this WIRE card"]);
     // A clean card asks about the interaction itself and routes to wire-analyze; the problem wording above stays.
     const clean = askPrompts(validateAsk({ interactionId: "history-a-b", record: BOOKMARK, calls: [] }));
     assert.equal(clean.displayPrompt, "Analyze this WIRE card");

@@ -23,10 +23,11 @@ export function validateAsk(request) {
     return { interactionId, record: record || null, calls: checked };
 }
 
-export function askPrompts(ask) {
+// `recorded` is the time the card itself shows, read from WIRE; without it the label falls back to the first call's time.
+export function askPrompts(ask, { recorded = null } = {}) {
     // A card without problems: an ordinary question about that interaction, answered with wire-analyze.
     if (!ask.calls.length) return {
-        displayPrompt: "Analyze this WIRE card",
+        displayPrompt: `Analyze this WIRE card${recorded ? `: ${recorded}` : ""}`,
         prompt: [
             "Analyze this WIRE card: what this interaction did, which Work IQ tools and services it used, how its calls went and how long they took. I'm looking at it in the WIRE panel. It has no failed calls, so use the wire-analyze skill.",
             `interactionId: ${ask.interactionId}`,
@@ -35,7 +36,7 @@ export function askPrompts(ask) {
         ].join("\n"),
     };
     const tools = [...new Set(ask.calls.map(call => call.tool).filter(Boolean))];
-    const when = ask.calls.map(call => call.when).find(Boolean);
+    const when = recorded ?? ask.calls.map(call => call.when).find(Boolean);
     const count = ask.calls.length;
     const what = count === 1 ? "the failed Work IQ call" : `all ${count} problems`;
     const label = [tools.join(", "), when].filter(Boolean).join(", ");
@@ -51,7 +52,15 @@ export function askPrompts(ask) {
     };
 }
 
-export function createAgentHandoff({ session }) {
+export function createAgentHandoff({ session, cardTime = async () => null, waitMs = 3000 }) {
+    // Labels the chat message with the card's own time; a slow or failed read never holds up the question.
+    async function recordedTime(record) {
+        if (!record) return null;
+        let timer;
+        const late = new Promise(resolve => { timer = setTimeout(() => resolve(null), waitMs); });
+        try { return await Promise.race([Promise.resolve(cardTime(record)).catch(() => null), late]); }
+        finally { clearTimeout(timer); }
+    }
     async function selectWireAgent(current) {
         try {
             const { agents } = await current.rpc.agent.list();
@@ -69,8 +78,8 @@ export function createAgentHandoff({ session }) {
             if (!ask) return { ok: false, message: "WIRE sent an unreadable request. Nothing was sent to chat." };
             const current = session();
             if (!current) return { ok: false, message: "Copilot isn't ready yet. Try again in a moment." };
-            await selectWireAgent(current);
-            await current.send(askPrompts(ask));
+            const [recorded] = await Promise.all([recordedTime(ask.record), selectWireAgent(current)]);
+            await current.send(askPrompts(ask, { recorded: typeof recorded === "string" ? recorded : null }));
             return { ok: true };
         },
     };

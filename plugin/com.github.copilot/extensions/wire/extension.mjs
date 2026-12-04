@@ -38,7 +38,7 @@ async function wireForTools() {
         : `WIRE couldn't start: ${result.message ?? "unknown reason"}`);
 }
 const evidence = createWireEvidence({ findWire: wireForTools, fetchImpl });
-const handoff = createAgentHandoff({ session: () => session });
+const handoff = createAgentHandoff({ session: () => session, cardTime: async record => (await evidence.cards([record]))[0]?.recorded ?? null });
 const currentView = createCurrentView({ evidence, findWire });
 
 const panels = createPanelServer({
