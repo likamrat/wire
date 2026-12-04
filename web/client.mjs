@@ -7132,6 +7132,11 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                         tools.size === 1 ? [...tools][0] : null].filter(Boolean).join(" · ")));
             }
             const single = issues.length === 1 && issues[0].message ? issues[0] : null, nextSteps = [];
+            const factDay = value => new Intl.DateTimeFormat(workspaceState.scope.timeContext.locale,
+                { timeZone: workspaceState.scope.timeContext.timeZone, month: "short", day: "numeric" }).format(new Date(value));
+            const factsFor = group => group.rows.every(r => r.outcome === "failure")
+                ? results.failureFacts(scenario.failureFacts, group.rows.map(r => sourceCallFor(r)?.toolCallId), { day: factDay }) : null;
+            const factsNode = lines => { const node = el("p", "card-problem-facts"); node.textContent = lines.join(" "); return node; };
             for (const group of issues.sort((a,b) => Number(ownsBadge(b)) - Number(ownsBadge(a))
                 || Number(b.rows[0].outcome === "failure") - Number(a.rows[0].outcome === "failure")
                 || (ordinal(a.rows[0]) ?? Infinity) - (ordinal(b.rows[0]) ?? Infinity))) {
@@ -7147,6 +7152,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 if (message) {
                     // Several calls failed for different reasons: each says why, and the next step is shared when it's the same.
                     item.append(problemLine(message.why));
+                    const facts = factsFor(group);
+                    if (facts) item.append(factsNode(facts));
                     nextSteps.push([item, message.next]);
                 } else if (group.detail || group.resultIssue) item.append(problemLine(
                     group.detail && callIssueText(group.detail, group.recordedCause),
@@ -7167,15 +7174,20 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 list.append(item);
             }
             const feedback = el("div", "card-feedback");
+            const completion = outcome?.key === "failure" && results.runCompletion(scenario.failureFacts);
+            const run = completion ? el("p", "card-problem-run", completion) : null;
             let problem;
             if (single) {
                 const first = single.rows[0], numbers = single.rows.map(ordinal);
                 const name = [numbers.every(Number.isSafeInteger) && results.callGroupLabel(numbers), first.tool].filter(Boolean).join(" · ") || "This call";
                 problem = ux.problemMessage({ ...single.message(name), tone: single.tone, title: "Problem",
                     action: single.action ? recheckChatButton(scenario, sourceCallFor(first), single.rows.length) : undefined });
+                const facts = factsFor(single);
+                if (facts) problem.querySelector(".problem-message-next").before(factsNode(facts));
+                if (run) problem.querySelector(".problem-message-what").after(run);
             } else {
                 problem = el("div", "card-problem-area");
-                problem.append(el("h3", "card-problem-title", "Problem"), list);
+                problem.append(el("h3", "card-problem-title", "Problem"), ...run ? [run] : [], list);
                 const shared = new Set(nextSteps.map(([, next]) => next));
                 if (shared.size === 1 && nextSteps.length === issues.length) problem.append(el("p", "card-problem-next", [...shared][0]));
                 // Neighbouring calls with the same next step say it once, after the last of them.
@@ -8100,6 +8112,9 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                     meaning.append(el("strong", "", "What this means:"), " ", guide.meaning);
                     note.append(meaning);
                 }
+                const facts = results.failureFacts(scenario.failureFacts, [tool.toolCallId], { day: value => new Intl.DateTimeFormat(timeContext.locale,
+                    { timeZone: timeContext.timeZone, month: "short", day: "numeric" }).format(new Date(value)) });
+                if (facts) note.append(el("p", "reader-failure-facts", facts.join(" ")));
                 const next = el("p", "reader-next-step");
                 next.append(el("strong", "", "What you can do:"), " ", guide.next);
                 note.append(next);

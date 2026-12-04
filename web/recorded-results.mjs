@@ -1063,5 +1063,45 @@ export function createRecordedResults({ scope = () => null, screen = false } = {
             && callService.services[0] === resultService.services[0]
             && typeof parent.endpoint?.path === "string" && row.endpoint?.id === parent.endpoint.id;
     }
-    return { labels, icon, selection, filterValue, summarize, valid, entries, countedExecution, toolCardOutcome, failureReason, failureGuide, missingResultKind, missingResultAction, historyCheck, checkRejection, unreadableReasons, failureMessage, recordedCallCause, diagnosticDetails, resultDetails, explainedEntries, activitySummary, callLabel, callGroupLabel, callReasonItems, cardIssues, entryCue, callOperation, returnedErrorGroups, returnedCoverage, interpretation, interpretationItems, validateInterpretation, unit, populationLabel, columnUnit, canInspect, countLabel, heading, outcomeTitle, pathText, callPaths, returnedResult, returnedEntryLabel, returnedPath, inheritsCallService, layers: Object.keys(units) };
+    // WIRE's counted facts about failed calls (lib/failure-facts.mjs), as short screen sentences. Counts only; no cause.
+    const failedAs = {
+        timeout: "timed out", access: "were refused access", "sign-in": "needed sign-in", unavailable: "couldn’t reach the service",
+        "too-large": "asked for more than the service returns", throttled: "were throttled", "not-found": "found nothing at their targets",
+        invalid: "were rejected as invalid", service: "hit a service error", delivery: "weren’t delivered to Work IQ",
+        unknown: "failed with this error", "not-recorded": "failed without a recorded reason",
+    };
+    function share(part, whole) {
+        const value = part * 100 / whole;
+        return `${Number.isInteger(value) ? value : value < 0.1 ? "<0.1" : value.toFixed(1)}%`;
+    }
+    function runCompletion(facts) {
+        const calls = facts?.version === 1 ? facts.calls : null;
+        if (!calls?.total) return null;
+        return `Tool calls completed in this request: ${share(calls.completed, calls.total)} (${calls.completed.toLocaleString()} of ${calls.total.toLocaleString()}).`;
+    }
+    function failureFacts(facts, toolCallIds, { day = value => new Date(value).toLocaleDateString(undefined, { month: "short", day: "numeric" }) } = {}) {
+        if (facts?.version !== 1 || !toolCallIds?.length) return null;
+        const entry = facts.failures.find(item => toolCallIds.every(id => item.toolCallIds.includes(id)));
+        if (!entry) return null;
+        const lines = [], n = toolCallIds.length, tool = entry.tool ?? "this tool", count = value => value.toLocaleString();
+        const seconds = entry.durationsMs.map(ms => Math.round(ms / 1000).toLocaleString());
+        if (n > 1 && seconds.length === n) lines.push(`They ran for ${seconds.slice(0, -1).join(", ")} and ${seconds.at(-1)} seconds.`);
+        const others = entry.sameToolHere.calls - n, done = entry.sameToolHere.completed;
+        if (others === 1) lines.push(`The other ${tool} call in this request ${done ? "completed" : "didn’t complete"}.`);
+        else if (others > 1) lines.push(done === others ? `All ${count(others)} other ${tool} calls in this request completed.`
+            : done ? `${count(done)} of the ${count(others)} other ${tool} calls in this request completed.`
+            : `None of the ${count(others)} other ${tool} calls in this request completed.`);
+        const seen = entry.recurrence, many = failedAs[entry.kind] ?? failedAs.unknown;
+        const since = facts.retainedFrom ? ` since ${day(facts.retainedFrom)}` : "";
+        if (seen.failed > n) {
+            const from = day(seen.firstAt), to = day(seen.lastAt);
+            lines.push(`Of the ${tool} calls WIRE kept${since}, ${share(seen.failed, seen.toolCalls)} (${count(seen.failed)} of ${count(seen.toolCalls)}) ${many}, in ${count(seen.interactions)} ${seen.interactions === 1 ? "request" : "requests"}${from === to ? ` on ${from}` : ` from ${from} to ${to}`}.`);
+        } else if (seen.toolCalls > n) {
+            const rest = seen.toolCalls - n;
+            lines.push(rest === 1 ? `The one other ${tool} call WIRE kept${since} didn’t fail this way.`
+                : `None of the other ${count(rest)} ${tool} calls WIRE kept${since} ${many}.`);
+        }
+        return lines.length ? lines : null;
+    }
+    return { labels, icon, selection, filterValue, summarize, valid, entries, countedExecution, toolCardOutcome, failureReason, failureGuide, runCompletion, failureFacts, missingResultKind, missingResultAction, historyCheck, checkRejection, unreadableReasons, failureMessage, recordedCallCause, diagnosticDetails, resultDetails, explainedEntries, activitySummary, callLabel, callGroupLabel, callReasonItems, cardIssues, entryCue, callOperation, returnedErrorGroups, returnedCoverage, interpretation, interpretationItems, validateInterpretation, unit, populationLabel, columnUnit, canInspect, countLabel, heading, outcomeTitle, pathText, callPaths, returnedResult, returnedEntryLabel, returnedPath, inheritsCallService, layers: Object.keys(units) };
 }
