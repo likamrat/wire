@@ -8,7 +8,7 @@ import { loadBrowserAssets } from "../../lib/browser-assets.mjs";
 import { renderHtmlShell } from "../../lib/render.mjs";
 import { createExportController } from "../../lib/export.mjs";
 import { startServer } from "../../lib/server.mjs";
-import { progressLineMs, receiptKey, stageMinimumMs, updatedNoticeMs } from "../../web/app-update.mjs";
+import { progressLineMs, receiptKey, sameStepMinimumMs, stageMinimumMs, updatedNoticeMs } from "../../web/app-update.mjs";
 import { buildActivityAnalytics, buildRequestActivity } from "../../lib/activity-analytics.mjs";
 import { defaultConsent } from "../../lib/assessment-contract.mjs";
 import { fixture, privateFixture, exportCatalogFor, UNBOUND_FIXTURE_BOOTSTRAP, automaticScoreOffSummary, chooseTheme, selectActivityOption } from "../support/helpers.mjs";
@@ -670,10 +670,42 @@ test("a restart that finishes between two reads still shows every step in order,
     for (let i = 1; i < titles.length; i++) assert.ok(titles[i][1] - titles[i - 1][1] >= stageMinimumMs - 50, JSON.stringify(titles));
 });
 
-test("the step row keeps one even rhythm: equal cells that don't move as the current step changes", async t => {
+test("two messages in one step share its time, so every step lasts about as long as the others", async t => {
+    const { page, setup, state, pages } = await workspace(t);
+    const restarting = { ...state, phase: "restarting", operation: "00000000-0000-4000-8000-0000000000dd", updateStage: { step: "restarting" } };
+    setup.apply = route => route.fulfill({ json: restarting });
+    setup.status = route => route.fulfill({ json: restarting });
+    const titles = [];
+    await page.exposeBinding("wireTitle", (_, title, at, step) => { titles.push([title, Date.now(), step]); });
+    page.on("request", request => { if (request.isNavigationRequest()) titles.push(["(reload)", Date.now(), null]); });
+    await page.evaluate(() => {
+        const title = document.getElementById("appUpdateFenceTitle");
+        new MutationObserver(() => window.wireTitle(title.textContent, performance.now(), document.querySelector("#appUpdateSteps li[data-state=current]")?.textContent))
+            .observe(title, { childList: true, characterData: true, subtree: true });
+    });
+    // WIRE stops answering while it restarts, then answers with the new version.
+    setup.health = { ...setup.health, service: "stopped" };
+    await page.locator("#appUpdateApply").click();
+    await expect(page.locator("#appUpdateFenceTitle")).toHaveText("Reconnecting to WIRE", { timeout: 5 * stageMinimumMs });
+    setup.health = { service: "workiq-evidence", protocol: 1, build: next, runtimeId: replacement, clientEntry: "/assets/client/browser-newbuild1.js" };
+    await expect.poll(() => pages.length, { timeout: 3 * stageMinimumMs }).toBe(2);
+    assert.deepEqual(titles.map(([title, , step]) => [title, step]), [["Starting the update", "Prepare"], ["Installing the update", "Install"],
+        ["Restarting WIRE", "Restart"], ["Reconnecting to WIRE", "Reconnect"], ["Opening WIRE", "Reconnect"], ["(reload)", null]]);
+    const at = Object.fromEntries(titles.map(([title, time]) => [title, time]));
+    const restart = at["Reconnecting to WIRE"] - at["Restarting WIRE"], reconnect = at["(reload)"] - at["Reconnecting to WIRE"];
+    assert.ok(restart >= stageMinimumMs - 50 && reconnect >= stageMinimumMs - 50 && reconnect < stageMinimumMs + 1500, JSON.stringify({ restart, reconnect }));
+    assert.ok(at["Opening WIRE"] - at["Reconnecting to WIRE"] >= sameStepMinimumMs - 50 && at["(reload)"] - at["Opening WIRE"] >= sameStepMinimumMs - 50, JSON.stringify(titles));
+});
+
+test("the step row keeps one even rhythm: equal space between step names that doesn't move as the current step changes", async t => {
     const { page } = await workspace(t);
+    // Visible step = its dot and name; the space between two steps runs from one name's end to the next dot.
     const measure = () => page.evaluate(() => [...document.querySelectorAll("#appUpdateSteps li")].map(li => {
-        const r = li.getBoundingClientRect(); return { x: Math.round(r.x * 10) / 10, y: Math.round(r.y), w: Math.round(r.width * 10) / 10 };
+        const range = document.createRange(); range.selectNodeContents(li);
+        const text = range.getBoundingClientRect(), box = li.getBoundingClientRect();
+        const dot = parseFloat(getComputedStyle(li, "::before").width) + parseFloat(getComputedStyle(li).columnGap);
+        return { start: Math.round((text.left - dot) * 10) / 10, end: Math.round(text.right * 10) / 10, y: Math.round(text.top),
+            x: Math.round(box.x * 10) / 10, w: Math.round(box.width * 10) / 10 };
     }));
     await page.evaluate(() => document.getElementById("appUpdateFence").showModal());
     for (const width of [1280, 360]) {
@@ -685,11 +717,16 @@ test("the step row keeps one even rhythm: equal cells that don't move as the cur
             shapes.push(JSON.stringify(await measure()));
         }
         assert.equal(new Set(shapes).size, 1, `width ${width}: steps moved as the current step changed`);
-        const cells = JSON.parse(shapes[0]);
-        assert.equal(new Set(cells.map(c => c.w)).size, 1, `width ${width}: unequal cells ${shapes[0]}`);
+        const steps = JSON.parse(shapes[0]);
+        const gaps = steps.slice(1).flatMap((s, i) => s.y === steps[i].y ? [s.start - steps[i].end] : []);
+        assert.ok(gaps.length >= (width === 360 ? 3 : 4) && Math.max(...gaps) - Math.min(...gaps) <= 1, `width ${width}: uneven gaps ${gaps}`);
         const right = await page.evaluate(() => document.documentElement.clientWidth);
-        assert.ok(cells.every(c => c.x >= 0 && c.x + c.w <= right), `width ${width}: a step overflows`);
-        if (width === 360) assert.equal(new Set(cells.map(c => c.y)).size, 2, "narrow screens wrap the steps onto two rows");
+        assert.ok(steps.every(c => c.x >= 0 && c.x + c.w <= right), `width ${width}: a step overflows`);
+        if (width === 360) {
+            assert.deepEqual(steps.map(c => c.y > steps[0].y ? 2 : 1), [1, 1, 1, 2, 2], "narrow screens wrap the steps three over two");
+            const line = rows => (Math.min(...rows.map(c => c.x)) + Math.max(...rows.map(c => c.x + c.w))) / 2;
+            assert.ok(Math.abs(line(steps.slice(0, 3)) - line(steps.slice(3))) <= 1, "both lines are centered");
+        }
         if (process.env.WIRE_APP_UPDATE_PROOFS) for (const theme of ["light", "dark"]) {
             await mkdir(process.env.WIRE_APP_UPDATE_PROOFS, { recursive: true });
             await page.evaluate(theme => { document.documentElement.dataset.evidenceTheme = theme; }, theme);
@@ -1055,8 +1092,8 @@ test("single activation stays fenced through transport loss until the authentica
     delete state.packageVersion;
     await page.locator("#appUpdateRecover").click();
     const notice = page.locator("#appUpdateNotice");
-    // A confirmed update ends on a short ready moment before the notice.
-    await expect(modal.locator("h2")).toHaveText("WIRE is ready");
+    // A confirmed update ends on a short ready moment before the notice, once Check has had its time.
+    await expect(modal.locator("h2")).toHaveText("WIRE is ready", { timeout: stageMinimumMs + 2000 });
     await expect(activity).toHaveAttribute("data-step", "5");
     await expect(notice.getByRole("status")).toHaveText("WIRE updated", { useInnerText: true, timeout: 10000 });
     await expect(modal).not.toBeVisible();

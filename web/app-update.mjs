@@ -45,8 +45,12 @@ function decode(value) {
 // The title names only a stage WIRE has confirmed. The line beneath it changes
 // every few seconds so a long stage visibly continues; it never claims progress.
 export const progressLineMs = 6000;
-// Each stage stays readable at least this long, even when WIRE moves on sooner.
-export const stageMinimumMs = 3000;
+// Each step in the row stays at least this long, even when WIRE moves on sooner, so
+// the steps advance at one steady, readable pace.
+export const stageMinimumMs = 5000;
+// A second message within the same step (Reconnecting, then Opening) shares that
+// step's time but stays readable on its own.
+export const sameStepMinimumMs = 2500;
 // "WIRE updated" leaves by itself once read: longer when it also says edits are back.
 export const updatedNoticeMs = 5000;
 const slowStageMs = 120000;
@@ -423,18 +427,26 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
         if (fade && !matchMedia("(prefers-reduced-motion: reduce)").matches) hint.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: 240, easing: "ease-out" });
     }
     function stopLines() { clearInterval(lineTimer); lineTimer = undefined; shownStage = null; }
-    // Stages queue so each stays readable for stageMinimumMs; a newer report of a queued
-    // stage only refreshes it. A problem (retry) shows at once.
+    // Stages queue so each step stays for stageMinimumMs and each message for at least
+    // sameStepMinimumMs; a newer report of a queued stage only refreshes it. A problem
+    // (retry) shows at once.
     let stageQueue = [], queueTimer;
-    const shownFor = () => shownStage ? Date.now() - shownStage.since : Infinity;
+    // How long the shown stage must stay before `next` (or, without one, a new step) replaces it.
+    function remaining(next) {
+        if (!shownStage) return 0;
+        const now = Date.now(), message = sameStepMinimumMs - (now - shownStage.since);
+        const step = next && Number.isInteger(next.step) && next.step === shownStage.step ? 0 : stageMinimumMs - (now - shownStage.stepSince);
+        return Math.max(0, message, step);
+    }
     function clearQueue() { clearTimeout(queueTimer); queueTimer = undefined; stageQueue = []; }
     function pump() {
         if (queueTimer || !stageQueue.length) return;
         queueTimer = setTimeout(() => {
             queueTimer = undefined;
             if (!dialog.open) { stageQueue = []; return; }
+            if (remaining(stageQueue[0]) > 0) { pump(); return; }
             showStage(stageQueue.shift()); pump();
-        }, Math.max(0, stageMinimumMs - shownFor()));
+        }, remaining(stageQueue[0]));
     }
     // A quick restart can finish between two reads. The steps it passed still show,
     // in order, so the screen never jumps from Install to Reconnect.
@@ -453,13 +465,13 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
     function enqueue(stage) {
         const queued = stageQueue.find(s => s.title === stage.title);
         if (queued) Object.assign(queued, stage);
-        else if (!stageQueue.length && shownFor() >= stageMinimumMs) showStage(stage);
+        else if (!stageQueue.length && !remaining(stage)) showStage(stage);
         else { stageQueue.push(stage); pump(); }
     }
-    // Resolves once every queued stage has been readable for its minimum time.
+    // Resolves once every queued stage, and the step now shown, has had its time.
     async function paced() {
-        while (dialog.open && (stageQueue.length || shownFor() < stageMinimumMs))
-            await new Promise(resolve => setTimeout(resolve, Math.max(50, stageMinimumMs - shownFor())));
+        while (dialog.open && (stageQueue.length || remaining() > 0))
+            await new Promise(resolve => setTimeout(resolve, Math.max(50, remaining(stageQueue[0]))));
     }
     function showStage(stage, retry = false) {
         const heading = retry ? "Restart not confirmed" : stage.title;
@@ -473,8 +485,9 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
         } else {
             hint.setAttribute("aria-live", "off");
             if (shownStage?.title !== heading) {
+                const now = Date.now(), stepSince = Number.isInteger(stage.step) && shownStage?.step === stage.step ? shownStage.stepSince : now;
                 stopLines();
-                shownStage = { title: heading, since: Date.now(), index: 0 };
+                shownStage = { title: heading, since: now, stepSince, index: 0 };
                 lineTimer = setInterval(() => {
                     if (!dialog.open || !shownStage) { stopLines(); return; }
                     shownStage.index++; paintLine(true);
