@@ -7449,7 +7449,12 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         if (copilotHost.available("ask-agent")) {
             const id = selectedScenario.scenarioId, layerRows = workspaceState.scope.layer === "tool" ? rowsFor(id) : fullRowsFor(id, "tool");
             const issues = results.cardIssues(layerRows, fullRowsFor(id, "reported-api"), sourceCallFor);
-            if (issues.length) activitySection.actions.append(askAgentControl(selectedScenario, problemCalls(selectedScenario, issues), "on this card"));
+            if (issues.length) {
+                const control = askAgentControl(selectedScenario, problemCalls(selectedScenario, issues), "on this card");
+                activitySection.actions.append(control);
+                // The confirmation reads under the heading, so it never pushes the heading's actions onto another row.
+                activitySection.actions.closest(".reader-section-heading").after(control.querySelector(".ask-agent-status"));
+            }
         }
         assessmentFactories.usageReading(el, usageSection.body, selectedScenario, at => time.formatTime(at, workspaceState.scope.timeContext),
             call => results.callLabel(selectedOrdinals.get(call)), screenModelName, ux.problemMessage, label => {

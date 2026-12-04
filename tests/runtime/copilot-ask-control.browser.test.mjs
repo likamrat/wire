@@ -25,6 +25,10 @@ function failedInteraction() {
         ...call("slow-search", "retrieve", 1, 91091, "McpError: MCP error 1004: Work IQ took too long to respond"),
         ...call("slow-ask", "ask", 3, 90610, "McpError: MCP error 1004: Work IQ took too long to respond"),
         ...call("proxy", "fetch", 5, 333, "McpError: MCP error 1004: Connector proxy unavailable"),
+        // One call that worked, so the reader opened on the failures also offers "Show full activity".
+        { id: "start-ok", type: "tool.execution_start", timestamp: at(7), data: { toolCallId: "ok", toolName: `${server}-retrieve`,
+            mcpServerName: server, mcpToolName: "retrieve", arguments: { query: "Invented core identity link" } } },
+        { id: "end-ok", type: "tool.execution_complete", timestamp: at(8), data: { toolCallId: "ok", success: true, result: { content: "Invented result" } } },
     ];
     const ids = new Set(events.filter(e => e.type === "tool.execution_start").map(e => e.id)), servers = managedErrorServers(events, [], ids);
     const retained = events.map(e => retainEvent(e, {}, { managedWorkIqEventIds: ids, managedErrorServers: servers }));
@@ -81,6 +85,21 @@ test("inside Copilot, one control on a card's Problem heading and the reader hea
     assert.doesNotMatch(JSON.stringify(asked), /invented core identity|took too long/i, "only references leave WIRE");
     await copilot.keyboard.press("Enter");
     assert.equal(asked.length, 1, "a sent request isn't sent twice");
+    // The confirmation sits under the control, which stays on the Problem heading line.
+    const onHeadingLine = async () => {
+        const [title, control] = await Promise.all([card.locator(".card-problem-head h3").boundingBox(), ask.boundingBox()]);
+        return Math.abs((title.y + title.height / 2) - (control.y + control.height / 2)) < 4 && control.x > title.x + title.width;
+    };
+    const shots = process.env.WIRE_ASK_SHOTS;
+    if (shots) await mkdir(shots, { recursive: true });
+    for (const mode of shots ? ["light", "dark"] : []) {
+        await wire.locator("html").evaluate((node, mode) => { node.dataset.evidenceTheme = mode; }, mode);
+        await card.locator(".card-feedback").screenshot({ path: path.join(shots, `layout-card-desktop-${mode}.png`) });
+    }
+    await wire.locator("html").evaluate(node => { node.dataset.evidenceTheme = "light"; });
+    // WIRE_ASK_LAYOUT_BEFORE records screenshots of an earlier build without failing on its layout.
+    const layout = process.env.WIRE_ASK_LAYOUT_BEFORE ? () => {} : assert.ok;
+    layout(await onHeadingLine(), "desktop: control on the Problem heading line");
 
     // The reader's failed-calls heading has the same single control; the per-call buttons are gone.
     await card.getByRole("link", { name: /^3 tool calls failed/ }).press("Enter");
@@ -88,11 +107,6 @@ test("inside Copilot, one control on a card's Problem heading and the reader hea
     await expect(reader.locator(".reader-failure-guide")).toBeVisible();
     const readerAsk = wire.locator(".reader-section-actions").getByRole("button", { name: "Ask the WIRE agent about all 3 problems on this card" });
     await expect(readerAsk).toBeVisible();
-    if (process.env.WIRE_ASK_SHOTS) {
-        await mkdir(process.env.WIRE_ASK_SHOTS, { recursive: true });
-        await readerAsk.hover();
-        await copilot.screenshot({ path: path.join(process.env.WIRE_ASK_SHOTS, "ask-reader-hover.png") });
-    }
     await expect(wire.locator("#contextSidebar").getByRole("button", { name: /Ask the WIRE agent/ }), "one control in the reader").toHaveCount(1);
     await expect(wire.locator(".reader-failure-guide button")).toHaveCount(0);
     await readerAsk.click();
@@ -100,9 +114,26 @@ test("inside Copilot, one control on a card's Problem heading and the reader hea
     assert.deepEqual(asked[1].calls.map(call => call.toolCallId), ["slow-search", "slow-ask", "proxy"]);
     await expect(readerAsk).toBeFocused();
 
+    // With the reader open the card narrows: the control stays on the Problem line, and the reader
+    // heading stays on one line while its actions wrap below it when they can't fit beside it.
+    const heading = wire.locator('[data-reader-section="activity"] .reader-section-toggle>span');
+    const oneLine = async node => node.evaluate(element => element.getClientRects().length === 1
+        && element.getBoundingClientRect().height < parseFloat(getComputedStyle(element).lineHeight) * 1.5);
+    for (const width of [1280, 1100]) {
+        await copilot.setViewportSize({ width, height: 1000 });
+        await expect(readerAsk).toBeVisible();
+        await expect(wire.locator(".reader-section-actions").getByRole("link", { name: "Show full activity" })).toBeVisible();
+        for (const mode of shots ? ["light", "dark"] : []) {
+            await wire.locator("html").evaluate((node, mode) => { node.dataset.evidenceTheme = mode; }, mode);
+            await copilot.screenshot({ path: path.join(shots, `layout-reader-open-${width}-${mode}.png`) });
+        }
+        await wire.locator("html").evaluate(node => { node.dataset.evidenceTheme = "light"; });
+        layout(await oneLine(heading), `${width}: "3 failed calls" stays on one line`);
+        layout(await onHeadingLine(), `${width}: the card's control stays on the Problem heading line`);
+    }
+    await copilot.setViewportSize({ width: 1280, height: 1000 });
+
     // Readable in every palette, Light and Dark: label on its face, and the edge against the card.
-    const shots = process.env.WIRE_ASK_SHOTS;
-    if (shots) await mkdir(shots, { recursive: true });
     for (const palette of ["petrol", "linen", "blue", "field", "midnight"]) for (const mode of ["light", "dark"]) {
         // The framed WIRE keeps its own appearance preference, so choose it there.
         const frame = copilot.frames().find(item => item.url().startsWith(app.runtime.url));
@@ -157,6 +188,6 @@ test("the WIRE panel tells the agent which cards are on screen and which one the
     await expect.poll(() => views.at(-1)?.[2]?.focused).toBe(record);
     seen = await current.describe();
     assert.equal(seen.focused.interactionId, records[0].scenarioId);
-    assert.equal(seen.focused.calls, 3);
+    assert.equal(seen.focused.calls, 4);
     assert.deepEqual(seen.focused.problemTools.sort(), ["workiq-ask", "workiq-fetch", "workiq-retrieve"]);
 });

@@ -277,14 +277,14 @@ body[data-reader-expanded]>main {visibility:hidden}
 #requestContent .reader-section {min-width:0}
 #requestContent .reader-section~.reader-section {margin-top:20px;padding-top:12px;border-top:1px solid var(--rule)}
 #requestContent .reader-section-heading {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;margin:0 0 6px;font-size:var(--type-reading);font-weight:var(--weight-medium);line-height:1.4}
-#requestContent .reader-section-toggle {display:inline-flex;flex:1 1 0;align-items:center;gap:8px;min-width:0;min-height:44px;max-width:100%;padding:0;border:0;border-radius:2px;background:transparent;font:inherit;text-align:start;white-space:normal}
+#requestContent .reader-section-toggle {display:inline-flex;flex:1 1 auto;align-items:center;gap:8px;min-width:min(100%,max-content);min-height:44px;max-width:100%;padding:0;border:0;border-radius:2px;background:transparent;font:inherit;text-align:start;white-space:normal}
 #requestContent .reader-section-toggle>span {min-width:0;overflow-wrap:anywhere}
 #requestContent .reader-section-toggle::before {content:none}
 #requestContent .reader-section-toggle:hover,#requestContent .reader-section-toggle[aria-expanded=false] {background:transparent}
 #requestContent .reader-section-toggle>.wire-icon {width:16px;height:16px;flex:none;color:var(--muted)}
 #requestContent .reader-section-toggle[aria-expanded=true]>.wire-icon {transform:rotate(90deg)}
 #requestContent .reader-section-context {margin-inline-start:auto;min-width:0;color:var(--muted);font:inherit;overflow-wrap:anywhere}
-#requestContent .reader-section-actions {display:flex;align-items:center;gap:2px;min-width:0}
+#requestContent .reader-section-actions {display:flex;flex-wrap:wrap;align-items:center;gap:2px;min-width:0}
 #requestContent .reader-section-actions:empty {display:none}
 #requestContent .reader-section[data-open=false]>.reader-section-heading>.reader-section-actions {visibility:hidden;pointer-events:none}
 #requestContent .reader-section-clip,#requestContent .reader-section-content {min-width:0}
