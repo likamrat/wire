@@ -496,10 +496,14 @@ ${breakdownContent}:has(>.percentage-tool-list):not(:has(.percentage-bar-track))
 .analyze-tool-row:not(:has(.analyze-tool-action)),.analyze-tool-row:has(>.analyze-tool-action[hidden]) {display:none}
 .period-comparing .analyze-tool-row:has(#createSessionReport) {display:none}
 #analyzeTools .analyze-tool-action {display:flex;align-items:center;justify-content:flex-start;min-height:44px;width:100%;max-width:13rem;padding:8px 10px 8px 44px;font-size:var(--type-control);line-height:var(--leading-control);font-weight:var(--weight-regular);text-align:left;white-space:normal;overflow-wrap:normal;border:0;border-radius:var(--radius-control);background:transparent;box-shadow:none;text-decoration:none}
+/* Tool rows share the sidebar navigation roles: ink label, muted glyph that inks on interaction. */
+#analyzeTools .analyze-tool-action,#analyzeTools .analyze-tool-action:is(:hover,:active,[aria-expanded=true]) {color:var(--ink)}
 #analyzeTools .analyze-tool-action::before {border:0;box-shadow:none;background:transparent}
 #analyzeTools .analyze-tool-action[aria-expanded=true] {background:var(--accent-soft)}
-#analyzeTools .analyze-tool-action:hover {background:var(--hover)}
-#analyzeTools .analyze-tool-action:active {background:var(--pill-pressed)}
+#analyzeTools .analyze-tool-action:hover:not(:disabled) {background:var(--hover)}
+#analyzeTools .analyze-tool-action:active:not(:disabled) {background:var(--pill-pressed)}
+#analyzeTools .analyze-tool-action:focus-visible {z-index:1;outline:2px solid var(--focus);outline-offset:3px}
+#analyzeTools .analyze-tool-action:disabled {color:var(--muted);background:transparent}
 #analyzeReturnActions:empty {display:none}
 #analyzeReturnActions #contextReturn>.button-link {min-height:44px;width:100%;max-width:13rem;white-space:normal;text-align:left}
 :is(#outcomeChart,.native-outcome-chart) .percentage-visual {position:relative}

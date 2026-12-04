@@ -5,6 +5,7 @@ import { startServer } from "../../lib/server.mjs";
 import { createExportController } from "../../lib/export.mjs";
 import { createCollectionStatus } from "../../lib/collection-status.mjs";
 import { loadBoardState } from "../../lib/store.mjs";
+import { contrast, measureControlSurface } from "../support/color-measurements.mjs";
 import { fixture, privateFixture, chooseTheme, navigateMain, navigateSettings, openAnalyzeFilters, closeAnalyzeFilters, selectActivityOption } from "../support/helpers.mjs";
 
 const original = "Original session question.\n" + "Retain this session wording exactly. ".repeat(12);
@@ -122,6 +123,43 @@ test("chat scope preserves recorded text through outcome drilldown, report previ
     await expect(page.locator(".history-issue-identity")).toContainText(title);
     await expect(page.locator(".history-issue-identity")).toContainText("Copilot chat without a project");
     await expect(page.locator("#sourceEditor")).toBeHidden();
+});
+
+test("Create report for this chat reads as a sidebar action on every palette and state", { timeout: 60000 }, async t => {
+    const { page, url } = await setup(t);
+    await page.goto(url);
+    await selectActivityOption(page, "chatFilter", "source-one");
+    await closeAnalyzeFilters(page);
+    const action = page.getByRole("button", { name: "Create report for this chat", exact: true });
+    await expect(action).toBeVisible();
+    const peer = page.locator('nav [data-nav="trends"]');
+    const proof = [];
+    for (const palette of ["petrol", "linen", "blue", "field", "midnight"]) for (const mode of ["light", "dark"]) {
+        await page.evaluate(([p, m]) => Object.assign(document.documentElement.dataset, { evidencePalette: p, evidenceTheme: m }), [palette, mode]);
+        for (const state of ["rest", "hover", "pressed", "focus"]) {
+            await page.mouse.move(1100, 900);
+            if (state === "rest") await action.evaluate(node => node.blur());
+            if (state === "hover") await action.hover();
+            if (state === "pressed") { await action.hover(); await page.mouse.down(); }
+            if (state === "focus") { await action.focus(); await page.keyboard.press("Shift"); }
+            const paint = await action.evaluate(measureControlSurface);
+            const glyph = await action.evaluate(node => getComputedStyle(node.parentElement.querySelector(".wire-icon")).color);
+            const outline = await action.evaluate(node => ({ style: getComputedStyle(node).outlineStyle,
+                width: parseFloat(getComputedStyle(node).outlineWidth), color: getComputedStyle(node).outlineColor }));
+            if (state === "pressed") { await page.mouse.move(1100, 900); await page.mouse.up(); }
+            const label = `${palette}/${mode}/${state}`;
+            proof.push({ label, text: contrast(paint.ink, paint.face), glyph: contrast(glyph, paint.face) });
+            assert.ok(contrast(paint.ink, paint.face) >= 4.5, `${label}: label ${paint.ink} on ${paint.face}`);
+            assert.ok(contrast(glyph, paint.face) >= 3, `${label}: glyph ${glyph} on ${paint.face}`);
+            if (state === "rest") {
+                const peerInk = await peer.evaluate(node => getComputedStyle(node).color);
+                const ink = await action.evaluate(node => getComputedStyle(node).color);
+                assert.ok(contrast(ink, paint.face) >= contrast(peerInk, paint.face), `${label}: at least as legible as Trends`);
+            }
+            if (state === "focus") assert.ok(outline.style !== "none" && outline.width >= 2 && contrast(outline.color, paint.backdrop) >= 3, label);
+        }
+    }
+    assert.equal(proof.length, 40);
 });
 
 test("keyboard selection distinguishes duplicate chat names at narrow and enlarged widths", { timeout: 60000 }, async t => {

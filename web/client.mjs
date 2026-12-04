@@ -657,7 +657,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     let pendingReportReading = null;
     let periodReport = null, periodReportInvalid = false;
     let reportPickerEvents = null;
-    const sessionReportButton = button("Create report for this chat", createSessionReport, "primary");
+    const sessionReportButton = button("Create report for this chat", createSessionReport);
     sessionReportButton.id = "createSessionReport";
     sessionReportButton.hidden = true;
     $("pageAction").after(sessionReportButton);
