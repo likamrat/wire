@@ -1,5 +1,9 @@
 import { createServer } from "node:http";
+import { readFileSync } from "node:fs";
 
+const mark = readFileSync(new URL("./update-mark.svg", import.meta.url), "utf8");
+
+// Mirrors WIRE's update screen: the mark fills one stage at a time while a light travels around it.
 const page = `<!doctype html>
 <html lang="en">
 <head>
@@ -7,58 +11,113 @@ const page = `<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>WIRE</title>
 <style>
-:root { --status-bar-color: var(--background-color-default, #ffffff); color-scheme: light dark; }
-body {
-    margin: 0; min-height: 100vh; display: grid; place-items: center;
-    background: var(--background-color-default, #ffffff);
-    color: var(--text-color-default, #1f2328);
-    font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
-    font-size: var(--text-body-medium, 14px); line-height: var(--leading-body-medium, 20px);
-}
-main { max-width: 26rem; padding: 2rem; text-align: center; }
-h1 { margin: 0 0 .5rem; font-size: var(--text-title-medium, 20px); font-weight: var(--font-weight-semibold, 600); }
-p { margin: 0; color: var(--text-color-muted, #59636e); }
-.pulse { width: .5rem; height: .5rem; margin: 0 auto 1.25rem; border-radius: 50%;
-    background: var(--text-color-muted, #59636e); animation: pulse 1.6s ease-in-out infinite; }
-@keyframes pulse { 50% { opacity: .25; } }
-@media (prefers-reduced-motion: reduce) { .pulse { animation: none; } }
+:root { --page:#dbe8e7; --paper:#fcfefd; --ink:#202d32; --muted:#244649; --control:#596f73; --success:#006677; --accent-fill:#204347; --on-accent:#fff;
+  --status-bar-color:#dbe8e7; color-scheme:light dark; }
+@media (prefers-color-scheme: dark) { :root:not([data-color-mode=light]) { --page:#111e20; --paper:#213537; --ink:#edf4f4; --muted:#d3e4e5; --control:#a5bbbc; --success:#75c6d3; --accent-fill:#d3e4e5; --on-accent:#111e20; --status-bar-color:#111e20; } }
+:root[data-color-mode=dark] { --page:#111e20; --paper:#213537; --ink:#edf4f4; --muted:#d3e4e5; --control:#a5bbbc; --success:#75c6d3; --accent-fill:#d3e4e5; --on-accent:#111e20; --status-bar-color:#111e20; }
+body { margin:0; min-height:100vh; display:grid; place-items:center; background:var(--page); color:var(--ink);
+  font-family:var(--font-sans, "Segoe UI", system-ui, sans-serif); font-size:15px; line-height:1.5; }
+main { display:grid; justify-items:center; gap:16px; padding:24px; text-align:center; max-width:30rem; }
+.activity { display:grid; place-items:center; }
+.update-mark { width:6rem; height:6rem; overflow:visible; }
+.update-mark-track { fill:none; stroke:var(--control); stroke-width:4; stroke-linejoin:round; }
+.update-mark-light { fill:none; stroke:var(--wire-brand-high); stroke-width:7; stroke-linecap:round; stroke-dasharray:13 87; animation:trace 2.6s linear infinite; }
+@media (prefers-color-scheme: dark) { :root:not([data-color-mode=light]) .update-mark-light { stroke:var(--wire-brand-dark-high); } }
+:root[data-color-mode=dark] .update-mark-light { stroke:var(--wire-brand-dark-high); }
+.update-mark .brand-low { stop-color:var(--wire-brand-low); } .update-mark .brand-high { stop-color:var(--wire-brand-high); }
+@media (prefers-color-scheme: dark) { :root:not([data-color-mode=light]) .update-mark .brand-low { stop-color:var(--wire-brand-dark-low); } :root:not([data-color-mode=light]) .update-mark .brand-high { stop-color:var(--wire-brand-dark-high); } }
+:root[data-color-mode=dark] .update-mark .brand-low { stop-color:var(--wire-brand-dark-low); } :root[data-color-mode=dark] .update-mark .brand-high { stop-color:var(--wire-brand-dark-high); }
+@keyframes trace { to { stroke-dashoffset:-100; } }
+#appUpdateLevel { transform:translateY(136px); transition:transform .9s cubic-bezier(.16,1,.3,1); }
+[data-step="1"] #appUpdateLevel { transform:translateY(103px); }
+[data-step="2"] #appUpdateLevel { transform:translateY(72px); }
+[data-step="3"] #appUpdateLevel { transform:translateY(42px); }
+[data-step="5"] #appUpdateLevel { transform:none; }
+.update-mark-done { opacity:0; transition:opacity .3s; }
+.update-mark-done circle { fill:var(--success); }
+.update-mark-done path { fill:none; stroke:var(--paper); stroke-width:3.2; stroke-linecap:round; stroke-linejoin:round; }
+[data-step="5"] .update-mark-done { opacity:1; }
+[data-step="5"] .update-mark-light, [data-state=idle] .update-mark-light, [data-state=failed] .update-mark-light { animation:none; opacity:0; }
+h1 { margin:0; font-size:1.125rem; font-weight:400; }
+p { margin:0; color:var(--muted); text-wrap:balance; }
+button { font:inherit; border:1px solid var(--accent-fill); background:var(--accent-fill); color:var(--on-accent); border-radius:6px; padding:8px 16px; cursor:pointer; }
+button.quiet { background:none; border:0; color:var(--ink); text-decoration:underline; text-underline-offset:3px; padding:4px; }
+button:focus-visible { outline:2px solid var(--ink); outline-offset:2px; }
+[hidden] { display:none !important; }
+@media (prefers-reduced-motion: reduce) { .update-mark-light { display:none; } #appUpdateLevel, .update-mark-done { transition:none; } }
 </style>
 </head>
 <body>
-<main role="status" aria-live="polite">
-<div class="pulse" aria-hidden="true"></div>
-<h1>WIRE isn't running</h1>
-<p>Start WIRE the way you usually do. This panel opens it as soon as it's ready.</p>
+<main>
+  <div class="activity" id="activity" data-step="1" data-state="working" aria-hidden="true">${mark}</div>
+  <div role="status" aria-live="polite">
+    <h1 id="title">Starting WIRE</h1>
+    <p id="line">WIRE opens here in a moment.</p>
+  </div>
+  <div id="setup" hidden>
+    <button id="install" type="button">Set up and start WIRE</button>
+    <p><button id="wsl" class="quiet" type="button">Use WSL instead</button></p>
+  </div>
 </main>
 <script>
+const $ = id => document.getElementById(id);
+const steps = { starting: 2, waiting: 3, ready: 5, installing: 1 };
+function show(state) {
+  const activity = $("activity");
+  activity.dataset.step = String(steps[state.stage] ?? 1);
+  activity.dataset.state = ["missing", "failed"].includes(state.stage) ? (state.stage === "failed" ? "failed" : "idle") : "working";
+  $("setup").hidden = state.stage !== "missing" || !state.canInstall;
+  const text = {
+    starting: ["Starting WIRE", "WIRE opens here in a moment."],
+    waiting: ["Starting WIRE", "WIRE opens here in a moment."],
+    installing: ["Setting up WIRE", state.message || "This takes a few minutes the first time."],
+    ready: ["Opening WIRE", ""],
+    missing: state.canInstall ? ["WIRE isn't set up on this computer", "Set it up once and it opens here."]
+      : ["WIRE isn't running", "Start WIRE and it opens here."],
+    failed: ["WIRE couldn't start", state.message || "Open WIRE again to try once more."],
+  }[state.stage] ?? ["Starting WIRE", ""];
+  if ($("title").textContent !== text[0]) $("title").textContent = text[0];
+  if ($("line").textContent !== text[1]) $("line").textContent = text[1];
+}
+async function post(path) { await fetch(path, { method: "POST" }).catch(() => {}); }
+$("install").addEventListener("click", () => post("/install?target=windows"));
+$("wsl").addEventListener("click", () => post("/install?target=wsl"));
 (async function watch() {
-    for (;;) {
-        try {
-            const response = await fetch("/ready", { cache: "no-store" });
-            const body = await response.json();
-            if (body.url) { location.replace(body.url); return; }
-        } catch {}
-        await new Promise(resolve => setTimeout(resolve, 2000));
-    }
+  for (;;) {
+    try {
+      const state = await (await fetch("/status" + location.search, { cache: "no-store" })).json();
+      show(state);
+      if (state.stage === "ready" && state.url) { setTimeout(() => location.replace(state.url), 600); return; }
+    } catch {}
+    await new Promise(resolve => setTimeout(resolve, 1000));
+  }
 })();
 </script>
 </body>
 </html>`;
 
 // One loopback page shared by every panel that opened while WIRE was unavailable.
-export function createWaitingPage(findWire) {
+// status() reports { stage, url?, message?, canInstall? }; install(target) begins a user-approved setup.
+export function createWaitingPage({ status, install = null }) {
     let started;
     function start() {
         started ??= new Promise((resolve, reject) => {
             const server = createServer(async (req, res) => {
                 res.setHeader("Cache-Control", "no-store");
-                if (req.method === "GET" && req.url === "/ready") {
-                    const wire = await findWire();
+                const url = new URL(req.url, "http://localhost");
+                if (req.method === "GET" && url.pathname === "/status") {
                     res.setHeader("Content-Type", "application/json");
-                    res.end(JSON.stringify({ url: wire ? `${wire.origin}/` : null }));
+                    res.end(JSON.stringify({ ...(await status(url.searchParams.get("view"))), canInstall: Boolean(install) }));
                     return;
                 }
-                if (req.method === "GET" && req.url === "/") {
+                if (req.method === "POST" && url.pathname === "/install" && install
+                    && ["windows", "wsl"].includes(url.searchParams.get("target"))) {
+                    install(url.searchParams.get("target"));
+                    res.statusCode = 202;
+                    res.end();
+                    return;
+                }
+                if (req.method === "GET" && url.pathname === "/") {
                     res.setHeader("Content-Type", "text/html; charset=utf-8");
                     res.end(page);
                     return;
@@ -72,7 +131,7 @@ export function createWaitingPage(findWire) {
         return started;
     }
     return {
-        async url() { return (await start()).url; },
+        async url(view) { const { url } = await start(); return view ? `${url}?view=${encodeURIComponent(view)}` : url; },
         async close() {
             if (!started) return;
             const { server } = await started;

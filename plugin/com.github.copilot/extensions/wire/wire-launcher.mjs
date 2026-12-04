@@ -1,0 +1,120 @@
+// Starts the user's existing WIRE through its Windows host (WIRE.exe), the same
+// single-owner launcher as the Start WIRE shortcut. The host is started through
+// Windows Management Instrumentation so it doesn't belong to Copilot's process tree
+// and keeps running after Copilot quits. Nothing else is started, and an uncertain
+// start is never repeated automatically.
+import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
+import { open, readdir, readFile, stat } from "node:fs/promises";
+import path from "node:path";
+import { promisify } from "node:util";
+import { isWsl } from "./wire-transport.mjs";
+
+const run = promisify(execFile);
+const POWERSHELL = ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command"];
+
+// Windows' local app data, as a Windows path and as a path this process can read.
+export async function localAppData({ wsl = isWsl(), env = process.env, exec = run } = {}) {
+    if (!wsl) return env.LOCALAPPDATA ? { windows: env.LOCALAPPDATA, local: env.LOCALAPPDATA } : null;
+    try {
+        const { stdout } = await exec("cmd.exe", ["/d", "/c", "echo %LOCALAPPDATA%"], { windowsHide: true });
+        const windows = stdout.trim();
+        if (!/^[A-Za-z]:\\/.test(windows)) return null;
+        const { stdout: local } = await exec("wslpath", ["-u", windows]);
+        return { windows, local: local.trim() };
+    } catch {
+        return null;
+    }
+}
+
+// The Windows host bound to this port that ran most recently.
+export async function findWindowsHost({ port, appData }) {
+    if (!appData) return null;
+    const base = path.join(appData.local, "WIRE", "WindowsHost");
+    let names;
+    try { names = await readdir(base); } catch { return null; }
+    const hosts = [];
+    for (const name of names) {
+        const home = path.join(base, name);
+        try {
+            const binding = JSON.parse(await readFile(path.join(home, "binding.json"), "utf8"));
+            if (binding?.port !== port || !existsSync(path.join(home, "WIRE.exe"))) continue;
+            const used = await stat(path.join(home, "owner")).catch(() => stat(path.join(home, "binding.json")));
+            hosts.push({ home, exe: `${appData.windows}\\WIRE\\WindowsHost\\${name}\\WIRE.exe`, store: binding.store, used: used.mtimeMs });
+        } catch {}
+    }
+    return hosts.sort((a, b) => b.used - a.used)[0] ?? null;
+}
+
+// True while a host holds its owner file: WIRE is starting, running or stopping.
+export async function hostOwned(home) {
+    let handle;
+    try {
+        handle = await open(path.join(home, "owner"), "r+");
+        return false;
+    } catch (error) {
+        return ["EBUSY", "EPERM", "EACCES"].includes(error.code);
+    } finally {
+        await handle?.close();
+    }
+}
+
+async function lastError(home, since) {
+    try {
+        const file = path.join(home, "last-error.txt");
+        if ((await stat(file)).mtimeMs < since) return null;
+        return (await readFile(file, "utf8")).trim().slice(0, 1024) || null;
+    } catch {
+        return null;
+    }
+}
+
+export async function launchDetached(exe, { exec = run } = {}) {
+    const command = `"${exe}"`.replaceAll("'", "''");
+    const { stdout } = await exec("powershell.exe",
+        [...POWERSHELL, `$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = '${command}' }; "$($r.ReturnValue) $($r.ProcessId)"`],
+        { windowsHide: true, timeout: 30000 });
+    const [code] = stdout.trim().split(/\s+/).map(Number);
+    if (code !== 0) throw new Error(`Windows refused to start WIRE (code ${code}).`);
+}
+
+/**
+ * Tracks one start per plugin process. stage: idle | starting | waiting | ready | failed | missing.
+ * WIRE.exe itself refuses a second launcher, so concurrent sessions can't start two.
+ */
+export function createLauncher({ port, findWire, appData = () => localAppData(), launch = launchDetached, now = Date.now,
+    pollMs = 750, timeoutMs = 180000, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
+    let current = null;
+    let status = { stage: "idle" };
+    const set = next => { status = { ...next, at: now() }; return status; };
+
+    async function attempt() {
+        const host = await findWindowsHost({ port, appData: await appData() });
+        if (!host) return set({ stage: "missing" });
+        const started = now();
+        if (await hostOwned(host.home)) set({ stage: "waiting" });
+        else {
+            set({ stage: "starting" });
+            try { await launch(host.exe); }
+            catch (error) { return set({ stage: "failed", message: error.message }); }
+            set({ stage: "waiting" });
+        }
+        while (now() - started < timeoutMs) {
+            const wire = await findWire();
+            if (wire) return set({ stage: "ready", url: `${wire.origin}/` });
+            const error = await lastError(host.home, started);
+            if (error) return set({ stage: "failed", message: error });
+            await sleep(pollMs);
+        }
+        return set({ stage: "failed", message: "WIRE didn't answer within 3 minutes. It may still be starting; open WIRE again in a moment." });
+    }
+
+    return {
+        status: () => status,
+        // Starts WIRE if needed and resolves with the final status. Joins a start already under way.
+        ensure() {
+            if (!current) current = attempt().finally(() => { current = null; });
+            return current;
+        },
+    };
+}

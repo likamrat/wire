@@ -687,8 +687,13 @@ separate approval and a fresh verification.
 `plugin/` is the WIRE plugin for GitHub Copilot. It contains:
 
 - The **WIRE** canvas (`com.github.copilot/extensions/wire`). It opens your existing WIRE
-  on port 4000 beside the conversation and doesn't start, stop or write to WIRE.
-  If WIRE isn't running, the panel says so and opens WIRE as soon as it answers.
+  on port 4000 beside the conversation. If WIRE isn't running, opening the canvas
+  starts it through its Windows host (`WIRE.exe`, see below) and shows the same
+  start motion as WIRE's update screen until Analyze opens. The host is started
+  through Windows Management Instrumentation, so WIRE doesn't belong to Copilot's
+  processes and keeps running after Copilot quits. A failed start shows its
+  reason and isn't retried until you open WIRE again. Without a Windows host, the
+  panel waits for you to start WIRE the usual way.
   Tools can pass a `view`, a WIRE page address, to open that exact page.
 - Read-only WIRE tools (`wire_query`, `wire_trends`, `wire_compare_periods`,
   `wire_find_failures`, …) that call WIRE's own APIs, so WIRE does the counting.

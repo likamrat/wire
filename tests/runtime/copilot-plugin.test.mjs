@@ -1,8 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
+import { readFileSync } from "node:fs";
+import { mkdir, mkdtemp, open, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import { probeWire } from "../../plugin/com.github.copilot/extensions/wire/wire-runtime.mjs";
 import { createWaitingPage } from "../../plugin/com.github.copilot/extensions/wire/waiting-page.mjs";
+import { createLauncher } from "../../plugin/com.github.copilot/extensions/wire/wire-launcher.mjs";
 import { createWireEvidence } from "../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs";
 import { safeView, views } from "../../plugin/com.github.copilot/extensions/wire/wire-views.mjs";
 import { createInteropFetch, createWireFetch, isWsl } from "../../plugin/com.github.copilot/extensions/wire/wire-transport.mjs";
@@ -29,21 +34,83 @@ test("the plugin accepts only a compatible WIRE runtime", async () => {
     assert.equal(await probeWire(wire.origin), null, "a stopped WIRE is reported as missing, not an error");
 });
 
-test("the waiting page hands over to WIRE once it answers", async () => {
-    let wire = null;
-    const waiting = createWaitingPage(async () => wire);
+test("the start screen follows WIRE's start and hands over to the requested page", async () => {
+    let state = { stage: "starting" };
+    const asked = [];
+    const waiting = createWaitingPage({ status: async view => { asked.push(view); return state; } });
     try {
-        const url = await waiting.url();
-        assert.equal(url, await waiting.url(), "panels opened while WIRE is stopped share one page");
-        assert.match(await (await fetch(url)).text(), /WIRE isn't running/);
-        assert.deepEqual(await (await fetch(new URL("/ready", url))).json(), { url: null });
-        wire = { origin: "http://127.0.0.1:4999" };
-        assert.deepEqual(await (await fetch(new URL("/ready", url))).json(), { url: "http://127.0.0.1:4999/" });
+        const url = await waiting.url("/trends?measure=problems");
+        assert.equal(new URL(url).origin, new URL(await waiting.url()).origin, "panels opened while WIRE is stopped share one page");
+        const page = await (await fetch(url)).text();
+        assert.match(page, /Starting WIRE/);
+        assert.match(page, /update-mark-light/, "the same mark motion as WIRE's update screen");
+        const status = new URL("/status", url);
+        status.search = new URL(url).search;
+        assert.deepEqual(await (await fetch(status)).json(), { stage: "starting", canInstall: false });
+        assert.equal(asked.at(-1), "/trends?measure=problems");
+        state = { stage: "ready", url: "http://127.0.0.1:4999/trends?measure=problems" };
+        assert.equal((await (await fetch(status)).json()).url, "http://127.0.0.1:4999/trends?measure=problems");
+        assert.equal((await fetch(new URL("/install?target=windows", url), { method: "POST" })).status, 404, "no setup without an installer");
     } finally {
         await waiting.close();
     }
 });
 
+test("the plugin's update mark is WIRE's own", async () => {
+    const { updateMark } = await import("../../lib/branding.mjs");
+    const copy = readFileSync(new URL("../../plugin/com.github.copilot/extensions/wire/update-mark.svg", import.meta.url), "utf8");
+    assert.equal(copy.replaceAll("\r\n", "\n"), `${updateMark.trim()}\n`, "regenerate the copy from lib/branding.mjs");
+});
+
+async function fakeHost(port, { owned = false } = {}) {
+    const root = await mkdtemp(path.join(os.tmpdir(), "wire-host-"));
+    const home = path.join(root, "WIRE", "WindowsHost", "abc");
+    await mkdir(home, { recursive: true });
+    await writeFile(path.join(home, "binding.json"), JSON.stringify({ port, store: "C:\\store" }));
+    await writeFile(path.join(home, "WIRE.exe"), "");
+    const lock = owned ? await open(path.join(home, "owner"), "w") : null;
+    return { appData: { windows: "C:\\Local", local: root }, home, lock, close: async () => { await lock?.close(); await rm(root, { recursive: true, force: true }); } };
+}
+
+test("the plugin starts WIRE once through its Windows host and waits for it", async () => {
+    const host = await fakeHost(4000);
+    let up = false, launches = [];
+    const launcher = createLauncher({ port: 4000, appData: async () => host.appData, pollMs: 1, sleep: async () => {},
+        findWire: async () => up ? { origin: "http://127.0.0.1:4000" } : null,
+        launch: async exe => { launches.push(exe); setTimeout(() => { up = true; }, 5); } });
+    try {
+        const [first, second] = await Promise.all([launcher.ensure(), launcher.ensure()]);
+        assert.equal(first.stage, "ready");
+        assert.equal(second, first, "a second open joins the start under way");
+        assert.deepEqual(launches, ["C:\\Local\\WIRE\\WindowsHost\\abc\\WIRE.exe"]);
+    } finally {
+        await host.close();
+    }
+});
+
+test("the plugin never starts WIRE for another port, and reports a failed start instead of retrying", async () => {
+    const other = await fakeHost(4100);
+    try {
+        const launcher = createLauncher({ port: 4000, appData: async () => other.appData, findWire: async () => null, launch: async () => assert.fail("launched") });
+        assert.equal((await launcher.ensure()).stage, "missing");
+    } finally {
+        await other.close();
+    }
+    const host = await fakeHost(4000);
+    try {
+        let launches = 0;
+        const launcher = createLauncher({ port: 4000, appData: async () => host.appData, pollMs: 1, sleep: async () => {},
+            findWire: async () => null,
+            launch: async () => { launches++; await writeFile(path.join(host.home, "last-error.txt"), "The data folder is in use."); } });
+        const result = await launcher.ensure();
+        assert.equal(result.stage, "failed");
+        assert.equal(result.message, "The data folder is in use.");
+        assert.equal(launcher.status().stage, "failed");
+        assert.equal(launches, 1);
+    } finally {
+        await host.close();
+    }
+});
 const BOOKMARK = "interaction-bookmark-v1-0123456789abcdef0123456789abcdef";
 const CAPABILITY = "a".repeat(64);
 const failedCall = (id, call, startedAt, message) => ({
