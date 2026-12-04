@@ -218,6 +218,35 @@ test("What's new draws bold, code and links from notes the launcher saved as Mar
     await expect(missing.locator(".problem-message-next")).toHaveText("Read them on GitHub below. WIRE tries again in a few minutes.");
 });
 
+test("What's new draws italics, numbered steps and wrapped item lines as the publisher wrote them", async t => {
+    const {page,state} = await workspace(t,{offer:null});
+    const notes = ["## What's new in v0.2.9", "", "### Updates", "",
+        "- Every step of the update screen now stays about *five seconds*, so",
+        "  **Restart** no longer flashes by.",
+        "- Notes keep _their emphasis_; names like snake_case_name and 2*3 stay as written.", "",
+        "To move your data:", "",
+        "1. Open **Settings > Sources**.",
+        "2. Choose *120 days*, then",
+        "   **Save preferences**.",
+        "", "4. Done.", "", "Plain text after the list."].join("\r\n");
+    Object.assign(state,{installedRelease:{tag:"v0.2.9",commit:old,notes,url:"https://github.com/likamrat/wire/releases/tag/v0.2.9"}});
+    await page.goto(origin+"/settings?section=release-notes&release=v0.2.9");
+    const body = page.locator("#releaseNotesBody");
+    await expect(body.locator("ul > li")).toHaveText(["Every step of the update screen now stays about five seconds, so Restart no longer flashes by.",
+        "Notes keep their emphasis; names like snake_case_name and 2*3 stay as written."]);
+    await expect(body.locator("em")).toHaveText(["five seconds", "their emphasis", "120 days"]);
+    await expect(body.locator("ol")).toHaveCount(1);
+    await expect(body.locator("ol > li")).toHaveText(["Open Settings > Sources.", "Choose 120 days, then Save preferences.", "Done."]);
+    await expect(body.locator("ol > li strong")).toHaveText(["Settings > Sources", "Save preferences"]);
+    await expect(body.locator(":scope > p")).toHaveText(["To move your data:", "Plain text after the list."]);
+    assert.equal(await body.locator("ol > li").evaluateAll(items => items.map(li => getComputedStyle(li).listStyleType).join()), "decimal,decimal,decimal");
+    const proof = process.env.WIRE_SETTINGS_GENERAL_PROOFS;
+    if (proof) for (const theme of ["light", "dark"]) {
+        await mkdir(proof, { recursive: true }); await chooseTheme(page, theme);
+        await page.screenshot({ path: path.join(proof, `release-notes-lists-${theme}.png`) });
+    }
+});
+
 test("a first public release can follow a higher development package label without reinstalling the same commit", async t => {
     const {page,state,actions} = await workspace(t, { offer:null });
     const release = { tag:"v0.1.0", commit:next, notes:"## What's new in v0.1.0\n\nTest baseline.",

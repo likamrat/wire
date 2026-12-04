@@ -67,17 +67,19 @@ const ready = tag => ({ title: tag ? `WIRE ${tag} is ready` : "WIRE is ready", s
 const installing = tag => ({ title: tag ? `Installing WIRE ${tag}` : "Installing the update", step: 1,
     lines: ["WIRE keeps running until it restarts.", "WIRE is downloading and building the new version on this computer.", "This can take a few minutes.", savedData],
     slow: "Still installing. Some updates take longer." });
-// Release notes are publisher-written Markdown. Inside each line, **bold**, `code` and
-// http(s) [links](…) become elements; everything else, HTML included, stays literal text.
-const inlineMark = /\\([\\`*_[\]()#+\-.!])|\*\*(?=\S)(.+?)(?<=\S)\*\*|`([^`\n]+)`|(!?)\[([^\]\n]+)\]\(([^)\s]+)\)/g;
+// Release notes are publisher-written Markdown. Inside each line, **bold**, *italics* or
+// _italics_, `code` and http(s) [links](…) become elements; everything else, HTML
+// included, stays literal text. An underscore inside a word (snake_case) stays literal.
+const inlineMark = /\\([\\`*_[\]()#+\-.!])|\*\*(?=\S)(.+?)(?<=\S)\*\*|\*(?=[^\s*])(.+?)(?<=[^\s*])\*|(?<!\w)_(?=[^\s_])(.+?)(?<=[^\s_])_(?!\w)|`([^`\n]+)`|(!?)\[([^\]\n]+)\]\(([^)\s]+)\)/g;
 function inlineNotes(parent, text) {
     let at = 0;
     for (const match of text.matchAll(inlineMark)) {
-        const [whole, escaped, strong, code, image, label, href] = match;
+        const [whole, escaped, strong, starred, underscored, code, image, label, href] = match;
         parent.append(text.slice(at, match.index));
         at = match.index + whole.length;
         if (escaped) parent.append(escaped);
         else if (strong) parent.append(inlineNotes(document.createElement("strong"), strong));
+        else if (starred || underscored) parent.append(inlineNotes(document.createElement("em"), starred ?? underscored));
         else if (code) parent.append(Object.assign(document.createElement("code"), { textContent: code }));
         else {
             let url = null;
@@ -175,15 +177,24 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
                     catch { note = document.createElement("p"); note.textContent = shownText; }
                     body.append(note);
                 }
-                let list;
+                // Items are "- ", "* ", "+ " or "1. "; an indented line continues the item above it.
+                const blocks = [];
                 for (const line of (missing ? "" : notesText ?? "").split(/\r?\n/)) {
                     if (!line.trim() || /^## What's new in v[\d.]+\s*$/i.test(line)) continue;
-                    const bullet = /^[-*] (.+)/.exec(line), heading = /^#{1,6} (.+)/.exec(line);
-                    if (!bullet) list = null;
-                    if (bullet && !list) { list = document.createElement("ul"); body.append(list); }
-                    const node = document.createElement(bullet ? "li" : heading ? "h3" : "p");
-                    inlineNotes(node, bullet?.[1] ?? heading?.[1] ?? line);
-                    (list ?? body).append(node);
+                    const entry = /^ {0,3}(?:[-*+]|(\d{1,9})[.)]) +(\S.*)$/.exec(line), heading = /^#{1,6} (.+)/.exec(line), last = blocks.at(-1);
+                    if (entry) {
+                        const ordered = entry[1] !== undefined;
+                        if (last?.items && last.ordered === ordered) last.items.push(entry[2]);
+                        else blocks.push({ ordered, start: Number(entry[1] ?? 1), items: [entry[2]] });
+                    } else if (last?.items && /^(?: {2,}|\t)\S/.test(line)) last.items[last.items.length - 1] += " " + line.trim();
+                    else blocks.push({ tag: heading ? "h3" : "p", text: heading?.[1] ?? line });
+                }
+                for (const block of blocks) {
+                    if (!block.items) { body.append(inlineNotes(document.createElement(block.tag), block.text)); continue; }
+                    const list = document.createElement(block.ordered ? "ol" : "ul");
+                    if (block.ordered && block.start !== 1) list.start = block.start;
+                    for (const item of block.items) list.append(inlineNotes(document.createElement("li"), item));
+                    body.append(list);
                 }
             }
             $("releaseReaderApply").hidden = !available || !record || record !== offered;

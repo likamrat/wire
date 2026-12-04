@@ -14,7 +14,7 @@ export const settingsStyles = `
 #releaseNotesBody{max-width:68ch;margin:20px 0;overflow-wrap:anywhere}
 #releaseNotesBody:empty{display:none}
 #releaseNotesBody h3{margin:20px 0 6px}
-#releaseNotesBody ul{padding-inline-start:1.4em}
+#releaseNotesBody :is(ul,ol){padding-inline-start:1.4em}
 #releaseNotesBody strong{font-weight:var(--weight-strong)}
 #releaseNotesBody code{font-family:var(--mono);font-size:.9em}
 #releaseNotesBody a{color:var(--accent);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}
