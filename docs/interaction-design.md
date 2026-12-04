@@ -120,6 +120,9 @@ beneath each outcome label.
 - An outcome with no matching calls isn't shown. Every outcome with calls gets
   its own labelled reading, ring slice and strip segment. Outcome definitions
   stay in help and **Filters > Outcome**.
+- A total of up to seven digits shrinks to fit the ring's hole on one line,
+  with the reader's own thousands separators. Longer totals move to a label
+  under the ring.
 - Small layouts keep the strip and stack the labelled readings below the ring.
 - Don't combine separate populations into one strip.
 
@@ -224,6 +227,8 @@ Historical date inputs share one calendar.
 - Recovery previews and confirmations stay separate from date selection.
 - Calendar presets and custom dates use the selected IANA zone. Custom dates are
   inclusive civil days; buckets are clipped to that scope.
+- A compact range that crosses a year, such as a filter chip or a Trends week,
+  names both years. A same-year range omits the year.
 - Don't repeat inclusivity or the configured zone under a valid date range. Show
   the zone when it explains a cutoff, fallback or consequential operation.
 - Undated records stay explicit. Missing history can't be assigned to the current
