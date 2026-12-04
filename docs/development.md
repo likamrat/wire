@@ -727,7 +727,8 @@ Remove an older `~/.copilot/extensions/workiq-evidence`
 entry first so only one **WIRE** item appears.
 
 Users install from the marketplace in `.github/plugin/marketplace.json`
-([Use WIRE in GitHub Copilot](copilot-plugin.md#install-the-plugin)). Its entry
+(`copilot plugin marketplace add likamrat/wire`, then
+`copilot plugin install wire@wire`). Its entry
 pins the plugin to a release tag, and the plugin's version matches that release,
 so Copilot's **Update** installs exactly the released plugin. For each release,
 run `node scripts/prepare-plugin-release.mjs vX.Y.Z` and commit both files to
