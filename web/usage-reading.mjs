@@ -129,7 +129,7 @@ function usageReading(el, host, scenario, formatTime, callLabel, resolveName = m
             // One sentence on how the input was counted, then where it came from.
             lead.append(el("p", "usage-lead", `Input: ${tokens(p.input)} this prompt brought into the conversation, ${({
                 "chat-start": "including Copilot's setup, because this prompt started the chat.",
-                condensed: "counted from where Copilot condensed the conversation as the prompt began.",
+                condensed: "counted from its first request, which was smaller than the request before this prompt.",
                 cache: "counted from what Copilot didn't already have cached.",
             })[p.basis] ?? "counted as how much the conversation grew from the call before this prompt."}`));
             const parts = el("ul", "usage-sources");
@@ -147,7 +147,14 @@ function usageReading(el, host, scenario, formatTime, callLabel, resolveName = m
         if (p) {
             const notCounted = [];
             if (p.input != null && p.resent) notCounted.push(`Copilot couldn't reuse its cache, so its first call sent its setup and the conversation again: ${tokens(p.resent)}. They were already in the conversation, so they aren't counted.`);
-            if (p.condensed.length) notCounted.push(`Copilot condensed the conversation ${p.condensed.length === 1 ? "once" : `${number(p.condensed.length)} times`}, from ${number(p.condensed[0].from)} to ${number(p.condensed.at(-1).to)} tokens. That rewrote what it already had, so it adds nothing.`);
+            if (p.condensed.length) {
+                // Each shrink on its own: joining the first one's start to the last one's end can read as growth.
+                const one = p.condensed.length === 1, steps = p.condensed.slice(0, 3).map(c => `${number(c.from)} to ${number(c.to)}`);
+                if (p.condensed.length > 3) steps.push(`${number(p.condensed.length - 3)} more`);
+                notCounted.push(`${one ? "One request was" : `${number(p.condensed.length)} requests were`} smaller than the one before ${one ? "it" : "each"} (${
+                    new Intl.ListFormat("en", { type: "conjunction" }).format(steps)} tokens): Copilot condensed the conversation or sent ${one ? "a separate request" : "separate requests"}, and the records don't say which. ${
+                    one ? "It adds" : "They add"} nothing.${p.afterSmaller ? ` If ${one ? "it was" : "they were"} separate, some of what's counted after ${one ? "it" : "them"} was already in the conversation.` : ""}`);
+            }
             if (p.own) notCounted.push(`Copilot's own replies, read again by its later calls: ${tokens(p.own)}. They're counted once, in Output.`);
             if (p.reread !== null) notCounted.push(n === 1 ? `Copilot also re-read ${tokens(p.reread)} it had already processed. Those aren't counted.`
                 : `Each of its ${number(n)} model calls also re-read the conversation: ${tokens(p.reread)} in all. Those aren't counted.`);

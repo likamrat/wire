@@ -611,6 +611,29 @@ test("a prompt's input is what its exchange brought into the conversation, the s
     assert.equal(recordedUsage([{ model:"m", at:at(1), tokens:{ input:1234, freshInput:null, cacheRead:null, cacheWrite:null, output:2 } }], { input:1000 }).prompt.input, 234,
         "Growth needs only the total input");
 });
+test("a charge with no input isn't compared, and each smaller call is named on its own without claiming a condense", () => {
+    const call = (n, input, output, linkedToolStarts) => ({ model:"m", at:`2026-12-02T00:00:${String(n).padStart(2, "0")}Z`, linkedToolStarts,
+        tokens:{ freshInput:input, cacheRead:0, cacheWrite:0, output } });
+    // A zero charge closed its round (and started a Work IQ call) without sending the conversation.
+    const zero = recordedUsage([call(1, 66530, 5), call(2, 0, 0, ["s1"]), call(3, 67059, 7)], { input:62066 });
+    assert.deepEqual([zero.prompt.input, zero.prompt.condensed], [4464 + 524, []], "Not a condense to 0, and the next call isn't counted whole");
+    assert.deepEqual(addedSources(zero, [{ startEventId:"s1", tool:"workiq-fetch" }]).tools, [{ tool:"workiq-fetch", tokens:524 }]);
+    const earlier = { scenarioId:"a", sourceSessionId:"s", userPrompt:{ sourceEventId:"p1", sourceTimestamp:"2026-12-02T00:00:00Z" },
+        followUpPrompts:[{ sourceEventId:"p2" }], usageCalls:[call(1, 900, 5), call(2, 0, 0)] };
+    const later = { scenarioId:"b", sourceSessionId:"s", userPrompt:{ sourceEventId:"p2", sourceTimestamp:"2026-12-02T00:01:00Z" }, usageCalls:[call(61, 950, 1)] };
+    assert.equal(previousCall(later, [earlier, later]).input, 900, "The call before a prompt skips a zero charge here too");
+    // Two request streams interleave: each smaller call is listed, never joined into one range that reads as growth.
+    const mixed = recordedUsage([273946, 268133, 276516, 291723, 285051, 306040].map((input, i) => call(i + 1, input, 1)), { input:null, unmetered:true, at:"x" });
+    const texts = [], node = text => { const n = { textContent:text ?? "", dataset:{}, classList:{ add() {} }, append() {}, insertRow:() => node(),
+        createTHead:() => node(), createTBody:() => node() }; texts.push(n.textContent); return n; };
+    createUsageReading({ addedSources }).usageReading((tag, cls, text) => node(text), node(), { usage:mixed, toolCalls:[] }, String, () => "");
+    const n = new Intl.NumberFormat().format, said = texts.join(" ");
+    assert.ok(said.includes(`2 requests were smaller than the one before each (${n(273946)} to ${n(268133)} and ${n(291723)} to ${n(285051)} tokens)`), said);
+    assert.match(said, /condensed the conversation or sent separate requests, and the records don't say which\. They add nothing\. If they were separate/);
+    assert.doesNotMatch(said, new RegExp(`from ${n(273946)} to ${n(285051)}`));
+    assert.equal(recordedUsage([call(1, 239297, 1), call(2, 71933, 1)], { input:200000 }).prompt.afterSmaller, 0,
+        "Nothing counted after a last smaller call, so no repeat to warn about");
+});
 test("the prompt's input is split into the message, each Work IQ result and other tools by the call each one followed", () => {
     const step = (n, input, output, linkedToolStarts) => ({ model:"m", at:`2026-12-02T00:00:0${n}Z`, linkedToolStarts, tokens:{ freshInput:input, cacheRead:0, cacheWrite:0, output } });
     const usage = recordedUsage([step(1, 1200, 40, ["s1"]), step(2, 5240, 300), step(3, 5800, 10)], { input:1000 });

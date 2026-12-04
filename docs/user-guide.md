@@ -427,8 +427,10 @@ it, starting from the last call before your prompt.
   **workiq-fetch results**, and **Other tools and context**.
 - **Not counted:** the conversation each call re-reads, setup or conversation
   sent again when Copilot's cache expired, and Copilot's own replies read by
-  its next call (they're in **Output**). Condensing shrinks the input and adds
-  nothing.
+  its next call (they're in **Output**). A call smaller than the one before it
+  adds nothing: Copilot condensed the conversation or sent a separate request,
+  and the records don't say which. A call with no recorded input isn't
+  compared.
 
 A chat's first prompt includes Copilot's setup once. WIRE shows the final
 answer separately only when it can tell which call wrote it.
