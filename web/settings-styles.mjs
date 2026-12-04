@@ -98,12 +98,19 @@ button.app-update-action {--pill-fill:var(--update-fill);--pill-ink:var(--update
 #appUpdateActivity[data-step="5"] .update-mark-done {opacity:1}
 #appUpdateActivity[data-step="5"] .update-mark-done path {stroke-dashoffset:0}
 #appUpdateFence[open] #appUpdateActivity[data-step="5"] .update-mark-light {animation:none;opacity:0}
-.update-steps {display:flex;flex-wrap:wrap;justify-content:center;gap:var(--space-xs);margin:var(--space-md) 0 0;padding:0;list-style:none;color:var(--muted);font-size:var(--type-caption);line-height:var(--leading-caption)}
-.update-steps li {display:flex;align-items:center;gap:var(--space-xs);padding:2px var(--space-sm);border-radius:var(--radius-pill)}
-.update-steps li::before {content:"";box-sizing:border-box;width:7px;height:7px;border:1.5px solid currentColor;border-radius:50%}
+/* Five equal cells sized to the widest label: the current step's tint fills its own cell,
+   so moving it never changes the spacing between steps. */
+.update-steps {display:grid;grid-template-columns:repeat(5,1fr);gap:var(--space-xs);width:max-content;max-width:100%;margin:var(--space-md) auto 0;padding:0;list-style:none;color:var(--muted);font-size:var(--type-caption);line-height:var(--leading-caption)}
+.update-steps li {display:flex;align-items:center;justify-content:center;gap:var(--space-xs);padding:2px var(--space-sm);border-radius:var(--radius-pill);white-space:nowrap}
+.update-steps li::before {content:"";flex:none;box-sizing:border-box;width:7px;height:7px;border:1.5px solid currentColor;border-radius:50%}
 .update-steps li[data-state=done] {color:var(--success)}
 .update-steps li[data-state=done]::before {background:currentColor}
-.update-steps li[data-state=current] {color:var(--ink);font-weight:var(--weight-medium);background:color-mix(in srgb,var(--ink) 7%,transparent)}
+.update-steps li[data-state=current] {color:var(--ink);background:color-mix(in srgb,var(--ink) 7%,transparent)}
+@media(width < 30rem) {
+ .update-steps {grid-template-columns:repeat(6,1fr)}
+ .update-steps li {grid-column:span 2}
+ .update-steps li:nth-child(4) {grid-column:2/span 2}
+}
 .update-steps li[data-state=current]::before {background:currentColor;animation:wire-update-step 1.4s ease-in-out infinite}
 @keyframes wire-update-step {50% {transform:scale(1.45)}}
 #appUpdateFence:not(:has(#appUpdateActivity:not([hidden]))) #appUpdateSteps {display:none}

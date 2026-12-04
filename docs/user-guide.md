@@ -1165,7 +1165,11 @@ reports and settings don't change.
 One click is enough, in any WIRE window. The update installs once, however many
 windows, tabs or browser profiles have WIRE open, and you don't need to close
 or refresh them. Open windows switch to the new version right away; a window
-that was asleep or offline switches when you return to it. Each window keeps
+that was asleep or offline switches when you return to it. A WIRE page left
+unused for more than 30 minutes, for example while your computer slept,
+reloads itself before it checks for updates, so new releases keep appearing
+without a manual refresh. If you chose **Check for updates** at that moment,
+the check runs right after the reload. Each window keeps
 your unsaved Settings changes and report choices and puts them back after the
 restart, so you can save or cancel them there. Signing out or changing
 account discards them.
@@ -1194,7 +1198,8 @@ take a few minutes." or to say that your saved activity, reports and settings
 don't change, so you can see WIRE is still working. It never shows a
 percentage. The WIRE mark fills a little more at each step, and the steps
 beneath it (Prepare, Install, Restart, Reconnect, Check) show where the update
-is. Each message stays at least three seconds so you can read it, and **WIRE
+is. Each message stays at least three seconds so you can read it, and no step
+is skipped, even when WIRE restarts in a second. **WIRE
 v… is ready** appears briefly before WIRE returns. If you choose **Update and
 restart** while WIRE is still checking for updates, the update starts as soon
 as the check confirms the same release.

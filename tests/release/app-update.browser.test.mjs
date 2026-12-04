@@ -63,7 +63,10 @@ async function workspace(t, { renderer = "react", automatic = false, supported =
             releases.push(request.headers()["x-board-capability"]); return route.fulfill({ json: { released: true } });
         }
         if (path === "/api/app-update") {
-            assert.equal(request.method(), "POST"); assert.equal(request.headers()["x-board-capability"], setup.capability);
+            assert.equal(request.method(), "POST");
+            const answered = setup.update?.(route, input, request.headers()["x-board-capability"]);
+            if (answered) return answered;
+            assert.equal(request.headers()["x-board-capability"], setup.capability);
             actions.push(input);
             if (input.action === "status" && setup.status) return setup.status(route);
             if (input.action === "preferences") state.automatic = input.enabled;
@@ -645,6 +648,82 @@ test("each update stage stays readable for its minimum time, and the mark's outl
     t.diagnostic(JSON.stringify(measured));
 });
 
+test("a restart that finishes between two reads still shows every step in order, each long enough to read", async t => {
+    const { page, setup, state, pages } = await workspace(t);
+    const installing = { ...state, phase: "preparing", operation: "00000000-0000-4000-8000-0000000000cc", updateStage: { step: "installing" } };
+    setup.apply = route => route.fulfill({ json: installing });
+    setup.status = route => route.fulfill({ json: installing });
+    const titles = [];
+    await page.exposeBinding("wireTitle", (_, title, at, step) => { titles.push([title, at, step]); });
+    await page.evaluate(() => {
+        const title = document.getElementById("appUpdateFenceTitle");
+        new MutationObserver(() => window.wireTitle(title.textContent, performance.now(), document.querySelector("#appUpdateSteps li[data-state=current]")?.textContent))
+            .observe(title, { childList: true, characterData: true, subtree: true });
+    });
+    await page.locator("#appUpdateApply").click();
+    await expect(page.locator("#appUpdateFenceTitle")).toHaveText("Installing the update", { timeout: 2 * stageMinimumMs });
+    // The new version answers before this page ever saw WIRE stop.
+    setup.health = { ...setup.health, build: next, runtimeId: replacement, clientEntry: "/assets/client/browser-newbuild1.js" };
+    await expect.poll(() => pages.length, { timeout: 6 * stageMinimumMs }).toBe(2);
+    assert.deepEqual(titles.map(([title, , step]) => [title, step]), [["Starting the update", "Prepare"], ["Installing the update", "Install"],
+        ["Restarting WIRE", "Restart"], ["Opening WIRE", "Reconnect"]]);
+    for (let i = 1; i < titles.length; i++) assert.ok(titles[i][1] - titles[i - 1][1] >= stageMinimumMs - 50, JSON.stringify(titles));
+});
+
+test("the step row keeps one even rhythm: equal cells that don't move as the current step changes", async t => {
+    const { page } = await workspace(t);
+    const measure = () => page.evaluate(() => [...document.querySelectorAll("#appUpdateSteps li")].map(li => {
+        const r = li.getBoundingClientRect(); return { x: Math.round(r.x * 10) / 10, y: Math.round(r.y), w: Math.round(r.width * 10) / 10 };
+    }));
+    await page.evaluate(() => document.getElementById("appUpdateFence").showModal());
+    for (const width of [1280, 360]) {
+        await page.setViewportSize({ width, height: 800 });
+        const shapes = [];
+        for (let step = 0; step < 5; step++) {
+            await page.evaluate(step => [...document.getElementById("appUpdateSteps").children]
+                .forEach((item, i) => { item.dataset.state = i < step ? "done" : i === step ? "current" : ""; }), step);
+            shapes.push(JSON.stringify(await measure()));
+        }
+        assert.equal(new Set(shapes).size, 1, `width ${width}: steps moved as the current step changed`);
+        const cells = JSON.parse(shapes[0]);
+        assert.equal(new Set(cells.map(c => c.w)).size, 1, `width ${width}: unequal cells ${shapes[0]}`);
+        const right = await page.evaluate(() => document.documentElement.clientWidth);
+        assert.ok(cells.every(c => c.x >= 0 && c.x + c.w <= right), `width ${width}: a step overflows`);
+        if (width === 360) assert.equal(new Set(cells.map(c => c.y)).size, 2, "narrow screens wrap the steps onto two rows");
+        if (process.env.WIRE_APP_UPDATE_PROOFS) for (const theme of ["light", "dark"]) {
+            await mkdir(process.env.WIRE_APP_UPDATE_PROOFS, { recursive: true });
+            await page.evaluate(theme => { document.documentElement.dataset.evidenceTheme = theme; }, theme);
+            await page.locator("#appUpdateFence").screenshot({ path: path.join(process.env.WIRE_APP_UPDATE_PROOFS, `steps-${width}-${theme}.png`), animations: "disabled" });
+        }
+    }
+});
+
+test("a page whose update permission lapsed reloads itself, runs the Check it asked for once, and never loops", async t => {
+    const { page, setup, state, pages } = await workspace(t, { offer: null });
+    const original = setup.capability, renewed = "e".repeat(64), checks = [];
+    // WIRE retired this page's grant after 30 unused minutes; only a page load issues a new one.
+    setup.capability = renewed;
+    setup.update = (route, input, grant) => {
+        if (grant !== renewed || setup.lapsed) return route.fulfill({ status: 403, json: { code: "session_expired", error: "Local panel connection expired." } });
+        if (input.action !== "check") return null;
+        checks.push(grant);
+        Object.assign(state, { candidate: next, phase: "available", message: "Update available." });
+        return route.fulfill({ json: state });
+    };
+    assert.notEqual(original, renewed);
+    await page.locator("#appUpdateCheck").click();
+    await expect.poll(() => pages.length).toBe(2);
+    await expect(page.locator("#appUpdateHeading")).toHaveText("WIRE update available");
+    await expect(page.locator("#appUpdateNotice")).toBeVisible();
+    assert.deepEqual(checks, [renewed], "the refused Check ran once, from the reloaded page");
+    // A grant that lapses again at once doesn't reload the page again; the page says what to do.
+    setup.lapsed = true;
+    await page.reload();
+    await expect(page.locator("#appUpdateStatus")).toContainText("update connection expired");
+    await page.waitForTimeout(1500);
+    assert.equal(pages.length, 3);
+});
+
 test("a clean managed tab retains its capability for bfcache and releases only its original page on departure", async t => {
     const { page, releases, actions } = await workspace(t);
     await expect(page.locator("#appUpdateAuto")).toBeEnabled();
@@ -948,7 +1027,8 @@ test("single activation stays fenced through transport loss until the authentica
     hold.resolve(); await expect.poll(() => healthReads.length).toBeGreaterThan(0);
     assert.equal(pages.length, 1); await expect(modal).toBeVisible();
     setup.health = { ...setup.health, build: next, runtimeId: replacement, clientEntry: "/assets/client/newbuild-12345678.js" };
-    await expect(page.locator("#appUpdateHint")).toContainText("runtime identity", { timeout: 12000 });
+    // The page first shows Restarting and Opening for their minimum time, then reloads.
+    await expect(page.locator("#appUpdateHint")).toContainText("runtime identity", { timeout: 12000 + 2 * stageMinimumMs });
     await expect(modal).toBeVisible();
     await page.keyboard.press("Tab"); await expect(page.locator("#appUpdateRecover")).toBeFocused();
     setup.capability = "d".repeat(64); setup.runtimeId = replacement;
@@ -1065,14 +1145,16 @@ test("the replacement shell shows recovery before its module loads and stops on 
 });
 
 test("expired original permission on bfcache restore cannot release an unverified page interlock", async t => {
-    const { page, setup, actions, releases } = await workspace(t);
+    const { page, setup, actions, releases, pages } = await workspace(t);
     await expect(page.locator("#appUpdateAuto")).toBeEnabled();
     setup.status = route => route.fulfill({ status: 403, json: { code: "session_expired", error: "Page permission expired." } });
     await page.evaluate(() => {
         window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
         window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
     });
-    await expect(page.locator("#appUpdateStatus")).toHaveText("Page permission expired.");
+    // The restored page reloads once for a new permission; if that one is refused too, it says so and stays.
+    await expect(page.locator("#appUpdateStatus")).toHaveText("This page's update connection expired. Reload the page to check for updates; your unsaved changes are kept.");
+    assert.equal(pages.length, 2);
     await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: false })));
-    assert.deepEqual(releases, []); assert.deepEqual(actions, [{ action: "status" }, { action: "status" }]);
+    assert.deepEqual(releases, []); assert.ok(actions.every(a => a.action === "status"), JSON.stringify(actions));
 });

@@ -12,6 +12,8 @@ const manualOnly = state => state && (!state.supported || state.phase === "manua
 const checkingMessage = "Checking for updates";
 const waitingForCheck = "WIRE starts the update when this check finishes.";
 const minManualCheckMs = 3000;
+const renewalKey = "wire.app-update.renewal";
+const lapsedMessage = "This page's update connection expired. Reload the page to check for updates; your unsaved changes are kept.";
 const transportLost = error => error instanceof TypeError || ["AbortError", "TimeoutError"].includes(error.name);
 const validRelease = (release, commit) => release == null || release.commit === commit && sha(commit)
     && /^v\d{1,9}\.\d{1,9}\.\d{1,9}$/.test(release.tag) && release.url === `https://github.com/likamrat/wire/releases/tag/${release.tag}`
@@ -75,7 +77,8 @@ function progress(value) {
 /**
  * One Update click installs once for every view of this WIRE. No view is asked
  * for permission: each keeps its own unsaved edits and follows the restart.
- * Page-owned controls never renew a capability or replay an update command.
+ * Page-owned controls never renew a capability or replay an update command. A page
+ * whose grant lapsed reloads to get a new one (see renewPage).
  */
 export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], loadedEntry, runtimeId, formatChecked, openNotes, problemMessage }) {
     const $ = id => document.getElementById(id);
@@ -88,7 +91,7 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
     let notesTag = null, notesText;
     let coordination = false, peerWatch, peerTimer, peerStatus;
     let panelVerified = false, restoredReceipt = false, lifetime = 0, following = false, restoredNote = "";
-    let locallyDismissed, attemptedHere, announced, installWait = "", nextAutomatic = 0;
+    let locallyDismissed, attemptedHere, announced, installWait = "", nextAutomatic = 0, checkAfterRenewal = false;
     // A user action waits for a background read instead of being dropped.
     let shownBusy = false, settled = Promise.resolve(), seenGeneration, stillChecking = false, applyAfterCheck;
     // Edits from another account, sign-in or source are discarded without comment.
@@ -277,11 +280,32 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
             }
         } finally { following = false; }
     }
+    // WIRE retires a page's update permission after 30 unused minutes, for example
+    // while the computer sleeps. Only loading the page issues a new one; the page's
+    // renewed data connection never carries update control. So the page reloads in
+    // place, keeping unsaved edits, and runs a Check that WIRE refused unread.
+    let lapsed = false, renewing = false;
+    async function renewPage(check = false) {
+        if (renewing || expected || allowReload) return renewing;
+        lapsed = true;
+        let current;
+        try { current = await health(); } catch { return false; }
+        if (current.runtimeId !== runtimeId) { void followRestart(); return false; }
+        let last = 0;
+        try { last = JSON.parse(sessionStorage.getItem(renewalKey) ?? "null")?.at ?? 0; } catch { /* treated as none */ }
+        // Once a minute at most, and never over an open dialog or an edit a reload would interrupt.
+        if (expected || allowReload || dialog.open || !storageAvailable || Date.now() - last < 60000 || reason(true)) return false;
+        try { sessionStorage.setItem(renewalKey, JSON.stringify({ at: Date.now(), check })); } catch { return false; }
+        renewing = true;
+        unsaved.flush(); allowReload = true; location.reload();
+        return true;
+    }
     async function readOpeningStatus(attempt = 0) {
         const generation = lifetime;
         await run("status", {}, true);
         if (generation !== lifetime || expected) return;
-        if (state?.supported && state.automatic) void run("auto-check");
+        if (state?.supported && checkAfterRenewal) { checkAfterRenewal = false; void run("check"); }
+        else if (state?.supported && state.automatic) void run("auto-check");
         else if (!state && openingStatusOnly && attempt < 2) {
             // The host may have answered this document before its reply was lost.
             // Retry only that read with the original capability, never an update command.
@@ -290,6 +314,7 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
     }
     function retryStatus() {
         if (expected) return;
+        if (lapsed) { void renewPage(); return; }
         void followRestart();
         if (state || busy) return;
         if (openingStatusOnly) void readOpeningStatus();
@@ -348,6 +373,8 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
         } catch (error) {
             if (minimum) await minimum;
             if (generation !== lifetime) return;
+            // This page's update permission lapsed; a Check refused here never reached WIRE.
+            if (error.expired && await renewPage(action === "check")) return;
             // Navigation may cancel the opening fetch before pagehide runs. A
             // refused/unreadable response, unlike transport loss, remains unverified.
             openingStatusOnly &&= transportLost(error);
@@ -365,7 +392,7 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
             if (generation !== lifetime) return;
             statusRetryDelay = (!state || quiet) && previouslyVerified && transportLost(readError)
                 ? Math.min(15000, Math.max(1000, statusRetryDelay * 2)) : 0;
-            if (!keep) feedback = error.refused ? error.message : "Update status could not be confirmed. Check again when WIRE is available.";
+            if (!keep) feedback = error.expired ? lapsedMessage : error.refused ? error.message : "Update status could not be confirmed. Check again when WIRE is available.";
             if (transportLost(readError)) void followRestart();
         } finally {
             pendingPreference = undefined;
@@ -409,12 +436,21 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
             showStage(stageQueue.shift()); pump();
         }, Math.max(0, stageMinimumMs - shownFor()));
     }
+    // A quick restart can finish between two reads. The steps it passed still show,
+    // in order, so the screen never jumps from Install to Reconnect.
+    const passedStage = step => [stages.starting, installing(state?.availableRelease?.tag), stages.restarting, stages.reconnecting][step];
     function fence(stage, retry = false) {
         if (retry || !dialog.open || !shownStage) { clearQueue(); showStage(stage, retry); return; }
         if (shownStage.title === stage.title) { if (!stageQueue.length) showStage(stage); return; }
         // A busy runtime can answer late with an earlier stage; the screen never steps back.
         const latest = stageQueue.at(-1) ?? shownStage;
-        if (Number.isInteger(stage.step) && Number.isInteger(latest.step) && stage.step < latest.step) return;
+        if (Number.isInteger(stage.step) && Number.isInteger(latest.step)) {
+            if (stage.step < latest.step) return;
+            for (let step = latest.step + 1; step < stage.step && step < 4; step++) enqueue(passedStage(step));
+        }
+        enqueue(stage);
+    }
+    function enqueue(stage) {
         const queued = stageQueue.find(s => s.title === stage.title);
         if (queued) Object.assign(queued, stage);
         else if (!stageQueue.length && shownFor() >= stageMinimumMs) showStage(stage);
@@ -523,8 +559,8 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
             if (sha(candidate) && uuid(operation)) joinUpdate(candidate, operation, auto === true);
             else considerInstall();
         } catch (error) {
-            // A replaced runtime no longer knows this page's grant.
-            if (error.status === 403) { void followRestart(); coordination = false; }
+            // A replaced runtime no longer knows this page's grant; an unchanged one retired it.
+            if (error.status === 403) { coordination = false; void renewPage(); }
             wait = 1500;
         } finally {
             if (peerWatch === controller) peerWatch = null;
@@ -742,6 +778,14 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
             expected = data; restoredReceipt = true;
         }
     } catch { storageAvailable = false; }
+    // A Check refused because this page's grant had lapsed runs once in the reloaded page.
+    try {
+        const renewal = JSON.parse(sessionStorage.getItem(renewalKey) ?? "null");
+        if (renewal?.check === true && Date.now() - renewal.at < 60000) {
+            checkAfterRenewal = true;
+            sessionStorage.setItem(renewalKey, JSON.stringify({ at: renewal.at, check: false }));
+        }
+    } catch { /* no pending Check */ }
     if (expected) void recover();
     else {
         if (dialog.open) dialog.close();

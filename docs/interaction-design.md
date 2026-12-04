@@ -1189,9 +1189,14 @@ update result and the time of the last successful check when known.
   color, at least 3:1 on every palette). It fills a little more at each stage
   while a light travels around the outline; reduced motion keeps the fill
   without the travelling light. A quiet list beneath names the five steps:
-  Prepare, Install, Restart, Reconnect and Check.
+  Prepare, Install, Restart, Reconnect and Check, in five equal cells sized to
+  the longest name. The current step's tint fills its cell without a heavier
+  weight, so the row never shifts as the update moves on. Narrow screens wrap
+  the steps three over two, centered.
 - Each stage stays on screen for at least three seconds, even when WIRE has
-  already moved on, so none flashes by. After the new version is confirmed,
+  already moved on, so none flashes by. Steps never jump: a restart that
+  finishes between two reads still shows **Restarting WIRE** before the next
+  stage. After the new version is confirmed,
   **WIRE v… is ready** shows for three seconds before the page returns.
   If the restart can't be confirmed, show the reason and recovery action in
   full.
