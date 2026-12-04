@@ -251,7 +251,7 @@ test("the WIRE panel's Analyze page, cards and last-clicked card resolve 'this c
     const evidence = { cards: async records => { read.push(records); return records.map(record => ({ record, ...summaries[record] })); } };
     const view = createCurrentView({ evidence, findWire: async () => ({ origin: "http://127.0.0.1:4000" }) });
     assert.equal((await view.describe()).open, false);
-    assert.match((await view.describe()).note, /Don't look for it outside WIRE/);
+    assert.match((await view.describe()).note, /Don't ask for a link, and don't look for it outside WIRE/);
     // WIRE shows Analyze at "/" with parameters the agent never produces; the page still counts.
     view.update("/?range=custom&from=2026-12-03&to=2026-12-03&chart=time&privateView=required", null, { cards: [other, BOOKMARK, "../x"] });
     let seen = await view.describe();

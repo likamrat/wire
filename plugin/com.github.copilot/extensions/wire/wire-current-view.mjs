@@ -19,7 +19,7 @@ export function createCurrentView({ evidence, findWire, now = () => new Date() }
         // "This card": the interaction open in the reader, else the card the user last clicked or
         // focused, else the one card on screen with problems; several become a choice list.
         async describe() {
-            if (!current) return { open: false, note: "The WIRE panel hasn't reported a page in this conversation, so WIRE can't tell which card the user means. Say so plainly and offer to find it with wire_find_failures by date or tool. Don't look for it outside WIRE." };
+            if (!current) return { open: false, note: "The WIRE panel hasn't reported a page in this conversation, so WIRE can't tell which card the user means. Say so plainly, then find it in WIRE: if the user gave a date or time, use wire_find_failures for that day and match the card's time (recorded); otherwise ask for the card's date and time. Don't ask for a link, and don't look for it outside WIRE." };
             const wire = await findWire().catch(() => null);
             const page = current.view.slice(1).split("?")[0];
             const result = { open: true, page: PAGE_NAMES[page] ?? page, view: current.view, ...(wire && { url: `${wire.origin}${current.view}` }), reportedAt: current.at };

@@ -102,6 +102,15 @@ function totals(value) {
 
 function newestFirst(a, b) { return String(b.startedAt ?? "").localeCompare(String(a.startedAt ?? "")); }
 
+// The time a WIRE card shows ("Recorded Dec 3, 2:54 PM"): the message's own time, else its first
+// timed call, so the agent names a card the way the user sees it.
+function cardTime(snapshot, scenario, own) {
+    const starts = own.map(call => call.startedAt).filter(Boolean).sort();
+    const when = [scenario.userPrompt?.sourceTimestamp, starts[0], scenario.capturedAt].find(value => value && !Number.isNaN(Date.parse(value))) ?? null;
+    const { timeZone, locale } = snapshot.context;
+    return { recordedAt: when, recorded: when ? new Intl.DateTimeFormat(locale, { timeZone, month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(when)) : null };
+}
+
 // Drops WIRE's internal row identifier lists, which are long and meaningless to a reader.
 const HIDDEN = new Set(["rowIds", "drilldownIds", "issueRowIds", "members", "scenarioIds", "memberIds", "callIds"]);
 function strip(value) {
@@ -270,18 +279,14 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         async cards(records) {
             if (!records.length) return [];
             const snapshot = await read();
-            const all = calls(snapshot), { timeZone, locale } = snapshot.context;
-            const label = value => value ? new Intl.DateTimeFormat(locale, { timeZone, month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(value)) : null;
+            const all = calls(snapshot);
             return records.map(record => {
                 const scenario = snapshot.data.scenarios?.find(item => item.interactionBookmark === record);
                 if (!scenario) return { record, found: false };
                 const own = all.filter(call => call.interactionId === scenario.scenarioId);
                 const problems = own.filter(call => ["failure", "partial", "transport"].includes(call.outcome));
-                // The time the card shows: the message's own time, else its first timed call.
-                const starts = own.map(call => call.startedAt).filter(Boolean).sort();
-                const when = [scenario.userPrompt?.sourceTimestamp, starts[0], scenario.capturedAt].find(value => value && !Number.isNaN(Date.parse(value))) ?? null;
                 return {
-                    record, interactionId: scenario.scenarioId, recordedAt: when, recorded: label(when),
+                    record, interactionId: scenario.scenarioId, ...cardTime(snapshot, scenario, own),
                     calls: own.length, failed: own.filter(call => call.outcome === "failure").length, problems: problems.length,
                     problemTools: [...new Set(problems.map(call => call.tool).filter(Boolean))],
                     wireView: views.request(record),
@@ -292,15 +297,16 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         async getInteraction({ interactionId, record }) {
             const snapshot = await read();
             const scenario = scenarioOf(snapshot, interactionId, record);
-            const id = scenario.scenarioId;
+            const id = scenario.scenarioId, own = calls(snapshot).filter(call => call.interactionId === id);
             return {
                 interactionId: id,
-                recordedAt: scenario.capturedAt ?? null,
+                ...cardTime(snapshot, scenario, own),
+                capturedAt: scenario.capturedAt ?? null,
                 sourceHost: scenario.sourceHost ?? null,
                 evidenceLayer: scenario.evidenceLayer ?? null,
                 coverageNote: scenario.coverageNote ?? null,
                 promptAvailable: Boolean(scenario.userPrompt?.text),
-                calls: calls(snapshot).filter(call => call.interactionId === id),
+                calls: own,
                 evidenceUrl: evidenceUrl(snapshot.origin, scenario),
             };
         },
