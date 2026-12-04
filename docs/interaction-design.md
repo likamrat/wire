@@ -1189,17 +1189,18 @@ update result and the time of the last successful check when known.
   color, at least 3:1 on every palette). It fills a little more at each stage
   while a light travels around the outline; reduced motion keeps the fill
   without the travelling light. A quiet list beneath names the five steps:
-  Prepare, Install, Restart, Reconnect and Check, in five equal cells sized to
-  the longest name. The current step's tint fills its cell without a heavier
-  weight, so the row never shifts as the update moves on. Narrow screens wrap
-  the steps three over two, centered.
-- Each stage stays on screen for at least three seconds, even when WIRE has
-  already moved on, so none flashes by. Steps never jump: a restart that
-  finishes between two reads still shows **Restarting WIRE** before the next
-  stage. After the new version is confirmed,
-  **WIRE v… is ready** shows for three seconds before the page returns.
-  If the restart can't be confirmed, show the reason and recovery action in
-  full.
+  Prepare, Install, Restart, Reconnect and Check, each sized to its name with
+  the same space between neighbours. The current step's tint doesn't change
+  its width or weight, so the row never shifts as the update moves on. Narrow
+  screens wrap the steps three over two, centered.
+- Each step stays on screen for about five seconds, even when WIRE has
+  already moved on, so they advance at one steady, readable pace. Two
+  messages in one step, such as **Reconnecting to WIRE** and **Opening WIRE**,
+  share its time, each for at least 2.5 seconds. Steps never jump: a restart
+  that finishes between two reads still shows **Restarting WIRE** before the
+  next stage. After the new version is confirmed, **WIRE v… is ready** also
+  shows for about five seconds before the page returns. If the restart can't
+  be confirmed, show the reason and recovery action in full.
 - After the restarted page verifies the build, show the confirmed version on
   the usual notice surface. Only the small circled check uses the success
   color. Keep Dismiss accessible.

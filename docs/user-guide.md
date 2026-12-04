@@ -1216,7 +1216,7 @@ take a few minutes." or to say that your saved activity, reports and settings
 don't change, so you can see WIRE is still working. It never shows a
 percentage. The WIRE mark fills a little more at each step, and the steps
 beneath it (Prepare, Install, Restart, Reconnect, Check) show where the update
-is. Each message stays at least three seconds so you can read it, and no step
+is. Each step stays about five seconds so you can read it, and no step
 is skipped, even when WIRE restarts in a second. **WIRE
 v… is ready** appears briefly before WIRE returns. If you choose **Update and
 restart** while WIRE is still checking for updates, the update starts as soon
