@@ -241,7 +241,14 @@ On an Analyze card:
   the card quotes it with its code, says what it means (for example, Work IQ
   stopped waiting for a slow service) and what you can do, which is usually to
   ask Copilot again in that chat. If WIRE doesn't recognize the error, it says
-  so and keeps Work IQ's words. If no reason was saved, the card says so.
+  so and keeps Work IQ's words. If Copilot couldn't deliver the call to Work IQ
+  at all, for example because the connector's address answered **HTTP 404 Not
+  Found**, the card quotes Copilot instead and says Work IQ never ran the call.
+  If no reason was saved, the card says so. When an earlier WIRE saved a
+  failure without reading its reason, collection reads that call's error again
+  from the chat's history after you update, once, and the card then shows it;
+  you don't need to do anything. If the chat's history is gone, the card keeps
+  saying the reason wasn't saved.
 - **Returned entry 2 · HTTP 400** opens that particular result, not the first
   error or another entry with the same status.
 

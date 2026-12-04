@@ -259,6 +259,9 @@ test("a failed call's recorded reason says what happened, what it means and what
         ...call("proxy", "fetch", 5, 333, "McpError: MCP error 1004: Connector proxy unavailable"),
         { id: "prompt-2", type: "user.message", timestamp: at(10), data: { content: "Summarize the invented launch notes." } },
         ...call("novel", "ask", 11, 1200, "McpError: MCP error 1099: Invented new condition"),
+        { id: "prompt-3", type: "user.message", timestamp: at(14), data: { content: "Open the invented roadmap." } },
+        ...call("unreached", "fetch", 15, 400, "MCP request failed: Transport send error: Client error: HTTP 404 Not Found: "
+            + JSON.stringify({ message: "Not Found", documentation_url: "https://docs.example.invalid/rest", status: "404" })),
     ];
     const ids = new Set(events.filter(e => e.type === "tool.execution_start").map(e => e.id)), servers = managedErrorServers(events, [], ids);
     const retained = events.map(e => retainEvent(e, {}, { managedWorkIqEventIds: ids, managedErrorServers: servers }));
@@ -279,6 +282,10 @@ test("a failed call's recorded reason says what happened, what it means and what
     await expect(novel).toContainText("Call #1 · workiq-ask failed.");
     await expect(novel).toContainText("Work IQ reported “Invented new condition” (MCP error 1099). WIRE doesn’t recognize this error, so it can’t say more about the cause.");
     await expect(novel).toContainText("The full error is in Call details.");
+    // As on a real Dec 1 chat: Copilot's MCP client couldn't deliver the call, so Copilot is named as the reporter, not Work IQ.
+    const unreached = page.locator("#activityList article").filter({ hasText: "Open the invented roadmap." }).locator(".problem-message");
+    await expect(unreached).toContainText("Copilot reported “MCP request failed: Transport send error: Client error: HTTP 404 Not Found”. Copilot couldn’t deliver the call to Work IQ, so Work IQ never ran it.");
+    await expect(unreached).not.toContainText("documentation_url");
     const shots = process.env.WIRE_FAILURE_SHOTS, { chooseTheme } = await import("../support/helpers.mjs");
     for (const theme of ["light", "dark"]) {
         await chooseTheme(page, theme);

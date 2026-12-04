@@ -727,7 +727,10 @@ export function createRecordedResults({ scope = () => null, screen = false } = {
             .filter(code => code != null && code !== "failure").map(String));
         const signal = evidence.messageStatus === "text-excluded" ? evidence.messageSignal : null;
         const has = pattern => pattern.test(text), code = (...names) => names.some(name => codes.has(name));
-        const kind = signal === "workiq-sign-in-required" || has(/re-?authenticat|sign[ -]?in (?:again|required)/i) || status === 401 ? "sign-in"
+        // Copilot's MCP client reported this, before Work IQ received the call: the connector's address answered an HTTP client error.
+        const delivery = diagnostic?.source === "completion-error" && /^MCP request failed: Transport send error: Client error: HTTP 4\d\d\b/.test(messages[0] ?? "");
+        const kind = delivery ? "delivery"
+            : signal === "workiq-sign-in-required" || has(/re-?authenticat|sign[ -]?in (?:again|required)/i) || status === 401 ? "sign-in"
             : signal === "access-denial" || has(/access (?:is )?denied|required permissions|not authori[sz]ed|forbidden/i) || status === 403
                 || code("AccessDenied", "accessDenied", "ErrorAccessDenied", "Authorization_RequestDenied") ? "access"
             : signal === "request-timeout" || mcp === "-32001" || has(/took too long|timed? ?out\b|deadline exceeded/i) || [408, 504].includes(status) ? "timeout"
@@ -741,7 +744,7 @@ export function createRecordedResults({ scope = () => null, screen = false } = {
             : ["response-processing-error", "retrieval-stopped-error"].includes(signal) || status === 500
                 || has(/an error occurred invoking|could not be completed|contact support|internal (?:server )?error/i)
                 || code("InternalError", "InternalServerError", "PolicyUnavailable") ? "service" : "unknown";
-        const subject = call.tool?.startsWith("workiq-") ? "Work IQ" : "The tool", it = calls === 1 ? "the call" : "the calls";
+        const subject = delivery ? "Copilot" : call.tool?.startsWith("workiq-") ? "Work IQ" : "The tool", it = calls === 1 ? "the call" : "the calls";
         // Work IQ's own words without the transport prefix; codes and statuses it doesn't already say follow in parentheses.
         const first = messages[0]?.replace(/\s+/g, " ").trim();
         const plain = first?.replace(/^MCP server ['"][^'"]*['"]:\s*/i, "").replace(/^McpError:\s*/i, "")
@@ -756,6 +759,8 @@ export function createRecordedResults({ scope = () => null, screen = false } = {
         const after = seconds ? ` after ${seconds.toLocaleString()} ${seconds === 1 ? "second" : "seconds"}` : "";
         const again = "ask Copilot again in that chat";
         const copy = {
+            delivery: [`Copilot couldn’t deliver ${it} to Work IQ, so Work IQ never ran ${calls === 1 ? "it" : "them"}. The address Copilot uses for the Work IQ connector answered with this error.`,
+                `Nothing in WIRE can resend ${it}. Check that the Work IQ connector is still set up in the Copilot app, then ${again}.`],
             "sign-in": [`${subject} needed you to sign in again when ${it} ran. That doesn’t show whether you’re signed in now.`,
                 `Sign in to Work IQ again when Copilot asks, then ${again}. WIRE can’t sign in for you.`],
             access: [`The service refused access to what ${it} asked for. The error doesn’t say which permission was missing.`,

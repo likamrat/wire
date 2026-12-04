@@ -360,6 +360,57 @@ test("after an update, ordinary collection restores a saved call from before the
     assert.equal((await app.collector.collectNow()).metrics.lastBytesRead, 0, "The chat is read again only once");
 });
 
+// As on real Dec 1-2 chats: an older decoder saved these failed calls as code "failure" with an unreadable reason.
+test("after an update, ordinary collection fills in a failed call's reason an older decoder dropped, once, and only while its history exists", async t => {
+    const now = Date.now() - 60000, at = ms => new Date(now + ms).toISOString();
+    const failed = message => ({ events: [
+        { id: "startup", type: "session.start", timestamp: at(0), data: { sessionId: sourceId, version: 1 } },
+        { id: "prompt", type: "user.message", timestamp: at(1), parentId: "startup", data: { content: "Read the invented file." } },
+        { id: "start", type: "tool.execution_start", timestamp: at(2), parentId: "prompt", data: { toolCallId: "call", toolName: "cc-invented-fetch",
+            mcpToolName: "fetch", mcpServerName: "cc-invented", mcpConfigServerName: "cc-invented", mcpTransport: "http", turnId: "turn",
+            arguments: { path: "/me/drive/items/invented" } } },
+        { id: "completion", type: "tool.execution_complete", timestamp: at(3), parentId: "start", data: { toolCallId: "call", turnId: "turn",
+            success: false, error: { message, code: "failure" } } },
+    ] });
+    const dropped = call => ({ ...call, apiResults: [],
+        failureEvidence: { version: 1, reason: "error-code-recorded", code: "failure", messageStatus: "text-excluded", messageSignal: null,
+            diagnostic: { version: 1, source: "completion-error", status: "unsupported-format", code: "failure" } },
+        resultEvidence: { version: 1, source: "sdk-result", applicationError: null, statusCode: null, contentStatus: "not-supplied", resultCount: null } });
+    const batch = "MCP server 'cc-invented': " + JSON.stringify({ results: [{ data: null, statusCode: 403,
+        error: { error: { code: "accessDenied", message: "Access denied" } } }], "@workiq.untrustedContent": "invented", sessionId: "s", requestId: "r" });
+    const transport = "MCP server 'cc-invented': MCP request failed: Transport send error: Client error: HTTP 404 Not Found: "
+        + JSON.stringify({ message: "Not Found", documentation_url: "https://docs.example.invalid/rest", status: "404" });
+    for (const [message, expected] of [
+        [batch, call => assert.deepEqual(call.apiResults.map(r => [r.statusCode, r.errorCode]), [[403, "accessDenied"]])],
+        [transport, call => assert.deepEqual(call.failureEvidence.diagnostic, { version: 1, source: "completion-error", status: "recorded", code: "failure",
+            statusCode: 404, message: "MCP request failed: Transport send error: Client error: HTTP 404 Not Found" })],
+    ]) {
+        const app = await installation(t, failed(message), { managed: true });
+        const { call: collected } = await finish(app);
+        expected(collected);
+        await app.collector.close();
+        const initial = await loadBoardState(app.context);
+        await replaceEvidence(app.context, records => ({ records: records.map(record => ({ ...record, toolCalls: record.toolCalls.map(dropped) })),
+            importCoverage: initial.importCoverage }));
+        await app.restart();
+        const { call: restored } = await finish(app);
+        assert.deepEqual(restored, collected);
+        assert.equal((await app.collector.collectNow()).metrics.lastBytesRead, 0, "The chat is read again only once");
+    }
+    // Without its history the call keeps what was saved, and the card keeps saying the reason wasn't saved.
+    const app = await installation(t, failed(batch), { managed: true });
+    await finish(app);
+    await app.collector.close();
+    const initial = await loadBoardState(app.context);
+    await replaceEvidence(app.context, records => ({ records: records.map(record => ({ ...record, toolCalls: record.toolCalls.map(dropped) })),
+        importCoverage: initial.importCoverage }));
+    const saved = (await loadBoardState(app.context)).evidence[0].toolCalls[0];
+    await fs.rm(app.file);
+    await app.restart();
+    await app.collector.collectNow();
+    assert.deepEqual((await loadBoardState(app.context)).evidence[0].toolCalls[0], saved);
+});
+
 test("Check chats for missing calls reads an app chat's saved calls past 32 MiB in continued steps", { timeout: 120000 }, async t => {
     const source = sourceEvents({ server: "cc-invented" });
     // About 35 MiB of other entries before the call, so its result lies past one step's 32 MiB.

@@ -472,6 +472,22 @@ metadata.
   nothing else from before the window is added. Results it can now use are
   recorded without **Check chats for missing calls**; nothing else changes. A
   chat over the 64 MiB history window isn't reread this way.
+- A failed Work IQ call an older decoder saved as code `failure` with an
+  unreadable reason (`unsupported-format`, no returned entries) gets its reason
+  from its own completion when the decoder learns the shape
+  (`FAILURE_REASON_READ_VERSION`). Version 1 covers session-tagged batch and
+  retrieval envelopes with added fields, and Copilot's MCP transport HTTP
+  errors (`MCP request failed: Transport send error: Client error: HTTP 4xx`),
+  where only Copilot's sentence and the status are kept and the endpoint's body
+  is checked for shape but never kept. Collection reads each collected chat
+  with such a call from its start in bounded pages across cycles, with no size
+  limit, and stops once those calls are filled. Between cycles it keeps only
+  its position and the identifying fields of starts it already matched (event
+  ID, time, tool, server and turn), never arguments or error text. The
+  completion must
+  match the saved call's start, completion, time, tool and request exactly;
+  only the call's error fields change, and only to a readable reason. A chat
+  whose history is gone keeps what was saved. No Check or Confirm is needed.
 - Installing this reader doesn't rewrite already-consumed historical
   completions.
 
