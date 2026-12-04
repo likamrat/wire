@@ -1284,7 +1284,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     function updateActiveCard() {
         const key = (fromReportCreation() ? "report:" : "request:") + workspaceState.route.request;
         // The reader reuses card link styles (e.g. Look for this result again); only links on a card mark it active.
-        for (const node of document.querySelectorAll(".request-row :is(.request-card-open,.card-evidence-link)")) {
+        for (const node of document.querySelectorAll(".request-row :is(.card-glance-open,.request-card-open,.card-evidence-link)")) {
             const active = sidebarIdentity !== null && node.closest(".request-row").dataset.viewKey === key;
             node.setAttribute("aria-expanded", String(active));
             if (node.classList.contains("card-panel-link")) labelPanelLink(node, active);
@@ -1450,7 +1450,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                         link.getAttribute("aria-label") === focus.label && link.textContent === focus.text) : [];
                 const origin = route.view === "trends" ? trendsUI.evidenceOrigin()
                     : anchor?.querySelector("[data-card-origin]") ?? (restored.length === 1 ? restored[0] : null)
-                        ?? anchor?.querySelector(".request-card-open,.request-link");
+                        ?? anchor?.querySelector(".card-glance-open,.request-card-open,.request-link");
                 if (origin?.isConnected && origin.checkVisibility()) ux.restoreFocus(origin);
                 else if ($("activityView").checkVisibility()) revealResults();
             }
@@ -7042,7 +7042,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 hide.addEventListener("click", () => { if (hide.isConnected && api.isCurrent(authority)) setCardVisibility(scenario.scenarioId); }, { signal });
             }
             const failedFirst = outcome?.key === "failure" && statusTarget;
-            const opener = open("", "activity", failedFirst ? statusTarget : target, "");
+            // One failed call opens on that call itself; several open the failed-calls view.
+            const opener = open("", failedFirst && statusTarget.call !== undefined ? "record" : "activity", failedFirst ? statusTarget : target, "");
             opener.setAttribute("aria-label", `Open interaction: ${moment.value}, ${shorten(excerpt(scenario), 80)}`
                 + (failedFirst ? `. Opens on its ${summary.failure === 1 ? "failed call" : "failed calls"}` : ""));
             row.append(ux.glanceRow({ opener, signal,

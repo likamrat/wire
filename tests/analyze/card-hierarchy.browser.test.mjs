@@ -135,26 +135,41 @@ async function shot(page, name, card) {
 const interaction = (page, id) => page.locator(`.request-row[data-view-key="request:hierarchy-${id}"]`);
 
 test("tool and target labels stay with their values without overlapping or clipping", async t => {
-    const { page } = await setup(t);
+    const data = records();
+    // Two targets on one call, so the reader's Targets list has more than one value to stack.
+    data.find(row => row.scenarioId === "hierarchy-multiple").toolCalls[0].requestArgs = { entityUrls: ["/me/drive/root/children", "/me/messages"] };
+    const { page } = await setup(t, data);
     for (const theme of ["light", "dark"]) for (const [width, size] of [[1440, 100], [375, 200]]) {
         await page.setViewportSize({ width, height: 1000 }); await chooseTheme(page, theme);
         await page.evaluate(size => { document.documentElement.style.fontSize = `${size}%`; }, size);
-        const card = interaction(page, "multiple"), facts = card.locator(".card-identities");
-        await expect(facts.getByRole("term")).toHaveText(["Source", "Recorded", "Tools", "Targets", "Prompt size", "Model tokens"]);
-        await expect(facts.getByRole("definition")).toHaveCount(6);
-        const targets = await facts.locator("[data-service]").evaluateAll(nodes => nodes.map(node => {
+        const card = interaction(page, "multiple");
+        // The row keeps where and when; the reader keeps the tools, targets, prompt size, tokens and Add to report.
+        await expect(card.locator(".card-glance-when .request-card-source")).toHaveText("GitHub Copilot app");
+        await expect(card.locator(".card-glance-when .request-card-time")).toHaveText(/Oct 10, 2026/);
+        await card.locator(".card-glance-open").press("Enter");
+        await expect(page.locator("#contextSidebar")).toBeVisible();
+        const content = page.locator("#requestContent");
+        await expect(content.locator('[data-reader-section="prompt"] .reader-interaction-time').first()).toHaveText(/Oct 10, 2026/);
+        await expect(content.locator('[data-reader-section="prompt"]').getByText(/^Prompt size: /)).toHaveCount(1);
+        await expect(content.locator('[data-reader-section="usage"]')).toHaveCount(1);
+        await expect(content.locator("[data-tool-call-id] .reader-tool-name")).toHaveText(["workiq-fetch", "workiq-fetch", "workiq-ask"]);
+        const facts = content.locator(".reader-call-services");
+        await expect(facts.getByRole("term")).toHaveText(["Targets", "Target", "Target"]);
+        await expect(facts.getByRole("definition")).toHaveCount(3);
+        const targets = await facts.first().locator("[data-service]").evaluateAll(nodes => nodes.map(node => {
             const { left, top, bottom } = node.getBoundingClientRect();
             return { left, top, bottom };
         }));
         assert.ok(targets.length >= 2 && targets.slice(1).every((r, i) =>
             Math.abs(r.left - targets[0].left) <= 1 && r.top >= targets[i].bottom - 1), "Targets form one vertical list");
-        await expect(card.getByRole("button", { name: "Add to report", exact: true })).toBeVisible();
-        await expect(card.locator(".card-identities .request-card-source")).toHaveCount(1);
+        await expect(page.locator(".reader-section-jumps").getByRole("button", { name: "Add to report", exact: true })).toBeVisible();
         const measured = await facts.locator(".card-identity-field").evaluateAll(fields => fields.map(field => {
             const label = field.querySelector("dt"), value = field.querySelector("dd");
             const css = getComputedStyle(label), actual = getComputedStyle(value);
             const a = label.getBoundingClientRect(), b = value.getBoundingClientRect();
-            return { labelWeight: css.fontWeight, valueWeight: actual.fontWeight, paper: getComputedStyle(field.closest("article")).backgroundColor,
+            let paper = "rgba(0, 0, 0, 0)";
+            for (let node = field; node && /^rgba\(0, 0, 0, 0\)$|^transparent$/.test(paper); node = node.parentElement) paper = getComputedStyle(node).backgroundColor;
+            return { labelWeight: css.fontWeight, valueWeight: actual.fontWeight, paper,
                 label: css.color, value: actual.color, separate: a.bottom <= b.top + 1 || a.right <= b.left + 1,
                 clipped: [label, value].some(n => n.scrollWidth > n.clientWidth + 1) };
         }));
@@ -165,40 +180,39 @@ test("tool and target labels stay with their values without overlapping or clipp
         }
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
         await shot(page, `interaction-${width}-${size}-${theme}`, card);
+        await page.locator("#closeContextSidebar").click();
+        await expect(page.locator("#contextSidebar")).toBeHidden();
     }
 });
 
-test("filtered tool links keep the exact call and complete interaction separate", async t => {
+test("a tool filter scopes the counted calls while the reader keeps the complete interaction", async t => {
     const { page, snapshot } = await setup(t);
-    const card = interaction(page, "multiple"), tools = card.locator(".card-tool-list");
+    const card = interaction(page, "multiple");
     const ids = [0, 1, 2].map(i => `call:["harbor-multiple","multiple-${i}"]`);
-    await expect(tools.getByRole("link")).toHaveText(["workiq-fetch", "workiq-ask"]);
-    await expect(tools.locator(".card-tool-count")).toHaveText(["(2 calls)"]);
-    await expect(tools.locator("[data-outcome]")).toHaveCount(0);
-    await expect(card.getByRole("link", { name: "1 tool call failed", exact: true })).toBeVisible();
+    await expect(card.locator(".card-glance-outcome .card-outcome")).toHaveText("1 of 3 tool calls failed");
+    await expect(card.locator(".card-glance-outcome a")).toHaveCount(0);
     for (const [name, rows] of [["workiq-fetch", ids.slice(0, 2)], ["workiq-ask", ids.slice(2)]]) {
         await selectActivityOption(page, "toolFilter", name); await closeAnalyzeFilters(page);
-        await expect(tools.getByRole("link")).toHaveText([name]);
-        await expect(card.locator(".request-card-count")).toHaveText(`${rows.length} of 3 Work IQ tool calls ${rows.length === 1 ? "matches" : "match"} this view`);
         await expect.poll(() => snapshot().analytics.rows.filter(row => row.scenarioId === "hierarchy-multiple").map(row => row.id).sort()).toEqual(rows);
         assert.deepEqual(snapshot().requestActivity.tool.filter(row => row.scenarioId === "hierarchy-multiple").map(row => row.id).sort(), ids);
     }
-    const link = tools.getByRole("link", { name: "workiq-ask: open call", exact: true });
-    await link.scrollIntoViewIfNeeded(); await link.focus();
-    await expect(page.getByRole("tooltip")).toContainText("Asks Copilot or a selected agent");
-    await page.keyboard.press("Escape"); await expect(page.getByRole("tooltip")).toBeHidden();
     await expect(page.locator("#contextSidebar")).toBeHidden();
-    const before = await link.boundingBox(), url = page.url();
-    await link.press("Enter");
-    const selected = page.locator('[data-tool-call-id="multiple-2"]');
-    await expect(selected).toBeFocused(); await expect(selected).toHaveAttribute("data-action-id", ids[2]);
-    await expect(selected).toContainText("1.2 s");
+    const open = card.locator(".card-glance-open");
+    await open.scrollIntoViewIfNeeded(); await open.focus();
+    const before = await card.boundingBox(), url = page.url();
+    await open.press("Enter");
+    // The reader lists every call of the interaction and marks the ones the workiq-ask filter leaves out.
     await expect(page.locator(".reader-call-row")).toHaveCount(3);
+    await expect(page.locator("#requestContent [data-tool-call-id] .reader-tool-name")).toHaveText(["workiq-fetch", "workiq-fetch", "workiq-ask"]);
     await expect(page.locator('.reader-call-row .action-context').filter({ hasText: "Outside current view" })).toHaveCount(2);
-    await page.goBack(); await expect(link).toBeFocused();
+    const selected = page.locator('[data-tool-call-id="multiple-2"]');
+    await expect(selected).toHaveAttribute("data-action-id", ids[2]);
+    await expect(selected).not.toContainText("Outside current view");
+    await expect(selected).toContainText("1.2 s");
+    await expect(page.locator(".reader-section-jumps").getByRole("button", { name: "Add to report", exact: true })).toBeVisible();
+    await page.goBack(); await expect(open).toBeFocused();
     assert.equal(page.url(), url);
-    await expect.poll(async () => Math.abs((await link.boundingBox()).y - before.y)).toBeLessThan(3);
-    await expect(card.getByRole("button", { name: "Add to report", exact: true })).toBeVisible();
+    await expect.poll(async () => Math.abs((await card.boundingBox()).y - before.y)).toBeLessThan(3);
 });
 
 test("reader Source keeps recorded, conflicting, missing and tool-only models distinct", async t => {
@@ -206,9 +220,9 @@ test("reader Source keeps recorded, conflicting, missing and tool-only models di
     for (const [id, label, value] of [["multiple", "Models", "recorded-model-a then recorded-model-b"],
         ["retry", "Model", "recorded-model-a"], ["archive", "Model", "Not verified (tool metadata only)"],
         ["missing", "Model", "Not recorded"], ["conflicting", "Model", "Conflicting records"]]) {
-        const card = interaction(page, id);
-        await expect(card.locator(".card-tool-list")).not.toContainText(/recorded-model|tool-hint/);
-        await card.locator(".request-card-open").click();
+        const card = interaction(page, id), open = card.locator(".card-glance-open");
+        await expect(card).not.toContainText(/recorded-model|tool-hint/);
+        await open.press("Enter");
         const source = page.locator('[data-reader-section="source"]');
         await source.getByRole("button", { name: "Source details", exact: true }).click();
         const fact = name => source.getByText(name, { exact: true }).and(source.locator("dt")).locator("..").locator("dd");
@@ -225,14 +239,14 @@ test("reader Source keeps recorded, conflicting, missing and tool-only models di
         if (id === "missing") {
             await expect(fact("Chat")).toContainText("Copilot chat name not recorded");
             await expect(fact("Project")).toHaveText("No project associated");
-            await expect(card.locator(".card-identity-field:has(.request-card-time) dt")).toHaveText("Request time");
-            await expect(card.locator(".request-card-time")).toHaveText("Not recorded");
-            await expect(card).toContainText("Service target not recorded");
+            await expect(page.locator('[data-reader-section="prompt"] .reader-interaction-time').first()).toHaveText("Request time: Not recorded");
+            await expect(card.locator(".card-glance-when .request-card-time")).toHaveText("Not recorded");
+            await expect(page.locator('[data-tool-call-id="missing-0"] .reader-call-services')).toContainText("Service target not recorded");
             await expect(card).toContainText("No result recorded");
             await expect(page.locator('[data-tool-call-id="missing-0"] .reader-call-duration')).toContainText("Not recorded");
         }
         await page.locator("#closeContextSidebar").click();
-        await expect(card.locator(".request-card-open")).toBeFocused();
+        await expect(open).toBeFocused();
     }
 });
 
@@ -243,7 +257,7 @@ test("long recorded model names and full prompt text wrap without becoming marku
     for (const [theme, width, size] of [["light", 1440, 100], ["dark", 375, 200]]) {
         await page.setViewportSize({ width, height: 1000 }); await chooseTheme(page, theme);
         await page.evaluate(size => { document.documentElement.style.fontSize = `${size}%`; }, size);
-        await interaction(page, "long").locator(".request-card-open").click();
+        await interaction(page, "long").locator(".card-glance-open").press("Enter");
         await page.getByRole("navigation", { name: "In this interaction" }).getByRole("button", { name: "Prompt", exact: true }).click();
         const text = page.locator('[data-reader-section="prompt"] .full-text-content');
         assert.equal(await text.textContent(), longPrompt);
@@ -261,7 +275,7 @@ test("long recorded model names and full prompt text wrap without becoming marku
                     rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1 && rect.bottom <= bounds.bottom + 1);
             }), `${theme}/${width}: full original glyphs stay inside their reading column`);
         }
-        await page.goBack(); await expect(interaction(page, "long").locator(".request-card-open")).toBeFocused();
+        await page.goBack(); await expect(interaction(page, "long").locator(".card-glance-open")).toBeFocused();
     }
 });
 
@@ -275,7 +289,7 @@ test("the prompt reader keeps exact text, Copy and keyboard return separate from
         version: 1, reason: "error-code-recorded", code: "E_ACCESSDENIED", messageStatus: "text-excluded", messageSignal: "access-denial",
     };
     const { page } = await setup(t, data, { hasTouch: true });
-    const card = interaction(page, "long"), open = card.locator(".request-card-open");
+    const card = interaction(page, "long"), open = card.locator(".card-glance-open");
     await expect(interaction(page, "retry").locator(".full-text-toggle")).toHaveCount(0);
     await expect(interaction(page, "missing")).toContainText("Prompt text unavailable");
     await expect(interaction(page, "missing")).not.toContainText("DO_NOT_RENDER_UNAVAILABLE_TEXT");
@@ -283,8 +297,7 @@ test("the prompt reader keeps exact text, Copy and keyboard return separate from
     const route = page.url();
     const reader = page.locator('#contextSidebar [data-reader-section="prompt"]');
     const size = `${[...longPrompt].length.toLocaleString("en-US")} characters (${(Buffer.byteLength(longPrompt) / 1000).toFixed(1)} kB)`;
-    await expect(card.locator(".prompt-size-value")).toHaveText(size);
-    await expect(interaction(page, "missing").locator(".prompt-size-value")).toHaveText("Not measured");
+    await expect(card.locator(".prompt-size-value")).toHaveCount(0);
     await open.press("Enter");
     await page.getByRole("navigation", { name: "In this interaction" }).getByRole("button", { name: "Prompt", exact: true }).click();
     const original = reader.locator(".full-text-content");
@@ -307,21 +320,26 @@ test("the prompt reader keeps exact text, Copy and keyboard return separate from
     await toggle.focus(); await page.keyboard.press("Space");
     await expect(toggle).toHaveAttribute("aria-expanded", "false"); await expect(toggle).toBeFocused();
     await toggle.tap(); await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await expect(page.locator(".reader-section-jumps").getByRole("button", { name: "Add to report", exact: true })).toBeVisible();
     await page.keyboard.press("Escape"); await expect(open).toBeFocused();
     assert.equal(page.url(), route);
-    await expect(card.getByRole("button", { name: "Add to report", exact: true })).toBeVisible();
+    const missing = interaction(page, "missing").locator(".card-glance-open");
+    await missing.press("Enter");
+    await expect(reader.getByText("Prompt size: Not measured", { exact: true })).toBeVisible();
+    await page.keyboard.press("Escape"); await expect(missing).toBeFocused();
     const partial = interaction(page, "archive");
     for (const width of [1440, 375]) {
         await page.setViewportSize({ width, height: 1000 });
         await expect(partial).toContainText("Part of the prompt was retained.");
-        const link = partial.locator(".request-card-open");
-        await link.tap();
+        const link = partial.locator(".card-glance-open");
+        await partial.locator(".card-glance-prompt").tap();
         assert.equal(await original.textContent(), longPrompt);
         await page.goBack(); await expect(link).toBeFocused();
     }
-    await interaction(page, "multiple").getByRole("link", { name: "1 tool call failed", exact: true }).click();
+    await interaction(page, "multiple").locator(".card-glance-open").press("Enter");
     const failed = page.locator('[data-tool-call-id="multiple-1"]');
-    await expect(failed).toBeFocused();
+    // One failed call: the reader opens on that call itself.
+    await expect.poll(() => failed.evaluate(node => node.contains(document.activeElement))).toBe(true);
     await expect(failed).toContainText("Access was denied");
     await page.getByRole("button", { name: "Source details", exact: true }).click();
     await page.getByRole("button", { name: "Record identifiers", exact: true }).click();
@@ -362,7 +380,7 @@ test("Analyze prompt excerpts use regular Asta Sans and wrap within the card", a
     await cdp.detach();
 });
 
-test("each card names its source and recorded time in its details group, and the open reader keeps the source in view", async t => {
+test("each row names its source and recorded time in its when column, and the open reader keeps the source in view", async t => {
     const data = records();
     for (const [index, origin] of [[0, "cli-windows"], [1, "cli-wsl"]]) {
         data[index].sourceSessionId = `${origin}.${data[index].sourceSessionId}`; data[index].sourceOrigin = origin;
@@ -371,32 +389,28 @@ test("each card names its source and recorded time in its details group, and the
     const cards = { retry: "GitHub Copilot CLI (Windows)", multiple: "GitHub Copilot CLI (WSL)", archive: "GitHub Copilot app" };
     const geometry = () => page.evaluate(ids => ids.map(id => {
         const card = document.querySelector(`.request-row[data-view-key="request:hierarchy-${id}"]`);
-        const body = card.querySelector(".card-reading-body").getBoundingClientRect(), details = card.querySelector(".card-reading-details").getBoundingClientRect();
-        const prompt = card.querySelector(".card-request-context").getBoundingClientRect();
-        return { left: details.left, rightGap: body.right - details.right, below: details.top >= prompt.bottom - 1, width: details.width };
+        const when = card.querySelector(".card-glance-when").getBoundingClientRect(), prompt = card.querySelector(".card-glance-prompt").getBoundingClientRect();
+        return { left: when.left, width: when.width, beside: when.right <= prompt.left + 1, above: when.bottom <= prompt.top + 1 };
     }), Object.keys(cards));
     for (const [id, name] of Object.entries(cards)) {
-        const card = interaction(page, id);
-        await expect(card.locator(".card-metadata")).toHaveText(/^(Human|Agent|Sender unclear)/);
-        await expect(card.locator(".card-metadata .request-card-time")).toHaveCount(0);
-        const rows = card.locator(".card-identities .card-identity-field");
-        await expect(rows.nth(0).locator("dt")).toHaveText("Source");
-        await expect(rows.nth(0).locator("dd")).toHaveText(name);
+        const card = interaction(page, id), when = card.locator(".card-glance-when");
+        await expect(when.locator(".request-card-author")).toHaveText(/^(Human|Agent|Sender unclear)/);
+        await expect(when.locator(".request-card-source")).toHaveText(name);
         // The same source mark as Settings > Sources, whichever GitHub Copilot source recorded it.
-        await expect(rows.nth(0).locator('dd svg[data-lucide-icon="github"]')).toHaveCount(1);
-        await expect(rows.nth(1).locator("dt")).toHaveText("Recorded");
-        await expect(rows.nth(1).locator(".request-card-time")).toHaveText(/Oct 10, 2026/);
+        await expect(when.locator('.request-card-source svg[data-lucide-icon="github"]')).toHaveCount(1);
+        await expect(when.locator(".request-card-time")).toHaveText(/Oct 10, 2026/);
+        await expect(card.locator(".request-card-time")).toHaveCount(1);
     }
-    // One details column, the same width on every card, against the card's right edge.
+    // One when column, at the same place on every row, beside the prompt.
     const aligned = async label => {
         const values = await geometry();
-        assert.ok(values.every(value => Math.abs(value.left - values[0].left) <= 1 && value.rightGap <= 20 && !value.below), `${label}: ${JSON.stringify(values)}`);
+        assert.ok(values.every(value => Math.abs(value.left - values[0].left) <= 1 && Math.abs(value.width - values[0].width) <= 1 && value.beside), `${label}: ${JSON.stringify(values)}`);
     };
     await aligned("drawer closed");
     await shot(page, "card-source-closed", interaction(page, "retry"));
     // As in a wide window with the reader docked beside the cards.
     await page.setViewportSize({ width: 2000, height: 1000 });
-    await interaction(page, "retry").locator(".request-card-open").first().click();
+    await interaction(page, "retry").locator(".card-glance-when").click();
     const origin = page.locator("#contextSidebarOrigin");
     await expect(origin).toHaveText("GitHub Copilot CLI (Windows)");
     await expect(origin.locator('svg[data-lucide-icon="github"]')).toHaveCount(1);
@@ -404,12 +418,12 @@ test("each card names its source and recorded time in its details group, and the
     await expect(origin).toBeInViewport();
     await aligned("drawer open");
     await shot(page, "card-source-open", interaction(page, "retry"));
-    await interaction(page, "archive").locator(".request-card-open").first().click();
+    await interaction(page, "archive").locator(".card-glance-when").click();
     await expect(origin).toHaveText("GitHub Copilot app");
     await page.keyboard.press("Escape");
     await page.setViewportSize({ width: 720, height: 1000 });
     const narrow = await geometry();
-    assert.ok(narrow.every(value => value.below), `Narrow cards stack the details group under the prompt: ${JSON.stringify(narrow)}`);
+    assert.ok(narrow.every(value => value.beside || value.above), `Narrow rows keep the when column clear of the prompt: ${JSON.stringify(narrow)}`);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false);
     await shot(page, "card-source-narrow", interaction(page, "retry"));
 });
