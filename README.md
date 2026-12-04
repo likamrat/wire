@@ -9,7 +9,8 @@
 
 # Work IQ Request Explorer
 
-**Contents:** [Getting started](#getting-started) · [How WIRE fits](#how-wire-fits) ·
+**Contents:** [Getting started](#getting-started) ·
+[Use WIRE from GitHub Copilot](#use-wire-from-github-copilot) · [How WIRE fits](#how-wire-fits) ·
 [Trends](#trends) · [Reports](#reports) · [Compare](#compare) · [Guides](#guides) ·
 [Contributing](#contributing) · [Security](#security) · [License](#license)
 
@@ -97,6 +98,20 @@ or [Connect a Copilot CLI](docs/user-guide.md#connect-a-copilot-cli) to add the 
 - Saving Copilot replies needs separate approval. Review report copies before
   sharing; local masking can miss confidential information.
 
+## Use WIRE from GitHub Copilot
+
+The WIRE plugin opens WIRE beside your conversation in the GitHub Copilot app
+and adds a **WIRE** agent that answers questions using WIRE's own numbers.
+Install it from a terminal:
+
+```sh
+copilot plugin marketplace add likamrat/wire
+copilot plugin install wire@wire
+```
+
+To update it after a WIRE release, choose **Update** next to **wire** in the
+app's **Settings > Plugins**. See [Use WIRE in GitHub Copilot](docs/copilot-plugin.md).
+
 ## How WIRE fits
 
 WIRE reads recorded Work IQ activity from the **GitHub Copilot app** and the
@@ -161,6 +176,7 @@ usage. Open either period's count to see the calls it includes. See
 - [Use WIRE](docs/user-guide.md)
 - [Read Trends and inspect supporting calls](docs/user-guide.md#trends)
 - [Create and read reports](docs/reporting.md)
+- [Use WIRE in GitHub Copilot](docs/copilot-plugin.md)
 - [Develop and troubleshoot](docs/development.md)
 - [Documentation index](docs/README.md)
 
