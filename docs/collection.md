@@ -1002,6 +1002,10 @@ name or prompt wording.
 - User-profile relationships such as `/me/manager` and `/me/directReports` are
   People operations. A more specific downstream path can identify another
   service.
+- A shared-link target, `/shares/{id}/driveItem`, and its `/content`
+  (download) and `/children` (folder listing) navigations are Files
+  operations. The sharing token is withheld; other paths under a shared item
+  stay unrecognized.
 - Correcting path recognition updates live views of retained calls without
   rereading history or changing outcomes. Saved report facts and files stay
   frozen.
