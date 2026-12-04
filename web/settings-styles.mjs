@@ -15,6 +15,11 @@ export const settingsStyles = `
 #releaseNotesBody:empty{display:none}
 #releaseNotesBody h3{margin:20px 0 6px}
 #releaseNotesBody ul{padding-inline-start:1.4em}
+#releaseNotesBody strong{font-weight:var(--weight-strong)}
+#releaseNotesBody code{font-family:var(--mono);font-size:.9em}
+#releaseNotesBody a{color:var(--accent);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}
+#releaseNotesBody a:is(:hover,:active){color:var(--ink)}
+#releaseNotesBody a:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 :is(.release-reader,.app-version-card,.app-update-copy) .navigation-action{display:inline-flex;align-items:center;gap:var(--pill-gap);min-height:44px;max-width:100%;color:var(--ink);font:var(--weight-medium) var(--type-control)/var(--leading-control) var(--font);overflow-wrap:anywhere}
 :is(.release-reader,.app-version-card,.app-update-copy) .navigation-action .wire-icon{flex:none;width:var(--icon-size-small);height:var(--icon-size-small)}
 @media(forced-colors:active){:is(.release-reader,.app-version-card,.app-update-copy) .navigation-action:focus-visible::before{outline-color:Highlight}}

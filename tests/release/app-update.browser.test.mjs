@@ -172,6 +172,52 @@ test("What's new opens the offered version's notes in WIRE without installing or
     for (const theme of ["light", "dark"]) { await chooseTheme(page,theme); await capture(`${theme}-installed-missing`); }
 });
 
+test("What's new draws bold, code and links from notes the launcher saved as Markdown, and nothing else", async t => {
+    const {page,state} = await workspace(t,{offer:null});
+    // The published v0.2.8 notes exactly as GitHub returned them to the launcher (CRLF line ends).
+    const notes = (await readFile(new URL("./v0.2.8-release-notes.md", import.meta.url), "utf8")).replace(/\r?\n/g, "\r\n");
+    assert.equal(notes.length, 2368);
+    const docs = "The user guide now covers the [archived and deleted chat switches](https://github.com/likamrat/wire/blob/v0.2.7/docs/user-guide.md#archived-and-deleted-chats) in **Settings > Sources**, and `/session delete`."
+        + " Unsafe: [run](javascript:void0) ![diagram](https://example.invalid/x.png) <img src=x onerror=alert(2)> \\*\\*kept\\*\\*";
+    Object.assign(state,{installedRelease:{tag:"v0.2.8",commit:old,notes,url:"https://github.com/likamrat/wire/releases/tag/v0.2.8"}});
+    await page.goto(origin+"/settings?section=release-notes&release=v0.2.8");
+    const body = page.locator("#releaseNotesBody");
+    await expect(body.locator("h3").first()).toHaveText("Failed calls show their reason");
+    await expect(body).not.toContainText("**");
+    await expect(body.locator("h3")).toHaveText(["Failed calls show their reason", "Reloading a page with a private selection", "Create report for this chat", "Updates", "Known limits"]);
+    await expect(body.locator("strong")).toContainText(["HTTP 404 Not Found", "Open this view without the private selection", "Create report for this chat", "Check for updates",
+        "This page's update connection expired. Reload the page to check for updates; your unsaved changes are kept.", "Restart", "WIRE v0.2.8 is ready"]);
+    await expect(body.locator("li", { hasText: "HTTP 404 Not Found" })).toContainText("the connector's address answered HTTP 404 Not Found, the card now quotes Copilot");
+    const proof = process.env.WIRE_SETTINGS_GENERAL_PROOFS;
+    if (proof) await mkdir(proof, { recursive: true });
+    for (const theme of ["light", "dark"]) if (proof) { await chooseTheme(page, theme); await page.screenshot({ path: path.join(proof, `release-notes-v0.2.8-${theme}.png`), fullPage: true }); }
+    state.installedRelease.notes = docs;
+    await page.goto(origin+"/settings?section=release-notes&release=v0.2.8");
+    const link = body.getByRole("link", { name: "archived and deleted chat switches" });
+    await expect(link).toHaveAttribute("href", "https://github.com/likamrat/wire/blob/v0.2.7/docs/user-guide.md#archived-and-deleted-chats");
+    await expect(link).toHaveAttribute("target", "_blank");
+    await expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    await expect(body.locator("strong")).toHaveText("Settings > Sources");
+    await expect(body.locator("code")).toHaveText("/session delete");
+    // Only http(s) links navigate; images aren't loaded and raw HTML stays text.
+    await expect(body.locator("a")).toHaveCount(1);
+    await expect(body.locator("img")).toHaveCount(0);
+    await expect(body).toContainText("Unsafe: run diagram <img src=x onerror=alert(2)> **kept**");
+    for (const theme of ["light", "dark"]) {
+        await chooseTheme(page, theme);
+        const ratio = await paintedLabelContrast(link);
+        assert.ok(ratio >= 4.5, `${theme} link contrast ${ratio}`);
+        if (proof) await page.screenshot({ path: path.join(proof, `release-notes-links-${theme}.png`) });
+    }
+    // Notes GitHub refused still explain themselves plainly.
+    Object.assign(state.installedRelease, { notes: "", notesUnavailable: "GitHub's release check rate limit was reached (HTTP 403)." });
+    await page.goto(origin+"/settings?section=release-notes&release=v0.2.8");
+    const missing = body.locator(".problem-message");
+    await expect(missing.locator(".problem-message-what")).toHaveText("WIRE couldn't get the v0.2.8 release notes.");
+    await expect(missing).toContainText("GitHub's release check rate limit was reached (HTTP 403).");
+    await expect(missing.locator(".problem-message-next")).toHaveText("Read them on GitHub below. WIRE tries again in a few minutes.");
+});
+
 test("a first public release can follow a higher development package label without reinstalling the same commit", async t => {
     const {page,state,actions} = await workspace(t, { offer:null });
     const release = { tag:"v0.1.0", commit:next, notes:"## What's new in v0.1.0\n\nTest baseline.",

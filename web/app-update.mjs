@@ -67,6 +67,30 @@ const ready = tag => ({ title: tag ? `WIRE ${tag} is ready` : "WIRE is ready", s
 const installing = tag => ({ title: tag ? `Installing WIRE ${tag}` : "Installing the update", step: 1,
     lines: ["WIRE keeps running until it restarts.", "WIRE is downloading and building the new version on this computer.", "This can take a few minutes.", savedData],
     slow: "Still installing. Some updates take longer." });
+// Release notes are publisher-written Markdown. Inside each line, **bold**, `code` and
+// http(s) [links](…) become elements; everything else, HTML included, stays literal text.
+const inlineMark = /\\([\\`*_[\]()#+\-.!])|\*\*(?=\S)(.+?)(?<=\S)\*\*|`([^`\n]+)`|(!?)\[([^\]\n]+)\]\(([^)\s]+)\)/g;
+function inlineNotes(parent, text) {
+    let at = 0;
+    for (const match of text.matchAll(inlineMark)) {
+        const [whole, escaped, strong, code, image, label, href] = match;
+        parent.append(text.slice(at, match.index));
+        at = match.index + whole.length;
+        if (escaped) parent.append(escaped);
+        else if (strong) parent.append(inlineNotes(document.createElement("strong"), strong));
+        else if (code) parent.append(Object.assign(document.createElement("code"), { textContent: code }));
+        else {
+            let url = null;
+            try { url = new URL(href); } catch { /* shown as its label */ }
+            // Images aren't loaded; their description stands in.
+            if (image || !["http:", "https:"].includes(url?.protocol)) { parent.append(inlineNotes(document.createDocumentFragment(), label)); continue; }
+            const link = Object.assign(document.createElement("a"), { href: url.href, target: "_blank", rel: "noopener noreferrer", referrerPolicy: "no-referrer" });
+            parent.append(inlineNotes(link, label));
+        }
+    }
+    parent.append(text.slice(at));
+    return parent;
+}
 // The restart's real stage, as the runtime reports it.
 function progress(value) {
     if (!value || !["preparing", "restarting"].includes(value.phase)) return null;
@@ -158,7 +182,7 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
                     if (!bullet) list = null;
                     if (bullet && !list) { list = document.createElement("ul"); body.append(list); }
                     const node = document.createElement(bullet ? "li" : heading ? "h3" : "p");
-                    node.textContent = bullet?.[1] ?? heading?.[1] ?? line;
+                    inlineNotes(node, bullet?.[1] ?? heading?.[1] ?? line);
                     (list ?? body).append(node);
                 }
             }

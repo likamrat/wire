@@ -108,9 +108,11 @@ test("main offers each exact commit; public offers require a published tag on ma
     feed = `<feed><entry><id>tag:github.com,2008:Repository/1/v1.0.20</id><link rel="alternate" type="text/html" href="https://github.com/likamrat/wire/releases/tag/v1.0.20"/>
         <content type="html">&lt;p&gt;Wrong release.&lt;/p&gt;</content></entry>
         <entry><id>tag:github.com,2008:Repository/1/${tag}</id><link rel="alternate" type="text/html" href="https://github.com/likamrat/wire/releases/tag/${tag}"/>
-        <content type="html">&lt;h2&gt;What&amp;#39;s new in ${tag}&lt;/h2&gt;\n&lt;h3&gt;Guides&lt;/h3&gt;\n&lt;ul&gt;\n&lt;li&gt;&lt;p&gt;Turn on &lt;strong&gt;Include archived chats&lt;/strong&gt; &amp;amp; read.&lt;/p&gt;&lt;/li&gt;\n&lt;li&gt;Second &lt;code&gt;item&lt;/code&gt;&lt;/li&gt;\n&lt;/ul&gt;</content></entry></feed>`;
+        <content type="html">&lt;h2&gt;What&amp;#39;s new in ${tag}&lt;/h2&gt;\n&lt;h3&gt;Guides&lt;/h3&gt;\n&lt;ul&gt;\n&lt;li&gt;&lt;p&gt;Turn on &lt;strong&gt;Include archived chats&lt;/strong&gt; &amp;amp; read.&lt;/p&gt;&lt;/li&gt;\n&lt;li&gt;Second &lt;code&gt;item&lt;/code&gt; in the &lt;a href="https://github.com/likamrat/wire/blob/v1.0.2/docs/user-guide.md#update-wire" rel="nofollow"&gt;user &lt;strong&gt;guide&lt;/strong&gt;&lt;/a&gt;&lt;/li&gt;\n&lt;/ul&gt;</content></entry></feed>`;
     const fromFeed = await createUpdateSource({fixtureRemote:origin,channel:"release",fetcher}).checkMain(root,installed);
-    assert.equal(fromFeed.release.notes, `## What's new in ${tag}\n### Guides\n- Turn on Include archived chats & read.\n- Second item`);
+    // Bold, code and links reach the reader as Markdown; other markup is reduced to text.
+    assert.equal(fromFeed.release.notes, `## What's new in ${tag}\n### Guides\n- Turn on **Include archived chats** & read.\n`
+        + "- Second `item` in the [user **guide**](https://github.com/likamrat/wire/blob/v1.0.2/docs/user-guide.md#update-wire)");
     assert.equal(fromFeed.notesUnavailable, undefined); assert.equal(notesReads, readsBefore+3, "the rate-limited API wasn't asked");
     feed = null; limited = false;
     git(origin,"tag","-f",tag,tip);
