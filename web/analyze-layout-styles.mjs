@@ -507,8 +507,11 @@ ${breakdownContent}:has(>.percentage-tool-list):not(:has(.percentage-bar-track))
 #analyzeReturnActions:empty {display:none}
 #analyzeReturnActions #contextReturn>.button-link {min-height:44px;width:100%;max-width:13rem;white-space:normal;text-align:left}
 :is(#outcomeChart,.native-outcome-chart) .percentage-visual {position:relative}
-.percentage-total {position:absolute;inset:0 0 auto;aspect-ratio:1;display:flex;align-items:center;justify-content:center;flex-direction:column;pointer-events:none;gap:2px}
-.percentage-total-value {font-size:1.875rem;line-height:1.1;font-variant-numeric:tabular-nums;font-weight:var(--weight-strong)}
+@property --total-max {syntax:"<length>";inherits:true;initial-value:1.875rem}
+@property --total-unit-size {syntax:"<length>";inherits:true;initial-value:.875rem}
+.percentage-total {position:absolute;inset:0 0 auto;aspect-ratio:1;display:flex;align-items:center;justify-content:center;flex-direction:column;pointer-events:none;gap:2px;container-type:inline-size}
+/* The ring is the container: 40% of its width holds the figure, so seven digits with separators stay inside the hole. */
+.percentage-total-value {font-size:min(var(--total-max),calc(40cqi / var(--total-em,1.8)));line-height:1.1;white-space:nowrap;font-variant-numeric:tabular-nums;font-weight:var(--weight-strong)}
 /* The total belongs to the ring: a circular target in the hole, never a plate behind the figures. */
 .percentage-total-link {pointer-events:auto;position:relative;display:grid;place-content:center;justify-items:center;gap:inherit;min-width:44px;min-height:44px;border-radius:50%;color:var(--ink);text-decoration:none;-webkit-tap-highlight-color:transparent}
 .percentage-total:not([data-length=wide]) .percentage-total-link {width:calc(100% * 156 / 240);aspect-ratio:1}
@@ -523,11 +526,10 @@ ${breakdownContent}:has(>.percentage-tool-list):not(:has(.percentage-bar-track))
 .percentage-total-link:focus-visible::after {border:2px solid var(--focus)}
 @media(prefers-reduced-motion:reduce) {.percentage-total-link::after,.percentage-total-link :is(.percentage-total-value,.percentage-total-unit) {transition:none}}
 .percentage-total-unit {font-size:var(--type-small);line-height:var(--leading-caption);color:var(--muted)}
-.percentage-total[data-length=long] .percentage-total-value {font-size:1.25rem}
 .percentage-total[data-length=wide] {position:static;aspect-ratio:auto}
 :is(#outcomeChart,.native-outcome-chart) .percentage-visual:has(.percentage-total[data-length=wide]) {width:100%}
 :is(#outcomeChart,.native-outcome-chart) .percentage-visual:has(.percentage-total[data-length=wide])>svg {width:min(13rem,100%);display:block;margin-inline:auto}
-.percentage-total[data-length=wide] .percentage-total-value {font-size:var(--type-data-value);overflow-wrap:anywhere}
+.percentage-total[data-length=wide] .percentage-total-value {font-size:var(--type-data-value);white-space:normal;overflow-wrap:anywhere}
 .analyze-outcome-summary #outcomeChart .percentage-content.outcome-hybrid {
  --hybrid-wheel:clamp(12rem,18cqi,17.5rem);
  display:grid;grid-template-columns:minmax(0,var(--hybrid-wheel)) minmax(0,1fr);gap:clamp(16px,2.2cqi,40px);align-items:center;padding-block:4px var(--space-lg)
@@ -535,10 +537,10 @@ ${breakdownContent}:has(>.percentage-tool-list):not(:has(.percentage-bar-track))
 /* The ring frame has 16 units of unpainted edge in its 240-unit viewBox. */
 #outcomeChart .outcome-hybrid .percentage-visual {width:var(--hybrid-wheel);max-width:100%;margin:0 0 calc(-1 * var(--hybrid-wheel) / 15)}
 #outcomeChart .outcome-hybrid .percentage-total {gap:.16rem}
-#outcomeChart .outcome-hybrid .percentage-total-value {font-size:clamp(2rem,3.3cqi,3.5rem);line-height:1;letter-spacing:-.035em}
-#outcomeChart .outcome-hybrid .percentage-total[data-length=long] .percentage-total-value {font-size:clamp(1rem,2cqi,2rem)}
+#outcomeChart .outcome-hybrid .percentage-visual {--total-max:clamp(2rem,3.3cqi,3.5rem);--total-unit-size:clamp(.875rem,1.1cqi,1.1rem)}
+#outcomeChart .outcome-hybrid .percentage-total-value {line-height:1;letter-spacing:-.035em}
 #outcomeChart .outcome-hybrid .percentage-total[data-length=wide] .percentage-total-value {font-size:var(--type-data-value)}
-#outcomeChart .outcome-hybrid .percentage-total-unit {font-size:clamp(.875rem,1.1cqi,1.1rem);line-height:1.2}
+#outcomeChart .outcome-hybrid .percentage-total-unit {font-size:var(--total-unit-size);line-height:1.2}
 .outcome-distribution {min-width:0}
 .outcome-share-strip {display:flex;height:14px;margin-block-end:var(--space-md);border-radius:3px}
 .outcome-share-strip>* {position:relative;flex-basis:0;min-width:0;background:var(--chart-mark-high,var(--column-label));transition:opacity .12s ease-out}
@@ -567,7 +569,7 @@ ${breakdownContent}:has(>.percentage-tool-list):not(:has(.percentage-bar-track))
  #outcomeChart .percentage-content.outcome-hybrid .percentage-legend-row {grid-template-columns:18px minmax(0,1fr) auto;gap:4px}
  #outcomeChart .percentage-content.outcome-hybrid .percentage-value {grid-column:3;grid-row:1;justify-self:end;padding:0;font-size:1rem}
  #outcomeChart .outcome-hybrid .percentage-value>span {font-size:.9em}
- #outcomeChart .outcome-hybrid .percentage-total-value {font-size:1.7rem}
+ #outcomeChart .outcome-hybrid .percentage-visual {--total-max:1.7rem}
  #outcomeChart .outcome-hybrid .percentage-total-unit {font-size:.875rem}
  .outcome-share-strip {margin-block-end:4px}
 }
