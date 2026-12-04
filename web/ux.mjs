@@ -705,6 +705,28 @@ export function createEvidenceUX(icons, operations) {
         }
         return target;
     }
+    // One interaction as a glance row: when, who and source | the prompt | the outcome and Ask | Hide.
+    // The opener lies under the whole row; time and prompt stay selectable text, and a plain click there opens it.
+    function glanceRow({ opener, when, prompt, outcome, tail = [], signal }) {
+        const line = document.createElement("div");
+        line.className = "card-glance-row";
+        const column = (name, nodes) => {
+            const node = document.createElement("div");
+            node.className = name;
+            node.append(...nodes.filter(Boolean));
+            return node;
+        };
+        opener.classList.add("card-glance-open");
+        line.append(opener, column("card-glance-when", when), column("card-glance-prompt", prompt),
+            column("card-glance-outcome", outcome), column("card-glance-tail", tail));
+        line.addEventListener("click", event => {
+            if (event.target === opener || event.target.closest("a,button,summary,input,label,.card-glance-tail")) return;
+            const selection = window.getSelection();
+            if (selection && !selection.isCollapsed && line.contains(selection.anchorNode)) return;
+            opener.click();
+        }, { signal });
+        return line;
+    }
     function helpButton(label, text) {
         const control = document.createElement("button");
         control.type = "button";
@@ -962,7 +984,7 @@ export function createEvidenceUX(icons, operations) {
         else trigger.setAttribute("aria-label", neutralName);
     }
 
-    return { icon, operations, cardToolList, cardMetadata, cardOutcome, utility, tooltip, helpButton, copyButton, codeBlock, attachCopy, inlineCode, explainDisabled, disabledReason, hideTooltip, restoreFocus, dismissOnOutside, dismissOnFrameFocus, anchoredChoices, datesPicker, pending,     withdrawAccess, countShare, setOwnedText, removeOwnedAttribute, paintFilterEntry, problemMessage,
+    return { icon, operations, cardToolList, cardMetadata, cardOutcome, glanceRow, utility, tooltip, helpButton, copyButton, codeBlock, attachCopy, inlineCode, explainDisabled, disabledReason, hideTooltip, restoreFocus, dismissOnOutside, dismissOnFrameFocus, anchoredChoices, datesPicker, pending,     withdrawAccess, countShare, setOwnedText, removeOwnedAttribute, paintFilterEntry, problemMessage,
         destroy() {
             clearTooltip();
             observer.disconnect();

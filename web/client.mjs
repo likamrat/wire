@@ -728,7 +728,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         (prompt, scenario) => senderProblemNote("reader-sender-problem", prompt, scenario));
     const nativeActivity = assessmentFactories.createNativeActivityPresentation({
         api, ux, presentation, createReaderSections: assessmentFactories.readerSections, sourceLabel: filterState.sourceLabel,
-        excerpt: textAccess.excerpt, timing: timingPresentation, results, pagedList, activityIdentities, messageText,
+        excerpt: textAccess.excerpt, timing: timingPresentation, results, pagedList, messageText,
         capturedAt: value => time.formatMoment(value, workspaceState.scope?.timeContext || viewerTime),
     });
     const boundedContract = assessmentFactories.createBoundedNativeState();
@@ -765,7 +765,6 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     const requestContext = createRequestContext();
     const callInvestigation = createCallInvestigation(requestContext.compare);
     let detailOwner = "page";
-    const missingTokenChips = new Set();
     let collection, collectionSettings, sourceSettings, firstConnection, recorderUI, accountUI, accountProfile, microsoftProfile, collectionBusy = false, collectionReadError = "", collectionReadReason = "", connectionNeedsSnapshot = false, pollTimer, pageInactive = false;
     const privateObjectUrls = new Set();
     function privateObjectUrl(bytes) {
@@ -6899,16 +6898,18 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         }
         return calls.sort((a, b) => (a.number ?? Infinity) - (b.number ?? Infinity));
     }
-    function askAgentControl(scenario, calls, place) {
+    function askAgentControl(scenario, calls, place, { compact = false } = {}) {
         const wrap = el("span", "ask-agent");
         const button = el("button", "ask-agent-action", "Ask the WIRE agent");
         button.type = "button";
         button.prepend(ux.icon("ask-agent"));
-        const problems = calls.length === 1 ? "the problem" : `all ${count(calls.length)} problems`;
-        button.setAttribute("aria-label", `Ask the WIRE agent about ${problems} ${place}`);
+        // A card without problems asks the agent to analyze the interaction instead.
+        const subject = !calls.length ? "Ask the WIRE agent to analyze this interaction"
+            : `Ask the WIRE agent about ${calls.length === 1 ? "the problem" : `all ${count(calls.length)} problems`} ${place}`;
+        button.setAttribute("aria-label", subject);
         const status = el("span", "ask-agent-status");
         status.setAttribute("role", "status");
-        ux.tooltip(button, `Ask the WIRE agent about ${problems} ${place}. It answers in your Copilot chat.`);
+        ux.tooltip(button, `${subject}. It answers in your Copilot chat.`);
         button.addEventListener("click", async event => {
             event.preventDefault(); event.stopPropagation();
             // aria-disabled, not disabled: focus stays on the control while it sends and after.
@@ -6917,7 +6918,11 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             const result = await copilotHost.askAgent({ interactionId: scenario.scenarioId, record: scenario.interactionBookmark, calls });
             status.textContent = result.ok ? "Sent. The WIRE agent answers in your chat." : result.message || "Copilot couldn't take this request.";
             if (!result.ok) button.removeAttribute("aria-disabled");
+            // On a glance row the control itself confirms; only a failure takes a visible line under it.
+            if (compact && result.ok) button.lastChild.textContent = "Sent to your chat";
+            if (compact) status.classList.toggle("visually-hidden", result.ok);
         });
+        if (compact) status.classList.add("visually-hidden");
         wrap.append(button, status);
         return wrap;
     }
@@ -6995,6 +7000,9 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         author.dataset.promptActor = actor;
         author.prepend(ux.icon("author-" + actor));
         const full = results.summarize(fullRowsFor(scenario.scenarioId, layer));
+        // When every failure is on this card, the badge says how many of all its calls failed, so no separate count line repeats it.
+        const failedOfAll = !reportPicker && outcome?.key === "failure" && Number.isSafeInteger(full?.count) && full.failure === summary.failure
+            && summary.failure < full.count ? `${count(summary.failure)} of ${count(full.count)} tool calls failed` : null;
         const facts = el("div", "request-card-summary");
         // The author stays with the prompt; where and when the interaction was recorded join its details.
         const header = el("div", "card-metadata");
@@ -7002,44 +7010,56 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const chatState = chatStateTag(scenario.chatState);
         if (chatState) header.append(chatState);
         if (summary && full?.count !== summary.count) {
-            facts.append(el("span", "request-card-count", results.countLabel(layer, summary.count, full?.count ?? null)));
-        } else if (!reportPicker && outcome && summary[outcome.key] < summary.count) {
+            if (!(failedOfAll && summary.count === summary.failure))
+                facts.append(el("span", "request-card-count", results.countLabel(layer, summary.count, full?.count ?? null)));
+        } else if (!reportPicker && !failedOfAll && outcome && summary[outcome.key] < summary.count) {
             facts.append(el("span", "request-card-count", `${count(summary.count)} tool calls`));
         }
         if (description.hasText && ["partial", "truncated"].includes(scenario.userPrompt.status))
             facts.append(el("span", "request-card-availability", "Part of the prompt was retained."));
         if (description.hasText && description.notice) facts.append(el("span", "request-card-availability", description.notice));
+        const exception = activityCardException(layer, rows, summary);
+        const issues = layer === "tool" ? results.cardIssues(rows, fullRowsFor(scenario.scenarioId, "reported-api"), sourceCallFor) : [];
+        const origin = interactionOrigin(scenario);
+        if (!reportPicker) {
+            // Analyze reads one glance row per interaction. Problems, calls, tokens, source details and Add to report
+            // live in the reader the row opens, on the failed calls first when there are failures.
+            row.classList.add("card-glance");
+            const source = origin || sourceIdentity ? el("span", "request-card-source") : null;
+            if (origin) { source.dataset.sourceOrigin = origin; source.append(ux.icon("source-github")); }
+            source?.append(el("span", "", origin ? originName(origin) : sourceIdentity.label));
+            const cue = exception ?? (summary?.count && summary.success === summary.count ? results.labels(layer).success : null);
+            const badge = outcome ? ux.cardOutcome(failedOfAll ? { ...outcome, label: failedOfAll } : outcome)
+                : cue ? el("span", "request-card-exception", cue) : null;
+            // Inside GitHub Copilot every row with a record reference can ask the WIRE agent: about all its failed calls, or to analyze it.
+            const ask = copilotHost.available("ask-agent") && paths.validBookmark(scenario.interactionBookmark)
+                ? askAgentControl(scenario, issues.length ? problemCalls(scenario, issues) : [], "on this card", { compact: true }) : null;
+            let hide = null;
+            if (hiddenCards.available(scenario.scenarioId)) {
+                hide = el("button", "quiet");
+                hide.type = "button";
+                ux.utility(hide, "hide", "Hide this card");
+                hide.addEventListener("click", () => { if (hide.isConnected && api.isCurrent(authority)) setCardVisibility(scenario.scenarioId); }, { signal });
+            }
+            const failedFirst = outcome?.key === "failure" && statusTarget;
+            const opener = open("", "activity", failedFirst ? statusTarget : target, "");
+            opener.setAttribute("aria-label", `Open interaction: ${moment.value}, ${shorten(excerpt(scenario), 80)}`
+                + (failedFirst ? `. Opens on its ${summary.failure === 1 ? "failed call" : "failed calls"}` : ""));
+            row.append(ux.glanceRow({ opener, signal,
+                when: [el("span", "request-card-time", moment.value), author, chatState, source],
+                prompt: [actor === "unknown" ? senderProblemNote("request-card-origin-reason", scenario.userPrompt, scenario) : null,
+                    prompt, ...facts.querySelectorAll(".request-card-availability")],
+                outcome: [badge, ask], tail: [hide] }));
+            cardOwners.set(row, events);
+            return row;
+        }
         const body = el("div", "card-reading-body"), context = el("div", "card-request-context");
         const orientation = el("div", "card-orientation");
         context.append(header);
         if (!reportPicker && actor === "unknown") context.append(senderProblemNote("request-card-origin-reason", scenario.userPrompt, scenario));
-        context.append(prompt, facts, orientation);
-        function inspectGap(entry, cue) {
-            const exact = callInvestigation.firstToolCall(workspaceState.evidence.requestActivity,
-                workspaceState.evidence.scenarios, entry.rows, { ...target, layer }, workspaceState.evidence.revision,
-                row => entry.tool ? (row.tool ?? sourceCallFor(row)?.tool) === entry.tool
-                    : entry.reason ? row.serviceAssociation?.gaps.some(gap => gap.reason === entry.reason)
-                    : ux.operations.pathOperations(row, layer).some(op => op.operationRole === entry.operationRole));
-            if (!exact) return cue;
-            const link = open("", "record", exact, "card-evidence-link card-gap-link");
-            const group = entry.rows.length > 1 ? `first of ${count(entry.rows.length)} calls` : null;
-            link.setAttribute("aria-label", `${entry.label}: open ${group ?? "call"}`);
-            if (entry.description) { ux.tooltip(link, entry.description); link.setAttribute("aria-description", entry.description); }
-            link.append(cue, el("span", "card-gap-action", group ? `Open ${group}` : "Open call"), ux.icon("forward"));
-            return link;
-        }
-        function inspectTool(name) {
-            const matching = rows.filter(row => row.tool === name);
-            const exact = callInvestigation.firstToolCall(workspaceState.evidence.requestActivity,
-                workspaceState.evidence.scenarios, matching, { ...target, layer }, workspaceState.evidence.revision,
-                row => (row.tool ?? sourceCallFor(row)?.tool) === name);
-            if (!exact) return null;
-            const control = open(name, "record", exact, "card-evidence-link");
-            control.setAttribute("aria-label", `${name}: open ${matching.length === 1 ? "call" : `first of ${matching.length} calls`}`);
-            return control;
-        }
-        const identities = activityIdentities(rows, layer, layer === "tool" && !reportPicker ? { inspectGap, inspectTool } : {});
-        const origin = interactionOrigin(scenario), recorded = el("span", "request-card-time", moment.value);
+        context.append(prompt, ...facts.childElementCount ? [facts] : [], orientation);
+        const identities = activityIdentities(rows, layer, {});
+        const recorded = el("span", "request-card-time", moment.value);
         const lead = [];
         if (origin || sourceIdentity) {
             const value = el("span", "request-card-source");
@@ -7049,50 +7069,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         }
         lead.push(cardIdentity(moment.label === "Message recorded" ? "Recorded" : moment.label, recorded));
         identities.prepend(...lead);
-        if (!reportPicker && scenario.promptSize) identities.append(cardIdentity("Prompt size", promptSizeValue(scenario.promptSize)));
-        if (!reportPicker && (scenario.usage || ["copilot-app", "copilot-app-chat"].includes(scenario.sourceHost))) {
-            const u = scenario.usage, progress = !u ? scenario.usageProgress : null;
-            const writing = progress?.state === "writing", seen = progress?.state === "seen", clock = progress ? time.formatTime(progress.at, workspaceState.scope.timeContext) : "";
-            const label = u ? "" : writing ? "Response in progress" : seen ? "No count yet" : "No verified token count for this prompt";
-            // Offer a check only when the reader will show one for this prompt.
-            const offersCheck = () => !u && !progress && sourceCollection.copilotOnly && Boolean(collectionSettings?.chatLogControl(scenario)?.label);
-            const check = offersCheck();
-            const link = open(label, "usage", target, "card-evidence-link usage-chip" + (u ? "" : progress ? " usage-pending" : " usage-missing"));
-            const promptInput = u?.prompt?.input;
-            const help = u ? (typeof promptInput === "number" ? `Model tokens for this prompt\nInput is what this prompt brought into the conversation: your message, what Copilot attached and what tools returned while it worked, plus Copilot's setup when the prompt started the chat. Output is everything Copilot wrote. Select to see where they came from.`
-                : u.prompt?.reason === "call-before-unmetered" ? `Model tokens for this prompt\nThe model request just before this prompt has no token count, for example because it was cut off, so this prompt's own input can't be separated from what came before. Output is everything Copilot wrote. Select to see why.`
-                : `Model tokens for this prompt\nWIRE has no record of the model call before this prompt, so its own input can't be separated from Copilot's setup and the earlier conversation it sent again. Output is everything Copilot wrote. Select to see why.`)
-                : writing ? `Response in progress\nWIRE saw Copilot writing this response at ${clock}, when it last checked. WIRE checks its token count after the response ends.`
-                : seen ? `No count yet\nWIRE last saw Copilot writing this response at ${clock} and hasn't seen it end. There's no token count to show yet.`
-                : "No verified token count\nWIRE couldn't verify the model token total for this prompt. This is not a measured zero. Select to see why.";
-            // Say what opening the reader shows; an unlabeled arrow doesn't.
-            const next = u ? "See how these were counted" : progress ? "See details" : check ? "See why and what to check" : "See why";
-            link.setAttribute("aria-label", u ? `Model tokens: input ${typeof promptInput === "number" ? count(promptInput) : "unavailable"}, output ${count(u.tokens.output)}. ${next}`
-                : `Model tokens: ${label}. ${next}`);
-            link.setAttribute("aria-description", help);
-            const action = el("span", "usage-chip-line usage-chip-action"), actionText = el("span", "", next);
-            action.append(actionText, ux.icon("forward"));
-            // Settings can report later whether this prompt has a check; the card follows the reader.
-            if (!u && !progress) missingTokenChips.add(() => {
-                if (!link.isConnected) return false;
-                const words = offersCheck() ? "See why and what to check" : "See why";
-                setText(actionText, words); link.setAttribute("aria-label", `Model tokens: ${label}. ${words}`);
-                return true;
-            });
-            const body = el("span", "usage-chip-body");
-            if (u) {
-                const line = el("span", "usage-chip-line");
-                line.append(assessmentFactories.cardTokens(el, u));
-                body.append(line, " ", action);
-            }
-            else body.append(el("span", "usage-chip-status", label), " ", action);
-            link.replaceChildren(body);
-            ux.tooltip(link, help, { tone: "chart" });
-            const field = el("div", "card-identity-field"), items = el("dd", "card-identity-values");
-            items.append(link); field.append(el("dt", "", "Model tokens"), items); identities.append(field);
-        }
         const foot = el("div", "card-reading-actions");
-        const exception = activityCardException(layer, rows, summary);
         const exact = (row, layer) => ({ ...target, layer, call: row.id, ...(layer === "reported-api" ? { callRevision: workspaceState.evidence.revision } : {}) });
         function evidenceLink(label, destination) {
             const link = open(label, "record", destination);
@@ -7101,17 +7078,13 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             return link;
         }
         if (outcome) {
-            const link = statusTarget ? open("", "record", statusTarget)
-                : !reportPicker ? open("", "activity") : undefined;
-            if (link && !reportPicker) link.classList.add("request-card-open");
-            orientation.append(ux.cardOutcome(outcome, link));
+            const link = statusTarget ? open("", "record", statusTarget) : undefined;
+            orientation.append(ux.cardOutcome(failedOfAll ? { ...outcome, label: failedOfAll } : outcome, link));
             const action = link?.querySelector(".card-outcome-action"), n = summary[outcome.key];
             if (action) action.textContent = n === 1 ? "Open call" : `Open ${count(n)} calls`;
         }
-        const issues = layer === "tool" ? results.cardIssues(rows, fullRowsFor(scenario.scenarioId, "reported-api"), sourceCallFor) : [];
         if (issues.length) {
             const ordinals = requestContext.actionOrdinals(scenario), ordinal = r => ordinals.get(sourceCallFor(r));
-            const list = el("ul", "card-issue-list");
             function problemLine(detail, link) {
                 const line = el("div", "card-problem-line");
                 if (detail) line.append(el("span", "card-issue-detail", detail));
@@ -7119,119 +7092,113 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 return line;
             }
             const ownsBadge = group => group.rows[0].outcome === outcome?.key && group.rows.length === summary[outcome.key];
-            // The calls the chip opens become its action words, so its arrow never stands alone.
+            const callsOf = group => { const numbers = group.rows.map(ordinal); return numbers.every(Number.isSafeInteger) ? results.callGroupLabel(numbers) : null; };
+            // The calls the chip opens become its action words, so its arrow never stands alone. The rows below name the tools.
             const chipAction = orientation.querySelector("a.card-outcome .card-outcome-action");
-            const nameChip = owner => {
-                if (!chipAction) { orientation.append(owner); return; }
-                chipAction.replaceChildren("Open ", owner);
+            const nameChip = label => {
+                if (!chipAction) orientation.append(el("span", "card-issue-owner", label));
+                else chipAction.textContent = "Open " + label;
             };
-            if (outcome?.key === "failure" && !issues.some(ownsBadge)) {
-                const affected = issues.flatMap(group => group.rows).filter(row => row.outcome === "failure");
-                const numbers = affected.map(ordinal), tools = new Set(affected.map(row => row.tool).filter(Boolean));
-                if (numbers.length === summary.failure && numbers.every(Number.isSafeInteger))
-                    nameChip(el("span", "card-issue-owner", [results.callGroupLabel(numbers),
-                        tools.size === 1 ? [...tools][0] : null].filter(Boolean).join(" · ")));
-            }
-            const single = issues.length === 1 && issues[0].message ? issues[0] : null, nextSteps = [];
-            const factDay = value => new Intl.DateTimeFormat(workspaceState.scope.timeContext.locale,
-                { timeZone: workspaceState.scope.timeContext.timeZone, month: "short", day: "numeric" }).format(new Date(value));
-            const factsFor = group => group.rows.every(r => r.outcome === "failure")
-                ? results.failureFacts(scenario.failureFacts, group.rows.map(r => sourceCallFor(r)?.toolCallId), { day: factDay }) : null;
-            const factsNode = lines => { const node = el("p", "card-problem-facts"); node.textContent = lines.join(" "); return node; };
-            for (const group of issues.sort((a,b) => Number(ownsBadge(b)) - Number(ownsBadge(a))
+            const sorted = issues.sort((a,b) => Number(ownsBadge(b)) - Number(ownsBadge(a))
                 || Number(b.rows[0].outcome === "failure") - Number(a.rows[0].outcome === "failure")
-                || (ordinal(a.rows[0]) ?? Infinity) - (ordinal(b.rows[0]) ?? Infinity))) {
-                const first = group.rows[0], numbers = group.rows.map(ordinal);
-                const name = [numbers.every(Number.isSafeInteger) && results.callGroupLabel(numbers), first.tool].filter(Boolean).join(" · ");
-                const item = el("li", "request-card-cause screen-explanation");
-                const owner = el("span", "card-issue-owner", name);
-                if (ownsBadge(group)) nameChip(owner);
-                else item.append(owner);
-                item.setAttribute("aria-label", name);
-                if (group === single) continue;
-                const message = group.message?.(name);
-                if (message) {
-                    // Several calls failed for different reasons: each says why, and the next step is shared when it's the same.
-                    item.append(problemLine(message.why));
-                    const facts = factsFor(group);
-                    if (facts) item.append(factsNode(facts));
-                    nextSteps.push([item, message.next]);
-                } else if (group.detail || group.resultIssue) item.append(problemLine(
-                    group.detail && callIssueText(group.detail, group.recordedCause),
-                    group.resultIssue ? evidenceLink("Tool result", exact(first, "tool"))
-                        : group.action ? recheckChatButton(scenario, sourceCallFor(first), group.rows.length) : null));
-                if (group.resultDetail) item.append(problemLine(group.resultDetail));
-                if (!message && group.next) nextSteps.push([item, group.next]);
-                for (const entry of group.entries) {
-                    const services = entry.row.serviceAssociation?.services;
-                    const service = services?.length === 1 && services[0] !== "Unknown" ? serviceLabel(services[0]) : null;
-                    const label = entry.label + (service ? ` · ${service}` : "");
-                    const link = evidenceLink(label, exact(entry.row, "reported-api"));
-                    link.setAttribute("aria-label", `${name}, ${label}`);
-                    const block = problemLine(entry.detail, link);
-                    block.classList.add("card-entry-issue");
-                    item.append(block);
+                || (ordinal(a.rows[0]) ?? Infinity) - (ordinal(b.rows[0]) ?? Infinity));
+            const owner = sorted.find(ownsBadge);
+            if (owner && callsOf(owner)) nameChip(callsOf(owner));
+            else if (outcome?.key === "failure") {
+                const numbers = sorted.flatMap(group => group.rows).filter(row => row.outcome === "failure").map(ordinal);
+                if (numbers.length === summary.failure && numbers.every(Number.isSafeInteger)) nameChip(results.callGroupLabel(numbers));
+            }
+            // Each reason is one row led by its tool: what happened with its codes, the recorded words and one next step.
+            // Meaning, counted facts and the full next step are in the calls reader.
+            const CAP = 4;
+            const overflow = sorted.slice(CAP).filter(group => !group.action), shown = sorted.filter(group => !overflow.includes(group));
+            const rowsList = el("dl", "card-problem-rows"), steps = [];
+            const titleOf = (group, guide) => group.tone === "unknown" ? results.missingResultReason(sourceCallFor(group.rows[0]))
+                : guide?.title ?? (group.entries.length ? "Returned errors" : !group.rows.every(r => r.outcome === "failure") ? "Result error"
+                    : group.message ? "No recorded reason" : "Failed");
+            let previousTool, previousTitle;
+            for (const group of shown) {
+                const first = group.rows[0], tool = first.tool || "Tool not recorded", failed = group.rows.every(r => r.outcome === "failure");
+                const label = callsOf(group), guide = failed && !group.entries.length ? results.failureGuide(sourceCallFor(first), group.rows.length) : null;
+                const message = group.message?.(label ?? "this call");
+                const kind = titleOf(group, guide), repeated = tool === previousTool && kind === previousTitle;
+                if (tool !== previousTool) rowsList.append(el("dt", "card-problem-tool", tool));
+                previousTool = tool; previousTitle = kind;
+                const cause = el("dd", "card-problem-cause");
+                cause.dataset.problemTone = group.tone === "unknown" ? "unknown" : failed ? "failure" : "returned";
+                const what = el("p", "card-problem-what"), why = !message ? null
+                    : guide?.quote ? `${guide.subject}: “${guide.quote}”` : guide ? guide.reported : message.why;
+                // Neighbouring calls of one tool with the same outcome name it once; each keeps its call number.
+                if (!repeated) what.append(el("span", "card-problem-kind", kind));
+                const codes = (guide?.refs ?? []).filter(code => !why?.includes(code));
+                if (codes.length) {
+                    const list = el("span", "card-problem-codes");
+                    list.append(...codes.map(code => el("code", "", code)));
+                    what.append(list);
                 }
-                list.append(item);
+                // Call numbers are plain text; the card's one way into the calls is beside its outcome.
+                if (label && !ownsBadge(group)) what.append(el("span", "card-problem-calls", label));
+                cause.append(what);
+                if (why) cause.append(el("p", "card-problem-why" + (guide?.quote ? " card-problem-quote" : ""), why));
+                else if (group.detail || group.resultIssue) cause.append(problemLine(
+                    group.detail && callIssueText(group.detail, group.recordedCause),
+                    group.resultIssue ? evidenceLink("Tool result", exact(first, "tool")) : null));
+                if (group.resultDetail) cause.append(problemLine(group.resultDetail));
+                // Equal reasons in one call are said once; each returned entry keeps its own link.
+                const byText = new Map();
+                for (const entry of group.entries) byText.set(entry.detail, [...byText.get(entry.detail) ?? [], entry]);
+                for (const [detail, entries] of byText) {
+                    const block = problemLine(detail, null);
+                    block.classList.add("card-entry-issue");
+                    const links = el("span", "card-entry-links");
+                    for (const entry of entries) {
+                        const services = entry.row.serviceAssociation?.services;
+                        const service = services?.length === 1 && services[0] !== "Unknown" ? serviceLabel(services[0]) : null;
+                        const text = entry.label + (service ? ` · ${service}` : "");
+                        const link = evidenceLink(text, exact(entry.row, "reported-api"));
+                        link.setAttribute("aria-label", `${[label, tool].filter(Boolean).join(", ")}, ${text}`);
+                        links.append(link);
+                    }
+                    block.append(links);
+                    cause.append(block);
+                }
+                const next = guide?.step ?? message?.next ?? group.next ?? null;
+                if (next || group.action) steps.push([cause, next, group.action ? recheckChatButton(scenario, sourceCallFor(first), group.rows.length) : null]);
+                rowsList.append(cause);
+            }
+            const shared = new Set(steps.map(([, next]) => next));
+            if (steps.length > 1 && shared.size === 1 && steps.length === shown.length && !steps.some(([, , action]) => action)) {
+                rowsList.append(el("dt", "card-problem-more", "What you can do"), el("dd", "card-problem-cause", [...shared][0]));
+                rowsList.lastChild.classList.add("card-problem-next");
+            } else for (const [cause, next, action] of steps) {
+                if (next) cause.append(el("p", "card-problem-next", next));
+                if (action) { action.classList.add("card-problem-action"); cause.append(action); }
+            }
+            if (overflow.length) {
+                const rest = el("dd", "card-problem-cause card-problem-overflow");
+                rest.append(overflow.map(group => {
+                    const guide = group.rows.every(r => r.outcome === "failure") && !group.entries.length
+                        ? results.failureGuide(sourceCallFor(group.rows[0]), group.rows.length) : null;
+                    return `${group.rows[0].tool || "Tool not recorded"} (${[callsOf(group), titleOf(group, guide).toLowerCase()].filter(Boolean).join(", ")})`;
+                }).join(", ") + ".");
+                rowsList.append(el("dt", "card-problem-more", overflow.length === 1 ? "1 more reason" : `${count(overflow.length)} more reasons`), rest);
             }
             const feedback = el("div", "card-feedback");
-            const completion = outcome?.key === "failure" && results.runCompletion(scenario.failureFacts);
-            const run = completion ? el("p", "card-problem-run", completion) : null;
-            let problem;
-            if (single) {
-                const first = single.rows[0], numbers = single.rows.map(ordinal);
-                const name = [numbers.every(Number.isSafeInteger) && results.callGroupLabel(numbers), first.tool].filter(Boolean).join(" · ") || "This call";
-                problem = ux.problemMessage({ ...single.message(name), tone: single.tone, title: "Problem",
-                    action: single.action ? recheckChatButton(scenario, sourceCallFor(first), single.rows.length) : undefined });
-                const facts = factsFor(single);
-                if (facts) problem.querySelector(".problem-message-next").before(factsNode(facts));
-                if (run) problem.querySelector(".problem-message-what").after(run);
-            } else {
-                problem = el("div", "card-problem-area");
-                problem.append(el("h3", "card-problem-title", "Problem"), ...run ? [run] : [], list);
-                const shared = new Set(nextSteps.map(([, next]) => next));
-                if (shared.size === 1 && nextSteps.length === issues.length) problem.append(el("p", "card-problem-next", [...shared][0]));
-                // Neighbouring calls with the same next step say it once, after the last of them.
-                else nextSteps.forEach(([item, next], index) => {
-                    const following = nextSteps[index + 1];
-                    if (!(following && following[1] === next && following[0] === item.nextElementSibling)) item.append(el("p", "card-problem-next", next));
-                });
-            }
-            if (!reportPicker && copilotHost.available("ask-agent")) {
-                // One control on the Problem heading asks about every problem on this card at once.
-                const title = problem.querySelector(":scope>:is(.card-problem-title,.problem-message-what)"), head = el("div", "card-problem-head");
-                title.replaceWith(head);
-                head.append(title, askAgentControl(scenario, problemCalls(scenario, issues), "on this card"));
-            }
+            const problem = el("div", "card-problem-area");
+            if (sorted.every(group => group.tone === "unknown")) problem.dataset.problemTone = "unknown";
+            problem.append(el("h3", "card-problem-title", "Problem"), rowsList);
             orientation.replaceWith(feedback); feedback.append(orientation, problem);
         }
         if (!outcome) {
             const cue = exception ?? (summary?.count && summary.success === summary.count ? results.labels(layer).success : null);
-            if (!reportPicker) {
-                const link = open(cue ?? "View interaction", "activity", target, "request-card-open card-evidence-link request-card-exception");
-                if (cue) link.append(el("span", "card-outcome-action", "View interaction"));
-                const arrow = ux.icon("forward");
-                link.append(arrow);
-                ux.tooltip(link, "View interaction", { anchor: arrow });
-                orientation.append(link);
-            } else if (cue) foot.append(el("span", "request-card-exception", cue));
+            if (cue) foot.append(el("span", "request-card-exception", cue));
         }
-        if (reportPicker) {
-            const panel = open(full?.count ? `${count(full.count)} ${full.count === 1 ? "tool call" : "tool calls"}` : "Interaction",
-                "activity", target, "card-evidence-link request-card-open-label card-panel-link");
-            panel.prepend(ux.icon("activity-panel"), ux.icon("activity-panel-close"));
-            labelPanelLink(panel, panel.getAttribute("aria-expanded") === "true");
-            foot.append(panel);
-            body.append(context, identities); row.append(body, foot);
-        } else {
-            const details = el("div", "card-reading-details");
-            details.append(identities);
-            const named = namedRequest(scenario.scenarioId);
-            if (named) foot.append(namedDrafts.make(named.scenarioId));
-            if (hiddenCards.available(scenario.scenarioId)) foot.append(visibilityButton("Hide", "hide", () => setCardVisibility(scenario.scenarioId), "card-hide-action"));
-            if (foot.childElementCount) details.append(foot);
-            body.append(context, details); row.append(body);
-        }
+        const panel = open(full?.count ? `${count(full.count)} ${full.count === 1 ? "tool call" : "tool calls"}` : "Interaction",
+            "activity", target, "card-evidence-link request-card-open-label card-panel-link");
+        panel.prepend(ux.icon("activity-panel"), ux.icon("activity-panel-close"));
+        labelPanelLink(panel, panel.getAttribute("aria-expanded") === "true");
+        foot.append(panel);
+        body.append(context, identities); row.append(body, foot);
         cardOwners.set(row, events);
         return row;
     }
@@ -7886,7 +7853,9 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             }
         } else if (!sameScope) intro.append(el("p", "reader-scope", full
             ? `${count(rows.length)} of ${count(full.length)} ${results.unit(workspaceState.scope.layer, full.length)} match the current view. The full recorded interaction follows.`
-            : "Matching context unavailable. The retained interaction follows."));
+            : "Matching context unavailable. The retained interaction follows."));        // The card's badge counts the failures; the reader keeps WIRE's completion sentence, word for word as the WIRE agent reads it.
+        const completion = isSelected ? results.runCompletion(scenario.failureFacts) : null;
+        if (completion) intro.prepend(el("p", "reader-scope reader-failure-run", completion));
         const requestText = el("section", isSelected ? "request-original" : "request-context-prompt");
         requestText.append(readerText(scenario.userPrompt, {
             key: "request:" + scenario.scenarioId, mode: "complete", initialOpen: true, contentFirst: true, scenario,
@@ -8021,6 +7990,9 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const entryStart = entries.length;
         const ordinals = isSelected ? selectedOrdinals : requestContext.actionOrdinals(scenario);
         const canonical = fullRowsFor(scenario.scenarioId, "tool") ?? (workspaceState.scope.layer === "tool" ? rows : undefined);
+        const factsGroup = call => scenario.failureFacts?.version === 1 && call?.toolCallId
+            ? scenario.failureFacts.failures.find(entry => entry.toolCallIds.includes(call.toolCallId)) ?? null : null;
+        const factsOwners = new Map();
         for (const [toolIndex, member] of (scenario.toolCalls || []).entries()) {
             const matches = canonical?.filter(item => {
                 if (item.sourceSessionId !== scenario.sourceSessionId) return false;
@@ -8041,6 +8013,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                     render: () => el("p", "reader-empty", "The source record for this tool call could not be identified.") });
                 continue;
             }
+            const owned = row?.outcome === "failure" ? factsGroup(tool) : null;
+            if (owned && !factsOwners.has(owned)) factsOwners.set(owned, tool);
             const hasInputReferences = Array.isArray(tool.requestArgs?.fileUrls) && tool.requestArgs.fileUrls.length > 0;
             const attribution = categories.attributionReading(row ? { ...row, tool: tool.tool } : undefined, "tool", { hasInputReferences });
             entries.push({ key, actionId: row?.id, startedAt: tool.startedAt, recordKind: "tool", ordinal,
@@ -8108,14 +8082,26 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             const guide = row?.outcome === "failure" && !apiRows?.length ? results.failureGuide(tool) : null;
             if (guide) {
                 const note = el("div", "reader-call-evidence reader-failure-guide");
+                // The card's row names what happened; the reader leads with the same words before the full explanation.
+                note.append(el("p", "reader-failure-kind", guide.title));
                 if (!results.interpretation(tool, "failure").items.some(value => value.channel === "call")) {
                     const meaning = el("p", "reader-failure-meaning");
                     meaning.append(el("strong", "", "What this means:"), " ", guide.meaning);
                     note.append(meaning);
                 }
-                const facts = results.failureFacts(scenario.failureFacts, [tool.toolCallId], { day: value => new Intl.DateTimeFormat(timeContext.locale,
-                    { timeZone: timeContext.timeZone, month: "short", day: "numeric" }).format(new Date(value)) });
-                if (facts) note.append(el("p", "reader-failure-facts", facts.join(" ")));
+                // The same sentences the WIRE agent reads, once per failure group, on its first call in this reader.
+                const group = factsGroup(tool);
+                const facts = group && factsOwners.get(group) === tool ? results.failureFacts(scenario.failureFacts, group.toolCallIds,
+                    { day: value => new Intl.DateTimeFormat(timeContext.locale,
+                        { timeZone: timeContext.timeZone, month: "short", day: "numeric" }).format(new Date(value)) }) : null;
+                if (facts) {
+                    const line = el("p", "reader-failure-facts");
+                    const members = (scenario.toolCalls || []).filter(call => group.toolCallIds.includes(call.toolCallId)).map(call => ordinals.get(call));
+                    if (group.toolCallIds.length > 1 && members.length === group.toolCallIds.length && members.every(Number.isSafeInteger))
+                        line.append(el("strong", "", `${results.callGroupLabel(members)}:`), " ");
+                    line.append(el("span", "reader-failure-sentences", facts.join(" ")));
+                    note.append(line);
+                }
                 const next = el("p", "reader-next-step");
                 next.append(el("strong", "", "What you can do:"), " ", guide.next);
                 note.append(next);
@@ -10834,7 +10820,6 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         $("collectionCoveragePending").hidden = Boolean(nativeControl) || !c?.pending;
         if (collectionSettings.receive(status, publication)) {
             syncReaderChatCheck?.();
-            for (const refresh of missingTokenChips) if (!refresh()) missingTokenChips.delete(refresh);
         }
         if (sourceCollection.controlsActive) sourceSettings?.receive(status.sourceAware, publication);
         if (sourceCollection.active) {

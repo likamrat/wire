@@ -108,7 +108,7 @@ async function screenshot(page, name) {
 
 test("action details stay inside their record before the divider at every supported width and text size", { timeout: 90000 }, async t => {
     const { page, card } = await setup(t), metrics = [];
-    await card.getByRole("link", { name: "1 tool call failed" }).click();
+    await card.getByRole("link", { name: /^1 of \d+ tool calls failed/ }).click();
     await expect(actions(page)).toHaveCount(2);
     for (const theme of ["light", "dark"]) for (const width of [375, 820, 1200, 2560]) for (const scale of [1, 2]) {
         await chooseTheme(page, theme); await page.setViewportSize({ width, height: 1000 });
@@ -140,7 +140,7 @@ test("repeated tools keep exact owning details, keyboard focus and expansion thr
     const pager = page.getByRole("navigation", { name: "Analyze result pages" });
     await pager.getByRole("button", { name: "Next", exact: true }).press("Enter");
     await expect(pager).toContainText("9-9 of 9");
-    const failed = card.getByRole("link", { name: "1 tool call failed", exact: true });
+    const failed = card.getByRole("link", { name: /^1 of \d+ tool calls failed/ });
     await failed.press("Enter");
     const first = actions(page).nth(0), second = actions(page).nth(1), summary = toggle(first);
     await expect(second).toBeFocused();

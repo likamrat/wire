@@ -715,13 +715,13 @@ separate approval and a fresh verification.
   aren't a WIRE installation are never overwritten.
   Tools can pass a `view`, a WIRE page address, to open that exact page.
 - Inside the panel, WIRE runs in a frame served by the plugin. The frame tells
-  WIRE it's inside Copilot (`web/copilot-host.mjs`), so each card's **Problem**
-  heading, and the reader's failed-calls heading, offer one **Ask the WIRE agent**
-  control. Browser WIRE never gets that message and never shows the control. One
-  click sends only references (the interaction, its record reference and each
-  problem call's number, tool and call ID) to the plugin, which selects the WIRE
-  agent in the current conversation and asks it to analyze all of them in one
-  answer. WIRE
+  WIRE it's inside Copilot (`web/copilot-host.mjs`), so each Analyze row, and the reader's failed-calls heading, offer one **Ask the
+  WIRE agent** control. Browser WIRE never gets that message and never shows the
+  control. One click sends only references to the plugin: the interaction, its
+  record reference and each problem call's number, tool and call ID, or no calls
+  for a row without problems. The plugin selects the WIRE agent in the current
+  conversation and asks it to analyze all the problems in one answer, or the
+  interaction itself. WIRE
   also reports which page is open, so `wire_current_view` can resolve "this" or
   "what I'm looking at", and which cards are hidden (as opaque references). The
   plugin keeps the latest hidden list in its data folder for every conversation;

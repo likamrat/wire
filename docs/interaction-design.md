@@ -579,12 +579,30 @@ The selected subject and current measure stay visible above the date breakdown.
 
 ### Cards
 
-A fine pointer tints just the interaction under it. The surface stays still; it
-isn't a link. Its actions keep their own focus and hover cues.
+On Analyze each interaction is one glance row: time, author and source; the
+prompt's first two lines; the outcome badge with **Ask the WIRE agent** under
+it inside GitHub Copilot; and a **Hide this card** icon. The row is one link to
+the reader, so a fine pointer tints the whole row and keyboard focus rings it.
+Ask and Hide sit above that link with their own focus and hover cues.
 
-On Analyze, show the beginning of the request as a short wrapping excerpt.
-On a local interaction card the excerpt is selectable text. Choose **Prompt**
-in the reader for the full retained text and Copy. Quotes,
+- Tab reaches the row, then Ask, then Hide, then the next row.
+- The prompt excerpt is selectable text: a plain click opens the reader,
+  dragging selects. Choose **Prompt** in the reader for the full retained text
+  and Copy.
+- On a row with failures the reader opens on its failed calls, with **Show full
+  activity**. Other rows open the whole interaction.
+- **Hide this card** hides the row at once; **Undo hide** above the list brings
+  it back.
+- **Ask the WIRE agent** sends references only: on a row with failures, the
+  interaction, its record reference and every failed call's number, tool and
+  call ID; on a clean row, the interaction and its record reference with no
+  calls, asking the agent to analyze it. The control then reads **Sent to your
+  chat**; a failure to send stays visible under it with its reason.
+- Problems, calls, tokens, prompt size, source details and **Add to report**
+  are in the reader.
+
+Native conversation reads use the same row. They have no record reference, so
+they offer neither Ask nor Hide. Quotes,
 URLs and paragraphs share the same visual bound. Do not truncate the source,
 Copy, Search or report text. In the report picker, ordinary prompt text remains
 whole; a single explicitly marked quotation between two ordinary passages may
@@ -613,9 +631,10 @@ When a legacy interaction and full history refer to the same recorded call:
 
 #### Outcome links
 
-The outcome and its trailing arrow form one link to the right-hand reader. The
-arrow's tip also appears on keyboard focus. Close, Escape or Back returns to the
-link.
+On an Analyze row the outcome badge is a status, not a link; the row opens the
+reader. Close, Escape or Back returns focus to the row. In the report picker
+and the reader, the outcome and its trailing arrow form one link, and the
+arrow's tip also appears on keyboard focus.
 
 - The failed-call count opens the matching failure or set of failures, not the
   first member of a plural count.
@@ -627,10 +646,6 @@ link.
 - Under each call, a returned-entry link opens that entry in its parent call,
   even when siblings have the same status.
 - Unavailable reasons are text, not actions. Report selection is separate.
-- On an Analyze tool-call card, the operation or service-limit label and its
-  trailing arrow form one link to that call's evidence. **First of N calls**
-  opens the earliest matching call in the interaction, not the first call with a
-  known target elsewhere on the card.
 
 Keep the native links, text selection, focus return and disclosure controls
 independent. Opening the reader doesn't alter report membership.
@@ -666,8 +681,8 @@ alone doesn't need to precede a more useful result. The reader keeps both.
 The reader explains completed calls through their recorded completion evidence,
 without claiming the answer was correct or the overall task succeeded.
 
-A call WIRE saved without a completion isn't a failure. The card's Problem block
-and the call reader say what happened, why as far as the evidence goes, and
+A call WIRE saved without a completion isn't a failure. The call reader (and the
+report picker card's Problem block) say what happened, why as far as the evidence goes, and
 what the person can do, using Copilot's recorded stop or the chat's read
 counters from the last collection. When Copilot recorded that the request was
 stopped before the tool finished, the message says so, with the recorded reason
@@ -916,7 +931,7 @@ treatment and actions without shortening their contents.
 
 Distinguish named drafts from prepared previews. A named draft keeps a
 selection of interactions across restarts. Its picker belongs to **Add to
-report** on the card and reader. Deleting it requires a named confirmation;
+report** in the reader. Deleting it requires a named confirmation;
 never imply that this deletes the activity or an already saved report. A
 lost response calls for reading the draft list, not sending Delete again.
 

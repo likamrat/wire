@@ -202,8 +202,8 @@ other CLI's.
   still preserve independently verified model counts. An unidentified entry
   isn't grounds to show a subtotal.
   For a Windows or WSL interaction WIRE collected before it recognized the
-  response, open **Model tokens** on its Analyze card and choose **Check this
-  chat log**. WIRE rereads only that chat in its approved CLI folder. **Save
+  response, open it in Analyze, choose **Tokens** and then **Check this chat
+  log**. WIRE rereads only that chat in its approved CLI folder. **Save
   count** rechecks the match and fills only that interaction. Neither step
   turns on a source, changes its collection position or reads a CLI token database.
   To correct a saved call that still says it has no result, open **Settings >
@@ -851,7 +851,8 @@ hides it and retires an open check.
    remaining chats are still checked. It shows how many
    interactions in how many chats can be counted, their tokens, and how many
    can't, by reason. If the chat log itself has model token records, Settings
-   points to **Analyze > Model tokens > Check this chat log**. That is a
+   points to **Check this chat log** under **Tokens** in that interaction's
+   reader. That is a
    separate review, even when the accounting file is missing.
    If the log ends partway through an entry, WIRE skips that chat instead of
    offering a total based on the earlier entries.

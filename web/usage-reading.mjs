@@ -12,13 +12,6 @@ function tokenPair(el, input, output, { labels = ["Input", "Output"], className 
     }
     return line;
 }
-// The card's one line: the prompt's own input and its answer's output. A missing input says why in a few words.
-function cardTokens(el, u) {
-    const input = u.prompt?.input, known = typeof input === "number";
-    const inputNote = known || !u.prompt ? "" : u.prompt.reason === "call-before-unmetered"
-        ? "(the request before it has no token count)" : "(no record of the request before it)";
-    return tokenPair(el, known ? input : "unavailable", u.tokens.output, { separator: "·", inputNote });
-}
 function questionControls(doc, prefix, change, { filters = false } = {}) {
     const host = doc.createElement("div"), controls = new Map();
     host.className = "usage-question-controls";
@@ -275,5 +268,5 @@ function usageCalendar(scenarios,rows,identity,dayOf) {
     }
     return {range,days:[...days.values()].sort((a,b) => (b.date ?? "").localeCompare(a.date ?? ""))};
 }
-return { usageReading, tokenPair, cardTokens, toolTokenFields, modelShareReading, usageCalendar, usageSummary, questionControls };
+return { usageReading, tokenPair, toolTokenFields, modelShareReading, usageCalendar, usageSummary, questionControls };
 }
