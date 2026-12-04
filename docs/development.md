@@ -287,6 +287,20 @@ give v0.1.3's own older launcher the independent discovery implementation.
 
 #### Prepare a release without Actions
 
+Changes are made on feature branches and reach `main` one checked increment
+at a time. Pushing to `main` doesn't create a release. When a version is
+complete:
+
+1. Run `node scripts/prepare-plugin-release.mjs vX.Y.Z`, then commit
+   `plugin/plugin.json` and `.github/plugin/marketplace.json` to `main`.
+   `scripts/prepare-release.mjs` refuses a commit where they don't match the
+   new tag.
+2. Prepare one draft release from that exact commit, as described below.
+   While a stable draft is waiting for review, the script won't prepare another.
+3. The maintainer reviews and publishes the draft. Installations then offer
+   **Update and restart**, and Copilot's plugin **Update** installs the
+   matching plugin.
+
 Fetch official `main` and choose its exact commit. Run
 `npm run release:prepare -- --commit FULL_SHA` to print the proposed next patch
 version and notes after a stable release exists. To prepare the **first** public
@@ -730,10 +744,9 @@ Users install from the marketplace in `.github/plugin/marketplace.json`
 (`copilot plugin marketplace add likamrat/wire`, then
 `copilot plugin install wire@wire`). Its entry
 pins the plugin to a release tag, and the plugin's version matches that release,
-so Copilot's **Update** installs exactly the released plugin. For each release,
-run `node scripts/prepare-plugin-release.mjs vX.Y.Z` and commit both files to
-main before preparing the release from that commit; `scripts/prepare-release.mjs`
-refuses a commit where they don't match the new tag.
+so Copilot's **Update** installs exactly the released plugin. Both files are set
+when a version is released; see
+[Prepare a release without Actions](#prepare-a-release-without-actions).
 
 #### Use the frozen WIRE canvas adapter with a checkout
 
