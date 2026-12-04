@@ -72,13 +72,14 @@ WIRE as usual.
 - **Pick the WIRE agent.** In the Copilot app, choose **WIRE** in the agent
   picker. In the CLI, run `/agent` and choose **WIRE**, or start with
   `copilot --agent wire:wire`.
-- **Ask about a failed call.** In WIRE's reader inside the Copilot app, choose
-  **Ask the WIRE agent in chat** under a failed call. Copilot switches the
-  current conversation to the WIRE agent and asks it to debug that call. Only
-  references to the call are sent, not its text. The button appears only
-  inside Copilot, not in browser WIRE.
+- **Ask about a card's problems.** When WIRE is open in the Copilot app's
+  panel, a card with failed calls shows **Ask the WIRE agent** next to its
+  **Problem** heading. The reader has the same control above its failed calls.
+  One click switches the current conversation to the WIRE agent and asks it to
+  analyze every problem on that card in one answer. Only references to the
+  calls are sent, not their text. Browser WIRE doesn't show the control.
 
-  <img src="images/copilot-ask-agent.png" alt="A failed workiq-retrieve call in WIRE's reader: Work IQ took too long to respond, what this means and what you can do, then the Ask the WIRE agent in chat button." width="560">
+  <img src="images/copilot-ask-agent.png" alt="A WIRE card in the Copilot panel where 3 tool calls failed. Next to its Problem heading is the Ask the WIRE agent control, above the reasons for calls 1 to 3: two calls where Work IQ took too long to respond and one where a connector proxy was unavailable." width="560">
 - **Use WIRE's tools from any agent.** Another agent can call WIRE's tools,
   such as `wire_query` or `wire_find_failures`, without switching.
 
