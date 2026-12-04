@@ -37,9 +37,6 @@ After installing or updating, reload extensions in the Copilot app. If an older 
 personal extension (`~/.copilot/extensions/workiq-evidence`) is still there,
 remove that folder first so only one **WIRE** appears.
 
-In the Copilot CLI, extensions are experimental. Start the CLI with
-`--experimental`, or run `/settings experimental on` once.
-
 In WSL, install the plugin in the WSL CLI too. Its tools use the WIRE running
 on Windows, so you still have one WIRE and one set of data.
 
