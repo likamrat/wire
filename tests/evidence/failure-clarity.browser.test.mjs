@@ -66,18 +66,21 @@ test("managed error completions and typed retrieval results keep separate reason
     const page = await browser.newPage();
     await page.goto(app.runtime.url);
     const card = page.locator("#activityList article").filter({ hasText: prompt });
-    await expect(card).toContainText(messages[0]);
-    for (const message of messages.slice(1).filter(Boolean)) await expect(card).toContainText(message);
-    const returned = card.getByRole("listitem", { name: "Call #6 · workiq-retrieve", exact: true });
+    // The card shows four reasons and names the rest; the reader keeps every reason under its own call.
+    for (const message of messages.slice(0, 3)) await expect(card).toContainText(message);
+    await expect(card.locator(".card-problem-tool")).toHaveText(["workiq-search_paths", "workiq-fetch", "workiq-retrieve", "workiq-fetch"]);
+    await expect(card.locator(".card-problem-codes")).toHaveText(["LookupError0", "LookupError1", "LookupError2"]);
+    await expect(card.locator(".card-problem-overflow")).toContainText("workiq-retrieve (Call #5, unrecognized error), workiq-retrieve (Call #6, unrecognized error), workiq-retrieve (Call #7, unrecognized error).");
+    await expect(card.locator(".card-problem-area a")).toHaveCount(0);
+    await card.getByRole("link", { name: "7 tool calls failed" }).click();
+    const returned = page.locator('[data-tool-call-id="lookup-5"]');
     await expect(returned).toContainText(`Result error: ${messages[5]} (LookupError5)`);
-    await expect(returned).not.toContainText(genericInvocation.message);
-    const both = card.getByRole("listitem", { name: "Call #5 · workiq-retrieve", exact: true });
+    const both = page.locator('[data-tool-call-id="lookup-4"]');
     await expect(both).toContainText(specificInvocation.message);
     await expect(both).toContainText(`Result error: ${messages[4]} (LookupError4)`);
-    const only = card.getByRole("listitem", { name: "Call #7 · workiq-retrieve", exact: true });
+    const only = page.locator('[data-tool-call-id="lookup-6"]');
     await expect(only).toContainText(genericInvocation.message);
     await expect(only).not.toContainText("Result error:");
-    await card.getByRole("link", { name: "7 tool calls failed" }).click();
     for (const [i, tool] of tools.entries()) {
         const row = page.locator(`[data-tool-call-id="lookup-${i}"]`);
         await expect(row.locator(".reader-entry-label")).toHaveText(`Call #${i + 1}`);
@@ -139,7 +142,7 @@ test("Analyze opens each fetch's own returned error when its batch includes a se
     const page = await browser.newPage();
     await page.goto(app.runtime.url);
     const card = page.locator("#activityList article").filter({ hasText: prompt });
-    const open = card.getByRole("link", { name: "2 tool calls failed" });
+    const open = card.getByRole("link", { name: "2 of 6 tool calls failed" });
     await expect(open).toBeVisible();
     for (const { message } of errors.values()) await expect(card).toContainText(message);
     await open.press("Enter");
@@ -192,8 +195,10 @@ test("Analyze explains a generic managed retrieval error and its reader preserve
     await expect(link).toBeVisible();
     await expect(card).toContainText("Search requested");
     const reason = "Work IQ reported InternalError. The saved error doesn’t say why the search stopped.";
-    await expect(card.locator(".problem-message")).toContainText(reason);
-    await expect(card.locator(".problem-message")).toContainText("if it keeps failing, report it to Work IQ support");
+    const problem = card.locator(".card-problem-area");
+    await expect(problem.locator(".card-problem-kind")).toHaveText("Service error");
+    await expect(problem.locator(".card-problem-why")).toHaveText(reason);
+    await expect(problem).toContainText("Ask Copilot again in that chat. If it keeps failing, report it to Work IQ support.");
     await expect(card).not.toContainText("Contact support");
     await link.press("Enter");
     const row = page.locator('[data-tool-call-id="workshop-search"]');
@@ -271,19 +276,24 @@ test("a failed call's recorded reason says what happened, what it means and what
     await page.goto(app.runtime.url);
     const card = page.locator("#activityList article").filter({ hasText: "Find the invented core identity link." });
     const problem = card.locator(".card-problem-area");
-    await expect(problem).toContainText("Work IQ reported “Work IQ took too long to respond” (MCP error 1004). Work IQ stopped waiting for the service to answer after 91 seconds.");
-    await expect(problem).toContainText("after 91 seconds");
-    await expect(problem).toContainText("Work IQ reported “Connector proxy unavailable” (MCP error 1004). A service Work IQ relies on couldn’t be reached when the call ran.");
-    await expect(problem).toContainText("Nothing in WIRE can run the call again. To retry, ask Copilot again in that chat; a narrower request");
-    await expect(problem).toContainText("Nothing in WIRE can fix this. To retry, ask Copilot again in that chat later.");
+    // Each reason is one row led by its tool: what happened with its code, Work IQ's own words and one next step.
+    await expect(problem.locator(".card-problem-tool")).toHaveText(["workiq-retrieve", "workiq-ask", "workiq-fetch"]);
+    await expect(problem.locator(".card-problem-kind")).toHaveText(["Timed out", "Timed out", "Service unreachable"]);
+    await expect(problem.locator(".card-problem-codes")).toHaveText(["MCP error 1004", "MCP error 1004", "MCP error 1004"]);
+    await expect(problem.locator(".card-problem-why")).toHaveText(["Work IQ: “Work IQ took too long to respond”",
+        "Work IQ: “Work IQ took too long to respond”", "Work IQ: “Connector proxy unavailable”"]);
+    await expect(problem).toContainText("Ask Copilot again in that chat; a narrower request is more likely to finish.");
+    await expect(problem).toContainText("Ask Copilot again in that chat later.");
     await expect(problem).not.toContainText("MCP server 'cc-invented'");
-    const novel = page.locator("#activityList article").filter({ hasText: "Summarize the invented launch notes." }).locator(".problem-message");
-    await expect(novel).toContainText("Call #1 · workiq-ask failed.");
-    await expect(novel).toContainText("Work IQ reported “Invented new condition” (MCP error 1099). WIRE doesn’t recognize this error, so it can’t say more about the cause.");
+    const novel = page.locator("#activityList article").filter({ hasText: "Summarize the invented launch notes." }).locator(".card-problem-area");
+    await expect(novel.locator(".card-problem-tool")).toHaveText("workiq-ask");
+    await expect(novel.locator(".card-problem-what")).toHaveText("Unrecognized errorMCP error 1099");
+    await expect(novel.locator(".card-problem-why")).toHaveText("Work IQ: “Invented new condition”");
     await expect(novel).toContainText("The full error is in Call details.");
     // As on a real Dec 1 chat: Copilot's MCP client couldn't deliver the call, so Copilot is named as the reporter, not Work IQ.
-    const unreached = page.locator("#activityList article").filter({ hasText: "Open the invented roadmap." }).locator(".problem-message");
-    await expect(unreached).toContainText("Copilot reported “MCP request failed: Transport send error: Client error: HTTP 404 Not Found”. Copilot couldn’t deliver the call to Work IQ, so Work IQ never ran it.");
+    const unreached = page.locator("#activityList article").filter({ hasText: "Open the invented roadmap." }).locator(".card-problem-area");
+    await expect(unreached.locator(".card-problem-kind")).toHaveText("Not delivered to Work IQ");
+    await expect(unreached.locator(".card-problem-why")).toHaveText("Copilot: “MCP request failed: Transport send error: Client error: HTTP 404 Not Found”");
     await expect(unreached).not.toContainText("documentation_url");
     const shots = process.env.WIRE_FAILURE_SHOTS, { chooseTheme } = await import("../support/helpers.mjs");
     for (const theme of ["light", "dark"]) {
@@ -295,8 +305,12 @@ test("a failed call's recorded reason says what happened, what it means and what
     await card.getByRole("link", { name: /^3 tool calls failed/ }).press("Enter");
     const row = page.locator('[data-tool-call-id="slow-search"]');
     await expect(row.locator(".reader-call-summary")).toContainText("MCP error 1004: Work IQ took too long to respond");
+    await expect(row.locator(".reader-failure-kind")).toHaveText("Timed out");
     await expect(row.locator(".reader-failure-guide")).toContainText("What this means: Work IQ stopped waiting for the service to answer after 91 seconds.");
     await expect(row.locator(".reader-failure-guide")).toContainText("What you can do: Nothing in WIRE can run the call again.");
+    const proxy = page.locator('[data-tool-call-id="proxy"]');
+    await expect(proxy.locator(".reader-failure-guide")).toContainText("What this means: A service Work IQ relies on couldn’t be reached when the call ran.");
+    await expect(proxy.locator(".reader-failure-guide")).toContainText("What you can do: Nothing in WIRE can fix this. To retry, ask Copilot again in that chat later.");
     const toggle = row.locator(".reader-call-toggle");
     if (await toggle.getAttribute("aria-expanded") !== "true") await toggle.click();
     await expect(row.locator(".reader-error-message")).toContainText("MCP error 1004: Work IQ took too long to respond");

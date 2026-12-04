@@ -104,10 +104,10 @@ exact calls and returned results.
 
 ### Keep interactions in a draft
 
-1. In Analyze, choose **Add to report** on the interaction card or in its reader.
+1. In Analyze, open the interaction and choose **Add to report** in the reader.
 2. Pick a draft by name, using **Search drafts** if needed. For a new draft,
    choose **New draft**, enter a name, then choose **Create draft and add**.
-3. Check the draft name on the card. To continue in Reports, choose **Open
+3. Check the draft name on **Add to report**. To continue in Reports, choose **Open
    draft** in the confirmation. Nothing is prepared or saved, and unfinished
    work in another tab stays there.
 

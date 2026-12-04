@@ -1,5 +1,5 @@
 // Present the accepted native conversation without converting it to a GitHub interaction.
-export function createNativeActivityPresentation({ api, ux, presentation, createReaderSections, sourceLabel, excerpt, timing, results, capturedAt, pagedList, activityIdentities, messageText }) {
+export function createNativeActivityPresentation({ api, ux, presentation, createReaderSections, sourceLabel, excerpt, timing, results, capturedAt, pagedList, messageText }) {
     if (typeof api?.publicationToken !== "function" || typeof api?.isCurrent !== "function") {
         throw new TypeError("Native presentation requires the shared publication interface.");
     }
@@ -125,41 +125,31 @@ export function createNativeActivityPresentation({ api, ux, presentation, create
         if (!authorized(publication) || revision !== cardRevision) return null;
         const dateContext = dateContextLabel(contextDateBasis);
         if (dateContext && rows.length) throw new TypeError("Message-date context cannot contain measured call rows.");
-        const row = node("article", "request-row activity-card read-in-place"), action = node("a", "request-card-open recognition-row");
+        const row = node("article", "request-row activity-card read-in-place card-glance"), action = node("a");
         row.dataset.viewKey = "request:" + record.scenarioId;
         row.dataset.sourceId = record.sourceId;
-        setHref(action);
-        action.setAttribute("aria-controls", "contextSidebar");
-        action.setAttribute("aria-expanded", "false");
         const prompt = recognition(record, true);
         const origin = node("span", "request-card-author", prompt.label);
         origin.prepend(ux.icon("search-interaction"));
-        const body = node("div", "card-reading-body"), context = node("div", "card-request-context");
         const cardText = node("p", "request-card-prompt", prompt.text);
         if (prompt.formatted && messageText) messageText.preview(cardText, prompt.text);
-        action.append(cardText, ux.icon("read"));
         const summary = results.summarize(rows);
         const signals = results.entries(layer, summary) ?? [];
         const highlight = signals.find(entry => entry.key === "failure") ?? signals.find(entry => entry.key !== "success") ?? signals[0];
-        const foot = node("div", "card-reading-actions", dateContext || (rows.length
+        const status = layer === "tool" && results.toolCardOutcome(summary);
+        const note = status ? null : node("span", "request-card-exception", dateContext || (rows.length
             ? highlight ? `${highlight.count} ${highlight.label.toLowerCase()}` : "Result counts unavailable"
             : record.nativeConversation.calls.length ? "No calls match this view." : "No tool calls recorded."));
-        const header = ux.cardMetadata(origin, node("span", "request-card-time", "Captured: " + capturedAt(record.nativeConversation.observations[0]?.capture.capturedAt)),
-            node("span", "request-card-source", "Source: " + sourceLabel(record.sourceId)));
-        const orientation = node("div", "card-orientation");
-        const status = layer === "tool" && results.toolCardOutcome(summary);
-        if (status) {
-            const link = canOpenCounted ? node("a") : undefined;
-            if (link) {
-                setHref(link, true);
-                link.setAttribute("aria-controls", "contextSidebar");
-                bindOpen(link, true);
-            }
-            orientation.append(ux.cardOutcome(status, link)); foot.textContent = "";
-        }
-        context.append(header, action, orientation);
-        body.append(context);
-        if (activityIdentities) body.append(activityIdentities(rows, layer));
+        // The same glance row as recorded interactions; the row opens the reader, on the failed calls first.
+        const failedFirst = status?.key === "failure" && canOpenCounted;
+        setHref(action, failedFirst);
+        action.setAttribute("aria-controls", "contextSidebar");
+        action.setAttribute("aria-expanded", "false");
+        action.setAttribute("aria-label", `Open conversation: ${prompt.text.slice(0, 80)}`);
+        row.append(ux.glanceRow({ opener: action, signal: events.signal,
+            when: [node("span", "request-card-time", "Captured: " + capturedAt(record.nativeConversation.observations[0]?.capture.capturedAt)),
+                origin, node("span", "request-card-source", sourceLabel(record.sourceId))],
+            prompt: [cardText], outcome: [status ? ux.cardOutcome(status) : note] }));
         function bindOpen(link, completed = false) {
             link.addEventListener("click", event => {
                 if (!record || !authorized(publication) || revision !== cardRevision) { event.preventDefault(); return; }
@@ -171,9 +161,7 @@ export function createNativeActivityPresentation({ api, ux, presentation, create
                 onOpen(record.scenarioId, completed);
             }, { signal: events.signal });
         }
-        bindOpen(action);
-        row.append(body);
-        if (foot.textContent) row.append(foot);
+        bindOpen(action, failedFirst);
         cards.add(() => { events.abort(); record = null; rows = null; onOpen = null; clear(row, true); });
         return row;
     }

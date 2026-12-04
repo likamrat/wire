@@ -782,8 +782,23 @@ export function createRecordedResults({ scope = () => null, screen = false } = {
             unknown: [`WIRE doesn’t recognize this error, so it can’t say more about the cause.`,
                 `Nothing in WIRE can run ${it} again. To retry, ${again}. The full error is in Call details.`],
         }[kind];
+        // The card's row: what happened, and the one thing to try. The reader keeps the full sentences above.
+        const [title, step] = {
+            delivery: ["Not delivered to Work IQ", `Check the Work IQ connector in the Copilot app, then ${again}.`],
+            "sign-in": ["Sign-in needed", `Sign in to Work IQ when Copilot asks, then ${again}.`],
+            access: ["Access refused", "Ask the item’s owner or your administrator for access, then ask Copilot again."],
+            timeout: ["Timed out", `Ask Copilot again in that chat; a narrower request is more likely to finish.`],
+            unavailable: ["Service unreachable", `Ask Copilot again in that chat later.`],
+            "too-large": ["Too large to return", "In that chat, ask Copilot for a smaller item or part of it."],
+            throttled: ["Throttled", `Wait a few minutes, then ${again}.`],
+            "not-found": ["Not found", "Check that the item still exists, then ask Copilot again and name it precisely."],
+            invalid: ["Rejected as invalid", `Ask Copilot again in that chat, rephrased if needed.`],
+            service: ["Service error", `Ask Copilot again in that chat. If it keeps failing, report it to Work IQ support.`],
+            unknown: ["Unrecognized error", `Ask Copilot again in that chat. The full error is in Call details.`],
+        }[kind];
         const end = /[.!?]”$/.test(reported) ? "" : ".";
-        return { kind, meaning: copy[0], why: `${reported}${end} ${copy[0]}`, next: copy[1] };
+        return { kind, title, step, subject, quote: reported.startsWith(`${subject} reported “`) ? quoted : null, refs,
+            reported: reported + end, meaning: copy[0], why: `${reported}${end} ${copy[0]}`, next: copy[1] };
     }
     // Failures whose reason WIRE didn't keep, and failures whose recorded reason it can explain or at least quote.
     function failureMessage(call, name = "This call", calls = 1) {
@@ -1103,5 +1118,5 @@ export function createRecordedResults({ scope = () => null, screen = false } = {
         }
         return lines.length ? lines : null;
     }
-    return { labels, icon, selection, filterValue, summarize, valid, entries, countedExecution, toolCardOutcome, failureReason, failureGuide, runCompletion, failureFacts, missingResultKind, missingResultAction, historyCheck, checkRejection, unreadableReasons, failureMessage, recordedCallCause, diagnosticDetails, resultDetails, explainedEntries, activitySummary, callLabel, callGroupLabel, callReasonItems, cardIssues, entryCue, callOperation, returnedErrorGroups, returnedCoverage, interpretation, interpretationItems, validateInterpretation, unit, populationLabel, columnUnit, canInspect, countLabel, heading, outcomeTitle, pathText, callPaths, returnedResult, returnedEntryLabel, returnedPath, inheritsCallService, layers: Object.keys(units) };
+    return { labels, icon, selection, filterValue, summarize, valid, entries, countedExecution, toolCardOutcome, failureReason, failureGuide, runCompletion, failureFacts, missingResultKind, missingResultReason, missingResultAction, historyCheck, checkRejection, unreadableReasons, failureMessage, recordedCallCause, diagnosticDetails, resultDetails, explainedEntries, activitySummary, callLabel, callGroupLabel, callReasonItems, cardIssues, entryCue, callOperation, returnedErrorGroups, returnedCoverage, interpretation, interpretationItems, validateInterpretation, unit, populationLabel, columnUnit, canInspect, countLabel, heading, outcomeTitle, pathText, callPaths, returnedResult, returnedEntryLabel, returnedPath, inheritsCallService, layers: Object.keys(units) };
 }

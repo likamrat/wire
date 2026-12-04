@@ -136,7 +136,7 @@ See [Trends](docs/user-guide.md#trends) for the nine measures and what each coun
 
 ## Reports
 
-In Analyze, choose **Add to report** on an interaction card or in the reader to
+In Analyze, open an interaction and choose **Add to report** in the reader to
 [add it to a named draft](docs/reporting.md#keep-interactions-in-a-draft).
 To report on a pattern instead, open **Reports** and select **Errors & failures**
 under **New report**. [Read the preview](docs/reporting.md) and check its text

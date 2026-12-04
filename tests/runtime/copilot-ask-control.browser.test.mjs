@@ -77,7 +77,7 @@ test("inside Copilot, one control on a card's Problem heading and the reader hea
     const rest = await ask.evaluate(measureControlSurface);
     assert.notEqual(hovered.face, rest.face, "hover tints the face");
     assert.equal(await ask.evaluate(node => getComputedStyle(node).textDecorationLine), "none", "no underline on hover");
-    await card.getByRole("link", { name: /^3 tool calls failed/ }).focus();
+    await card.getByRole("link", { name: /^3 of 4 tool calls failed/ }).focus();
     await copilot.keyboard.press("Tab");
     await expect(ask).toBeFocused();
     const focused = await ask.evaluate(node => ({ visible: node.matches(":focus-visible"), outline: getComputedStyle(node).outlineStyle }));
@@ -111,7 +111,7 @@ test("inside Copilot, one control on a card's Problem heading and the reader hea
     layout(await onHeadingLine(), "desktop: control on the Problem heading line");
 
     // The reader's failed-calls heading has the same single control; the per-call buttons are gone.
-    await card.getByRole("link", { name: /^3 tool calls failed/ }).press("Enter");
+    await card.getByRole("link", { name: /^3 of 4 tool calls failed/ }).press("Enter");
     const reader = wire.locator('[data-tool-call-id="slow-search"]');
     await expect(reader.locator(".reader-failure-guide")).toBeVisible();
     const readerAsk = wire.locator(".reader-section-actions").getByRole("button", { name: "Ask the WIRE agent about all 3 problems on this card" });
@@ -208,17 +208,21 @@ test("the WIRE agent gets the card's own Problem sentences, word for word", { ti
     const page = await browser.newPage({ viewport: { width: 1280, height: 1000 }, reducedMotion: "reduce" });
     await page.goto(app.runtime.url);
     const card = page.locator("#activityList article").filter({ hasText: "Find the invented core identity link." });
-    await expect(card.locator(".card-problem-facts").first()).toBeVisible();
-    const shownOnCard = await card.locator(".card-problem-facts").allTextContents();
-    const run = await card.locator(".card-problem-run").textContent();
+    // The badge counts the failures; the completion sentence and each group's counted facts are in the calls reader.
+    await expect(card.locator(".card-problem-facts")).toHaveCount(0);
+    await expect(card.locator(".card-problem-run")).toHaveCount(0);
+    await card.getByRole("link", { name: /^3 of 4 tool calls failed/ }).click();
+    await expect(page.locator(".reader-failure-facts .reader-failure-sentences").first()).toBeVisible();
+    const run = await page.locator(".reader-failure-run").textContent();
+    const shownInWire = await page.locator(["slow-search", "slow-ask", "proxy"].map(id => `[data-tool-call-id="${id}"] .reader-failure-facts .reader-failure-sentences`).join(",")).allTextContents();
     const origin = app.runtime.url.replace(/\/$/, "");
     const evidence = createWireEvidence({ findWire: async () => ({ origin }) });
     const facts = (await evidence.getInteraction({ record: await card.getAttribute("data-interaction-record") })).failureFacts;
-    // The agent's sentences are the card's sentences: one formatter, no copy that can drift.
+    // The agent's sentences are WIRE's sentences: one formatter, no copy that can drift.
     assert.equal(facts.shown.completion, run);
-    assert.deepEqual(facts.shown.failures.map(entry => entry.sentences.join(" ")).filter(Boolean).sort(), shownOnCard.map(text => text.trim()).sort());
+    assert.deepEqual(facts.shown.failures.map(entry => entry.sentences.join(" ")).filter(Boolean).sort(), shownInWire.map(text => text.trim()).sort());
     // Each wording, with its verb: a recurring share, "The one other …" and "None of the other N …".
-    const all = shownOnCard.join("\n");
+    const all = shownInWire.join("\n");
     assert.match(run, /^Tool calls completed in this request: 25% \(1 of 4\)\.$/);
     assert.match(all, /Of the workiq-ask calls WIRE kept since \w+ \d+, 100% \(2 of 2\) timed out, in 2 requests/);
     assert.match(all, /The one other workiq-retrieve call WIRE kept since \w+ \d+ didn’t fail this way\./);

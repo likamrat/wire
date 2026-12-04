@@ -1365,7 +1365,7 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
         "index-call-before-prompt": "Copilot's token file dates a model call before this prompt.",
         "exchange-open": "The exchange is still open", "too-large": "The chat or its records are too large to read",
         "chat-unavailable": "The chat is no longer available", "chat-changed": "The chat changed while WIRE was checking",
-        "records-unreadable": "Copilot's records couldn't be read", "journal-receipts": "The chat log has model token records. In Analyze, open Model tokens and choose Check this chat log",
+        "records-unreadable": "Copilot's records couldn't be read", "journal-receipts": "The chat log has model token records. In Analyze, open the interaction, choose Tokens and then Check this chat log",
         "over-limit": "Beyond the 128 chats one check can read",
         "interaction-ineligible": "This interaction already has a count or is outside the approved history window.",
         "prompt-outside-window": "The prompt that started this interaction is outside the approved collection window. The chat log wasn't opened.",

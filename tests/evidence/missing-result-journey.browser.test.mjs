@@ -113,22 +113,25 @@ test("each call without a usable result says what happened, why and what to do, 
     await page.locator('#workspace[aria-busy="false"]').waitFor();
     const card = name => page.locator("#activityList article").filter({ hasText: name });
 
-    const files = card(chats.files.prompt), problemOf = node => node.locator(".problem-message");
-    // The chip's arrow follows words that say what it opens.
-    await expect(files.locator("a.card-outcome")).toContainText("Open Calls #1–2 · workiq-fetch_blob");
+    const files = card(chats.files.prompt), problemOf = node => node.locator(".card-problem-area");
+    const kindOf = node => problemOf(node).locator(".card-problem-kind");
+    // The chip's arrow follows words that say what it opens; the Problem row names the tool and what happened.
+    await expect(files.locator("a.card-outcome")).toContainText("Open Calls #1–2");
     const problem = problemOf(files);
-    await expect(problem).toContainText("WIRE doesn’t have the results of Calls #1–2 · workiq-fetch_blob.");
+    await expect(problem.locator(".card-problem-tool")).toHaveText("workiq-fetch_blob");
+    await expect(kindOf(files)).toHaveText("Result not read: in a history entry WIRE may have skipped");
     await expect(problem).toContainText("This chat’s Copilot history has 2 entries over 1 MiB, and WIRE kept no note of whether it read them when it collected that part of the chat.");
     await expect(problem).toContainText("Nothing changes until you confirm.");
     const look = files.getByRole("button", { name: "Look for these 2 results again" });
     await expect(look).toBeVisible();
     // An app chat's card names the one cause that applies, says what's possible, and offers no check that can't help.
     const tooLarge = card(chats.tooLarge.prompt), field = card(chats.field.prompt), unmatched = card(chats.unmatched.prompt);
-    await expect(problemOf(tooLarge)).toContainText("WIRE couldn’t read the result of Call #1 · workiq-fetch_blob.");
+    await expect(kindOf(tooLarge)).toHaveText("Result not read: in a history entry over 64 MiB");
     await expect(problemOf(tooLarge)).toContainText("This chat’s Copilot history has 1 entry over 64 MiB, more than WIRE reads, and the result may be in it.");
     await expect(problemOf(field)).toContainText("A large entry in this chat’s Copilot history uses a field WIRE doesn’t recognize, so WIRE didn’t read it");
     await expect(problemOf(field)).toContainText("This version of WIRE can’t recover it.");
-    await expect(problemOf(unmatched)).toContainText("WIRE couldn’t use the result of Call #1 · workiq-fetch_blob.");
+    await expect(kindOf(field)).toHaveText("Result not read: entry with a field WIRE doesn’t recognize");
+    await expect(kindOf(unmatched)).toHaveText("Result didn’t match its call");
     await expect(problemOf(unmatched)).toContainText("a result WIRE couldn’t match to its call’s recorded start and steps");
     for (const node of [tooLarge, field, unmatched]) {
         await expect(problemOf(node)).toContainText("Copilot’s reply in that chat may show what the tool returned.");
@@ -136,14 +139,15 @@ test("each call without a usable result says what happened, why and what to do, 
         await expect(node.getByRole("button", { name: /Look for/ })).toHaveCount(0);
     }
     const plan = card(chats.plan.prompt), folder = card(chats.folder.prompt), stopped = card(chats.stopped.prompt);
-    await expect(problemOf(stopped)).toContainText("The request was stopped before Call #1 · workiq-ask finished.");
+    await expect(kindOf(stopped)).toHaveText("Request stopped before the tool finished");
     await expect(problemOf(stopped)).toContainText("stopped from the chat (user_initiated) 22 seconds after the call started");
     await expect(stopped.getByRole("button")).toHaveCount(0);
-    await expect(problemOf(plan)).toContainText("Copilot didn’t record a result for Call #1 · workiq-ask.");
+    await expect(kindOf(plan)).toHaveText("Copilot didn’t record a result");
     await expect(problemOf(plan)).toContainText("There’s nothing more for WIRE to recover.");
     await expect(plan.getByRole("button")).toHaveCount(0);
-    await expect(folder.locator("a.card-outcome")).toContainText("Open Call #1 · workiq-fetch");
-    await expect(problemOf(folder)).toContainText("Call #1 · workiq-fetch failed.");
+    await expect(folder.locator("a.card-outcome")).toContainText("Open Call #1");
+    await expect(problemOf(folder).locator(".card-problem-tool")).toHaveText("workiq-fetch");
+    await expect(kindOf(folder)).toHaveText("No recorded reason");
     await expect(problemOf(folder)).toContainText("WIRE couldn’t read the error it sent, so the reason wasn’t saved.");
 
     const capture = async name => { if (shots) await page.screenshot({ path: path.join(shots, name + ".png"), fullPage: false }); };
@@ -230,8 +234,9 @@ test("each call without a usable result says what happened, why and what to do, 
     await page.reload();
     await page.locator('#workspace[aria-busy="false"]').waitFor();
     // The check already came back without call 2's result, so the card says what it found and offers nothing more.
-    await expect(files).toContainText("Call #2 · workiq-fetch_blob");
-    await expect(problemOf(files)).toContainText("WIRE couldn’t read the result of Call #2 · workiq-fetch_blob.");
+    await expect(files.locator("a.card-outcome")).toContainText("Open Call #2");
+    await expect(problemOf(files).locator(".card-problem-tool")).toHaveText("workiq-fetch_blob");
+    await expect(kindOf(files)).toHaveText("Checked: entries with fields WIRE doesn’t recognize");
     await expect(problemOf(files)).toContainText("Check chats for missing calls read this chat’s history on");
     await expect(problemOf(files)).toContainText("a field WIRE doesn’t recognize (data.laterCopilotField)");
     await expect(problemOf(files)).toContainText("If a later version can, this card offers the check again.");
