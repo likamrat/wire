@@ -11,15 +11,11 @@ You choose the interactions; WIRE prepares the report; the user saves it. You ca
 
 Find the interactions with the other WIRE skills (failures, Analyze, Search). Show the list you intend to include: tool, operation, outcome and date, a few rows. Say how many there are.
 
-## 2. Ask before creating anything
+## 2. Ask only what the user hasn't said
 
-Ask the user, in one question:
+If the user hasn't said which interactions or which draft (a new name, or an existing draft from `wire_report_drafts`), ask in one question. Don't ask about formats: the user picks them in WIRE when preparing (see [report-formats.md](references/report-formats.md) if they ask).
 
-- **When:** add them to a draft now, or wait until they've reviewed the list.
-- **Which format:** HTML, PDF, Markdown, JSON, or several. See [report-formats.md](references/report-formats.md) to help them choose.
-- **Which draft:** a new name, or an existing draft from `wire_report_drafts`.
-
-Don't call `wire_edit_report_draft` until the user has answered. Copilot then asks them to approve the change once; "allow for this conversation" covers later edits to the same draft.
+Before calling `wire_edit_report_draft`, say in one line what you'll add and to which draft, so the user knows what Copilot's permission dialog is for. Copilot asks them to approve the change once; "allow for this conversation" covers later edits to the same draft.
 
 ## 3. Build the draft
 
