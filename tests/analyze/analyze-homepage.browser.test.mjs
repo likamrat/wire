@@ -134,7 +134,11 @@ for (const frontend of ["bundled", "react"]) test(`ordinary Analyze entry paints
     const ring = await result.locator(".percentage-ring").boundingBox(), legend = await result.locator(".percentage-legend").boundingBox();
     assert.ok(ring.width > 90 && legend.y >= ring.y + ring.height - 1);
     await page.emulateMedia({reducedMotion:"reduce"}); await page.reload();
+    // At 390px the ring sits below the fold; bring it into view as a reader would, then read what it shows.
+    await center.scrollIntoViewIfNeeded();
     await expect(center).toHaveText(String(total)); await expect(result.locator(".percentage-ring")).toBeVisible();
+    await expect(center).not.toHaveAttribute("data-build-value");
+    await expect(result.locator(".percentage-total-link")).toHaveAccessibleName(`View all ${total} Work IQ tool calls`);
     await page.waitForFunction(n => window.countFrames.at(-1) === n,total);
     assert.deepEqual(await page.evaluate(()=>window.countFrames),[total]);
 });
