@@ -164,15 +164,15 @@ Prompt authors is a compact breakdown of canonical originating interactions
 across the complete accepted slice, before paging.
 
 - Human prompts and Agent prompts use the shared author vocabulary and screen
-  colors. Both stay visible when the population is nonempty, including known
-  zeros. Prompts whose sender WIRE couldn't read stay in the total and appear
+  colors. Only a row with matching interactions appears, as in every share
+  widget; its definition stays in Help and Filters. Prompts whose sender WIRE couldn't read stay in the total and appear
   under the rows as one WIRE problem message with their count, never as a row.
 - The chart's accessible description names the total matching interactions, not
   calls, without repeating it on a separate visible line.
 - For mixed sources, keep the GitHub denominator visible. Incompatible
   Microsoft 365 conversations stay separately unavailable.
 - Exact counts and provenance definitions live in Guide.
-- A positive row opens its matching interactions; a zero opens the definition.
+- A row opens its matching interactions.
   The row label, bar and count share one link and one keyboard stop.
 
 ### Filters panel
