@@ -54,7 +54,8 @@ test("prompt shares separate native conversations and erase exact authorship fac
     };
     await render([record, ...native]);
     await expect(card).toHaveAttribute("data-total", "1");
-    await expect(card.locator(".percentage-value")).toHaveText(["100% (1)", "0% (0)"]);
+    await expect(card.locator(".percentage-value")).toHaveText(["100% (1)"]);
+    await expect(card.locator('.percentage-legend-row[data-prompt-actor="agent"]')).toHaveCount(0);
     await expect(card.locator(".percentage-denominator")).toHaveText("GitHub Copilot: 1 matching interaction");
     await expect(card.locator(".percentage-content")).toContainText(`Prompt authorship unavailable for ${native.length} Microsoft 365`);
     const bounded = { aggregates: { complete: true, layer: "tool", conversations: 3, selectedRows: 0,

@@ -108,8 +108,7 @@ for (const frontend of ["bundled", "react"]) test(`ordinary Analyze entry paints
     const result = page.locator("#outcomeChart"), center = result.locator(".percentage-total-value");
     await expect(result.locator(".percentage-total-link")).toHaveAccessibleName(`View all ${total} Work IQ tool calls`);
     await expect(result.locator(".percentage-ring")).toBeVisible();
-    const zero = page.locator('[data-breakdown=authors] .percentage-legend-row[data-count="0"] .percentage-value');
-    await expect(zero).toContainText("(0)");
+    await expect(page.locator('[data-breakdown=authors] .percentage-legend-row[data-count="0"]')).toHaveCount(0);
     await expect(page.locator('[data-breakdown=models] .percentage-empty')).toHaveText("WIRE can’t tell which models these interactions used.");
     const requests = snapshots.length;
     if (proof) {
