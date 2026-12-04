@@ -49,6 +49,29 @@ test("retained Exchange ID conversion paths identify the operation but not the m
     assert.deepEqual(record, before, "Reopening retained calls needs no new collection or evidence rewrite.");
 });
 
+test("shared-link downloads and listings name Files without keeping the sharing token, and fence their report pattern", () => {
+    const record = serviceEvidenceFixture();
+    const paths = ["/shares/u!PRIVATE-LINK/driveItem/content", "https://graph.microsoft.com/v1.0/shares/u!PRIVATE-LINK/driveItem/children?$top=5",
+        "/shares/u!PRIVATE-LINK/driveItem/unsupported", "/shares/u!PRIVATE-LINK/root/content"];
+    record.toolCalls = paths.map((path, i) => ({ ...record.toolCalls[1], toolCallId: `blob-${i}`, startEventId: `blob-event-${i}`,
+        tool: "workiq-fetch_blob", requestedApiPath: path, requestArgs: { path }, apiResults: [] }));
+    const rows = buildActivityAnalytics([record]).rows;
+    assert.deepEqual(rows.map(r => [r.endpoint.path, r.workload]), [["/shares/{id}/driveItem/content", "Files"],
+        ["/shares/{id}/driveItem/children", "Files"], ["/{id}/{id}/{id}/{id}", "Unknown"], ["/{id}/{id}/root/content", "Unknown"]]);
+    assert.deepEqual(rows[0].serviceAssociation, { layer: "tool", services: ["Files"], status: "identified", basis: "recorded-target", gaps: [] });
+    assert.doesNotMatch(JSON.stringify(rows), /PRIVATE/);
+    assert.equal(routeShape(paths[0]).path, "/shares/{withheld}/driveItem/content");
+    assert.equal(normalizeEndpoint(routeShape(paths[0])).path, "/shares/{id}/driveItem/content");
+    const state = { revision: 0, pseudonymKey: "e".repeat(64) };
+    const current = buildReportFacts([record], state).facts;
+    assert.ok(current.patterns.length && current.patterns.every(entry => entry.pattern.version === 5));
+    assert.doesNotMatch(JSON.stringify(current), /PRIVATE/);
+    const downgraded = structuredClone(current);
+    for (const { pattern } of downgraded.patterns) Object.assign(pattern, { version: 4, normalizer: "wire-safe-technical-pattern-v4" });
+    assert.throws(() => freezeEvaluationFacts(downgraded), /category-definition-mismatch/);
+    freezeEvaluationFacts(current);
+});
+
 test("People profile relationships share classification across raw, normalized and privacy-projected targets", () => {
     for (const target of [
         "/me/manager?$select=id,displayName", "/v1.0/me/manager/", "/beta/me/directReports?$top=12",
