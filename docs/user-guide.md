@@ -250,6 +250,15 @@ On an Analyze card:
   from the chat's history after you update, once, and the card then shows it;
   you don't need to do anything. If the chat's history is gone, the card keeps
   saying the reason wasn't saved.
+- The **Problem** area also counts how many of the request's tool calls
+  completed, for example **Tool calls completed in this request: 25% (1
+  of 4)**. Under each failure, it adds what WIRE counted: how long the calls
+  ran when several failed the same way, how the other calls to the same tool
+  did in that request, and how often that tool failed the same way across
+  everything WIRE kept, with dates. For example: "Of the workiq-ask calls WIRE
+  kept since Sep 8, 9.3% (5 of 54) timed out, in 3 requests from Nov 9 to
+  Dec 3." These are counts, not a diagnosis of the cause. The reader shows the
+  same facts.
 - **Returned entry 2 · HTTP 400** opens that particular result, not the first
   error or another entry with the same status.
 
