@@ -590,6 +590,10 @@ example `Input 5,980 · Output 800`.
   over the next collection checks. You don't need to do anything, and totals
   don't change. A prompt whose earlier call Copilot no longer keeps stays
   without it.
+- After you update, prompts WIRE never counted, including ones in very long
+  chats or from before your collection window, get their **Input** and
+  **Output** from the chat's own history over the next collection checks.
+  If the history can't support a count, the reader says why.
 - **Output** is everything Copilot wrote, including its working steps and
   sub-agents.
 

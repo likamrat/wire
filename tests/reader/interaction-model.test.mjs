@@ -30,6 +30,20 @@ test("an explicitly linked original response supplies the interaction model with
     assert.doesNotMatch(JSON.stringify(evidence), /Response text|content|final_answer/);
 });
 
+test("a reply an older reader saved without its request ID matches the same reply read later with one, unlike a different ID", () => {
+    const opaque = "A".repeat(600);
+    const response = { ...answer("answer", "model-a"), data: { ...answer("answer", "model-a").data, apiCallId: opaque } };
+    const older = recordedInteractionModels([prompt, { ...response, data: { ...response.data, apiCallId: undefined } }, end(response)], record);
+    assert.equal(older.responses[0].apiCallId, null);
+    const later = recordedInteractionModels([prompt, response, end(response)], { ...record, originalModelEvidence: older });
+    assert.equal(later.conflict, false);
+    assert.equal(interactionModelFact({ ...record, originalModelEvidence: later }).value, "model-a");
+    const other = { ...response, data: { ...response.data, apiCallId: "B".repeat(600) } };
+    const withId = recordedInteractionModels([prompt, response, end(response)], record);
+    const disagree = recordedInteractionModels([prompt, other, end(other)], { ...record, originalModelEvidence: withId });
+    assert.equal(interactionModelFact({ ...record, originalModelEvidence: disagree }).value, "Conflicting records");
+});
+
 test("recorded response order preserves switches back while collapsing adjacent identical models", () => {
     const responses = [answer("a", "model-a", 100), answer("b", "model-a", 200),
         answer("c", "model-b", 300), answer("d", "model-a", 400)];

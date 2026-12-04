@@ -570,6 +570,9 @@ IDs longer than 512 characters, up to 4,096, must use one base64 alphabet
 with padding only at the end; the producer documents no length bound.
 WIRE compares bounded, privacy-screened values by an internal digest, without
 putting the raw opaque ID in new retained model metadata or in reports.
+A reply an older WIRE saved without its request ID, because it couldn't yet
+read opaque IDs, matches the same reply read later with one when everything
+else agrees; that isn't a conflict. Different request IDs still are.
 
 #### The call before a prompt
 
@@ -875,10 +878,12 @@ WIRE still shows no total until it verifies the complete exchange.
 Ordinary collection doesn't reread a chat that hasn't changed. When a WIRE
 release can count interactions it previously left without a total, it rereads
 each unchanged chat that still has one in the approved window from byte 0,
-once, under the same source approval and read limits. Only a chat log of at
-most 64 MiB that WIRE last read completely from its start, with no invalid
-entries, qualifies; a larger log or one read only from its end keeps its
-missing totals rather than being credited from part of its history. The reread continues in 4 MiB parts, also after a restart. During it, an
+once, under the same source approval and read limits. Only a chat log that WIRE
+last read completely from its start, with nothing dropped and no invalid
+entries, qualifies, whatever its size; a log read only from its end keeps its
+missing totals rather than being credited from part of its history. (Version 1
+of this reread also skipped logs over 64 MiB, so interactions in such chats
+showed **WIRE hasn't counted tokens** indefinitely.) The reread continues in 4 MiB parts, also after a restart. During it, an
 interaction that had no total gets none: its count is decided only from the
 part that reaches the end of the unchanged log, using the token records kept in
 the chat's collector checkpoint, which deletion redacts like any other read
@@ -895,6 +900,17 @@ read once under the current rules says **WIRE hasn't counted tokens for this
 interaction since it read this chat** until it changes or counting improves
 again. Developers bump `USAGE_QUALIFICATION_VERSION` in
 `lib/usage-receipts.mjs` with such a change.
+
+A saved interaction WIRE never counted and gave no reason for, prompted before
+the approved window, is counted by the same reread, once per chat
+(`SAVED_USAGE_QUALIFICATION_VERSION`). Only an interaction WIRE already saved
+can take a total, so nothing else from those dates is added, and while that
+reread runs the chat's checkpoint keeps the token records from before the
+window so a reread in several parts can't undercount. When the chat is reread
+only for such interactions, nothing else about it changes: an interaction it
+can count gets its total and Input, and one it can't gets the reason the read
+found, such as a history gap. Its model, timing, calls and senders keep what
+was saved.
 
 #### Model display names
 

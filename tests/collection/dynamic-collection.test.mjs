@@ -1414,6 +1414,40 @@ test("history compatibility: a chat log over the first-read limit is not counted
     assert.equal(budget.usageGap, "not-counted-since-read");
     assert.equal((await f.shown(f.travel)).usage.total, 65);
 });
+// As on two real chats of 67 and 104 MiB: WIRE read each from its start as it grew, before it counted tokens.
+test("history compatibility: a chat log that grew past the first-read limit, read whole from its start, is counted again once", { timeout: 120000 }, async t => {
+    const f = await chatReadBeforeCounting(t);
+    const filler = "x".repeat(800 * 1024);
+    await appendFile(f.file, Array.from({ length: 82 }, () => JSON.stringify({ ...event("session.info", { infoType: "note", message: filler }),
+        timestamp: new Date().toISOString() }) + "\n").join(""));
+    await f.settle();
+    const grown = await f.sourceIndex();
+    assert.ok(grown.cursor.offset > TAIL_LIMITS.initialFileBytes && grown.cursor.droppedBytes === 0);
+    await f.settle();
+    await f.settle();
+    assert.equal((await f.shown(f.budget)).usage.total, 98);
+    assert.equal((await f.shown(f.travel)).usage.total, 65);
+    assert.equal((await f.sourceIndex()).usageQualification, 1);
+    assert.equal((await f.collector().collectNow()).metrics.lastBytesRead, 0, "The chat is read again only once");
+});
+test("history compatibility: a saved interaction from before the window that WIRE never counted is counted once, and nothing else changes", async t => {
+    const f = await chatReadBeforeCounting(t, 6, false, true, 10);
+    await f.collector().configure({ ...f.app.config, approved: true, enabled: true, windowDays: 7, pollSeconds: 5 });
+    const before = await f.records();
+    assert.equal(before.find(f.budget).usageCalls, undefined);
+    await f.settle();
+    await f.settle();
+    const after = await f.records();
+    const { usageCalls, usageGap, usageBaseline, ...rest } = after.find(f.budget);
+    assert.deepEqual(usageCalls, f.counted.find(f.budget).usageCalls);
+    assert.equal(usageGap ?? null, null);
+    const { usageGap: _gap, usageBaseline: _baseline, ...restBefore } = before.find(f.budget);
+    assert.deepEqual(rest, restBefore, "Only the total and its baseline change");
+    assert.deepEqual(after.find(f.travel), before.find(f.travel));
+    assert.equal((await f.sourceIndex()).savedUsageQualification, 1);
+    assert.equal((await f.collector().collectNow()).metrics.lastBytesRead, 0, "The chat is read again only once");
+    assert.deepEqual(await f.journal(), f.before);
+});
 test("history compatibility: a stopped exchange keeps its recorded usage after the next indexed prompt and restart", async t => {
     const f = await readChatsWithoutTotals(t, { stopped: true }), next = "Check a different invented request.";
     f.index.prepare("INSERT INTO turns VALUES (?,1,?,NULL)").run(f.id, next);
