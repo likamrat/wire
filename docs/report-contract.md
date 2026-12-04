@@ -346,7 +346,8 @@ stores references to selected interactions for its owner and source.
 - Deleting a draft removes its selection only.
 
 Qualified GitHub previews pin the original content-addressed evidence file.
-Later collection can add follow-ups without changing prepared copies.
+Later collection can add follow-ups without changing prepared copies. Storage
+reclamation keeps a pinned file until five minutes after its preview expires.
 
 #### Landing, Back and resume
 

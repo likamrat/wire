@@ -82,6 +82,16 @@ activity, cursors, settings, source approval, reply consent and saved reports.
 Rules for storage code:
 
 - Content-addressed evidence snapshots are separate from atomic state metadata.
+- Each changed collection cycle writes a complete new snapshot. WIRE reclaims
+  superseded ones at startup and shortly after each new one, in the board's
+  writer queue. It keeps the current snapshot; any snapshot named in WIRE's
+  state, recovery copies, migration manifest or the store's `backups` folder
+  (manifests excepted); any a prepared report has pinned; the two newest
+  superseded ones; anything written in the last two minutes; and any file
+  that isn't a board snapshot, such as Microsoft 365 retention blocks.
+  Nothing runs while a deletion is unfinished. Reclaiming only unlinks
+  unreferenced files, so an interrupted pass leaves a readable store and the
+  next pass finishes it. See `lib/evidence-retention.mjs`.
 - A process lock rejects a live writer. An unverified owner isn't permission to
   remove a lock.
 - Preserve approvals, unresolved receipts, pseudonym keys and saved output when

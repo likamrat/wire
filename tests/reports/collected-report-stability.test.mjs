@@ -6,6 +6,7 @@ import { createExportController } from "../../lib/export.mjs";
 import { loadBoardState, moveCard, updateBoardState } from "../../lib/store.mjs";
 import { collectedReportSource } from "./collected-report-fixture.mjs";
 import { cachedAssessmentModel } from "../../lib/assessment-read-model.mjs";
+import { reclaimSupersededEvidence } from "../../lib/evidence-retention.mjs";
 
 test("a prepared All report survives a genuine same-chat GitHub append without expanding its reviewed population", async t => {
     const app = await collectedReportSource(t), controller = createExportController(app.context);
@@ -82,6 +83,22 @@ test("a prepared report keeps its original prompt and recorded reply copies when
     const reviewed = await controller.review("collected-context-owner", preview.previewId, true);
     assert.deepEqual(reviewed.snapshot, preview.snapshot);
     const saved = await controller.confirm("collected-context-owner", preview.previewId, true);
+    assert.equal(saved.bundle.selectionScope.requestGroups, 1);
+    for (const [name, contents] of Object.entries(reviewed.files)) {
+        assert.deepEqual(await readFile(saved.bundle.files[name]), Buffer.from(contents));
+    }
+});
+
+test("storage reclamation keeps a prepared report's pinned source after collection supersedes it", async t => {
+    const app = await collectedReportSource(t), controller = createExportController(app.context);
+    const before = await loadBoardState(app.context);
+    const preview = await controller.preview("reclaimed-source-owner", undefined,
+        { promptMode: "none", formats: ["html", "json"] }, { kind: "all", revision: before.revision });
+    const reviewed = await controller.review("reclaimed-source-owner", preview.previewId, true);
+    await app.append();
+    assert.notEqual((await loadBoardState(app.context)).evidenceFile, before.evidenceFile);
+    await reclaimSupersededEvidence(app.context, { now: () => Date.now() + 5 * 60_000, keepNewest: 0 });
+    const saved = await controller.confirm("reclaimed-source-owner", preview.previewId, true);
     assert.equal(saved.bundle.selectionScope.requestGroups, 1);
     for (const [name, contents] of Object.entries(reviewed.files)) {
         assert.deepEqual(await readFile(saved.bundle.files[name]), Buffer.from(contents));
