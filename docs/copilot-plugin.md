@@ -25,10 +25,20 @@ copilot plugin install ./plugin
 ```
 
 Copilot keeps its own copy of the plugin, so updating WIRE doesn't update it.
-After WIRE updates, check out the new version in your checkout and run
-`copilot plugin install ./plugin` again.
+After WIRE updates, bring your checkout to the new version (for example
+`git fetch --tags` and `git checkout v0.2.9`), then run:
 
-Then reload extensions in the Copilot app. If an older **WIRE** item from a
+```sh
+copilot plugin update wire
+```
+
+This copies the plugin again from the folder you installed it from. Running
+`copilot plugin install ./plugin` again does the same. You don't need to
+uninstall first. If you install from a different folder, that folder replaces
+the earlier one. Copilot warns that installing from a local folder is
+deprecated; that's expected until the plugin has a marketplace entry.
+
+After installing or updating, reload extensions in the Copilot app. If an older **WIRE** item from a
 personal extension (`~/.copilot/extensions/workiq-evidence`) is still there,
 remove that folder first so only one **WIRE** appears.
 
@@ -44,6 +54,8 @@ Choose **WIRE** in the app's Canvas picker. If WIRE is already running, Analyze
 opens. If it's installed but stopped, the panel shows **Starting WIRE** and
 opens Analyze when it's ready. WIRE keeps running after you quit Copilot, and
 you can still open it in your browser.
+
+<img src="images/copilot-panel.png" alt="The WIRE panel inside Copilot shows Analyze with 5 Work IQ tool calls on one day, 2 of them failed." width="480">
 
 On a computer without WIRE, the panel says **WIRE isn't set up on this
 computer**. Nothing is installed until you choose:
@@ -70,6 +82,8 @@ WIRE as usual.
   current conversation to the WIRE agent and asks it to debug that call. Only
   references to the call are sent, not its text. The button appears only
   inside Copilot, not in browser WIRE.
+
+  <img src="images/copilot-ask-agent.png" alt="A failed workiq-retrieve call in WIRE's reader: Work IQ took too long to respond, what this means and what you can do, then the Ask the WIRE agent in chat button." width="560">
 - **Use WIRE's tools from any agent.** Another agent can call WIRE's tools,
   such as `wire_query` or `wire_find_failures`, without switching.
 
@@ -92,6 +106,8 @@ The agent does what you'd do by hand in WIRE, with WIRE doing the counting:
 Answers start with a few highlights using WIRE's numbers, then the explanation
 and links that open the matching WIRE page. In the CLI, those are links you
 open in your browser.
+
+<img src="images/copilot-agent-answer.png" alt="The WIRE agent answers why Work IQ calls failed on November 24: highlights say 2 of 5 calls failed and workiq-retrieve also succeeded twice, then a table of the two failed calls with their recorded causes and durations, the exact messages, an interpretation and links to the failed calls in WIRE." width="600">
 
 The agent can't prepare, save, export or delete reports, retry calls, change
 settings or sources, or start collection. It tells you what to do in WIRE
