@@ -204,9 +204,9 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         const evidence = index(snapshot.data.scenarios);
         return (snapshot.data.analytics?.calls ?? []).map(row => projectCall(row, evidence, snapshot.origin));
     }
-    function scenarioOf(snapshot, interactionId) {
-        const scenario = snapshot.data.scenarios?.find(item => item.scenarioId === interactionId);
-        if (!scenario) throw new WireToolError("interaction_not_found", "WIRE has no recorded interaction with that ID in your current activity.");
+    function scenarioOf(snapshot, interactionId, record) {
+        const scenario = snapshot.data.scenarios?.find(item => interactionId ? item.scenarioId === interactionId : item.interactionBookmark === record);
+        if (!scenario || (!interactionId && !record)) throw new WireToolError("interaction_not_found", "WIRE has no recorded interaction with that reference in your current activity.");
         return scenario;
     }
 
@@ -236,17 +236,18 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             };
         },
 
-        async getInteraction({ interactionId }) {
+        async getInteraction({ interactionId, record }) {
             const snapshot = await read();
-            const scenario = scenarioOf(snapshot, interactionId);
+            const scenario = scenarioOf(snapshot, interactionId, record);
+            const id = scenario.scenarioId;
             return {
-                interactionId,
+                interactionId: id,
                 recordedAt: scenario.capturedAt ?? null,
                 sourceHost: scenario.sourceHost ?? null,
                 evidenceLayer: scenario.evidenceLayer ?? null,
                 coverageNote: scenario.coverageNote ?? null,
                 promptAvailable: Boolean(scenario.userPrompt?.text),
-                calls: calls(snapshot).filter(call => call.interactionId === interactionId),
+                calls: calls(snapshot).filter(call => call.interactionId === id),
                 evidenceUrl: evidenceUrl(snapshot.origin, scenario),
             };
         },

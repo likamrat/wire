@@ -6,7 +6,8 @@ import { mkdir, mkdtemp, open, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { probeWire } from "../../plugin/com.github.copilot/extensions/wire/wire-runtime.mjs";
-import { createWaitingPage } from "../../plugin/com.github.copilot/extensions/wire/waiting-page.mjs";
+import { createPanelServer } from "../../plugin/com.github.copilot/extensions/wire/panel.mjs";
+import { askPrompts, createAgentHandoff, validateAsk } from "../../plugin/com.github.copilot/extensions/wire/wire-handoff.mjs";
 import { createLauncher } from "../../plugin/com.github.copilot/extensions/wire/wire-launcher.mjs";
 import { createWireEvidence } from "../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs";
 import { safeView, views } from "../../plugin/com.github.copilot/extensions/wire/wire-views.mjs";
@@ -35,27 +36,60 @@ test("the plugin accepts only a compatible WIRE runtime", async () => {
 });
 
 test("the start screen follows WIRE's start and hands over to the requested page", async () => {
-    let state = { stage: "starting" };
-    const asked = [];
-    const waiting = createWaitingPage({ status: async view => { asked.push(view); return state; } });
+    let state = { stage: "starting" }, wire = null;
+    const panels = createPanelServer({ status: async () => state, wireUrl: async view => wire && `${wire}${view ?? "/"}` });
     try {
-        const url = await waiting.url("/trends?measure=problems");
-        assert.equal(new URL(url).origin, new URL(await waiting.url()).origin, "panels opened while WIRE is stopped share one page");
+        const url = await panels.panelUrl("/trends?measure=problems", { ready: false });
+        assert.equal(new URL(url).origin, new URL(await panels.panelUrl(null, { ready: false })).origin, "panels share one server");
         const page = await (await fetch(url)).text();
         assert.match(page, /Starting WIRE/);
         assert.match(page, /update-mark-light/, "the same mark motion as WIRE's update screen");
-        const status = new URL("/status", url);
-        status.search = new URL(url).search;
-        assert.deepEqual(await (await fetch(status)).json(), { stage: "starting", canInstall: false });
-        assert.equal(asked.at(-1), "/trends?measure=problems");
-        state = { stage: "ready", url: "http://127.0.0.1:4999/trends?measure=problems" };
-        assert.equal((await (await fetch(status)).json()).url, "http://127.0.0.1:4999/trends?measure=problems");
+        assert.deepEqual(await (await fetch(new URL("/status", url))).json(), { stage: "starting", canInstall: false });
+        const early = await fetch(url.replace("/?", "/panel?"), { redirect: "manual" });
+        assert.equal(early.status, 303, "the frame waits for WIRE");
+        wire = "http://127.0.0.1:4999";
+        const framed = await fetch(url.replace("/?", "/panel?"));
+        const html = await framed.text();
+        assert.match(framed.headers.get("content-security-policy"), /frame-src http:\/\/127\.0\.0\.1:4999/);
+        assert.match(html, /"wireUrl":"http:\/\/127\.0\.0\.1:4999\/trends\?measure=problems"/);
         assert.equal((await fetch(new URL("/install?target=windows", url), { method: "POST" })).status, 404, "no setup without an installer");
     } finally {
-        await waiting.close();
+        await panels.close();
     }
 });
 
+test("only the panel's own page can hand a call to the WIRE agent", async () => {
+    const asked = [];
+    const panels = createPanelServer({ status: async () => ({ stage: "ready" }), wireUrl: async () => "http://127.0.0.1:4999/",
+        ask: async request => { asked.push(request); return { ok: true }; } });
+    try {
+        const url = await panels.panelUrl(null, { ready: true });
+        const origin = new URL(url).origin;
+        const token = /"token":"([a-f0-9]+)"/.exec(await (await fetch(url)).text())[1];
+        const post = headers => fetch(new URL("/ask", origin), { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: '{"interactionId":"s-1"}' });
+        assert.equal((await post({ Origin: "http://127.0.0.1:4000", "X-Wire-Panel": token })).status, 403, "WIRE itself can't call the relay");
+        assert.equal((await post({ Origin: origin })).status, 403, "the page token is required");
+        assert.deepEqual(await (await post({ Origin: origin, "X-Wire-Panel": token })).json(), { ok: true });
+        assert.deepEqual(asked, [{ interactionId: "s-1" }]);
+    } finally {
+        await panels.close();
+    }
+});
+
+test("the WIRE agent receives references, not recorded text, and is selected first", async () => {
+    assert.equal(validateAsk({ interactionId: "s 1" }), null);
+    assert.equal(validateAsk({ interactionId: "s-1", record: "../x" }), null);
+    const ask = validateAsk({ interactionId: "history-a-b", toolCallId: "call_1", tool: "workiq-ask", record: BOOKMARK, startedAt: "2026-12-03T22:54:00Z" });
+    const { prompt, displayPrompt } = askPrompts(ask);
+    assert.match(displayPrompt, /^Debug this failed Work IQ call: workiq-ask, /);
+    assert.match(prompt, /interactionId: history-a-b\ntoolCallId: call_1/);
+    assert.match(prompt, /don't open the WIRE canvas again/);
+    const calls = [];
+    const session = { rpc: { agent: { list: async () => ({ agents: [{ name: "other" }, { name: "wire:wire", displayName: "WIRE" }] }),
+        select: async request => calls.push(["select", request.name]) } }, send: async options => calls.push(["send", options.displayPrompt]) };
+    assert.deepEqual(await createAgentHandoff({ session: () => session }).ask({ interactionId: "history-a-b" }), { ok: true });
+    assert.deepEqual(calls, [["select", "wire:wire"], ["send", "Debug this failed Work IQ call"]]);
+});
 test("the plugin's update mark is WIRE's own", async () => {
     const { updateMark } = await import("../../lib/branding.mjs");
     const copy = readFileSync(new URL("../../plugin/com.github.copilot/extensions/wire/update-mark.svg", import.meta.url), "utf8");

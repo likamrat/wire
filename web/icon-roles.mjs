@@ -27,6 +27,7 @@ export const uxIconSources = Object.freeze({
     "compare-periods": "scale",
     "report-all": "layers", "report-tokens": "chart-column", "report-custom": "sliders-horizontal", "scope-issues": "triangle-alert",
     "author-user": "user-round", "author-agent": "bot", "author-unknown": "circle-question-mark", "prompt-authors": "users-round",
+    "ask-agent": "bot",
     "chat-state-archived": "archive", "chat-state-deleted": "trash-2",
     "report-files": "files", "report-options": "ellipsis", "report-masked": "eye-off",
     "report-original": "triangle-alert", "report-none": "message-square-off",

@@ -13,6 +13,7 @@ import { extractScenarios, managedErrorServers } from "../../lib/history.mjs";
 import { searchFixture } from "../search/live-search-fixture.mjs";
 import { fixture, privateFixture } from "../support/helpers.mjs";
 import { recollectionFixture } from "../collection/recollection-fixture.mjs";
+import { createPanelServer } from "../../plugin/com.github.copilot/extensions/wire/panel.mjs";
 
 const cases = [
     ["unsaved", "text-excluded", null, "WIRE did not save the error details"],
@@ -293,6 +294,32 @@ test("a failed call's recorded reason says what happened, what it means and what
     const toggle = row.locator(".reader-call-toggle");
     if (await toggle.getAttribute("aria-expanded") !== "true") await toggle.click();
     await expect(row.locator(".reader-error-message")).toContainText("MCP error 1004: Work IQ took too long to respond");
+    await expect(page.getByRole("button", { name: "Ask the WIRE agent in chat" }), "browser WIRE never offers the Copilot action").toHaveCount(0);
+    const asked = [], viewed = [];
+    const panels = createPanelServer({ status: async () => ({ stage: "ready" }), wireUrl: async () => app.runtime.url,
+        ask: async request => { asked.push(request); return { ok: true }; }, onView: (path, record) => viewed.push({ path, record }) });
+    t.after(() => panels.close());
+    const copilot = await browser.newPage({ viewport: { width: 1280, height: 1000 }, reducedMotion: "reduce" });
+    await copilot.goto(await panels.panelUrl(null, { ready: true }));
+    const wire = copilot.frameLocator("#wire");
+    await wire.locator("#activityList article").filter({ hasText: "Find the invented core identity link." })
+        .getByRole("link", { name: /^3 tool calls failed/ }).press("Enter");
+    const framed = wire.locator('[data-tool-call-id="slow-search"]');
+    const askAgent = framed.getByRole("button", { name: "Ask the WIRE agent in chat" });
+    await expect(askAgent).toBeVisible();
+    await expect(wire.getByRole("button", { name: "Ask the WIRE agent in chat" })).toHaveCount(3);
+    if (process.env.WIRE_ASK_SHOT) { await framed.scrollIntoViewIfNeeded(); await copilot.screenshot({ path: process.env.WIRE_ASK_SHOT + "-before.png" }); }
+    await askAgent.click();
+    await expect(framed.locator(".reader-ask-agent-status")).toHaveText("Sent. The WIRE agent answers in your chat.");
+    assert.equal(asked.length, 1);
+    assert.equal(asked[0].toolCallId, "slow-search");
+    assert.equal(asked[0].tool, "workiq-retrieve");
+    assert.match(asked[0].record, /^interaction-bookmark-v1-[0-9a-f]{32}$/);
+    assert.doesNotMatch(JSON.stringify(asked[0]), /invented core identity|took too long/i, "only references leave WIRE");
+    await expect(framed.locator(".reader-failure-guide"), "the reader stays open").toBeVisible();
+    if (process.env.WIRE_ASK_SHOT) await copilot.screenshot({ path: process.env.WIRE_ASK_SHOT + "-after.png" });
+    await expect.poll(() => viewed.at(-1)?.record).toBe(asked[0].record);
+    assert.ok(viewed.every(item => !/invented/i.test(JSON.stringify(item))), "the current view carries no recorded text");
     for (const theme of ["light", "dark"]) {
         await chooseTheme(page, theme);
         await row.scrollIntoViewIfNeeded();

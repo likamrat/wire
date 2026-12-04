@@ -1,4 +1,5 @@
 import { createServer } from "node:http";
+import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 const mark = readFileSync(new URL("./update-mark.svg", import.meta.url), "utf8");
@@ -87,7 +88,7 @@ $("wsl").addEventListener("click", () => post("/install?target=wsl"));
     try {
       const state = await (await fetch("/status" + location.search, { cache: "no-store" })).json();
       show(state);
-      if (state.stage === "ready" && state.url) { setTimeout(() => location.replace(state.url), 600); return; }
+      if (state.stage === "ready") { setTimeout(() => location.replace("/panel" + location.search), 600); return; }
     } catch {}
     await new Promise(resolve => setTimeout(resolve, 1000));
   }
@@ -96,42 +97,113 @@ $("wsl").addEventListener("click", () => post("/install?target=wsl"));
 </body>
 </html>`;
 
-// One loopback page shared by every panel that opened while WIRE was unavailable.
-// status() reports { stage, url?, message?, canInstall? }; install(target) begins a user-approved setup.
-export function createWaitingPage({ status, install = null }) {
+// Frames WIRE and relays its Copilot-only requests. Only messages from the framed WIRE are accepted,
+// and only this page can reach the relay endpoints (a per-server token in the page, same origin).
+function framePage(wireUrl, token, nonce) {
+    const config = JSON.stringify({ wireUrl, token }).replaceAll("<", "\\u003c");
+    return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>WIRE</title>
+<style>html, body { margin:0; height:100%; overflow:hidden; background:#dbe8e7; } iframe { display:block; width:100%; height:100%; border:0; }</style>
+</head>
+<body>
+<iframe id="wire" title="WIRE"></iframe>
+<script nonce="${nonce}">
+const { wireUrl, token } = ${config};
+const frame = document.getElementById("wire");
+const wireOrigin = new URL(wireUrl).origin;
+const hello = { type: "wire-copilot-host", version: 1, features: ["ask-agent", "current-view"] };
+const relay = (path, body) => fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-Wire-Panel": token },
+  body: JSON.stringify(body) }).then(response => response.json()).catch(() => ({ ok: false, message: "Copilot didn't respond." }));
+frame.addEventListener("load", () => frame.contentWindow.postMessage(hello, wireOrigin));
+addEventListener("message", async event => {
+  if (event.source !== frame.contentWindow || event.origin !== wireOrigin || event.data?.version !== 1) return;
+  const data = event.data;
+  if (data.type === "wire-copilot-hello") frame.contentWindow.postMessage(hello, wireOrigin);
+  else if (data.type === "wire-copilot-view" && typeof data.path === "string") relay("/view", { path: data.path, record: data.record ?? null });
+  else if (data.type === "wire-copilot-ask" && typeof data.id === "string") {
+    const result = await relay("/ask", data.request ?? {});
+    frame.contentWindow.postMessage({ type: "wire-copilot-result", version: 1, id: data.id, ok: result.ok === true, message: result.message ?? "" }, wireOrigin);
+  }
+});
+frame.src = wireUrl;
+</script>
+</body>
+</html>`;
+}
+
+async function readJson(req, limit = 16384) {
+    let body = "";
+    for await (const chunk of req) {
+        body += chunk;
+        if (body.length > limit) throw new Error("too large");
+    }
+    return JSON.parse(body || "{}");
+}
+
+/**
+ * One loopback server for every WIRE panel in this session.
+ * - status(view): { stage, url?, message? } while WIRE starts; install(target) begins a user-approved setup.
+ * - wireUrl(view): the WIRE address for a panel, or null while WIRE isn't answering.
+ * - ask(request): hands one failed call to the WIRE agent; onView(path): the page WIRE shows now.
+ */
+export function createPanelServer({ status, wireUrl, ask = null, onView = () => {}, install = null }) {
     let started;
+    const token = randomBytes(24).toString("hex");
     function start() {
         started ??= new Promise((resolve, reject) => {
             const server = createServer(async (req, res) => {
                 res.setHeader("Cache-Control", "no-store");
+                res.setHeader("X-Content-Type-Options", "nosniff");
                 const url = new URL(req.url, "http://localhost");
-                if (req.method === "GET" && url.pathname === "/status") {
-                    res.setHeader("Content-Type", "application/json");
-                    res.end(JSON.stringify({ ...(await status(url.searchParams.get("view"))), canInstall: Boolean(install) }));
-                    return;
-                }
-                if (req.method === "POST" && url.pathname === "/install" && install
-                    && ["windows", "wsl"].includes(url.searchParams.get("target"))) {
-                    install(url.searchParams.get("target"));
-                    res.statusCode = 202;
+                const self = `http://127.0.0.1:${server.address().port}`;
+                const json = (code, body) => { res.statusCode = code; res.setHeader("Content-Type", "application/json"); res.end(JSON.stringify(body)); };
+                try {
+                    if (req.method === "GET" && url.pathname === "/status") {
+                        return json(200, { ...(await status(url.searchParams.get("view"))), canInstall: Boolean(install) });
+                    }
+                    if (req.method === "GET" && url.pathname === "/panel") {
+                        const target = await wireUrl(url.searchParams.get("view"));
+                        if (!target) { res.statusCode = 303; res.setHeader("Location", `/${url.search}`); return res.end(); }
+                        const nonce = randomBytes(16).toString("base64");
+                        res.setHeader("Content-Security-Policy", `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; frame-src ${new URL(target).origin}; connect-src 'self'; base-uri 'none'; form-action 'none'`);
+                        res.setHeader("Content-Type", "text/html; charset=utf-8");
+                        return res.end(framePage(target, token, nonce));
+                    }
+                    if (req.method === "POST" && ["/ask", "/view"].includes(url.pathname)) {
+                        if (req.headers["x-wire-panel"] !== token || req.headers.origin !== self) return json(403, { ok: false });
+                        const body = await readJson(req);
+                        if (url.pathname === "/view") { onView(body.path, body.record); return json(200, { ok: true }); }
+                        if (!ask) return json(404, { ok: false, message: "This panel can't reach the WIRE agent." });
+                        return json(200, await ask(body));
+                    }
+                    if (req.method === "POST" && url.pathname === "/install" && install
+                        && ["windows", "wsl"].includes(url.searchParams.get("target"))) {
+                        install(url.searchParams.get("target"));
+                        res.statusCode = 202;
+                        return res.end();
+                    }
+                    if (req.method === "GET" && url.pathname === "/") {
+                        res.setHeader("Content-Type", "text/html; charset=utf-8");
+                        return res.end(page);
+                    }
+                    res.statusCode = 404;
                     res.end();
-                    return;
+                } catch {
+                    if (!res.headersSent) json(400, { ok: false, message: "The panel couldn't read that request." });
                 }
-                if (req.method === "GET" && url.pathname === "/") {
-                    res.setHeader("Content-Type", "text/html; charset=utf-8");
-                    res.end(page);
-                    return;
-                }
-                res.statusCode = 404;
-                res.end();
             });
             server.once("error", reject);
-            server.listen(0, "127.0.0.1", () => resolve({ server, url: `http://127.0.0.1:${server.address().port}/` }));
+            server.listen(0, "127.0.0.1", () => resolve({ server, url: `http://127.0.0.1:${server.address().port}` }));
         });
         return started;
     }
+    const query = view => view ? `?view=${encodeURIComponent(view)}` : "";
     return {
-        async url(view) { const { url } = await start(); return view ? `${url}?view=${encodeURIComponent(view)}` : url; },
+        // The panel URL: WIRE framed when it's answering, else the start screen, which hands over by itself.
+        async panelUrl(view, { ready }) { const { url } = await start(); return `${url}${ready ? "/panel" : "/"}${query(view)}`; },
         async close() {
             if (!started) return;
             const { server } = await started;

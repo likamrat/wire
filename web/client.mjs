@@ -178,7 +178,7 @@ export function createAnalysisSlice(localSearch, projection, typedText = prompt 
     return slice;
 }
 
-export function mountEvidence(capability, createBoardTransport, theme, createReportDraft, createEvidenceUX, uxIcons, mountThemeControl, createTimeContext, createServiceCategories, createDimensionalCharts, dimensionalIcons, mountSidebarNavigation, createReportScope, createSelectControls, createInlineMetadata, createControlHelp, createRecordedResults, createLiveState, createDisclosureState, createCollectionStatus, createSessionJourney, createReportJourney, mountCollectionSettings, createTextAccess, createPeriodFlow, createChatCopy, mountDisplayTimeSettings, createLocalSearch, createSettingsNavigation, createFreshActivity, createPercentageCharts, createRequestTiming, mountRecorderDiagnostics, createDeletionFlow, mountDeletion, assessmentFactories, createPromptAuthorship, createFilterState, createAnalysisSlice, createActivityProjection, createRequestContext, createCallInvestigation, accessBootstrap) {
+export function mountEvidence(capability, createBoardTransport, theme, createReportDraft, createEvidenceUX, uxIcons, mountThemeControl, createTimeContext, createServiceCategories, createDimensionalCharts, dimensionalIcons, mountSidebarNavigation, createReportScope, createSelectControls, createInlineMetadata, createControlHelp, createRecordedResults, createLiveState, createDisclosureState, createCollectionStatus, createSessionJourney, createReportJourney, mountCollectionSettings, createTextAccess, createPeriodFlow, createChatCopy, mountDisplayTimeSettings, createLocalSearch, createSettingsNavigation, createFreshActivity, createPercentageCharts, createRequestTiming, mountRecorderDiagnostics, createDeletionFlow, mountDeletion, assessmentFactories, createPromptAuthorship, createFilterState, createAnalysisSlice, createActivityProjection, createRequestContext, createCallInvestigation, accessBootstrap, copilotHost = { available: () => false }) {
     const $ = (id) => document.getElementById(id);
     let appUpdate;
     const allowEdit = () => !appUpdate || appUpdate.allowEdit();
@@ -359,6 +359,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     const dimensional = createDimensionalCharts();
     const reportScopes = createReportScope(authorship);
     const results = createRecordedResults({ scope: () => workspaceState.analytics, screen: true });
+    // A reader rendered before the Copilot panel announced itself gains its Copilot-only actions.
+    copilotHost.onAvailable?.(() => { if (workspaceState.route?.view === "request") render(); });
     const filterState = createFilterState(results, authorship);
     // Display wording must not change the facts checked against the server's projection.
     const activityProjection = createActivityProjection(time, recordedCategories, Object.keys(results.labels("tool")));
@@ -6877,6 +6879,28 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         node.setAttribute("aria-label", label);
     }
     // Opens Check chats for missing calls scoped to this call's own chat and day. Preview comes before any change.
+    // Inside GitHub Copilot only: hands this failed call to the WIRE agent in the chat beside WIRE.
+    // The reader stays open; the agent answers in chat instead of opening WIRE again.
+    function askAgentAction(scenario, call) {
+        const wrap = el("p", "reader-call-evidence reader-ask-agent");
+        const button = el("button", "card-evidence-link reader-ask-agent-action", "Ask the WIRE agent in chat");
+        button.type = "button";
+        button.prepend(ux.icon("ask-agent"));
+        const status = el("span", "reader-ask-agent-status");
+        status.setAttribute("role", "status");
+        ux.tooltip(button, "Sends this failed call to the WIRE agent in your Copilot chat. This reader stays open.");
+        button.addEventListener("click", async event => {
+            event.preventDefault(); event.stopPropagation();
+            if (button.disabled) return;
+            button.disabled = true; status.textContent = "Sending to chat…";
+            const result = await copilotHost.askAgent({ interactionId: scenario.scenarioId, toolCallId: call.toolCallId,
+                record: scenario.interactionBookmark, tool: call.tool, startedAt: call.startedAt });
+            status.textContent = result.ok ? "Sent. The WIRE agent answers in your chat." : result.message || "Copilot couldn't take this request.";
+            button.disabled = result.ok;
+        });
+        wrap.append(button, status);
+        return wrap;
+    }
     function recheckChatButton(scenario, call, calls = 1) {
         const button = el("button", "card-evidence-link card-recheck", calls === 1 ? "Look for this result again" : `Look for these ${count(calls)} results again`);
         button.type = "button";
@@ -7289,7 +7313,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             updateRequestReportActions(); return;
         }
         const renderKey = JSON.stringify([requestIdentity(), workspaceState.evidence.revision, workspaceState.evidence.nativeRead?.revision, workspaceState.evidence.assessment?.basis, workspaceState.scope, workspaceState.route.withinServices,
-            nativeContextDateBasis(workspaceState.route.request), workspaceState.evidence.modelNames]);
+            nativeContextDateBasis(workspaceState.route.request), workspaceState.evidence.modelNames, copilotHost.available("ask-agent")]);
         if (requestRenderKey === renderKey) { updateRequestReportActions(); return; }
         requestRenderKey = renderKey;
         captureReading();
@@ -7304,6 +7328,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             return;
         }
         detailOwner = "request:" + workspaceState.route.request;
+        copilotHost.reading?.(workspaceState.evidence.scenarios?.find(record => record.scenarioId === workspaceState.route.request)?.interactionBookmark ?? null);
         viewKey(body, detailOwner);
         const scopedCalls = workspaceState.route.failedCalls ?? workspaceState.route.completedCalls;
         const stateLabel = workspaceState.route.failedCalls ? "failed" : "completed";
@@ -8040,6 +8065,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 const next = el("p", "reader-next-step");
                 next.append(el("strong", "", "What you can do:"), " ", guide.next);
                 note.append(next);
+                if (copilotHost.available("ask-agent")) note.append(askAgentAction(scenario, tool));
                 item.append(note);
             }
             if (row?.outcome === "unknown" && results.missingResultAction(tool)) {

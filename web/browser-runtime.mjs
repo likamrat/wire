@@ -31,6 +31,7 @@ import { mountCollectionSettings, mountDisplayTimeSettings } from "./settings.mj
 import { createTextAccess } from "./text-access.mjs";
 import { createRequestContext } from "./request-context.mjs";
 import { createCallInvestigation } from "./call-investigation.mjs";
+import { createCopilotHost } from "./copilot-host.mjs";
 import { createPromptAuthorship } from "../lib/prompt-authorship.mjs";
 import { createPeriodFlow } from "./period-flow.mjs";
 import { createChatCopy } from "../lib/chat-copy.mjs";
@@ -158,5 +159,5 @@ export function mountBrowser(extraFactories = {}, renderer = "bundled", loadedEn
         createFreshActivity, createPercentageCharts, createRequestTiming, mountRecorderDiagnostics, createDeletionFlow, mountDeletion,
         { ...factories(), mountAppUpdate: options => mountAppUpdate({ ...options, loadedEntry, runtimeId: bootstrap.accessBootstrap?.runtimeId }),
             ...extraFactories }, createPromptAuthorship, createFilterState, createAnalysisSlice,
-        createActivityProjection, createRequestContext, createCallInvestigation, bootstrap.accessBootstrap);
+        createActivityProjection, createRequestContext, createCallInvestigation, bootstrap.accessBootstrap, createCopilotHost());
 }

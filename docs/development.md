@@ -695,6 +695,14 @@ separate approval and a fresh verification.
   reason and isn't retried until you open WIRE again. Without a Windows host, the
   panel waits for you to start WIRE the usual way.
   Tools can pass a `view`, a WIRE page address, to open that exact page.
+- Inside the panel, WIRE runs in a frame served by the plugin. The frame tells
+  WIRE it's inside Copilot (`web/copilot-host.mjs`), so the reader offers
+  **Ask the WIRE agent in chat** under each failed call. Browser WIRE never gets
+  that message and never shows the button. The click sends only references (the
+  interaction, the call and its record reference) to the plugin, which selects the
+  WIRE agent in the current conversation and asks it to debug that call. WIRE
+  also reports which page is open, so `wire_current_view` can resolve "this" or
+  "what I'm looking at".
 - Read-only WIRE tools (`wire_query`, `wire_trends`, `wire_compare_periods`,
   `wire_find_failures`, …) that call WIRE's own APIs, so WIRE does the counting.
   Prompt text has its own tool, which asks for permission.

@@ -7,7 +7,8 @@ description: Use when the user asks why a Work IQ call, tool or request failed, 
 
 ## 1. Find the failure
 
-- A named interaction (an `interactionId` or a WIRE `/request?record=…` link): read it with `wire_get_interaction`.
+- A named interaction (an `interactionId`, or a WIRE `/request?record=…` link): read it with `wire_get_interaction`. A request sent from WIRE's **Ask the WIRE agent in chat** button names both the interaction and the call; that interaction is already open beside the chat.
+- "This failure" with nothing named: `wire_current_view` tells you which WIRE page is open.
 - Otherwise use `wire_find_failures` for the period the user means (default: the last 7 days). Start from `groups`: tool, operation, recorded reason and count.
 - If several groups could be "the" failure and the user didn't say which, show the top groups and ask.
 
