@@ -71,17 +71,17 @@ WIRE as usual.
   `copilot --agent wire:wire`.
 - **Ask about a card's problems.** When WIRE is open in the Copilot app's
   panel, a card with failed calls shows **Ask the WIRE agent** next to its
-  **Problem** heading. The reader has the same control above its failed calls.
-  One click switches the current conversation to the WIRE agent and asks it to
-  analyze every problem on that card in one answer. Only references to the
-  calls are sent, not their text. Browser WIRE doesn't show the control.
+  **Problem** heading, and the reader has the same control above its failed
+  calls. One click asks the agent about all of them in one answer. Only
+  references to the calls are sent, not their text. Browser WIRE doesn't show
+  the control.
 
   <img src="images/copilot-ask-agent.png" alt="A WIRE card in the Copilot panel where 3 tool calls failed. Next to its Problem heading is the Ask the WIRE agent control, above the reasons for calls 1 to 3: two calls where Work IQ took too long to respond and one where a connector proxy was unavailable." width="560">
 - **Use WIRE's tools from any agent.** Another agent can call WIRE's tools,
   such as `wire_query` or `wire_find_failures`, without switching.
 
-When you say "this" or "what I'm looking at", the agent reads the page open in
-the WIRE panel.
+When you say "this" or "what I'm looking at", the agent reads the page and the
+interaction open in the WIRE panel.
 
 ## What the agent can do
 
@@ -99,6 +99,11 @@ The agent does what you'd do by hand in WIRE, with WIRE doing the counting:
 Answers start with a few highlights using WIRE's numbers, then the explanation
 and links that open the matching WIRE page. In the CLI, those are links you
 open in your browser.
+
+- About a failed call, the agent quotes the same facts the card shows, such as
+  how many of the request's calls completed and how often that failure recurs.
+- It works from WIRE's saved evidence and says when something goes beyond it.
+- Its Search matches text as cards show it, like WIRE's own Search.
 
 <img src="images/copilot-agent-answer.png" alt="An example WIRE agent answer from the Copilot CLI, shown as a page, not a screenshot of the Copilot app. Asked why Work IQ calls failed on November 24, it opens with highlights: 2 of 5 calls failed and workiq-retrieve also succeeded twice. Then a table of the two failed calls with their recorded causes and durations, the exact messages, an interpretation and links to the failed calls in WIRE." width="600">
 
