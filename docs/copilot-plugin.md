@@ -26,16 +26,16 @@ version as the latest WIRE release.
 
 ### Update the plugin
 
-When a new WIRE release comes out, update WIRE as usual, then choose
-**Update** next to **wire** in the app's **Settings > Plugins** (or run
-`copilot plugin update wire`). Copilot fetches the plugin from that release,
-never from unreleased changes, and its version matches WIRE's again.
+After a WIRE release, update WIRE as usual, then choose **Update** next to
+**wire** in the app's **Settings > Plugins**, or run `copilot plugin update wire`.
+Copilot installs the plugin from that release, not from unreleased changes, so
+its version matches WIRE's again. After installing or updating, reload
+extensions in the Copilot app.
 
-If you installed the plugin from a checkout before, switch to the marketplace
-once: run `copilot plugin uninstall wire`, then the two commands above.
-After installing or updating, reload extensions in the Copilot app. If an older **WIRE** item from a
+If you installed the plugin from a checkout, switch to the marketplace once:
+run `copilot plugin uninstall wire`, then the two install commands. If an older
 personal extension (`~/.copilot/extensions/workiq-evidence`) is still there,
-remove that folder first so only one **WIRE** appears.
+remove that folder so only one **WIRE** appears.
 
 In WSL, install the plugin in the WSL CLI too. Its tools use the WIRE running
 on Windows, so you still have one WIRE and one set of data.
