@@ -11,6 +11,7 @@ import { askPrompts, createAgentHandoff, validateAsk } from "../../plugin/com.gi
 import { createLauncher } from "../../plugin/com.github.copilot/extensions/wire/wire-launcher.mjs";
 import { createWireEvidence } from "../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs";
 import { safeView, views } from "../../plugin/com.github.copilot/extensions/wire/wire-views.mjs";
+import { createCurrentView } from "../../plugin/com.github.copilot/extensions/wire/wire-current-view.mjs";
 import { createInteropFetch, createWireFetch, isWsl } from "../../plugin/com.github.copilot/extensions/wire/wire-transport.mjs";
 
 async function listen(handler) {
@@ -241,6 +242,37 @@ test("the WIRE agent opens only WIRE pages it could have produced", () => {
     assert.equal(safeView(views.request(BOOKMARK)), `/request?record=${BOOKMARK}`);
     for (const unsafe of ["https://example.com/analyze", "//example.com/analyze", "/api/export", "/analyze?token=x", "/request?record=../x",
         "/analyze?from=yesterday", "/analyze#x", "analyze"]) assert.equal(safeView(unsafe), null, unsafe);
+});
+
+test("the WIRE panel's Analyze page, cards and last-clicked card resolve 'this card' from WIRE", async () => {
+    const other = BOOKMARK.replace(/.$/, "1"), third = BOOKMARK.replace(/.$/, "2");
+    const summaries = { [BOOKMARK]: { problems: 3 }, [other]: { problems: 0 }, [third]: { problems: 1 } };
+    const read = [];
+    const evidence = { cards: async records => { read.push(records); return records.map(record => ({ record, ...summaries[record] })); } };
+    const view = createCurrentView({ evidence, findWire: async () => ({ origin: "http://127.0.0.1:4000" }) });
+    assert.equal((await view.describe()).open, false);
+    assert.match((await view.describe()).note, /Don't look for it outside WIRE/);
+    // WIRE shows Analyze at "/" with parameters the agent never produces; the page still counts.
+    view.update("/?range=custom&from=2026-12-03&to=2026-12-03&chart=time&privateView=required", null, { cards: [other, BOOKMARK, "../x"] });
+    let seen = await view.describe();
+    assert.equal(seen.page, "Analyze");
+    assert.equal(seen.view, "/analyze?from=2026-12-03&to=2026-12-03");
+    assert.deepEqual(seen.cards.map(card => card.record), [other, BOOKMARK]);
+    assert.equal(seen.cardsWithProblems, 1);
+    assert.match(seen.note, /One card on screen has problems/);
+    view.update("/", null, { cards: [BOOKMARK, third] });
+    seen = await view.describe();
+    assert.equal(seen.cardsWithProblems, 2);
+    assert.match(seen.note, /ask_user.*choices.*Don't ask for a link/);
+    view.update("/", null, { cards: [BOOKMARK, third], focused: third });
+    seen = await view.describe();
+    assert.equal(seen.focused.record, third);
+    assert.match(seen.note, /card the user last clicked/);
+    view.update(`/request?record=${BOOKMARK}`, BOOKMARK, { cards: [third] });
+    seen = await view.describe();
+    assert.equal(seen.focused.record, BOOKMARK);
+    assert.match(seen.note, /open in the WIRE reader/);
+    assert.deepEqual(read.at(-1), [BOOKMARK, third]);
 });
 
 test("WIRE agent trends are read at the revision WIRE just reported", async () => {

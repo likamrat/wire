@@ -14,20 +14,38 @@ function loopback(origin) {
 }
 
 export function createCopilotHost({ win = window, doc = document, timeoutMs = 20000, viewMs = 1000 } = {}) {
-    let host = null, lastView = null, onHost = () => {}, record = null;
+    let host = null, lastView = null, onHost = () => {}, record = null, focused = null;
     const pending = new Map();
+    // The cards in view and the one the user last touched, as opaque record references only.
+    function cards() {
+        const height = win.innerHeight || doc.documentElement.clientHeight, seen = [];
+        for (const card of doc.querySelectorAll("[data-interaction-record]")) {
+            const value = card.dataset.interactionRecord, box = card.getBoundingClientRect();
+            if (BOOKMARK.test(value) && box.bottom > 0 && box.top < height && box.height > 0 && !seen.includes(value)) seen.push(value);
+            if (seen.length >= 20) break;
+        }
+        return seen;
+    }
+    function touched(event) {
+        const value = event.target?.closest?.("[data-interaction-record]")?.dataset.interactionRecord;
+        if (BOOKMARK.test(value ?? "") && value !== focused) { focused = value; report(); }
+    }
     // Tells the panel which WIRE page is showing, so the agent can answer "what I have open".
     // WIRE addresses hold filters and opaque record references, never Search text or prompts.
     function report() {
         if (!host?.features.has("current-view")) return;
         const path = win.location.pathname + win.location.search;
         const reading = path.startsWith("/request") && BOOKMARK.test(record ?? "") ? record : null;
-        const key = `${path}\n${reading}`;
+        const visible = cards(), last = reading ?? (focused && doc.querySelector(`[data-interaction-record="${focused}"]`) ? focused : null);
+        const key = JSON.stringify([path, reading, visible, last]);
         if (key === lastView) return;
         lastView = key;
-        win.parent.postMessage({ type: "wire-copilot-view", version: 1, path, ...(reading && { record: reading }) }, host.origin);
+        win.parent.postMessage({ type: "wire-copilot-view", version: 1, path, ...(reading && { record: reading }),
+            cards: visible, ...(last && { focused: last }) }, host.origin);
     }
     function watchView() {
+        doc.addEventListener("focusin", touched);
+        doc.addEventListener("pointerdown", touched);
         report();
         win.setInterval(report, viewMs);
     }

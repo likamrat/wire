@@ -6948,6 +6948,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             onOpen: (id, counted) => navigate(counted ? statusTarget : target),
         });
         const row = viewKey(el("article", "request-row activity-card read-in-place"), "request:" + scenario.scenarioId);
+        // Lets the Copilot panel tell the WIRE agent which cards are on screen, by reference only.
+        if (/^interaction-bookmark-v1-[0-9a-f]{32}$/.test(scenario.interactionBookmark ?? "")) row.dataset.interactionRecord = scenario.interactionBookmark;
         const events = new AbortController();
         const signal = eventSignal ? AbortSignal.any([events.signal, eventSignal]) : events.signal;
         function open(label, focus, exact = target, cls = "card-evidence-link") {

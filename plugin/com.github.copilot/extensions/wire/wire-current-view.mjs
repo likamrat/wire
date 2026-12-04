@@ -1,0 +1,42 @@
+// What the WIRE panel beside this chat shows, so the agent can resolve "this card".
+// The panel reports opaque references only; every fact about a card is read from WIRE.
+import { reportedView, views } from "./wire-views.mjs";
+
+const PAGE_NAMES = { analyze: "Analyze", trends: "Trends", compare: "Compare", reports: "Reports", request: "an interaction's calls", "collection-status": "Collection status" };
+
+export function createCurrentView({ evidence, findWire, now = () => new Date() }) {
+    let current = null;
+    return {
+        // A page report from the panel: its address, the reader's record, the cards on screen and the one last touched.
+        update(path, record, { cards = [], focused = null } = {}) {
+            const reading = views.request(record);
+            const view = reading ?? reportedView(path);
+            if (!view) return;
+            const references = [...new Set((Array.isArray(cards) ? cards : []).filter(value => views.request(value)))].slice(0, 20);
+            current = { view, ...(reading && { record }), cards: references,
+                focused: reading ? record : views.request(focused) ? focused : null, at: now().toISOString() };
+        },
+        // "This card": the interaction open in the reader, else the card the user last clicked or
+        // focused, else the one card on screen with problems; several become a choice list.
+        async describe() {
+            if (!current) return { open: false, note: "The WIRE panel hasn't reported a page in this conversation, so WIRE can't tell which card the user means. Say so plainly and offer to find it with wire_find_failures by date or tool. Don't look for it outside WIRE." };
+            const wire = await findWire().catch(() => null);
+            const page = current.view.slice(1).split("?")[0];
+            const result = { open: true, page: PAGE_NAMES[page] ?? page, view: current.view, ...(wire && { url: `${wire.origin}${current.view}` }), reportedAt: current.at };
+            const records = [...new Set([current.focused, ...current.cards].filter(Boolean))];
+            let cards;
+            try { cards = await evidence.cards(records); }
+            catch { return { ...result, cards: null, note: "WIRE couldn't read the cards on screen right now. Ask the user which card by its recorded date and time, or use wire_find_failures." }; }
+            const found = cards.filter(card => card.found !== false);
+            const focused = found.find(card => card.record === current.focused) ?? null;
+            const visible = found.filter(card => current.cards.includes(card.record));
+            const withProblems = visible.filter(card => card.problems > 0);
+            const note = focused ? `"This card" is the ${current.record ? "interaction open in the WIRE reader" : "card the user last clicked or focused"}. Read it with wire_get_interaction (record) and cover all of its problems together.`
+                : withProblems.length === 1 ? "One card on screen has problems, so that's the card. Read it with wire_get_interaction (record) and cover all of its problems together."
+                    : withProblems.length > 1 ? "Several cards on screen have problems. Ask the user which one with ask_user, offering exactly these cards as choices (recorded time, problems, tools). Don't ask for a link."
+                        : visible.length ? "No card on screen has a problem. Say so, and offer to look further with wire_find_failures."
+                            : "No cards are on screen. Ask which date or tool to look at, then use wire_find_failures.";
+            return { ...result, ...(focused && { focused }), cards: visible, cardsWithProblems: withProblems.length, note };
+        },
+    };
+}

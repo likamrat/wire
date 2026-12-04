@@ -58,9 +58,25 @@ export function safeView(view) {
     const page = url.pathname.slice(1);
     if (!PAGES.has(page)) return null;
     for (const [key, value] of url.searchParams) {
-        if (!PARAMS.has(key) || value.length > 1000) return null;
-        if (["from", "to", "aFrom", "aTo", "bFrom", "bTo"].includes(key) && !DAY.test(value)) return null;
-        if (key === "record" && !BOOKMARK.test(value)) return null;
+        if (!usable(key, value)) return null;
     }
     return `${url.pathname}${url.search}`;
+}
+
+function usable(key, value) {
+    if (!PARAMS.has(key) || value.length > 1000) return false;
+    if (["from", "to", "aFrom", "aTo", "bFrom", "bTo"].includes(key) && !DAY.test(value)) return false;
+    return key !== "record" || BOOKMARK.test(value);
+}
+
+// The page the WIRE panel reports it shows. WIRE's own addresses put Analyze at "/" and can carry
+// parameters the agent never produces; those are dropped rather than losing the whole page.
+export function reportedView(path) {
+    if (typeof path !== "string" || path.length > 4000 || !path.startsWith("/")) return null;
+    let url;
+    try { url = new URL(path, "http://wire.invalid"); } catch { return null; }
+    if (url.origin !== "http://wire.invalid") return null;
+    const page = url.pathname === "/" ? "analyze" : url.pathname.slice(1);
+    if (!PAGES.has(page)) return null;
+    return address(page, Object.fromEntries([...url.searchParams].filter(([key, value]) => usable(key, value))));
 }

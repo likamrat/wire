@@ -265,6 +265,27 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             };
         },
 
+        // What each card on screen holds, by its record reference: when it was recorded, its calls and
+        // its problems. One read for all of them; never prompt text.
+        async cards(records) {
+            if (!records.length) return [];
+            const snapshot = await read();
+            const all = calls(snapshot), { timeZone, locale } = snapshot.context;
+            const label = value => value ? new Intl.DateTimeFormat(locale, { timeZone, month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(value)) : null;
+            return records.map(record => {
+                const scenario = snapshot.data.scenarios?.find(item => item.interactionBookmark === record);
+                if (!scenario) return { record, found: false };
+                const own = all.filter(call => call.interactionId === scenario.scenarioId);
+                const problems = own.filter(call => ["failure", "partial", "transport"].includes(call.outcome));
+                return {
+                    record, interactionId: scenario.scenarioId, recordedAt: scenario.capturedAt ?? null, recorded: label(scenario.capturedAt),
+                    calls: own.length, failed: own.filter(call => call.outcome === "failure").length, problems: problems.length,
+                    problemTools: [...new Set(problems.map(call => call.tool).filter(Boolean))],
+                    wireView: views.request(record),
+                };
+            });
+        },
+
         async getInteraction({ interactionId, record }) {
             const snapshot = await read();
             const scenario = scenarioOf(snapshot, interactionId, record);

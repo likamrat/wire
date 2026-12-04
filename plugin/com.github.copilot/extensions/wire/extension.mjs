@@ -3,7 +3,8 @@ import manifest from "./extension.json" with { type: "json" };
 import { DEFAULT_WIRE_PORT, probeWire, wireOrigin } from "./wire-runtime.mjs";
 import { createPanelServer } from "./panel.mjs";
 import { createWireEvidence, WireToolError } from "./wire-evidence.mjs";
-import { safeView, views } from "./wire-views.mjs";
+import { safeView } from "./wire-views.mjs";
+import { createCurrentView } from "./wire-current-view.mjs";
 import { createWireFetch } from "./wire-transport.mjs";
 import { createLauncher } from "./wire-launcher.mjs";
 import { createAgentHandoff } from "./wire-handoff.mjs";
@@ -14,7 +15,6 @@ const fetchImpl = createWireFetch();
 const findWire = () => probeWire(wireOrigin(), { fetchImpl });
 const launcher = createLauncher({ port: DEFAULT_WIRE_PORT, findWire });
 let session;
-let currentView = null;
 let setup = null;
 
 // First-time setup, started only by the user's click on the panel's setup button.
@@ -39,6 +39,7 @@ async function wireForTools() {
 }
 const evidence = createWireEvidence({ findWire: wireForTools, fetchImpl });
 const handoff = createAgentHandoff({ session: () => session });
+const currentView = createCurrentView({ evidence, findWire });
 
 const panels = createPanelServer({
     // Opening the canvas is the start action; status never retries a failed start.
@@ -56,11 +57,7 @@ const panels = createPanelServer({
     },
     ask: request => handoff.ask(request),
     install,
-    onView: (path, record) => {
-        const reading = views.request(record);
-        const view = reading ?? safeView(path);
-        if (view) currentView = { view, ...(reading && { record }), at: new Date().toISOString() };
-    },
+    onView: (path, record, extras) => currentView.update(path, record, extras),
 });
 
 // Tool results are JSON for the model; failures explain themselves instead of a generic error.
@@ -69,11 +66,7 @@ const handlers = {
         const wire = await findWire();
         return wire ? { running: true, url: `${wire.origin}/`, build: wire.build } : { running: false, start: launcher.status() };
     },
-    wire_current_view: async () => {
-        if (!currentView) return { open: false, note: "No WIRE panel has reported a page in this conversation. Ask the user what they're looking at." };
-        const wire = await findWire();
-        return { open: true, ...currentView, ...(wire && { url: `${wire.origin}${currentView.view}` }) };
-    },
+    wire_current_view: () => currentView.describe(),
     wire_query: input => evidence.query(input),
     wire_trends: input => evidence.trends(input),
     wire_compare_periods: input => evidence.comparePeriods(input),

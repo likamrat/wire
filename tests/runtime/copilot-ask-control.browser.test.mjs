@@ -5,10 +5,12 @@ import path from "node:path";
 import { chromium, expect } from "@playwright/test";
 import { retainEvent } from "../../lib/collector.mjs";
 import { extractScenarios, managedErrorServers } from "../../lib/history.mjs";
-import { searchFixture } from "../search/live-search-fixture.mjs";
+import { searchFixture, searchRecords } from "../search/live-search-fixture.mjs";
 import { chooseTheme } from "../support/helpers.mjs";
 import { contrast, measureControlSurface } from "../support/color-measurements.mjs";
 import { createPanelServer } from "../../plugin/com.github.copilot/extensions/wire/panel.mjs";
+import { createWireEvidence } from "../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs";
+import { createCurrentView } from "../../plugin/com.github.copilot/extensions/wire/wire-current-view.mjs";
 
 // One invented interaction whose three Work IQ calls failed, as on the Dec 3 card the user asked about.
 function failedInteraction() {
@@ -122,4 +124,39 @@ test("inside Copilot, one control on a card's Problem heading and the reader hea
         }
     }
     assert.deepEqual(errors, []);
+});
+
+test("the WIRE panel tells the agent which cards are on screen and which one the user clicked", { timeout: 60000 }, async t => {
+    const records = [...failedInteraction(), ...searchRecords(2)];
+    const app = await searchFixture(t, { records, frontend: "react", reply: false });
+    const views = [];
+    const panels = createPanelServer({ status: async () => ({ stage: "ready" }), wireUrl: async () => app.runtime.url,
+        onView: (...report) => { views.push(report); current.update(...report); } });
+    t.after(() => panels.close());
+    const origin = app.runtime.url.replace(/\/$/, "");
+    const evidence = createWireEvidence({ findWire: async () => ({ origin }) });
+    const current = createCurrentView({ evidence, findWire: async () => ({ origin }) });
+    const browser = await chromium.launch(); t.after(() => browser.close());
+    const copilot = await browser.newPage({ viewport: { width: 1280, height: 1000 }, reducedMotion: "reduce" });
+    await copilot.goto(await panels.panelUrl(null, { ready: true }));
+    const wire = copilot.frameLocator("#wire");
+    const card = wire.locator("#activityList article").filter({ hasText: "Find the invented core identity link." });
+    await expect(card).toBeVisible();
+    const record = await card.getAttribute("data-interaction-record");
+    assert.match(record, /^interaction-bookmark-v1-[0-9a-f]{32}$/);
+    await card.scrollIntoViewIfNeeded();
+    await expect.poll(() => views.at(-1)?.[2]?.cards?.includes(record)).toBe(true);
+    assert.ok(views.every(([path]) => !/invented/i.test(path)), "the panel receives addresses, not recorded text");
+    let seen = await current.describe();
+    assert.equal(seen.page, "Analyze");
+    assert.equal(seen.cardsWithProblems, 1);
+    assert.deepEqual(seen.cards.find(item => item.record === record) && { problems: seen.cards.find(item => item.record === record).problems,
+        failed: seen.cards.find(item => item.record === record).failed }, { problems: 3, failed: 3 });
+    assert.match(seen.note, /One card on screen has problems/);
+    await card.locator(".card-problem-area").click();
+    await expect.poll(() => views.at(-1)?.[2]?.focused).toBe(record);
+    seen = await current.describe();
+    assert.equal(seen.focused.interactionId, records[0].scenarioId);
+    assert.equal(seen.focused.calls, 3);
+    assert.deepEqual(seen.focused.problemTools.sort(), ["workiq-ask", "workiq-fetch", "workiq-retrieve"]);
 });
