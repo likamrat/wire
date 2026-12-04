@@ -103,7 +103,7 @@ function totals(value) {
 function newestFirst(a, b) { return String(b.startedAt ?? "").localeCompare(String(a.startedAt ?? "")); }
 
 // Drops WIRE's internal row identifier lists, which are long and meaningless to a reader.
-const HIDDEN = new Set(["rowIds", "drilldownIds", "members", "scenarioIds", "memberIds", "callIds"]);
+const HIDDEN = new Set(["rowIds", "drilldownIds", "issueRowIds", "members", "scenarioIds", "memberIds", "callIds"]);
 function strip(value) {
     if (Array.isArray(value)) return value.map(strip);
     if (!value || typeof value !== "object") return value;
