@@ -47,9 +47,10 @@ reopens the same record only while it is still in the same local store. The
 address doesn't contain its chat or record ID.
 
 Search words, exact calls and source-specific filters stay private. Use
-**Back** in the same tab to return to them. If you refresh or copy a private
-view, WIRE may ask you to reopen the original record or repeat your Search
-instead of showing a broader result.
+**Back** in the same tab to return to them. They live only in the open page,
+never in browser history, so a reload or a copied address doesn't bring them
+back. WIRE then says so and shows a broader result only if you choose **Open
+this view without the private selection**.
 
 ## Connect local history
 
@@ -348,6 +349,10 @@ To read one conversation:
 A chat is a conversation recorded by the Copilot app or CLI. A WIRE sign-in session
 controls access to this local instance. Choosing a chat doesn't switch
 accounts, sign out or read new history.
+
+The chat filter isn't kept when you reload the page. WIRE says so and offers
+**Open this view without the private selection**; choose it, then pick the chat
+again.
 
 ### Services and operations
 
@@ -868,12 +873,12 @@ With no period selected, Trends starts with the last seven days.
 - While a new read is pending, the period control shows the accepted dates.
 
 Reloading the same tab keeps its chart measure and ordinary date choices. The
-address can reopen the Charts section, not a chart's settings. Private filtered
-selections stay in the original visit.
-
-If WIRE can't restore a private selection, reopen the result from its original
-tab. To continue without it, choose **Open this view without the private
-selection**. Neither action deletes saved activity.
+address can reopen the Charts section, not a chart's settings. Search and
+filters for a specific chat, project or tool stay in the open page, so a reload
+doesn't bring them back. WIRE says so; choose **Open this view without the
+private selection**, then pick them again. If a result opened from another tab
+can't be restored, reopen it from that tab. Neither action deletes saved
+activity.
 
 Long periods:
 

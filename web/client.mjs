@@ -188,6 +188,12 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     });
     assessmentFactories.connectWorkspace?.(workspaceState);
     const historyOwner = crypto.randomUUID();
+    // A history entry written before this page load (reload, or Back into a discarded page) can't
+    // bring back its private selection: that only ever lives in the page that made it.
+    const fromEarlierPage = state => Boolean(state?.wireAccess) && state.wireAccess.owner !== historyOwner;
+    const reloadedSelection = "This page was reloaded, so WIRE didn't bring back your Search, chat filter or other private choices. "
+        + "WIRE keeps those only in the open page, never in browser history. "
+        + "Choose Open this view without the private selection, then pick them again.";
     let accessToken = null, clearingAccess = false;
     for (const type of ["click", "auxclick", "input", "change", "submit", "keydown"]) {
         document.addEventListener(type, event => {
@@ -2969,7 +2975,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             || navigationState.wireAccess.epoch !== current.epoch || navigationState.wireAccess.runtimeId !== current.runtimeId)) {
             if (navigationState?.evidenceView?.url === address && (navigationState.evidenceView.privateKey && !values.bookmark
                 || navigationState.evidenceView.search?.trim() || sessionJourney.hasHistoryAnalysis(navigationState.evidenceView))) {
-                incomingNavigationError = "The earlier private selection is no longer authorized. Search again or explicitly open this view without that selection.";
+                incomingNavigationError = fromEarlierPage(navigationState) ? reloadedSelection
+                    : "The earlier private selection is no longer authorized. Search again or explicitly open this view without that selection.";
             }
             navigationState = null;
         }
@@ -2979,7 +2986,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             const entry = navigationState.evidenceView;
             const snapshot = historyViews.get(entry.privateKey);
             if (snapshot && api.isCurrent(snapshot.publication)) Object.assign(values, snapshot.fields);
-            else if (entry.privateKey && !values.bookmark) incomingNavigationError = "This tab no longer has the private view. Open it again from its original records.";
+            else if (entry.privateKey && !values.bookmark) incomingNavigationError = fromEarlierPage(navigationState) ? reloadedSelection
+                : "This tab no longer has the private view. Open it again from its original records.";
             // Read old history entries, but never write their private payload back to history.
             const remembered = snapshot?.fields || entry;
             if (typeof remembered.search === "string") values.search = remembered.search;
@@ -12213,7 +12221,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const next = readRoute();
         if (location.search && new URLSearchParams(location.search).has("privateView") && !historyViews.has(history.state?.evidenceView?.privateKey)
             && !analysisNavigations.has(history.state?.evidenceView?.analysisKey)) {
-            incomingNavigationError = "This tab no longer has the private view. Open it again from its original records.";
+            incomingNavigationError = fromEarlierPage(history.state) ? reloadedSelection
+                : "This tab no longer has the private view. Open it again from its original records.";
         }
         if (next.view === "request" || next.inspect) ownSidebarHistory();
         else if (workspaceState.route.view !== "request" && !workspaceState.route.inspect) restoreSidebarHistoryMode();

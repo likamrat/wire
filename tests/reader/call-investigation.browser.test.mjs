@@ -136,7 +136,7 @@ test("API result offsets, parent identity and snapshot revision fail closed inst
     await replaceEvidence(context, () => ({ records }));
     await app.acceptFixtureChange();
     await page.reload(); await ready(page);
-    await expect(page.locator("#message")).toContainText("This tab no longer has the private view.");
+    await expect(page.locator("#message")).toContainText("This page was reloaded, so WIRE didn't bring back your Search, chat filter");
     await expect(page.locator("#selectedCall")).toHaveCount(0);
     await expect(page.locator("#requestContent")).toBeHidden();
     await page.goto(exactURL(runtime, records[1].scenarioId, api.id, "reported-api", { callRevision: revision }));

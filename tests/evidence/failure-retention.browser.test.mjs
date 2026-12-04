@@ -128,7 +128,7 @@ test("paired ask failures survive incremental collection and reach cards, reader
     await expect(page.locator("#requestContent")).toContainText(message);
     await page.reload();
     await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
-    await expect(page.locator("#message")).toContainText("This tab no longer has the private view");
+    await expect(page.locator("#message")).toContainText("This page was reloaded, so WIRE didn't bring back your Search, chat filter");
     await expect(page.locator("#requestContent")).not.toContainText(message);
     await chooseTheme(page, "light");
     await navigateMain(page, "reports");

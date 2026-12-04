@@ -345,7 +345,7 @@ test("Reset and private-link reload preserve theme and named report membership w
     const url = page.url();
     assert.equal(new URL(url).search, "");
     await page.reload();
-    await expect(page.locator("#message")).toContainText("This tab no longer has the private view");
+    await expect(page.locator("#message")).toContainText("This page was reloaded, so WIRE didn't bring back your Search, chat filter");
     await page.getByRole("button", { name: "Open this view without the private selection", exact: true }).click();
     await ready(page); await expect(saved).toContainText("In draft: Filter reading");
     await selectActivityOption(page, "projectFilter", "project-a"); await ready(page);

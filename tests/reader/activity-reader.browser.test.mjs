@@ -143,7 +143,7 @@ test("filtered homepage failure entry is gesture-only and does not override expl
     await page.goto(runtime.url); await ready(page);
     await page.locator(".request-card-open").click(); await settled(page);
     await page.reload(); await ready(page); await settled(page);
-    await expect(page.locator("#message")).toContainText("This tab no longer has the private view");
+    await expect(page.locator("#message")).toContainText("This page was reloaded, so WIRE didn't bring back your Search, chat filter");
     await expect(page.locator("#contextSidebar")).not.toBeVisible();
     await expect(page.locator("#requestContent")).not.toContainText("PRIVATE_CALL_ARGUMENT");
 });

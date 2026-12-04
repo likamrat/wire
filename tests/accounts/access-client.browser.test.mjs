@@ -317,6 +317,36 @@ for (const frontend of ["bundled", "react"]) test(`unverified author reasons bel
     await expect(page.locator("body")).not.toContainText(reason);
 });
 
+test("a reload explains why a chat filter is gone and widens only on request, while an access change keeps its own reason", async t => {
+    const records = ["one", "two"].map(id => {
+        const record = fixture(`reload-${id}`);
+        record.toolCalls[0].startedAt = record.capturedAt = new Date().toISOString();
+        return { ...record, sourceSessionId: `chat-${id}`, sourceSessionName: `Invented chat ${id}` };
+    });
+    const app = await setup(t, { signedIn: true, records }), { page } = app;
+    await page.goto(app.url);
+    await expect(page.locator("#activityList .request-card-open")).toHaveCount(2);
+    await selectActivityOption(page, "chatFilter", "chat-one");
+    await expect(page.locator("#activityList .request-card-open")).toHaveCount(1);
+    await page.reload();
+    const message = page.locator("#message");
+    await expect(message).toContainText("This page was reloaded, so WIRE didn't bring back your Search, chat filter");
+    await expect(message).not.toContainText(/authorized|original records/);
+    assert.doesNotMatch(await page.evaluate(() => JSON.stringify(history.state) + location.href), /chat-one|Invented chat/);
+    await expect(page.locator("#activityList .request-card-open")).toHaveCount(0);
+    const reads = app.requests.filter(path => path === "/api/snapshot").length;
+    await page.getByRole("button", { name: "Open this view without the private selection", exact: true }).click();
+    await expect(page.locator("#activityList .request-card-open")).toHaveCount(2);
+    await expect(page.locator("#chatFilter")).toHaveValue("all");
+    assert.ok(app.requests.filter(path => path === "/api/snapshot").length > reads, "Only the explicit choice reads the wider view.");
+    await selectActivityOption(page, "chatFilter", "chat-one");
+    await app.command("wire-sign-out");
+    await expect(message).toContainText("signed out");
+    await app.command("wire-sign-in");
+    await expect(message).toContainText("when WIRE access changed");
+    await expect(message).not.toContainText("reloaded");
+});
+
 test("access revocation retires a maximized reader and active resize without retained text or geometry replay", { timeout: 30000 }, async t => {
     const record = fixture("combined-reader-withdrawal");
     record.toolCalls[0].startedAt = record.capturedAt;

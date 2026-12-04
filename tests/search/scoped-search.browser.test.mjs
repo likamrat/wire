@@ -166,7 +166,7 @@ test("Collection status destinations restore visible focus on legacy routes, rel
     await page.goForward();
     await expect(page.locator("#issueSearch")).toHaveValue("unavailable");
     await page.reload(); await ready(page);
-    await expect(page.locator("#message")).toContainText("This tab no longer has the private view.");
+    await expect(page.locator("#message")).toContainText("This page was reloaded, so WIRE didn't bring back your Search, chat filter");
     await page.getByRole("button", { name: "Open this view without the private selection", exact: true }).click(); await ready(page);
     await page.locator("#issueSearch").fill("unavailable");
     await page.locator("#issueSearch").focus(); await page.keyboard.press("Escape");
