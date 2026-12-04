@@ -704,6 +704,57 @@
             }
         },
         {
+            "name": "wire_report_drafts",
+            "title": "List WIRE report drafts",
+            "description": "List the user's named report drafts in WIRE (saved selections of interactions for a report) with how many interactions each holds. Read-only.",
+            "parameters": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {}
+            },
+            "skipPermission": true
+        },
+        {
+            "name": "wire_edit_report_draft",
+            "title": "Change a WIRE report draft",
+            "description": "Add interactions to a named report draft in WIRE (or remove them with remove: true), creating the draft when given a new name. A draft stores references only; it copies no text and saves no report. Preparing the report, choosing its format and saving happen in WIRE's Reports page, and only the user can Save. The user approves this change.",
+            "parameters": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                    "interactionIds"
+                ],
+                "properties": {
+                    "draftId": {
+                        "type": "string",
+                        "maxLength": 100,
+                        "description": "An existing draft's id from wire_report_drafts."
+                    },
+                    "name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100,
+                        "description": "Name for a new draft. Use instead of draftId."
+                    },
+                    "interactionIds": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 200,
+                        "uniqueItems": true,
+                        "items": {
+                            "type": "string",
+                            "maxLength": 300
+                        },
+                        "description": "interactionId values from other WIRE tools."
+                    },
+                    "remove": {
+                        "type": "boolean",
+                        "description": "Remove these interactions instead of adding them."
+                    }
+                }
+            }
+        },
+        {
             "name": "wire_get_prompt_text",
             "title": "Read prompt text from WIRE",
             "description": "Read the original prompt and follow-up text the user wrote for one recorded interaction. Requires the user's permission each time unless they chose to allow it. Use only when outcome evidence is not enough to explain a failure.",

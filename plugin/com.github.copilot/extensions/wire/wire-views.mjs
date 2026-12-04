@@ -45,6 +45,7 @@ export const views = {
         aFrom: baseline.from, aTo: baseline.to, bFrom: later.from, bTo: later.to,
     }),
     request: bookmark => BOOKMARK.test(bookmark ?? "") ? address("request", { record: bookmark }) : null,
+    reports: () => "/reports",
     collection: () => "/collection-status",
 };
 

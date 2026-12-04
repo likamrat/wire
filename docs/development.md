@@ -704,8 +704,10 @@ separate approval and a fresh verification.
   also reports which page is open, so `wire_current_view` can resolve "this" or
   "what I'm looking at".
 - Read-only WIRE tools (`wire_query`, `wire_trends`, `wire_compare_periods`,
-  `wire_find_failures`, …) that call WIRE's own APIs, so WIRE does the counting.
-  Prompt text has its own tool, which asks for permission.
+  `wire_find_failures`, `wire_search`, …) that call WIRE's own APIs, so WIRE does the counting.
+  Prompt text and Search excerpts have tools that ask for permission. The only
+  change the agent can make is to a named report draft (`wire_edit_report_draft`,
+  also permission-gated). Preparing and saving stay in WIRE's Reports page.
 - The **WIRE** agent (`com.github.copilot/agents/wire.agent.md`), the single home
   for the rules every answer follows.
 - One lean skill per job under `skills/`, with detail in `references/`.

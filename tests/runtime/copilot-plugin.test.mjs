@@ -311,3 +311,45 @@ test("WIRE agent Search runs WIRE's own literal search and says what it couldn't
         await server.close();
     }
 });
+
+test("the WIRE agent builds report drafts through WIRE and never prepares or saves", async () => {
+    const seen = [];
+    let version = 1, drafts = [], conflictOnce = true;
+    const server = await listen(async (req, res) => {
+        let body = "";
+        for await (const chunk of req) body += chunk;
+        const input = body ? JSON.parse(body) : null;
+        seen.push({ url: req.url, input });
+        res.setHeader("Content-Type", "application/json");
+        const catalog = () => ({ version: `v${version}`, drafts: drafts.map(d => ({ ...d, unavailable: 0 })) });
+        if (req.url === "/api/session") return res.end(JSON.stringify({ capability: CAPABILITY }));
+        if (req.url === "/api/report-drafts/list") return res.end(JSON.stringify(catalog()));
+        if (req.url === "/api/report-drafts/edit") {
+            if (input.expected !== `v${version}`) { res.statusCode = 409; return res.end(JSON.stringify({ error: "The draft changed." })); }
+            if (input.scenarioId === "s-2" && conflictOnce) { conflictOnce = false; version++; res.statusCode = 409; return res.end(JSON.stringify({ error: "The draft changed." })); }
+            let draft = input.name ? null : drafts.find(d => d.id === input.id);
+            if (input.name) { draft = { id: "d-1", name: input.name, scenarioIds: [] }; drafts.push(draft); }
+            if (input.included && !draft.scenarioIds.includes(input.scenarioId)) draft.scenarioIds.push(input.scenarioId);
+            version++;
+            return res.end(JSON.stringify({ catalog: catalog(), draftId: draft.id }));
+        }
+        res.end("{}");
+    });
+    try {
+        const evidence = createWireEvidence({ findWire: async () => ({ origin: server.origin }) });
+        const result = await evidence.editReportDraft({ name: "Timeouts this week", interactionIds: ["s-1", "s-2"] });
+        assert.deepEqual(result.draft, { id: "d-1", name: "Timeouts this week", interactions: 2, unavailable: 0 });
+        assert.deepEqual(result.added, ["s-1", "s-2"]);
+        assert.deepEqual(result.skipped, []);
+        assert.equal(result.wireView, "/reports");
+        const edits = seen.filter(item => item.url === "/api/report-drafts/edit").map(item => item.input);
+        assert.deepEqual(edits[0], { name: "Timeouts this week", scenarioId: "s-1", expected: "v1", included: true });
+        assert.equal(edits.at(-1).id, "d-1", "later edits target the created draft, not a second new one");
+        assert.ok(seen.every(item => !["/api/preview", "/api/export"].includes(item.url)), "no preparation or Save");
+        await assert.rejects(evidence.editReportDraft({ name: "timeouts THIS week", interactionIds: ["s-3"] }), { code: "draft_exists" });
+        await assert.rejects(evidence.editReportDraft({ interactionIds: ["s-3"] }), { code: "invalid_draft" });
+        assert.equal((await evidence.reportDrafts()).drafts[0].interactions, 2);
+    } finally {
+        await server.close();
+    }
+});

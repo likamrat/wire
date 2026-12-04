@@ -463,6 +463,64 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             });
         },
 
+        // Named report drafts: saved selections of interactions. Adding copies no text;
+        // preparing and saving happen in WIRE's Reports page, where the user confirms Save.
+        async reportDrafts() {
+            return withSession(async session => {
+                const catalog = await session.call("/api/report-drafts/list", {}, "WIRE couldn't read your report drafts.");
+                return {
+                    drafts: catalog.drafts.map(draft => ({ id: draft.id, name: draft.name, createdAt: draft.createdAt ?? null,
+                        interactions: draft.scenarioIds.length, unavailable: draft.unavailable, interactionIds: draft.scenarioIds.slice(0, 200) })),
+                    wireView: views.reports(), wireUrl: `${session.origin}${views.reports()}`,
+                };
+            });
+        },
+
+        async editReportDraft({ draftId, name, interactionIds, remove = false } = {}) {
+            if (!Array.isArray(interactionIds) || !interactionIds.length || interactionIds.length > 200
+                || interactionIds.some(id => typeof id !== "string" || !id || id.length > 300)) {
+                throw new WireToolError("invalid_selection", "Choose 1 to 200 interactions by interactionId.");
+            }
+            if (!draftId === !name) throw new WireToolError("invalid_draft", "Give either an existing draft's id or a new draft's name.");
+            if (name !== undefined && (typeof name !== "string" || !name.trim() || name.trim().length > 100)) {
+                throw new WireToolError("invalid_draft", "A draft name has 1 to 100 characters.");
+            }
+            if (remove && !draftId) throw new WireToolError("invalid_draft", "Removing needs an existing draft's id.");
+            return withSession(async session => {
+                let catalog = await session.call("/api/report-drafts/list", {}, "WIRE couldn't read your report drafts.");
+                let id = draftId;
+                if (id && !catalog.drafts.some(draft => draft.id === id)) throw new WireToolError("draft_not_found", "That report draft no longer exists.");
+                if (!id) {
+                    const existing = catalog.drafts.find(draft => draft.name.toLowerCase() === name.trim().toLowerCase());
+                    if (existing) throw new WireToolError("draft_exists", `A draft named "${existing.name}" already exists (id ${existing.id}). Add to it by id, or choose another name.`);
+                }
+                const changed = [], skipped = [];
+                for (const interactionId of interactionIds) {
+                    // Each edit sets membership, so repeating one after a refused (409) write can't add twice.
+                    const edit = () => session.call("/api/report-drafts/edit", {
+                        ...(id ? { id } : { name: name.trim() }), scenarioId: interactionId, expected: catalog.version, included: !remove,
+                    }, "WIRE didn't change the draft.");
+                    let result;
+                    try { result = await edit(); }
+                    catch (error) {
+                        if (error.status !== 409) { skipped.push({ interactionId, reason: error.message }); continue; }
+                        catalog = await session.call("/api/report-drafts/list", {}, "WIRE couldn't read your report drafts.");
+                        try { result = await edit(); } catch (again) { skipped.push({ interactionId, reason: again.message }); continue; }
+                    }
+                    catalog = result.catalog;
+                    id = result.draftId ?? id;
+                    changed.push(interactionId);
+                }
+                const draft = catalog.drafts.find(item => item.id === id);
+                return {
+                    draft: draft ? { id: draft.id, name: draft.name, interactions: draft.scenarioIds.length, unavailable: draft.unavailable } : null,
+                    [remove ? "removed" : "added"]: changed, skipped,
+                    next: "Open WIRE's Reports page, choose this draft, pick the format and review the preview. Only the user can Save.",
+                    wireView: views.reports(), wireUrl: `${session.origin}${views.reports()}`,
+                };
+            });
+        },
+
         async collectionStatus() {
             return withSession(async session => {
                 const status = await session.call("/api/collection/status", {}, "WIRE couldn't read collection status.");

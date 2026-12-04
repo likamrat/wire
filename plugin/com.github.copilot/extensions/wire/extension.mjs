@@ -68,6 +68,8 @@ const handlers = {
     wire_get_interaction: input => evidence.getInteraction(input),
     wire_compare_call: input => evidence.compareCall(input),
     wire_search: input => evidence.search(input),
+    wire_report_drafts: () => evidence.reportDrafts(),
+    wire_edit_report_draft: input => evidence.editReportDraft(input),
     wire_get_prompt_text: input => evidence.promptText(input),
 };
 
