@@ -153,6 +153,8 @@ Hover over **Tool failed**, or focus the label with the keyboard. Its reading
 shows **4 of 20 tool calls**. The blue segment counts completed calls; the
 coral segment counts failures. The striped segment means **No result
 recorded**. Even when a segment is tiny, its label gives the exact count.
+Only outcomes with calls are listed; the others are defined in Help and under
+**Filters > Outcome**.
 
 Select an outcome to inspect its calls, or the total in the ring to list them
 all, eight per page. Open a call by its tool or path. Returned entries keep
@@ -179,8 +181,9 @@ shares can overlap. When you read the numbers:
 - In **Response models**, hover or focus a row to read the original model ID.
   WIRE shows the name from your Copilot app account, or the recorded ID if the
   app has no name for it. A missing model ID doesn't mean zero usage.
-- Breakdowns show the percentage first, with the count in parentheses. On wide
-  tool and model cards, read each pair from left to right, then down.
+- Breakdowns show the percentage first, with the count in parentheses, and
+  list only rows with matching interactions. On wide tool and model cards,
+  read each pair from left to right, then down.
 - Model percentages use all matching interactions, including those without
   model names. An interaction with several recorded models counts under each.
 
@@ -228,93 +231,85 @@ tell you who asked for the work.
 
 ### Failed calls and returned entries
 
-Find the prompt in the list and follow its outcome link. The right-hand reader
-shows the tools, services and results.
+A failed tool call and an error in a returned entry are different problems: a
+call can complete and still return an error for one item. The card's outcome
+link says which, such as **1 tool call failed** or **Reported result issue**,
+and opens the matching calls in the reader. **Returned entry 2 · HTTP 400**
+opens that particular result, not the first error with the same status.
 
-Notes such as **1 tool call failed** and **Reported result issue** point to
-different problems. A tool call can complete and still return an error for an
-individual item.
+On a card with failed calls, the **Problem** area shows:
 
-On an Analyze card:
+- How many of the request's tool calls completed, for example **Tool calls
+  completed in this request: 25% (1 of 4)**.
+- For each failure, the reason Work IQ recorded, with its code, what it means
+  and what you can do. Usually that's asking Copilot again in that chat.
+- What WIRE counted about that failure: how long the calls ran when several
+  failed the same way, how the request's other calls to that tool did, and how
+  often that tool failed the same way across everything WIRE kept. For example:
+  "Of the workiq-ask calls WIRE kept since Sep 8, 9.3% (5 of 54) timed out, in
+  3 requests from Nov 9 to Dec 3." These are counts, not a diagnosis.
 
-- **2 tool calls failed** opens both failed calls. The **Problem** area names
-  the affected calls and shows what went wrong. When Work IQ recorded a reason,
-  the card quotes it with its code, says what it means (for example, Work IQ
-  stopped waiting for a slow service) and what you can do, which is usually to
-  ask Copilot again in that chat. If WIRE doesn't recognize the error, it says
-  so and keeps Work IQ's words. If Copilot couldn't deliver the call to Work IQ
-  at all, for example because the connector's address answered **HTTP 404 Not
-  Found**, the card quotes Copilot instead and says Work IQ never ran the call.
-  If no reason was saved, the card says so. When an earlier WIRE saved a
-  failure without reading its reason, collection reads that call's error again
-  from the chat's history after you update, once, and the card then shows it;
-  you don't need to do anything. If the chat's history is gone, the card keeps
-  saying the reason wasn't saved.
-- The **Problem** area also counts how many of the request's tool calls
-  completed, for example **Tool calls completed in this request: 25% (1
-  of 4)**. Under each failure, it adds what WIRE counted: how long the calls
-  ran when several failed the same way, how the other calls to the same tool
-  did in that request, and how often that tool failed the same way across
-  everything WIRE kept, with dates. For example: "Of the workiq-ask calls WIRE
-  kept since Sep 8, 9.3% (5 of 54) timed out, in 3 requests from Nov 9 to
-  Dec 3." These are counts, not a diagnosis of the cause. The reader shows the
-  same facts.
-- **Returned entry 2 · HTTP 400** opens that particular result, not the first
-  error or another entry with the same status.
+When the reason is incomplete, the card says so:
 
-Open the reader for the full retained wording, code and status. Beneath the
-reason, **What you can do** gives the next step, and **What this means**
-explains the error when the reason doesn't already.
+- If WIRE doesn't recognize the error, it keeps Work IQ's words.
+- If Copilot couldn't deliver the call to Work IQ, for example because the
+  connector's address answered **HTTP 404 Not Found**, the card quotes Copilot
+  and says Work IQ never ran the call.
+- If no reason was saved, the card says so. When a reason is still in the
+  chat's history but wasn't read, collection reads it once on its own.
+
+The reader shows the same facts with the full retained wording, code and
+status, under **What this means** and **What you can do**.
 
 ### Calls without a result
 
-**No result recorded** means WIRE saved the call but has no result for it. That
-isn't a failure. The card's **Problem** area and the reader say what happened,
-why as far as the chat's history shows, and what you can do:
+**No result recorded** means WIRE saved the call but has no result for it. It
+isn't a failure. The card's **Problem** area and the reader say which case
+applies:
 
 - **The request was stopped before this call finished.** Copilot recorded the
-  stop, for example when you stopped the request in the chat. There's no
-  result to recover; ask Copilot again in that chat.
-- **WIRE couldn't read the result of this call** or **WIRE doesn't have the
-  result of this call**, with **Look for this result again**. The chat's
-  history has entries over 1 MiB that WIRE skipped or may not have read. CLI
-  collection skips them; for an app chat, an earlier WIRE may have collected
-  that part without noting whether it read them. Choose **Look for this result
-  again** to open **Check chats for missing calls** with that chat and day
-  already chosen. **Preview what WIRE finds** lists the results WIRE can
-  restore, up to 64 MiB each, and nothing changes until you confirm. A long
-  chat's history is read in steps; choose **Read next part** until the preview
-  is ready. If the Copilot app keeps saving its chats while WIRE reads the
-  list, the dialog says so and offers **Read chats again**; the chat and day
-  stay chosen.
-
-  If the check can't restore the result, confirming (or **Record what WIRE
-  found** when nothing needs restoring) makes the card say what the check found
-  instead of offering it again. A result that didn't match its call names what
-  differed, such as a Copilot hook step with a field WIRE doesn't expect,
-  followed by the rule's ID in parentheses. An entry WIRE couldn't read says
-  why, such as "nested too deeply".
-- **WIRE couldn't read the result of this call** or **WIRE couldn't use the
-  result of this call**, in an app chat, with no action. An entry is over
-  64 MiB, a large entry uses a field WIRE doesn't recognize, or a result didn't
-  match its call's recorded start and steps. WIRE can't recover these;
-  Copilot's reply in that chat may show what the tool returned.
+  stop, for example when you stopped the request in the chat. Nothing can be
+  recovered; ask Copilot again in that chat.
 - **Copilot hasn't saved the result yet** or **WIRE hasn't read the result
-  yet.** A later check fills it in if Copilot recorded one. You don't need to
-  do anything.
+  yet.** A later check fills it in if Copilot recorded one.
 - **Copilot didn't record a result for this call.** WIRE read the whole chat
-  and found nothing, so there's nothing more to recover.
+  and found nothing to recover.
+- **WIRE couldn't read the result of this call**, **WIRE doesn't have the
+  result of this call** or **WIRE couldn't use the result of this call.** With
+  **Look for this result again**, WIRE may be able to restore it; see below.
+  Without it, the entry is over 64 MiB, uses a field WIRE doesn't recognize, or
+  didn't match its call, so WIRE can't recover it. Copilot's reply in that chat
+  may show what the tool returned.
 
 To list them all, open **Filters** and choose **No result recorded** under
 **Outcome**. Above the cards, WIRE groups the calls by cause, with **Look for
-these N results again** only where looking again can help.
+these N results again** where looking again can help.
 
-When an update lets WIRE read results it couldn't before, collection reads
-each chat it collects that still has a call without a result again, once,
-whatever the call's date, and fills in the results it can now use. It adds no
-other activity from before your collection window. You don't need to run a
-check or confirm anything. A chat whose history is over 64 MiB isn't reread
-this way.
+When a WIRE update can read results it couldn't before, collection rereads
+each chat with a call that still has no result, once, and fills in what it
+can. It adds no other activity from before your collection window. Chats
+whose history is over 64 MiB aren't reread this way.
+
+#### Look for a missing result again
+
+WIRE offers this when the chat's history has entries over 1 MiB that it
+skipped or may not have read. CLI collection skips such entries.
+
+1. Choose **Look for this result again**. **Check chats for missing calls**
+   opens with that chat and day chosen.
+2. Choose **Preview what WIRE finds**. It lists the results WIRE can restore,
+   up to 64 MiB each, without changing anything. For a long chat, choose
+   **Read next part** until the preview is ready.
+3. Confirm to restore them, or choose **Record what WIRE found** when nothing
+   needs restoring.
+
+If the Copilot app saves its chats while WIRE reads the list, the dialog
+offers **Read chats again**, with the chat and day still chosen.
+
+When the check can't restore a result, the card says what it found instead of
+offering the check again. A result that didn't match its call names what
+differed, followed by the rule's ID in parentheses. An entry WIRE couldn't
+read says why, such as "nested too deeply".
 
 ### Filters and dates
 
@@ -423,42 +418,48 @@ change Analyze.
 
 ### Token usage
 
-**Token usage** labels each day in the chosen range, including
-days without a count. Scroll along the date axis on narrow screens or long
-ranges; periods over 90 days have earlier and later windows. A column shows a
-positive token count; a dot on the baseline marks a measured zero. Hover over
-a column to see its date and count. Tap a day or use the arrow keys to inspect
-it. On a day without a mark, the reading distinguishes activity without a token
-count from no matching activity. WIRE doesn't estimate missing usage.
-Click or tap to hold a reading, then select its date to open the evidence in
-Trends. Choose **View by day** for the whole period.
+**Token usage** labels each day in the chosen range, including days without a
+count. WIRE doesn't estimate missing usage.
 
-For a missing reading, select the date, then the counted action in Trends
-(for example, **View 2 calls**) and open the affected call. You can also select
-**No verified token count for this prompt** under **Model tokens** on its
-Analyze card. When the card adds **See why and what to check**, the reader
-offers **Check this chat log**. It
-reads only that interaction's approved Copilot app chat and saves nothing. It
-isn't offered while the card shows **Response in progress** or **No count yet**. If
-the chat log can't establish the total and **Token records** is approved, it
-also reads that chat's rows in Copilot's token records file, and nothing else
-from that file. Review the total and **View model calls**,
-then choose **Save count** if you want to add it. Cancel leaves it blank. A timed-out tool
-can still have model usage. If a model call has no count, or the log stops at
-a tool request without showing where the interaction ended, WIRE explains why
-it can't save a total.
+- A column shows a positive token count. A dot on the baseline marks a
+  measured zero. On a day without a mark, the reading says whether there was
+  activity without a token count or no matching activity.
+- Hover over a column, tap a day or use the arrow keys to read it. Click or
+  tap to hold the reading, then select its date to open the evidence in
+  Trends. **View by day** shows the whole period.
+- On narrow screens or long ranges, scroll along the date axis. Periods over
+  90 days have earlier and later windows.
 
-Choose **Most tokens** in **Sort** above the Analyze list to put the largest
-total across all model requests first. Interactions without a token count come
-last. Each card shows the input Copilot added and its output; see
-[How to read token numbers](#how-to-read-token-numbers).
-In **Response models**, choose **Token share** to compare each model's share
-of the recorded tokens. Select a model to see only the interactions with token
-counts for that model. **Interactions** also includes uses without token counts.
+#### Check a missing count
 
-In **Interactions** mode, choose a model to show its cards. Open **Filters** to
-see or remove that model under **Applied filters**. This narrows the card list;
-the chart still shows all models in your date range and other filters.
+1. Select the date, then the counted action in Trends (for example, **View 2
+   calls**), and open the affected call. You can also select **No verified
+   token count for this prompt** under **Model tokens** on its Analyze card.
+2. If the card says **See why and what to check**, the reader offers **Check
+   this chat log**. It reads only that interaction's approved Copilot app chat
+   and saves nothing. If the chat log can't establish the total and **Token
+   records** is approved, it also reads that chat's rows in Copilot's token
+   records file, and nothing else from that file. The check isn't offered
+   while the card shows **Response in progress** or **No count yet**.
+3. Review the total and **View model calls**, then choose **Save count** to add
+   it. **Cancel** leaves it blank.
+
+If a model call has no count, or the log stops at a tool request without
+showing where the interaction ended, WIRE explains why it can't save a total.
+A timed-out tool can still have model usage.
+
+#### Sort and compare by tokens
+
+- Choose **Most tokens** in **Sort** above the Analyze list to put the largest
+  total first. Interactions without a token count come last. Each card shows
+  the input Copilot added and its output; see
+  [How to read token numbers](#how-to-read-token-numbers).
+- In **Response models**, choose **Token share** to compare each model's share
+  of the recorded tokens. Select a model to see only its interactions with
+  token counts. **Interactions** mode also includes uses without token counts.
+- In **Interactions** mode, choosing a model narrows the card list; the chart
+  still shows all models in your date range and filters. Remove the model
+  under **Filters > Applied filters**.
 
 ### Analyze Guide
 
@@ -592,46 +593,48 @@ example `Input 5,980 · Output 800`.
   results, and anything else that came in while Copilot worked. The
   conversation Copilot re-reads or sends again isn't counted; see
   [How to read token numbers](#how-to-read-token-numbers).
-- **Input unavailable** means WIRE has no record of the model call before this
-  prompt, so it can't tell this prompt's part from what came before. The
-  reader says why.
-- After you update, prompts that an earlier WIRE counted get their **Input**
-  over the next collection checks. You don't need to do anything, and totals
-  don't change. A prompt whose earlier call Copilot no longer keeps stays
-  without it.
-- After you update, prompts WIRE never counted, including ones in very long
-  chats or from before your collection window, get their **Input** and
-  **Output** from the chat's own history over the next collection checks.
-  If the history can't support a count, the reader says why.
 - **Output** is everything Copilot wrote, including its working steps and
   sub-agents.
+- **Input unavailable** means WIRE can't separate this prompt's part from what
+  came before. When the card knows why, it adds **(no record of the request
+  before it)** or **(the request before it has no token count)**, for example
+  because that request was cut off when the chat stopped. The reader gives the
+  amounts.
+
+WIRE fills in counts it can establish on its own over the next collection
+checks, including for prompts in very long chats or from before your
+collection window. You don't need to do anything. If the chat's history can't
+support a count, the reader says why.
 
 Select **See how these were counted** on the card, or choose **Tokens** in the
-reader. The reader lists where the input came from, with an amount for your
-message, each Work IQ tool's results and other tools. It then names what isn't
-counted, with amounts: setup or conversation sent again, condensing, Copilot's
-own replies and re-reads. It splits the output into the final answer and
-working steps when the answer's request is known. **How to read token numbers** opens the Help topic. Below,
-**Details by token type and model request** opens the full table and each
-request.
+reader. The reader lists:
 
-The card can also show **Response in progress**, **No count yet** or
-**No verified token count for this prompt**. Hover or focus the value for its
-meaning, and select it for the known reason.
+- where the input came from, with an amount for your message, each Work IQ
+  tool's results and other tools;
+- what isn't counted, with amounts: setup or conversation sent again,
+  condensing, Copilot's own replies and re-reads;
+- the output, split into the final answer and working steps when the answer's
+  request is known.
+
+**How to read token numbers** opens the Help topic, and **Details by token type
+and model request** opens the full table and each request.
 
 ![The card's Model tokens shows Input 5,980 · Output 800. Beside it, the reader's Token usage lists the input by source, what isn't counted, the output split into final answer and working steps, and a link to How to read token numbers.](images/interaction-tokens.png)
 
+When a count isn't ready, the card shows one of these. Hover or focus it for
+its meaning and the time WIRE last saw Copilot writing; select it for the
+reason.
 
-**Response in progress** means WIRE saw Copilot writing the response when it
-last checked; WIRE checks its token count after the response ends. Finished
-tool calls don't end the response. If a later check finds nothing new for it,
-the card shows **No count yet**: WIRE hasn't seen the response end. That doesn't
-mean Copilot is still running or that a count will appear. Hover over either
-label for the time WIRE last saw Copilot writing. Once the response ends, the
-card shows the verified count or **No verified token count for this prompt**.
-That isn't a measured zero, and some counts stay unverified. The card's link
-says **See why**, or **See why and what to check** when the reader has a check
-you can run.
+- **Response in progress**: WIRE saw Copilot writing the response at its last
+  check. It reads the count after the response ends. Finished tool calls don't
+  end the response.
+- **No count yet**: a later check found nothing new, so WIRE hasn't seen the
+  response end. That doesn't mean Copilot is still running or that a count
+  will appear.
+- **No verified token count for this prompt**: the response ended, but WIRE
+  can't verify a total. It isn't a measured zero. **See why** gives the
+  reason; **See why and what to check** also offers a
+  [check you can run](#check-a-missing-count).
 
 To inspect one invocation, open **Call details** for its numbered row:
 
@@ -712,12 +715,12 @@ questions from a meeting, and Copilot calls the model three times:
 The card shows `Input 3,600 · Output 950`. If Copilot's cache had expired, call
 1 would send all 20,600 tokens again, and the card would still show 3,600.
 
-**Input unavailable** means WIRE has no record of the call before your prompt
-and Copilot couldn't reuse its cache, so the first call sent Copilot's setup
-and the conversation again and your prompt's part can't be separated. WIRE
-reads that call from the chat's log or Copilot's token records on its own,
-including for counts saved by an earlier version, so this stays only when
-Copilot no longer holds it. The reader gives the amounts.
+**Input unavailable** means your prompt's part can't be separated. Copilot
+couldn't reuse its cache, so the first call sent its setup and the
+conversation again, and either WIRE has no record of the call before your
+prompt or the request just before it has no token count. WIRE reads that call
+from the chat's log or Copilot's token records on its own. The card says which
+case applies, and the reader gives the amounts.
 
 ### Prompt sender
 
@@ -727,15 +730,16 @@ sender. When a coordinator or another agent passes on your words, the prompt is
 an Agent prompt, because the agent sent it.
 
 If WIRE couldn't read the sender, the card and reader say so as a WIRE problem,
-with the reason, separately from the call result. Such a prompt stays in **All
-prompts** and in totals, but not under Human or Agent. When an older WIRE rule
-saved it and the original chat is still available, WIRE rechecks it
-automatically while collection is on, follow-up messages included; you don't
-need to do anything. With **Include archived chats** on, that includes chats
-you archived in Copilot. A chat you deleted in Copilot can't be read again, so
-the card says its sender can't be rechecked. The same applies to a chat WIRE no
-longer collects, for example one Copilot no longer links to a workspace; the
-card says why. Otherwise WIRE counts it as a defect to fix.
+with the reason, separately from the call result. The prompt stays in **All
+prompts** and in totals, but not under Human or Agent.
+
+- While collection is on, WIRE rechecks such a prompt and its follow-up
+  messages on its own when the original chat is still available. With
+  **Include archived chats** on, that includes chats you archived in Copilot.
+- A chat you deleted in Copilot, or one WIRE no longer collects (for example
+  because Copilot doesn't link it to a workspace), can't be rechecked. The
+  card says why.
+- Otherwise WIRE counts the prompt as a defect to fix.
 
 ### Archived and deleted chats
 
@@ -1112,6 +1116,9 @@ Submit step.
   `PowerPoint`.
 - A phrase matches that exact sequence, not scattered words, inferred intent or
   synonyms.
+- Text matches as its card shows it, without Markdown marks: `incident record
+  evaluator` finds a prompt saved as `**incident record** evaluator`. Searching
+  for the marks themselves, such as `**`, still finds them.
 
 <img src="images/literal-search.png" alt="Search for POWER finds PowerPoint in two prompts and a saved report." width="477">
 
@@ -1179,72 +1186,76 @@ private path values.
 
 ### Update WIRE
 
-When a new release is available, WIRE shows a notice with its version number.
+When a release is available, WIRE shows a notice with its version number.
 Choose **Update and restart** in the notice, in its release notes or in
-**Settings > General**. WIRE installs the verified release and restarts. When
-it's back, **WIRE updated** shows the installed version for about five seconds,
-then fades away. While keyboard focus is in it, it stays until you move on;
-**X** closes it at once. Your saved activity,
-reports and settings don't change.
+**Settings > General**. WIRE installs the verified release and restarts. Your
+saved activity, reports and settings don't change.
 
-One click is enough, in any WIRE window. The update installs once, however many
-windows, tabs or browser profiles have WIRE open, and you don't need to close
-or refresh them. Open windows switch to the new version right away; a window
-that was asleep or offline switches when you return to it. A WIRE page left
-unused for more than 30 minutes, for example while your computer slept,
-reloads itself before it checks for updates, so new releases keep appearing
-without a manual refresh. If you chose **Check for updates** at that moment,
-the check runs right after the reload. It doesn't reload while a dialog or an
-unsaved edit is open; General then says the page's update connection expired.
-Reload the page yourself; your unsaved changes are kept. Each window keeps
-your unsaved Settings changes and report choices and puts them back after the
-restart, so you can save or cancel them there. Signing out or changing
-account discards them.
+#### Read what changed
 
-To read what changed first, choose **What's new** in the notice or **What's new
-in this update** in General. The notes open in WIRE, with **Update and restart**
-beside the version. **Read v… release notes on GitHub** opens that exact
-release. After the update, **Installed release notes** in General opens the
-installed version's notes.
+Choose **What's new** in the notice or **What's new in this update** in
+General. The notes open in WIRE, with **Update and restart** beside the version
+and **Read v… release notes on GitHub** for that exact release. After the
+update, **Installed release notes** in General opens the installed version's
+notes.
 
-If WIRE couldn't get the notes, the reader says so and points you to the GitHub
-link. WIRE can still verify and install the release. From v0.2.7, WIRE reads
-notes from GitHub's public release feed, which isn't affected by GitHub's
-hourly limit for apps without a sign-in. If the reader still has no notes, the
-running WIRE fetches them again within a few minutes and the open reader fills
-in. The specific reason, such as GitHub's rate limit, comes from the launcher
-that started WIRE, which an in-app update doesn't replace. Until that launcher
-is from v0.2.5 or later, for example on a Start-menu WIRE installed earlier,
-the reader gives the general reason "GitHub didn't return them when WIRE
+If WIRE couldn't get the notes, the reader says so and points to the GitHub
+link; WIRE can still verify and install the release. WIRE reads notes from
+GitHub's public release feed and tries again within a few minutes, and an open
+reader fills in. The specific reason, such as GitHub's rate limit, comes from
+the launcher that started WIRE. A launcher older than v0.2.5, such as an older
+Start-menu WIRE, gives the general reason "GitHub didn't return them when WIRE
 checked."
 
-While WIRE updates, the notice names the current step, such as **Waiting for
-the current collection pass**, **Installing WIRE v…** or **Checking the new
-version**. The line beneath changes every few seconds, for example to "This can
-take a few minutes." or to say that your saved activity, reports and settings
-don't change, so you can see WIRE is still working. It never shows a
-percentage. The WIRE mark fills a little more at each step, and the steps
-beneath it (Prepare, Install, Restart, Reconnect, Check) show where the update
-is. Each step stays about five seconds so you can read it, and no step
-is skipped, even when WIRE restarts in a second. **WIRE
-v… is ready** appears briefly before WIRE returns. If you choose **Update and
-restart** while WIRE is still checking for updates, the update starts as soon
-as the check confirms the same release.
+#### While WIRE updates
+
+The update screen shows where the update is:
+
+- The title names the current step, such as **Waiting for the current
+  collection pass**, **Installing WIRE v…** or **Checking the new version**.
+  The line beneath changes every few seconds so you can see WIRE is still
+  working. There's no percentage.
+- The steps below the WIRE mark, **Prepare**, **Install**, **Restart**,
+  **Reconnect** and **Check**, each stay about five seconds, even when WIRE
+  restarts in a second. None are skipped.
+- **WIRE v… is ready** shows before the page returns. Then **WIRE updated**
+  shows the installed version for about five seconds. It stays while keyboard
+  focus is in it; **X** closes it at once.
+
+If you choose **Update and restart** while WIRE is still checking for updates,
+the update starts as soon as the check confirms the same release.
+
+#### Open windows and unsaved changes
+
+One click in any WIRE window is enough. The update installs once, however many
+windows, tabs or browser profiles have WIRE open, and they switch to the new
+version without a refresh. A window that was asleep or offline switches when
+you return to it.
+
+- Each window keeps your unsaved Settings changes and report choices and puts
+  them back after the restart, so you can save or cancel them there. Signing
+  out or changing account discards them.
+- A page left unused for more than 30 minutes, for example while your
+  computer slept, reloads itself before it checks for updates. It doesn't
+  reload over a dialog or an unsaved edit: General says the page's update
+  connection expired. Reload the page yourself; your unsaved changes are kept.
+
+#### Update checks
 
 On [supported installations](development.md#updating-wire), **Automatically
 check for updates** in General is on by default. WIRE checks when it opens and
 about every five minutes after that. With automatic checks off, choose **Check
-for updates** in General instead. **Dismiss** hides the notice; it appears again
-the next time WIRE loads while the update is still available.
+for updates** in General. **Dismiss** hides the notice until WIRE next loads
+while the update is still available.
 
 If an earlier version saved your permission to install automatically, General
-says **Automatic installation is on** beneath the switch. WIRE then installs
-each verified release once nothing is in progress. Turning automatic checks off
-stops both; turning them back on restores only the checks.
+says **Automatic installation is on** beneath the switch, and WIRE installs
+each verified release once nothing is in progress. Turning automatic checks
+off stops both; turning them back on restores only the checks.
 
-An update applies to this WIRE instance. Another instance with its own port and
-data isn't changed. An older installation may need a one-time change to its
-start command before it checks for updates; see
+An update applies to this WIRE instance only, not to another instance with its
+own port and data. An older installation may need a one-time change to its
+start command; see
 [When WIRE offers an update](development.md#when-wire-offers-an-update).
 
 #### If an update stops
