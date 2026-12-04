@@ -44,7 +44,7 @@ function failedInteraction({ earlier = false } = {}) {
     return extractScenarios(retained, { sessionId: "invented-session", managedWorkIqEventIds: [...ids] }, at(0), at(30)).scenarios;
 }
 
-test("inside Copilot, one control on a card's Problem heading and the reader heading asks about all its problems at once", { timeout: 180000 }, async t => {
+test("inside Copilot, one control on each row and the reader heading asks about all its problems at once", { timeout: 180000 }, async t => {
     const app = await searchFixture(t, { records: failedInteraction(), frontend: "react", reply: false });
     const browser = await chromium.launch(); t.after(() => browser.close());
     const errors = [];
@@ -52,7 +52,7 @@ test("inside Copilot, one control on a card's Problem heading and the reader hea
     page.on("pageerror", error => errors.push(error.message));
     await page.goto(app.runtime.url);
     const plain = page.locator("#activityList article").filter({ hasText: "Find the invented core identity link." });
-    await expect(plain.locator(".card-problem-area")).toBeVisible();
+    await expect(plain.locator(".card-failure .card-outcome-face")).toHaveText("3 of 4 tool calls failed");
     await expect(page.getByRole("button", { name: /Ask the WIRE agent/ }), "browser WIRE never offers the Copilot action").toHaveCount(0);
 
     const asked = [];
@@ -64,9 +64,8 @@ test("inside Copilot, one control on a card's Problem heading and the reader hea
     await copilot.goto(await panels.panelUrl(null, { ready: true }));
     const wire = copilot.frameLocator("#wire");
     const card = wire.locator("#activityList article").filter({ hasText: "Find the invented core identity link." });
-    const ask = card.locator(".card-problem-head").getByRole("button", { name: "Ask the WIRE agent about all 3 problems on this card" });
+    const ask = card.locator(".card-glance-outcome").getByRole("button", { name: "Ask the WIRE agent about all 3 problems on this card" });
     await expect(ask).toBeVisible();
-    await expect(card.locator(".card-problem-head h3")).toHaveText("Problem");
     await expect(card.getByRole("button", { name: /Ask the WIRE agent/ }), "one control per card").toHaveCount(1);
 
     // Hover shows what one click does; keyboard focus is visible and different from hover.
@@ -77,7 +76,8 @@ test("inside Copilot, one control on a card's Problem heading and the reader hea
     const rest = await ask.evaluate(measureControlSurface);
     assert.notEqual(hovered.face, rest.face, "hover tints the face");
     assert.equal(await ask.evaluate(node => getComputedStyle(node).textDecorationLine), "none", "no underline on hover");
-    await card.getByRole("link", { name: /^3 of 4 tool calls failed/ }).focus();
+    const row = card.getByRole("link", { name: /^Open interaction: .*Opens on its failed calls$/ });
+    await row.focus();
     await copilot.keyboard.press("Tab");
     await expect(ask).toBeFocused();
     const focused = await ask.evaluate(node => ({ visible: node.matches(":focus-visible"), outline: getComputedStyle(node).outlineStyle }));
@@ -86,6 +86,7 @@ test("inside Copilot, one control on a card's Problem heading and the reader hea
     // One click sends every failed call on the card in one request, and focus stays on the control.
     await copilot.keyboard.press("Enter");
     await expect(card.locator(".ask-agent-status")).toHaveText("Sent. The WIRE agent answers in your chat.");
+    await expect(ask).toHaveText("Sent to your chat");
     await expect(ask).toBeFocused();
     assert.equal(asked.length, 1);
     assert.match(asked[0].record, /^interaction-bookmark-v1-[0-9a-f]{32}$/);
@@ -94,24 +95,24 @@ test("inside Copilot, one control on a card's Problem heading and the reader hea
     assert.doesNotMatch(JSON.stringify(asked), /invented core identity|took too long/i, "only references leave WIRE");
     await copilot.keyboard.press("Enter");
     assert.equal(asked.length, 1, "a sent request isn't sent twice");
-    // The confirmation sits under the control, which stays on the Problem heading line.
+    // The control sits under the outcome badge at its width, their glyphs on one vertical axis.
     const onHeadingLine = async () => {
-        const [title, control] = await Promise.all([card.locator(".card-problem-head h3").boundingBox(), ask.boundingBox()]);
-        return Math.abs((title.y + title.height / 2) - (control.y + control.height / 2)) < 4 && control.x > title.x + title.width;
+        const [badge, control] = await Promise.all([card.locator(".card-outcome-face .wire-icon").boundingBox(), ask.locator(".wire-icon").boundingBox()]);
+        return Math.abs((badge.x + badge.width / 2) - (control.x + control.width / 2)) < 1 && control.y > badge.y;
     };
     const shots = process.env.WIRE_ASK_SHOTS;
     if (shots) await mkdir(shots, { recursive: true });
     for (const mode of shots ? ["light", "dark"] : []) {
         await wire.locator("html").evaluate((node, mode) => { node.dataset.evidenceTheme = mode; }, mode);
-        await card.locator(".card-feedback").screenshot({ path: path.join(shots, `layout-card-desktop-${mode}.png`) });
+        await card.screenshot({ path: path.join(shots, `layout-card-desktop-${mode}.png`) });
     }
     await wire.locator("html").evaluate(node => { node.dataset.evidenceTheme = "light"; });
     // WIRE_ASK_LAYOUT_BEFORE records screenshots of an earlier build without failing on its layout.
     const layout = process.env.WIRE_ASK_LAYOUT_BEFORE ? () => {} : assert.ok;
-    layout(await onHeadingLine(), "desktop: control on the Problem heading line");
+    layout(await onHeadingLine(), "desktop: control under the badge on one glyph axis");
 
     // The reader's failed-calls heading has the same single control; the per-call buttons are gone.
-    await card.getByRole("link", { name: /^3 of 4 tool calls failed/ }).press("Enter");
+    await row.press("Enter");
     const reader = wire.locator('[data-tool-call-id="slow-search"]');
     await expect(reader.locator(".reader-failure-guide")).toBeVisible();
     const readerAsk = wire.locator(".reader-section-actions").getByRole("button", { name: "Ask the WIRE agent about all 3 problems on this card" });
@@ -123,7 +124,7 @@ test("inside Copilot, one control on a card's Problem heading and the reader hea
     assert.deepEqual(asked[1].calls.map(call => call.toolCallId), ["slow-search", "slow-ask", "proxy"]);
     await expect(readerAsk).toBeFocused();
 
-    // With the reader open the card narrows: the control stays on the Problem line, and the reader
+    // With the reader open the row narrows: the control stays under the badge, and the reader
     // heading stays on one line while its actions wrap below it when they can't fit beside it.
     const heading = wire.locator('[data-reader-section="activity"] .reader-section-toggle>span');
     const oneLine = async node => node.evaluate(element => element.getClientRects().length === 1
@@ -138,7 +139,7 @@ test("inside Copilot, one control on a card's Problem heading and the reader hea
         }
         await wire.locator("html").evaluate(node => { node.dataset.evidenceTheme = "light"; });
         layout(await oneLine(heading), `${width}: "3 failed calls" stays on one line`);
-        layout(await onHeadingLine(), `${width}: the card's control stays on the Problem heading line`);
+        layout(await onHeadingLine(), `${width}: the row's control stays under the badge on one glyph axis`);
     }
     await copilot.setViewportSize({ width: 1280, height: 1000 });
 
@@ -160,7 +161,7 @@ test("inside Copilot, one control on a card's Problem heading and the reader hea
             assert.ok(contrast(paint.border, paint.backdrop) >= 3, `${palette}/${mode} ${state} edge ${paint.border} on ${paint.backdrop}`);
         }
         if (shots && palette === "petrol") {
-            await card.locator(".card-feedback").screenshot({ path: path.join(shots, `ask-card-${mode}.png`) });
+            await card.screenshot({ path: path.join(shots, `ask-card-${mode}.png`) });
         }
     }
     assert.deepEqual(errors, []);
@@ -193,7 +194,7 @@ test("the WIRE panel tells the agent which cards are on screen and which one the
     assert.deepEqual(seen.cards.find(item => item.record === record) && { problems: seen.cards.find(item => item.record === record).problems,
         failed: seen.cards.find(item => item.record === record).failed }, { problems: 3, failed: 3 });
     assert.match(seen.note, /One card on screen has problems/);
-    await card.locator(".card-problem-area").click();
+    await card.locator(".card-outcome-face").click();
     await expect.poll(() => views.at(-1)?.[2]?.focused).toBe(record);
     seen = await current.describe();
     assert.equal(seen.focused.interactionId, records[0].scenarioId);
@@ -209,9 +210,8 @@ test("the WIRE agent gets the card's own Problem sentences, word for word", { ti
     await page.goto(app.runtime.url);
     const card = page.locator("#activityList article").filter({ hasText: "Find the invented core identity link." });
     // The badge counts the failures; the completion sentence and each group's counted facts are in the calls reader.
-    await expect(card.locator(".card-problem-facts")).toHaveCount(0);
-    await expect(card.locator(".card-problem-run")).toHaveCount(0);
-    await card.getByRole("link", { name: /^3 of 4 tool calls failed/ }).click();
+    await expect(card.locator(".card-problem-area")).toHaveCount(0);
+    await card.getByRole("link", { name: /Opens on its failed calls$/ }).click();
     await expect(page.locator(".reader-failure-facts .reader-failure-sentences").first()).toBeVisible();
     const run = await page.locator(".reader-failure-run").textContent();
     const shownInWire = await page.locator(["slow-search", "slow-ask", "proxy"].map(id => `[data-tool-call-id="${id}"] .reader-failure-facts .reader-failure-sentences`).join(",")).allTextContents();
