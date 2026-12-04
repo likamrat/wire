@@ -325,6 +325,13 @@ test("WIRE agent Search runs WIRE's own literal search and says what it couldn't
         if (req.url === "/api/search/query") {
             res.setHeader("Content-Type", "application/json");
             res.end(JSON.stringify({ state: "queued" }));
+            const { requestId, query } = JSON.parse(body);
+            if (query === "moving") {
+                // Collection changed the activity mid-search the first time; the second answer is current.
+                if (requestId === 1) return streamResponse.write(JSON.stringify({ event: "status", requestId, state: "stale" }) + "\n");
+                streamResponse.write(JSON.stringify({ event: "results", requestId, matches: { total: 0, hits: [] } }) + "\n");
+                return streamResponse.write(JSON.stringify({ event: "status", requestId, state: "complete" }) + "\n");
+            }
             streamResponse.write(JSON.stringify({ event: "results", requestId: 1, matches: { total: 2, hits: [
                 { type: "interaction", category: "Interactions", title: "Plan the review", excerpt: "…the review…", target: { kind: "route", href: "#request?request=history-a-b" } },
                 { type: "service", category: "Services", title: "Calendar", excerpt: "Calendar", target: { kind: "route", href: "#analyze?layer=tool&scope=all&services=Calendar" } }] } }) + "\n");
@@ -344,6 +351,10 @@ test("WIRE agent Search runs WIRE's own literal search and says what it couldn't
         assert.equal(result.matches[0].wireView, undefined, "WIRE's private interaction routes aren't reopened by address");
         assert.equal(result.matches[1].wireView, "/analyze?layer=tool&scope=all&services=Calendar");
         assert.ok(seen.some(item => item.url === "/api/session/release"));
+        assert.equal(result.note, undefined);
+        const moving = await evidence.search({ query: "moving" });
+        assert.deepEqual([moving.state, moving.total, moving.coverage.complete], ["complete", 0, true], "a stale search is asked again");
+        assert.match(moving.note, /no match.*don't look for it outside WIRE/i);
         await assert.rejects(evidence.search({ query: " " }), { code: "invalid_query" });
     } finally {
         streamResponse?.end();
