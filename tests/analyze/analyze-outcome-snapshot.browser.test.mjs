@@ -238,7 +238,7 @@ test("pending, failed, late and malformed reads keep the complete last accepted 
     assert.equal((await page.locator("#resultSummary").innerText()).replace(" Updating view...", ""), accepted);
     await expect(page.locator("#chart .flat-time-column")).toHaveAttribute("data-total", "1");
     await expect(page.locator('#outcomeChart li[data-category="success"]')).toHaveAttribute("data-count", "1");
-    await expect(page.locator('#outcomeChart li[data-category="failure"]')).toHaveAttribute("data-count", "0");
+    await expect(page.locator('#outcomeChart li[data-category="failure"]')).toHaveCount(0);
     assert.equal(await page.locator("#outcomeFilter").inputValue(), "success");
     assert.match(await page.locator("#resultFilterScope").innerText(), /Updating view/);
     assert.equal(await page.locator("#resultSummary").getAttribute("aria-busy"), "true");

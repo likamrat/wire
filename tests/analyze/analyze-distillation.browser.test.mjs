@@ -138,7 +138,7 @@ test("a filtered card keeps its failed sibling in full activity, outside the mat
     const page = await setup(t, { records });
     await selectActivityOption(page, "outcomeFilter", "success"); await ready(page); await closeAnalyzeFilters(page);
     await expect(page.locator("#activityCount")).toHaveText("4");
-    await expect(page.locator('#outcomeChart [data-category="failure"]')).toHaveAttribute("data-count", "0");
+    await expect(page.locator('#outcomeChart [data-category="failure"]')).toHaveCount(0);
     const card = page.locator("#activityList article").filter({ hasText: "1 of 2 Work IQ tool calls matches this view" });
     await card.getByRole("link", { name: "1 tool call completed", exact: true }).click();
     await page.getByRole("link", { name: "Show full activity" }).click();

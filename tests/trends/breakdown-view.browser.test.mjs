@@ -298,7 +298,7 @@ test("model shares count distinct matching interactions, including missing names
     await expect(models.locator(".percentage-denominator")).toHaveText("1 matching interaction");
     await expect(models.locator(".percentage-empty")).toHaveText("WIRE can’t tell which models these interactions used.");
     await expect(label(page, "outcomes", "unknown")).toHaveAccessibleName(/1 of 1 Work IQ tool call \(100%\). View matching records/);
-    await expect(label(page, "outcomes", "failure")).toHaveAccessibleName(/0 of 1 Work IQ tool call \(0%\). Read definition/);
+    await expect(page.locator('[data-percentage-card="outcomes"] [data-category="failure"]')).toHaveCount(0);
 });
 
 test("returned API entries use their own denominator and exact Mail entry; a zero code-reference cohort has no share", async t => {
@@ -326,7 +326,7 @@ test("returned API entries use their own denominator and exact Mail entry; a zer
     await expect(data.locator("a")).toHaveCount(0);
 });
 
-test("a positive outcome opens its matching evidence; zero opens a definition", async t => {
+test("a positive outcome opens its matching evidence; an outcome with no calls isn't shown", async t => {
     const failed = fixture("breakdown-failed");
     Object.assign(failed.toolCalls[0], { toolSucceeded: false, reportedOutcome: "failed", apiResults: [] });
     const { page, revision } = await setup(t, [failed, fixture("breakdown-completed")]);
@@ -334,17 +334,14 @@ test("a positive outcome opens its matching evidence; zero opens a definition", 
     const outcomes = page.getByRole("region", { name: "Tool call results", exact: true });
     await expect(outcomes.getByRole("img")).toHaveAccessibleName(/2 Work IQ tool calls/);
     await expect(outcomes.locator(".outcome-share-strip>*")).toHaveCount(2);
-    await expect(outcomes.locator(".outcome-distribution>.percentage-legend:not(.outcome-zeros)>li")).toHaveCount(2);
-    await expect(outcomes.locator(".outcome-zeros .percentage-value")).toHaveText("0% (0)");
+    await expect(outcomes.locator(".outcome-distribution .percentage-legend>li")).toHaveCount(2);
+    await expect(outcomes).not.toContainText("No result recorded");
+    await expect(outcomes).not.toContainText("0% (0)");
     const failure = outcomes.getByRole("link", { name: /Tool failed: 1 of 2 Work IQ tool calls \(50%\). View matching records/ });
     const origin = page.url();
     await failure.press("Enter");
     await parents(page, ["breakdown-failed"]);
     await backTo(page, failure, origin);
-    const zero = outcomes.getByRole("link", { name: /No result recorded: 0 of 2 Work IQ tool calls \(0%\). Read definition/ });
-    await zero.click(); await expect(page.locator("#meaning")).toHaveAttribute("data-reference-topic", "outcomes");
-    await page.locator("#chartReferenceShowData").click();
-    assert.deepEqual((await tableRows(exact(page)))["No result recorded"], ["0", "0%"]);
 });
 
 test("pending, failed and incompatible reads keep the accepted breakdown; retry adopts the narrowed population", async t => {

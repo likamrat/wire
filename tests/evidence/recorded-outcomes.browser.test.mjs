@@ -279,7 +279,8 @@ for (const frontend of ["bundled","react"]) test(`${frontend}: outcome scope, ho
     await expect(page.locator("#outcomeChart .percentage-total-value")).toHaveText("1");
     await expect(page.locator("#outcomeChart .percentage-total-unit")).toHaveText("tool call");
     await expect(page.locator("#outcomeChart .outcome-share-strip>*")).toHaveCount(1);
-    await expect(page.locator("#outcomeChart .outcome-zeros li")).toHaveCount(2);
+    await expect(page.locator("#outcomeChart .outcome-distribution .percentage-legend>li")).toHaveCount(1);
+    await expect(page.locator("#outcomeChart")).not.toContainText("Tool completed");
     await expect(page.locator("#activityListSummary")).toHaveText("1 interaction · 1 matching tool call");
     await expect(page.locator("#activityList article")).toHaveAttribute("data-view-key","request:recorded-outcomes-sizing-2");
     await expect(page.locator("#outcomeChart .percentage-slice")).toHaveAttribute("data-exact-fraction", "1");

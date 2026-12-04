@@ -278,7 +278,7 @@ test("locale count pairs retain zero, one, large and maximum-safe typography wit
         await page.setViewportSize({ width: 375, height: 1200 });
         await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
         assert.deepEqual(await page.locator('[data-percentage-card="outcomes"] .percentage-value').allTextContents(),
-            [`>99.9% (${format.format(12344)})`, "<0.1% (1)", "0% (0)"]);
+            [`>99.9% (${format.format(12344)})`, "<0.1% (1)"]);
         for (const card of await page.locator(".percentage-card").all()) {
             await card.locator("summary").click();
             for (const text of await card.locator("tbody td:first-of-type").allTextContents()) assert.doesNotMatch(text, /[()]/);

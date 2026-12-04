@@ -92,6 +92,7 @@ test("chart modes regroup the same calls, including paths behind Other, without 
     const { page } = await setup(t, records(true));
     const outcome = page.locator("#outcomeChart");
     for (const [key, count] of [["success", 33], ["failure", 4], ["unknown", 0]]) {
+        if (!count) { await expect(outcome.locator(`[data-category="${key}"]`)).toHaveCount(0); continue; }
         await expect(outcome.locator(`li[data-category="${key}"]`)).toHaveAttribute("data-count", String(count));
         if (count) {
             const slice = outcome.locator(`path[data-category="${key}"]`);

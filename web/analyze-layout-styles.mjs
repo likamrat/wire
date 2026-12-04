@@ -558,16 +558,12 @@ ${breakdownContent}:has(>.percentage-tool-list):not(:has(.percentage-bar-track))
 #outcomeChart .outcome-hybrid .percentage-label {font-size:clamp(1rem,1.25cqi,1.25rem)}
 #outcomeChart .outcome-hybrid .percentage-value {grid-column:2;justify-self:start;padding-inline:6px;font-size:clamp(1.35rem,2.05cqi,2rem);line-height:1.2}
 #outcomeChart .outcome-hybrid .percentage-value>span {font-size:.75em}
-#outcomeChart .outcome-distribution>.outcome-zeros {margin-block-start:var(--space-xs);gap:0 var(--space-lg)}
-#outcomeChart .outcome-distribution>.outcome-zeros .percentage-legend-row {display:flex;align-items:center;gap:4px}
-#outcomeChart .outcome-distribution>.outcome-zeros :is(.percentage-label,.percentage-value) {padding-inline:2px;font-size:var(--type-small);color:var(--muted)}
-#outcomeChart .outcome-distribution>.outcome-zeros .percentage-value :is(strong,span) {font-size:inherit;font-weight:var(--weight-regular)}
 @container outcome-card (min-width:48.001rem) {
- #outcomeChart .outcome-distribution>.percentage-legend:not(.outcome-zeros):has(>:nth-child(3)) {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));justify-items:start;gap:var(--space-sm) var(--space-lg)}
+ #outcomeChart .outcome-distribution>.percentage-legend:has(>:nth-child(3)) {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));justify-items:start;gap:var(--space-sm) var(--space-lg)}
 }
 @container outcome-card (max-width:48rem) {
  .analyze-outcome-summary #outcomeChart .percentage-content.outcome-hybrid {--hybrid-wheel:clamp(9rem,23cqi,11rem);column-gap:var(--space-lg)}
- #outcomeChart .percentage-content.outcome-hybrid .percentage-legend:not(.outcome-zeros) {display:grid;grid-template-columns:minmax(0,1fr);gap:0}
+ #outcomeChart .percentage-content.outcome-hybrid .percentage-legend {display:grid;grid-template-columns:minmax(0,1fr);gap:0}
  #outcomeChart .percentage-content.outcome-hybrid .percentage-legend-row {grid-template-columns:18px minmax(0,1fr) auto;gap:4px}
  #outcomeChart .percentage-content.outcome-hybrid .percentage-value {grid-column:3;grid-row:1;justify-self:end;padding:0;font-size:1rem}
  #outcomeChart .outcome-hybrid .percentage-value>span {font-size:.9em}
