@@ -24,10 +24,20 @@ export function validateAsk(request) {
 }
 
 export function askPrompts(ask) {
+    // A card without problems: an ordinary question about that interaction, answered with wire-analyze.
+    if (!ask.calls.length) return {
+        displayPrompt: "Analyze this WIRE card",
+        prompt: [
+            "Analyze this WIRE card: what this interaction did, which Work IQ tools and services it used, how its calls went and how long they took. I'm looking at it in the WIRE panel. It has no failed calls, so use the wire-analyze skill.",
+            `interactionId: ${ask.interactionId}`,
+            ...(ask.record ? [`WIRE view: /request?record=${ask.record}`] : []),
+            "It's already open beside this chat, so don't open the WIRE canvas again.",
+        ].join("\n"),
+    };
     const tools = [...new Set(ask.calls.map(call => call.tool).filter(Boolean))];
     const when = ask.calls.map(call => call.when).find(Boolean);
     const count = ask.calls.length;
-    const what = count === 1 ? "the failed Work IQ call" : count ? `all ${count} problems` : "the problems";
+    const what = count === 1 ? "the failed Work IQ call" : `all ${count} problems`;
     const label = [tools.join(", "), when].filter(Boolean).join(", ");
     return {
         displayPrompt: `Analyze ${what} on this WIRE card${label ? `: ${label}` : ""}`,

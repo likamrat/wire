@@ -96,7 +96,12 @@ test("the WIRE agent receives references, not recorded text, and is selected fir
     const session = { rpc: { agent: { list: async () => ({ agents: [{ name: "other" }, { name: "wire:wire", displayName: "WIRE" }] }),
         select: async request => calls.push(["select", request.name]) } }, send: async options => calls.push(["send", options.displayPrompt]) };
     assert.deepEqual(await createAgentHandoff({ session: () => session }).ask({ interactionId: "history-a-b" }), { ok: true });
-    assert.deepEqual(calls, [["select", "wire:wire"], ["send", "Analyze the problems on this WIRE card"]]);
+    assert.deepEqual(calls, [["select", "wire:wire"], ["send", "Analyze this WIRE card"]]);
+    // A clean card asks about the interaction itself and routes to wire-analyze; the problem wording above stays.
+    const clean = askPrompts(validateAsk({ interactionId: "history-a-b", record: BOOKMARK, calls: [] }));
+    assert.equal(clean.displayPrompt, "Analyze this WIRE card");
+    assert.match(clean.prompt, /^Analyze this WIRE card: .*use the wire-analyze skill\.\ninteractionId: history-a-b\nWIRE view: \/request\?record=/);
+    assert.doesNotMatch(clean.prompt, /problems on|all \d+ problems/);
 });
 test("the plugin's update mark is WIRE's own", async () => {
     const { updateMark } = await import("../../lib/branding.mjs");
