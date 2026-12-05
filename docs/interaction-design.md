@@ -590,7 +590,9 @@ rings it. Ask and Hide sit above that link with their own focus and hover cues.
   dragging selects. Choose **Prompt** in the reader for the full retained text
   and Copy.
 - On a row with failures the reader opens on its failed calls, with **Show full
-  activity**. Other rows open the whole interaction.
+  activity**. A single failure opens the whole interaction on that call, or on
+  its failing returned entry when one explains it. Other rows open the whole
+  interaction; reopening one in the same view returns to where you left it.
 - **Hide this interaction** hides the row at once; **Undo hide** above the list
   brings it back.
 - **Ask the WIRE agent** sends references only: on a row with failures, the

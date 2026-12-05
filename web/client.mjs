@@ -1137,7 +1137,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     function saveSidebarPosition() {
         if (!sidebarIdentity || contextOwner?.identity === "report-setup" || cancelSidebarReading) return;
         for (const node of contextBody.querySelectorAll("details[data-disclosure-key]")) presentation.setOpen(node.dataset.disclosureKey, node.open);
-        sidebarPositions.set(sidebarIdentity, { top: contextBody.scrollTop, revision: workspaceState.evidence?.revision, nativeRevision: workspaceState.evidence?.nativeRead?.revision, basis: JSON.stringify(workspaceState.evidence?.assessment?.basis),
+        sidebarPositions.set(sidebarIdentity, { top: contextBody.scrollTop, scope: JSON.stringify(workspaceState.scope ?? null), revision: workspaceState.evidence?.revision, nativeRevision: workspaceState.evidence?.nativeRead?.revision, basis: JSON.stringify(workspaceState.evidence?.assessment?.basis),
             identifyInteraction: $("contextSidebarTitle").hasAttribute("data-interaction-identity"),
             focus: sidebarReadingFocus,
             keys: [...contextBody.querySelectorAll("[data-disclosure-key],.full-text[data-view-key]")].map(node => node.dataset.disclosureKey || node.dataset.viewKey) });
@@ -1337,6 +1337,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const valid = () => saved && saved.revision === workspaceState.evidence?.revision && saved.nativeRevision === workspaceState.evidence?.nativeRead?.revision
             && saved.basis === JSON.stringify(workspaceState.evidence?.assessment?.basis);
         const entry = cardEntry;
+        // Reopening a row without failures in the same view returns to where the person left that interaction, when that place is still current.
+        if (entry?.pending && entry.focus === "activity" && !workspaceState.route.failedCalls && valid() && saved.scope === JSON.stringify(workspaceState.scope ?? null)) entry.pending = false;
         if (entry?.pending && entry.focus && entry.target.request === workspaceState.route.request
             && entry.navigation === workspaceState.navigationGeneration && entry.intent === workspaceState.readingIntent && entry.revision === workspaceState.evidence.revision) {
             entry.pending = false;
@@ -1353,6 +1355,14 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 if (resolved.status === "available") reading = contextBody.querySelector(entry.target.layer === "reported-api"
                     ? `[data-result-id="${CSS.escape(resolved.row.id)}"]` : `[data-action-id="${CSS.escape(resolved.actionId)}"]`);
                 if (!reading) { navigate(entry.target, true); return; }
+                // A failed call that its returned entries explain opens on the first failing entry, the record that says why.
+                if (entry.target.layer !== "reported-api" && resolved.row.outcome === "failure") {
+                    const failing = new Set((fullRowsFor(workspaceState.route.request, "reported-api") ?? [])
+                        .filter(row => ["failure", "transport"].includes(row.outcome)).map(row => row.id));
+                    const failingEntry = [...reading.querySelectorAll(".api-result-entry[data-result-id]")].find(node => failing.has(node.dataset.resultId));
+                    // The entry stays marked as the reader's current record, so its call label doesn't disappear when focus moves on.
+                    if (failingEntry) { failingEntry.setAttribute("aria-current", "true"); reading = failingEntry; }
+                }
             }
             if (reading) {
                 readerSections?.reveal(reading);
@@ -4397,7 +4407,9 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         }
         if (workspaceState.route.view === "request" && next.view !== "request") {
             const sameOrigin = readingKey(underlyingRoute()) === readingKey(next);
-            const unchanged = sameOrigin && !workspaceState.loading && !workspaceState.stale && JSON.stringify(workspaceState.scope) === JSON.stringify(query(next));
+            // A refused record reference cleared the list behind it, so leaving it reads the view again instead of keeping that paint.
+            const refusedReference = Boolean(workspaceState.route.bookmark && !workspaceState.route.request);
+            const unchanged = sameOrigin && !refusedReference && !workspaceState.loading && !workspaceState.stale && JSON.stringify(workspaceState.scope) === JSON.stringify(query(next));
             pickerReturn = unchanged && restorePosition && next.view === "reports" && !reportSetup && !requestInvalidated ? pickerOrigin : null;
             searchReturn = sameOrigin && !revealReferenceRecords && workspaceState.route.request === searchOpenedRequest && liveSearchUI.canRestore(searchReturnMarker) ? searchReturnMarker : null;
             returnReading = searchReturn ? workspaceState.positions.get(readingKey(underlyingRoute())) : null;
@@ -7344,7 +7356,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const countedIds = scopedCalls ? currentOutcomeCalls(workspaceState.route) : null;
         if (scopedCalls && !countedIds) {
             const notice = ux.problemMessage({ title: `These ${stateLabel} calls are unavailable`, what: outcomeCallsChange(workspaceState.route),
-                why: "WIRE saved newer activity for this interaction after you opened the card.", next: "Return to the card to open its current calls." });
+                why: "WIRE saved newer activity for this interaction after you opened it.", next: "Open the interaction again from Analyze to see its current calls." });
             notice.id = "unavailableCall"; notice.tabIndex = -1; body.append(notice);
             return;
         }
