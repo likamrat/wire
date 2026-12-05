@@ -39,7 +39,7 @@ test("a card hidden in the WIRE panel is withheld from the WIRE agent until it's
     await assert.rejects(evidence.promptText({ interactionId }), { code: "interaction_hidden" });
     const found = await evidence.search({ query: "physician" });
     assert.doesNotMatch(JSON.stringify(found.matches), /physician/i, "Search leaves the hidden card's text out");
-    assert.ok(found.hidden?.matches >= 1, "and says some matches are hidden");
+    assert.equal(found.hidden?.some, true, "and says some matches are hidden, not how many");
     assert.equal(createHiddenCards({ directory }).current().refs.size, 1, "a later conversation inherits it");
 
     await wire.getByRole("button", { name: "Undo hide" }).click();

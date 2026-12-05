@@ -725,8 +725,8 @@ separate approval and a fresh verification.
   also reports which page is open, so `wire_current_view` can resolve "this" or
   "what I'm looking at", and which cards are hidden (as opaque references). The
   plugin keeps the latest hidden list in its data folder for every conversation;
-  its tools never list, read or quote a hidden interaction, and say only how
-  many were left out. Counts still include them, as in WIRE.
+  its tools never list, read or quote a hidden interaction, and say only that
+  some activity was left out. Counts still include them, as in WIRE.
 - Read-only WIRE tools (`wire_query`, `wire_trends`, `wire_compare_periods`,
   `wire_find_failures`, `wire_search`, …) that call WIRE's own APIs, so WIRE does the counting.
   Prompt text and Search excerpts have tools that ask for permission. The only

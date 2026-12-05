@@ -118,10 +118,11 @@ const HIDDEN = new Set(["rowIds", "drilldownIds", "issueRowIds", "members", "sce
 
 const CARD_REF = /^card-[a-f0-9]{32}$/;
 const HIDDEN_ONE = "The user hid this interaction in WIRE. Don't show, quote, summarize or guess at anything about it, and don't suggest restoring it. Say only that it's hidden.";
-// Added to a result that left hidden interactions out. WIRE's own counts still include them.
-function withheld(interactions, extra = {}) {
-    return interactions ? { hidden: { interactions, ...extra,
-        note: `${interactions === 1 ? "1 interaction the user hid in WIRE is" : `${interactions} interactions the user hid in WIRE are`} left out of the details here; WIRE's counts still include ${interactions === 1 ? "it" : "them"}. Say plainly that some activity is hidden, with no details about it, and don't suggest restoring it.` } } : {};
+// Added to a result that left hidden interactions out. WIRE's own counts still include them; how many
+// were hidden is itself a detail, so the agent only learns that some were.
+function withheld(interactions) {
+    return interactions ? { hidden: { some: true,
+        note: "Some activity the user hid in WIRE is left out of the details here; WIRE's counts still include it. Say only that some activity is hidden: not how much (don't work it out from the counts), not when, nothing about it. Don't suggest restoring it." } } : {};
 }
 function strip(value) {
     if (Array.isArray(value)) return value.map(strip);
@@ -320,7 +321,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 failures: shown,
                 omitted: failed.length - shown.length,
                 interactions,
-                ...withheld(hiddenInteractions, { failedCalls: failedAll.length - failed.length }),
+                ...withheld(hiddenInteractions),
                 wireView: views.analyze({ ...filters, outcomes: ["failure"] }),
                 wireUrl: `${snapshot.origin}${views.analyze({ ...filters, outcomes: ["failure"] })}`,
             };
@@ -570,7 +571,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                             ...(interactionId && { interactionId }), ...(view && { wireView: view, wireUrl: `${session.origin}${view}` }) };
                     }),
                     omitted: Math.max(0, visibleHits.length - shown),
-                    ...(withheldHits && { hidden: { matches: withheldHits, note: "Some matches are in activity the user hid in WIRE (or in saved reports and comparisons, which stay out of Search while any card is hidden). They're left out. Say plainly that some matches are hidden, with no details about them, and don't suggest restoring them." } }),
+                    ...(withheldHits && { hidden: { some: true, note: "Some matches are in activity the user hid in WIRE (or in saved reports and comparisons, which stay out of Search while any card is hidden). They're left out. Say only that some matches are hidden: not how many, nothing about them. Don't suggest restoring them." } }),
                     ...(!visibleHits.length && !withheldHits && { note: "WIRE's Search found no match for this exact text. Say so plainly; don't look for it outside WIRE. For a card the user can see, use wire_current_view; otherwise offer wire_find_failures by date or tool." }),
                 };
             });

@@ -263,15 +263,16 @@ test("interactions hidden in WIRE never reach the agent; counts keep them and sa
         assert.equal(failures.totals.failed, 2, "WIRE's count is unchanged");
         assert.deepEqual(failures.failures.map(call => call.interactionId), ["s-1"]);
         assert.deepEqual(failures.interactions.map(item => item.interactionId), ["s-1"]);
-        assert.deepEqual([failures.hidden.interactions, failures.hidden.failedCalls], [1, 1]);
-        assert.match(failures.hidden.note, /don't suggest restoring/);
+        assert.equal(failures.hidden.some, true);
+        assert.match(failures.hidden.note, /not how much.*Don't suggest restoring/);
+        assert.doesNotMatch(JSON.stringify(failures.hidden), /\d/, "how much is hidden is itself a detail");
         assert.doesNotMatch(JSON.stringify(failures), /s-2|c-2/);
         for (const read of [() => wire.evidence.getInteraction({ interactionId: "s-2" }), () => wire.evidence.promptText({ interactionId: "s-2" }),
             () => wire.evidence.compareCall({ interactionId: "s-2" })]) await assert.rejects(read(), { code: "interaction_hidden" });
         const comparison = await wire.evidence.compareCall({ interactionId: "s-1" });
         assert.deepEqual(comparison.sameOperation.outcomes, { failure: 1, success: 1 }, "counts keep the hidden call");
         assert.deepEqual(comparison.sameOperation.recentFailed, [], "but never show it");
-        assert.equal(comparison.hidden.interactions, 1);
+        assert.equal(comparison.hidden.some, true);
         // WIRE couldn't read its hidden cards: like WIRE, every card counts as hidden.
         state = { refs: new Set(), unknown: true };
         await assert.rejects(wire.evidence.getInteraction({ interactionId: "s-1" }), { code: "interaction_hidden" });
