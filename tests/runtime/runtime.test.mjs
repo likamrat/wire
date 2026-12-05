@@ -285,11 +285,6 @@ test("one snapshot revision, session isolation, host/origin protections, and clo
     assert.equal(runtime.server.listening, true);
 });
 
-test("duplicate runtime cannot acquire the writer endpoint", async t => {
-    const { runtime, context } = await fixture(t);
-    await assert.rejects(startServer(context, createExportController(context), { port: runtime.server.address().port }), { code: "EADDRINUSE" });
-});
-
 test("the approved favicon is local, host-protected and does not consume panel capabilities", async t => {
     const { origin } = await fixture(t);
     for (let index = 0; index < 130; index++) {

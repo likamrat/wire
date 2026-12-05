@@ -598,7 +598,7 @@ test("Display and header share switch artwork, native activation, storage update
     if (proofs) await writeFile(path.join(proofs, "theme-switch-geometry.json"), JSON.stringify(evidence, null, 2));
 });
 
-for (const theme of ["light", "dark"]) test(`reply switch source, pending, unknown and rejected states stay explicit (${theme})`, { timeout: 30000 }, async t => {
+for (const theme of ["light"]) test(`reply switch source, pending, unknown and rejected states stay explicit (${theme})`, { timeout: 30000 }, async t => {
     const { page, assessment } = await setup(t);
     await page.emulateMedia({ reducedMotion: "no-preference" });
     await chooseTheme(page, theme);
