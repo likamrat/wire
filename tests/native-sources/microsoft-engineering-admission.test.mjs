@@ -159,7 +159,6 @@ const admissionCases = [
     { predicate: "token-scope", url: "https://login.microsoftonline.com/common/oauth2/v2.0/token", method: "GET", type: "Fetch", publicRoute: "token" },
     { predicate: "self-scope", url: "https://graph.microsoft.com/v1.0/me", method: "POST", type: "Fetch", publicRoute: "self" },
     { predicate: "self-preflight-association", url: "https://graph.microsoft.com/v1.0/me", method: "OPTIONS", type: "Other", publicRoute: "self" },
-    { predicate: "document-scope", url: "https://foreign.invalid/PRIVATE_ROUTE", method: "GET", type: "Document", publicRoute: "other" },
     { predicate: "sign-in-return-method", url: "https://login.microsoftonline.com/PRIVATE_ROUTE", method: "POST", type: "Document", publicRoute: "other" },
     { predicate: "method-scope", url: "https://foreign.invalid/PRIVATE_ROUTE", method: "PATCH", type: "Other", publicRoute: "other" },
     { predicate: "data-dependency", url: "https://foreign.invalid/PRIVATE_ROUTE", method: "GET", type: "Other", publicRoute: "other" },

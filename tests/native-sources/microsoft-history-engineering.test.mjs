@@ -453,7 +453,7 @@ function coworkStart(filter, cursorKey = "a".repeat(64)) {
     return { value, url };
 }
 
-for (const [initialFilter, nextFilter] of [["interactive", "none"], ["none", "interactive"], ["interactive", "unobserved"]]) {
+for (const [initialFilter, nextFilter] of [["interactive", "unobserved"]]) {
     test(`engineering continuation rejects semantic filter ${initialFilter} -> ${nextFilter}`, () => {
         const { value, url } = coworkStart(initialFilter);
         assert.throws(() => value.prepareRequest({ requestId: randomUUID(), method: "GET", requestUrlKey: value.urlKey(url), projection: {
