@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, writeFile, rm, readdir } from "node:fs/promises";
+import fs from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { randomUUID, createHash } from "node:crypto";
@@ -9,6 +11,8 @@ import { once } from "node:events";
 import { createMicrosoftSession, MicrosoftSessionError } from "../../lib/microsoft-session.mjs";
 import { sessionStorage } from "../../lib/microsoft-session-state.mjs";
 import { createMicrosoftNativeReadTransport } from "../../lib/microsoft-native-transport.mjs";
+import { atomicJson } from "../../lib/collector-io.mjs";
+import { REPLACE_RETRY_DELAYS_MS } from "../../lib/store.mjs";
 
 const ACCOUNT_A = "a".repeat(64), ACCOUNT_B = "b".repeat(64);
 const PANEL_A = "synthetic-panel-owner-a", PANEL_B = "synthetic-panel-owner-b";
@@ -566,6 +570,58 @@ test("storage failure aborts a connection, preserves the recovery marker and nev
     assert.equal(fake.owners.size, 0);
     assert.ok(JSON.parse(await readFile(file, "utf8")).owner);
     assert.doesNotMatch(JSON.stringify(await session.status()) + await readFile(file, "utf8"), /SYNTHETIC_SECRET|private.path/);
+});
+
+function lockRenamesTo(t, target) {
+    const lock = { remaining: 0, refused: 0 }, rename = fs.rename;
+    const hook = t.mock.method(fs, "rename", async (from, to) => {
+        if (to === target && lock.remaining > 0) {
+            lock.remaining--; lock.refused++;
+            throw Object.assign(new Error("Synthetic Windows file lock"), { code: "EPERM", syscall: "rename" });
+        }
+        return rename(from, to);
+    });
+    syncBuiltinESMExports();
+    t.after(() => { hook.mock.restore(); syncBuiltinESMExports(); });
+    return lock;
+}
+
+test("a sign-in save that meets a brief file lock succeeds, and a lasting one fails once without blocking a later sign-in", async t => {
+    const { session, file } = await fixture(t);
+    const lock = lockRenamesTo(t, file);
+    lock.remaining = 2;
+    await signIn(session);
+    assert.equal(lock.refused, 2);
+    assert.equal(JSON.parse(await readFile(file, "utf8")).wire, "signed-in");
+    await act(session, "wire-sign-out");
+    const saved = await readFile(file, "utf8");
+    lock.remaining = Infinity; lock.refused = 0;
+    await assert.rejects(signIn(session), code("storage-failed"));
+    assert.equal(lock.refused, 1 + REPLACE_RETRY_DELAYS_MS.length, "Retries are bounded");
+    assert.equal(await readFile(file, "utf8"), saved);
+    const failed = await session.status();
+    assert.equal(failed.wire, "signed-out");
+    assert.equal(failed.authorization.retained, false);
+    assert.notEqual(failed.microsoft.reason, "storage-failed", "An unsaved sign-in doesn't need a restart");
+    lock.remaining = 0;
+    await signIn(session);
+    assert.equal((await session.status()).wire, "signed-in");
+    assert.deepEqual((await readdir(path.dirname(file))).filter(name => name.endsWith(".tmp")), []);
+});
+
+test("a retried replacement checks its publication guard again before every attempt", async t => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), "wire-replace-guard-"));
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    const file = path.join(directory, "value.json");
+    await writeFile(file, '{"saved":1}');
+    const lock = lockRenamesTo(t, file);
+    lock.remaining = 1;
+    await assert.rejects(atomicJson(file, { saved: 2 }, { assertCurrent() {
+        if (lock.refused) throw new Error("Synthetic revoked authority");
+    } }), /Synthetic revoked authority/);
+    assert.equal(lock.refused, 1);
+    assert.equal(await readFile(file, "utf8"), '{"saved":1}');
+    assert.deepEqual(await readdir(directory), ["value.json"]);
 });
 
 test("corrupt and null persisted state are errors, never signed-in/empty success-shaped defaults", async t => {
