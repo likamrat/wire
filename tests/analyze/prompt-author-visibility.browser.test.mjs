@@ -13,7 +13,12 @@ const ready = page => page.waitForFunction(() => document.querySelector("#worksp
 
 test("Human prompt uses a distinctive shared accent on real light/dark list and detail surfaces", { timeout: 45000 }, async t => {
     const app = await authorFilterFixture(t), selected = new Set(["ownMail", "agentMail", "unverified"].map(key => app.cases[key].scenarioId));
-    await replaceEvidence(app.context, () => ({ records: app.state.evidence.filter(record => selected.has(record.scenarioId)), importCoverage: app.state.importCoverage }));
+    // The fixture's "unverified" prompt now reads as Human (no agent, automation or system marker). Save it as a collector does a
+    // sender value WIRE doesn't recognize, so the list keeps one prompt whose sender WIRE couldn't read.
+    const unread = { actor: "unknown", basis: "unsupported-source", issue: "source-value-v1" };
+    await replaceEvidence(app.context, () => ({ records: app.state.evidence.filter(record => selected.has(record.scenarioId))
+        .map(record => record.scenarioId === app.cases.unverified.scenarioId ? { ...record, userPrompt: { ...record.userPrompt, authorship: unread } } : record),
+    importCoverage: app.state.importCoverage }));
     const browser = await chromium.launch(), page = await browser.newPage({ viewport: { width: 1200, height: 1100 }, reducedMotion: "reduce" });
     const errors = [], forbidden = [], observations = [];
     page.setDefaultTimeout(10000);
@@ -38,8 +43,8 @@ test("Human prompt uses a distinctive shared accent on real light/dark list and 
             else {
                 await page.locator("#pageTitle").hover();
                 if (state === "focus") {
-                    await ownRow.locator(".request-card-open").focus();
-                    await expect(ownRow.locator(".request-card-open")).toBeFocused();
+                    await ownRow.locator(".card-glance-open").focus();
+                    await expect(ownRow.locator(".card-glance-open")).toBeFocused();
                 }
             }
             const cues = await group.locator(".request-card-author").evaluateAll(nodes => nodes.map(node => {
@@ -62,7 +67,7 @@ test("Human prompt uses a distinctive shared accent on real light/dark list and 
             observations.push({ surface: "list", theme, width, state, cues });
             if (proofs) await group.screenshot({ path: path.join(proofs, `authors-${theme}-${width}-${state}.png`) });
         }
-        await ownRow.locator(".request-card-open").press("Enter"); await ready(page);
+        await ownRow.locator(".card-glance-open").press("Enter"); await ready(page);
         const reader = page.locator('[data-reader-section="prompt"]'), heading = reader.locator(".reader-section-heading [data-prompt-actor=user]");
         const detail = await reader.evaluate(node => ({
             heading: getComputedStyle(node.querySelector(".reader-section-heading [data-prompt-actor=user] svg")).color,

@@ -58,9 +58,9 @@ test("filters have one identity, separate refresh/reset jobs, and no collection 
     await openAnalyzeFilters(page);
     await page.locator("#promptAuthorFilter-control").click();
     const popup = page.locator(".select-popup:visible");
-    assert.equal(await popup.locator(".select-option .select-toggle").count(), 3);
+    assert.equal(await popup.locator(".select-option .select-toggle").count(), 2);
     assert.equal(await popup.getByRole("switch").count(), 0);
-    await popup.locator('[data-value=unknown]').click();
+    await popup.locator('[data-value=agent]').click();
     assert.equal(reads.length, before);
     await popup.getByRole("button", { name: "Cancel", exact: true }).click();
     await choose("outcomeFilter", ["failure"]);
@@ -207,7 +207,7 @@ test("removing a disabled Outcome chip keeps its activity layer and focuses the 
     assert.equal(await page.locator("#activityCount").textContent(), "0");
 });
 
-test("outcome option counts follow the accepted layer; unknown authors remain selectable", async t => {
+test("outcome option counts follow the accepted layer and the chosen prompt author", async t => {
     const { page, choose, snapshot, reads, cases } = await setup(t);
     const all = (await snapshot()).analytics.rows;
     await choose("scopeFilter", "legacy"); await expect(page.locator("#activityCount")).toHaveText("0");
@@ -225,8 +225,11 @@ test("outcome option counts follow the accepted layer; unknown authors remain se
     }
     await expect(page.locator("#outcomeFilter-control")).toBeDisabled();
     await choose("layerFilter", "tool");
-    await choose("promptAuthorFilter", ["unknown"]);
-    const expected = [cases.unverified, cases.conflicting, cases.assistance].flatMap(c => c.callIds).sort();
+    await expect(page.locator("#promptAuthorFilter option")).toHaveCount(2);
+    await choose("promptAuthorFilter", ["agent"]);
+    // Screens have two senders; the fixture's autopilot continuation ("conflicting") is an Agent prompt.
+    const expected = [cases.agentMail, cases.agentCalendar, cases.conflicting, cases.otherAgent, cases.failedFiles, cases.missingAgent]
+        .flatMap(c => c.callIds).sort();
     assert.deepEqual((await snapshot()).analytics.rows.map(r => r.toolCallId).sort(), expected);
     await page.locator("#outcomeFilter-control").click();
     for (const option of await page.locator(".select-popup:visible [role=option]").all()) {
@@ -312,7 +315,7 @@ test("failed filter reads keep the accepted population and Settings drafts still
     release(); await ready(page);
     assert.match(await page.locator("#message").innerText(), /Invented filter read failure/);
     assert.equal(await page.locator("#activityCount").textContent(), "15");
-    assert.deepEqual(await page.locator("#promptAuthorFilter").evaluate(node => [...node.selectedOptions].map(option => option.value)), ["user", "agent", "unknown"]);
+    assert.deepEqual(await page.locator("#promptAuthorFilter").evaluate(node => [...node.selectedOptions].map(option => option.value)), ["user", "agent"]);
     await page.locator("[data-stored-refresh-retry]:visible").click(); await ready(page);
     assert.equal(await page.locator("#message").isVisible(), false);
     assert.deepEqual((await snapshot()).analytics.rows.map(row => row.id).sort(), baseline, "Recovery reads the last accepted scope");
@@ -362,7 +365,7 @@ test("joined Search reaches current Display settings independently of filters", 
     assert.equal(await page.locator("#displayTimeZone").inputValue(), "UTC");
     assert.equal(await page.evaluate(() => matchMedia("(prefers-reduced-motion: reduce)").matches), reduced);
     await navigateMain(page, "analyze"); await ready(page);
-    await expect(page.locator("#promptAuthorFilter")).toHaveValues(["user", "agent", "unknown"]);
+    await expect(page.locator("#promptAuthorFilter")).toHaveValues(["user", "agent"]);
     await choose("promptAuthorFilter", ["user"]);
     await closeAnalyzeFilters(page);
     await page.locator("#wireSearch").fill("Delete collected activity");
@@ -435,7 +438,7 @@ test("a pending author cancellation has its own target without clipping the sele
         await done.promise;
         await expect(page.locator("#activityCount")).toHaveText("1");
         await expect(page.locator("#projectFilter")).toHaveValue("invented-project-59");
-        await expect(page.locator("#promptAuthorFilter")).toHaveValues(["user", "agent", "unknown"]);
+        await expect(page.locator("#promptAuthorFilter")).toHaveValues(["user", "agent"]);
     }
 });
 

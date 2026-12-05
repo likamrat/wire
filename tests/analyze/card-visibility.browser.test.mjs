@@ -54,9 +54,11 @@ test("saved-file exposure cannot be determined from selected IDs alone", async t
 
 for (const frontend of ["react", "bundled"]) test(`card visibility keeps the reader, search and report copies covered (${frontend})`, async t => {
     const records = searchRecords();
-    const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0,10);
+    // Compare's default period ends on the viewer's local yesterday, so date the records at local noon on that day.
+    const yesterday = new Date();
+    yesterday.setDate(yesterday.getDate() - 1); yesterday.setHours(12, 0, 0, 0);
     for (const record of records) {
-        record.capturedAt = `${yesterday}T12:00:00Z`;
+        record.capturedAt = yesterday.toISOString();
         record.userPrompt.sourceTimestamp = record.capturedAt;
         record.toolCalls[0].startedAt = record.capturedAt;
     }
