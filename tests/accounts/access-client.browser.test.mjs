@@ -14,16 +14,23 @@ import { openDatePicker } from "../analyze/analytics-date-picker.mjs";
 import { loadBoardState } from "../../lib/store.mjs";
 
 async function setup(t, { signedIn = false, unbound = false, records, frontend } = {}) {
-    const cleanup = [];
+    const cleanup = [], requests = [], errors = [], calls = [];
+    let lifecycle, access, runtime, browser;
+    // Registered before anything starts, so a failing setup step cannot leave a server running.
+    t.after(async () => {
+        try { await browser?.close(); await runtime?.close(); access?.close(); await lifecycle?.close(); }
+        finally { for (const work of cleanup) await work(); }
+        assert.deepEqual(errors, []);
+    });
     if (!records) {
         const current = fixture();
         current.toolCalls[0].startedAt = current.capturedAt = new Date().toISOString();
         records = [current];
     }
     const { context } = await privateFixture({ after: work => cleanup.push(work) }, records);
-    const lifecycle = await createMicrosoftSession(context, { collection: { paused: true, windowDays: 30 } });
-    const access = unbound ? undefined : await createFixtureRuntimeAccess(context, { lifecycle });
-    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false }, access, frontend });
+    lifecycle = await createMicrosoftSession(context, { collection: { paused: true, windowDays: 30 } });
+    access = unbound ? undefined : await createFixtureRuntimeAccess(context, { lifecycle });
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false }, access, frontend });
     const origin = new URL(runtime.url).origin;
     const session = await fetch(origin + "/api/session", { method: "POST",
         headers: { Origin: origin, "Content-Type": "application/json", "X-Wire-Session-Protocol": "1" }, body: "{}" }).then(response => response.json());
@@ -35,8 +42,7 @@ async function setup(t, { signedIn = false, unbound = false, records, frontend }
         assert.equal(response.status, 200);
     };
     if (signedIn && !unbound) await command("wire-sign-in");
-    const browser = await chromium.launch();
-    const requests = [], errors = [], calls = [];
+    browser = await chromium.launch();
     const newPanel = async () => {
         const page = await browser.newPage({ reducedMotion: "reduce" });
         page.setDefaultTimeout(7000);
@@ -51,11 +57,6 @@ async function setup(t, { signedIn = false, unbound = false, records, frontend }
         return page;
     };
     const page = await newPanel();
-    t.after(async () => {
-        await browser.close(); await runtime.close(); access?.close(); await lifecycle.close();
-        for (const work of cleanup) await work();
-        assert.deepEqual(errors, []);
-    });
     return { page, requests, calls, errors, command, newPanel, url: runtime.url,
         pause: paused => lifecycle.updateCollection({ paused, windowDays: 30 }),
         async denied(capability) {

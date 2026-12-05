@@ -573,7 +573,8 @@ test("in-flight original Connect keeps normal Settings stable across access-watc
         rejectSnapshot = false;
         await page.locator("#storedViewRetry").click();
         await expect(page.locator("#globalCollectionStatus")).toHaveText("Source settings apply");
-        await page.waitForTimeout(11500);
+        await expect.poll(() => watches.length, { timeout: 11500, message: "Exercise the real in-flight command through multiple existing watch heartbeats." })
+            .toBeGreaterThanOrEqual(5);
         const transitions = await page.evaluate(() => settingsTransitions);
         assert.ok(watches.length >= 5, "Exercise the real in-flight command through multiple existing watch heartbeats.");
         assert.equal(watches.some(value => value.readError), false, "In-flight watch responses must remain readable.");

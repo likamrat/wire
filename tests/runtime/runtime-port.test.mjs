@@ -2,19 +2,42 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { execFile, fork } from "node:child_process";
 import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { registerHooks } from "node:module";
+import { createServer as createNetServer } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
-import { startServer } from "../../lib/server.mjs";
 import { createExportController } from "../../lib/export.mjs";
-import { createRuntimeClient, RUNTIME_ORIGIN } from "../../lib/runtime-client.mjs";
-import { DEFAULT_RUNTIME_PORT } from "../../lib/runtime-endpoint.mjs";
+import { DEFAULT_RUNTIME_PORT, RUNTIME_ORIGIN } from "../../lib/runtime-endpoint.mjs";
 import { loadBoardState, replaceEvidence } from "../../lib/store.mjs";
 import { fixture } from "../support/helpers.mjs";
 import pkg from "../../package.json" with { type: "json" };
 import { chromium, expect } from "@playwright/test";
 import { createProfileSource, profileProjectId } from "../collection/source-profile-fixture.mjs";
+
+// A live WIRE may own 127.0.0.1:4000. These processes see a free loopback port as
+// the default endpoint, so default-port behavior is exercised without binding 4000.
+const testPort = await new Promise((resolve, reject) => {
+    const probe = createNetServer().once("error", reject).listen(0, "127.0.0.1", () => {
+        const { port } = probe.address();
+        probe.close(() => resolve(port));
+    });
+});
+const testOrigin = `http://127.0.0.1:${testPort}`;
+const endpointURL = new URL("../../lib/runtime-endpoint.mjs", import.meta.url).href;
+const testEndpointURL = "data:text/javascript," + encodeURIComponent(
+    `export const DEFAULT_RUNTIME_PORT = ${testPort};\nexport const RUNTIME_ORIGIN = ${JSON.stringify(testOrigin)};`);
+const endpointRedirect = `const resolved = next(specifier, context);
+    return resolved.url === ${JSON.stringify(endpointURL)} ? { url: ${JSON.stringify(testEndpointURL)}, shortCircuit: true } : resolved;`;
+const endpointGuard = "data:text/javascript," + encodeURIComponent(`import { registerHooks } from "node:module";
+    registerHooks({ resolve(specifier, context, next) { ${endpointRedirect} } });`);
+registerHooks({ resolve(specifier, context, next) {
+    const resolved = next(specifier, context);
+    return resolved.url === endpointURL ? { url: testEndpointURL, shortCircuit: true } : resolved;
+} });
+const { startServer } = await import("../../lib/server.mjs");
+const { createRuntimeClient } = await import("../../lib/runtime-client.mjs");
 
 async function isolatedStore(t) {
     const root = await mkdtemp(path.join(os.tmpdir(), "wire-port-test-"));
@@ -45,7 +68,7 @@ async function launch(app, args = [], { expectFailure = false, dataDir = app.con
                 throw new Error("The release must not load a Microsoft source owner.");
             if (context.parentURL === ${JSON.stringify(entry.href)} && specifier === "../lib/server.mjs")
                 return { url: ${JSON.stringify("data:text/javascript," + encodeURIComponent(wrapper))}, shortCircuit: true };
-            return next(specifier, context);
+            ${endpointRedirect}
         } });`;
     const environment = Object.fromEntries(Object.entries(process.env).filter(([name]) =>
         name !== "NODE_TEST_CONTEXT" && name !== "NODE_OPTIONS" && !name.startsWith("WIRE_")
@@ -153,12 +176,13 @@ test("General identifies a directly launched manual copy by package version with
     } finally { await browser.close(); }
 });
 
-test("normal launcher and default canvas client use loopback 4000 and preserve retained evidence", { timeout: 30000 }, async t => {
+test("normal launcher and default canvas client use the default loopback endpoint (4000) and preserve retained evidence", { timeout: 30000 }, async t => {
     const app = await isolatedStore(t), before = await loadBoardState(app.context);
     assert.equal(DEFAULT_RUNTIME_PORT, 4000);
     assert.equal(RUNTIME_ORIGIN, "http://127.0.0.1:4000");
+    assert.notEqual(testPort, DEFAULT_RUNTIME_PORT, "The fixture never binds the live default endpoint");
     const runtime = await launch(app);
-    assert.equal(runtime.url, RUNTIME_ORIGIN + "/");
+    assert.equal(runtime.url, testOrigin + "/");
     const health = await fetch(runtime.url + "health");
     assert.equal(health.status, 200);
     assert.equal((await health.json()).service, "workiq-evidence");
@@ -172,12 +196,12 @@ test("normal launcher and default canvas client use loopback 4000 and preserve r
         assert.equal(state.scenarios[0].scenarioId, "invented-port-record");
     } finally { await client.close("port-fixture"); }
     const session = await fetch(runtime.url + "api/session", { method: "POST",
-        headers: { Origin: RUNTIME_ORIGIN, "Content-Type": "application/json", "X-Wire-Session-Protocol": "1" }, body: "{}" });
+        headers: { Origin: testOrigin, "Content-Type": "application/json", "X-Wire-Session-Protocol": "1" }, body: "{}" });
     const connection = await session.json();
     assert.equal(connection.accessBootstrap.mode, "enforced");
     assert.equal(connection.accessBootstrap.collectionMode, "copilot-only");
     const release = await fetch(runtime.url + "api/session/release", { method: "POST",
-        headers: { Origin: RUNTIME_ORIGIN, "Content-Type": "application/json", "X-Board-Capability": connection.capability }, body: "{}" });
+        headers: { Origin: testOrigin, "Content-Type": "application/json", "X-Board-Capability": connection.capability }, body: "{}" });
     assert.equal(release.status, 200);
     await runtime.stop();
     assert.deepEqual((await loadBoardState(app.context)).evidence, before.evidence);
@@ -188,7 +212,7 @@ test("direct server default and occupied default refuse a second launcher before
     const app = await isolatedStore(t);
     const runtime = await startServer(app.context, createExportController(app.context), { collector: { timers: false } });
     app.stops.push(() => runtime.server.listening ? runtime.close() : undefined);
-    assert.equal(runtime.url, "http://127.0.0.1:4000/");
+    assert.equal(runtime.url, testOrigin + "/");
     assert.equal(runtime.server.address().address, "127.0.0.1");
     let accessCalls = 0;
     await assert.rejects(startServer(app.context, createExportController(app.context), {
@@ -203,7 +227,7 @@ test("direct server default and occupied default refuse a second launcher before
     await assert.rejects(readdir(unused), { code: "ENOENT" });
     const imported = path.join(app.root, "invented-import.json");
     await writeFile(imported, "{}");
-    await assert.rejects(promisify(execFile)(process.execPath, [
+    await assert.rejects(promisify(execFile)(process.execPath, ["--import", endpointGuard,
         fileURLToPath(new URL("../../scripts/import-graph.mjs", import.meta.url)), "--file", imported, "--data-dir", unused,
     ], { timeout: 10000 }), error => error.code === 1 && /EADDRINUSE/.test(error.stderr));
     await assert.rejects(readdir(unused), { code: "ENOENT" });
