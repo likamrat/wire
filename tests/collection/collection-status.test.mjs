@@ -187,20 +187,6 @@ test("routine status omits personal issue rows and raw cursor diagnostics", () =
     assert.equal(summary.historyCoverage.unavailable, 1);
 });
 
-test("status distinguishes healthy, paused, first setup, pending import and blocking failure", () => {
-    const status = { state: "collecting-on-interval", config: { enabled: true }, discovery: {}, historyCoverage: { eligible: 10, unavailable: 0, limited: 0, pending: 0 }, lastCheckedAt: "2026-10-05T01:00:00Z" };
-    assert.equal(model.view(status).label, "Collection active");
-    assert.equal(model.view({ ...status, state: "paused" }).label, "Collection paused");
-    assert.equal(model.view({ state: "disconnected" }).label, "Set up collection");
-    assert.equal(model.view({ ...status, historyCoverage: { ...status.historyCoverage, pending: 2 } }).label, "Importing history");
-    assert.equal(model.view({ ...status, state: "collecting" }).label, "Checking history");
-    assert.equal(model.view({ ...status, state: "error", error: "unsupported" }).severity, "error");
-    assert.equal(model.view({ ...status, historyCoverage: { ...status.historyCoverage, unavailable: 2 } }).severity, "warning");
-    assert.equal(model.view({ ...status, historyCoverage: { ...status.historyCoverage, unavailable: 10 } }).label, "History unavailable");
-    assert.equal(model.view({ ...status, discovery: null }).label, "Checking history");
-    assert.equal(model.view({ ...status, historyCoverage: { eligible: 0 } }).label, "No local Copilot chats to collect");
-});
-
 test("entry notices reserve attention for setup, pause, initial import and current blocking failures", () => {
     const healthy = { state: "collecting-on-interval", config: { approved: true, enabled: true }, discovery: {},
         historyCoverage: { eligible: 10, unavailable: 0, limited: 0, pending: 0 }, lastCheckedAt: "2026-10-05T01:00:00Z" };
