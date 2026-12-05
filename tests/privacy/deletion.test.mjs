@@ -2,13 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile, readdir, mkdir, writeFile, symlink } from "node:fs/promises";
 import path from "node:path";
-import { privateFixture, fixture } from "../support/helpers.mjs";
+import { privateFixture, fixture, migrationBackupFixture } from "../support/helpers.mjs";
 import { loadBoardState, replaceEvidence } from "../../lib/store.mjs";
 import { createDeletionController } from "../../lib/deletion.mjs";
 import { startServer } from "../../lib/server.mjs";
 import { createExportController } from "../../lib/export.mjs";
 import { extractGraphActivities } from "../../lib/graph-history.mjs";
-import { migratePrivateData } from "../../lib/migration.mjs";
 import { BOARD_ID } from "../../lib/evidence.mjs";
 import { createHash } from "node:crypto";
 
@@ -96,12 +95,8 @@ test("range deletion respects each Graph/HTTP start and removes stale report app
 
 test("managed immutable migration copies are sanitized, not external migration source or report files", async t => {
     const { root, context: source } = await privateFixture(t);
-    const imports = path.join(root, "inputs");
-    await mkdir(imports);
-    await writeFile(path.join(imports, "app-inventory.json"), "[]");
-    await writeFile(path.join(imports, "history-window.json"), '{"windowDays":30}');
-    const migrated = await migratePrivateData({ source: source.dataDir, destination: path.join(root, "maintained"),
-        importFiles: imports, sessionRoot: root, appDbPath: path.join(root, "external.db") });
+    const migrated = await migrationBackupFixture(source.dataDir, path.join(root, "maintained"),
+        { sessionRoot: root, appDbPath: path.join(root, "external.db") });
     const context = { dataDir: migrated.destination };
     const oldBytes = await readFile(path.join(source.dataDir, `${BOARD_ID}.state.json`));
     const controller = createDeletionController(context);

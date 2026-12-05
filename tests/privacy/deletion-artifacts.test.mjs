@@ -3,12 +3,11 @@ import assert from "node:assert/strict";
 import { mkdir, writeFile, readFile, access } from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
-import { privateFixture } from "../support/helpers.mjs";
+import { privateFixture, migrationBackupFixture } from "../support/helpers.mjs";
 import { updateBoardState, loadBoardState } from "../../lib/store.mjs";
 import { createDeletionController } from "../../lib/deletion.mjs";
 import { deletionHash, activityDeletionVersion } from "../../lib/deletion-identities.mjs";
 import { createSavedArtifactDescriptor, savedArtifact, describeSavedArtifact } from "../../lib/report-artifacts.mjs";
-import { migratePrivateData } from "../../lib/migration.mjs";
 
 async function artifactsFixture(t, { backup = false, large = false } = {}) {
     const { context: original, root } = await privateFixture(t);
@@ -36,12 +35,8 @@ async function artifactsFixture(t, { backup = false, large = false } = {}) {
     await updateBoardState(original, state => { state.exports.push(...entries); });
     let context = original, managedBackup;
     if (backup) {
-        const inputs = path.join(root, "inputs");
-        await mkdir(inputs);
-        await writeFile(path.join(inputs, "app-inventory.json"), "[]");
-        await writeFile(path.join(inputs, "history-window.json"), '{"windowDays":30}');
-        const migrated = await migratePrivateData({ source: original.dataDir, destination: path.join(root, "maintained"), importFiles: inputs,
-            sessionRoot: path.join(root, "synthetic-sources"), appDbPath: path.join(root, "synthetic.db") });
+        const migrated = await migrationBackupFixture(original.dataDir, path.join(root, "maintained"),
+            { sessionRoot: path.join(root, "synthetic-sources"), appDbPath: path.join(root, "synthetic.db") });
         context = { dataDir: migrated.destination };
         managedBackup = migrated.backup;
     }

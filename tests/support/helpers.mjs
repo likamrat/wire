@@ -1,6 +1,8 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { chmod, copyFile, lstat, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
+import { BOARD_ID } from "../../lib/evidence.mjs";
 import { replaceEvidence } from "../../lib/store.mjs";
 import { buildExportCatalog } from "../../lib/export-selection.mjs";
 import { collectorFor } from "../../lib/collector.mjs";
@@ -276,4 +278,48 @@ export async function privateFixture(t, records = [fixture()]) {
     t.after(async () => { await collectorFor(context)?.close(); await rm(root, { recursive: true, force: true }); });
     await replaceEvidence(context, () => ({ records, importCoverage: { counts: { includedSessions: 1, includedProjects: 1 }, roster: [] } }));
     return { root, context };
+}
+
+// Writes the layout the retired private-data migration left in real stores: a read-only
+// backups/migration-<uuid>/ copy with its manifest, and an active copy whose manifest names it.
+export async function migrationBackupFixture(source, destination, { sessionRoot, appDbPath }) {
+    const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");
+    async function inventory(root) {
+        const files = [];
+        for (const relative of await readdir(root, { recursive: true })) {
+            if (!(await lstat(path.join(root, relative))).isFile()) continue;
+            const bytes = await readFile(path.join(root, relative));
+            files.push({ path: relative, bytes: bytes.length, sha256: sha256(bytes) });
+        }
+        return files.sort((a, b) => a.path.localeCompare(b.path));
+    }
+    const stateName = `${BOARD_ID}.state.json`, files = await inventory(source);
+    const state = JSON.parse(await readFile(path.join(source, stateName), "utf8"));
+    const counts = { evidenceRecords: JSON.parse(await readFile(path.join(source, "private-evidence", state.evidenceFile))).records.length,
+        reviewCards: Object.keys(state.cards).length, exports: state.exports.length };
+    const backup = path.join(path.dirname(destination), "backups", `migration-${randomUUID()}`);
+    for (const file of files) {
+        for (const [root, immutable] of [[backup, true], [destination, false]]) {
+            const target = path.join(root, file.path);
+            await mkdir(path.dirname(target), { recursive: true });
+            await copyFile(path.join(source, file.path), target);
+            if (immutable) await chmod(target, 0o400);
+        }
+    }
+    await writeFile(path.join(backup, "migration-manifest.json"),
+        JSON.stringify({ schemaVersion: 1, source, capturedAt: new Date().toISOString(), counts, files }, null, 2), { flag: "wx" });
+    await chmod(path.join(backup, "migration-manifest.json"), 0o400);
+    await mkdir(path.join(destination, "import"), { recursive: true });
+    await writeFile(path.join(destination, "import", "app-inventory.json"), "[]", { flag: "wx" });
+    await writeFile(path.join(destination, "import", "history-window.json"), JSON.stringify({ windowDays: 30, sessionRoot, appDbPath }, null, 2), { flag: "wx" });
+    for (const bundle of state.exports) {
+        bundle.bundleDir = path.join(destination, path.relative(source, bundle.bundleDir));
+        for (const [name, file] of Object.entries(bundle.files)) bundle.files[name] = path.join(destination, path.relative(source, file));
+    }
+    state.continuation = "Private evidence and review history migrated to maintained local storage. Earlier evidence remains separate from the current history window.";
+    state.revision++;
+    await writeFile(path.join(destination, stateName), JSON.stringify(state, null, 2));
+    await writeFile(path.join(destination, "migration-manifest.json"), JSON.stringify({ schemaVersion: 1, destination, backup,
+        completedAt: new Date().toISOString(), counts, files: await inventory(destination) }, null, 2), { flag: "wx" });
+    return { destination, backup };
 }
