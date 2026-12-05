@@ -78,5 +78,19 @@ test("a failed call keeps a readable outcome, its partial returned error and sta
         assert.equal((await call.boundingBox()).height, height);
         assert.deepEqual(JSON.parse(await page.evaluate(() => window.copies.at(-1))), records[0].toolCalls[0].requestArgs);
         await page.goBack(); await expect(open).toBeFocused();
+        const transport = page.locator('#activityList [data-view-key="request:transport"]');
+        const transportBadge = await transport.locator(".card-outcome-face").evaluate(measureControlSurface);
+        assert.ok(contrast(transportBadge.ink, transportBadge.face) >= 4.5, `${theme}: transport failure badge`);
+        await transport.locator(".card-glance-open").press("Enter");
+        const reason = page.locator('[data-tool-call-id="transport"] .call-reason-text');
+        await expect(reason).toHaveText(transportMessage);
+        const paint = await reason.evaluate(node => {
+            let surface = node, background = "rgba(0, 0, 0, 0)";
+            while (surface && /^(rgba\(0, 0, 0, 0\)|transparent)$/.test(background)) { background = getComputedStyle(surface).backgroundColor; surface = surface.parentElement; }
+            return { ink: getComputedStyle(node).color, background, clipped: node.scrollWidth > node.clientWidth + 1 };
+        });
+        assert.ok(contrast(paint.ink, paint.background) >= 4.5, `${theme}: the 503 transport message is readable ${JSON.stringify(paint)}`);
+        assert.equal(paint.clipped, false, `${theme}: the long transport chain wraps instead of clipping`);
+        await page.goBack(); await expect(transport.locator(".card-glance-open")).toBeFocused();
     }
 });

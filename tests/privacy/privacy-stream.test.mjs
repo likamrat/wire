@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createArrayPrivacyScan, scanTree } from "../../lib/privacy.mjs";
+import { createArrayPrivacyScan, scanTree, scanSourceForExport } from "../../lib/privacy.mjs";
+import { reviewRecords } from "../support/frontend-fixture.mjs";
 
 test("incremental selected-field scanning equals one ordinary array scan across arbitrary chunk boundaries", () => {
     const values = [
@@ -40,4 +41,11 @@ test("even a non-Error traversal exception cannot turn a failed sequence into a 
     try { scan.append(invalid); } catch { rejected = true; }
     assert.equal(rejected, true);
     assert.throws(() => scan.finish(), { status: 422 });
+});
+
+test("the richer review fixture satisfies the unchanged report privacy producer contract", () => {
+    const records = reviewRecords(), scan = scanSourceForExport(records, Buffer.alloc(32, 7));
+    assert.equal(scan.allSelectedFieldsScanned, true);
+    assert.equal(scan.toolArgumentObjects, records.reduce((sum, record) => sum + record.toolCalls.length, 0));
+    assert.equal(scan.selectedScenarioCount, records.length);
 });

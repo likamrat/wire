@@ -147,6 +147,7 @@ test("history metadata keeps independent statuses, live feedback and native oper
     await expect(page.locator("#freshResult [role=status]")).toHaveAttribute("aria-live", "polite");
     await expect(page.locator("#freshResult [role=status]")).toHaveAttribute("aria-atomic", "true");
     await page.locator("#freshHelp > summary").click();
+    await expect(page.locator("#freshCheckDetails")).toContainText(`Chat history: ${expected.join(", ")}.`);
     await expect(page.locator("#freshCheckDetails")).toContainText("Missing history is not a Work IQ service error.");
     await expect(page.locator("#freshCoverageDetails")).toContainText("other limits and pending counts may overlap");
     await expect(page.locator("#freshCheckDetails")).toContainText("repeating the check does not remove that limit");

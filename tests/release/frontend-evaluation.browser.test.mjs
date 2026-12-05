@@ -5,7 +5,6 @@ import path from "node:path";
 import { chromium, expect } from "@playwright/test";
 import { searchFixture } from "../search/live-search-fixture.mjs";
 import { frontendRecords, reviewRecords, overviewGeometry } from "../support/frontend-fixture.mjs";
-import { scanSourceForExport } from "../../lib/privacy.mjs";
 import { chooseTheme, navigateMain, selectActivityOption, openAnalyzeFilters, closeAnalyzeFilters, fulfillFixtureUpdateStatus } from "../support/helpers.mjs";
 import { loadBoardState } from "../../lib/store.mjs";
 import { palettes } from "../../web/theme.mjs";
@@ -831,13 +830,6 @@ test("partial outcome opens the exact retained call and explains its limited pro
     await page.locator("#closeContextSidebar").click();
     await expect(page.locator("#activityList .card-glance-open")).toHaveCount(1);
     await expect(card.locator('li[data-category="partial"]')).toHaveAttribute("data-count", "1");
-});
-
-test("the richer review fixture satisfies the unchanged report privacy producer contract", () => {
-    const records = reviewRecords(), scan = scanSourceForExport(records, Buffer.alloc(32, 7));
-    assert.equal(scan.allSelectedFieldsScanned, true);
-    assert.equal(scan.toolArgumentObjects, records.reduce((sum, record) => sum + record.toolCalls.length, 0));
-    assert.equal(scan.selectedScenarioCount, records.length);
 });
 
 test("the populated overview gives its total breathing room, completes its own divider and uses sentence-case headings", async t => {
