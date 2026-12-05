@@ -16,9 +16,22 @@ const categories = ["connection", "privacy", "themes", "regional"];
 async function setup(t, { unknownBilling = false, preferenceSave = false, announcementProbe = false } = {}) {
     if (proofs) await mkdir(proofs, { recursive: true });
     const cleanups = [], denied = [], errors = [], posts = [];
-    const f = await evaluationFixture({ after: action => cleanups.push(action) });
+    let f, runtime, browser, files, bytes, before, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        try {
+            await browser?.close(); await runtime?.close();
+            if (registered) {
+                assert.deepEqual(errors, []);
+                assert.deepEqual(denied, [], "Only declared isolated fixture operations are permitted; never a provider or external request");
+                assert.deepEqual(await Promise.all(files.map(file => readFile(file))), bytes);
+                assert.deepEqual(await loadBoardState(f.context), before);
+            }
+        } finally { for (const cleanup of cleanups.reverse()) await cleanup(); }
+    });
+    f = await evaluationFixture({ after: action => cleanups.push(action) });
     await materializeEvaluationSource(f);
-    const runtime = await startServer(f.context, createExportController(f.context), {
+    runtime = await startServer(f.context, createExportController(f.context), {
         port: 0, collector: { timers: false },
         search: { modelDirectory: path.join(f.context.dataDir, "absent-settings-test-model") },
         evaluation: {
@@ -26,12 +39,12 @@ async function setup(t, { unknownBilling = false, preferenceSave = false, announ
             readSource: async () => { denied.push("evaluation source"); throw new Error("Evaluation source forbidden in Settings proof."); },
         },
     });
-    const browser = await chromium.launch();
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, reducedMotion: "reduce" });
-    const before = await loadBoardState(f.context);
-    const files = [f.config.appDbPath, ...(preferenceSave ? [] : [path.join(f.context.dataDir, "collector", "config.json")]),
+    before = await loadBoardState(f.context);
+    files = [f.config.appDbPath, ...(preferenceSave ? [] : [path.join(f.context.dataDir, "collector", "config.json")]),
         ...f.inputs.map(input => path.join(f.config.sessionRoot, input.record.sourceSessionId, "events.jsonl"))];
-    const bytes = await Promise.all(files.map(file => readFile(file)));
+    bytes = await Promise.all(files.map(file => readFile(file)));
     const allowed = new Set(["/api/session", "/api/snapshot", "/api/collection/status", "/api/assessment/consent",
         "/api/evaluation/automatic/summary", "/api/evaluation/automatic/setup", "/api/deletion/preview", "/api/deletion/cancel",
         "/api/recollection/sources", "/api/recollection/preview", "/api/recollection/cancel",
@@ -58,15 +71,7 @@ async function setup(t, { unknownBilling = false, preferenceSave = false, announ
         await route.continue();
     });
     page.on("pageerror", error => errors.push(error.message));
-    t.after(async () => {
-        try {
-            await browser.close(); await runtime.close();
-            assert.deepEqual(errors, []);
-            assert.deepEqual(denied, [], "Only declared isolated fixture operations are permitted; never a provider or external request");
-            assert.deepEqual(await Promise.all(files.map(file => readFile(file))), bytes);
-            assert.deepEqual(await loadBoardState(f.context), before);
-        } finally { for (const cleanup of cleanups.reverse()) await cleanup(); }
-    });
+    registered = true;
     await page.goto(runtime.url);
     await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
     await navigateMain(page, "settings");

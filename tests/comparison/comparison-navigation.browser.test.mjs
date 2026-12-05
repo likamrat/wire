@@ -12,16 +12,23 @@ import { createCopilotRuntimeAccess } from "../../lib/runtime-access.mjs";
 import { searchFixture, searchRecords } from "../search/live-search-fixture.mjs";
 
 async function setup(t, hash = "#analyze?tool=workiq-ask", { enforced = false, records = periodFixture().records, frontend } = {}) {
-    let removeFixture;
+    let removeFixture, access, server, browser, registered = false;
+    const errors = [], comparisons = [], denied = [];
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        try {
+            await browser?.close(); await server?.close(); await access?.close();
+            if (registered) { assert.deepEqual(errors, []); assert.deepEqual(denied, []); }
+        } finally { await removeFixture?.(); }
+    });
     const { context } = await privateFixture({ after: cleanup => { removeFixture = cleanup; } }, records);
-    const access = enforced ? await createCopilotRuntimeAccess(context) : undefined;
-    const server = await startServer(context, createExportController(context), { port: 0, frontend, collector: { timers: false }, ...(access ? { access } : {}),
+    access = enforced ? await createCopilotRuntimeAccess(context) : undefined;
+    server = await startServer(context, createExportController(context), { port: 0, frontend, collector: { timers: false }, ...(access ? { access } : {}),
         evaluation: { evaluatorFactory() { throw new Error("No provider in comparison proof."); },
             readSource() { throw new Error("No source access in comparison proof."); } } });
-    const browser = await chromium.launch();
+    browser = await chromium.launch();
     const profile = await browser.newContext({ viewport: { width: 1440, height: 1000 }, timezoneId: "America/New_York" });
     const page = await profile.newPage();
-    const errors = [], comparisons = [], denied = [];
     await page.route("**/*", route => {
         if (new URL(route.request().url()).origin === new URL(server.url).origin) return route.continue();
         denied.push(route.request().url()); return route.abort();
@@ -30,7 +37,7 @@ async function setup(t, hash = "#analyze?tool=workiq-ask", { enforced = false, r
     page.on("response", async response => {
         if (response.url().endsWith("/api/period-comparison") && response.ok()) comparisons.push(await response.json());
     });
-    t.after(async () => { try { await browser.close(); await server.close(); await access?.close(); assert.deepEqual(errors, []); assert.deepEqual(denied, []); } finally { await removeFixture(); } });
+    registered = true;
     await page.goto(server.url + hash);
     await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
     if (!enforced) await page.clock.setFixedTime(new Date("2026-03-10T12:00:00Z"));

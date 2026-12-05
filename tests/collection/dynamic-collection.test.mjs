@@ -3642,7 +3642,9 @@ test("synthetic: missing/unsupported sources retain last good data; pause/resume
     await new Promise(resolve => setTimeout(resolve, 5200));
     assert.equal((await loadBoardState(app.context)).evidence[0].toolCalls.length, 1);
     await collector.setEnabled(true);
-    await new Promise(resolve => setTimeout(resolve, 5300));
+    const resumedAt = Date.now();
+    while ((await loadBoardState(app.context)).evidence[0].toolCalls.length < 2 && Date.now() - resumedAt < 5300)
+        await new Promise(resolve => setTimeout(resolve, 100));
     assert.equal((await loadBoardState(app.context)).evidence[0].toolCalls.length, 2);
     await collector.setEnabled(false);
     const before = await loadBoardState(app.context);

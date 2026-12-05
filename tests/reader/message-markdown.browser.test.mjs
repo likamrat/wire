@@ -34,15 +34,25 @@ const reply = [
 ].join("\n");
 
 async function setup(t, text, promptText = "Find the invented meeting links.", frontend) {
-    const cleanups = [];
+    const cleanups = [], errors = [], requests = [];
+    let runtime, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        try {
+            await browser?.close(); await runtime?.close();
+            if (registered) {
+                assert.deepEqual(errors, []);
+                assert.ok(requests.every(origin => origin === new URL(runtime.url).origin), "Formatting makes no external requests");
+            }
+        } finally { for (const cleanup of cleanups) await cleanup(); }
+    });
     const record = fixture("message-markdown");
     record.userPrompt = { text: promptText, status: "full", sourceEventId: "invented-markdown-prompt",
         sourceTimestamp: "2026-09-30T12:00:00.000Z", authorship: { actor: "user", basis: "source-user" } };
     const { context } = await privateFixture({ after: action => cleanups.push(action) }, [record]);
-    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false }, ...(frontend ? { frontend } : {}) });
-    const browser = await chromium.launch();
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false }, ...(frontend ? { frontend } : {}) });
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, reducedMotion: "reduce" });
-    const errors = [], requests = [];
     page.setDefaultTimeout(6000);
     page.on("pageerror", error => errors.push(error.stack));
     page.on("request", request => requests.push(new URL(request.url()).origin));
@@ -77,13 +87,7 @@ async function setup(t, text, promptText = "Find the invented meeting links.", f
         const input = route.request().postDataJSON();
         return route.fulfill({ json: envelope({ observationRef: input.observationRef, text, completeness: "full-record", finality: "unverified", basis: view.basis }) });
     });
-    t.after(async () => {
-        try {
-            await browser.close(); await runtime.close();
-            assert.deepEqual(errors, []);
-            assert.ok(requests.every(origin => origin === new URL(runtime.url).origin), "Formatting makes no external requests");
-        } finally { for (const cleanup of cleanups) await cleanup(); }
-    });
+    registered = true;
     await page.goto(runtime.url);
     await page.locator('#workspace[aria-busy="false"]').waitFor();
     await revealAnalyzeRecords(page);

@@ -199,7 +199,9 @@ test("history metadata keeps independent statuses, live feedback and native oper
     await navigateMain(page, "settings");
     await selectActivityOption(page, "collectionWindow", "7");
     const draft = await page.locator("#collectionWindow").elementHandle();
-    await page.waitForTimeout(5500);
+    // The draft must survive an actual status poll, not just elapsed time.
+    await page.waitForResponse(response => new URL(response.url()).pathname === "/api/collection/status" && response.ok(), { timeout: 10000 });
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     assert.equal(await draft.evaluate(node => node === document.getElementById("collectionWindow") && node.value === "7"), true);
     await expect(page.locator("#connectCollection")).toBeEnabled();
     await expect(page.locator("#connectCollection")).toHaveText("Save preferences");

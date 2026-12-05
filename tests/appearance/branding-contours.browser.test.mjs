@@ -45,7 +45,8 @@ test("GitHub page themes select one legible README logo and matching responsive 
                     if (file === "README.md") {
                         const logo = page.locator('img[alt="WIRE"]:visible');
                         await expect(logo).toHaveCount(1);
-                        await expect.poll(() => logo.evaluate(image => new URL(image.currentSrc).pathname))
+                        // currentSrc is empty until the responsive image picks its source; keep polling until it does.
+                        await expect.poll(() => logo.evaluate(image => image.currentSrc && new URL(image.currentSrc).pathname))
                             .toBe(`/docs/images/wire-readme-logo${dark}.svg`);
                         await expect.poll(() => logo.evaluate(image => image.complete && image.naturalWidth > 0)).toBe(true);
                         if (width === 1280) {
@@ -76,7 +77,7 @@ test("GitHub page themes select one legible README logo and matching responsive 
                     const name = file === "README.md" ? "wire-evidence-flow" : "wire-runtime";
                     const diagram = page.locator(`img[src*="${name}"]:visible`);
                     await expect(diagram).toHaveCount(1);
-                    await expect.poll(() => diagram.evaluate(image => new URL(image.currentSrc).pathname))
+                    await expect.poll(() => diagram.evaluate(image => image.currentSrc && new URL(image.currentSrc).pathname))
                         .toBe(`/docs/images/${name}${width < 768 ? "-narrow" : ""}${dark}.png`);
                     const href = await diagram.evaluate(image => image.closest("a").href);
                     assert.equal(new URL(href).pathname, `/docs/images/${name}${dark}.png`);
