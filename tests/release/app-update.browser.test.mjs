@@ -116,9 +116,13 @@ test("What's new opens the offered version's notes in WIRE without installing or
         assert.ok(pill.x >= card.x + 16 && pill.x + pill.width <= card.x + card.width - 16, JSON.stringify({ pill, card }));
         assert.ok(pill.width < card.width / 3, "the pills keep their own width beside the version text: " + JSON.stringify({ pill, card }));
         await installed.hover(); await capture(`${theme}-general`);
+        // Hover and press tint the pill through a short transition; read each state once it has settled.
+        const settled = () => page.waitForFunction(() => !document.getElementById("installedReleaseNotes").getAnimations({ subtree: true })
+            .some(animation => animation.playState === "running"));
         const face = () => installed.evaluate(n => getComputedStyle(n, "::before").backgroundColor);
+        await settled();
         const hover = await face(); assert.notEqual(hover, "rgba(0, 0, 0, 0)");
-        await page.mouse.down(); assert.notEqual(await face(), hover); await page.mouse.up();
+        await page.mouse.down(); await settled(); assert.notEqual(await face(), hover); await page.mouse.up();
         await expect(page.locator("#releaseReaderVersion")).toHaveText("v1.0.0");
         const back = page.locator(".release-reader a[href='/settings']"), github = page.locator("#releaseReaderGitHub");
         for (const link of [back, github]) await expect(link).toHaveCSS("text-decoration-line", "none");
@@ -142,6 +146,8 @@ test("What's new opens the offered version's notes in WIRE without installing or
     state.availableRelease.notes = "";
     await page.goto(origin+"/");
     const noticeNotes = page.locator("#noticeReleaseNotes");
+    // The notice glides in from visibility:hidden; a link can't take focus until it is actually shown.
+    await expect(noticeNotes).toBeVisible();
     await noticeNotes.focus(); await page.keyboard.press("Enter");
     await expect(page.locator("#releaseNotesHeading")).toBeFocused();
     const restart = page.locator("#releaseReaderApply"), version = page.locator("#releaseReaderVersion");
@@ -662,6 +668,15 @@ test("an unsaved Settings edit survives a reload in its tab, and Update keeps it
     await page.locator("#cancelSource").click();
     await expect(sessions).toHaveValue(saved);
     await expect.poll(kept).toBeNull();
+    // Leaving straight after Cancel, before its pending save runs, must not bring the cancelled edit back.
+    await sessions.fill(saved + "-cancelled");
+    await expect.poll(kept).toContain("-cancelled");
+    await page.locator("#cancelSource").click();
+    await page.reload();
+    await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
+    assert.equal(await kept(), null);
+    await openConnection();
+    await expect(sessions).toHaveValue(saved);
     await sessions.fill(saved + "-again");
     await expect.poll(kept).toContain("-again");
     // The runtime reports what it waits for; this page shows that stage and keeps its edit.

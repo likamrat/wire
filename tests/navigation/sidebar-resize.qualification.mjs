@@ -4,7 +4,7 @@ import { chromium, expect } from "@playwright/test";
 import { reviewRecords } from "../support/frontend-fixture.mjs";
 import { searchFixture } from "../search/live-search-fixture.mjs";
 import { navigateMain, openAnalyzeFilters, privateFixture, selectActivityOption } from "../support/helpers.mjs";
-import { prepareLandingReport, clickReportOption } from "../reports/report-journey-helpers.mjs";
+import { prepareLandingReport, clickReportOption, closeReportSettings } from "../reports/report-journey-helpers.mjs";
 import { loadBoardState } from "../../lib/store.mjs";
 import { createCopilotRuntimeAccess } from "../../lib/runtime-access.mjs";
 import { createExportController } from "../../lib/export.mjs";
@@ -63,7 +63,7 @@ async function dragOn(page, name, marker, { limit, dismisses } = {}) {
     console.log(`resized ${page.viewportSize().width} ${name} (${min}-${max}px)`);
 }
 
-async function blockedByModal(page, dialog) {
+async function blockedByModal(page, dialog, { keepOpen = false } = {}) {
     await expect(dialog).toBeVisible();
     assert.ok(await dialog.evaluate(node => node.matches(":modal")));
     const width = await page.locator("#sidebar").evaluate(node => node.offsetWidth);
@@ -72,7 +72,8 @@ async function blockedByModal(page, dialog) {
     assert.equal(await page.evaluate(([x,y]) => document.elementFromPoint(x,y)?.matches(".navigation-resize"), [x,y]), false);
     await page.mouse.move(x,y); await page.mouse.down(); await page.mouse.move(x+80,y,{steps:4}); await page.mouse.up();
     assert.equal(await page.locator("#sidebar").evaluate(node => node.offsetWidth), width);
-    if (await dialog.isVisible()) await page.keyboard.press("Escape");
+    if (keepOpen) await expect(dialog).toBeVisible();
+    else if (await dialog.isVisible()) await page.keyboard.press("Escape");
 }
 
 test("the desktop sidebar resizes at each built WIRE destination", { timeout: 360000 }, async t => {
@@ -109,8 +110,12 @@ test("the desktop sidebar resizes at each built WIRE destination", { timeout: 36
             await drag("global Search", "#wireSearchPanel", { dismisses:true });
             assert.equal(await page.locator("#wireSearch").inputValue(), "Cedar");
             await page.locator("#wireSearchClear").click(); await page.keyboard.press("Escape");
-            await openAnalyzeFilters(page); await blockedByModal(page, seen("#analyzeFilterDialog"));
-            await expect(page.locator("#analyzeFilterDialog")).toBeHidden();
+            // Desktop Filters is a non-modal panel (91fe0ff8d; docs/interaction-design.md "Filters panel"):
+            // the workspace stays interactive and outside dismissal closes it without submitting a draft.
+            await openAnalyzeFilters(page);
+            assert.equal(await seen("#analyzeFilterDialog").evaluate(node => node.matches(":modal")), false, "desktop Filters keeps the workspace interactive");
+            await drag("Analyze filters panel", "#analyzeFilterDialog", { dismisses:true });
+            await expect(page.locator("#openAnalyzeFilters")).toHaveAttribute("aria-expanded", "false");
             await page.locator("#openChartReference").click();
             await drag("in-page Analyze Guide", "#meaning");
             await page.locator("#analyzeResultsSection").click();
@@ -130,7 +135,7 @@ test("the desktop sidebar resizes at each built WIRE destination", { timeout: 36
             await page.getByRole("button",{ name:"Show or hide charts", exact:true }).first().click();
             await page.getByRole("button",{ name:"Open all charts", exact:true }).first().click();
             await drag("Trends all charts", '#trendsView[data-layout=all]');
-            await page.locator(".trends-panel:visible .trends-sizing button:visible").first().click();
+            await page.locator('.trends-panel:visible .trends-sizing button[aria-label^="Maximize "]:visible').first().click();
             await drag("Trends maximized chart", ".trends-panel[data-maximized=true]");
             await page.locator("#trends-section-guide").click();
             await drag("Trends chart guide", ".trends-guide");
@@ -139,9 +144,20 @@ test("the desktop sidebar resizes at each built WIRE destination", { timeout: 36
             await drag("Reports overview", "#reportGallery");
             await prepareLandingReport(page, "all");
             const name = page.getByRole("textbox", {name:"Report name",exact:true});
-            await Promise.all([page.waitForResponse(r => r.url().endsWith("/api/preview")), name.fill("Cedar draft stays here")]);
+            // Renaming retitles the open preview at once and then prepares it again, replacing its frame
+            // (web/client.mjs reportTitle input). Wait for that titled preview, not the first one, before
+            // holding the frame the drag must keep mounted.
+            await expect(page.frameLocator(".report-frame").locator("h1")).toBeVisible();
+            await Promise.all([page.waitForResponse(r => r.url().endsWith("/api/preview")
+                && r.request().postData()?.includes("Cedar draft stays here")), name.fill("Cedar draft stays here")]);
             await expect(page.frameLocator(".report-frame").locator("h1")).toHaveText("Cedar draft stays here");
-            await drag("prepared report", ".report-frame"); await expect(name).toHaveValue("Cedar draft stays here");
+            // Below 62em the prepared report is a modal sheet (web/report-experience.mjs narrow), so the rail is inert behind it.
+            const preparedDrawer = page.locator("#reportPreviewDrawer"), narrowReport = page.viewportSize().width < 62 * 16;
+            const resizePrepared = async (label, selector) => {
+                assert.equal(await preparedDrawer.evaluate(node => node.matches(":modal")), narrowReport, label + " modality");
+                return narrowReport ? blockedByModal(page, preparedDrawer, { keepOpen:true }) : drag(label, selector);
+            };
+            await resizePrepared("prepared report", ".report-frame"); await expect(name).toHaveValue("Cedar draft stays here");
             await clickReportOption(page, "Change what's included");
             await page.getByRole("button",{name:"Change activity selection",exact:true}).click();
             const picker = page.locator("#reportActivityOptions");
@@ -159,8 +175,12 @@ test("the desktop sidebar resizes at each built WIRE destination", { timeout: 36
             } else {
                 await drag("report activity picker", "#reportActivityOptions", {dismisses:true});
             }
+            // Close returns from report Settings to reading (docs/reporting.md); at narrow widths Settings covers the view choice.
+            await closeReportSettings(page);
             await selectActivityOption(page, "preparedReportView", "text");
-            await drag("prepared text review", "#reportStage3");
+            await resizePrepared("prepared text review", "#reportStage3");
+            // The narrow modal sheet covers navigation until Esc returns from the preview.
+            if (narrowReport) { await page.keyboard.press("Escape"); await expect(preparedDrawer).toBeHidden(); }
             await navigateMain(page,"reports"); await ready(page);
             await page.locator("#viewAllSavedReports").click(); await page.locator("#savedReportSearch").fill("Cedar");
             await drag("saved report library", "#savedReportSearch"); await expect(page.locator("#savedReportSearch")).toHaveValue("Cedar");
@@ -169,8 +189,10 @@ test("the desktop sidebar resizes at each built WIRE destination", { timeout: 36
         }
         if (group === "Compare") {
             await drag("Compare periods", "#periodComparisonSetup");
-            for (const label of ["View calls","View numbers"]) {
-                await page.getByRole("button",{name:label,exact:true}).click();
+            // The calls action names its count (31618d9a2), so address it by its stable id.
+            for (const [label, control] of [["View calls", page.locator("#viewComparisonCalls")],
+                ["View numbers", page.getByRole("button",{name:"View numbers",exact:true})]]) {
+                await control.click();
                 const inspection = page.locator(".compare-inspection:visible").first(); await expect(inspection).toBeVisible();
                 if(await inspection.evaluate(n=>!!n.closest("dialog:modal"))) await blockedByModal(page,page.locator("dialog:modal"));
                 else {await dragOn(page,label,inspection);await page.getByRole("button",{name:"Back to comparison",exact:true}).click();}

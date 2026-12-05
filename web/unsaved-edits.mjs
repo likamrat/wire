@@ -85,10 +85,14 @@ export function createUnsavedEdits({ areas, onRestored = () => {}, ready = () =>
     }, true);
     // Save and Cancel end a draft without an input event.
     for (const type of ["click", "keyup", "focusout"]) window.addEventListener(type, soon, true);
-    window.addEventListener("pagehide", () => save(true), true);
-    document.addEventListener("freeze", () => save(true), true);
+    // Leaving keeps the record, except that a save still pending from the live page (such as
+    // Cancel just before navigating) runs as that page would have run it.
+    const leave = () => save(timer === undefined || preserving);
+    window.addEventListener("pagehide", leave, true);
+    document.addEventListener("freeze", leave, true);
     // A periodic save only adds: a lost connection can make an editor drop its draft.
-    setInterval(() => save(true), 2000);
+    // It leaves a pending save to run, so it can't swallow a Save or Cancel.
+    setInterval(() => { if (timer === undefined) save(true); }, 2000);
 
     async function restore(fields) {
         restoring = true;
