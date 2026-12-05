@@ -263,39 +263,7 @@ async function checkDispatch(origin) {
     assert.equal(JSON.parse((await raw(origin, "/health")).body).service, "workiq-evidence");
 }
 
-// Capture the registered canvas without installing an adapter or joining an account.
-// The open/action/close callbacks and their port-bound network client are the real ones.
-async function openCanvas(t, origin) {
-    const key = "wireCanvas" + randomUUID();
-    const sdk = `export const createCanvas = c => c;
-        export const joinSession = async s => { globalThis[${JSON.stringify(key)}] = s.canvases[0]; return {}; };
-        export class CanvasError extends Error {}`;
-    const entry = fromRepo("../../extension.mjs") + "?clean-url=" + randomUUID();
-    const hooks = registerHooks({ resolve(specifier, context, next) {
-        if (context.parentURL === entry && specifier === "@github/copilot-sdk/extension")
-            return { url: "data:text/javascript," + encodeURIComponent(sdk), shortCircuit: true };
-        return next(specifier, context);
-    } });
-    let canvas;
-    try { await import(entry); canvas = globalThis[key]; }
-    finally { hooks.deregister(); delete globalThis[key]; }
-    const nativeFetch = globalThis.fetch;
-    t.mock.method(globalThis, "fetch", (url, options) => {
-        assert.equal(new URL(url).origin, origin, "No fallback to another WIRE runtime.");
-        return nativeFetch(url, options);
-    });
-    const instanceId = "clean-url-" + randomUUID();
-    const opened = await canvas.open({ instanceId,
-        input: { boardId: "workiq-evidence-board-v1", runtimePort: Number(new URL(origin).port) } });
-    try {
-        const action = canvas.actions.find(a => a.name === "get_state");
-        const state = await action.handler({ instanceId, actionName: action.name, input: {} });
-        assert.deepEqual(state.scenarios.map(s => s.scenarioId), [recordId]);
-        return opened.url;
-    } finally { await canvas.onClose({ instanceId }); }
-}
-
-test("normal contributor canvas and browser use protected clean URLs on the selected port", { timeout: 120000 }, async t => {
+test("normal contributor browser uses protected clean URLs on the selected port", { timeout: 120000 }, async t => {
     const proofs = process.env.WIRE_CLEAN_URL_PROOFS;
     assert.ok(proofs, "Set WIRE_CLEAN_URL_PROOFS to an owned directory outside the checkout.");
     const root = path.resolve(proofs, "clean-url-fixture-" + randomUUID());
@@ -310,8 +278,7 @@ test("normal contributor canvas and browser use protected clean URLs on the sele
         assert.equal(app.store, path.join(root, "WorkIQEvidence", "checkouts", key, "data"));
         assert.deepEqual(await readdir(path.join(root, "WorkIQEvidence")), ["checkouts"]);
         await checkDispatch(origin);
-        const opened = await openCanvas(t, origin);
-        assert.equal(opened, app.url);
+        const opened = app.url;
         browser = await chromium.launch({ channel: process.platform === "win32" ? "msedge" : undefined });
         const context = await browser.newContext({ viewport: { width: 1440, height: 980 }, colorScheme: "light",
             reducedMotion: "reduce", serviceWorkers: "block" });

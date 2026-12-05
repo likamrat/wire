@@ -46,7 +46,6 @@
     "test:packaging": "npm run build && node --test tests/release/production-packaging.qualification.mjs",
     "test:update-runtime": "node --test tests/release/update-runtime.qualification.mjs",
     "test:launcher-recovery": "node --test tests/release/launcher-recovery.qualification.mjs",
-    "migrate": "node scripts/migrate.mjs",
-    "install:canvas": "node scripts/install-canvas.mjs"
+    "migrate": "node scripts/migrate.mjs"
   }
 }

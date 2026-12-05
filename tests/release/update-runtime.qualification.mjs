@@ -2,7 +2,6 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { execFile, fork, spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { registerHooks } from "node:module";
 import { appendFile, copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
@@ -34,44 +33,11 @@ const resilience = process.env.WIRE_UPDATE_BROWSER === "release-resilience";
 const launcherRollout = process.env.WIRE_UPDATE_BROWSER === "launcher-rollout";
 const legacyHandoff = process.env.WIRE_UPDATE_BROWSER === "legacy-handoff";
 const releaseJourney = sleepingGuide || discoveryOnly || previousRelease || automaticInstall || serviceRestart || reconnectInstall || feedLimit || resilience || process.env.WIRE_UPDATE_BROWSER === "release";
-const adapterBridge = process.env.WIRE_UPDATE_BROWSER === "adapter-bridge";
-const adapterBase = "83a6040065072acdf5e8984d8450bd3b4b8cf42e";
 const rolloutBase = "4d700dbf0d5efd16f4f1a78de0d4bc6c47d893da"; // v0.1.2
 const legacyBase = "0529f452449f7eba74548905097f96733587b8e6"; // v0.1.1
 const publishedTarget = "a34036404d7dcc6e6041fc6e4abfb30a6f2faea6"; // v0.1.3
 const noticeBase = "ad215d6b40a90929b376e711ddff7870eff13f1d"; // v0.1.7
 
-// An oversized binary attachment is not a missing model round. The new journal
-// collector counts the two receipts; the old collector withheld the whole total.
-async function seedAdapterJournal({ appDbPath, sessionRoot }) {
-    const { DatabaseSync } = await import("node:sqlite");
-    const id = randomUUID(), dbDir = path.dirname(appDbPath);
-    await mkdir(dbDir, { recursive: true });
-    const db = new DatabaseSync(appDbPath);
-    try {
-        db.exec(`PRAGMA user_version=156;
-            CREATE TABLE sessions(id TEXT PRIMARY KEY,title TEXT,session_type TEXT,archived_at TEXT,execution_location TEXT);
-            CREATE TABLE projects(id TEXT PRIMARY KEY,name TEXT);
-            CREATE TABLE workspaces(id TEXT PRIMARY KEY,session_id TEXT,project_id TEXT,name TEXT,archived_at TEXT,host_id TEXT,workspace_type TEXT);`);
-        db.prepare("INSERT INTO sessions VALUES(?, 'Fixture', 'chat', NULL, 'local')").run(id);
-    } finally { db.close(); }
-    const model = "gpt-4.1", interactionId = "fixture-run", messageId = "fixture-prompt", toolCallId = "fixture-tool";
-    const receipt = apiCallId => ["session.usage_record", { usage: { apiCallId, model, interactionId, inputTokens: 2000, outputTokens: 200 } }];
-    const events = [
-        ["session.start", { sessionId: id, version: 1 }], ["user.message", { messageId, interactionId, content: "Read this fixture.", delivery: "idle" }],
-        ["session.binary_asset", { mimeType: "image/png", data: "x".repeat(1100 * 1024) }],
-        ["assistant.message", { apiCallId: "one", model, turnId: "first", originatingMessageId: messageId, toolRequests: [{ toolCallId }] }],
-        ["tool.execution_start", { toolCallId, turnId: "first", toolName: "workiq-fetch", mcpServerName: "workiq", mcpToolName: "fetch", arguments: {entityUrls:["/me/messages"]} }],
-        ["tool.execution_complete", { toolCallId, success: true, result: { content: "Fixture evidence." } }], receipt("one"),
-        ["assistant.turn_start", { turnId: "last" }],
-        ["assistant.message", { apiCallId: "two", model, turnId: "last", originatingMessageId: messageId, phase: "final_answer", content: "Fixture answer.", toolRequests: [] }],
-        receipt("two"), ["assistant.turn_end", { turnId: "last" }],
-    ];
-    await mkdir(path.join(sessionRoot, id), { recursive: true });
-    await writeFile(path.join(sessionRoot, id, "events.jsonl"), events.map(([type, data], i) =>
-        JSON.stringify({ id: randomUUID(), type, data, timestamp: new Date(Date.now() - 20000 + i * 100).toISOString() }) + "\n").join(""));
-    return id;
-}
 // Slow by design: install locked dependencies and build two full copies of WIRE,
 // not a replacement server or mock health endpoint. Use only a synthetic source.
 test(discoveryOnly ? "open WIRE tabs discover a stable release published after their first automatic check"
@@ -119,19 +85,19 @@ test(discoveryOnly ? "open WIRE tabs discover a stable release published after t
     }
     // Only committed source is an eligible integration input. No ignored assets,
     // working directories, Git credentials, node_modules, or private data.
-    const targetCommit = legacyHandoff ? publishedTarget : (adapterBridge || launcherRollout || previousRelease || reconnectBase) && await git(project, "rev-parse", "HEAD^{commit}");
-    if (adapterBridge || launcherRollout || legacyHandoff || previousRelease || reconnectBase) {
+    const targetCommit = legacyHandoff ? publishedTarget : (launcherRollout || previousRelease || reconnectBase) && await git(project, "rev-parse", "HEAD^{commit}");
+    if (launcherRollout || legacyHandoff || previousRelease || reconnectBase) {
         // Transfer only the candidate ancestry into the private origin. No live remote or branch is changed.
         await git(origin, "init", "-qb", "main");
         await git(origin, "fetch", "--quiet", "--no-tags", project, targetCommit);
         const from = reconnectBase ? reconnectBase
-            : previousRelease ? noticeBase : legacyHandoff ? legacyBase : launcherRollout ? rolloutBase : adapterBase;
+            : previousRelease ? noticeBase : legacyHandoff ? legacyBase : rolloutBase;
         await git(origin, "merge-base", "--is-ancestor", from, targetCommit);
         await git(origin, "merge", "--ff-only", from);
     } else {
         const tracked = (await git(project, "ls-files", "-z", "--cached")).split("\0").filter(Boolean);
-        for (const name of tracked.filter(name => /^(?:lib|scripts|assets|web|copilot-bridge)\//.test(name)
-            || [".gitignore","package.json","package-lock.json","vite.config.mjs","tsconfig.json","extension.mjs"].includes(name))) {
+        for (const name of tracked.filter(name => /^(?:lib|scripts|assets|web)\//.test(name)
+            || [".gitignore","package.json","package-lock.json","vite.config.mjs","tsconfig.json"].includes(name))) {
             const target = path.join(origin, name);
             await mkdir(path.dirname(target), { recursive: true }); await copyFile(path.join(project, name), target);
         }
@@ -234,7 +200,6 @@ test(discoveryOnly ? "open WIRE tabs discover a stable release published after t
     }
     if (legacyHandoff) {
         const {DatabaseSync} = await import("node:sqlite");
-        const {assertSameCanvasAdapter} = await import("../../lib/update-source.mjs");
         const {storeIdentity} = await import("../../lib/update-launch-state.mjs");
         const identity = await storeIdentity(store), port = new URL(url).port;
         const feed = path.join(temp,"release.json"), journal = path.join(root,".git","wire-updates");
@@ -274,7 +239,6 @@ test(discoveryOnly ? "open WIRE tabs discover a stable release published after t
             if(info.candidate!==${JSON.stringify(publishedTarget)}||info.release.tag!=="v0.1.3")throw Error("Wrong fixture release");
             console.log((await stageMain(${JSON.stringify(review)},info,${JSON.stringify(prepared)})).commit);`);
         assert.equal((await exec(process.execPath,[seam],{cwd:review,env})).stdout.trim(),publishedTarget);
-        await assertSameCanvasAdapter(root,prepared);
         assert.deepEqual(await readFile(path.join(root,"lib","update-compatibility.json")),await readFile(path.join(prepared,"lib","update-compatibility.json")));
         assert.deepEqual(await health(),live); assert.deepEqual(await leases(),owners); await verifyPreserved();
         await post("api/app-update/release-panel",{}); app.disconnect(); assert.equal(await ended,0,stderr);
@@ -405,44 +369,6 @@ test(discoveryOnly ? "open WIRE tabs discover a stable release published after t
                 competingLauncherRefused: true, wrongPortRefused: true, storeAndConfigPreserved: true, signedIn: true, reportReopened: true,
                 reportHashes: Object.fromEntries(reportHashes.map(([file, digest]) => [path.basename(file), digest])) }));
         } finally { await browser.close(); }
-        return;
-    }
-    if (adapterBridge) {
-        assert.equal(base, adapterBase);
-        await git(origin, "merge", "--ff-only", targetCommit);
-        await applyTip();
-        const after = await health();
-        assert.equal(after.build, targetCommit); assert.notEqual(after.runtimeId, original.runtimeId);
-        assert.ok(await post("api/report/open", { bundleId: bundle.bundleId }));
-        await verifyPreserved();
-        const slots = path.join(root, ".git", "wire-updates");
-        const installed = (await readdir(slots, { withFileTypes: true })).filter(item => item.isDirectory());
-        assert.equal(installed.length, 1);
-        const stage = path.join(slots, installed[0].name);
-        assert.equal(await git(stage, "rev-parse", "HEAD"), targetCommit);
-        const id = await seedAdapterJournal(cfg);
-        await post("api/collection/now", {});
-        // Existing shims still import root; a new installation uses the candidate entry.
-        // Only the SDK registration transport is substituted, not the callbacks or protocol.
-        for (const source of [root, stage]) {
-            const key = "wireCanvas" + randomUUID(), entry = pathToFileURL(path.join(source, "extension.mjs")).href;
-            const sdk = `export const createCanvas=c=>c,joinSession=async s=>{globalThis[${JSON.stringify(key)}]=s.canvases[0];return {}};
-                export class CanvasError extends Error{}`;
-            const hooks = registerHooks({ resolve(spec, context, next) {
-                return spec === "@github/copilot-sdk/extension" && context.parentURL === entry
-                    ? { url: "data:text/javascript," + encodeURIComponent(sdk), shortCircuit: true } : next(spec, context);
-            } });
-            let canvas;
-            try { await import(entry); canvas = globalThis[key]; }
-            finally { hooks.deregister(); delete globalThis[key]; }
-            const instanceId = "bridge-" + randomUUID();
-            assert.equal((await canvas.open({ instanceId, input: { boardId: "workiq-evidence-board-v1", runtimePort: Number(new URL(url).port) } })).url, url);
-            try {
-                const state = await canvas.actions.find(a => a.name === "get_state").handler({ instanceId, actionName: "get_state", input: {} });
-                assert.equal(state.scenarios.find(s => s.sourceSessionId === id)?.usage?.total, 4400);
-            } finally { await canvas.onClose({ instanceId }); }
-        }
-        t.diagnostic(`${base} -> ${after.build} on ${url}; original report preserved and both native adapters read 4,400 tokens from the new collector.`);
         return;
     }
     if (releaseJourney) {

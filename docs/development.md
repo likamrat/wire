@@ -409,37 +409,14 @@ use the same-folder manual path.
 
 #### Edge cases
 
-- When a candidate changes the registered canvas adapter or its dependencies,
-  WIRE declines the switch rather than silently running the old adapter.
 - An expired tab can lose data access without resolving its draft or Save.
 - If WIRE can't confirm that all panels finished, resolve their original
   operations before manually restarting. Don't replay them from a new tab.
 
 For contributors: when adding a document consumed at runtime, list its tracked
 path in `lib/update-runtime-docs.json` so changes to that document qualify. An
-incompatible store, launcher or canvas change must update the compatibility
+incompatible store or launcher change must update the compatibility
 contract rather than silently treating older readers as compatible.
-
-#### Maintaining the Copilot bridge
-
-`copilot-bridge/` supports the optional Copilot extension that connects to the
-running WIRE server. It is not a second application. The installed extension
-loads `extension.mjs`, which imports the protocol-1 modules frozen at
-`83a6040065072acdf5e8984d8450bd3b4b8cf42e`. Browser, server and collector
-changes belong in `web/` and `lib/`, **not** in these generated copies. Keeping
-the adapter at the same directory depth as `lib/` preserves its source root and
-the eight `../assets/` paths checked by the original updater. Ship the directory,
-root entry and artwork together, with the locked runtime dependencies.
-
-With that commit available locally, run `node scripts/freeze-canvas-adapter.mjs`
-to verify the entry and every module against Git (`--write` regenerates them).
-The original package-lock Git blob is `e00f638f15f08482a6cca7e1deafbaf8947305c3`
-(npm 11.17.0, esbuild 0.28.2); dependencies are not vendored. Cold/shallow
-source archives do not need Git history to run the adapter. A different executable,
-dependency bundle or referenced asset must still pass the installed byte check
-or use an explicit manual upgrade; changing the staged verifier cannot authorize it.
-To exercise the original launcher against the current committed candidate, set
-`WIRE_UPDATE_BROWSER=adapter-bridge` and run `npm run test:update-runtime`.
 
 ### Recover an interrupted managed writer
 
@@ -753,20 +730,6 @@ pins the plugin to a release tag, and the plugin's version matches that release,
 so Copilot's **Update** installs exactly the released plugin. Both files are set
 when a version is released; see
 [Prepare a release without Actions](#prepare-a-release-without-actions).
-
-#### Use the frozen WIRE canvas adapter with a checkout
-
-The root `extension.mjs` is the older protocol-1 canvas adapter. It accepts
-`{"boardId":"workiq-evidence-board-v1","runtimePort":4100}` at open.
-
-- Use the actual printed port and a distinct canvas instance. Omitting the port
-  selects main's default 4000.
-- If the canvas doesn't offer `runtimePort`, use the browser URL, or run
-  `npm run install:canvas` in this checkout and reload extensions. This points
-  your personal canvas launcher at this checkout's adapter for future sessions.
-  It doesn't start a writer or grant source access.
-- A closed or replaced runtime needs a fresh canvas. Resolve uncertain
-  operations in the original instance; never replay them on another.
 
 #### Disposable fixtures and tests
 

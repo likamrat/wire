@@ -590,18 +590,12 @@ test("a sub-agent's Work IQ call stays with the prompt whose request spawned it,
         "A root order-only call is not a call made by the prior sub-agent");
     assert.match(directAfter.note,/sub-agent/,"A late qualifying delegated path should remain visible alongside the exact direct fact");
 
-    const frozenStore=await import("../../copilot-bridge/store.mjs");
-    const frozenOrigin=await import("../../copilot-bridge/prompt-authorship.mjs");
-    const readFrozen=await frozenStore.loadBoardState(app.context,{readOnly:true});
-    const oldMixed=owner(readFrozen,ac),oldLinked=frozenOrigin.promptAuthorship.requestLink(oldMixed);
-    assert.match(oldLinked.note,/1 of 2 tool calls directly/);
-    assert.equal(callOf(readFrozen,ac).promptLink,undefined);
-    assert.notEqual(frozenOrigin.promptAuthorship.requestLink(owner(readFrozen,absentLeaf)).association,"explicit-source-link");
+    const current=await loadBoardState(app.context,{readOnly:true}),reported=owner(current,ac);
     const {createExportController}=await import("../../lib/export.mjs");
     const {readSavedReportView,readSavedArtifactFile}=await import("../../lib/report-artifacts.mjs");
     const reports=createExportController(app.context);
     const rpt=await reports.preview("owned-sender-test",undefined,{saveMode:"local",promptMode:"none",formats:["json"]},
-        {kind:"selected",scenarioIds:[oldMixed.scenarioId],revision:readFrozen.revision});
+        {kind:"selected",scenarioIds:[reported.scenarioId],revision:current.revision});
     const checkPrivate=text=>{
         for(const raw of [as.task,ac.events[0].id,"leafRequestEventId","taskCallId"]) assert.equal(text.includes(raw),false);
     };

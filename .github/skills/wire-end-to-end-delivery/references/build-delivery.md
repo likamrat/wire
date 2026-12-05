@@ -31,8 +31,7 @@ the batch is building, failing or waiting for a real prerequisite.
 Open the requested browser or canvas entry and try the action the user needs.
 Record the server build, loaded client and renderer, access binding, and whether
 the store is a disposable fixture or the authorized delivery store. A tab may
-still have the previous client loaded. A test that supplies its own client cannot
-qualify the registered canvas adapter. Report fixture results as such.
+still have the previous client loaded. Report fixture results as such.
 
 ## Replace only under actual authority
 

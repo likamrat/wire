@@ -101,7 +101,6 @@ async function fixture(t, host, releaseFeed = false, development = false) {
         "package.json": JSON.stringify({ name: "wire-fixture", version: "1.0.0", scripts: { start: scripts.start, build: "node -e \"process.exit(0)\"" } }),
         "package-lock.json": '{"name":"wire-fixture","version":"1.0.0","lockfileVersion":3,"packages":{"":{"name":"wire-fixture","version":"1.0.0"}}}',
         ".gitignore": "node_modules/\ndist/\n",
-        "extension.mjs": "export {}; // fixture has no registered tools",
         "lib/behavior.txt": "original",
         "lib/store.mjs": "export class BoardError extends Error {}",
         "lib/branding.mjs": "export const PRODUCT_NAME='WIRE';",
