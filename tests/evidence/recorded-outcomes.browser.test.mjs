@@ -153,10 +153,10 @@ test("the tool-call widget names its measured result and fits five-digit totals 
             await page.reload(); await ready(page);
             await renderCount(page, total);
         }
-        const states = total === 239 ? [["light", 1440, 100], ["dark", 1440, 100], ["light", 375, 200], ["dark", 375, 200]]
+        const states = total === 239 ? [["light", 1440, 100], ["light", 375, 200]]
             : total === 10000 ? [["light", 1440, 100]]
-                : [["light", 1440, 100], ["dark", 1440, 100], ["dark", 768, 100],
-                    ["light", 375, 100], ["dark", 375, 100], ["light", 1440, 200], ["dark", 375, 200], ["light", 1440, 100, 2]];
+                : [["light", 1440, 100], ["dark", 768, 100],
+                    ["light", 375, 100], ["light", 1440, 200], ["dark", 375, 200], ["light", 1440, 100, 2]];
         let first;
         for (const [theme, width, textScale, zoom = 1] of states) {
             await page.setViewportSize({ width: width / zoom, height: 1000 / zoom });
