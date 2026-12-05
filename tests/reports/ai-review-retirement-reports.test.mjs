@@ -44,6 +44,8 @@ async function saveHistoricalFixture(context, state, projection, formats) {
     const facts = historicalFacts(state, projection);
     bundle.snapshot.evaluationFacts = facts;
     bundle.snapshot.presentation = reportPresentation;
+    // Reports saved with this presentation predate frozen prompt sizes, so they never carried them.
+    delete bundle.snapshot.promptSizeFacts;
     bundle.privacy.reviewerConfirmed = true; bundle.privacy.confirmedAt = new Date().toISOString();
     bundle.previewHtml = renderHtmlReport(bundle.records, { snapshot: bundle.snapshot });
     if (formats.includes("html")) bundle.files["product-report.html"] = bundle.previewHtml;
