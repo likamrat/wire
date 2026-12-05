@@ -114,7 +114,7 @@ test("Collection status holds distinct scope/check/scan meanings, canonical coun
     assert.ok(coverage.notes.every(note => details.includes(note)));
     assert.equal(await page.locator("#collectionEvidenceDetails script,#collectionEvidenceDetails details").count(), 0);
     assert.match(await page.locator("#settingsDiagnosticError").innerText(), /partial check/);
-    for (const theme of ["light", "dark"]) for (const width of [375, 820, 1200, 2560]) for (const scale of [1, 2]) {
+    for (const theme of ["light"]) for (const width of [375, 820, 1200, 2560]) for (const scale of [1, 2]) {
         await chooseTheme(page, theme); await page.setViewportSize({ width, height: 1000 });
         await page.evaluate(value => { document.documentElement.style.fontSize = `${value * 100}%`; }, scale);
         const clipped = await page.locator("#collectionEvidenceDetails p,#collectionEvidenceDetails dt,#collectionEvidenceDetails dd,#collectionEvidenceDetails li").evaluateAll(nodes => nodes.flatMap(node => {

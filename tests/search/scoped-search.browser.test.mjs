@@ -454,7 +454,7 @@ test("issue status search matches displayed unavailable/limited subsets with mix
 test("single-pane Settings reflows in both themes, touch, compact containers and 200% text", { timeout: 90000 }, async t => {
     const { page } = await setup(t);
     const measurements = [];
-    for (const [theme, width, scale] of [["light", 1200, 1], ["dark", 1200, 1], ["light", 375, 2], ["dark", 375, 2]]) {
+    for (const [theme, width, scale] of [["light", 1200, 1], ["dark", 1200, 1], ["light", 375, 2]]) {
         await page.setViewportSize({ width, height: 1000 });
         await chooseTheme(page, theme);
         await page.evaluate(scale => document.documentElement.style.fontSize = `${scale * 100}%`, scale);

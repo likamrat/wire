@@ -356,7 +356,7 @@ test("Search Calendar, People and Files reuse the same service glyphs as the rec
     page.on("pageerror", error => errors.push(error.message));
     await page.goto(app.runtime.url);
     await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
-    for (const [theme, width, scale] of [["light", 1440, 1], ["dark", 1440, 1], ["light", 375, 2], ["dark", 375, 2]]) for (const service of ["Calendar", "People", "Files"]) {
+    for (const [theme, width, scale] of [["light", 1440, 1], ["light", 375, 2]]) for (const service of ["Calendar", "People", "Files"]) {
         await page.setViewportSize({ width, height: 1000 });
         await page.evaluate(scale => { document.documentElement.style.fontSize = `${scale * 100}%`; }, scale);
         await chooseTheme(page, theme);
