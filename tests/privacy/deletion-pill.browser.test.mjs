@@ -50,9 +50,11 @@ test("destructive confirmation remains legible and keyboard-contained at narrow 
         ...record.toolCalls[0], toolCallId: `pill-${index}`, startEventId: `pill-start-${index}`,
     }));
     const { context } = await privateFixture(t, [record]);
-    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
-    const browser = await chromium.launch();
-    t.after(async () => { await browser.close(); await runtime.close(); });
+    let runtime, browser;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); await runtime?.close(); });
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1200, height: 1000 }, reducedMotion: "reduce" });
     await page.goto(runtime.url);
     await page.locator("#workspace[aria-busy=false]").waitFor();

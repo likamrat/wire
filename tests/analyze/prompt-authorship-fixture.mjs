@@ -92,20 +92,25 @@ export async function promptInstallation(t) {
         evaluatorFactory: async () => { denied.provider++; throw new Error("No provider allowed in author proof"); },
         readSource: async () => { denied.scoringRead++; throw new Error("No extra scoring evidence read allowed"); },
     } };
-    let runtime = await startServer(context, createExportController(context), options);
-    let running = true;
+    let runtime, running = false, approvalBefore, registered = false;
     async function stop() {
         if (!running) return;
         running = false;
         await runtime.close();
     }
-    const approvalBefore = structuredClone((await loadBoardState(context)).personalEvaluation?.modelEvaluation?.automatic?.approval);
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
     t.after(async () => {
         try {
-            assert.deepEqual(denied, { provider: 0, scoringRead: 0 });
-            assert.deepEqual((await loadBoardState(context)).personalEvaluation?.modelEvaluation?.automatic?.approval, approvalBefore);
+            if (registered) {
+                assert.deepEqual(denied, { provider: 0, scoringRead: 0 });
+                assert.deepEqual((await loadBoardState(context)).personalEvaluation?.modelEvaluation?.automatic?.approval, approvalBefore);
+            }
         } finally { await stop(); await rm(root, { recursive: true, force: true }); }
     });
+    runtime = await startServer(context, createExportController(context), options);
+    running = true;
+    approvalBefore = structuredClone((await loadBoardState(context)).personalEvaluation?.modelEvaluation?.automatic?.approval);
+    registered = true;
     await runtime.collector.configure(config);
     return { root, context, config, cases, sourceFiles, child, parent, runtime: () => runtime, stop,
         async restart(beforeStart) {

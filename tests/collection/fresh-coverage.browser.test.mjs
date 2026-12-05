@@ -10,15 +10,17 @@ test("freshness groups source help with the action and explains check-wide gaps"
     const { context } = await privateFixture(t);
     const before = await loadBoardState(context);
     const denied = [];
-    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false },
+    let runtime, browser;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); await runtime?.close(); });
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false },
         evaluation: {
             evaluatorFactory: async () => { denied.push("provider"); throw new Error("Freshness proof cannot run a model."); },
             readSource: async () => { denied.push("source"); throw new Error("Freshness proof cannot read evaluation sources."); },
         },
     });
-    const browser = await chromium.launch({ channel: process.platform === "win32" ? "msedge" : undefined,
+    browser = await chromium.launch({ channel: process.platform === "win32" ? "msedge" : undefined,
         ignoreDefaultArgs: ["--hide-scrollbars"] });
-    t.after(async () => { await browser.close(); await runtime.close(); });
     const page = await browser.newPage({ viewport: { width: 1644, height: 1050 }, reducedMotion: "reduce", timezoneId: "America/Los_Angeles" });
     const errors = [], mutations = [];
     page.on("pageerror", error => errors.push(error.message));

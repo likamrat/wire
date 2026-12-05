@@ -19,8 +19,16 @@ test("Search separates original title, type, source and evidence without clippin
         + "Retained closing notes about the planned release. ".repeat(8);
     records[4].userPrompt.text = "\u0645\u0631\u0627\u062c\u0639\u0629 PowerPoint \u65e5\u672c\u8a9e e\u0301 "
         + "UnbrokenRetainedToken".repeat(12);
-    const app = await searchFixture({ after: fn => cleanups.push(fn) }, { records, formats: ["html"], reply: false });
-    const browser = await chromium.launch(), errors = [], nonlocal = [], measurements = [];
+    const errors = [], nonlocal = [], measurements = [];
+    let app, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        await browser?.close();
+        for (const fn of cleanups) await fn();
+        if (registered) { assert.deepEqual(errors, []); assert.deepEqual(nonlocal, []); }
+    });
+    app = await searchFixture({ after: fn => cleanups.push(fn) }, { records, formats: ["html"], reply: false });
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, hasTouch: true, reducedMotion: "reduce" });
     page.on("pageerror", error => errors.push(error.message));
     await page.route("**/*", route => {
@@ -29,11 +37,7 @@ test("Search separates original title, type, source and evidence without clippin
         }
         return route.continue();
     });
-    t.after(async () => {
-        await browser.close();
-        for (const fn of cleanups) await fn();
-        assert.deepEqual(errors, []); assert.deepEqual(nonlocal, []);
-    });
+    registered = true;
     const proofs = process.env.WIRE_SEARCH_DESIGN_PROOFS;
     if (proofs) await mkdir(proofs, { recursive: true });
     await page.goto(app.runtime.url);
@@ -178,8 +182,16 @@ for (const channel of [undefined, ...(process.platform === "win32" ? ["msedge"] 
     }
     records[21].userPrompt.text = "Retained contextual notes. ".repeat(12)
         + "Do not publish the PowerPoint until its review is complete.";
-    const app = await searchFixture({ after: fn => cleanup.push(fn) }, { records, reply: false });
-    const browser = await chromium.launch({ channel }), errors = [], nonlocal = [], queries = [], measurements = [];
+    const errors = [], nonlocal = [], queries = [], measurements = [];
+    let app, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        await browser?.close();
+        for (const fn of cleanup) await fn();
+        if (registered) { assert.deepEqual(errors, []); assert.deepEqual(nonlocal, []); }
+    });
+    app = await searchFixture({ after: fn => cleanup.push(fn) }, { records, reply: false });
+    browser = await chromium.launch({ channel });
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, hasTouch: true, reducedMotion: "reduce" });
     page.on("pageerror", error => errors.push(error.message));
     page.on("request", request => {
@@ -191,11 +203,7 @@ for (const channel of [undefined, ...(process.platform === "win32" ? ["msedge"] 
         }
         return route.continue();
     });
-    t.after(async () => {
-        await browser.close();
-        for (const fn of cleanup) await fn();
-        assert.deepEqual(errors, []); assert.deepEqual(nonlocal, []);
-    });
+    registered = true;
     await page.goto(app.runtime.url);
     await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
     const input = page.locator("#wireSearch"), rows = page.locator(".wire-search-hit"), clear = page.locator("#wireSearchClear");

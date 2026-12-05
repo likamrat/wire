@@ -21,36 +21,40 @@ async function capture(page, name) {
     await page.screenshot({ path: path.join(proofs, name + "-viewport.png") });
 }
 async function setup(t, options = {}, records = scopeRecords(), browserOptions = {}) {
-    const cleanup = [];
-    const { context } = await privateFixture({ after: action => cleanup.push(action) }, records);
-    const before = await loadBoardState(context);
+    const cleanup = [], errors = [], requests = [];
+    let context, before, runtime, browser, registered = false;
     let providerCalls = 0;
-    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false },
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        await browser?.close();
+        await runtime?.close();
+        try {
+            if (registered) {
+                assert.deepEqual(errors, []);
+                assert.equal(providerCalls, 0);
+                assert.ok(requests.every(url => ["/api/session", "/api/snapshot", "/api/collection/status", "/api/assessment/detail", "/api/assessment/consent",
+                    "/api/assessment/overview", "/api/evaluation/automatic/summary", "/api/report-artifacts/list",
+                    "/api/search/events"].includes(url)), `Unexpected mutation or provider request: ${requests}`);
+                const after = await loadBoardState(context);
+                for (const key of ["cards", "evidence", "exports", "personalEvaluation"]) assert.deepEqual(after[key], before[key], key);
+            }
+        } finally { for (const action of cleanup) await action(); }
+    });
+    ({ context } = await privateFixture({ after: action => cleanup.push(action) }, records));
+    before = await loadBoardState(context);
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false },
         evaluation: {
             evaluatorFactory: async () => { providerCalls++; throw new Error("No providers in sidebar proof"); },
             readSource: async () => { providerCalls++; throw new Error("No source reads in sidebar proof"); },
         } });
-    const browser = await chromium.launch(browserOptions);
+    browser = await chromium.launch(browserOptions);
     if (proofs) await mkdir(proofs, { recursive: true });
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, reducedMotion: "no-preference",
         ...(proofs ? { recordVideo: { dir: proofs, size: { width: 1440, height: 1000 } } } : {}), ...options });
-    const errors = [], requests = [];
     page.on("pageerror", error => errors.push(error.message));
     page.on("request", request => { if (request.method() === "POST") requests.push(new URL(request.url()).pathname); });
     page.setDefaultTimeout(8000);
-    t.after(async () => {
-        await browser.close();
-        await runtime.close();
-        try {
-            assert.deepEqual(errors, []);
-            assert.equal(providerCalls, 0);
-            assert.ok(requests.every(url => ["/api/session", "/api/snapshot", "/api/collection/status", "/api/assessment/detail", "/api/assessment/consent",
-                "/api/assessment/overview", "/api/evaluation/automatic/summary", "/api/report-artifacts/list",
-                "/api/search/events"].includes(url)), `Unexpected mutation or provider request: ${requests}`);
-            const after = await loadBoardState(context);
-            for (const key of ["cards", "evidence", "exports", "personalEvaluation"]) assert.deepEqual(after[key], before[key], key);
-        } finally { for (const action of cleanup) await action(); }
-    });
+    registered = true;
     await page.goto(runtime.url);
     await ready(page);
     await page.evaluate(() => document.fonts.ready);

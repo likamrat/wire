@@ -22,12 +22,23 @@ async function setup(t, { longNames = false, analyzeSearch } = {}) {
     }
     const { context } = await privateFixture({ after: action => cleanup.push(action) }, records);
     const before = await loadBoardState(context), requests = [], errors = [], denied = [];
-    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false },
+    let runtime, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        try {
+            await browser?.close(); await runtime?.close();
+            if (registered) {
+                assert.deepEqual(errors, []); assert.deepEqual(denied, []);
+                assert.deepEqual(await loadBoardState(context), before);
+            }
+        } finally { for (const action of cleanup) await action(); }
+    });
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false },
         evaluation: {
             evaluatorFactory() { throw Error("Providers are forbidden in shared-filter proof."); },
             readSource() { throw Error("Source reads are forbidden in shared-filter proof."); },
         } });
-    const browser = await chromium.launch();
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, timezoneId: "America/New_York", reducedMotion: "reduce" });
     page.setDefaultTimeout(8000);
     page.on("pageerror", error => errors.push(error.message));
@@ -41,13 +52,7 @@ async function setup(t, { longNames = false, analyzeSearch } = {}) {
         requests.push({ path: url.pathname, input: request.method() === "POST" ? request.postDataJSON() : null });
         return route.continue();
     });
-    t.after(async () => {
-        try {
-            await browser.close(); await runtime.close();
-            assert.deepEqual(errors, []); assert.deepEqual(denied, []);
-            assert.deepEqual(await loadBoardState(context), before);
-        } finally { for (const action of cleanup) await action(); }
-    });
+    registered = true;
     await page.goto(runtime.url + "#analyze?range=custom&from=2026-03-07&to=2026-03-07");
     await ready(page);
     await page.evaluate(() => {

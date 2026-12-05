@@ -50,16 +50,19 @@ document.body.dataset.fixtureReady="true";
 }
 
 async function setup(t) {
-    const browser = await chromium.launch({ channel: process.platform === "win32" ? "msedge" : undefined });
-    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     const errors = [], requests = [];
+    let browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); if (registered) { assert.deepEqual(errors, []); assert.deepEqual(requests, []); } });
+    browser = await chromium.launch({ channel: process.platform === "win32" ? "msedge" : undefined });
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     page.on("pageerror", error => errors.push(error.message));
     await page.route("**/*", route => {
         if (route.request().url() === "http://settings.fixture.invalid/") return route.fulfill({ contentType: "text/html", body: fixtureHtml() });
         if (route.request().method() === "GET" && route.request().url() === "http://settings.fixture.invalid/favicon.svg") return route.fulfill({ status: 204 });
         requests.push(route.request().url()); return route.abort();
     });
-    t.after(async () => { await browser.close(); assert.deepEqual(errors, []); assert.deepEqual(requests, []); });
+    registered = true;
     await page.goto("http://settings.fixture.invalid/");
     await expect(page.locator("body")).toHaveAttribute("data-fixture-ready", "true");
     return page;

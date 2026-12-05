@@ -68,19 +68,24 @@ async function setup(t) {
         denied.push(req.url);
         return res.writeHead(403).end(JSON.stringify({ error: "Fixture permits read-only presentation requests only." }));
     });
+    let browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        await browser?.close();
+        await new Promise(resolve => server.close(resolve));
+        if (registered) {
+            assert.deepEqual(errors, []);
+            assert.deepEqual(denied, [], "No writes, collection checks, providers or approval changes");
+        }
+    });
     await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
     const url = `http://127.0.0.1:${server.address().port}/`;
-    const browser = await chromium.launch();
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1614, height: 1100 }, reducedMotion: "reduce", timezoneId: "America/Los_Angeles" });
     page.setDefaultTimeout(7000);
     page.on("pageerror", error => errors.push(error.message));
     await page.route("**/*", route => new URL(route.request().url()).origin === new URL(url).origin ? route.continue() : route.abort());
-    t.after(async () => {
-        await browser.close();
-        await new Promise(resolve => server.close(resolve));
-        assert.deepEqual(errors, []);
-        assert.deepEqual(denied, [], "No writes, collection checks, providers or approval changes");
-    });
+    registered = true;
     async function ready() {
         await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
         await expect(page.locator("#collectionIssuesMessage")).toBeHidden();

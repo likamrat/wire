@@ -14,8 +14,15 @@ test("Search removes caption recitals without merging the interaction and its re
     records[0].sourceSessionName = "Who can review the dashboard layout for NOVA";
     records[0].followUpPrompts = []; records[0].httpRecords = [];
     records[0].toolCalls[0] = { ...records[0].toolCalls[0], tool: "workiq-ask", requestArgs: {}, requestedApiPath: null, apiResults: [] };
-    const app = await searchFixture({ after: fn => cleanup.push(fn) }, { records });
-    const browser = await chromium.launch(), page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, hasTouch: true, reducedMotion: "reduce" });
+    let app, browser, page, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        await browser?.close();
+        for (const fn of cleanup) await fn();
+        if (registered) { assert.deepEqual(errors, []); assert.deepEqual(nonlocal, []); }
+    });
+    app = await searchFixture({ after: fn => cleanup.push(fn) }, { records });
+    browser = await chromium.launch(); page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, hasTouch: true, reducedMotion: "reduce" });
     page.on("pageerror", error => errors.push(error.message));
     page.on("request", request => { if (request.url().endsWith("/api/search/open")) opens.push(request.postDataJSON().id); });
     await page.route("**/*", route => {
@@ -24,11 +31,7 @@ test("Search removes caption recitals without merging the interaction and its re
         }
         return route.continue();
     });
-    t.after(async () => {
-        await browser.close();
-        for (const fn of cleanup) await fn();
-        assert.deepEqual(errors, []); assert.deepEqual(nonlocal, []);
-    });
+    registered = true;
     await page.goto(app.runtime.url);
     await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
     await page.evaluate(() => document.fonts.ready);
@@ -142,16 +145,19 @@ test("Search action labels and glyphs use the real recorded-result layer contrac
     records[0].toolCalls[0].toolSucceeded = false; records[0].toolCalls[0].reportedOutcome = "failed";
     records[1].toolCalls[0].toolSucceeded = null; records[1].toolCalls[0].reportedOutcome = "partial";
     records[2].toolCalls[0].toolSucceeded = null; records[2].toolCalls[0].reportedOutcome = "unknown";
-    const app = await searchFixture({ after: fn => cleanup.push(fn) }, { records, reply: false });
-    const browser = await chromium.launch(), page = await browser.newPage();
+    let app, browser, page, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        await browser?.close(); for (const fn of cleanup) await fn(); if (registered) assert.deepEqual(errors, []);
+    });
+    app = await searchFixture({ after: fn => cleanup.push(fn) }, { records, reply: false });
+    browser = await chromium.launch(); page = await browser.newPage();
     page.on("pageerror", error => errors.push(error.message));
     await page.route("**/*", route => {
         assert.equal(new URL(route.request().url()).origin, new URL(app.runtime.url).origin);
         return route.continue();
     });
-    t.after(async () => {
-        await browser.close(); for (const fn of cleanup) await fn(); assert.deepEqual(errors, []);
-    });
+    registered = true;
     await page.goto(app.runtime.url);
     await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
     for (const [query, layer, key] of [["403", "http", "failure"], ["partial", "tool", "partial"], ["unknown", "tool", "unknown"]]) {
@@ -186,18 +192,21 @@ test("Search retires current review navigation without suppressing authorized fr
     records[0].userPrompt.text = "Historical note: AI reviews and Personal feedback were discussed during the invented release.";
     records[0].toolCalls[0].toolSucceeded = false;
     records[0].toolCalls[0].reportedOutcome = "failed";
-    const app = await searchFixture({ after: fn => cleanup.push(fn) }, { records, formats: ["html"], reply: false });
+    let app, browser, page, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        await browser?.close(); for (const fn of cleanup) await fn(); if (registered) assert.deepEqual(errors, []);
+    });
+    app = await searchFixture({ after: fn => cleanup.push(fn) }, { records, formats: ["html"], reply: false });
     const file = app.bundles[0].files["product-report.html"], bytes = await readFile(file);
-    const browser = await chromium.launch(), page = await browser.newPage({ reducedMotion: "reduce" });
+    browser = await chromium.launch(); page = await browser.newPage({ reducedMotion: "reduce" });
     page.on("pageerror", error => errors.push(error.message));
     page.on("request", request => requests.push(new URL(request.url()).pathname));
     await page.route("**/*", route => {
         assert.equal(new URL(route.request().url()).origin, new URL(app.runtime.url).origin);
         return route.continue();
     });
-    t.after(async () => {
-        await browser.close(); for (const fn of cleanup) await fn(); assert.deepEqual(errors, []);
-    });
+    registered = true;
     await page.goto(app.runtime.url);
     await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
     const input = page.locator("#wireSearch"), rows = page.locator(".wire-search-hit");

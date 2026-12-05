@@ -39,10 +39,12 @@ async function setup(t, { total = 18, sharedPair = [0, 1] } = {}) {
     const previous = await controller.preview("existing-synthetic-report", undefined, { promptMode: "none", formats: ["html"] }, { kind: "selected", revision: initial.revision, scenarioIds: ["selection-0"] });
     await controller.review("existing-synthetic-report", previous.previewId, true);
     await controller.confirm("existing-synthetic-report", previous.previewId, true);
-    const runtime = await startServer(context, controller, { port: 0, collector: { timers: false } });
+    let runtime, browser;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); await runtime?.close(); });
+    runtime = await startServer(context, controller, { port: 0, collector: { timers: false } });
     const before = await inventory(context.dataDir);
-    const browser = await chromium.launch({ headless: true });
-    t.after(async () => { await browser.close(); await runtime.close(); });
+    browser = await chromium.launch({ headless: true });
     const page = await browser.newPage({ viewport: { width: 1200, height: 1000 }, timezoneId: "America/Los_Angeles", reducedMotion: "reduce" });
     page.setDefaultTimeout(10000);
     const requests = [], errors = [];
@@ -65,9 +67,11 @@ test("reader cannot replace paired report cohorts with individual selection", { 
     const { records } = periodFixture();
     const { context } = await privateFixture(t, records);
     const initial = await loadBoardState(context);
-    const runtime = await startServer(context, createExportController(context), { port: 0, frontend: "react", collector: { timers: false } });
-    const browser = await chromium.launch();
-    t.after(async () => { await browser.close(); await runtime.close(); });
+    let runtime, browser;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); await runtime?.close(); });
+    runtime = await startServer(context, createExportController(context), { port: 0, frontend: "react", collector: { timers: false } });
+    browser = await chromium.launch();
     const page = await browser.newPage({ reducedMotion: "reduce" });
     const errors = [], requests = [];
     page.on("pageerror", error => errors.push(error.message));

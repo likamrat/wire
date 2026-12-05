@@ -11,9 +11,13 @@ import { selectActivityOption, openAnalyzeFilters, closeAnalyzeFilters, chooseTh
 const ready = page => expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
 
 async function setup(t, { initialize, longNames = false } = {}) {
-    const app = await authorFilterFixture(t, { serviceCases: true, longNames }), browser = await chromium.launch();
-    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, timezoneId: "UTC", reducedMotion: "reduce" });
+    const app = await authorFilterFixture(t, { serviceCases: true, longNames });
     const errors = [], denied = [], snapshots = [];
+    let browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    app.closeClient(async () => { await browser?.close(); if (registered) { assert.deepEqual(errors, []); assert.deepEqual(denied, []); } });
+    browser = await chromium.launch();
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, timezoneId: "UTC", reducedMotion: "reduce" });
     let snapshot;
     if (initialize) await page.addInitScript(initialize);
     page.on("pageerror", error => errors.push(error.message));
@@ -30,7 +34,7 @@ async function setup(t, { initialize, longNames = false } = {}) {
     page.on("response", async response => {
         if (response.ok() && response.url().endsWith("/api/snapshot")) snapshot = await response.json();
     });
-    app.closeClient(async () => { await browser.close(); assert.deepEqual(errors, []); assert.deepEqual(denied, []); });
+    registered = true;
     await page.goto(app.runtime.url); await ready(page);
     return { ...app, page, snapshots, snapshot: () => snapshot };
 }

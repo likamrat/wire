@@ -26,13 +26,25 @@ async function setup(t, { name = title, includeUnlinked = false, colliding = fal
     });
     if (includeUnlinked) records.push({ ...fixture("unlinked"), sourceSessionId: null, sourceSessionName: null, projectId: null, project: null });
     let cleanup;
-    const { context } = await privateFixture({ after: callback => { cleanup = callback; } }, records);
-    const before = await loadBoardState(context);
-    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
-    const browser = await chromium.launch();
+    const errors = [], denied = [];
+    let context, before, runtime, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        try {
+            await browser?.close(); await runtime?.close();
+            if (registered) {
+                assert.deepEqual(denied, []); assert.deepEqual(errors, []);
+                assert.deepEqual(await loadBoardState(context), before);
+            }
+        } finally { await cleanup?.(); }
+    });
+    ({ context } = await privateFixture({ after: callback => { cleanup = callback; } }, records));
+    before = await loadBoardState(context);
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1200, height: 950 }, timezoneId: "America/Los_Angeles", reducedMotion: "reduce" });
     page.setDefaultTimeout(10000);
-    const errors = [], denied = [], origin = new URL(runtime.url).origin;
+    const origin = new URL(runtime.url).origin;
     const reads = new Set(["/api/snapshot", "/api/collection/status", "/api/assessment/detail", "/api/assessment/overview",
         "/api/evaluation/automatic/summary", "/api/preview", "/api/cancel-preview"]);
     await page.route("**/*", route => {
@@ -46,13 +58,7 @@ async function setup(t, { name = title, includeUnlinked = false, colliding = fal
         readText() { throw Error("Clipboard reads prohibited in terminology test."); },
         writeText() { throw Error("Clipboard writes prohibited in terminology test."); },
     } }));
-    t.after(async () => {
-        try {
-            await browser.close(); await runtime.close();
-            assert.deepEqual(denied, []); assert.deepEqual(errors, []);
-            assert.deepEqual(await loadBoardState(context), before);
-        } finally { await cleanup(); }
-    });
+    registered = true;
     return { page, url: runtime.url };
 }
 

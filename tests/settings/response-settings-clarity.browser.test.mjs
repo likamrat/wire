@@ -12,21 +12,26 @@ const proofs = process.env.WIRE_RESPONSE_SETTINGS_PROOFS;
 
 test("response settings has one explained switch row, native draft semantics and separate confirmation", { timeout: 30000 }, async t => {
     const cleanups = [];
-    const f = await recollectionFixture({ after: cleanup => cleanups.push(cleanup) });
-    const browser = await chromium.launch();
-    const page = await browser.newPage({ viewport: { width: 1466, height: 1100 }, reducedMotion: "no-preference" });
     const blocked = [], errors = [];
-    const before = await loadBoardState(f.context);
-    const bytes = await Promise.all([...f.files, f.dbPath].map(file => readFile(file)));
+    let f, browser, before, bytes, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
     t.after(async () => {
         try {
-            await browser.close();
-            assert.deepEqual(errors, []);
-            assert.deepEqual(blocked, [], "Only local reads are allowed during layout and draft cancellation");
-            assert.deepEqual((await loadBoardState(f.context)).personalEvaluation, before.personalEvaluation);
-            assert.deepEqual(await Promise.all([...f.files, f.dbPath].map(file => readFile(file))), bytes);
+            await browser?.close();
+            if (registered) {
+                assert.deepEqual(errors, []);
+                assert.deepEqual(blocked, [], "Only local reads are allowed during layout and draft cancellation");
+                assert.deepEqual((await loadBoardState(f.context)).personalEvaluation, before.personalEvaluation);
+                assert.deepEqual(await Promise.all([...f.files, f.dbPath].map(file => readFile(file))), bytes);
+            }
         } finally { for (const cleanup of cleanups) await cleanup(); }
     });
+    f = await recollectionFixture({ after: cleanup => cleanups.push(cleanup) });
+    browser = await chromium.launch();
+    const page = await browser.newPage({ viewport: { width: 1466, height: 1100 }, reducedMotion: "no-preference" });
+    before = await loadBoardState(f.context);
+    bytes = await Promise.all([...f.files, f.dbPath].map(file => readFile(file)));
+    registered = true;
     await page.route("**/*", route => {
         const request = route.request(), url = new URL(request.url());
         if (url.origin === new URL(f.runtime.url).origin && (request.method() === "GET" ||

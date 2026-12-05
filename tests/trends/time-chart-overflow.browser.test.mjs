@@ -38,14 +38,26 @@ const ready = async page => {
 };
 async function setup(t, records = chartRecords(), options = {}) {
     const original = structuredClone(records), errors = [], denied = [], cleanup = [];
-    const { context } = await privateFixture({ after: fn => cleanup.push(fn) }, records);
-    const stored = await loadBoardState(context);
-    const access = options.enforced ? await createCopilotRuntimeAccess(context) : undefined;
-    const runtime = await startServer(context, createExportController(context), { port: 0, access, frontend: options.frontend, collector: { timers: false },
+    let context, stored, access, runtime, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        try {
+            await browser?.close(); await runtime?.close();
+            if (registered) {
+                const after = await loadBoardState(context);
+                for (const key of ["evidence", "cards", "exports", "personalEvaluation"]) assert.deepEqual(after[key], stored[key], key);
+                assert.deepEqual(records, original); assert.deepEqual(errors, []); assert.deepEqual(denied, []);
+            }
+        } finally { await access?.close(); for (const fn of cleanup) await fn(); }
+    });
+    ({ context } = await privateFixture({ after: fn => cleanup.push(fn) }, records));
+    stored = await loadBoardState(context);
+    access = options.enforced ? await createCopilotRuntimeAccess(context) : undefined;
+    runtime = await startServer(context, createExportController(context), { port: 0, access, frontend: options.frontend, collector: { timers: false },
         evaluation: { evaluatorFactory() { throw new Error("No providers in daily timeline proof."); },
             readSource() { throw new Error("No source reads in daily timeline proof."); } } });
     const origin = new URL(runtime.url).origin;
-    const browser = await chromium.launch({ channel: process.env.WIRE_FRONTEND_BROWSER, ignoreDefaultArgs: ["--hide-scrollbars"] });
+    browser = await chromium.launch({ channel: process.env.WIRE_FRONTEND_BROWSER, ignoreDefaultArgs: ["--hide-scrollbars"] });
     const page = await browser.newPage({ viewport: { width: 1920, height: 1080 }, timezoneId: options.timeZone ?? "UTC",
         locale: "en-US", reducedMotion: "reduce" });
     page.setDefaultTimeout(5000);
@@ -61,14 +73,7 @@ async function setup(t, records = chartRecords(), options = {}) {
         if (url.pathname === "/api/snapshot") options.reads?.push(request.postDataJSON());
         return route.continue();
     });
-    t.after(async () => {
-        try {
-            await browser.close(); await runtime.close();
-            const after = await loadBoardState(context);
-            for (const key of ["evidence", "cards", "exports", "personalEvaluation"]) assert.deepEqual(after[key], stored[key], key);
-            assert.deepEqual(records, original); assert.deepEqual(errors, []); assert.deepEqual(denied, []);
-        } finally { await access?.close(); for (const fn of cleanup) await fn(); }
-    });
+    registered = true;
     const snapshot = options.snapshots ? page.waitForResponse(response => response.url().endsWith("/api/snapshot") && response.ok()) : null;
     await page.goto(runtime.url + (options.route ?? "#analyze?bucket=week")); await ready(page); await chooseTheme(page, "dark"); await ready(page);
     if (snapshot) options.snapshots.push(await (await snapshot).json());

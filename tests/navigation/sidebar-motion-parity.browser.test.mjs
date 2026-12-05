@@ -8,13 +8,16 @@ import { authorFilterFixture } from "../analyze/prompt-author-filter-fixture.mjs
 for (const [width, reducedMotion] of [[1920, "reduce"], [676, "reduce"]])
 test(`Filters glide like the sidebars while the Analyze Guide stays in-page (${width}px, ${reducedMotion})`, { timeout: 30000 }, async t => {
     const app = await authorFilterFixture(t, { serviceCases: true });
-    const browser = await chromium.launch({ channel: process.platform === "win32" ? "msedge" : undefined });
-    const page = await browser.newPage({ viewport: { width, height: 1080 }, reducedMotion });
     const errors = [], denied = [];
+    let browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
     app.closeClient(async () => {
-        await browser.close();
-        assert.deepEqual(errors, []); assert.deepEqual(denied, []);
+        await browser?.close();
+        if (registered) { assert.deepEqual(errors, []); assert.deepEqual(denied, []); }
     });
+    browser = await chromium.launch({ channel: process.platform === "win32" ? "msedge" : undefined });
+    const page = await browser.newPage({ viewport: { width, height: 1080 }, reducedMotion });
+    registered = true;
     page.on("pageerror", error => errors.push(error.message));
     await page.route("**/*", route => {
         const request = route.request(), url = new URL(request.url());

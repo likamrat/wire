@@ -59,16 +59,19 @@ async function setup(t, approved = true) {
         writes.push(req.url);
         res.writeHead(403).end(JSON.stringify({ error: "No mutations allowed in this search fixture." }));
     });
+    let browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        await browser?.close(); await new Promise(resolve => server.close(resolve));
+        if (registered) { assert.deepEqual(writes, []); assert.deepEqual(failures, []); }
+    });
     await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
     const url = `http://127.0.0.1:${server.address().port}/`;
-    const browser = await chromium.launch();
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1200, height: 1000 }, hasTouch: true, reducedMotion: "reduce", timezoneId: "America/Los_Angeles" });
     page.setDefaultTimeout(7000);
     page.on("pageerror", error => failures.push(error.message));
-    t.after(async () => {
-        await browser.close(); await new Promise(resolve => server.close(resolve));
-        assert.deepEqual(writes, []); assert.deepEqual(failures, []);
-    });
+    registered = true;
     if (proofs) await mkdir(proofs, { recursive: true });
     await page.goto(url + "#settings"); await ready(page);
     return { page, url, requests, status: () => status, setStatus: patch => { status = { ...status, ...patch }; } };

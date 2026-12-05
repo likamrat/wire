@@ -241,11 +241,24 @@ test("known service matches stay distinct from context-only calls and unreadable
             startedAt: new Date(Date.parse(record.userPrompt.sourceTimestamp) + offset * 1000).toISOString() }));
         return record;
     });
-    const cleanup = [], { context } = await privateFixture({ after: fn => cleanup.push(fn) }, evidence);
-    const before = await loadBoardState(context);
-    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
-    const browser = await chromium.launch(), page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, reducedMotion: "no-preference" });
-    const errors = [], denied = [];
+    const cleanup = [], errors = [], denied = [];
+    let context, before, runtime, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        try {
+            await browser?.close(); await runtime?.close();
+            if (registered) {
+                assert.deepEqual(errors, []); assert.deepEqual(denied, []);
+                const after = await loadBoardState(context);
+                for (const key of ["evidence", "cards", "exports", "personalEvaluation"]) assert.deepEqual(after[key], before[key]);
+            }
+        } finally { for (const fn of cleanup) await fn(); }
+    });
+    ({ context } = await privateFixture({ after: fn => cleanup.push(fn) }, evidence));
+    before = await loadBoardState(context);
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
+    browser = await chromium.launch();
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, reducedMotion: "no-preference" });
     page.on("pageerror", error => errors.push(error.message));
     await page.route("**/*", route => {
         const request = route.request(), url = new URL(request.url());
@@ -254,14 +267,7 @@ test("known service matches stay distinct from context-only calls and unreadable
         ].includes(url.pathname))) return route.continue();
         denied.push(url.pathname); return route.abort();
     });
-    t.after(async () => {
-        try {
-            await browser.close(); await runtime.close();
-            assert.deepEqual(errors, []); assert.deepEqual(denied, []);
-            const after = await loadBoardState(context);
-            for (const key of ["evidence", "cards", "exports", "personalEvaluation"]) assert.deepEqual(after[key], before[key]);
-        } finally { for (const fn of cleanup) await fn(); }
-    });
+    registered = true;
     await page.goto(runtime.url + "#analyze?services=Files&includeMissingService=true");
     await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
     await expect(page.locator("#serviceFocusScope")).toContainText("2 known matches");
@@ -306,17 +312,24 @@ test("app uncertainty belongs to the exact expanded call, not the prompt or a ne
     ];
     evidence[0].followUpPrompts = [structuredClone(evidence[1].userPrompt)];
     evidence[1].followUpPrompts = [structuredClone(evidence[2].userPrompt)];
-    const cleanup = [], { context, runtime } = await searchFixture({ after: fn => cleanup.push(fn) }, { records: evidence, reply: false });
-    const before = await loadBoardState(context), errors = [], denied = [];
-    const browser = await chromium.launch(), page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, reducedMotion: "no-preference" });
+    const cleanup = [], errors = [], denied = [];
+    let context, runtime, before, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
     t.after(async () => {
         try {
-            await browser.close();
-            assert.deepEqual(errors, []); assert.deepEqual(denied, []);
-            const after = await loadBoardState(context);
-            for (const key of ["evidence", "cards", "exports", "personalEvaluation"]) assert.deepEqual(after[key], before[key]);
+            await browser?.close();
+            if (registered) {
+                assert.deepEqual(errors, []); assert.deepEqual(denied, []);
+                const after = await loadBoardState(context);
+                for (const key of ["evidence", "cards", "exports", "personalEvaluation"]) assert.deepEqual(after[key], before[key]);
+            }
         } finally { for (const fn of cleanup) await fn(); }
     });
+    ({ context, runtime } = await searchFixture({ after: fn => cleanup.push(fn) }, { records: evidence, reply: false }));
+    before = await loadBoardState(context);
+    browser = await chromium.launch();
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, reducedMotion: "no-preference" });
+    registered = true;
     page.on("pageerror", error => errors.push(error.message));
     await page.route("**/*", route => {
         const request = route.request(), url = new URL(request.url());
@@ -393,10 +406,23 @@ test("app uncertainty belongs to the exact expanded call, not the prompt or a ne
 
 test("one author/service vocabulary and Asked Copilot color survive cards, reader, legend, hover and enlarged text", { timeout: 60000 }, async t => {
     const cleanup = [], errors = [], unexpected = [];
-    const { context } = await privateFixture({ after: fn => cleanup.push(fn) }, records());
-    const before = await loadBoardState(context);
-    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
-    const browser = await chromium.launch(), page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, reducedMotion: "reduce" });
+    let context, before, runtime, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        try {
+            await browser?.close(); await runtime?.close();
+            if (registered) {
+                assert.deepEqual(errors, []); assert.deepEqual(unexpected, []);
+                const after = await loadBoardState(context);
+                for (const key of ["evidence", "cards", "exports", "personalEvaluation"]) assert.deepEqual(after[key], before[key]);
+            }
+        } finally { for (const fn of cleanup) await fn(); }
+    });
+    ({ context } = await privateFixture({ after: fn => cleanup.push(fn) }, records()));
+    before = await loadBoardState(context);
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
+    browser = await chromium.launch();
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, reducedMotion: "reduce" });
     const proof = process.env.WIRE_EVIDENCE_PROOFS;
     if (proof) await mkdir(proof, { recursive: true });
     page.on("pageerror", error => errors.push(error.message));
@@ -408,14 +434,7 @@ test("one author/service vocabulary and Asked Copilot color survive cards, reade
         ].includes(url.pathname))) return route.continue();
         unexpected.push(url.pathname); return route.abort();
     });
-    t.after(async () => {
-        try {
-            await browser.close(); await runtime.close();
-            assert.deepEqual(errors, []); assert.deepEqual(unexpected, []);
-            const after = await loadBoardState(context);
-            for (const key of ["evidence", "cards", "exports", "personalEvaluation"]) assert.deepEqual(after[key], before[key]);
-        } finally { for (const fn of cleanup) await fn(); }
-    });
+    registered = true;
     const card = name => page.locator(`#activityList [data-view-key="request:wording-${name}"]`);
     await page.goto(runtime.url);
     await page.locator('#workspace[aria-busy="false"]').waitFor();

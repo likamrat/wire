@@ -17,10 +17,13 @@ test("Petrol and coral screen roles keep service identity and authorship separat
     const { context } = await privateFixture(t, [record]);
     let providers = 0;
     const refuse = async () => { providers++; throw Error("No provider work in screen role proof."); };
-    const runtime = await startServer(context, createExportController(context), { port: 0, frontend: "react", collector: { timers: false },
+    let runtime, browser;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); await runtime?.close(); });
+    runtime = await startServer(context, createExportController(context), { port: 0, frontend: "react", collector: { timers: false },
         evaluation: { evaluatorFactory: refuse, readSource: refuse } });
-    const before = await loadBoardState(context), browser = await chromium.launch();
-    t.after(async () => { await browser.close(); await runtime.close(); });
+    const before = await loadBoardState(context);
+    browser = await chromium.launch();
     const evidence = [], errors = [], requests = [], proofs = process.env.WIRE_THEME_ROLE_PROOFS;
     if (proofs) await mkdir(proofs, { recursive: true });
     for (const entry of [
@@ -161,12 +164,15 @@ test("changing screen roles leaves original saved HTML paint and every saved for
     const originals = await Promise.all(Object.values(saved.files).map(async file => digest(await readFile(file))));
     let providers = 0;
     const refuse = async () => { providers++; throw Error("No provider or source access in frozen paint proof."); };
-    const runtime = await startServer(context, exports, { port: 0, frontend: "react", collector: { timers: false },
+    let runtime, browser;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); await runtime?.close(); });
+    runtime = await startServer(context, exports, { port: 0, frontend: "react", collector: { timers: false },
         evaluation: { evaluatorFactory: refuse, readSource: refuse } });
-    const browser = await chromium.launch(), profile = await browser.newContext({ colorScheme: "light", viewport: { width: 1440, height: 1100 } });
+    browser = await chromium.launch();
+    const profile = await browser.newContext({ colorScheme: "light", viewport: { width: 1440, height: 1100 } });
     const page = await profile.newPage();
     page.setDefaultTimeout(10000);
-    t.after(async () => { await browser.close(); await runtime.close(); });
     const errors = [], posts = [];
     page.on("pageerror", error => errors.push(error.message));
     page.on("request", request => {

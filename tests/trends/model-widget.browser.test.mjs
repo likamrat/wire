@@ -12,14 +12,28 @@ import { createPercentageCharts } from "../../lib/percentage-charts.mjs";
 
 const proof = process.env.WIRE_MODEL_PROOFS;
 test("normal Analyze entry keeps Model counts, coverage and layout within the shared analytical scope", { timeout: 90000 }, async t => {
-    const cleanup = [], records = modelRecords(), original = structuredClone(records);
-    const { root, context } = await privateFixture({ after: fn => cleanup.push(fn) }, records);
-    const before = await loadBoardState(context), errors = [], denied = [], evidence = [];
-    const runtime = await startServer(context, createExportController(context), {
+    const cleanup = [], records = modelRecords(), original = structuredClone(records), errors = [], denied = [], evidence = [];
+    let root, context, before, runtime, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        await browser?.close(); await runtime?.close();
+        if (registered) {
+            const after = await loadBoardState(context);
+            for (const key of ["evidence", "cards", "exports", "personalEvaluation"]) assert.deepEqual(after[key], before[key], key);
+        }
+        for (const fn of cleanup) await fn();
+        if (registered) {
+            assert.deepEqual(records, original);
+            assert.deepEqual(errors, []); assert.deepEqual(denied, []);
+        }
+    });
+    ({ root, context } = await privateFixture({ after: fn => cleanup.push(fn) }, records));
+    before = await loadBoardState(context);
+    runtime = await startServer(context, createExportController(context), {
         port: 0, collector: { timers: false }, search: { modelDirectory: path.join(root, "not-provisioned"), heartbeatMs: 60000 },
         evaluation: { evaluatorFactory: () => { throw Error("No evaluator in Model visualization proof"); } },
     });
-    const browser = await chromium.launch();
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1600, height: 1000 }, timezoneId: "UTC", reducedMotion: "reduce" });
     page.on("pageerror", error => errors.push(error.message));
     const reads = ["/api/snapshot", "/api/collection/status", "/api/assessment/overview", "/api/assessment/detail",
@@ -29,14 +43,7 @@ test("normal Analyze entry keeps Model counts, coverage and layout within the sh
         if (url.origin === new URL(runtime.url).origin && (request.method() === "GET" || reads.includes(url.pathname))) return route.continue();
         denied.push(url.pathname); return route.abort();
     });
-    t.after(async () => {
-        await browser.close(); await runtime.close();
-        const after = await loadBoardState(context);
-        for (const key of ["evidence", "cards", "exports", "personalEvaluation"]) assert.deepEqual(after[key], before[key], key);
-        for (const fn of cleanup) await fn();
-        assert.deepEqual(records, original);
-        assert.deepEqual(errors, []); assert.deepEqual(denied, []);
-    });
+    registered = true;
     await page.clock.setFixedTime(new Date("2026-10-14T18:00:00Z"));
     await page.goto(runtime.url);
     const ready = async () => {

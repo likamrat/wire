@@ -13,10 +13,21 @@ import { contrast } from "../support/color-measurements.mjs";
 const proofDir = process.env.WIRE_FILTER_EXPERIENCE_PROOFS;
 const ready = page => page.waitForFunction(() => document.querySelector("#workspace")?.getAttribute("aria-busy") === "false");
 async function setup(t, options = {}, source) {
-    const app = source || await authorFilterFixture(t, { serviceCases: true }), browser = await chromium.launch();
+    const app = source || await authorFilterFixture(t, { serviceCases: true });
+    const errors = [], denied = [], reads = [];
+    let browser, before, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    app.closeClient(async () => {
+        await browser?.close();
+        if (registered) {
+            assert.deepEqual(errors, []); assert.deepEqual(denied, []);
+            const after = await loadBoardState(app.context);
+            for (const key of ["evidence", "cards", "exports", "personalEvaluation"]) assert.deepEqual(after[key], before[key], key);
+        }
+    });
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, timezoneId: "UTC", reducedMotion: "reduce", ...options });
     page.setDefaultTimeout(8000);
-    const errors = [], denied = [], reads = [];
     let snapshotRead;
     page.on("pageerror", error => errors.push(error.message));
     await page.route("**/*", route => {
@@ -35,12 +46,8 @@ async function setup(t, options = {}, source) {
             snapshotRead = response.json();
         }
     });
-    const before = await loadBoardState(app.context);
-    app.closeClient(async () => {
-        await browser.close(); assert.deepEqual(errors, []); assert.deepEqual(denied, []);
-        const after = await loadBoardState(app.context);
-        for (const key of ["evidence", "cards", "exports", "personalEvaluation"]) assert.deepEqual(after[key], before[key], key);
-    });
+    before = await loadBoardState(app.context);
+    registered = true;
     await page.goto(app.runtime.url); await ready(page); await page.evaluate(() => document.fonts.ready);
     const choose = async (id, value) => { await selectActivityOption(page, id, value); await ready(page); };
     return { ...app, page, reads, choose, snapshot: () => snapshotRead };

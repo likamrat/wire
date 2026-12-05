@@ -55,13 +55,25 @@ async function capture(page, name) {
     await writeFile(path.join(proofDir, `${name}.txt`), await page.locator("body").ariaSnapshot());
 }
 async function setup(t, input) {
-    const cleanup = [];
-    const { root, context } = await privateFixture({ after: action => cleanup.push(action) }, input);
-    const before = await loadBoardState(context);
-    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
-    const browser = await chromium.launch();
+    const cleanup = [], errors = [], denied = [];
+    let root, context, before, runtime, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        await browser?.close();
+        await runtime?.close();
+        if (registered) {
+            assert.deepEqual(errors, []);
+            assert.deepEqual(denied, []);
+            const after = await loadBoardState(context);
+            for (const key of ["evidence", "cards", "exports", "personalEvaluation"]) assert.deepEqual(after[key], before[key], key);
+        }
+        for (const action of cleanup) await action();
+    });
+    ({ root, context } = await privateFixture({ after: action => cleanup.push(action) }, input));
+    before = await loadBoardState(context);
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1600, height: 1000 }, timezoneId: "UTC", reducedMotion: "reduce" });
-    const errors = [], denied = [];
     page.on("pageerror", error => errors.push(error.message));
     await page.route("**/*", route => {
         const request = route.request(), url = new URL(request.url());
@@ -74,15 +86,7 @@ async function setup(t, input) {
         }
         return route.continue();
     });
-    t.after(async () => {
-        await browser.close();
-        await runtime.close();
-        assert.deepEqual(errors, []);
-        assert.deepEqual(denied, []);
-        const after = await loadBoardState(context);
-        for (const key of ["evidence", "cards", "exports", "personalEvaluation"]) assert.deepEqual(after[key], before[key], key);
-        for (const action of cleanup) await action();
-    });
+    registered = true;
     await page.goto(runtime.url);
     await ready(page);
     return { page, runtime, root };

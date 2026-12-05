@@ -19,16 +19,19 @@ async function setup(t) {
         ({ ...record.toolCalls[0], startedAt, toolCallId: `ordered-${i}`, startEventId: `start-${i}`,
             completedAt: i === 0 ? null : startedAt, durationMs: i === 0 ? null : 0 }));
     const cleanups = [];
-    const { context } = await privateFixture({ after: fn => cleanups.push(fn) }, [record]);
-    const before = await loadBoardState(context);
-    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
-    const browser = await chromium.launch();
+    let context, before, runtime, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
     t.after(async () => {
         try {
-            await browser.close(); await runtime.close();
-            assert.deepEqual((await loadBoardState(context)).evidence, before.evidence);
+            await browser?.close(); await runtime?.close();
+            if (registered) assert.deepEqual((await loadBoardState(context)).evidence, before.evidence);
         } finally { for (const cleanup of cleanups) await cleanup(); }
     });
+    ({ context } = await privateFixture({ after: fn => cleanups.push(fn) }, [record]));
+    before = await loadBoardState(context);
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
+    browser = await chromium.launch();
+    registered = true;
     const page = await browser.newPage({ timezoneId: "America/Los_Angeles", locale: "en-US", reducedMotion: "reduce" });
     await page.goto(runtime.url + "#request?request=timing"); await ready(page);
     return page;

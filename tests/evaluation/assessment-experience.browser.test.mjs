@@ -15,8 +15,8 @@ import { contract, currentView, samples } from "./assessment-ui-fixtures.mjs";
 
 const sourceLabel = "synthetic-scenario";
 test("assessment invalidation distinguishes ordinary data from authority and cleanup changes", async t => {
-    const browser = await chromium.launch(), page = await browser.newPage();
-    t.after(() => browser.close());
+    const browser = await chromium.launch(); t.after(() => browser.close());
+    const page = await browser.newPage();
     await page.route("https://wire.invalid/", route => route.fulfill({ contentType: "text/html",
         body: '<!doctype html><div id="message"></div>' }));
     await page.goto("https://wire.invalid/");
@@ -71,10 +71,14 @@ function snapshot(view) {
     };
 }
 async function setup(t, initialView = currentView()) {
-    const browser = await chromium.launch();
+    const calls = [], errors = [], unexpected = [];
+    let browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); if (registered) { assert.deepEqual(errors, []); assert.deepEqual(unexpected, []); } });
+    browser = await chromium.launch();
     const context = await browser.newContext({ viewport: { width: 1200, height: 950 }, reducedMotion: "reduce" });
-    const page = await context.newPage(), calls = [], errors = [], unexpected = [];
-    t.after(async () => { await browser.close(); assert.deepEqual(errors, []); assert.deepEqual(unexpected, []); });
+    const page = await context.newPage();
+    registered = true;
     const view = structuredClone(initialView);
     let beforeReply = null;
     const moduleSource = await readFile(new URL("../../lib/assessment-contract.mjs", import.meta.url), "utf8");

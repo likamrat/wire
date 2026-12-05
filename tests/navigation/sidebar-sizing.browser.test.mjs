@@ -15,13 +15,25 @@ const ready = page => page.locator("#workspace[aria-busy=false]").waitFor();
 const link = (page, route) => page.locator(`.primary-navigation a[data-nav="${route}"]`);
 
 async function setup(t) {
-    const cleanup = [];
-    const { context } = await privateFixture({ after: action => cleanup.push(action) });
-    const before = await loadBoardState(context);
-    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
-    const browser = await chromium.launch();
+    const cleanup = [], errors = [], posts = [];
+    let context, before, runtime, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        await browser?.close(); await runtime?.close();
+        try {
+            if (registered) {
+                const after = await loadBoardState(context);
+                for (const key of ["cards", "evidence", "exports", "pseudonymKey"]) assert.deepEqual(after[key], before[key], key);
+                assert.deepEqual(errors, []);
+                assert.ok(posts.every(url => ["/api/connect", "/api/snapshot", "/api/collection/status", "/api/assessment/detail", "/api/assessment/overview", "/api/evaluation/automatic/summary", "/api/assessment/consent", "/api/report-artifacts/list", "/api/period-comparison", "/api/trends"].includes(url)), "Navigation never collects or changes protected state");
+            }
+        } finally { for (const action of cleanup) await action(); }
+    });
+    ({ context } = await privateFixture({ after: action => cleanup.push(action) }));
+    before = await loadBoardState(context);
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1200, height: 1000 }, reducedMotion: "reduce" });
-    const errors = [], posts = [];
     page.setDefaultTimeout(10000);
     page.on("pageerror", error => errors.push(error.message));
     page.on("request", request => { if (request.method() === "POST") posts.push(new URL(request.url()).pathname); });
@@ -31,15 +43,7 @@ async function setup(t) {
         history.pushState = function (...args) { window.navigationPushes++; return push.apply(this, args); };
     });
     if (proofs) await mkdir(proofs, { recursive: true });
-    t.after(async () => {
-        await browser.close(); await runtime.close();
-        try {
-            const after = await loadBoardState(context);
-            for (const key of ["cards", "evidence", "exports", "pseudonymKey"]) assert.deepEqual(after[key], before[key], key);
-            assert.deepEqual(errors, []);
-            assert.ok(posts.every(url => ["/api/connect", "/api/snapshot", "/api/collection/status", "/api/assessment/detail", "/api/assessment/overview", "/api/evaluation/automatic/summary", "/api/assessment/consent", "/api/report-artifacts/list", "/api/period-comparison", "/api/trends"].includes(url)), "Navigation never collects or changes protected state");
-        } finally { for (const action of cleanup) await action(); }
-    });
+    registered = true;
     await page.goto(runtime.url); await ready(page);
     return { page, runtime };
 }

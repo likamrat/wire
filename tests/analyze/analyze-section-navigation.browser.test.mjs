@@ -10,10 +10,12 @@ import { reviewRecords } from "../support/frontend-fixture.mjs";
 
 test("packaged Analyze sections retain filtered results, focus and scroll on tab and browser return", { timeout: 60000 }, async t => {
     const all = reviewRecords(), records = [...all.slice(0, 24), all.at(-1)], cleanup = [];
+    let server, browser;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); await server?.close(); for (const fn of cleanup.reverse()) await fn(); });
     const { context } = await privateFixture({ after: fn => cleanup.push(fn) }, records);
-    const server = await startServer(context, createExportController(context), { port: 0, frontend: "react", collector: { timers: false } });
-    const browser = await chromium.launch();
-    t.after(async () => { await browser.close(); await server.close(); for (const fn of cleanup.reverse()) await fn(); });
+    server = await startServer(context, createExportController(context), { port: 0, frontend: "react", collector: { timers: false } });
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1920, height: 1080 }, reducedMotion: "reduce" });
     const errors = [], reads = [];
     page.on("pageerror", e => errors.push(e.message));

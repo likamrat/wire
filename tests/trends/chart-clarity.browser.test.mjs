@@ -28,12 +28,15 @@ const records = counts.map((total, week) => {
 test("small counts are directly readable and reports are route-first without duplicate chart help", { timeout: 90000 }, async t => {
     const before = structuredClone(records);
     const { context } = await privateFixture(t, records);
-    const runtime = await startServer(context, createExportController(context), { port: 0 });
-    const browser = await chromium.launch();
-    const page = await browser.newPage({ viewport: { width: 1200, height: 1000 }, hasTouch: true, reducedMotion: "reduce", timezoneId: "UTC" });
     const errors = [];
+    let runtime, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); await runtime?.close(); if (registered) { assert.deepEqual(records, before); assert.deepEqual(errors, []); } });
+    runtime = await startServer(context, createExportController(context), { port: 0 });
+    browser = await chromium.launch();
+    const page = await browser.newPage({ viewport: { width: 1200, height: 1000 }, hasTouch: true, reducedMotion: "reduce", timezoneId: "UTC" });
     page.on("pageerror", error => errors.push(error.message));
-    t.after(async () => { await browser.close(); await runtime.close(); assert.deepEqual(records, before); assert.deepEqual(errors, []); });
+    registered = true;
     await page.goto(runtime.url + "?bucket=week");
     await page.locator('#workspace[aria-busy="false"]').waitFor();
     await page.evaluate(() => document.fonts.ready);

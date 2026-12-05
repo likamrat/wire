@@ -171,22 +171,27 @@ test("tool, returned issue and disclosure inks follow the evidence through each 
 
 test("the built workbench carries each palette through screens and nested reading states", { timeout: 360000 }, async t => {
     const cleanups = [], errors = [], proof = [], output = process.env.WIRE_PALETTE_PROOFS;
-    const app = await searchFixture({ after: work => cleanups.push(work) }, { records: reviewRecords(), reply: false, frontend: "react" });
-    const before = await loadBoardState(app.context), browser = await chromium.launch();
+    let app, before, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        await browser?.close();
+        try {
+            if (registered) {
+                const after = await loadBoardState(app.context);
+                for (const key of ["evidence", "exports", "collection"]) assert.deepEqual(after[key], before[key], key);
+                assert.deepEqual(errors, []);
+            }
+        } finally { for (const work of cleanups.reverse()) await work(); }
+    });
+    app = await searchFixture({ after: work => cleanups.push(work) }, { records: reviewRecords(), reply: false, frontend: "react" });
+    before = await loadBoardState(app.context); browser = await chromium.launch();
     const profile = await browser.newContext({ viewport: { width: 1440, height: 1000 }, timezoneId: "UTC", reducedMotion: "reduce" });
     const page = await profile.newPage();
     await page.clock.setFixedTime(new Date("2026-11-16T20:00:00Z"));
     page.setDefaultTimeout(10000);
     page.on("pageerror", error => errors.push(error.message));
     page.on("request", request => assert.equal(new URL(request.url()).origin, new URL(app.runtime.url).origin));
-    t.after(async () => {
-        await browser.close();
-        try {
-            const after = await loadBoardState(app.context);
-            for (const key of ["evidence", "exports", "collection"]) assert.deepEqual(after[key], before[key], key);
-            assert.deepEqual(errors, []);
-        } finally { for (const work of cleanups.reverse()) await work(); }
-    });
+    registered = true;
     if (output) await mkdir(output, { recursive: true });
     const ready = () => expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
     const settle = () => page.waitForFunction(() => document.getAnimations().every(animation => animation.playState !== "running"));

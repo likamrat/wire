@@ -3947,7 +3947,9 @@ test(`history compatibility: checking one chat log counts an exchange in a chat 
             const res = await fetch(origin + route, { method: "POST", headers, body: JSON.stringify(input) });
             const data = await res.json(); assert.equal(res.status, 200, data.error); return data;
         };
-        headers["X-Board-Capability"] = (await post("/api/session", {})).capability;
+        // Closed here if the session request fails, since the caller only receives close() on success.
+        try { headers["X-Board-Capability"] = (await post("/api/session", {})).capability; }
+        catch (error) { await runtime.close(); await access?.close(); throw error; }
         return { post, close: async () => { await runtime.close(); await access?.close(); } };
     };
     const read = async () => (await currentStatePayload(app.context, await loadBoardState(app.context))).scenarios.find(s => s.userPrompt?.text === "Check the invented shipment.");
@@ -4005,7 +4007,9 @@ test(`history compatibility: checking one chat log verifies a large structured e
             const res = await fetch(origin + route, { method: "POST", headers, body: JSON.stringify(input) });
             const data = await res.json(); assert.equal(res.status, 200, data.error); return data;
         };
-        headers["X-Board-Capability"] = (await post("/api/session", {})).capability;
+        // Closed here if the session request fails, since the caller only receives close() on success.
+        try { headers["X-Board-Capability"] = (await post("/api/session", {})).capability; }
+        catch (error) { await runtime.close(); await access?.close(); throw error; }
         return { post, close: async () => { await runtime.close(); await access?.close(); } };
     };
     const read = async () => (await currentStatePayload(app.context, await loadBoardState(app.context))).scenarios.find(s => s.userPrompt?.text === "Check the invented shipment.");

@@ -7,13 +7,16 @@ import { fixture, privateFixture } from "../support/helpers.mjs";
 
 for (const exit of ["route", "pagehide"]) test(`saved-artifact receipt read releases the real shell on ${exit} without replay or late focus`, { timeout: 20000 }, async t => {
     const { context } = await privateFixture(t, [fixture()]);
-    const runtime = await startServer(context, createExportController(context), { port: 0 });
-    const browser = await chromium.launch(), page = await browser.newPage();
-    const receipt = { operationId: "00000000-0000-4000-8000-000000000001", receiptToken: "a".repeat(64) };
+    let runtime, browser, registered = false;
     let entered, release;
     const reading = new Promise(resolve => { entered = resolve; }), held = new Promise(resolve => { release = resolve; });
     const calls = [], errors = [];
-    t.after(async () => { release(); await browser.close(); await runtime.close(); assert.deepEqual(errors, []); });
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { release(); await browser?.close(); await runtime?.close(); if (registered) assert.deepEqual(errors, []); });
+    runtime = await startServer(context, createExportController(context), { port: 0 });
+    browser = await chromium.launch(); const page = await browser.newPage();
+    const receipt = { operationId: "00000000-0000-4000-8000-000000000001", receiptToken: "a".repeat(64) };
+    registered = true;
     page.on("pageerror", error => errors.push(error.message));
     page.on("request", request => { if (request.url().includes("/api/artifact-deletion/")) calls.push(new URL(request.url()).pathname); });
     await page.addInitScript(receipt => sessionStorage.setItem("wire.saved-artifact-deletion", JSON.stringify(receipt)), receipt);

@@ -39,7 +39,18 @@ async function setup(t, { savedReport = false, touch = false, beforeNavigate, mo
         record.followUpPrompts = [];
         return record;
     });
-    const cleanup = [];
+    const cleanup = [], errors = [], requests = [];
+    let runtime, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        await browser?.close();
+        await runtime?.close();
+        for (const action of cleanup) await action();
+        if (registered) {
+            assert.deepEqual(errors, []);
+            assert.ok(requests.every(url => url.origin === new URL(runtime.url).origin), "No off-device requests");
+        }
+    });
     const { context } = await privateFixture({ after: action => cleanup.push(action) }, records);
     const reports = createExportController(context);
     if (savedReport) {
@@ -49,11 +60,10 @@ async function setup(t, { savedReport = false, touch = false, beforeNavigate, mo
         await reports.review("synthetic-sidebar-report", preview.previewId, true);
         await reports.confirm("synthetic-sidebar-report", preview.previewId, true);
     }
-    const runtime = await startServer(context, reports, { port: 0, collector: { timers: false } });
-    const browser = await chromium.launch(browserOptions);
+    runtime = await startServer(context, reports, { port: 0, collector: { timers: false } });
+    browser = await chromium.launch(browserOptions);
     const browserContext = await browser.newContext({ viewport: { width: touch ? 375 : 1440, height: 1000 }, hasTouch: touch, reducedMotion: motion });
     const page = await browserContext.newPage();
-    const errors = [], requests = [];
     await browserContext.route("**/*", route => new URL(route.request().url()).origin === new URL(runtime.url).origin
         ? route.continue() : route.abort());
     page.setDefaultTimeout(8000);
@@ -70,13 +80,7 @@ async function setup(t, { savedReport = false, touch = false, beforeNavigate, mo
             },
         } });
     });
-    t.after(async () => {
-        await browser.close();
-        await runtime.close();
-        for (const action of cleanup) await action();
-        assert.deepEqual(errors, []);
-        assert.ok(requests.every(url => url.origin === new URL(runtime.url).origin), "No off-device requests");
-    });
+    registered = true;
     await beforeNavigate?.(page);
     await page.goto(runtime.url);
     await page.locator('#workspace[aria-busy="false"]').waitFor();

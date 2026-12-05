@@ -56,19 +56,24 @@ async function setup(t, source = records, sourceCoverage = coverage) {
         if (req.url === "/api/collection/status") return res.end(JSON.stringify(status));
         writes.push(req.url); res.writeHead(403).end('{"error":"Only snapshot and status reads are allowed."}');
     });
+    let browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        await browser?.close(); await new Promise(resolve => server.close(resolve));
+        if (registered) {
+            assert.deepEqual(errors, []); assert.deepEqual(writes, []);
+            assert.deepEqual([source, sourceCoverage], originals, "No fixture evidence or counts changed");
+        }
+    });
     await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
-    const browser = await chromium.launch();
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1200, height: 1000 }, timezoneId: "America/Los_Angeles", locale: "en-US", reducedMotion: "reduce" });
     page.setDefaultTimeout(5000);
     page.on("pageerror", error => errors.push(error.message));
     await page.addInitScript(() => Object.defineProperty(navigator, "clipboard", { value: {
         readText() { throw Error("No clipboard reads."); }, writeText() { throw Error("No clipboard writes."); },
     } }));
-    t.after(async () => {
-        await browser.close(); await new Promise(resolve => server.close(resolve));
-        assert.deepEqual(errors, []); assert.deepEqual(writes, []);
-        assert.deepEqual([source, sourceCoverage], originals, "No fixture evidence or counts changed");
-    });
+    registered = true;
     return { page, url: `http://127.0.0.1:${server.address().port}/`, current: () => last,
         holdUtc: () => { let release; holdZone = new Promise(resolve => { release = resolve; }); return () => { release(); holdZone = null; }; } };
 }

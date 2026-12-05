@@ -21,13 +21,27 @@ async function setup(t) {
     record.sourceSessionName = "Cedar planning";
     record.userPrompt.text = "Find the release checklist for the Cedar project.";
     record.followUpPrompts = [];
-    const app = await searchFixture({ after: action => cleanup.push(action) }, { records: [record], reply: false });
-    const before = await loadBoardState(app.context);
-    const configPath = path.join(app.context.dataDir, "collector", "config.json");
-    const beforeConfig = await readFile(configPath, "utf8");
-    const browser = await chromium.launch();
-    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
     const errors = [], denied = [], requests = [];
+    let app, before, configPath, beforeConfig, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        try {
+            await browser?.close();
+            if (registered) {
+                const after = await loadBoardState(app.context);
+                for (const key of ["evidence", "cards", "exports", "personalEvaluation"]) assert.deepEqual(after[key], before[key], key);
+                assert.equal(await readFile(configPath, "utf8"), beforeConfig);
+                assert.deepEqual(errors, []);
+                assert.deepEqual(denied, []);
+            }
+        } finally { for (const action of cleanup) await action(); }
+    });
+    app = await searchFixture({ after: action => cleanup.push(action) }, { records: [record], reply: false });
+    before = await loadBoardState(app.context);
+    configPath = path.join(app.context.dataDir, "collector", "config.json");
+    beforeConfig = await readFile(configPath, "utf8");
+    browser = await chromium.launch();
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
     page.setDefaultTimeout(8000);
     page.on("pageerror", error => errors.push(error.message));
     const reads = new Set(["/api/session", "/api/session/release", "/api/snapshot", "/api/collection/status",
@@ -42,16 +56,7 @@ async function setup(t) {
         }
         return route.continue();
     });
-    t.after(async () => {
-        try {
-            await browser.close();
-            const after = await loadBoardState(app.context);
-            for (const key of ["evidence", "cards", "exports", "personalEvaluation"]) assert.deepEqual(after[key], before[key], key);
-            assert.equal(await readFile(configPath, "utf8"), beforeConfig);
-            assert.deepEqual(errors, []);
-            assert.deepEqual(denied, []);
-        } finally { for (const action of cleanup) await action(); }
-    });
+    registered = true;
     await page.goto(app.runtime.url + "#analyze");
     await ready(page);
     await navigateMain(page, "settings");

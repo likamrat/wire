@@ -38,12 +38,15 @@ async function ready(page) {
 }
 async function setup(t) {
     const source = records(), { context } = await privateFixture(t, source);
-    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
-    const browser = await chromium.launch(), page = await browser.newPage({ viewport: { width: 1200, height: 900 }, timezoneId: "America/Los_Angeles" });
     const errors = [], posts = [];
+    let runtime, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); await runtime?.close(); if (registered) assert.deepEqual(errors, []); });
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
+    browser = await chromium.launch(); const page = await browser.newPage({ viewport: { width: 1200, height: 900 }, timezoneId: "America/Los_Angeles" });
     page.on("pageerror", e => errors.push(e.message));
     page.on("request", r => { if (r.method() === "POST") posts.push(new URL(r.url()).pathname); });
-    t.after(async () => { await browser.close(); await runtime.close(); assert.deepEqual(errors, []); });
+    registered = true;
     await page.goto(runtime.url + "#activity"); await ready(page);
     assert.equal(await page.locator("#collectionForm").isVisible(), false);
     return { page, context, runtime, source, posts };

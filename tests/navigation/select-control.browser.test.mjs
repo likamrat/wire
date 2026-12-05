@@ -52,12 +52,17 @@ test("select pointer choices remain owned by ordinary, modal and popover surface
 });
 
 test("select replacement scrubs held attributes without publishing invalid SVG geometry", async t => {
-    const browser = await chromium.launch(), page = await browser.newPage(), errors = [];
+    const errors = [];
+    let browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); if (registered) assert.deepEqual(errors, []); });
+    browser = await chromium.launch();
+    const page = await browser.newPage();
     page.on("pageerror", error => errors.push(error.message));
     page.on("console", message => {
         if (message.type() === "error" && /^Error: <[\w:-]+> attribute [\w:-]+:/i.test(message.text())) errors.push(message.text());
     });
-    t.after(async () => { await browser.close(); assert.deepEqual(errors, []); });
+    registered = true;
     await page.setContent(`<style>${selectStyles}</style><label for="privateScope">Source</label>
         <select id="privateScope"><option value="private-first">First source</option><option value="private-second">Second source</option></select>`);
     await page.addScriptTag({ content: `
@@ -101,12 +106,17 @@ test("select replacement scrubs held attributes without publishing invalid SVG g
 });
 
 test("shipped icons and chart primitives retire without attribute parser errors", async t => {
-    const browser = await chromium.launch(), page = await browser.newPage(), errors = [];
+    const errors = [];
+    let browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); if (registered) assert.deepEqual(errors, []); });
+    browser = await chromium.launch();
+    const page = await browser.newPage();
     page.on("pageerror", error => errors.push(error.message));
     page.on("console", message => {
         if (message.type() === "error" && /^Error: <[\w:-]+> attribute [\w:-]+:/i.test(message.text())) errors.push(message.text());
     });
-    t.after(async () => { await browser.close(); assert.deepEqual(errors, []); });
+    registered = true;
     await page.setContent('<label for="icons">Icons</label><select id="icons"><option>First</option><option>Second</option></select>');
     await page.addScriptTag({ content: `
         const icons = ${JSON.stringify({ ...uxIcons, ...dimensionalIcons })}, ux = (${createEvidenceUX.toString()})(icons);

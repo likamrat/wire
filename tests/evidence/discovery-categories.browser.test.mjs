@@ -25,11 +25,17 @@ test("Discovery reads consistently across charts, filters and call details in bo
     record.toolCalls[5].requestArgs = { entityUrls: ["/me/events"] };
     record.toolCalls[5].apiResults = [{ index: 0, statusCode: 200 }];
     const { context } = await privateFixture(t, [record]);
-    const runtime = await startServer(context, createExportController(context), { port: 0, frontend: "react", collector: { timers: false } });
-    const browser = await chromium.launch();
+    const errors = [], external = [], mutations = [];
+    let runtime, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        await browser?.close(); await runtime?.close();
+        if (registered) { assert.deepEqual(errors, []); assert.deepEqual(external, []); assert.deepEqual(mutations, []); }
+    });
+    runtime = await startServer(context, createExportController(context), { port: 0, frontend: "react", collector: { timers: false } });
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1280, height: 1000 }, reducedMotion: "reduce" });
     page.setDefaultTimeout(7000);
-    const errors = [], external = [], mutations = [];
     page.on("pageerror", error => errors.push(error.message));
     await page.route("**/*", route => {
         const request = route.request();
@@ -46,10 +52,7 @@ test("Discovery reads consistently across charts, filters and call details in bo
         readText() { throw Error("No clipboard access in discovery proof."); },
         writeText() { throw Error("No clipboard access in discovery proof."); },
     } }));
-    t.after(async () => {
-        await browser.close(); await runtime.close();
-        assert.deepEqual(errors, []); assert.deepEqual(external, []); assert.deepEqual(mutations, []);
-    });
+    registered = true;
     const analyze = new URL("/?range=capture&chart=workload", runtime.url).href;
     const services = page.locator('[data-percentage-card="services"]');
     const calls = page.locator("#activityList .card-glance-open");

@@ -26,9 +26,13 @@ async function setAuthors(page, values, id = "promptAuthorFilter", finish = "App
     if (finish === "Apply") await ready(page);
 }
 async function setup(t) {
-    const app = await authorFilterFixture(t), browser = await chromium.launch();
-    const page = await browser.newPage({ viewport: { width: 1200, height: 950 }, timezoneId: "UTC", reducedMotion: "reduce" });
+    const app = await authorFilterFixture(t);
     const errors = [], blocked = [], requests = [];
+    let browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    app.closeClient(async () => { await browser?.close(); if (registered) { assert.deepEqual(errors, []); assert.deepEqual(blocked, []); } });
+    browser = await chromium.launch();
+    const page = await browser.newPage({ viewport: { width: 1200, height: 950 }, timezoneId: "UTC", reducedMotion: "reduce" });
     let snapshot;
     page.setDefaultTimeout(10000);
     page.on("pageerror", error => errors.push(error.message));
@@ -46,7 +50,7 @@ async function setup(t) {
         if (!response.ok()) return;
         if (response.url().endsWith("/api/snapshot")) snapshot = await response.json();
     });
-    app.closeClient(async () => { await browser.close(); assert.deepEqual(errors, []); assert.deepEqual(blocked, []); });
+    registered = true;
     await page.goto(app.runtime.url); await ready(page);
     return { ...app, page, requests, snapshot: () => snapshot };
 }

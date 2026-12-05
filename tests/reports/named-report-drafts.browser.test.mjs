@@ -32,10 +32,12 @@ test("Analyze keeps adjacent cards' call actions with their identities even when
         })));
     });
     const cleanup = [], {context} = await privateFixture({after:f => cleanup.push(f)},records);
-    const access = await createCopilotRuntimeAccess(context);
-    const server = await startServer(context,createExportController(context),{port:0,frontend:"react",access,collector:{timers:false}});
-    const browser=await chromium.launch(), page=await browser.newPage({reducedMotion:"reduce",timezoneId:"UTC"});
-    t.after(async()=>{await browser.close();await server.close();await access.close();for(const f of cleanup.reverse())await f();});
+    let access, server, browser;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async()=>{await browser?.close();await server?.close();await access?.close();for(const f of cleanup.reverse())await f();});
+    access = await createCopilotRuntimeAccess(context);
+    server = await startServer(context,createExportController(context),{port:0,frontend:"react",access,collector:{timers:false}});
+    browser=await chromium.launch(); const page=await browser.newPage({reducedMotion:"reduce",timezoneId:"UTC"});
     await page.clock.setFixedTime(new Date("2026-11-18T12:00:00Z"));
     await page.goto(server.url+"#analyze?range=custom&from=2026-11-10&to=2026-11-16");
     const cards=page.locator("#activityList .activity-card"), proof=process.env.WIRE_CARD_LAYOUT_PROOFS;
@@ -79,10 +81,12 @@ test("report actions stay aligned across counts while palettes distinguish add a
         return r;
     });
     const cleanup = [], { context } = await privateFixture({ after: fn => cleanup.push(fn) }, records);
-    const access = await createCopilotRuntimeAccess(context);
-    const server = await startServer(context, createExportController(context), { port: 0, frontend: "react", access, collector: { timers: false } });
-    const browser = await chromium.launch(process.env.WIRE_FRONTEND_BROWSER ? { channel: process.env.WIRE_FRONTEND_BROWSER } : {});
-    t.after(async () => { await browser.close(); await server.close(); await access.close(); for (const fn of cleanup.reverse()) await fn(); });
+    let access, server, browser;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); await server?.close(); await access?.close(); for (const fn of cleanup.reverse()) await fn(); });
+    access = await createCopilotRuntimeAccess(context);
+    server = await startServer(context, createExportController(context), { port: 0, frontend: "react", access, collector: { timers: false } });
+    browser = await chromium.launch(process.env.WIRE_FRONTEND_BROWSER ? { channel: process.env.WIRE_FRONTEND_BROWSER } : {});
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, reducedMotion: "reduce" });
     await page.goto(server.url + "#analyze");
     // Add to report lives in the reader's section strip, so the action is checked there for the row with the most calls.
@@ -149,10 +153,12 @@ test("Analyze and its reader edit named drafts through Save and Open, then delet
         return r;
     });
     const cleanup = [], { context } = await privateFixture({ after: fn => cleanup.push(fn) }, records);
-    const access = await createCopilotRuntimeAccess(context);
-    const server = await startServer(context, createExportController(context), { port: 0, frontend: "react", access, collector: { timers: false } });
-    const browser = await chromium.launch(process.env.WIRE_FRONTEND_BROWSER ? { channel: process.env.WIRE_FRONTEND_BROWSER } : {});
-    t.after(async () => { await browser.close(); await server.close(); await access.close(); for (const fn of cleanup.reverse()) await fn(); });
+    let access, server, browser;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); await server?.close(); await access?.close(); for (const fn of cleanup.reverse()) await fn(); });
+    access = await createCopilotRuntimeAccess(context);
+    server = await startServer(context, createExportController(context), { port: 0, frontend: "react", access, collector: { timers: false } });
+    browser = await chromium.launch(process.env.WIRE_FRONTEND_BROWSER ? { channel: process.env.WIRE_FRONTEND_BROWSER } : {});
     const profile = await browser.newContext({ viewport: { width: 1280, height: 880 } });
     const page = await profile.newPage();
     page.setDefaultTimeout(6000);
@@ -459,10 +465,12 @@ test("a report draft holding an archived chat's interaction names the Settings s
             { sessionId: active, eligible: true, disposition: "included", archivedAt: null }] } }));
     const show = archivedChats => updateBoardState(context, state => { state.chatVisibility = { archived: archivedChats, deleted: false }; state.evidenceRevision++; });
     await show(true);
-    const access = await createCopilotRuntimeAccess(context);
-    const server = await startServer(context, createExportController(context), { port: 0, frontend: "react", access, collector: { timers: false } });
-    const browser = await chromium.launch();
-    t.after(async () => { await browser.close(); await server.close(); await access.close(); for (const fn of cleanup.reverse()) await fn(); });
+    let access, server, browser;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); await server?.close(); await access?.close(); for (const fn of cleanup.reverse()) await fn(); });
+    access = await createCopilotRuntimeAccess(context);
+    server = await startServer(context, createExportController(context), { port: 0, frontend: "react", access, collector: { timers: false } });
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1280, height: 880 } });
     await page.goto(server.url + "#analyze");
     // Add to report lives in the reader the row opens.

@@ -15,15 +15,18 @@ const group = (total, index) => ({
     success: total, failure: 0, unknown: 0, partial: 0, other: 0, transport: 0,
 });
 async function setup(t, native = false) {
-    const browser = await chromium.launch(native ? {
+    const errors = [], requests = [];
+    let browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); if (registered) { assert.deepEqual(errors, []); assert.deepEqual(requests, []); } });
+    browser = await chromium.launch(native ? {
         channel: process.platform === "win32" ? "msedge" : undefined,
         ignoreDefaultArgs: ["--hide-scrollbars"], args: ["--force-device-scale-factor=1.5"],
     } : {});
     const page = await browser.newPage({ viewport: { width: 1600, height: 1000 }, reducedMotion: "reduce" });
-    const errors = [], requests = [];
     page.on("pageerror", error => errors.push(error.message));
     await page.route("**/*", route => { requests.push(route.request().url()); return route.abort(); });
-    t.after(async () => { await browser.close(); assert.deepEqual(errors, []); assert.deepEqual(requests, []); });
+    registered = true;
     await page.setContent(`<style>${styles}</style><div id="host" style="width:360px;max-width:100%"></div>`);
     await page.evaluate(({ charts, results }) => {
         window.charts = (0, eval)(`(${charts})`)();

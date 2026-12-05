@@ -32,15 +32,28 @@ async function setup(t, { navigate = true } = {}) {
         if (index === 9) Object.assign(record.toolCalls[1], { requestArgs: {}, requestedApiPath: null });
         return record;
     });
-    const cleanup = [];
-    const { context } = await privateFixture({ after: action => cleanup.push(action) }, records);
-    const before = await loadBoardState(context);
-    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false },
+    const cleanup = [], denied = [], errors = [];
+    let context, before, runtime, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        try {
+            await browser?.close();
+            await runtime?.close();
+            if (registered) {
+                const after = await loadBoardState(context);
+                for (const key of ["evidence", "cards", "exports", "personalEvaluation"]) assert.deepEqual(after[key], before[key], key);
+                assert.deepEqual(denied, []);
+                assert.deepEqual(errors, []);
+            }
+        } finally { for (const action of cleanup) await action(); }
+    });
+    ({ context } = await privateFixture({ after: action => cleanup.push(action) }, records));
+    before = await loadBoardState(context);
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false },
         evaluation: { evaluatorFactory: async () => { throw Error("No provider calls in View records proof."); },
             readSource: async () => { throw Error("No source-history reads in View records proof."); } } });
-    const browser = await chromium.launch();
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, timezoneId: "UTC", reducedMotion: "reduce" });
-    const denied = [], errors = [];
     await page.context().route("**/*", route => {
         const request = route.request(), url = new URL(request.url());
         if (url.origin === new URL(runtime.url).origin && (request.method() === "GET" || [
@@ -53,16 +66,7 @@ async function setup(t, { navigate = true } = {}) {
         return route.abort();
     });
     page.on("pageerror", error => errors.push(error.message));
-    t.after(async () => {
-        try {
-            await browser.close();
-            await runtime.close();
-            const after = await loadBoardState(context);
-            for (const key of ["evidence", "cards", "exports", "personalEvaluation"]) assert.deepEqual(after[key], before[key], key);
-            assert.deepEqual(denied, []);
-            assert.deepEqual(errors, []);
-        } finally { for (const action of cleanup) await action(); }
-    });
+    registered = true;
     if (navigate) {
         await page.goto(runtime.url + "#analyze");
         await ready(page);
@@ -326,12 +330,24 @@ test("initial loading and a failed first read never expose a zero-match or accep
 
 for (const complete of [true, false]) for (const match of [true, false]) test(
     `native scoped Search ${complete ? "binds" : "withholds"} ${match ? "matching" : "empty"} analytical membership`, async t => {
-    const cleanup = [];
-    const app = await searchFixture({ after: action => cleanup.push(action) }, { reply: complete });
-    const before = await loadBoardState(app.context);
-    const browser = await chromium.launch();
+    const cleanup = [], errors = [], denied = [];
+    let app, before, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        try {
+            await browser?.close();
+            if (registered) {
+                const after = await loadBoardState(app.context);
+                for (const key of ["evidence", "cards", "exports", "personalEvaluation"]) assert.deepEqual(after[key], before[key], key);
+                assert.deepEqual(denied, []);
+                assert.deepEqual(errors, []);
+            }
+        } finally { for (const action of cleanup) await action(); }
+    });
+    app = await searchFixture({ after: action => cleanup.push(action) }, { reply: complete });
+    before = await loadBoardState(app.context);
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, reducedMotion: "reduce" });
-    const errors = [], denied = [];
     await page.route("**/*", route => {
         const request = route.request(), url = new URL(request.url());
         if (url.origin === new URL(app.runtime.url).origin && (request.method() === "GET" || [
@@ -343,15 +359,7 @@ for (const complete of [true, false]) for (const match of [true, false]) test(
         return route.abort();
     });
     page.on("pageerror", error => errors.push(error.message));
-    t.after(async () => {
-        try {
-            await browser.close();
-            const after = await loadBoardState(app.context);
-            for (const key of ["evidence", "cards", "exports", "personalEvaluation"]) assert.deepEqual(after[key], before[key], key);
-            assert.deepEqual(denied, []);
-            assert.deepEqual(errors, []);
-        } finally { for (const action of cleanup) await action(); }
-    });
+    registered = true;
     await page.goto(app.runtime.url + "#analyze");
     await ready(page);
     const filterEntry = page.locator("#openAnalyzeFilters");

@@ -36,16 +36,28 @@ function records() {
     });
 }
 async function setup(t) {
-    const cleanup = [], evidence = records();
-    const { context } = await privateFixture({ after: action => cleanup.push(action) }, evidence);
-    const before = await loadBoardState(context);
-    let forbiddenProviders = 0;
-    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false },
+    const cleanup = [], evidence = records(), denied = [], errors = [];
+    let context, before, forbiddenProviders = 0, runtime, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        try {
+            await browser?.close(); await runtime?.close();
+            if (registered) {
+                assert.deepEqual(denied, []); assert.deepEqual(errors, []); assert.equal(forbiddenProviders, 0);
+                const after = await loadBoardState(context);
+                for (const key of ["evidence", "cards", "exports", "personalEvaluation"]) assert.deepEqual(after[key], before[key], key);
+            }
+        } finally { for (const action of cleanup) await action(); }
+    });
+    ({ context } = await privateFixture({ after: action => cleanup.push(action) }, evidence));
+    before = await loadBoardState(context);
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false },
         evaluation: { evaluatorFactory: async () => { forbiddenProviders++; throw Error("No provider work in author presentation proof."); },
             readSource: async () => { forbiddenProviders++; throw Error("No source recovery in author presentation proof."); } } });
-    const browser = await chromium.launch(), browserContext = await browser.newContext({
+    browser = await chromium.launch();
+    const browserContext = await browser.newContext({
         viewport: { width: 1440, height: 1000 }, reducedMotion: "reduce", locale: "en-US", timezoneId: "UTC" });
-    const page = await browserContext.newPage(), denied = [], errors = [];
+    const page = await browserContext.newPage();
     page.setDefaultTimeout(6000);
     const reads = ["/api/snapshot", "/api/collection/status", "/api/assessment/overview", "/api/assessment/detail",
         "/api/evaluation/automatic/summary", "/api/report-artifacts/list"];
@@ -62,14 +74,7 @@ async function setup(t) {
         readText() { throw Error("Real clipboard reads forbidden."); },
         async writeText(text) { window.authorCopy = text; },
     } }));
-    t.after(async () => {
-        try {
-            await browser.close(); await runtime.close();
-            assert.deepEqual(denied, []); assert.deepEqual(errors, []); assert.equal(forbiddenProviders, 0);
-            const after = await loadBoardState(context);
-            for (const key of ["evidence", "cards", "exports", "personalEvaluation"]) assert.deepEqual(after[key], before[key], key);
-        } finally { for (const action of cleanup) await action(); }
-    });
+    registered = true;
     await page.goto(runtime.url); await ready(page); await page.evaluate(() => document.fonts.ready);
     return { page, browserContext, evidence };
 }

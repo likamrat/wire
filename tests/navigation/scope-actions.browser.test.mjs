@@ -22,14 +22,27 @@ async function setup(t, { route = "", height = 1000, approved = true } = {}) {
             durationMs: 1000, completionEventId: `completed-${index}` });
         return row;
     });
-    const cleanup = [];
-    const { context } = await privateFixture({ after: action => cleanup.push(action) }, records);
-    const initial = await loadBoardState(context);
-    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
-    const browser = await chromium.launch();
+    const cleanup = [], requests = [], errors = [], unexpected = [];
+    let context, initial, runtime, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        await browser?.close(); await runtime?.close();
+        try {
+            if (registered) {
+                const current = await loadBoardState(context);
+                assert.deepEqual(current.evidence, initial.evidence);
+                assert.deepEqual(current.exports, initial.exports);
+                assert.deepEqual(current.personalEvaluation, initial.personalEvaluation);
+                assert.deepEqual(unexpected, []); assert.deepEqual(errors, []);
+            }
+        } finally { for (const action of cleanup) await action(); }
+    });
+    ({ context } = await privateFixture({ after: action => cleanup.push(action) }, records));
+    initial = await loadBoardState(context);
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1200, height }, timezoneId: "UTC", reducedMotion: "reduce" });
     page.setDefaultTimeout(6000);
-    const requests = [], errors = [], unexpected = [];
     const status = original => ({ ...original, configVersion: "invented-source-configuration",
         config: approved ? { approved: true, enabled: true, windowDays: 30, pollSeconds: 30,
             appDbPath: "C:\\Invented\\source.db", sessionRoot: "C:\\Invented\\history" } : null,
@@ -57,16 +70,7 @@ async function setup(t, { route = "", height = 1000, approved = true } = {}) {
         return route.fulfill({ response });
     });
     page.on("pageerror", error => errors.push(error.message));
-    t.after(async () => {
-        await browser.close(); await runtime.close();
-        try {
-            const current = await loadBoardState(context);
-            assert.deepEqual(current.evidence, initial.evidence);
-            assert.deepEqual(current.exports, initial.exports);
-            assert.deepEqual(current.personalEvaluation, initial.personalEvaluation);
-            assert.deepEqual(unexpected, []); assert.deepEqual(errors, []);
-        } finally { for (const action of cleanup) await action(); }
-    });
+    registered = true;
     await page.goto(runtime.url + route); await ready(page);
     await page.evaluate(() => document.fonts.ready);
     await frames(page);

@@ -23,9 +23,11 @@ test("synthetic UI: Refresh backfills an omitted request into Analyze and Search
         CREATE TABLE projects(id TEXT PRIMARY KEY,name TEXT);
         CREATE TABLE workspaces(id TEXT PRIMARY KEY,session_id TEXT,project_id TEXT,name TEXT,archived_at TEXT,host_id TEXT,workspace_type TEXT);`);
     const context = { dataDir: path.join(root, "private") };
-    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
-    const browser = await chromium.launch({ headless: true, ...(process.platform === "win32" ? { channel: "msedge" } : {}) });
-    t.after(async () => { await browser.close(); await runtime.close(); db.close(); await rm(root, { recursive: true, force: true }); });
+    let runtime, browser;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); await runtime?.close(); db.close(); await rm(root, { recursive: true, force: true }); });
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
+    browser = await chromium.launch({ headless: true, ...(process.platform === "win32" ? { channel: "msedge" } : {}) });
     async function addSession({ omittedPrefix = false } = {}) {
         const id = randomUUID(), timestamp = new Date().toISOString();
         db.prepare("INSERT INTO sessions VALUES(?,?,?,?,?)").run(id, "Synthetic live session", "general_chat", null, "local");

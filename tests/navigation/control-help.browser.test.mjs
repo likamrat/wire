@@ -72,8 +72,9 @@ async function setup(run, options = {}) {
     });
     await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
     const origin = `http://127.0.0.1:${server.address().port}`;
-    const browser = await chromium.launch();
+    let browser;
     try {
+        browser = await chromium.launch();
         const context = await browser.newContext({ viewport: { width: 1200, height: 1000 }, timezoneId: "America/Los_Angeles", reducedMotion: "reduce", ...options });
         context.setDefaultTimeout(5000);
         await context.addInitScript(() => {
@@ -93,7 +94,7 @@ async function setup(run, options = {}) {
         assert.deepEqual(errors, []);
         assert.deepEqual(rejected, [], "No import, recording, privacy review, export, download or external traffic");
     } finally {
-        await browser.close();
+        await browser?.close();
         await new Promise(resolve => server.close(resolve));
     }
 }

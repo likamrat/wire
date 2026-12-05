@@ -12,12 +12,25 @@ const ready = page => expect(page.locator("#workspace")).toHaveAttribute("aria-b
 async function setup(t) {
     const cleanup = [], { records } = periodFixture();
     for (const record of records) { record.projectId = "hierarchy-project"; record.project = project; }
-    const { context } = await privateFixture({ after: action => cleanup.push(action) }, records);
-    const before = await loadBoardState(context), errors = [], denied = [];
-    const server = await startServer(context, createExportController(context), { port: 0, collector: { timers: false },
+    const errors = [], denied = [];
+    let context, before, server, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        try {
+            await browser?.close(); await server?.close();
+            if (registered) {
+                assert.deepEqual(errors, []); assert.deepEqual(denied, []);
+                assert.deepEqual(await loadBoardState(context), before);
+            }
+        } finally { for (const action of cleanup) await action(); }
+    });
+    ({ context } = await privateFixture({ after: action => cleanup.push(action) }, records));
+    before = await loadBoardState(context);
+    server = await startServer(context, createExportController(context), { port: 0, collector: { timers: false },
         evaluation: { evaluatorFactory() { throw Error("No provider in hierarchy proof."); },
             readSource() { throw Error("No source reads in hierarchy proof."); } } });
-    const browser = await chromium.launch(), page = await browser.newPage({
+    browser = await chromium.launch();
+    const page = await browser.newPage({
         viewport: { width: 1440, height: 1000 }, reducedMotion: "reduce", timezoneId: "America/New_York" });
     page.on("pageerror", error => errors.push(error.message));
     await page.route("**/*", async route => {
@@ -29,13 +42,7 @@ async function setup(t) {
         ].includes(url.pathname)) { denied.push(url.pathname); return route.abort(); }
         return route.continue();
     });
-    t.after(async () => {
-        try {
-            await browser.close(); await server.close();
-            assert.deepEqual(errors, []); assert.deepEqual(denied, []);
-            assert.deepEqual(await loadBoardState(context), before);
-        } finally { for (const action of cleanup) await action(); }
-    });
+    registered = true;
     await page.goto(server.url + "#analyze"); await ready(page);
     return { page, server };
 }

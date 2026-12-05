@@ -38,14 +38,26 @@ async function settle(page) {
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 }
 async function setup(t, kind) {
-    const cleanup = [], { context } = await privateFixture({ after: action => cleanup.push(action) }, records(kind));
-    const stored = await loadBoardState(context);
-    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false },
+    const cleanup = [], errors = [], denied = [];
+    let context, stored, runtime, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        await browser?.close(); await runtime?.close();
+        try {
+            if (registered) {
+                assert.deepEqual(errors, []); assert.deepEqual(denied, []);
+                const after = await loadBoardState(context);
+                for (const key of ["evidence", "cards", "exports", "personalEvaluation"]) assert.deepEqual(after[key], stored[key], key);
+            }
+        } finally { for (const action of cleanup.reverse()) await action(); }
+    });
+    ({ context } = await privateFixture({ after: action => cleanup.push(action) }, records(kind)));
+    stored = await loadBoardState(context);
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false },
         evaluation: { evaluatorFactory: async () => { throw new Error("No providers in dashboard layout proof"); },
             readSource: async () => { throw new Error("No source reads in dashboard layout proof"); } } });
-    const browser = await chromium.launch();
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1440, height: 1100 }, locale: "en-US", timezoneId: "UTC" });
-    const errors = [], denied = [];
     page.on("pageerror", error => errors.push(error.message));
     await page.route("**/*", route => {
         const request = route.request(), url = new URL(request.url());
@@ -56,14 +68,7 @@ async function setup(t, kind) {
         }
         return route.continue();
     });
-    t.after(async () => {
-        await browser.close(); await runtime.close();
-        try {
-            assert.deepEqual(errors, []); assert.deepEqual(denied, []);
-            const after = await loadBoardState(context);
-            for (const key of ["evidence", "cards", "exports", "personalEvaluation"]) assert.deepEqual(after[key], stored[key], key);
-        } finally { for (const action of cleanup.reverse()) await action(); }
-    });
+    registered = true;
     await page.goto(runtime.url); await settle(page);
     return page;
 }

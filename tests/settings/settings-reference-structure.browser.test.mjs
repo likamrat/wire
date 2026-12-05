@@ -75,15 +75,18 @@ async function setup(t, { approved = true, nonmatchingRecord = false } = {}) {
         validateRequest("get_assessment_overview", input);
         return response.end(JSON.stringify({ schemaVersion: 1, basis, data: { interactionRefs: input.interactionRefs, metrics: [] } }));
     });
+    let browser, context, page, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); await new Promise(resolve => server.close(resolve)); if (registered) { assert.deepEqual(errors, []); assert.deepEqual(blocked, []); } });
     await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
-    const browser = await chromium.launch(), context = await browser.newContext({ viewport: { width: 1200, height: 1000 }, reducedMotion: "reduce" }), page = await context.newPage();
+    browser = await chromium.launch(); context = await browser.newContext({ viewport: { width: 1200, height: 1000 }, reducedMotion: "reduce" }); page = await context.newPage();
     const origin = `http://127.0.0.1:${server.address().port}`;
     page.setDefaultTimeout(8000); page.on("pageerror", error => errors.push(error.message));
     await page.route("**/*", route => {
         if (new URL(route.request().url()).origin === origin) return route.continue();
         blocked.push(route.request().url()); return route.abort();
     });
-    t.after(async () => { await browser.close(); await new Promise(resolve => server.close(resolve)); assert.deepEqual(errors, []); assert.deepEqual(blocked, []); });
+    registered = true;
     await page.goto(origin + "/#settings?section=display");
     await page.locator('#workspace[aria-busy="false"]').waitFor();
     await page.evaluate(() => document.fonts.ready);

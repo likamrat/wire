@@ -53,18 +53,21 @@ async function setup(t, approved = true) {
         rejected.push(`${req.method} ${req.url}`);
         res.writeHead(403).end(JSON.stringify({ error: "Only synthetic settings are available." }));
     });
+    let browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        release?.(); await browser?.close(); await new Promise(resolve => server.close(resolve));
+        if (registered) { assert.deepEqual(errors, []); assert.deepEqual(rejected, []); }
+    });
     await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
     const origin = `http://127.0.0.1:${server.address().port}`;
-    const browser = await chromium.launch();
+    browser = await chromium.launch();
     const context = await browser.newContext({ viewport: { width: 1200, height: 1000 }, reducedMotion: "reduce" });
     const page = await context.newPage();
     page.setDefaultTimeout(5000);
     page.on("pageerror", error => errors.push(error.message));
     page.on("request", request => { if (new URL(request.url()).origin !== origin) rejected.push(request.url()); });
-    t.after(async () => {
-        release?.(); await browser.close(); await new Promise(resolve => server.close(resolve));
-        assert.deepEqual(errors, []); assert.deepEqual(rejected, []);
-    });
+    registered = true;
     await page.goto(origin + "/#settings");
     await page.waitForFunction(() => document.querySelector("#workspace")?.getAttribute("aria-busy") === "false");
     return { page, mutations, status: () => status, reads: () => reads,

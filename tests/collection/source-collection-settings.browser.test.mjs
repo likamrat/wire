@@ -52,15 +52,19 @@ ui.resumeAccess();publish();document.body.dataset.ready="true";
 }
 
 async function setup(t) {
-    const browser = await chromium.launch({ channel: process.platform === "win32" ? "msedge" : undefined });
-    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } }), errors = [], unexpected = [];
+    const errors = [], unexpected = [];
+    let browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); if (registered) { assert.deepEqual(errors, []); assert.deepEqual(unexpected, []); } });
+    browser = await chromium.launch({ channel: process.platform === "win32" ? "msedge" : undefined });
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
     page.on("pageerror", error => errors.push(error.message));
     await page.route("**/*", route => {
         if (route.request().url() === "http://source-controls.fixture.invalid/") return route.fulfill({ contentType: "text/html", body: html() });
         if (route.request().method() === "GET" && route.request().url() === "http://source-controls.fixture.invalid/favicon.svg") return route.fulfill({ status: 204 });
         unexpected.push(route.request().url()); return route.abort();
     });
-    t.after(async () => { await browser.close(); assert.deepEqual(errors, []); assert.deepEqual(unexpected, []); });
+    registered = true;
     await page.goto("http://source-controls.fixture.invalid/");
     await expect(page.locator("body")).toHaveAttribute("data-ready", "true");
     return page;

@@ -12,20 +12,24 @@ const identity = () => ({ mutationRef: "mutation-" + randomBytes(16).toString("h
 const receipt = (id, action = "set_assessment_consent") => JSON.stringify({ ...id, action });
 
 async function setup(t) {
-    const cleanups = [], fixture = await retirementFixture({ after: action => cleanups.push(action) });
-    const runtime = await startServer(fixture.context, createExportController(fixture.context), { port: 0, collector: { timers: false } });
-    const browser = await chromium.launch(), page = await browser.newPage({ viewport: { width: 1200, height: 950 }, reducedMotion: "reduce" });
-    const writes = [], statusReads = [], errors = [];
+    const cleanups = [], writes = [], statusReads = [], errors = [];
+    let fixture, runtime, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        try { await browser?.close(); await runtime?.close(); if (registered) assert.deepEqual(errors, []); }
+        finally { for (const action of cleanups.reverse()) await action(); }
+    });
+    fixture = await retirementFixture({ after: action => cleanups.push(action) });
+    runtime = await startServer(fixture.context, createExportController(fixture.context), { port: 0, collector: { timers: false } });
+    browser = await chromium.launch();
+    const page = await browser.newPage({ viewport: { width: 1200, height: 950 }, reducedMotion: "reduce" });
     page.on("pageerror", error => errors.push(error.message));
     page.on("request", request => {
         const pathname = new URL(request.url()).pathname;
         if (pathname.endsWith("/consent/set") || pathname.endsWith("/feedback")) writes.push(pathname);
         if (pathname.endsWith("/mutation/status")) statusReads.push(request.postDataJSON());
     });
-    t.after(async () => {
-        try { await browser.close(); await runtime.close(); assert.deepEqual(errors, []); }
-        finally { for (const action of cleanups.reverse()) await action(); }
-    });
+    registered = true;
     const api = await retirementClient(runtime);
     async function consent(enabled) {
         const current = (await api("/api/assessment/consent", { schemaVersion: 1 })).body, id = identity();

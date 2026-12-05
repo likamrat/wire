@@ -13,18 +13,22 @@ import { navigateMain, navigateSettings, chooseTheme } from "../support/helpers.
 import { prepareReportPreview } from "../reports/report-journey-helpers.mjs";
 
 test("normal Analyze, reader, Settings and Search retain replies and reporting without any rating functionality", { timeout: 45000 }, async t => {
-    const cleanups = [], f = await retirementFixture({ after: action => cleanups.push(action) });
-    const unexpected = [], errors = [], requests = [];
-    const access = await createCopilotRuntimeAccess(f.context);
-    const runtime = await startServer(f.context, createExportController(f.context), {
-        port: 0, access, collector: { timers: false },
-    });
-    const browser = await chromium.launch(), page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, reducedMotion: "reduce" });
-    page.setDefaultTimeout(8000);
+    const cleanups = [];
+    let access, runtime, browser;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
     t.after(async () => {
-        try { await browser.close(); await runtime.close(); await access.close(); }
+        try { await browser?.close(); await runtime?.close(); await access?.close(); }
         finally { for (const cleanup of cleanups.reverse()) await cleanup(); }
     });
+    const f = await retirementFixture({ after: action => cleanups.push(action) });
+    const unexpected = [], errors = [], requests = [];
+    access = await createCopilotRuntimeAccess(f.context);
+    runtime = await startServer(f.context, createExportController(f.context), {
+        port: 0, access, collector: { timers: false },
+    });
+    browser = await chromium.launch();
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, reducedMotion: "reduce" });
+    page.setDefaultTimeout(8000);
     page.on("pageerror", error => errors.push(error.message));
     await page.route("**/*", route => {
         const url = new URL(route.request().url());

@@ -24,25 +24,30 @@ async function ready(page) {
     await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
 }
 async function setup(t, init, sourceRecords = records) {
-    const cleanups = [];
-    const { context } = await privateFixture({ after: action => cleanups.push(action) }, sourceRecords);
-    const before = await loadBoardState(context);
-    const source = await readFile(path.join(context.dataDir, "private-evidence", before.evidenceFile));
-    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
-    const browser = await chromium.launch({ headless: true });
-    const profile = await browser.newContext({ timezoneId: "America/Los_Angeles", locale: "en-US", viewport: { width: 1466, height: 1000 }, reducedMotion: "reduce" });
-    if (init) await profile.addInitScript(init);
-    const page = await profile.newPage(), requests = [], errors = [];
-    page.on("request", r => { if (r.url().includes("/api/")) requests.push({ path: new URL(r.url()).pathname, input: r.postDataJSON() }); });
-    page.on("pageerror", e => errors.push(e.message));
+    const cleanups = [], requests = [], errors = [];
+    let context, before, source, runtime, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
     t.after(async () => {
         try {
-            await browser.close(); await runtime.close();
-            assert.deepEqual(await readFile(path.join(context.dataDir, "private-evidence", before.evidenceFile)), source);
-            assert.deepEqual(errors, []);
-            assert.ok(!requests.some(r => /collection\/(configure|enabled|now)|\/export$|\/record$/.test(r.path)));
+            await browser?.close(); await runtime?.close();
+            if (registered) {
+                assert.deepEqual(await readFile(path.join(context.dataDir, "private-evidence", before.evidenceFile)), source);
+                assert.deepEqual(errors, []);
+                assert.ok(!requests.some(r => /collection\/(configure|enabled|now)|\/export$|\/record$/.test(r.path)));
+            }
         } finally { for (const cleanup of cleanups) await cleanup(); }
     });
+    ({ context } = await privateFixture({ after: action => cleanups.push(action) }, sourceRecords));
+    before = await loadBoardState(context);
+    source = await readFile(path.join(context.dataDir, "private-evidence", before.evidenceFile));
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
+    browser = await chromium.launch({ headless: true });
+    const profile = await browser.newContext({ timezoneId: "America/Los_Angeles", locale: "en-US", viewport: { width: 1466, height: 1000 }, reducedMotion: "reduce" });
+    if (init) await profile.addInitScript(init);
+    const page = await profile.newPage();
+    page.on("request", r => { if (r.url().includes("/api/")) requests.push({ path: new URL(r.url()).pathname, input: r.postDataJSON() }); });
+    page.on("pageerror", e => errors.push(e.message));
+    registered = true;
     await page.goto(runtime.url + "#home?bucket=day");
     await ready(page);
     return { page, profile, runtime, context, requests, before };

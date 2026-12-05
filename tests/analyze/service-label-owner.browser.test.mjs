@@ -16,18 +16,22 @@ test("non-tool records with unrecognized targets do not inherit the tool call’
     }));
     record.httpRecords = [record.httpRecords[0]];
     record.httpRecords[0].responsePath = { path: "/unrecognized/target", query: [] };
-    const cleanup = [], { context } = await privateFixture({ after: action => cleanup.push(action) }, [record]);
-    const before = await loadBoardState(context);
-    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false },
-        evaluation: { evaluatorFactory() { throw Error("No providers in label-owner proof."); },
-            readSource() { throw Error("No source reads in label-owner proof."); } } });
-    const browser = await chromium.launch();
-    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, timezoneId: "UTC" });
+    const cleanup = [];
+    let context, before, runtime, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
     t.after(async () => {
         try {
-            await browser.close(); await runtime.close(); assert.deepEqual(await loadBoardState(context), before);
+            await browser?.close(); await runtime?.close(); if (registered) assert.deepEqual(await loadBoardState(context), before);
         } finally { for (const fn of cleanup) await fn(); }
     });
+    ({ context } = await privateFixture({ after: action => cleanup.push(action) }, [record]));
+    before = await loadBoardState(context);
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false },
+        evaluation: { evaluatorFactory() { throw Error("No providers in label-owner proof."); },
+            readSource() { throw Error("No source reads in label-owner proof."); } } });
+    browser = await chromium.launch();
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, timezoneId: "UTC" });
+    registered = true;
     await page.goto(runtime.url + "#request?" + new URLSearchParams({request: record.scenarioId}));
     await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
     const reader = page.locator("#requestContent");

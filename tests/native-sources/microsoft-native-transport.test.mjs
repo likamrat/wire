@@ -2863,9 +2863,8 @@ test(`normal native UI originals preserve the whole source contract: ${scenario}
         ownerLockPath: fixture.config.ownerLockPath }));
 
     const browser = await chromium.launch({ channel: "msedge", headless: true, chromiumSandbox: true });
-    const context = await browser.newContext({ offline: true });
-
     t.after(() => browser.close());
+    const context = await browser.newContext({ offline: true });
 
     if (!context.pages().length) await context.newPage();
     {

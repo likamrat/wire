@@ -15,9 +15,20 @@ const proofs = process.env.WIRE_FRONTEND_PROOFS;
 const ready = page => expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
 async function setup(t, frontend = "react", records = frontendRecords()) {
     const cleanup = [], errors = [], requests = [];
-    const app = await searchFixture({ after: work => cleanup.push(work) }, { records, reply: false, frontend });
-    const before = await loadBoardState(app.context);
-    const browser = await chromium.launch(process.env.WIRE_FRONTEND_BROWSER ? { channel: process.env.WIRE_FRONTEND_BROWSER } : {});
+    let app, before, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        await browser?.close();
+        try {
+            if (registered) {
+                assert.deepEqual(await loadBoardState(app.context), before);
+                assert.deepEqual(errors, []);
+            }
+        } finally { for (const work of cleanup.reverse()) await work(); }
+    });
+    app = await searchFixture({ after: work => cleanup.push(work) }, { records, reply: false, frontend });
+    before = await loadBoardState(app.context);
+    browser = await chromium.launch(process.env.WIRE_FRONTEND_BROWSER ? { channel: process.env.WIRE_FRONTEND_BROWSER } : {});
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, timezoneId: "UTC", reducedMotion: "no-preference" });
     page.setDefaultTimeout(10000);
     page.on("pageerror", error => errors.push(error.message));
@@ -36,13 +47,7 @@ async function setup(t, frontend = "react", records = frontendRecords()) {
         requests.push(url.pathname);
         return route.continue();
     });
-    t.after(async () => {
-        await browser.close();
-        try {
-            assert.deepEqual(await loadBoardState(app.context), before);
-            assert.deepEqual(errors, []);
-        } finally { for (const work of cleanup.reverse()) await work(); }
-    });
+    registered = true;
     await page.goto(app.runtime.url + "#analyze?range=custom&from=2026-11-10&to=2026-11-16");
     await ready(page);
     await expect(page.locator("#activityList .card-glance-open")).toHaveCount(8);

@@ -35,14 +35,25 @@ async function settled(page) {
 }
 
 async function setup(t, records, { frozen = false } = {}) {
-    const cleanup = [];
-    const app = await searchFixture({ after: action => cleanup.push(action) }, { records, formats: frozen ? ["html"] : [], reply: false, frontend: "react" });
-    const before = await loadBoardState(app.context);
-    const frozenFiles = new Map();
+    const cleanup = [], frozenFiles = new Map(), errors = [], denied = [];
+    let app, before, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        try {
+            await browser?.close();
+            if (registered) {
+                const after = await loadBoardState(app.context);
+                for (const key of ["evidence", "cards", "exports", "personalEvaluation"]) assert.deepEqual(after[key], before[key], key);
+                for (const [file, bytes] of frozenFiles) assert.deepEqual(await readFile(file), bytes, "Frozen report unchanged");
+                assert.deepEqual(errors, []); assert.deepEqual(denied, []);
+            }
+        } finally { for (const action of cleanup) await action(); }
+    });
+    app = await searchFixture({ after: action => cleanup.push(action) }, { records, formats: frozen ? ["html"] : [], reply: false, frontend: "react" });
+    before = await loadBoardState(app.context);
     for (const bundle of app.bundles) for (const file of Object.values(bundle.files)) frozenFiles.set(file, await readFile(file));
-    const browser = await chromium.launch();
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, reducedMotion: "reduce" });
-    const errors = [], denied = [];
     page.setDefaultTimeout(10000);
     page.on("pageerror", error => errors.push(error.message));
     await page.route("**/*", async route => {
@@ -63,15 +74,7 @@ async function setup(t, records, { frozen = false } = {}) {
             async writeText(text) { window.promptCopies.push(text); },
         } });
     });
-    t.after(async () => {
-        try {
-            await browser.close();
-            const after = await loadBoardState(app.context);
-            for (const key of ["evidence", "cards", "exports", "personalEvaluation"]) assert.deepEqual(after[key], before[key], key);
-            for (const [file, bytes] of frozenFiles) assert.deepEqual(await readFile(file), bytes, "Frozen report unchanged");
-            assert.deepEqual(errors, []); assert.deepEqual(denied, []);
-        } finally { for (const action of cleanup) await action(); }
-    });
+    registered = true;
     await page.goto(app.runtime.url);
     await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
     await settled(page);

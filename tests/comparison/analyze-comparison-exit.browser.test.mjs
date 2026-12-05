@@ -14,12 +14,23 @@ async function setup(t) {
     const cleanup = [], { records } = periodFixture();
     const { context } = await privateFixture({ after: action => cleanup.push(action) }, records);
     const before = await loadBoardState(context);
-    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
-    const browser = await chromium.launch(), profile = await browser.newContext({
+    const denied = [], errors = [];
+    let runtime, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        try {
+            await browser?.close(); await runtime?.close();
+            if (registered) {
+                assert.deepEqual(errors, []); assert.deepEqual(denied, []);
+                assert.deepEqual(await loadBoardState(context), before);
+            }
+        } finally { for (const action of cleanup) await action(); }
+    });
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
+    browser = await chromium.launch(); const profile = await browser.newContext({
         viewport: { width: 1440, height: 1000 }, timezoneId: "America/New_York", reducedMotion: "reduce",
     });
     const page = await profile.newPage();
-    const denied = [], errors = [];
     let snapshot;
     await page.context().route("**/*", route => {
         const request = route.request(), url = new URL(request.url());
@@ -33,13 +44,7 @@ async function setup(t) {
     page.on("response", async response => {
         if (response.ok() && response.url().endsWith("/api/snapshot")) snapshot = await response.json();
     });
-    t.after(async () => {
-        try {
-            await browser.close(); await runtime.close();
-            assert.deepEqual(errors, []); assert.deepEqual(denied, []);
-            assert.deepEqual(await loadBoardState(context), before);
-        } finally { for (const action of cleanup) await action(); }
-    });
+    registered = true;
     await page.goto(runtime.url + "#analyze?range=custom&from=2026-03-07&to=2026-03-07&services=Files&includeMissingService=true");
     await ready(page); await restoreLegacySearch(page, periodQuery);
     const originalIds = snapshot.analytics.rows.map(row => row.id).sort();

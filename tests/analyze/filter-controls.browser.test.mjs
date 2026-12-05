@@ -14,10 +14,14 @@ const ready = async page => {
 };
 
 test("shared filters preserve exact service cohorts, drafts, history, report membership and readable controls", { timeout: 90000 }, async t => {
-    const app = await authorFilterFixture(t, { serviceCases: true }), browser = await chromium.launch();
+    const app = await authorFilterFixture(t, { serviceCases: true });
+    const errors = [], denied = [], requests = [], observations = [];
+    let browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    app.closeClient(async () => { await browser?.close(); if (registered) { assert.deepEqual(errors, []); assert.deepEqual(denied, []); } });
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1200, height: 1000 }, timezoneId: "UTC", reducedMotion: "reduce" });
     page.setDefaultTimeout(10000);
-    const errors = [], denied = [], requests = [], observations = [];
     let snapshot;
     page.on("pageerror", error => errors.push(error.message));
     await page.route("**/*", route => {
@@ -32,7 +36,7 @@ test("shared filters preserve exact service cohorts, drafts, history, report mem
     page.on("response", async response => {
         if (response.ok() && response.url().endsWith("/api/snapshot")) snapshot = await response.json();
     });
-    app.closeClient(async () => { await browser.close(); assert.deepEqual(errors, []); assert.deepEqual(denied, []); });
+    registered = true;
     await page.goto(app.runtime.url); await ready(page);
     const all = snapshot.analytics.rows;
     assert.equal(all.length, 15);

@@ -13,9 +13,11 @@ test("anonymous local records are qualified in deletion preview, not presented a
     const record = fixture("anonymous-preview");
     record.toolCalls = [{ tool: "unknown", startedAt: "2026-10-01T00:00:00.000Z", requestArgs: { method: "GET", path: "/synthetic" } }];
     const { context } = await privateFixture(t, [record]);
-    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
-    const browser = await chromium.launch();
-    t.after(async () => { await browser.close(); await runtime.close(); });
+    let runtime, browser;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); await runtime?.close(); });
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1200, height: 1000 }, reducedMotion: "reduce" });
     await page.goto(runtime.url);
     await page.locator("#workspace[aria-busy=false]").waitFor();
@@ -45,12 +47,15 @@ async function setup(t, { frontend, savedReport = false } = {}) {
     const saved = (await loadBoardState(context)).exports;
     const savedFiles = await Promise.all(saved.flatMap(bundle => Object.values(bundle.files))
         .map(async file => [file, await readFile(file)]));
-    const runtime = await startServer(context, exports, { port: 0, frontend, collector: { timers: false } });
-    const browser = await chromium.launch();
-    const page = await browser.newPage({ viewport: { width: 1200, height: 1000 }, timezoneId: "UTC", reducedMotion: "reduce" });
     const errors = [];
+    let runtime, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); await runtime?.close(); if (registered) { assert.deepEqual(errors, []); } });
+    runtime = await startServer(context, exports, { port: 0, frontend, collector: { timers: false } });
+    browser = await chromium.launch();
+    const page = await browser.newPage({ viewport: { width: 1200, height: 1000 }, timezoneId: "UTC", reducedMotion: "reduce" });
     page.on("pageerror", error => errors.push(error.message));
-    t.after(async () => { await browser.close(); await runtime.close(); assert.deepEqual(errors, []); });
+    registered = true;
     await page.goto(runtime.url);
     await page.locator("#workspace[aria-busy=false]").waitFor();
     return { page, context, runtime, browser, async preservedSaved() {
@@ -355,9 +360,11 @@ test("a source choice previews and deletes only that source's records, with the 
         return record;
     });
     const { context } = await privateFixture(t, records);
-    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
-    const browser = await chromium.launch();
-    t.after(async () => { await browser.close(); await runtime.close(); });
+    let runtime, browser;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); await runtime?.close(); });
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1200, height: 1000 }, timezoneId: "UTC", reducedMotion: "reduce" });
     await page.goto(runtime.url);
     await page.locator("#workspace[aria-busy=false]").waitFor();

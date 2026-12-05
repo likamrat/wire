@@ -287,20 +287,26 @@ test("the selected identity paints correctly in the header, compact rail, drawer
     const record = fixture("magenta-brand");
     record.capturedAt = new Date().toISOString();
     record.toolCalls[0].startedAt = record.capturedAt;
-    const cleanup = [], { context } = await privateFixture({ after: work => cleanup.push(work) }, [record]);
-    const before = await loadBoardState(context);
-    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
-    const browser = await chromium.launch();
+    const cleanup = [];
+    let context, before, runtime, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
     t.after(async () => {
-        try { await browser.close(); }
+        try { await browser?.close(); }
         finally {
             try {
-                await runtime.close();
-                const after = await loadBoardState(context);
-                for (const key of ["cards", "evidence", "exports"]) assert.deepEqual(after[key], before[key]);
+                await runtime?.close();
+                if (registered) {
+                    const after = await loadBoardState(context);
+                    for (const key of ["cards", "evidence", "exports"]) assert.deepEqual(after[key], before[key]);
+                }
             } finally { for (const work of cleanup) await work(); }
         }
     });
+    ({ context } = await privateFixture({ after: work => cleanup.push(work) }, [record]));
+    before = await loadBoardState(context);
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
+    browser = await chromium.launch();
+    registered = true;
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, colorScheme: "dark" });
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));

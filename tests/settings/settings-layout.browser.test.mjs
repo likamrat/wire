@@ -14,23 +14,28 @@ async function ready(page) {
 }
 async function setup(t, init) {
     const cleanups = [];
-    const { context } = await privateFixture({ after: fn => cleanups.push(fn) });
-    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
-    const browser = await chromium.launch();
+    const errors = [], mutations = [];
+    let context, runtime, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        await browser?.close(); await runtime?.close();
+        for (const cleanup of cleanups) await cleanup();
+        if (registered) {
+            assert.deepEqual(errors, []);
+            assert.deepEqual(mutations, [], "Layout proof never approves, collects, prepares or exports");
+        }
+    });
+    ({ context } = await privateFixture({ after: fn => cleanups.push(fn) }));
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1466, height: 1100 }, timezoneId: "America/Los_Angeles", reducedMotion: "reduce" });
     page.setDefaultTimeout(10000);
     if (init) await page.addInitScript(init);
-    const errors = [], mutations = [];
     page.on("pageerror", error => errors.push(error.message));
     page.on("request", request => {
         if (/\/api\/(?:collection\/(?:configure|enabled|now)|export|preview|record|privacy-review)$/.test(new URL(request.url()).pathname)) mutations.push(request.url());
     });
-    t.after(async () => {
-        await browser.close(); await runtime.close();
-        for (const cleanup of cleanups) await cleanup();
-        assert.deepEqual(errors, []);
-        assert.deepEqual(mutations, [], "Layout proof never approves, collects, prepares or exports");
-    });
+    registered = true;
     await page.goto(runtime.url + "#settings?section=regional"); await ready(page);
     if (proofs) await mkdir(proofs, { recursive: true });
     return { page, runtime };

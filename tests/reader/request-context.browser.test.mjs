@@ -47,14 +47,25 @@ async function ready(page) {
     await openActivitySessions(page);
 }
 async function setup(t, source = records()) {
-    const cleanup = [];
-    const { context: store } = await privateFixture({ after: action => cleanup.push(action) }, source);
-    const stateName = (await readdir(store.dataDir)).find(name => name.endsWith(".state.json"));
-    const before = await readFile(path.join(store.dataDir, stateName));
-    const runtime = await startServer(store, createExportController(store), { port: 0, collector: { timers: false } });
-    const browser = await chromium.launch();
+    const cleanup = [], errors = [], posts = [];
+    let store, stateName, before, runtime, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        try {
+            await browser?.close(); await runtime?.close();
+            if (registered) {
+                assert.deepEqual(await readFile(path.join(store.dataDir, stateName)), before);
+                assert.deepEqual(errors, []);
+                assert.ok(posts.every(url => ["/api/snapshot", "/api/assessment/detail", "/api/assessment/overview"].includes(url)), "Context navigation is read-only");
+            }
+        } finally { for (const action of cleanup) await action(); }
+    });
+    ({ context: store } = await privateFixture({ after: action => cleanup.push(action) }, source));
+    stateName = (await readdir(store.dataDir)).find(name => name.endsWith(".state.json"));
+    before = await readFile(path.join(store.dataDir, stateName));
+    runtime = await startServer(store, createExportController(store), { port: 0, collector: { timers: false } });
+    browser = await chromium.launch();
     const context = await browser.newContext({ viewport: { width: 1200, height: 1000 }, locale: "en-US", timezoneId: "America/Los_Angeles", reducedMotion: "reduce" });
-    const errors = [], posts = [];
     context.on("page", page => {
         page.setDefaultTimeout(8000);
         page.on("pageerror", error => errors.push(error.message));
@@ -64,14 +75,7 @@ async function setup(t, source = records()) {
         readText() { throw new Error("No clipboard reads permitted in context proof."); },
         writeText() { throw new Error("No clipboard writes permitted in context proof."); },
     } }));
-    t.after(async () => {
-        try {
-            await browser.close(); await runtime.close();
-            assert.deepEqual(await readFile(path.join(store.dataDir, stateName)), before);
-            assert.deepEqual(errors, []);
-            assert.ok(posts.every(url => ["/api/snapshot", "/api/assessment/detail", "/api/assessment/overview"].includes(url)), "Context navigation is read-only");
-        } finally { for (const action of cleanup) await action(); }
-    });
+    registered = true;
     return { context, url: runtime.url, posts };
 }
 const mixedCard = page => page.locator("#activityList .request-row").filter({ hasText: "MIXED_PRIVATE" });

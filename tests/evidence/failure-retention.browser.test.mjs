@@ -225,17 +225,21 @@ test("supported failure families keep their operation, recorded reason and hones
     const retained = source.map(event => retainEvent(event, { credentialExclusions: 0 }));
     const records = extractScenarios(retained, { sessionId: randomUUID() }, source[0].timestamp, source.at(-1).timestamp).scenarios;
     delete records[0].toolCalls.find(call => call.toolCallId === "legacy").failureEvidence;
-    const cleanup = [], { context } = await privateFixture({ after: fn => cleanup.push(fn) }, records);
+    const cleanup = [];
+    let runtime, browser;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); await runtime?.close(); for (const fn of cleanup) await fn(); });
+    const { context } = await privateFixture({ after: fn => cleanup.push(fn) }, records);
     const controller = createExportController(context), before = await loadBoardState(context);
-    const runtime = await startServer(context, controller, { port: 0, collector: { timers: false } });
-    const browser = await chromium.launch(), page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, reducedMotion: "reduce" });
+    runtime = await startServer(context, controller, { port: 0, collector: { timers: false } });
+    browser = await chromium.launch();
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, reducedMotion: "reduce" });
     const errors = [], external = [];
     page.on("pageerror", error => errors.push(error.message));
     await page.route("**/*", route => {
         if (new URL(route.request().url()).origin !== new URL(runtime.url).origin) { external.push(route.request().url()); return route.abort(); }
         return route.continue();
     });
-    t.after(async () => { await browser.close(); await runtime.close(); for (const fn of cleanup) await fn(); });
     await page.goto(runtime.url);
     await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
     const card = page.locator("#activityList article");

@@ -38,13 +38,24 @@ function records() {
 }
 
 async function setup(t) {
-    const cleanup = [], data = records();
-    const { context } = await privateFixture({ after: action => cleanup.push(action) }, data);
-    const before = await loadBoardState(context), errors = [], denied = [];
-    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false },
+    const cleanup = [], data = records(), errors = [], denied = [];
+    let context, before, runtime, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        try {
+            await browser?.close(); await runtime?.close();
+            if (registered) {
+                assert.deepEqual(await loadBoardState(context), before);
+                assert.deepEqual(errors, []); assert.deepEqual(denied, []);
+            }
+        } finally { for (const action of cleanup) await action(); }
+    });
+    ({ context } = await privateFixture({ after: action => cleanup.push(action) }, data));
+    before = await loadBoardState(context);
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false },
         evaluation: { evaluatorFactory() { throw Error("No providers in metadata cleanup proof."); },
             readSource() { throw Error("No source reads in metadata cleanup proof."); } } });
-    const browser = await chromium.launch();
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, timezoneId: "UTC" });
     page.on("pageerror", error => errors.push(error.message));
     await page.context().route("**/*", route => {
@@ -58,13 +69,7 @@ async function setup(t) {
     await page.context().addInitScript(() => Object.defineProperty(navigator, "clipboard", { value: {
         async writeText(text) { window.syntheticCopiedText = text; },
     } }));
-    t.after(async () => {
-        try {
-            await browser.close(); await runtime.close();
-            assert.deepEqual(await loadBoardState(context), before);
-            assert.deepEqual(errors, []); assert.deepEqual(denied, []);
-        } finally { for (const action of cleanup) await action(); }
-    });
+    registered = true;
     await page.goto(runtime.url + "#analyze"); await ready(page); await settle(page);
     return { page, data, runtime };
 }

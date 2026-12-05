@@ -14,10 +14,13 @@ async function capture(page, name) {
 }
 
 async function fixture(t) {
-    const f = await recollectionFixture(t), browser = await chromium.launch();
+    const f = await recollectionFixture(t), errors = [], writes = [];
+    let browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    f.closeClient(async () => { await browser?.close(); if (registered) { assert.deepEqual(errors, []); } });
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, reducedMotion: "reduce" });
     page.setDefaultTimeout(5000);
-    const errors = [], writes = [];
     page.on("pageerror", error => errors.push(error.message));
     page.on("request", request => {
         if (/\/api\/(?:collection\/(?:now|configure|enabled)|recollection\/(?:preview|confirm))$/.test(request.url())) {
@@ -26,7 +29,7 @@ async function fixture(t) {
     });
     await page.route("**/*", route => new URL(route.request().url()).origin === new URL(f.runtime.url).origin
         ? route.continue() : route.abort("blockedbyclient"));
-    f.closeClient(async () => { await browser.close(); assert.deepEqual(errors, []); });
+    registered = true;
     await page.goto(f.runtime.url); await page.locator("#workspace[aria-busy=false]").waitFor();
     return { f, page, writes };
 }

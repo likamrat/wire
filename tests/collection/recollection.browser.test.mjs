@@ -43,12 +43,15 @@ async function setup(t) {
     const deletion = createDeletionController(f.context);
     const all = await deletion.preview("fixture", { scope: "all", timeContext: { timeZone: "UTC", locale: "en-US" } });
     await deletion.confirm("fixture", { operationId: all.operationId, confirmed: true });
-    const browser = await chromium.launch();
+    const errors = [];
+    let browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    f.closeClient(async () => { await browser?.close(); if (registered) { assert.deepEqual(errors, []); } });
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1200, height: 1000 }, timezoneId: "UTC", reducedMotion: "reduce" });
     page.setDefaultTimeout(7000);
-    const errors = [];
     page.on("pageerror", error => errors.push(error.message));
-    f.closeClient(async () => { await browser.close(); assert.deepEqual(errors, []); });
+    registered = true;
     await page.goto(f.runtime.url);
     await page.locator("#workspace[aria-busy=false]").waitFor();
     await navigateMain(page, "settings"); await navigateSettings(page, "data");
@@ -344,12 +347,15 @@ test("a source choice narrows the chats to read again, keeping a CLI chat with t
     const deletion = createDeletionController(f.context);
     const all = await deletion.preview("fixture", { scope: "all", timeContext: { timeZone: "UTC", locale: "en-US" } });
     await deletion.confirm("fixture", { operationId: all.operationId, confirmed: true });
-    const browser = await chromium.launch();
+    const errors = [];
+    let browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    f.closeClient(async () => { await browser?.close(); if (registered) { assert.deepEqual(errors, []); } });
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1200, height: 1000 }, timezoneId: "UTC", reducedMotion: "reduce" });
     page.setDefaultTimeout(7000);
-    const errors = [];
     page.on("pageerror", error => errors.push(error.message));
-    f.closeClient(async () => { await browser.close(); assert.deepEqual(errors, []); });
+    registered = true;
     await page.goto(f.runtime.url);
     await page.locator("#workspace[aria-busy=false]").waitFor();
     await navigateMain(page, "settings"); await navigateSettings(page, "data");

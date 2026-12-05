@@ -35,9 +35,11 @@ test("saved report names remain actionable while details close and altered HTML 
     const bundle = await save(controller, context, ["html", "json"], "none",
         "Planning activity and release readiness: weekly evidence review for the next handoff");
     await save(controller, context);
-    const runtime = await startServer(context, controller, { port: 0, collector: { timers: false } });
-    const browser = await chromium.launch({ headless: true });
-    t.after(async () => { await browser.close(); await runtime.close(); });
+    let runtime, browser;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); await runtime?.close(); });
+    runtime = await startServer(context, controller, { port: 0, collector: { timers: false } });
+    browser = await chromium.launch({ headless: true });
     const page = await browser.newPage(), calls = [];
     page.on("request", request => {
         if (request.method() === "POST") calls.push(new URL(request.url()).pathname);
@@ -77,9 +79,11 @@ test("saved files preview every format and switch without changing bytes or down
     await updateBoardState(context, state => { delete state.exports.find(entry => entry.bundleId === bundles[4].bundleId).formats; });
     const savedBytes = new Map();
     for (const bundle of bundles) for (const file of Object.values(bundle.files)) savedBytes.set(file, await readFile(file));
-    const runtime = await startServer(context, controller, { port: 0, collector: { timers: false } });
-    const browser = await chromium.launch({ headless: true });
-    t.after(async () => { await browser.close(); await runtime.close(); });
+    let runtime, browser;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); await runtime?.close(); });
+    runtime = await startServer(context, controller, { port: 0, collector: { timers: false } });
+    browser = await chromium.launch({ headless: true });
     const page = await browser.newPage(), calls = [], downloads = [], foreign = [];
     await page.route("**/*", route => {
         if (new URL(route.request().url()).origin !== new URL(runtime.url).origin) {
@@ -331,9 +335,11 @@ test("activity, period and comparison reports preview and download their actual 
         { title: "Planning comparison - invented example", formats, timeContext });
     const savedComparison = comparison.bundle;
     const before = JSON.stringify(await loadBoardState(context));
-    const runtime = await startServer(context, controller, { port: 0, collector: { timers: false } });
-    const browser = await chromium.launch();
-    t.after(async () => { await browser.close(); await runtime.close(); });
+    let runtime, browser;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); await runtime?.close(); });
+    runtime = await startServer(context, controller, { port: 0, collector: { timers: false } });
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1600, height: 1000 }, reducedMotion: "reduce" });
     const errors = [], foreign = [];
     page.on("pageerror", error => errors.push(error.message));
@@ -589,9 +595,11 @@ test("a legacy report opens or downloads directly from its warned sidebar withou
     const { entry, content } = await legacyReport(context);
     const { title } = entry, file = entry.files["product-report.html"], original = content["product-report.html"];
     const before = JSON.stringify(await loadBoardState(context));
-    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
-    const browser = await chromium.launch({ headless: true });
-    t.after(async () => { await browser.close(); await runtime.close(); });
+    let runtime, browser;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); await runtime?.close(); });
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
+    browser = await chromium.launch({ headless: true });
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, reducedMotion: "reduce" });
     page.setDefaultTimeout(5000);
     const reads = [];
@@ -727,9 +735,11 @@ test("legacy original HTML is inert and late original reads cannot survive Back 
     await writeFile(entry.files["product-report.html"], html); await writeFile(metadataFile, metadata);
     await writeFile(entry.files["product-report.md"], markdown);
     await writeFile(entry.files["product-report.json"], json);
-    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
-    const browser = await chromium.launch({ headless: true });
-    t.after(async () => { await browser.close(); await runtime.close(); });
+    let runtime, browser;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); await runtime?.close(); });
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
+    browser = await chromium.launch({ headless: true });
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, reducedMotion: "reduce" });
     page.setDefaultTimeout(5000);
     const external = [], errors = [];
@@ -859,8 +869,10 @@ test("saved HTML open is capability-gated, inert, draft-preserving and fences cl
     await writeFile(manifestPath, manifestBytes);
     await updateBoardState(context, state => { state.exports.find(entry => entry.bundleId === first.bundleId).manifestHash = reportHash(manifestBytes); });
     const frozen = await Promise.all(Object.values(first.files).map(file => readFile(file)));
-    const runtime = await startServer(context, exports, { port: 0, collector: { timers: false } }), browser = await chromium.launch();
-    t.after(async () => { await browser.close(); await runtime.close(); });
+    let runtime, browser;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); await runtime?.close(); });
+    runtime = await startServer(context, exports, { port: 0, collector: { timers: false } }), browser = await chromium.launch();
     const origin = runtime.url.slice(0, -1);
     const rejected = await fetch(origin + "/api/report/open", { method: "POST", headers: { Origin: origin, "Content-Type": "application/json" }, body: JSON.stringify({ bundleId: first.bundleId }) });
     assert.equal(rejected.status, 403);

@@ -20,14 +20,27 @@ async function captureState(page, name) {
 }
 
 async function setup(t, { textSearch = false, records } = {}) {
-    const cleanups = [];
-    const app = textSearch ? await searchFixture({ after: action => cleanups.push(action) }, { records })
+    const cleanups = [], errors = [], denied = [], requests = [];
+    let app, before, browser, registered = false;
+    const close = async () => {
+        await browser?.close();
+        if (registered) {
+            assert.deepEqual(errors, []); assert.deepEqual(denied, []);
+            if (before) {
+                const after = await loadBoardState(app.context);
+                for (const key of ["evidence", "cards", "exports", "personalEvaluation"]) assert.deepEqual(after[key], before[key], key);
+            }
+        }
+    };
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    if (textSearch) t.after(async () => { try { await close(); } finally { for (const cleanup of cleanups) await cleanup(); } });
+    app = textSearch ? await searchFixture({ after: action => cleanups.push(action) }, { records })
         : await authorFilterFixture(t);
-    const before = textSearch ? await loadBoardState(app.context) : null;
-    const browser = await chromium.launch();
+    if (!textSearch) app.closeClient(close);
+    before = textSearch ? await loadBoardState(app.context) : null;
+    browser = await chromium.launch();
     const browserContext = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
     const page = await browserContext.newPage();
-    const errors = [], denied = [], requests = [];
     let snapshots = 0;
     page.on("pageerror", error => errors.push(error.message));
     page.context().on("page", other => other.on("pageerror", error => errors.push(error.message)));
@@ -43,16 +56,7 @@ async function setup(t, { textSearch = false, records } = {}) {
         requests.push({ page: request.isNavigationRequest() ? null : request.frame().page(), path: url.pathname });
         return route.continue();
     });
-    const close = async () => {
-        await browser.close();
-        assert.deepEqual(errors, []); assert.deepEqual(denied, []);
-        if (before) {
-            const after = await loadBoardState(app.context);
-            for (const key of ["evidence", "cards", "exports", "personalEvaluation"]) assert.deepEqual(after[key], before[key], key);
-        }
-    };
-    if (textSearch) t.after(async () => { try { await close(); } finally { for (const cleanup of cleanups) await cleanup(); } });
-    else app.closeClient(close);
+    registered = true;
     await page.goto(app.runtime.url);
     await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
     return { app, page, requests, snapshots: () => snapshots };

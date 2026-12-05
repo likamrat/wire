@@ -20,29 +20,33 @@ async function setup(t) {
     const row = fixture("navigation-links");
     row.sourceSessionName = "Synthetic navigation chat";
     row.toolCalls[0].startedAt = "2026-09-30T12:00:00Z";
-    const cleanup = [];
-    const { context } = await privateFixture({ after: action => cleanup.push(action) }, [row]);
-    const before = await loadBoardState(context);
-    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
-    const browser = await chromium.launch();
-    const page = await browser.newPage({ viewport: { width: 1200, height: 1000 }, reducedMotion: "reduce" });
-    const errors = [], requests = [];
-    page.on("pageerror", error => errors.push(error.message));
-    page.on("request", request => requests.push({ url: request.url(), method: request.method() }));
+    const cleanup = [], errors = [], requests = [];
+    let context, before, runtime, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
     t.after(async () => {
-        await browser.close();
-        await runtime.close();
+        await browser?.close();
+        await runtime?.close();
         try {
-            const after = await loadBoardState(context);
-            for (const key of ["cards", "evidence", "exports", "pseudonymKey"]) assert.deepEqual(after[key], before[key], key);
-            assert.deepEqual(errors, []);
-            assert.ok(requests.every(request => new URL(request.url).origin === new URL(runtime.url).origin), "No external requests");
-            assert.ok(requests.filter(request => request.method === "POST").every(request =>
-                ["/api/connect", "/api/snapshot", "/api/collection/status", "/api/assessment/detail", "/api/assessment/overview",
-                    "/api/report-artifacts/list", "/api/evaluation/automatic/summary"]
-                    .includes(new URL(request.url).pathname)), "Navigation is read-only");
+            if (registered) {
+                const after = await loadBoardState(context);
+                for (const key of ["cards", "evidence", "exports", "pseudonymKey"]) assert.deepEqual(after[key], before[key], key);
+                assert.deepEqual(errors, []);
+                assert.ok(requests.every(request => new URL(request.url).origin === new URL(runtime.url).origin), "No external requests");
+                assert.ok(requests.filter(request => request.method === "POST").every(request =>
+                    ["/api/connect", "/api/snapshot", "/api/collection/status", "/api/assessment/detail", "/api/assessment/overview",
+                        "/api/report-artifacts/list", "/api/evaluation/automatic/summary"]
+                        .includes(new URL(request.url).pathname)), "Navigation is read-only");
+            }
         } finally { for (const action of cleanup) await action(); }
     });
+    ({ context } = await privateFixture({ after: action => cleanup.push(action) }, [row]));
+    before = await loadBoardState(context);
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
+    browser = await chromium.launch();
+    const page = await browser.newPage({ viewport: { width: 1200, height: 1000 }, reducedMotion: "reduce" });
+    page.on("pageerror", error => errors.push(error.message));
+    page.on("request", request => requests.push({ url: request.url(), method: request.method() }));
+    registered = true;
     await page.goto(runtime.url + "#home?" + slice);
     await ready(page);
     return { page, runtime };
@@ -116,11 +120,12 @@ test("the current symbol and lettering form one native Analyze link in either th
 test("new human HTML reports retain native section links without underlines", { timeout: 30000 }, async () => {
     const row = fixture("link-report"), before = structuredClone(row);
     const bundle = await buildSanitizedBundle([row], "a".repeat(64), { promptMode: "none", formats: ["html", "json"] });
-    const browser = await chromium.launch(), page = await browser.newPage();
-    const requests = [], errors = [];
-    await page.route("**/*", route => { requests.push(route.request().url()); return route.abort(); });
-    page.on("pageerror", error => errors.push(error.message));
+    const browser = await chromium.launch();
     try {
+        const page = await browser.newPage();
+        const requests = [], errors = [];
+        await page.route("**/*", route => { requests.push(route.request().url()); return route.abort(); });
+        page.on("pageerror", error => errors.push(error.message));
         await page.setContent(bundle.files["product-report.html"]);
         for (const width of [1200, 375]) {
             await page.setViewportSize({ width, height: 1000 });

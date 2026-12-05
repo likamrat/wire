@@ -41,22 +41,27 @@ async function setup(t) {
         }));
         return record;
     });
-    const cleanup = [];
-    const { context } = await privateFixture({ after: action => cleanup.push(action) }, records);
-    const before = await loadBoardState(context), errors = [], denied = [];
-    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false },
+    const cleanup = [], errors = [], denied = [];
+    let context, before, runtime, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        try {
+            await browser?.close(); await runtime?.close();
+            if (registered) {
+                assert.deepEqual(await loadBoardState(context), before);
+                assert.deepEqual(errors, []); assert.deepEqual(denied, []);
+            }
+        } finally { for (const action of cleanup) await action(); }
+    });
+    ({ context } = await privateFixture({ after: action => cleanup.push(action) }, records));
+    before = await loadBoardState(context);
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false },
         evaluation: {
             evaluatorFactory() { throw Error("No providers in category alignment proof."); },
             readSource() { throw Error("No source-history reads in category alignment proof."); },
         } });
-    const browser = await chromium.launch();
-    t.after(async () => {
-        try {
-            await browser.close(); await runtime.close();
-            assert.deepEqual(await loadBoardState(context), before);
-            assert.deepEqual(errors, []); assert.deepEqual(denied, []);
-        } finally { for (const action of cleanup) await action(); }
-    });
+    browser = await chromium.launch();
+    registered = true;
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, timezoneId: "UTC", reducedMotion: "reduce" });
     page.on("pageerror", error => errors.push(error.message));
     await page.context().route("**/*", route => {

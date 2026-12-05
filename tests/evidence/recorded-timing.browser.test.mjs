@@ -48,13 +48,25 @@ const ready = page => expect(page.locator("#workspace")).toHaveAttribute("aria-b
 const rowFor = (page, name = "ALPHA") => page.locator("#activityList .request-row").filter({ hasText: `SYNTHETIC_TIMING_${name}` });
 async function setup(t) {
     const source = records(), cleanup = [], requests = [], errors = [], denied = [];
+    let server, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        try {
+            await browser?.close(); await server?.close();
+            if (registered) {
+                assert.deepEqual(errors, []); assert.deepEqual(denied, []);
+                assert.doesNotMatch(JSON.stringify(requests), /SYNTHETIC_TIMING/);
+            }
+        } finally { for (const action of cleanup) await action(); }
+    });
     const { context } = await privateFixture({ after: action => cleanup.push(action) }, source);
-    const server = await startServer(context, createExportController(context), { port: 0, collector: { timers: false },
+    server = await startServer(context, createExportController(context), { port: 0, collector: { timers: false },
         evaluation: {
             evaluatorFactory: async () => { denied.push("provider"); throw Error("No provider work in timing proof."); },
             readSource: async () => { denied.push("source"); throw Error("No source reads in timing proof."); },
         } });
-    const browser = await chromium.launch(), page = await browser.newPage({
+    browser = await chromium.launch();
+    const page = await browser.newPage({
         viewport: { width: 1200, height: 1000 }, reducedMotion: "reduce", timezoneId: "UTC", locale: "en-US",
     });
     page.setDefaultTimeout(8000);
@@ -69,13 +81,7 @@ async function setup(t) {
         return route.continue();
     });
     page.on("pageerror", error => errors.push(error.message));
-    t.after(async () => {
-        try {
-            await browser.close(); await server.close();
-            assert.deepEqual(errors, []); assert.deepEqual(denied, []);
-            assert.doesNotMatch(JSON.stringify(requests), /SYNTHETIC_TIMING/);
-        } finally { for (const action of cleanup) await action(); }
-    });
+    registered = true;
     await page.goto(server.url + "#analyze"); await ready(page);
     return { page, source, context, requests };
 }
@@ -168,8 +174,8 @@ test("Tool latency in newly rendered HTML Markdown and PDF keeps exact values an
     assert.equal(metric.boundary, "tool-start-to-completion");
     assert.equal(metric.value, 7);
     assert.deepEqual(metric.samples.map(sample => sample.value).sort((a, b) => a - b), [0, 7, 1200]);
-    const browser = await chromium.launch(), page = await browser.newPage({ javaScriptEnabled: false });
-    t.after(() => browser.close());
+    const browser = await chromium.launch(); t.after(() => browser.close());
+    const page = await browser.newPage({ javaScriptEnabled: false });
     const denied = [];
     await page.route("**/*", route => { denied.push(route.request().url()); return route.abort(); });
     await page.setContent(bundle.previewHtml);

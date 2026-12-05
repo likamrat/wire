@@ -23,9 +23,11 @@ test("a failed request's card and calls reader show WIRE's counted failure facts
     const records = [...chat("earlier", 9, [["workiq-ask", timeout]]),
         ...chat("run", 20, [["workiq-ask", timeout], ["workiq-ask"], ["workiq-retrieve"], ["workiq-retrieve"]])];
     const { context } = await privateFixture(t, records);
-    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
-    const browser = await chromium.launch();
-    t.after(async () => { await browser.close(); await runtime.close(); });
+    let runtime, browser;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); await runtime?.close(); });
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
+    browser = await chromium.launch();
     const page = await browser.newPage({ timezoneId: "UTC", reducedMotion: "reduce" });
     await page.goto(runtime.url);
     await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
@@ -43,9 +45,11 @@ test("a failure group's counted facts appear once in the reader, on its first ca
     const records = [...chat("earlier", 9, [["workiq-ask", timeout]]),
         ...chat("pair", 20, [["workiq-ask", timeout], ["workiq-ask", timeout], ["workiq-ask"]])];
     const { context } = await privateFixture(t, records);
-    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
-    const browser = await chromium.launch();
-    t.after(async () => { await browser.close(); await runtime.close(); });
+    let runtime, browser;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); await runtime?.close(); });
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
+    browser = await chromium.launch();
     const page = await browser.newPage({ timezoneId: "UTC", reducedMotion: "reduce" });
     await page.goto(runtime.url);
     await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
@@ -84,9 +88,11 @@ test("a failure its returned entries explain keeps WIRE's counted facts in the r
         return record;
     };
     const { context } = await privateFixture(t, [refused("earlier", 9, [false]), refused("run", 20, [false, true])]);
-    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
-    const browser = await chromium.launch();
-    t.after(async () => { await browser.close(); await runtime.close(); });
+    let runtime, browser;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); await runtime?.close(); });
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
+    browser = await chromium.launch();
     const page = await browser.newPage({ timezoneId: "UTC", reducedMotion: "reduce" });
     await page.goto(runtime.url);
     await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");

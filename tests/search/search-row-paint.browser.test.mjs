@@ -8,18 +8,21 @@ import { chooseTheme, selectActivityOption } from "../support/helpers.mjs";
 import { contrast } from "../support/color-measurements.mjs";
 
 test("Search gives only the active result feedback, with fixed geometry and exact Open/Back", { timeout: 30000 }, async t => {
-    const cleanup = [], app = await searchFixture({ after: fn => cleanup.push(fn) });
-    const browser = await chromium.launch({
+    const cleanup = [], proofs = process.env.WIRE_SEARCH_ROW_PROOFS, cases = [], errors = [], nonlocal = [];
+    let app, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        await browser?.close();
+        for (const fn of cleanup) await fn();
+        if (registered) { assert.deepEqual(errors, []); assert.deepEqual(nonlocal, []); }
+    });
+    app = await searchFixture({ after: fn => cleanup.push(fn) });
+    browser = await chromium.launch({
         channel: process.platform === "win32" ? "msedge" : undefined,
         headless: !process.env.WIRE_SEARCH_NATIVE_HEADFUL, ignoreDefaultArgs: ["--hide-scrollbars"],
     });
-    const proofs = process.env.WIRE_SEARCH_ROW_PROOFS, cases = [], errors = [], nonlocal = [];
     if (proofs) await mkdir(proofs, { recursive: true });
-    t.after(async () => {
-        await browser.close();
-        for (const fn of cleanup) await fn();
-        assert.deepEqual(errors, []); assert.deepEqual(nonlocal, []);
-    });
+    registered = true;
     const transparent = color => color === "rgba(0, 0, 0, 0)";
     async function paint(row) {
         return row.evaluate(node => {

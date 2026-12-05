@@ -85,11 +85,21 @@ async function setup(t) {
         record.capturedAt = new Date().toISOString();
         record.toolCalls[0].startedAt = record.capturedAt;
     }
-    const app = await searchFixture({ after: action => cleanup.push(action) }, {
+    const errors = [], requests = [], nonlocal = [];
+    let app, browser, page, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        await browser?.close();
+        for (const action of cleanup) await action();
+        if (registered) {
+            assert.deepEqual(errors, []); assert.deepEqual(nonlocal, []);
+            assert.ok(requests.every(request => !/\/(?:confirm|preview|set|configure|collect-now)$/.test(request.path)), "No source/report/permission mutations from field interaction");
+        }
+    });
+    app = await searchFixture({ after: action => cleanup.push(action) }, {
         records, formats: ["html", "json"], reportTitles: ["Hospital workflow", "Garage workflow"],
     });
-    const browser = await chromium.launch(), page = await browser.newPage({ viewport: { width: 1280, height: 1000 }, reducedMotion: "no-preference" });
-    const errors = [], requests = [], nonlocal = [];
+    browser = await chromium.launch(); page = await browser.newPage({ viewport: { width: 1280, height: 1000 }, reducedMotion: "no-preference" });
     const sources = Array.from({ length: 19 }, (_, i) => ({ sessionId: `field-chat-${i}`, name: i === 18 ? "Orchard review" : `Synthetic chat ${i}`, eligible: true }));
     const coverage = createCollectionStatus().coverage(sources, sources.map(source => ({ sessionId: source.sessionId, errorCode: "ENOENT", error: "Synthetic missing history" })), []);
     await page.route("**/*", async route => {
@@ -107,12 +117,7 @@ async function setup(t) {
         return route.continue();
     });
     page.on("pageerror", error => errors.push(error.message));
-    t.after(async () => {
-        await browser.close();
-        for (const action of cleanup) await action();
-        assert.deepEqual(errors, []); assert.deepEqual(nonlocal, []);
-        assert.ok(requests.every(request => !/\/(?:confirm|preview|set|configure|collect-now)$/.test(request.path)), "No source/report/permission mutations from field interaction");
-    });
+    registered = true;
     await page.goto(app.runtime.url);
     await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
     assert.deepEqual(await page.locator(".search-capsule-input").evaluateAll(nodes => nodes.map(node => node.id).sort()),

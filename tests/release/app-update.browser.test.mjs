@@ -19,10 +19,14 @@ const origin = "http://127.0.0.1:48197", capability = "c".repeat(64);
 const old = "1".repeat(40), next = "2".repeat(40);
 const originalRuntime = UNBOUND_FIXTURE_BOOTSTRAP.runtimeId, replacement = "00000000-0000-4000-8000-000000000002";
 async function workspace(t, { renderer = "react", automatic = false, supported = true, manual = !supported, offer = next, pending, open = "/settings", prepare } = {}) {
-    const assets = await loadBrowserAssets({ renderer }), browser = await chromium.launch({ channel: process.platform === "win32" ? "msedge" : undefined });
+    const actions = [], releases = [], errors = [], healthReads = [], pages = [];
+    let browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); if (registered) assert.deepEqual(errors, []); });
+    const assets = await loadBrowserAssets({ renderer });
+    browser = await chromium.launch({ channel: process.platform === "win32" ? "msedge" : undefined });
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     page.setDefaultTimeout(6000);
-    const actions = [], releases = [], errors = [], healthReads = [], pages = [];
     const state = { supported, automatic, installed: supported ? old : null, packageVersion: "1.0.0",
         candidate: manual ? null : offer, lastChecked: manual ? null : Date.UTC(2026, 10, 20, 20, 45), dismissed: null,
         phase: manual ? "manual" : offer ? "available" : "current", message: manual ? "Updates are managed manually." : offer ? "Update available." : "Up to date.",
@@ -36,7 +40,7 @@ async function workspace(t, { renderer = "react", automatic = false, supported =
     const collection = { revision: 1, configVersion: 1, state: "paused", connected: true,
         config: { approved: true, enabled: false, appDbPath: "invented.db", sessionRoot: "invented", windowDays: 7, pollSeconds: 5 }, metrics: {},
         historyCoverage: { eligible: 1, readable: 1, unavailable: 0, limited: 0, affected: 0, pending: 0 }, historyIssues: [] };
-    t.after(async () => { await browser.close(); assert.deepEqual(errors, []); });
+    registered = true;
     page.on("pageerror", error => errors.push(error.message));
     if (pending) await page.addInitScript(key => sessionStorage.setItem(key, "pending"), pending);
     await page.route("**/*", async route => {

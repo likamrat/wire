@@ -25,18 +25,24 @@ test("live saved-report and period comparisons keep signed milliseconds and seco
         return record;
     }));
     const cleanup = [], errors = [], denied = [];
-    const { context } = await privateFixture({ after: fn => cleanup.push(fn) }, records);
-    const before = await loadBoardState(context);
-    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
-    const browser = await chromium.launch(), page = await browser.newPage({ timezoneId: "UTC", reducedMotion: "reduce" });
-    const saved = await browser.newPage();
+    let context, before, runtime, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
     t.after(async () => {
         try {
-            await browser.close(); await runtime.close();
-            assert.deepEqual(errors, []); assert.deepEqual(denied, []);
-            assert.deepEqual(await loadBoardState(context), before);
+            await browser?.close(); await runtime?.close();
+            if (registered) {
+                assert.deepEqual(errors, []); assert.deepEqual(denied, []);
+                assert.deepEqual(await loadBoardState(context), before);
+            }
         } finally { for (const fn of cleanup) await fn(); }
     });
+    ({ context } = await privateFixture({ after: fn => cleanup.push(fn) }, records));
+    before = await loadBoardState(context);
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
+    browser = await chromium.launch();
+    const page = await browser.newPage({ timezoneId: "UTC", reducedMotion: "reduce" });
+    const saved = await browser.newPage();
+    registered = true;
     page.on("pageerror", error => errors.push(error.message));
     saved.on("pageerror", error => errors.push(error.message));
     await page.route("**/*", route => {

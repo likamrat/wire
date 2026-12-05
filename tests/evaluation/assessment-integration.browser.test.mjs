@@ -24,35 +24,42 @@ async function settled(page) {
     await page.evaluate(() => document.fonts.ready);
 }
 async function browserFor(runtime, extraReads = [], beforeSnapshot) {
-    const browser = await chromium.launch(), context = await browser.newContext({ viewport: { width: 1200, height: 1000 }, reducedMotion: "reduce" });
-    const errors = [], forbidden = [], calls = [];
-    const allowed = new Set([
-        "/api/session", "/api/snapshot", "/api/collection/status",
-        "/api/assessment/detail", "/api/assessment/consent",
-        "/api/assessment/evidence", "/api/assessment/consent/set", "/api/assessment/mutation/status",
-        ...extraReads,
-    ]);
-    await context.route("**/*", async route => {
-        const request = route.request(), url = new URL(request.url());
-        if (url.origin === new URL(runtime.url).origin && (request.method() === "GET" || allowed.has(url.pathname))) {
-            if (request.method() === "POST") calls.push(url.pathname);
-            if (beforeSnapshot && url.pathname === "/api/snapshot") await beforeSnapshot();
-            return route.continue();
-        }
-        forbidden.push(url.href); return route.abort();
-    });
-    context.on("page", page => page.on("pageerror", error => errors.push(error.message)));
-    const close = async () => { await browser.close(); assert.deepEqual(errors, []); assert.deepEqual(forbidden, []); };
-    return { context, page: await context.newPage(), calls, close };
+    const browser = await chromium.launch();
+    // Closed here if setup fails, so a failing setup step cannot leave a browser running before the caller owns close().
+    try {
+        const context = await browser.newContext({ viewport: { width: 1200, height: 1000 }, reducedMotion: "reduce" });
+        const errors = [], forbidden = [], calls = [];
+        const allowed = new Set([
+            "/api/session", "/api/snapshot", "/api/collection/status",
+            "/api/assessment/detail", "/api/assessment/consent",
+            "/api/assessment/evidence", "/api/assessment/consent/set", "/api/assessment/mutation/status",
+            ...extraReads,
+        ]);
+        await context.route("**/*", async route => {
+            const request = route.request(), url = new URL(request.url());
+            if (url.origin === new URL(runtime.url).origin && (request.method() === "GET" || allowed.has(url.pathname))) {
+                if (request.method() === "POST") calls.push(url.pathname);
+                if (beforeSnapshot && url.pathname === "/api/snapshot") await beforeSnapshot();
+                return route.continue();
+            }
+            forbidden.push(url.href); return route.abort();
+        });
+        context.on("page", page => page.on("pageerror", error => errors.push(error.message)));
+        const close = async () => { await browser.close(); assert.deepEqual(errors, []); assert.deepEqual(forbidden, []); };
+        return { context, page: await context.newPage(), calls, close };
+    } catch (error) { await browser.close(); throw error; }
 }
 
 test("an uncertain reply-saving change recovers after reload without replaying it or changing historical personal feedback", async t => {
-    const cleanups = [], f = await retirementFixture({ after: action => cleanups.push(action) });
-    const runtime = await startServer(f.context, createExportController(f.context), { port: 0, collector: { timers: false } });
-    const { page, calls, close } = await browserFor(runtime);
+    const cleanups = [];
+    let runtime, page, calls, close;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
     t.after(async () => {
-        try { await close(); } finally { try { await runtime.close(); } finally { for (const action of cleanups.reverse()) await action(); } }
+        try { await close?.(); } finally { try { await runtime?.close(); } finally { for (const action of cleanups.reverse()) await action(); } }
     });
+    const f = await retirementFixture({ after: action => cleanups.push(action) });
+    runtime = await startServer(f.context, createExportController(f.context), { port: 0, collector: { timers: false } });
+    ({ page, calls, close } = await browserFor(runtime));
     const before = (await loadBoardState(f.context)).personalEvaluation;
     await page.goto(runtime.url + "settings?section=privacy"); await settled(page);
     let committed, writes = 0, sent;
@@ -89,6 +96,11 @@ test("verified Open of historical JSON shows one pass and one fail over three in
         r.userPrompt.sourceEventId = `message-${id}`;
         return r;
     });
+    let runtime, page, calls, close;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        try { await close?.(); } finally { try { await runtime?.close(); } finally { for (const action of cleanups.reverse()) await action(); } }
+    });
     const { context } = await privateFixture({ after: action => cleanups.push(action) }, records);
     const state = await loadBoardState(context);
     // Build an invented JSON-only archive, not a live feedback action or a new report option.
@@ -121,11 +133,8 @@ test("verified Open of historical JSON shows one pass and one fail over three in
         state.exports.push(entry); state.revision++; await save(state);
         return entry;
     });
-    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
-    const { page, calls, close } = await browserFor(runtime, ["/api/report/open"]);
-    t.after(async () => {
-        try { await close(); } finally { try { await runtime.close(); } finally { for (const action of cleanups.reverse()) await action(); } }
-    });
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
+    ({ page, calls, close } = await browserFor(runtime, ["/api/report/open"]));
     await page.goto(runtime.url); await settled(page);
     await expect(page.locator("#activityList .card-glance-open")).toHaveCount(3);
     await expect(page.locator("#activityList")).not.toContainText(/Your feedback|Personal feedback|rate this/i);
@@ -178,22 +187,24 @@ test("setup enable/cancel and cross-panel revocation operate only on an isolated
         event("tool.execution_complete", { toolCallId: "ui-call", success: true }),
         event("assistant.message", { content: "ARTIFICIAL_OFF_RESPONSE" }),
     ].map(value => JSON.stringify(value) + "\n").join(""));
+    let runtime, context, page, calls, close;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        try { await close?.(); }
+        finally {
+            try { await runtime?.close(); }
+            finally { await collectorFor(session)?.close(); database.close(); await rm(root, { recursive: true, force: true }); }
+        }
+    });
     let collector = await createCollector(session, { timers: false });
     await collector.configure({ appDbPath: dbPath, sessionRoot: sourceRoot, approved: true, enabled: false, windowDays: 30, pollSeconds: 5 });
     await collector.collectNow();
     await collector.close();
     const reports = createExportController(session);
-    const runtime = await startServer(session, reports, { port: 0, collector: { timers: false } });
+    runtime = await startServer(session, reports, { port: 0, collector: { timers: false } });
     collector = collectorFor(session);
     let readbackGate;
-    const { context, page, calls, close } = await browserFor(runtime, [], () => readbackGate?.promise);
-    t.after(async () => {
-        try { await close(); }
-        finally {
-            try { await runtime.close(); }
-            finally { await collectorFor(session)?.close(); database.close(); await rm(root, { recursive: true, force: true }); }
-        }
-    });
+    ({ context, page, calls, close } = await browserFor(runtime, [], () => readbackGate?.promise));
     await page.goto(runtime.url + "#settings?section=evidence"); await settled(page);
     const setup = page.locator("#assessmentSetup");
     await setup.getByRole("switch", { name: "Save Copilot replies locally", exact: true }).waitFor();

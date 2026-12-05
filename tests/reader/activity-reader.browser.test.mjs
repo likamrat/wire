@@ -40,17 +40,22 @@ function activityRecord(size = 6) {
 
 async function setup(t, record = activityRecord(), { namedDraft = false } = {}) {
     const cleanup = [];
-    const { context } = await privateFixture({ after: fn => cleanup.push(fn) }, [record]);
-    let before = await loadBoardState(context);
-    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
-    const browser = await chromium.launch();
+    let context, before, runtime, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
     t.after(async () => {
         try {
-            await browser.close(); await runtime.close();
-            const after = await loadBoardState(context);
-            for (const key of ["evidence", "cards", "exports", "personalEvaluation"]) assert.deepEqual(after[key], before[key]);
+            await browser?.close(); await runtime?.close();
+            if (registered) {
+                const after = await loadBoardState(context);
+                for (const key of ["evidence", "cards", "exports", "personalEvaluation"]) assert.deepEqual(after[key], before[key]);
+            }
         } finally { for (const fn of cleanup) await fn(); }
     });
+    ({ context } = await privateFixture({ after: fn => cleanup.push(fn) }, [record]));
+    before = await loadBoardState(context);
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
+    browser = await chromium.launch();
+    registered = true;
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, reducedMotion: "reduce" });
     const errors = [];
     let snapshot;

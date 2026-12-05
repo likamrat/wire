@@ -8,9 +8,11 @@ import { fixture, privateFixture, revealSavedDataRead } from "../support/helpers
 
 async function setup(t, records) {
     const { context } = await privateFixture(t, records);
-    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
-    const browser = await chromium.launch();
-    t.after(async () => { await browser.close(); await runtime.close(); });
+    let runtime, browser;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); await runtime?.close(); });
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1200, height: 900 }, reducedMotion: "reduce" });
     return { context, runtime, page };
 }

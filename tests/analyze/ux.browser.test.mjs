@@ -68,31 +68,32 @@ async function fixture(run) {
         res.writeHead(403).end();
     });
     await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-    const browser = await chromium.launch({ headless: true });
-    const context = await browser.newContext();
-    context.setDefaultTimeout(5000);
-    await context.addInitScript(() => {
-        window.clipboardWrites = [];
-        window.clipboardReads = 0;
-        window.clipboardReject = false;
-        Object.defineProperty(navigator, "clipboard", { configurable: true, value: {
-            writeText: async (text) => {
-                if (window.clipboardReject) throw new DOMException("Synthetic blocked clipboard.", "NotAllowedError");
-                window.clipboardWrites.push(text);
-            },
-            readText: async () => { window.clipboardReads++; throw new Error("Clipboard reads are forbidden."); },
-            read: async () => { window.clipboardReads++; throw new Error("Clipboard reads are forbidden."); },
-        } });
-    });
-    context.on("page", (page) => page.on("pageerror", (error) => errors.push(error.message)));
-    const url = `http://127.0.0.1:${server.address().port}`;
+    let browser;
     try {
+        browser = await chromium.launch({ headless: true });
+        const context = await browser.newContext();
+        context.setDefaultTimeout(5000);
+        await context.addInitScript(() => {
+            window.clipboardWrites = [];
+            window.clipboardReads = 0;
+            window.clipboardReject = false;
+            Object.defineProperty(navigator, "clipboard", { configurable: true, value: {
+                writeText: async (text) => {
+                    if (window.clipboardReject) throw new DOMException("Synthetic blocked clipboard.", "NotAllowedError");
+                    window.clipboardWrites.push(text);
+                },
+                readText: async () => { window.clipboardReads++; throw new Error("Clipboard reads are forbidden."); },
+                read: async () => { window.clipboardReads++; throw new Error("Clipboard reads are forbidden."); },
+            } });
+        });
+        context.on("page", (page) => page.on("pageerror", (error) => errors.push(error.message)));
+        const url = `http://127.0.0.1:${server.address().port}`;
         if (proofDir) await mkdir(proofDir, { recursive: true });
         await run({ context, url });
         assert.deepEqual(errors, []);
         assert.deepEqual(requests, [], "No write or read is needed by the static report or clipboard controls");
     } finally {
-        await browser.close();
+        await browser?.close();
         await new Promise((resolve) => server.close(resolve));
     }
 }

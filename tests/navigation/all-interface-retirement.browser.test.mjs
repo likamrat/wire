@@ -16,27 +16,32 @@ import { openDatePicker } from "../analyze/analytics-date-picker.mjs";
 const retiredCopy = /\bAI (?:reviews?|results?|checks?|judgments?)\b|model assessment|assessment coverage|automatic scor|saved reviews?|no saved review|calls and reviews|new assessment|not scored|pass[- ]share colors|quality grade|check errors|\bnot assessed\b|\b\d+ (?:\/ \d+ )?assessed\b|\b(?:personal|your) feedback\b|(?:save|withdraw) feedback/i;
 
 test("every current interface excludes retired reviews, including menus, dialogs and report frames", { timeout: 120000 }, async t => {
-    const cleanup = [], f = await retirementFixture({ after: action => cleanup.push(action) });
-    const reports = createExportController(f.context), forbidden = [], errors = [], evaluationRequests = [];
-    const deny = () => { forbidden.push("provider"); throw new Error("No evaluator or private source read may start."); };
-    const runtime = await startServer(f.context, reports, { port: 0, collector: { timers: false },
-        evaluation: { evaluatorFactory: deny, readSource: deny, discover: deny } });
-    const browser = await chromium.launch(), page = await browser.newPage({
-        viewport: { width: 1440, height: 1000 }, reducedMotion: "reduce", timezoneId: "UTC",
-    });
-    page.setDefaultTimeout(7000);
+    const cleanup = [], forbidden = [], errors = [], evaluationRequests = [];
     const evidence = [], proofDir = process.env.WIRE_AI_REMOVAL_PROOFS;
+    let runtime, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
     t.after(async () => {
         try {
-            if (proofDir) {
+            if (registered && proofDir) {
                 await mkdir(proofDir, { recursive: true });
                 await writeFile(path.join(proofDir, "all-interface-coverage.json"), JSON.stringify({
                     inventedOnly: true, evidence, errors, forbidden, evaluationRequests,
                 }, null, 2));
             }
-            await browser.close(); await runtime.close();
+            await browser?.close(); await runtime?.close();
         } finally { for (const action of cleanup.reverse()) await action(); }
     });
+    const f = await retirementFixture({ after: action => cleanup.push(action) });
+    const reports = createExportController(f.context);
+    const deny = () => { forbidden.push("provider"); throw new Error("No evaluator or private source read may start."); };
+    runtime = await startServer(f.context, reports, { port: 0, collector: { timers: false },
+        evaluation: { evaluatorFactory: deny, readSource: deny, discover: deny } });
+    browser = await chromium.launch();
+    const page = await browser.newPage({
+        viewport: { width: 1440, height: 1000 }, reducedMotion: "reduce", timezoneId: "UTC",
+    });
+    page.setDefaultTimeout(7000);
+    registered = true;
     page.on("pageerror", error => errors.push(error.message));
     await page.route("**/*", route => {
         const url = new URL(route.request().url());

@@ -31,16 +31,21 @@ async function setup(t, pickerJourney = false) {
         counts: { includedSessions: 15, includedProjects: 1 }, roster: [],
     } }));
     const before = await loadBoardState(context), errors = [], denied = [];
-    const runtime = await startServer(context, createExportController(context), { port: 0, ...(pickerJourney ? { frontend: "react" } : {}), collector: { timers: false },
-        evaluation: { evaluatorFactory: () => { throw Error("Provider use forbidden in date clarity proof."); } } });
-    const browser = await chromium.launch();
+    let runtime, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
     t.after(async () => {
         try {
-            await browser.close(); await runtime.close();
-            assert.deepEqual(await loadBoardState(context), before);
-            assert.deepEqual(errors, []); assert.deepEqual(denied, []);
+            await browser?.close(); await runtime?.close();
+            if (registered) {
+                assert.deepEqual(await loadBoardState(context), before);
+                assert.deepEqual(errors, []); assert.deepEqual(denied, []);
+            }
         } finally { await cleanup(); }
     });
+    runtime = await startServer(context, createExportController(context), { port: 0, ...(pickerJourney ? { frontend: "react" } : {}), collector: { timers: false },
+        evaluation: { evaluatorFactory: () => { throw Error("Provider use forbidden in date clarity proof."); } } });
+    browser = await chromium.launch();
+    registered = true;
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, timezoneId: "America/Los_Angeles", reducedMotion: "reduce" });
     page.setDefaultTimeout(5000);
     await page.clock.setFixedTime(new Date(now));

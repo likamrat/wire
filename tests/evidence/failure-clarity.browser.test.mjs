@@ -351,10 +351,21 @@ test("the reader keeps eight recorded failure reasons distinct without inventing
     unqualified.toolCalls[0].requestArgs = { path: "/invented/sign-in" };
     unqualified.toolCalls[0].apiResults = [{ statusCode: 401 }];
     records.push(unverifiedPath, unverifiedSignIn, unqualified, record(["timeout", "text-excluded", "request-timeout"]));
-    const { context } = await privateFixture({ after: fn => cleanup.push(fn) }, records);
-    const before = await loadBoardState(context);
-    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
-    const browser = await chromium.launch();
+    let context, before, runtime, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        try {
+            await browser?.close(); await runtime?.close();
+            if (registered) {
+                assert.deepEqual(await loadBoardState(context), before);
+                assert.deepEqual(errors, []); assert.deepEqual(unexpected, []);
+            }
+        } finally { for (const fn of cleanup) await fn(); }
+    });
+    ({ context } = await privateFixture({ after: fn => cleanup.push(fn) }, records));
+    before = await loadBoardState(context);
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, reducedMotion: "reduce" });
     page.setDefaultTimeout(3000);
     page.on("pageerror", error => errors.push(error.message));
@@ -364,13 +375,7 @@ test("the reader keeps eight recorded failure reasons distinct without inventing
             || ["/api/snapshot", "/api/connect", "/api/collection/status", "/api/assessment/detail", "/api/assessment/overview"].includes(url.pathname))) return route.continue();
         unexpected.push(url.pathname); return route.abort();
     });
-    t.after(async () => {
-        try {
-            await browser.close(); await runtime.close();
-            assert.deepEqual(await loadBoardState(context), before);
-            assert.deepEqual(errors, []); assert.deepEqual(unexpected, []);
-        } finally { for (const fn of cleanup) await fn(); }
-    });
+    registered = true;
     for (const [id,,,label] of cases) {
         await page.goto(runtime.url + "#request?" + new URLSearchParams({request:`failure-${id}`}));
         await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
@@ -461,10 +466,22 @@ test("current reader keeps succeeded, partial and unknown results with their cal
         requestArgs: { question: "Check the planning notes." }, apiResults: [],
     }));
     const cleanup = [], errors = [], unexpected = [];
-    const { context } = await privateFixture({ after: fn => cleanup.push(fn) }, [value]);
-    const before = await loadBoardState(context);
-    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
-    const browser = await chromium.launch(), page = await browser.newPage({ reducedMotion: "reduce" });
+    let context, before, runtime, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        try {
+            await browser?.close(); await runtime?.close();
+            if (registered) {
+                assert.deepEqual(await loadBoardState(context), before);
+                assert.deepEqual(errors, []); assert.deepEqual(unexpected, []);
+            }
+        } finally { for (const fn of cleanup) await fn(); }
+    });
+    ({ context } = await privateFixture({ after: fn => cleanup.push(fn) }, [value]));
+    before = await loadBoardState(context);
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
+    browser = await chromium.launch();
+    const page = await browser.newPage({ reducedMotion: "reduce" });
     page.on("pageerror", error => errors.push(error.message));
     await page.route("**/*", route => {
         const request = route.request(), url = new URL(request.url());
@@ -472,13 +489,7 @@ test("current reader keeps succeeded, partial and unknown results with their cal
             || ["/api/snapshot", "/api/connect", "/api/collection/status", "/api/assessment/detail", "/api/assessment/overview"].includes(url.pathname))) return route.continue();
         unexpected.push(url.pathname); return route.abort();
     });
-    t.after(async () => {
-        try {
-            await browser.close(); await runtime.close();
-            assert.deepEqual(await loadBoardState(context), before);
-            assert.deepEqual(errors, []); assert.deepEqual(unexpected, []);
-        } finally { for (const fn of cleanup) await fn(); }
-    });
+    registered = true;
     await page.goto(runtime.url);
     await page.locator('#workspace[aria-busy="false"]').waitFor();
     await page.locator("#activityList article .card-glance-open").press("Enter");

@@ -57,13 +57,33 @@ async function setup(t, { text = "Find the synthetic planning note.", status = "
         other.capturedAt = "2026-09-29T12:00:00Z";
         records.push(other);
     }
-    const { context } = await privateFixture({ after: action => cleanup.push(action) }, records);
-    const before = await loadBoardState(context);
-    let expectedEvidence = before.evidence;
-    let expectedCards = before.cards;
-    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
-    const browser = await chromium.launch(), page = await browser.newPage({ viewport: { width: 1200, height: 1000 }, reducedMotion: "reduce", timezoneId: "UTC" });
     const requests = [], errors = [];
+    let context, before, expectedEvidence, expectedCards, runtime, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        await browser?.close(); await runtime?.close();
+        try {
+            if (registered) {
+                const after = await loadBoardState(context);
+                for (const key of ["cards", "evidence", "exports", "pseudonymKey"]) assert.deepEqual(after[key],
+                    key === "evidence" ? expectedEvidence : key === "cards" ? expectedCards : before[key], key);
+                assert.deepEqual(errors, []);
+                assert.ok(requests.every(request => new URL(request.url).origin === new URL(runtime.url).origin), "No external requests");
+                const unexpected = requests.filter(request => request.method === "POST" &&
+                    !["/api/snapshot", "/api/connect", "/api/collection/status", "/api/assessment/detail", "/api/assessment/overview",
+                        "/api/assessment/evidence"].includes(new URL(request.url).pathname));
+                assert.deepEqual(unexpected.map(request => new URL(request.url).pathname), [],
+                    "Only local synthetic reads; no capture, collection, report, feedback or consent changes");
+            }
+        } finally { for (const action of cleanup) await action(); }
+    });
+    ({ context } = await privateFixture({ after: action => cleanup.push(action) }, records));
+    before = await loadBoardState(context);
+    expectedEvidence = before.evidence;
+    expectedCards = before.cards;
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
+    browser = await chromium.launch();
+    const page = await browser.newPage({ viewport: { width: 1200, height: 1000 }, reducedMotion: "reduce", timezoneId: "UTC" });
     page.setDefaultTimeout(8000);
     page.on("pageerror", error => errors.push(error.message));
     page.on("request", request => requests.push({ url: request.url(), method: request.method() }));
@@ -113,21 +133,7 @@ async function setup(t, { text = "Find the synthetic planning note.", status = "
         });
     }
     if (detailError) await page.route("**/api/assessment/detail", route => route.fulfill({ status: 503, json: { error: "Synthetic local insight read failed." } }));
-    t.after(async () => {
-        await browser.close(); await runtime.close();
-        try {
-            const after = await loadBoardState(context);
-            for (const key of ["cards", "evidence", "exports", "pseudonymKey"]) assert.deepEqual(after[key],
-                key === "evidence" ? expectedEvidence : key === "cards" ? expectedCards : before[key], key);
-            assert.deepEqual(errors, []);
-            assert.ok(requests.every(request => new URL(request.url).origin === new URL(runtime.url).origin), "No external requests");
-            const unexpected = requests.filter(request => request.method === "POST" &&
-                !["/api/snapshot", "/api/connect", "/api/collection/status", "/api/assessment/detail", "/api/assessment/overview",
-                    "/api/assessment/evidence"].includes(new URL(request.url).pathname));
-            assert.deepEqual(unexpected.map(request => new URL(request.url).pathname), [],
-                "Only local synthetic reads; no capture, collection, report, feedback or consent changes");
-        } finally { for (const action of cleanup) await action(); }
-    });
+    registered = true;
     await page.goto(runtime.url + (entry === "card" ? "" : "#request?request=detail-reading")); await ready(page);
     await page.evaluate(() => document.fonts.ready);
     if (entry !== "card") await expect(page.locator(".interaction-response[aria-busy=true]")).toHaveCount(0);

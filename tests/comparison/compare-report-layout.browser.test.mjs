@@ -21,9 +21,11 @@ async function setup(t, { savedReports = true } = {}) {
         await controller.review("screen-layout-fixture", preview.previewId, true, timeContext);
         await controller.confirm("screen-layout-fixture", preview.previewId, true, timeContext);
     }
-    const runtime = await startServer(context, controller, { port: 0, collector: { timers: false } });
-    const browser = await chromium.launch();
-    t.after(async () => { await browser.close(); await runtime.close(); });
+    let runtime, browser;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); await runtime?.close(); });
+    runtime = await startServer(context, controller, { port: 0, collector: { timers: false } });
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1840, height: 2048 }, reducedMotion: "reduce", timezoneId: "UTC" });
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));

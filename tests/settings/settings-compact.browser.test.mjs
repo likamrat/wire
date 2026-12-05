@@ -16,9 +16,22 @@ const categories = ["connection", "privacy", "regional"];
 
 async function setup(t, { running = false, historyCoverage } = {}) {
     const cleanups = [], denied = [], errors = [];
-    const f = await evaluationFixture({ after: action => cleanups.push(action) });
+    let f, runtime, browser, before, files, bytes, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        try {
+            await browser?.close(); await runtime?.close();
+            if (registered) {
+                assert.deepEqual(errors, []);
+                assert.deepEqual(denied, [], "No writes, source runs or external requests");
+                assert.deepEqual(await Promise.all(files.map(file => readFile(file))), bytes);
+                assert.deepEqual(await loadBoardState(f.context), before, "Read-only navigation, previews and cancellation preserve all stored data");
+            }
+        } finally { for (const cleanup of cleanups.reverse()) await cleanup(); }
+    });
+    f = await evaluationFixture({ after: action => cleanups.push(action) });
     await materializeEvaluationSource(f);
-    const runtime = await startServer(f.context, createExportController(f.context), {
+    runtime = await startServer(f.context, createExportController(f.context), {
         port: 0, collector: { timers: false },
         search: { modelDirectory: path.join(f.context.dataDir, "absent-test-model") },
         evaluation: {
@@ -27,21 +40,13 @@ async function setup(t, { running = false, historyCoverage } = {}) {
         },
     });
     if (running) { await collectorFor(f.context).setEnabled(true, (await collectorFor(f.context).status()).configVersion); await collectorFor(f.context).collectNow(); }
-    const browser = await chromium.launch();
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
-    const before = await loadBoardState(f.context);
-    const files = [f.config.appDbPath, path.join(f.context.dataDir, "collector", "config.json"),
+    before = await loadBoardState(f.context);
+    files = [f.config.appDbPath, path.join(f.context.dataDir, "collector", "config.json"),
         ...f.inputs.map(input => path.join(f.config.sessionRoot, input.record.sourceSessionId, "events.jsonl"))];
-    const bytes = await Promise.all(files.map(file => readFile(file)));
-    t.after(async () => {
-        try {
-            await browser.close(); await runtime.close();
-            assert.deepEqual(errors, []);
-            assert.deepEqual(denied, [], "No writes, source runs or external requests");
-            assert.deepEqual(await Promise.all(files.map(file => readFile(file))), bytes);
-            assert.deepEqual(await loadBoardState(f.context), before, "Read-only navigation, previews and cancellation preserve all stored data");
-        } finally { for (const cleanup of cleanups.reverse()) await cleanup(); }
-    });
+    bytes = await Promise.all(files.map(file => readFile(file)));
+    registered = true;
     const readOnly = new Set(["/api/session", "/api/snapshot", "/api/collection/status", "/api/assessment/consent",
         "/api/deletion/preview", "/api/deletion/cancel", "/api/recollection/sources", "/api/recollection/preview", "/api/recollection/cancel"]);
     await page.route("**/*", async route => {

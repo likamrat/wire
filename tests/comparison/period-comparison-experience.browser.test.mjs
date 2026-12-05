@@ -24,21 +24,26 @@ async function setup(t, route = "/", { owner = false, preview = false, records =
     records[0].toolCalls.find(call => call.toolCallId === "period-calendar").requestArgs = { entityUrls: ["/me/calendarView"] };
     const { context } = await privateFixture({ after: cleanup => { removeFixture = cleanup; } }, records);
     const before = await loadBoardState(context), errors = [], denied = [], reads = [];
-    const server = await startServer(context, createExportController(context), {
+    let server, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        try {
+            await browser?.close(); await server?.close();
+            if (registered) {
+                assert.deepEqual(errors, []); assert.deepEqual(denied, []);
+                assert.deepEqual(await loadBoardState(context), before);
+            }
+        } finally { await removeFixture(); }
+    });
+    server = await startServer(context, createExportController(context), {
         port: 0, collector: { timers: false },
         evaluation: {
             evaluatorFactory() { throw new Error("Provider denied in comparison experience proof."); },
             readSource() { throw new Error("Source reads denied in comparison experience proof."); },
         },
     });
-    const browser = await chromium.launch();
-    t.after(async () => {
-        try {
-            await browser.close(); await server.close();
-            assert.deepEqual(errors, []); assert.deepEqual(denied, []);
-            assert.deepEqual(await loadBoardState(context), before);
-        } finally { await removeFixture(); }
-    });
+    browser = await chromium.launch();
+    registered = true;
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, timezoneId: "America/New_York", reducedMotion: "reduce", locale });
     page.setDefaultTimeout(8000);
     page.on("pageerror", error => errors.push(error.message));

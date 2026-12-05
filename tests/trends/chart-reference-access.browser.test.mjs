@@ -7,17 +7,28 @@ import { loadBoardState } from "../../lib/store.mjs";
 import { privateFixture, fixture, selectActivityOption, closeAnalyzeFilters } from "../support/helpers.mjs";
 
 async function setup(t, { reducedMotion = "reduce" } = {}) {
-    const cleanup = [], record = fixture("guide-access");
-    const { context } = await privateFixture({ after: action => cleanup.push(action) }, [record]);
-    const before = await loadBoardState(context), requests = [], errors = [], denied = [];
-    const runtime = await startServer(context, createExportController(context), {
+    const cleanup = [], record = fixture("guide-access"), requests = [], errors = [], denied = [];
+    let context, before, runtime, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        try {
+            await browser?.close(); await runtime?.close();
+            if (registered) {
+                assert.deepEqual(errors, []); assert.deepEqual(denied, []);
+                assert.deepEqual(await loadBoardState(context), before);
+            }
+        } finally { for (const action of cleanup) await action(); }
+    });
+    ({ context } = await privateFixture({ after: action => cleanup.push(action) }, [record]));
+    before = await loadBoardState(context);
+    runtime = await startServer(context, createExportController(context), {
         port: 0, collector: { timers: false },
         evaluation: {
             evaluatorFactory() { throw Error("Providers are forbidden in guide access proof."); },
             readSource() { throw Error("Source reads are forbidden in guide access proof."); },
         },
     });
-    const browser = await chromium.launch();
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, reducedMotion });
     page.on("pageerror", error => errors.push(error.message));
     await page.addInitScript(() => {
@@ -53,13 +64,7 @@ async function setup(t, { reducedMotion = "reduce" } = {}) {
         html = html.replace(handle, `${handle} window.guideAccessFixture =`);
         await route.fulfill({ response, body: html });
     });
-    t.after(async () => {
-        try {
-            await browser.close(); await runtime.close();
-            assert.deepEqual(errors, []); assert.deepEqual(denied, []);
-            assert.deepEqual(await loadBoardState(context), before);
-        } finally { for (const action of cleanup) await action(); }
-    });
+    registered = true;
     await page.goto(runtime.url + "#analyze");
     await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
     return { page, requests };

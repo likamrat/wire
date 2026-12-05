@@ -18,13 +18,20 @@ const fields = ["schemaVersion", "mode", "runtimeId", "authorizationRevision", "
 const cursor = value => ({ runtimeId: value.runtimeId, authorizationRevision: value.authorizationRevision });
 async function fixture(t, { bound = true, sessionTtlMs, storage, expectedCloseError } = {}) {
     const cleanup = [];
+    let lifecycle, access, runtime, exports, registered = false;
+    const stop = async () => {
+        await runtime?.close(); access?.close();
+        if (expectedCloseError && registered) await assert.rejects(lifecycle.close(), { code: expectedCloseError });
+        else await lifecycle?.close();
+    };
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await stop(); for (const work of cleanup) await work(); });
     const { context } = await privateFixture({ after: work => cleanup.push(work) });
     await mkdir(path.join(context.dataDir, "collector"), { recursive: true });
     await writeFile(path.join(context.dataDir, "collector", "config.json"), JSON.stringify({
         schemaVersion: 1, approved: true, enabled: false, windowDays: 30, pollSeconds: 60,
         appDbPath: path.join(context.dataDir, "never-read.db"), sessionRoot: path.join(context.dataDir, "never-read-history"),
     }));
-    let lifecycle, access, runtime, exports;
     async function start() {
         if (bound) {
             lifecycle = await createMicrosoftSession(context, {
@@ -36,12 +43,7 @@ async function fixture(t, { bound = true, sessionTtlMs, storage, expectedCloseEr
         runtime = await startServer(context, exports, { port: 0, collector: { timers: false }, access, sessionTtlMs });
     }
     await start();
-    const stop = async () => {
-        await runtime.close(); access?.close();
-        if (expectedCloseError) await assert.rejects(lifecycle.close(), { code: expectedCloseError });
-        else await lifecycle?.close();
-    };
-    t.after(async () => { await stop(); for (const work of cleanup) await work(); });
+    registered = true;
     const request = (capability, route, input, options = {}) => {
         const origin = new URL(runtime.url).origin;
         return fetch(origin + route, {

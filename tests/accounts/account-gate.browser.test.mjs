@@ -62,13 +62,37 @@ document.body.dataset.gateReady="true";`;
 }
 
 async function setup(t, { enforced = true, sessionTtlMs, nativeConnection = false, sourceAware = false, verifyNative, stopNative } = {}) {
-    const cleanup = [], { context, root } = await privateFixture({ after: work => cleanup.push(work) });
+    const cleanup = [], pages = [], errors = [], denied = [], calls = [], requests = [], deniedServices = [];
+    let context, root, configFile, before, config, lifecycle, access, runtime, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        try {
+            for (const page of pages) if (await page.evaluate(() => document.body.dataset.gateReady === "true")) {
+                await page.evaluate(() => { gateApi.suspendAccess(); gateView.dispose(); });
+            }
+        } finally {
+            await browser?.close();
+            if (runtime?.server.listening) await runtime.close();
+            access?.close(); await lifecycle?.close();
+        }
+        if (registered) {
+            const after = await loadBoardState(context);
+            assert.deepEqual(after.evidence, before.evidence); assert.deepEqual(after.cards, before.cards); assert.deepEqual(after.exports, before.exports);
+            assert.deepEqual(await readFile(configFile), config);
+        }
+        for (const work of cleanup.reverse()) await work();
+        if (registered) {
+            assert.deepEqual(errors, []); assert.deepEqual(denied, []); assert.deepEqual(deniedServices, []);
+            assert.equal(requests.some(route => route.startsWith("/api/profile/")), false);
+        }
+    });
+    ({ context, root } = await privateFixture({ after: work => cleanup.push(work) }));
     await mkdir(path.join(context.dataDir, "collector"), { recursive: true });
-    const configFile = path.join(context.dataDir, "collector", "config.json");
+    configFile = path.join(context.dataDir, "collector", "config.json");
     await writeFile(configFile, JSON.stringify({ schemaVersion: 1, approved: true, approvedAt: "2026-10-01T00:00:00Z",
         appDbPath: path.join(root, "never-read.db"), sessionRoot: path.join(root, "never-read-history"),
         enabled: false, windowDays: 30, pollSeconds: 60 }));
-    const before = await loadBoardState(context), config = await readFile(configFile);
+    before = await loadBoardState(context), config = await readFile(configFile);
     const nativeCalls = [];
     const transport = nativeConnection ? createMicrosoftNativeReadTransport({
         async open() { nativeCalls.push("open"); },
@@ -83,18 +107,16 @@ async function setup(t, { enforced = true, sessionTtlMs, nativeConnection = fals
             return stopNative ? stopNative(operation) : { processExited: true, profileReleased: true };
         },
     }) : undefined;
-    const lifecycle = enforced ? await createMicrosoftSession(context, { collection: { paused: true, windowDays: 30 }, transport }) : null;
-    const access = enforced ? nativeConnection
+    lifecycle = enforced ? await createMicrosoftSession(context, { collection: { paused: true, windowDays: 30 }, transport }) : null;
+    access = enforced ? nativeConnection
         ? await createNativeRuntimeAccess(context, { lifecycle, nativeSource: async () => [], nativeConnection: true })
         : await createFixtureRuntimeAccess(context, { lifecycle }) : undefined;
-    const deniedServices = [];
-    const runtime = await startServer(context, createExportController(context), {
+    runtime = await startServer(context, createExportController(context), {
         port: 0, collector: { timers: false }, access, sessionTtlMs,
         githubProfile: { fetch: async () => { deniedServices.push("profile-provider"); throw new Error("No profile provider in gate proof."); } },
         evaluation: { evaluatorFactory: async () => { deniedServices.push("model"); throw new Error("No model in gate proof."); } },
     });
-    const browser = await chromium.launch({ channel: process.platform === "win32" ? "msedge" : undefined });
-    const pages = [], errors = [], denied = [], calls = [], requests = [];
+    browser = await chromium.launch({ channel: process.platform === "win32" ? "msedge" : undefined });
     const origin = new URL(runtime.url).origin;
     async function panel() {
         const response = await fetch(origin + "/api/session", { method: "POST",
@@ -122,23 +144,7 @@ async function setup(t, { enforced = true, sessionTtlMs, nativeConnection = fals
         await expect(page.locator("body")).toHaveAttribute("data-gate-ready", "true");
         return page;
     }
-    t.after(async () => {
-        try {
-            for (const page of pages) if (await page.evaluate(() => document.body.dataset.gateReady === "true")) {
-                await page.evaluate(() => { gateApi.suspendAccess(); gateView.dispose(); });
-            }
-        } finally {
-            await browser.close();
-            if (runtime.server.listening) await runtime.close();
-            access?.close(); await lifecycle?.close();
-        }
-        const after = await loadBoardState(context);
-        assert.deepEqual(after.evidence, before.evidence); assert.deepEqual(after.cards, before.cards); assert.deepEqual(after.exports, before.exports);
-        assert.deepEqual(await readFile(configFile), config);
-        for (const work of cleanup.reverse()) await work();
-        assert.deepEqual(errors, []); assert.deepEqual(denied, []); assert.deepEqual(deniedServices, []);
-        assert.equal(requests.some(route => route.startsWith("/api/profile/")), false);
-    });
+    registered = true;
     return { panel, lifecycle, runtime, calls, requests, nativeCalls };
 }
 

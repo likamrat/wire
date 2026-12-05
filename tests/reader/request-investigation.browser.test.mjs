@@ -27,11 +27,17 @@ async function setup(t, arrange = record => [record]) {
         requestedApiPath: "/me/messages", requestArgs: { entityUrls: ["/me/messages"] } };
     const records = arrange(record);
     const { context: store } = await privateFixture(t, records);
-    const runtime = await startServer(store, createExportController(store), { port: 0, collector: { timers: false } });
-    const browser = await chromium.launch();
+    const errors = [], writes = [];
+    let runtime, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        await browser?.close(); await runtime?.close();
+        if (registered) { assert.deepEqual(errors, []); assert.deepEqual(writes, []); }
+    });
+    runtime = await startServer(store, createExportController(store), { port: 0, collector: { timers: false } });
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1200, height: 1000 }, reducedMotion: "reduce", locale: "en-US", timezoneId: "America/Los_Angeles" });
     page.setDefaultTimeout(5000);
-    const errors = [], writes = [];
     page.on("pageerror", error => errors.push(error.message));
     page.on("request", request => {
         if (request.method() !== "GET" && !(request.method() === "POST" && ["/api/connect", "/api/snapshot", "/api/collection/status", "/api/assessment/detail", "/api/assessment/overview"].includes(new URL(request.url()).pathname))) writes.push(request.url());
@@ -40,10 +46,7 @@ async function setup(t, arrange = record => [record]) {
         readText() { throw Error("No live clipboard reads in investigation proof."); },
         writeText() { throw Error("No live clipboard writes in investigation proof."); },
     } }));
-    t.after(async () => {
-        await browser.close(); await runtime.close();
-        assert.deepEqual(errors, []); assert.deepEqual(writes, []);
-    });
+    registered = true;
     return { page, url: runtime.url, record, records, store };
 }
 

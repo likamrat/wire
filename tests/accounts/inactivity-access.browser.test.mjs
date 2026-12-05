@@ -9,27 +9,30 @@ import { createExportController } from "../../lib/export.mjs";
 import { privateFixture } from "../support/helpers.mjs";
 
 async function setup(t, view = "analyze", initialize) {
-    const cleanup = [];
+    const cleanup = [], requests = [], errors = [];
+    let access, runtime, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        await browser?.close(); await runtime?.close(); await access?.close();
+        for (const work of cleanup) await work();
+        if (registered) assert.deepEqual(errors, []);
+    });
     const { context } = await privateFixture({ after: work => cleanup.push(work) });
-    const access = await createCopilotRuntimeAccess(context);
-    const runtime = await startServer(context, createExportController(context), {
+    access = await createCopilotRuntimeAccess(context);
+    runtime = await startServer(context, createExportController(context), {
         port: 0, collector: { timers: false }, access,
     });
-    const browser = await chromium.launch({
+    browser = await chromium.launch({
         ...(process.env.WORKIQ_BROWSER_CHANNEL ? { channel: process.env.WORKIQ_BROWSER_CHANNEL } : {}),
     });
     const profile = await browser.newContext({ viewport: { width: 1280, height: 900 } });
-    const page = await profile.newPage(), requests = [], errors = [];
+    const page = await profile.newPage();
     page.on("pageerror", error => errors.push(error.message));
     page.on("request", request => {
         const pathname = new URL(request.url()).pathname;
         if (pathname.startsWith("/api/")) requests.push(pathname);
     });
-    t.after(async () => {
-        await browser.close(); await runtime.close(); await access.close();
-        for (const work of cleanup) await work();
-        assert.deepEqual(errors, []);
-    });
+    registered = true;
     if (initialize) await page.addInitScript(initialize);
     await page.goto(runtime.url + "#" + view);
     if (view === "analyze") await expect(page.locator("#activityList")).toContainText("SYNTHETIC_PRIVATE_PROMPT");

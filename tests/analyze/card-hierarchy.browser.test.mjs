@@ -79,17 +79,30 @@ function records() {
 }
 
 async function setup(t, data = records(), { hasTouch = false } = {}) {
-    const cleanup = [], { context, root } = await privateFixture({ after: fn => cleanup.push(fn) }, data);
-    const before = await loadBoardState(context);
+    const cleanup = [], denied = [], errors = [];
+    let context, root, before, runtime, browser, registered = false;
     let providers = 0;
-    const runtime = await startServer(context, createExportController(context), {
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        try {
+            await browser?.close(); await runtime?.close();
+            if (registered) {
+                assert.deepEqual(denied, []); assert.deepEqual(errors, []); assert.equal(providers, 0);
+                const after = await loadBoardState(context);
+                for (const key of ["evidence", "cards", "exports", "personalEvaluation"]) assert.deepEqual(after[key], before[key], key);
+            }
+        } finally { for (const fn of cleanup) await fn(); }
+    });
+    ({ context, root } = await privateFixture({ after: fn => cleanup.push(fn) }, data));
+    before = await loadBoardState(context);
+    runtime = await startServer(context, createExportController(context), {
         port: 0, collector: { timers: false }, search: { modelDirectory: path.join(root, "not-provisioned") },
         evaluation: { evaluatorFactory: async () => { providers++; throw Error("No model work in card hierarchy proof."); },
             readSource: async () => { providers++; throw Error("No source reads in card hierarchy proof."); } },
     });
-    const browser = await chromium.launch({ ignoreDefaultArgs: ["--hide-scrollbars"] });
+    browser = await chromium.launch({ ignoreDefaultArgs: ["--hide-scrollbars"] });
     const contextBrowser = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: "reduce", locale: "en-US", timezoneId: "UTC", hasTouch });
-    const page = await contextBrowser.newPage(), denied = [], errors = [];
+    const page = await contextBrowser.newPage();
     let snapshot;
     page.on("pageerror", error => errors.push(error.message));
     page.on("response", async response => {
@@ -109,14 +122,7 @@ async function setup(t, data = records(), { hasTouch = false } = {}) {
         readText() { throw Error("No real clipboard access."); }, async writeText(text) { window.copiedHierarchyText = text; },
     } }));
     page.setDefaultTimeout(6000);
-    t.after(async () => {
-        try {
-            await browser.close(); await runtime.close();
-            assert.deepEqual(denied, []); assert.deepEqual(errors, []); assert.equal(providers, 0);
-            const after = await loadBoardState(context);
-            for (const key of ["evidence", "cards", "exports", "personalEvaluation"]) assert.deepEqual(after[key], before[key], key);
-        } finally { for (const fn of cleanup) await fn(); }
-    });
+    registered = true;
     await page.goto(runtime.url); await ready(page); await page.evaluate(() => document.fonts.ready);
     return { page, data, snapshot: () => snapshot };
 }

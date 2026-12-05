@@ -37,13 +37,25 @@ function clarityRecord() {
 }
 
 async function setup(t, record = clarityRecord()) {
-    const cleanup = [];
-    const { context } = await privateFixture({ after: fn => cleanup.push(fn) }, Array.isArray(record) ? record : [record]);
-    const before = await loadBoardState(context);
-    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
-    const browser = await chromium.launch();
+    const cleanup = [], errors = [], blocked = [];
+    let context, before, runtime, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        try {
+            await browser?.close(); await runtime?.close();
+            if (registered) {
+                assert.deepEqual(errors, []);
+                assert.deepEqual(blocked, []);
+                const after = await loadBoardState(context);
+                for (const key of ["evidence", "cards", "exports", "personalEvaluation", "pseudonymKey"]) assert.deepEqual(after[key], before[key]);
+            }
+        } finally { for (const fn of cleanup) await fn(); }
+    });
+    ({ context } = await privateFixture({ after: fn => cleanup.push(fn) }, Array.isArray(record) ? record : [record]));
+    before = await loadBoardState(context);
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
-    const errors = [], blocked = [];
     page.setDefaultTimeout(3000);
     page.on("pageerror", error => errors.push(error.message));
     await page.route("**/*", route => {
@@ -53,15 +65,7 @@ async function setup(t, record = clarityRecord()) {
         blocked.push(url.pathname);
         return route.abort();
     });
-    t.after(async () => {
-        try {
-            await browser.close(); await runtime.close();
-            assert.deepEqual(errors, []);
-            assert.deepEqual(blocked, []);
-            const after = await loadBoardState(context);
-            for (const key of ["evidence", "cards", "exports", "personalEvaluation", "pseudonymKey"]) assert.deepEqual(after[key], before[key]);
-        } finally { for (const fn of cleanup) await fn(); }
-    });
+    registered = true;
     await page.goto(runtime.url);
     await page.locator('#workspace[aria-busy="false"]').waitFor();
     await page.evaluate(() => document.fonts.ready);

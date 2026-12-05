@@ -27,31 +27,36 @@ async function captureNative(page, name) {
     await writeFile(path.join(proof, name + ".png"), Buffer.from(image.data, "base64"));
 }
 async function setup(t, records, { reducedMotion = "reduce", hash = "", nativeZoom = false, observeGuide = false } = {}) {
-    let removeFixture;
-    const { context } = await privateFixture({ after: cleanup => { removeFixture = cleanup; } }, records);
-    const before = await loadBoardState(context), errors = [], denied = [], requests = [];
-    const server = await startServer(context, createExportController(context), {
+    let removeFixture, context, before, server, profile, browser, registered = false;
+    const errors = [], denied = [], requests = [];
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        try {
+            await browser?.close(); await server?.close();
+            if (registered) {
+                assert.deepEqual(errors, []); assert.deepEqual(denied, []);
+                assert.deepEqual(await loadBoardState(context), before);
+            }
+        } finally {
+            await removeFixture?.();
+            if (profile) await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+        }
+    });
+    ({ context } = await privateFixture({ after: cleanup => { removeFixture = cleanup; } }, records));
+    before = await loadBoardState(context);
+    server = await startServer(context, createExportController(context), {
         port: 0, collector: { timers: false },
         evaluation: {
             evaluatorFactory() { throw new Error("Provider access forbidden in chart guide proof."); },
             readSource() { throw new Error("Source access forbidden in chart guide proof."); },
         },
     });
-    const profile = nativeZoom ? await mkdtemp(path.join(os.tmpdir(), "wire-chart-zoom-")) : null;
-    const browser = nativeZoom ? await chromium.launchPersistentContext(profile, {
+    profile = nativeZoom ? await mkdtemp(path.join(os.tmpdir(), "wire-chart-zoom-")) : null;
+    browser = nativeZoom ? await chromium.launchPersistentContext(profile, {
         channel: "chrome", headless: true, viewport: null, timezoneId: "America/New_York", reducedMotion,
         args: ["--window-size=1440,1000"],
     }) : await chromium.launch();
-    t.after(async () => {
-        try {
-            await browser.close(); await server.close();
-            assert.deepEqual(errors, []); assert.deepEqual(denied, []);
-            assert.deepEqual(await loadBoardState(context), before);
-        } finally {
-            await removeFixture();
-            if (profile) await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-        }
-    });
+    registered = true;
     const page = nativeZoom ? await browser.newPage()
         : await browser.newPage({ viewport: { width: 1440, height: 1000 }, timezoneId: "America/New_York", reducedMotion });
     let unzoomed;

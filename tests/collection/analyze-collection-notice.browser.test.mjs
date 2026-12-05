@@ -10,14 +10,26 @@ async function ready(page) {
     await page.waitForFunction(() => document.querySelector("#workspace")?.getAttribute("aria-busy") === "false");
 }
 async function setup(t, empty = false) {
-    const cleanup = [];
-    const { context } = await privateFixture({ after: action => cleanup.push(action) }, empty ? [] : undefined);
-    const before = await loadBoardState(context);
-    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
-    const browser = await chromium.launch();
+    const cleanup = [], errors = [], posts = [];
+    let context, before, runtime, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        await browser?.close(); await runtime?.close();
+        try {
+            if (registered) {
+                const after = await loadBoardState(context);
+                for (const key of ["cards", "evidence", "exports", "pseudonymKey"]) assert.deepEqual(after[key], before[key], key);
+                assert.deepEqual(errors, []);
+                assert.ok(posts.every(url => ["/api/snapshot", "/api/collection/status"].includes(url)), "Entry inspection never authorizes mutations");
+            }
+        } finally { for (const action of cleanup) await action(); }
+    });
+    ({ context } = await privateFixture({ after: action => cleanup.push(action) }, empty ? [] : undefined));
+    before = await loadBoardState(context);
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1200, height: 800 }, timezoneId: "America/Los_Angeles", reducedMotion: "reduce" });
     page.setDefaultTimeout(15000);
-    const errors = [], posts = [];
     page.on("pageerror", error => errors.push(error.message));
     page.on("request", request => { if (request.method() === "POST") posts.push(new URL(request.url()).pathname); });
     const current = {
@@ -38,15 +50,7 @@ async function setup(t, empty = false) {
         if (statusError) return route.fulfill({ status: 503, json: { error: "Synthetic status connection interrupted." } });
         await route.fulfill({ json: status() });
     });
-    t.after(async () => {
-        await browser.close(); await runtime.close();
-        try {
-            const after = await loadBoardState(context);
-            for (const key of ["cards", "evidence", "exports", "pseudonymKey"]) assert.deepEqual(after[key], before[key], key);
-            assert.deepEqual(errors, []);
-            assert.ok(posts.every(url => ["/api/snapshot", "/api/collection/status"].includes(url)), "Entry inspection never authorizes mutations");
-        } finally { for (const action of cleanup) await action(); }
-    });
+    registered = true;
     return { page, runtime, current, set: next => { override = next; }, failStatus: value => { statusError = value; } };
 }
 

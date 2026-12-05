@@ -37,10 +37,25 @@ function records() {
 
 async function setup(t, source = records(), { search = false, preview = false } = {}) {
     const cleanup = [], original = structuredClone(source), errors = [], denied = [], reads = [], urls = [], leakedTo = [];
-    const { runtime, context } = await searchFixture({ after: fn => cleanup.push(fn) }, { records: source, reply: search });
-    const before = await loadBoardState(context);
-    const browser = await chromium.launch();
-    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, timezoneId: "UTC", locale: "en-US", reducedMotion: "reduce" });
+    let runtime, context, before, browser, page, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        try {
+            if (registered) {
+                const storage = await page.evaluate(() => JSON.stringify([history.state, { ...localStorage }, { ...sessionStorage }]));
+                assert.doesNotMatch(storage, new RegExp(privateQuery));
+                assert.doesNotMatch(JSON.stringify(urls), secret);
+                const after = await loadBoardState(context);
+                assert.deepEqual(after.exports, before.exports);
+                assert.deepEqual(after.personalEvaluation, before.personalEvaluation);
+                assert.deepEqual(source, original); assert.deepEqual(errors, []); assert.deepEqual(denied, []); assert.deepEqual(leakedTo, []);
+            }
+        } finally { await browser?.close(); for (const fn of cleanup) await fn(); }
+    });
+    ({ runtime, context } = await searchFixture({ after: fn => cleanup.push(fn) }, { records: source, reply: search }));
+    before = await loadBoardState(context);
+    browser = await chromium.launch();
+    page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, timezoneId: "UTC", locale: "en-US", reducedMotion: "reduce" });
     page.setDefaultTimeout(5000);
     const allowed = new Set(["/api/snapshot", "/api/collection/status", "/api/assessment/overview", "/api/assessment/detail",
         "/api/evaluation/automatic/summary", ...(preview ? ["/api/report-artifacts/list", "/api/preview", "/api/cancel-preview"] : []),
@@ -61,17 +76,7 @@ async function setup(t, source = records(), { search = false, preview = false } 
     });
     page.on("pageerror", error => errors.push(error.message));
     page.on("framenavigated", frame => { if (frame === page.mainFrame()) urls.push(frame.url()); });
-    t.after(async () => {
-        try {
-            const storage = await page.evaluate(() => JSON.stringify([history.state, { ...localStorage }, { ...sessionStorage }]));
-            assert.doesNotMatch(storage, new RegExp(privateQuery));
-            assert.doesNotMatch(JSON.stringify(urls), secret);
-            const after = await loadBoardState(context);
-            assert.deepEqual(after.exports, before.exports);
-            assert.deepEqual(after.personalEvaluation, before.personalEvaluation);
-            assert.deepEqual(source, original); assert.deepEqual(errors, []); assert.deepEqual(denied, []); assert.deepEqual(leakedTo, []);
-        } finally { await browser.close(); for (const fn of cleanup) await fn(); }
-    });
+    registered = true;
     await page.goto(runtime.url); await ready(page);
     return { page, reads, context, revision: before.revision };
 }

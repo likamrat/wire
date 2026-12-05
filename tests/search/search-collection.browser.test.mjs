@@ -241,10 +241,17 @@ test("literal Search follows real collection advances while the saved report sta
 
 test("normal Search survives quiet automatic collection and fences real source changes", { timeout: 90000 }, async t => {
     const cleanups = [];
+    let db, runtime, browser, releaseRead = () => {};
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        releaseRead();
+        await browser?.close(); await runtime?.close(); db?.close();
+        for (const cleanup of cleanups) await cleanup();
+    });
     const { root, context } = await privateFixture({ after: fn => cleanups.push(fn) }, []);
     const sessionRoot = path.join(root, "session-state"), appDbPath = path.join(root, "data.db");
     await fs.mkdir(sessionRoot);
-    const db = new DatabaseSync(appDbPath);
+    db = new DatabaseSync(appDbPath);
     db.exec(metadata174Schema);
     const sourceId = randomUUID();
     db.prepare("INSERT INTO sessions(id,title,session_type,execution_location) VALUES(?,?,?,?)")
@@ -263,7 +270,7 @@ test("normal Search survives quiet automatic collection and fences real source c
         data: { sessionId: sourceId, version: 1 } }, ...events()].map(event => JSON.stringify(event) + "\n").join(""));
     const checks = [], notifications = [], waiters = [];
     const exports = createExportController(context);
-    const runtime = await startServer(context, exports, {
+    runtime = await startServer(context, exports, {
         port: 0,
         collector: { onCommitted(check, change) {
             checks.push(check);
@@ -273,14 +280,8 @@ test("normal Search survives quiet automatic collection and fences real source c
             }
         } },
     });
-    const browser = await chromium.launch({ headless: true, ...(process.platform === "win32" ? { channel: "msedge" } : {}) });
+    browser = await chromium.launch({ headless: true, ...(process.platform === "win32" ? { channel: "msedge" } : {}) });
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
-    let releaseRead = () => {};
-    t.after(async () => {
-        releaseRead();
-        await browser.close(); await runtime.close(); db.close();
-        for (const cleanup of cleanups) await cleanup();
-    });
     const untilChecks = count => checks.length >= count ? Promise.resolve() : new Promise(resolve => waiters.push({ count, resolve }));
     await runtime.collector.configure({ appDbPath, sessionRoot, approved: true, enabled: true, windowDays: 30, pollSeconds: 5 });
     const state = await loadBoardState(context);

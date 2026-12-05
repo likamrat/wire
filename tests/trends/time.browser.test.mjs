@@ -31,9 +31,11 @@ async function setup(t, pdfRenderer, source = records()) {
     const { context } = await privateFixture(t, source);
     for (const s of source) await moveCard(context, s.scenarioId, "ready_to_export");
     const controller = createExportController(context, undefined, pdfRenderer);
-    const runtime = await startServer(context, controller, { port: 0 });
-    const browser = await chromium.launch({ headless: true });
-    t.after(async () => { await browser.close(); await runtime.close(); });
+    let runtime, browser;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); await runtime?.close(); });
+    runtime = await startServer(context, controller, { port: 0 });
+    browser = await chromium.launch({ headless: true });
     return { context, controller, runtime, browser };
 }
 async function ready(page) {

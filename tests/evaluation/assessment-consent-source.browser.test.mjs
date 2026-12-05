@@ -12,14 +12,18 @@ import { assessmentPresentationStyles } from "../../web/assessment-presentation.
 const prior = () => ({ ...samples.enabledConsent(), categories: ["answer"] });
 const initialBasis = { ...samples.basis(), consentRevision: 1 };
 async function setup(t, source, consent = prior(), beforeWrite, options = {}) {
-    const browser = await chromium.launch(), page = await browser.newPage({ viewport: { width: 1000, height: 1000 }, reducedMotion: "reduce" });
     const calls = [], errors = [], unexpected = [];
+    let browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); if (registered) { assert.deepEqual(errors, []); assert.deepEqual(unexpected, []); } });
+    browser = await chromium.launch();
+    const page = await browser.newPage({ viewport: { width: 1000, height: 1000 }, reducedMotion: "reduce" });
     const moduleSource = await readFile(new URL("../../lib/assessment-contract.mjs", import.meta.url), "utf8");
     const snapshot = {
         schemaVersion: 1, basis: initialBasis, catalog: [], overview: { interactionRefs: [], metrics: [] },
         consent, source, capabilities: { answer: true, usage: false, explicitAuthorization: false },
     };
-    t.after(async () => { await browser.close(); assert.deepEqual(errors, []); assert.deepEqual(unexpected, []); });
+    registered = true;
     page.on("pageerror", error => errors.push(error.message));
     await page.route("**/*", route => {
         const request = route.request(), url = new URL(request.url());

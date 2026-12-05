@@ -33,9 +33,22 @@ async function setup(t, { completeSearch = false, disputedOrigin = false, qualif
     if (completeSearch) records[3].userPrompt = { ...records[3].userPrompt, status: "full", text: "Harbor review: read the mailbox updates." };
     // Invented detection: this machine's own Copilot CLI would otherwise raise the source-found notice mid-test.
     const cliDetection = { "cli-windows": { sessionRoot: null, available: false, reason: "not-found" }, "cli-wsl": { sessionRoot: null, available: false, reason: "not-found" } };
-    const app = await searchFixture({ after: fn => cleanups.push(fn) }, { records, reply: completeSearch, cliDetection });
-    const before = await loadBoardState(app.context), errors = [], denied = [];
-    const browser = await chromium.launch();
+    const errors = [], denied = [];
+    let app, before, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        await browser?.close();
+        try {
+            if (registered) {
+                const after = await loadBoardState(app.context);
+                for (const key of ["evidence", "cards", "exports", "personalEvaluation"]) assert.deepEqual(after[key], before[key], key);
+                assert.deepEqual(errors, []); assert.deepEqual(denied, []);
+            }
+        } finally { for (const cleanup of cleanups.reverse()) await cleanup(); }
+    });
+    app = await searchFixture({ after: fn => cleanups.push(fn) }, { records, reply: completeSearch, cliDetection });
+    before = await loadBoardState(app.context);
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1440, height: 1100 }, locale: "en-US", timezoneId: "UTC" });
     page.on("pageerror", error => errors.push(error.message));
     const reads = ["/api/snapshot", "/api/collection/status", "/api/assessment/overview", "/api/assessment/detail",
@@ -46,14 +59,7 @@ async function setup(t, { completeSearch = false, disputedOrigin = false, qualif
         if (url.origin === new URL(app.runtime.url).origin && (request.method() === "GET" || reads.includes(url.pathname))) return route.continue();
         denied.push(url.pathname); return route.abort();
     });
-    t.after(async () => {
-        await browser.close();
-        try {
-            const after = await loadBoardState(app.context);
-            for (const key of ["evidence", "cards", "exports", "personalEvaluation"]) assert.deepEqual(after[key], before[key], key);
-            assert.deepEqual(errors, []); assert.deepEqual(denied, []);
-        } finally { for (const cleanup of cleanups.reverse()) await cleanup(); }
-    });
+    registered = true;
     await page.clock.setFixedTime(new Date("2026-10-14T18:00:00Z"));
     await page.goto(app.runtime.url);
     await settle(page);

@@ -29,9 +29,19 @@ async function captureState(page, name) {
 }
 async function setup(t) {
     const cleanup = [], denied = [], posts = [], errors = [];
-    const f = await evaluationFixture({ after: action => cleanup.push(action) });
+    let f, runtime, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        try { await browser?.close(); await runtime?.close(); }
+        finally { for (const action of cleanup.reverse()) await action(); }
+        if (registered) {
+            assert.deepEqual(errors, []);
+            assert.deepEqual(denied, []);
+        }
+    });
+    f = await evaluationFixture({ after: action => cleanup.push(action) });
     await materializeEvaluationSource(f);
-    const runtime = await startServer(f.context, createExportController(f.context), {
+    runtime = await startServer(f.context, createExportController(f.context), {
         port: 0, collector: { timers: false },
         search: { modelDirectory: path.join(f.context.dataDir, "model-not-provisioned") },
         evaluation: {
@@ -39,7 +49,7 @@ async function setup(t) {
             readSource: async () => { denied.push("source"); throw new Error("Settings proof cannot read evaluation sources."); },
         },
     });
-    const browser = await chromium.launch({ channel: process.platform === "win32" ? "msedge" : undefined,
+    browser = await chromium.launch({ channel: process.platform === "win32" ? "msedge" : undefined,
         ignoreDefaultArgs: ["--hide-scrollbars"] });
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, reducedMotion: "reduce", hasTouch: true });
     await page.route("**/*", route => {
@@ -54,12 +64,7 @@ async function setup(t) {
         return route.continue();
     });
     page.on("pageerror", error => errors.push(error.message));
-    t.after(async () => {
-        try { await browser.close(); await runtime.close(); }
-        finally { for (const action of cleanup.reverse()) await action(); }
-        assert.deepEqual(errors, []);
-        assert.deepEqual(denied, []);
-    });
+    registered = true;
     await page.goto(runtime.url + "#settings?section=connection");
     await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
     await page.evaluate(() => document.fonts.ready);

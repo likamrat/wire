@@ -38,24 +38,28 @@ async function setup(t, { completionRecorded = false } = {}) {
     record.toolCalls[0].completedAt = "2026-09-30T12:00:01Z";
     record.toolCalls[0].durationMs = 1000;
     if (completionRecorded) record.toolCalls[0].completionEventId = "invented-completion";
-    const cleanup = [];
+    const cleanup = [], requests = [], errors = [];
+    let runtime, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        await browser?.close(); await runtime?.close();
+        for (const action of cleanup) await action();
+        if (registered) {
+            assert.deepEqual(errors, []);
+            assert.ok(requests.every(request => [
+                "/api/snapshot", "/api/collection/status", "/api/session", "/api/assessment/detail", "/api/assessment/overview", "/api/evaluation/automatic/summary",
+            ].includes(new URL(request.url()).pathname)), "Recovery never collects, configures, exports or mutates.");
+        }
+    });
     const { context } = await privateFixture({ after: action => cleanup.push(action) }, [record]);
-    let runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
     const url = runtime.url;
-    const browser = await chromium.launch();
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1200, height: 900 }, reducedMotion: "reduce" });
     page.setDefaultTimeout(7000);
-    const requests = [], errors = [];
     page.on("pageerror", error => errors.push(error.message));
     page.on("request", request => { if (request.method() === "POST") requests.push(request); });
-    t.after(async () => {
-        await browser.close(); await runtime.close();
-        for (const action of cleanup) await action();
-        assert.deepEqual(errors, []);
-        assert.ok(requests.every(request => [
-            "/api/snapshot", "/api/collection/status", "/api/session", "/api/assessment/detail", "/api/assessment/overview", "/api/evaluation/automatic/summary",
-        ].includes(new URL(request.url()).pathname)), "Recovery never collects, configures, exports or mutates.");
-    });
+    registered = true;
     return {
         page, requests, url,
         stop: () => runtime.close(),

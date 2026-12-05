@@ -12,8 +12,12 @@ const longPath = "/me/messages/" + "LiteralCase{}Segment".repeat(35) + "?$select
 
 async function setup(t, record, linkName) {
     const app = await searchFixture(t, { records: [record], frontend: "react", reply: false });
-    const browser = await chromium.launch(), page = await browser.newPage({ reducedMotion: "reduce" });
     const errors = [], denied = [], requests = [];
+    let browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); if (registered) { assert.deepEqual(errors, []); assert.deepEqual(denied, []); } });
+    browser = await chromium.launch();
+    const page = await browser.newPage({ reducedMotion: "reduce" });
     page.on("pageerror", e => errors.push(e.message));
     await page.route("**/*", route => {
         const request = route.request(), url = new URL(request.url());
@@ -24,7 +28,7 @@ async function setup(t, record, linkName) {
         ].includes(url.pathname))) { denied.push(url.pathname); return route.abort(); }
         requests.push(url.pathname); return route.continue();
     });
-    t.after(async () => { await browser.close(); assert.deepEqual(errors, []); assert.deepEqual(denied, []); });
+    registered = true;
     await page.goto(app.runtime.url);
     const entry = linkName ? page.locator("#activityList").getByRole("link", { name: linkName })
         : page.locator("#activityList .card-orientation .card-outcome");

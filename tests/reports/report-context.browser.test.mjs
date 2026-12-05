@@ -11,13 +11,15 @@ import { selectReportFocus, clickReportOption } from "./report-journey-helpers.m
 
 for (const action of ["recover", "revoke", "late-preview"]) test(`selected report with linked reply: ${action}`, async t => {
     const cleanup = [], { context, records } = await reportContextFixture({ after: fn => cleanup.push(fn) });
-    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
-    const browser = await chromium.launch();
+    let runtime, browser;
     const gate = Promise.withResolvers();
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
     t.after(async () => {
-        gate.resolve(); await browser.close(); await runtime.close();
+        gate.resolve(); await browser?.close(); await runtime?.close();
         for (const fn of cleanup) await fn();
     });
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
+    browser = await chromium.launch();
     const page = await browser.newPage({ reducedMotion: "reduce" }), posts = [];
     page.setDefaultTimeout(7000);
     page.on("request", req => { if (req.method() === "POST") posts.push({ path: new URL(req.url()).pathname, body: req.postDataJSON() }); });

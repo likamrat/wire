@@ -19,9 +19,11 @@ const bytesOf = value => typeof value === "string" ? Buffer.from(value) : Buffer
 
 test("the React review fixture prepares, edits and saves real formats through the framed activity picker", { timeout: 120000 }, async t => {
     const cleanup = [], { context } = await privateFixture({ after: fn => cleanup.push(fn) }, reviewRecords());
-    const runtime = await startServer(context, createExportController(context), { port: 0, frontend: "react", collector: { timers: false } });
-    const browser = await chromium.launch();
-    t.after(async () => { await browser.close(); await runtime.close(); for (const fn of cleanup) await fn(); });
+    let runtime, browser;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); await runtime?.close(); for (const fn of cleanup) await fn(); });
+    runtime = await startServer(context, createExportController(context), { port: 0, frontend: "react", collector: { timers: false } });
+    browser = await chromium.launch();
     const page = await (await browser.newContext({ viewport: { width: 1440, height: 1000 }, timezoneId: "UTC" })).newPage();
     const errors = [], output = process.env.WIRE_FORMAT_JOURNEY_PROOFS;
     page.on("pageerror", error => errors.push(error.message));
@@ -133,9 +135,11 @@ test("all file viewers preserve the edited report through regeneration, reading 
         return record;
     });
     const cleanup = [], { context } = await privateFixture({ after: fn => cleanup.push(fn) }, records);
-    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
-    const browser = await chromium.launch();
-    t.after(async () => { await browser.close(); await runtime.close(); for (const fn of cleanup) await fn(); });
+    let runtime, browser;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); await runtime?.close(); for (const fn of cleanup) await fn(); });
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
+    browser = await chromium.launch();
     const page = await (await browser.newContext({ viewport: { width: 1440, height: 1100 }, colorScheme: "light" })).newPage();
     page.setDefaultTimeout(10000);
     const errors = [], outside = [], receipts = [], output = process.env.WIRE_FORMAT_JOURNEY_PROOFS;
@@ -386,9 +390,11 @@ test("HTML-absent reports use their real saved formats and refuse an altered sel
         for (const file of Object.values(bundle.files)) originals.set(file, await readFile(file));
     }
     const before = await loadBoardState(context);
-    const runtime = await startServer(context, controller, { port: 0, collector: { timers: false } });
-    const browser = await chromium.launch();
-    t.after(async () => { await browser.close(); await runtime.close(); for (const fn of cleanup) await fn(); });
+    let runtime, browser;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); await runtime?.close(); for (const fn of cleanup) await fn(); });
+    runtime = await startServer(context, controller, { port: 0, collector: { timers: false } });
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 768, height: 1000 } }), posts = [], errors = [];
     page.setDefaultTimeout(10000);
     page.on("pageerror", error => errors.push(error.message));

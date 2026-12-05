@@ -45,13 +45,20 @@ function records(total) {
 }
 
 async function setup(t, total, frontend) {
-    const cleanup = [], { context } = await privateFixture({ after: action => cleanup.push(action) }, records(total));
-    const runtime = await startServer(context, createExportController(context), { port: 0, frontend, collector: { timers: false },
+    const cleanup = [], errors = [], denied = [];
+    let runtime, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        await browser?.close(); await runtime?.close();
+        try { if (registered) { assert.deepEqual(errors, []); assert.deepEqual(denied, []); } }
+        finally { for (const action of cleanup.reverse()) await action(); }
+    });
+    const { context } = await privateFixture({ after: action => cleanup.push(action) }, records(total));
+    runtime = await startServer(context, createExportController(context), { port: 0, frontend, collector: { timers: false },
         evaluation: { evaluatorFactory: async () => { throw new Error("No provider calls in outcome sizing proof"); },
             readSource: async () => { throw new Error("No source reads in outcome sizing proof"); } } });
-    const browser = await chromium.launch();
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, locale: "en-US", timezoneId: "UTC" });
-    const errors = [], denied = [];
     page.on("pageerror", error => errors.push(error.message));
     await page.route("**/*", async route => {
         if (await fulfillFixtureUpdateStatus(route,new URL(runtime.url).origin)) return;
@@ -63,11 +70,7 @@ async function setup(t, total, frontend) {
         }
         return route.continue();
     });
-    t.after(async () => {
-        await browser.close(); await runtime.close();
-        try { assert.deepEqual(errors, []); assert.deepEqual(denied, []); }
-        finally { for (const action of cleanup.reverse()) await action(); }
-    });
+    registered = true;
     const snapshot = page.waitForResponse(response => response.url().endsWith("/api/snapshot") && response.ok());
     await page.goto(runtime.url); await snapshot; await ready(page);
     return page;

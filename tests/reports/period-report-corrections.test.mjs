@@ -24,9 +24,11 @@ async function fixtureFor(t) {
 
 test("paired Setup copy options revoke disclosure without invalidating the unchanged comparison", { timeout: 30000 }, async t => {
     const { context } = await fixtureFor(t);
-    const server = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
-    const browser = await chromium.launch();
-    t.after(async () => { await browser.close(); await server.close(); });
+    let server, browser;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); await server?.close(); });
+    server = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
+    browser = await chromium.launch();
     const page = await browser.newPage({ timezoneId: "America/New_York" });
     const errors = [], denied = [];
     page.on("pageerror", error => errors.push(error.message));

@@ -12,7 +12,20 @@ import { fixture, privateFixture, chooseTheme, navigateMain, revealAnalyzeRecord
 const proofs = process.env.WIRE_MOTION_DEPTH_PROOFS;
 
 async function setup(t, { nativeScrollbars = false, savedReports = 0 } = {}) {
-    const cleanup = [];
+    const cleanup = [], errors = [], external = [];
+    let context, savedState, runtime, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        await browser?.close();
+        await runtime?.close();
+        const after = registered ? await loadBoardState(context) : undefined;
+        for (const action of cleanup) await action();
+        if (registered) {
+            for (const key of ["cards", "evidence", "exports"]) assert.deepEqual(after[key], savedState[key], `Sidebar motion cannot change ${key}`);
+            assert.deepEqual(errors, []);
+            assert.deepEqual(external, []);
+        }
+    });
     const records = Array.from({ length: 16 }, (_, i) => {
         const record = fixture(`motion-depth-${i}`);
         record.userPrompt.text = `Find the invented launch checklist ${i}. ` + "Keep the milestones and open questions together. ".repeat(4);
@@ -20,7 +33,7 @@ async function setup(t, { nativeScrollbars = false, savedReports = 0 } = {}) {
         record.followUpPrompts = [];
         return record;
     });
-    const { context } = await privateFixture({ after: action => cleanup.push(action) }, records);
+    ({ context } = await privateFixture({ after: action => cleanup.push(action) }, records));
     const reports = createExportController(context);
     for (let i = 0; i < savedReports; i++) {
         const state = await loadBoardState(context), session = `synthetic-motion-report-${i}`;
@@ -30,25 +43,16 @@ async function setup(t, { nativeScrollbars = false, savedReports = 0 } = {}) {
         await reports.review(session, preview.previewId, true);
         await reports.confirm(session, preview.previewId, true);
     }
-    const savedState = await loadBoardState(context);
-    const runtime = await startServer(context, reports, { port: 0, collector: { timers: false } });
-    const browser = await chromium.launch({ channel: process.platform === "win32" ? "msedge" : undefined,
+    savedState = await loadBoardState(context);
+    runtime = await startServer(context, reports, { port: 0, collector: { timers: false } });
+    browser = await chromium.launch({ channel: process.platform === "win32" ? "msedge" : undefined,
         ...(nativeScrollbars ? { ignoreDefaultArgs: ["--hide-scrollbars"] } : {}) });
     if (proofs) await mkdir(proofs, { recursive: true });
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, reducedMotion: null,
         ...(proofs ? { recordVideo: { dir: proofs, size: { width: 1440, height: 1000 } } } : {}) });
-    const errors = [], external = [];
     page.on("pageerror", error => errors.push(error.message));
     page.on("request", request => { if (new URL(request.url()).origin !== new URL(runtime.url).origin) external.push(request.url()); });
-    t.after(async () => {
-        await browser.close();
-        await runtime.close();
-        const after = await loadBoardState(context);
-        for (const action of cleanup) await action();
-        for (const key of ["cards", "evidence", "exports"]) assert.deepEqual(after[key], savedState[key], `Sidebar motion cannot change ${key}`);
-        assert.deepEqual(errors, []);
-        assert.deepEqual(external, []);
-    });
+    registered = true;
     await page.goto(runtime.url);
     await page.locator('#workspace[aria-busy="false"]').waitFor();
     await page.evaluate(() => document.fonts.ready);

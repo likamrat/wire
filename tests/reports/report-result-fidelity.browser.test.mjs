@@ -22,9 +22,11 @@ test("recorded error text is an independent masked report copy, not chat disclos
     const source = record(true);
     source.capturedAt = source.toolCalls[0].startedAt = new Date().toISOString();
     const { context } = await privateFixture(t, [source]);
-    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
-    const browser = await chromium.launch();
-    t.after(async () => { await browser.close(); await runtime.close(); });
+    let runtime, browser;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); await runtime?.close(); });
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
+    browser = await chromium.launch();
     const page = await browser.newPage({ reducedMotion: "reduce" });
     await page.goto(new URL("/reports", runtime.url).href);
     await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
@@ -74,9 +76,11 @@ test("normal live-period selection carries the independent result change into re
         return value;
     });
     const { context } = await privateFixture(t, records);
-    const runtime = await startServer(context, createExportController(context), { port: 0, frontend: "react", collector: { timers: false } });
-    const browser = await chromium.launch({ headless: true });
-    t.after(async () => { await browser.close(); await runtime.close(); });
+    let runtime, browser;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); await runtime?.close(); });
+    runtime = await startServer(context, createExportController(context), { port: 0, frontend: "react", collector: { timers: false } });
+    browser = await chromium.launch({ headless: true });
     const page = await browser.newPage({ viewport: { width: 1280, height: 980 }, timezoneId: "UTC", reducedMotion: "reduce" });
     page.setDefaultTimeout(12000);
     const errors = []; page.on("pageerror", error => errors.push(error.message));

@@ -31,10 +31,12 @@ async function setup(t, count, { enforced = false } = {}) {
         await controller.review("shelf-fixture", preview.previewId, true, timeContext);
         bundles.push((await controller.confirm("shelf-fixture", preview.previewId, true, timeContext)).bundle);
     }
-    const access = enforced ? await createCopilotRuntimeAccess(context) : undefined;
-    const runtime = await startServer(context, controller, { port: 0, collector: { timers: false }, frontend: "react", access });
-    const browser = await chromium.launch();
-    cleanup.push(async () => { await browser.close(); await runtime.close(); await access?.close(); });
+    let access, runtime, browser;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    cleanup.push(async () => { await browser?.close(); await runtime?.close(); await access?.close(); });
+    access = enforced ? await createCopilotRuntimeAccess(context) : undefined;
+    runtime = await startServer(context, controller, { port: 0, collector: { timers: false }, frontend: "react", access });
+    browser = await chromium.launch();
     const profile = await browser.newContext({ viewport: { width: 1240, height: 900 }, timezoneId: "Pacific/Honolulu", reducedMotion: "reduce" });
     const page = await profile.newPage();
     page.setDefaultTimeout(7500);

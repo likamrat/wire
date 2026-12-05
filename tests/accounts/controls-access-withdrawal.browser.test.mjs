@@ -14,11 +14,15 @@ const waitForFilterEntrance = page => page.waitForFunction(() => {
 });
 
 async function setup(t, { mount = true } = {}) {
-    const browser = await chromium.launch(), errors = [], requests = [];
+    const errors = [], requests = [];
+    let browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); if (registered) { assert.deepEqual(errors, []); assert.deepEqual(requests, []); } });
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, reducedMotion: "reduce" });
     page.on("pageerror", error => errors.push(error.message));
     await page.route("**/*", route => { requests.push(route.request().url()); return route.abort(); });
-    t.after(async () => { await browser.close(); assert.deepEqual(errors, []); assert.deepEqual(requests, []); });
+    registered = true;
     await page.setContent(renderHtmlShell("a".repeat(64), "withdrawal-fixture").replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, ""));
     const anchor = "const observer = new MutationObserver(";
     const source = createSelectControls.toString();

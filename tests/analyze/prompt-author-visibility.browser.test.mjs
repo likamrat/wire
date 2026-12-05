@@ -19,8 +19,11 @@ test("Human prompt uses a distinctive shared accent on real light/dark list and 
     await replaceEvidence(app.context, () => ({ records: app.state.evidence.filter(record => selected.has(record.scenarioId))
         .map(record => record.scenarioId === app.cases.unverified.scenarioId ? { ...record, userPrompt: { ...record.userPrompt, authorship: unread } } : record),
     importCoverage: app.state.importCoverage }));
-    const browser = await chromium.launch(), page = await browser.newPage({ viewport: { width: 1200, height: 1100 }, reducedMotion: "reduce" });
     const errors = [], forbidden = [], observations = [];
+    let browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    app.closeClient(async () => { await browser?.close(); if (registered) { assert.deepEqual(errors, []); assert.deepEqual(forbidden, []); } });
+    browser = await chromium.launch(); const page = await browser.newPage({ viewport: { width: 1200, height: 1100 }, reducedMotion: "reduce" });
     page.setDefaultTimeout(10000);
     page.on("pageerror", error => errors.push(error.message));
     await page.route("**/*", route => {
@@ -30,7 +33,7 @@ test("Human prompt uses a distinctive shared accent on real light/dark list and 
         }
         return route.continue();
     });
-    app.closeClient(async () => { await browser.close(); assert.deepEqual(errors, []); assert.deepEqual(forbidden, []); });
+    registered = true;
     if (proofs) await mkdir(proofs, { recursive: true });
     const ownId = app.cases.ownMail.scenarioId;
     for (const theme of ["light", "dark"]) for (const width of [1200, 375]) {

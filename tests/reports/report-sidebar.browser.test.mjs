@@ -21,11 +21,23 @@ async function setup(t, { width = 1440, height = 1000, touch = false, recordCase
     });
     const cleanup = [];
     const { context } = await privateFixture({ after: action => cleanup.push(action) }, records);
-    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
-    const browser = await chromium.launch();
+    const errors = [], requests = [];
+    let runtime, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        await browser?.close();
+        await runtime?.close();
+        for (const action of cleanup) await action();
+        if (registered) {
+            assert.deepEqual(errors, []);
+            assert.ok(requests.every(request => request.url.origin === new URL(runtime.url).origin), "No off-device requests");
+            assert.equal(requests.filter(request => /\/(?:evaluate|refresh)$/.test(request.url.pathname)).length, 0);
+        }
+    });
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width, height }, hasTouch: touch, reducedMotion: "reduce" });
     page.setDefaultTimeout(8000);
-    const errors = [], requests = [];
     page.on("pageerror", error => errors.push(error.message));
     page.on("request", request => requests.push({ url: new URL(request.url()), method: request.method(),
         body: request.method() === "POST" ? request.postDataJSON() : null }));
@@ -38,14 +50,7 @@ async function setup(t, { width = 1440, height = 1000, touch = false, recordCase
             async writeText(text) { window.reportCopies.push(text); },
         } });
     });
-    t.after(async () => {
-        await browser.close();
-        await runtime.close();
-        for (const action of cleanup) await action();
-        assert.deepEqual(errors, []);
-        assert.ok(requests.every(request => request.url.origin === new URL(runtime.url).origin), "No off-device requests");
-        assert.equal(requests.filter(request => /\/(?:evaluate|refresh)$/.test(request.url.pathname)).length, 0);
-    });
+    registered = true;
     await page.goto(runtime.url);
     await page.locator('#workspace[aria-busy="false"]').waitFor();
     await page.evaluate(() => document.fonts.ready);

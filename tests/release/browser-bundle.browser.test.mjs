@@ -12,22 +12,24 @@ import { replaceEvidence } from "../../lib/store.mjs";
 
 async function setup(t, { enforced = false, frontend = "bundled" } = {}) {
     const cleanup = [];
+    let access, runtime, browser;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        await browser?.close(); await runtime?.close(); await access?.close();
+        for (const work of cleanup.reverse()) await work();
+    });
     // A call with no recorded result opens the ordinary interaction. A completed
     // count instead opens a revision-bound group of matching calls.
     const ordinary = fixture("bundled-first");
     Object.assign(ordinary.toolCalls[0], { toolSucceeded: null, reportedOutcome: "unknown", apiResults: [] });
     const { context } = await privateFixture({ after: work => cleanup.push(work) }, [ordinary, fixture("bundled-second")]);
-    const access = enforced ? await createCopilotRuntimeAccess(context) : undefined;
-    const runtime = await startServer(context, createExportController(context), {
+    access = enforced ? await createCopilotRuntimeAccess(context) : undefined;
+    runtime = await startServer(context, createExportController(context), {
         port: 0, frontend, access, collector: { timers: false },
         evaluation: { evaluatorFactory() { throw new Error("No providers in browser delivery proof."); } },
     });
-    const browser = await chromium.launch();
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
-    t.after(async () => {
-        await browser.close(); await runtime.close(); await access?.close();
-        for (const work of cleanup.reverse()) await work();
-    });
     return { page, runtime, context };
 }
 

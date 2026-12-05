@@ -56,17 +56,20 @@ async function fixture(t, options = {}) {
         res.setHeader("Content-Type", "text/html");
         res.end(`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>${styles}${uxStyles}${selectStyles}.select-control{max-width:200px}</style></head><body><main></main><script>const createEvidenceUX=${createEvidenceUX.toString()};const createSelectControls=${createSelectControls.toString()};const icons=${JSON.stringify(uxIcons)};(${primitives.toString()})()</script></body></html>`);
     });
+    const errors = [];
+    let browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        await browser?.close();
+        await new Promise(resolve => server.close(resolve));
+        if (registered) assert.deepEqual(errors, []);
+    });
     await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
-    const browser = await chromium.launch();
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1200, height: 900 }, reducedMotion: "reduce", ...options });
     page.setDefaultTimeout(3000);
-    const errors = [];
     page.on("pageerror", error => errors.push(error.message));
-    t.after(async () => {
-        await browser.close();
-        await new Promise(resolve => server.close(resolve));
-        assert.deepEqual(errors, []);
-    });
+    registered = true;
     await page.goto(`http://127.0.0.1:${server.address().port}`);
     return page;
 }

@@ -29,14 +29,28 @@ async function setup(t) {
     const before = await loadBoardState(context);
     const configPath = path.join(context.dataDir, "collector", "config.json"), configBytes = await readFile(configPath);
     const denied = [], errors = [], requests = [];
-    const runtime = await startServer(context, createExportController(context), {
+    let runtime, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        await browser?.close(); await runtime?.close();
+        if (registered) {
+            const after = await loadBoardState(context);
+            assert.deepEqual(after.evidence, before.evidence);
+            assert.deepEqual(after.cards, before.cards);
+            assert.deepEqual(after.exports, before.exports);
+            assert.deepEqual(await readFile(configPath), configBytes);
+        }
+        for (const fn of cleanup.reverse()) await fn();
+        if (registered) { assert.deepEqual(errors, []); assert.deepEqual(denied, []); }
+    });
+    runtime = await startServer(context, createExportController(context), {
         port: 0, collector: { timers: false },
         evaluation: {
             evaluatorFactory: async () => { denied.push("provider"); throw Error("No provider in metadata proof."); },
             readSource: async () => { denied.push("evaluation-source"); throw Error("No evaluation source in metadata proof."); },
         },
     });
-    const browser = await chromium.launch({ channel: process.platform === "win32" ? "msedge" : undefined });
+    browser = await chromium.launch({ channel: process.platform === "win32" ? "msedge" : undefined });
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, reducedMotion: "reduce", timezoneId: "UTC" });
     page.setDefaultTimeout(12000);
     page.on("pageerror", error => errors.push(error.message));
@@ -79,16 +93,7 @@ async function setup(t) {
                 sourcesChecked: 10, eligibleSources: 12, pendingSources: 3, partialSources: 1, skippedSources: 2, ...receipt,
             } } });
     });
-    t.after(async () => {
-        await browser.close(); await runtime.close();
-        const after = await loadBoardState(context);
-        assert.deepEqual(after.evidence, before.evidence);
-        assert.deepEqual(after.cards, before.cards);
-        assert.deepEqual(after.exports, before.exports);
-        assert.deepEqual(await readFile(configPath), configBytes);
-        for (const fn of cleanup.reverse()) await fn();
-        assert.deepEqual(errors, []); assert.deepEqual(denied, []);
-    });
+    registered = true;
     await page.goto(runtime.url); await ready(page);
     await page.evaluate(() => document.fonts.ready);
     return {

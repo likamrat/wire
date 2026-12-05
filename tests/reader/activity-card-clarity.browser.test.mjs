@@ -38,12 +38,24 @@ function records() {
 }
 
 async function setup(t, evidence = records()) {
-    const cleanup = [], { context } = await privateFixture({ after: fn => cleanup.push(fn) }, evidence);
-    const before = await loadBoardState(context);
-    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
-    const browser = await chromium.launch();
+    const cleanup = [], errors = [], denied = [];
+    let context, before, runtime, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        try {
+            await browser?.close(); await runtime?.close();
+            if (registered) {
+                assert.deepEqual(errors, []); assert.deepEqual(denied, []);
+                const after = await loadBoardState(context);
+                for (const key of ["evidence", "cards", "exports", "personalEvaluation"]) assert.deepEqual(after[key], before[key], key);
+            }
+        } finally { for (const fn of cleanup) await fn(); }
+    });
+    ({ context } = await privateFixture({ after: fn => cleanup.push(fn) }, evidence));
+    before = await loadBoardState(context);
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, timezoneId: "UTC", reducedMotion: "reduce" });
-    const errors = [], denied = [];
     page.on("pageerror", error => errors.push(error.message));
     await page.route("**/*", route => {
         const request = route.request(), url = new URL(request.url());
@@ -53,14 +65,7 @@ async function setup(t, evidence = records()) {
         ].includes(url.pathname))) return route.continue();
         denied.push(url.pathname); return route.abort();
     });
-    t.after(async () => {
-        try {
-            await browser.close(); await runtime.close();
-            assert.deepEqual(errors, []); assert.deepEqual(denied, []);
-            const after = await loadBoardState(context);
-            for (const key of ["evidence", "cards", "exports", "personalEvaluation"]) assert.deepEqual(after[key], before[key], key);
-        } finally { for (const fn of cleanup) await fn(); }
-    });
+    registered = true;
     const snapshot = page.waitForResponse(response => new URL(response.url()).pathname === "/api/snapshot" && response.ok());
     await page.goto(runtime.url + "#analyze");
     await page.locator('#workspace[aria-busy="false"]').waitFor();

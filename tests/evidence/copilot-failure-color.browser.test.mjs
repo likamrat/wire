@@ -30,15 +30,18 @@ function record(id, success) {
 
 test("a failed call keeps a readable outcome, its partial returned error and stable Copy action", { timeout: 60000 }, async t => {
     const records = [record("failed", false), record("completed", true), record("unknown", null), record("partial", null), record("transport", false)];
-    const cleanup = [], { context } = await privateFixture({ after: fn => cleanup.push(fn) }, records);
-    const app = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
-    const browser = await chromium.launch();
-    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, reducedMotion: "reduce" });
-    const errors = [], unexpected = [];
+    const cleanup = [], errors = [], unexpected = [];
+    let app, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
     t.after(async () => {
-        try { await browser.close(); await app.close(); assert.deepEqual(errors, []); assert.deepEqual(unexpected, []); }
+        try { await browser?.close(); await app?.close(); if (registered) { assert.deepEqual(errors, []); assert.deepEqual(unexpected, []); } }
         finally { for (const fn of cleanup) await fn(); }
     });
+    const { context } = await privateFixture({ after: fn => cleanup.push(fn) }, records);
+    app = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
+    browser = await chromium.launch();
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, reducedMotion: "reduce" });
+    registered = true;
     page.on("pageerror", error => errors.push(error.message));
     await page.route("**/*", route => {
         const request = route.request(), url = new URL(request.url());

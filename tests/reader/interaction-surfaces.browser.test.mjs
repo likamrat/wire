@@ -72,14 +72,26 @@ async function native(t) {
         }));
         return record;
     });
-    const cleanup = [], { context } = await privateFixture({ after: action => cleanup.push(action) }, records);
-    const before = await loadBoardState(context);
-    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false },
+    const cleanup = [], errors = [], denied = [];
+    let context, before, runtime, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        await browser?.close(); await runtime?.close();
+        try {
+            if (registered) {
+                assert.deepEqual(errors, []); assert.deepEqual(denied, []);
+                const after = await loadBoardState(context);
+                for (const key of ["evidence", "cards", "exports", "personalEvaluation"]) assert.deepEqual(after[key], before[key], key);
+            }
+        } finally { for (const action of cleanup.reverse()) await action(); }
+    });
+    ({ context } = await privateFixture({ after: action => cleanup.push(action) }, records));
+    before = await loadBoardState(context);
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false },
         evaluation: { evaluatorFactory: async () => { throw new Error("No providers in contrast proof"); },
             readSource: async () => { throw new Error("No source reads in contrast proof"); } } });
-    const browser = await chromium.launch();
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, locale: "en-US", timezoneId: "UTC" });
-    const errors = [], denied = [];
     page.on("pageerror", error => errors.push(error.message));
     await page.route("**/*", route => {
         const request = route.request(), url = new URL(request.url());
@@ -90,14 +102,7 @@ async function native(t) {
         }
         return route.continue();
     });
-    t.after(async () => {
-        await browser.close(); await runtime.close();
-        try {
-            assert.deepEqual(errors, []); assert.deepEqual(denied, []);
-            const after = await loadBoardState(context);
-            for (const key of ["evidence", "cards", "exports", "personalEvaluation"]) assert.deepEqual(after[key], before[key], key);
-        } finally { for (const action of cleanup.reverse()) await action(); }
-    });
+    registered = true;
     return { page, url: runtime.url };
 }
 
@@ -329,10 +334,14 @@ test("collection timestamp hover details remain available through keyboard focus
 });
 
 async function primitives(t) {
-    const browser = await chromium.launch(), page = await browser.newPage({ viewport: { width: 900, height: 700 } });
     const errors = [];
+    let browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); if (registered) assert.deepEqual(errors, []); });
+    browser = await chromium.launch();
+    const page = await browser.newPage({ viewport: { width: 900, height: 700 } });
     page.on("pageerror", error => errors.push(error.message));
-    t.after(async () => { await browser.close(); assert.deepEqual(errors, []); });
+    registered = true;
     await page.setContent(`<style>${styles}</style><main style="padding:24px">
         <div id="surface" style="padding:24px;background:var(--paper)">
         <button id="secondary">Secondary action</button><button id="primary" class="primary">Primary action</button>

@@ -189,9 +189,11 @@ test("edited reports give actual HTML a reading pane without opening text inspec
         return record;
     });
     const cleanup = [], { context } = await privateFixture({ after: work => cleanup.push(work) }, records);
-    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
-    const browser = await chromium.launch();
-    t.after(async () => { await browser.close(); await runtime.close(); for (const work of cleanup) await work(); });
+    let runtime, browser;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); await runtime?.close(); for (const work of cleanup) await work(); });
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1800, height: 1100 } });
     await page.goto(runtime.url + "#reports");
     await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
@@ -354,9 +356,11 @@ test("late regeneration retains the selected file mode and never publishes super
     record.capturedAt = new Date().toISOString(); record.toolCalls[0].startedAt = record.capturedAt;
     record.userPrompt.text = "Read the invented Cedar planning notes from jordan@example.invalid.";
     const cleanup = [], { context } = await privateFixture({ after: work => cleanup.push(work) }, [record]);
-    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
-    const browser = await chromium.launch();
-    t.after(async () => { await browser.close(); await runtime.close(); for (const work of cleanup) await work(); });
+    let runtime, browser;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); await runtime?.close(); for (const work of cleanup) await work(); });
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
+    browser = await chromium.launch();
     const page = await browser.newPage();
     page.setDefaultTimeout(5000);
     const errors = []; page.on("pageerror", error => errors.push(error.message));
@@ -417,10 +421,12 @@ test("report period closes when reading an embedded document and when leaving Re
     record.capturedAt = new Date().toISOString();
     record.toolCalls[0].startedAt = record.capturedAt;
     const cleanup = [], { context } = await privateFixture({ after: work => cleanup.push(work) }, [record]);
-    const access = await createCopilotRuntimeAccess(context);
-    const runtime = await startServer(context, createExportController(context), { port: 0, frontend: "react", collector: { timers: false }, access });
-    const browser = await chromium.launch();
-    t.after(async () => { await browser.close(); await runtime.close(); await access.close(); for (const work of cleanup) await work(); });
+    let access, runtime, browser;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); await runtime?.close(); await access?.close(); for (const work of cleanup) await work(); });
+    access = await createCopilotRuntimeAccess(context);
+    runtime = await startServer(context, createExportController(context), { port: 0, frontend: "react", collector: { timers: false }, access });
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1440, height: 1100 } });
     page.setDefaultTimeout(5000);
     await page.goto(runtime.url + "#reports");
@@ -505,9 +511,11 @@ test("older Activity disclosure owns its following tool and service breakdowns",
     const originals = new Map();
     for (const file of Object.values(bundle.files)) originals.set(file, await readFile(file));
     const savedState = await loadBoardState(context);
-    const runtime = await startServer(context, controller, { port: 0, collector: { timers: false } });
-    const browser = await chromium.launch();
-    t.after(async () => { await browser.close(); await runtime.close(); for (const work of cleanup) await work(); });
+    let runtime, browser;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); await runtime?.close(); for (const work of cleanup) await work(); });
+    runtime = await startServer(context, controller, { port: 0, collector: { timers: false } });
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1440, height: 1100 } });
     const errors = [], outside = [], downloads = [];
     page.on("pageerror", error => errors.push(error.message));
@@ -582,9 +590,11 @@ test("long reports keep complete evidence behind working navigation and real for
     const cleanup = [], { context } = await privateFixture({ after: work => cleanup.push(work) }, records);
     // Make the first hash-sorted pattern reference target the last visible interaction.
     await updateBoardState(context, state => { state.pseudonymKey = "1".padStart(64, "0"); });
-    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
-    const browser = await chromium.launch();
-    t.after(async () => { await browser.close(); await runtime.close(); for (const work of cleanup) await work(); });
+    let runtime, browser;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); await runtime?.close(); for (const work of cleanup) await work(); });
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1800, height: 1100 }, timezoneId: "America/Los_Angeles" });
     page.setDefaultTimeout(10000);
     const errors = [], outside = [], posts = [], downloads = [], proof = [];

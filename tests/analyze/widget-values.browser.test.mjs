@@ -38,20 +38,25 @@ function records() {
 }
 
 test("normal grouped widgets and live comparisons use complete accepted populations and percentage-first values", { timeout: 90000 }, async t => {
-    const cleanups = [], source = records();
-    const { context } = await privateFixture({ after: cleanup => cleanups.push(cleanup) }, source);
-    const before = await loadBoardState(context), errors = [], denied = [], evidence = [];
-    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false },
-        evaluation: { evaluatorFactory() { throw Error("No provider in widget proof"); },
-            readSource() { throw Error("No source reads in widget proof"); } } });
-    const browser = await chromium.launch();
+    const cleanups = [], source = records(), errors = [], denied = [], evidence = [];
+    let context, before, runtime, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
     t.after(async () => {
         try {
-            await browser.close(); await runtime.close();
-            assert.deepEqual(await loadBoardState(context), before);
-            assert.deepEqual(errors, []); assert.deepEqual(denied, []);
+            await browser?.close(); await runtime?.close();
+            if (registered) {
+                assert.deepEqual(await loadBoardState(context), before);
+                assert.deepEqual(errors, []); assert.deepEqual(denied, []);
+            }
         } finally { for (const cleanup of cleanups) await cleanup(); }
     });
+    ({ context } = await privateFixture({ after: cleanup => cleanups.push(cleanup) }, source));
+    before = await loadBoardState(context);
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false },
+        evaluation: { evaluatorFactory() { throw Error("No provider in widget proof"); },
+            readSource() { throw Error("No source reads in widget proof"); } } });
+    browser = await chromium.launch();
+    registered = true;
     const page = await browser.newPage({ viewport: { width: 1600, height: 1000 }, timezoneId: "UTC", locale: "en-US" });
     page.on("pageerror", error => errors.push(error.message));
     await page.route("**/*", route => {

@@ -104,8 +104,9 @@ test("each call without a usable result says what happened, why and what to do, 
     let access;
     const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false },
         createAccess: async () => access = await createCopilotRuntimeAccess(context) });
-    const browser = await chromium.launch();
+    let browser;
     try {
+    browser = await chromium.launch();
     const page = await browser.newPage({ reducedMotion: "reduce", viewport: { width: 1280, height: 1000 } });
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
@@ -342,5 +343,5 @@ test("each call without a usable result says what happened, why and what to do, 
         if (shots) await unmatched.screenshot({ path: path.join(shots, `card-unmatched-checked-${theme}.png`) });
     }
     assert.deepEqual(errors, []);
-    } finally { await browser.close(); await runtime.close(); await access?.close(); }
+    } finally { await browser?.close(); await runtime.close(); await access?.close(); }
 });

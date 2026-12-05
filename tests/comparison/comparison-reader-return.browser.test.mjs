@@ -51,21 +51,26 @@ for (const qualified of [false, true]) for (const motion of ["reduce", "no-prefe
     const cleanups = [];
     const { context } = await privateFixture({ after: fn => cleanups.push(fn) }, comparisonRecords(qualified));
     const beforeState = await loadBoardState(context), errors = [], denied = [];
-    const server = await startServer(context, createExportController(context), { port: 0, collector: { timers: false },
+    let server, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        try {
+            await browser?.close();
+            await server?.close();
+            if (registered) {
+                assert.deepEqual(errors, []);
+                assert.deepEqual(denied, []);
+                assert.deepEqual(await loadBoardState(context), beforeState);
+            }
+        } finally { for (const cleanup of cleanups) await cleanup(); }
+    });
+    server = await startServer(context, createExportController(context), { port: 0, collector: { timers: false },
         evaluation: {
             evaluatorFactory() { throw Error("Provider work is forbidden in comparison return proof."); },
             readSource() { throw Error("Source reads are forbidden in comparison return proof."); },
         } });
-    const browser = await chromium.launch();
-    t.after(async () => {
-        try {
-            await browser.close();
-            await server.close();
-            assert.deepEqual(errors, []);
-            assert.deepEqual(denied, []);
-            assert.deepEqual(await loadBoardState(context), beforeState);
-        } finally { for (const cleanup of cleanups) await cleanup(); }
-    });
+    browser = await chromium.launch();
+    registered = true;
     const page = await browser.newPage({ viewport: { width: 1408, height: 895 }, reducedMotion: motion });
     page.setDefaultTimeout(8000);
     page.on("pageerror", error => errors.push(error.message));

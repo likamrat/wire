@@ -222,15 +222,17 @@ test("the desktop sidebar resizes at each built WIRE destination", { timeout: 36
 test("onboarding, account access and the narrow drawer preserve their resize boundaries", async t => {
     const cleanups = [], { context, root } = await privateFixture({after: fn => cleanups.push(fn)}, []);
     const previousHome = process.env.COPILOT_HOME;
-    process.env.COPILOT_HOME = root;
-    const access = await createCopilotRuntimeAccess(context);
-    const runtime = await startServer(context, createExportController(context), { port:0, access, frontend:"react", collector:{timers:false} });
-    const browser = await chromium.launch({channel: process.platform === "win32" ? "msedge" : undefined});
+    let access, runtime, browser;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
     t.after(async () => {
-        await browser.close(); await runtime.close(); await access.close();
+        await browser?.close(); await runtime?.close(); await access?.close();
         if (previousHome === undefined) delete process.env.COPILOT_HOME; else process.env.COPILOT_HOME = previousHome;
         for (const fn of cleanups.reverse()) await fn();
     });
+    process.env.COPILOT_HOME = root;
+    access = await createCopilotRuntimeAccess(context);
+    runtime = await startServer(context, createExportController(context), { port:0, access, frontend:"react", collector:{timers:false} });
+    browser = await chromium.launch({channel: process.platform === "win32" ? "msedge" : undefined});
     const page = await browser.newPage({ viewport:{width:1280,height:800} });
     await page.route(url => url.origin !== new URL(runtime.url).origin, route => route.abort());
     await page.goto(runtime.url); await ready(page);

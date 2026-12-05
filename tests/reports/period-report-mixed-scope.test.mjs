@@ -167,9 +167,11 @@ test("F12 production actions admit A4/B4 preview, then preserve disclosure/save 
 
 test("F12 public Both collections UI keeps A4/B4 through four-format review save and frozen reopen", { timeout: 60000 }, async t => {
     const { context, state: initial } = await storeFixture(t, { collectorSource: true });
-    const server = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
-    const browser = await chromium.launch();
-    t.after(async () => { await browser.close(); await server.close(); });
+    let server, browser;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); await server?.close(); });
+    server = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1365, height: 1000 }, timezoneId: "America/New_York" });
     const errors = [], denied = [];
     page.on("pageerror", error => errors.push(error.message));

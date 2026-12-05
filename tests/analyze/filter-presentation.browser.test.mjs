@@ -21,10 +21,14 @@ const fields = [
 ];
 
 test("all filter menus use clean paper surfaces and self-explanatory controls without losing feedback", { timeout: 60000 }, async t => {
-    const app = await authorFilterFixture(t, { serviceCases: true }), browser = await chromium.launch();
+    const app = await authorFilterFixture(t, { serviceCases: true });
+    const errors = [], denied = [], reads = [], observations = [], violations = [];
+    let browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    app.closeClient(async () => { await browser?.close(); if (registered) { assert.deepEqual(errors, []); assert.deepEqual(denied, []); } });
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, reducedMotion: "reduce", timezoneId: "UTC", hasTouch: true });
     page.setDefaultTimeout(8000);
-    const errors = [], denied = [], reads = [], observations = [], violations = [];
     page.on("pageerror", error => errors.push(error.message));
     await page.route("**/*", route => {
         const request = route.request(), url = new URL(request.url());
@@ -35,7 +39,7 @@ test("all filter menus use clean paper surfaces and self-explanatory controls wi
         if (url.pathname === "/api/snapshot") reads.push(request.postDataJSON());
         return route.continue();
     });
-    app.closeClient(async () => { await browser.close(); assert.deepEqual(errors, []); assert.deepEqual(denied, []); });
+    registered = true;
     if (proofDir) await mkdir(proofDir, { recursive: true });
     await page.goto(app.runtime.url); await ready(page);
     for (const theme of ["light", "dark"]) for (const [width, scale] of [[1440, 1], [375, 2]]) {
@@ -156,8 +160,12 @@ test("all filter menus use clean paper surfaces and self-explanatory controls wi
 });
 
 test("native opt-in outside Analyze reuses the filter presentation without changing single-choice semantics", { timeout: 20000 }, async t => {
-    const browser = await chromium.launch(), page = await browser.newPage({ reducedMotion: "reduce" }), errors = [], external = [];
-    t.after(async () => { await browser.close(); assert.deepEqual(errors, []); assert.deepEqual(external, []); });
+    const errors = [], external = [];
+    let browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); if (registered) { assert.deepEqual(errors, []); assert.deepEqual(external, []); } });
+    browser = await chromium.launch(); const page = await browser.newPage({ reducedMotion: "reduce" });
+    registered = true;
     page.on("pageerror", error => errors.push(error.message));
     await page.route("**/*", route => { external.push(route.request().url()); return route.abort(); });
     await page.setContent(`<style>${styles}</style><section aria-label="Isolated presentation contract">

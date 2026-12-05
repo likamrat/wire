@@ -38,11 +38,21 @@ test("Microsoft records use the existing source, widget, reader, Search and acco
         { index: 0, indexKind: "response-array-position", statusCode: 200, errorCode: null, paginationPresent: null, evidenceLevel: "intermediary-reported" },
         { index: 1, indexKind: "response-array-position", statusCode: null, errorCode: null, paginationPresent: null, evidenceLevel: "intermediary-reported" },
     ];
-    const app = await nativeConsumerFixture({ after: work => cleanup.push(work) }, {
+    const errors = [], external = [], reads = [], previews = [];
+    let app, api, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        await browser?.close();
+        for (const work of cleanup) await work();
+        if (registered) {
+            assert.deepEqual(errors, []);
+            assert.deepEqual(external, []);
+        }
+    });
+    app = await nativeConsumerFixture({ after: work => cleanup.push(work) }, {
         records: [fixture("microsoft-shell-github")], envelopes: [...chatFixture(), ...cowork, multi],
     });
-    const api = await app.start(), browser = await chromium.launch();
-    const errors = [], external = [], reads = [], previews = [];
+    api = await app.start(); browser = await chromium.launch();
     const newPanel = async () => {
         const page = await browser.newPage({ viewport: { width: 1280, height: 1000 }, reducedMotion: "reduce" });
         page.setDefaultTimeout(7000);
@@ -57,12 +67,7 @@ test("Microsoft records use the existing source, widget, reader, Search and acco
         });
         return page;
     };
-    t.after(async () => {
-        await browser.close();
-        for (const work of cleanup) await work();
-        assert.deepEqual(errors, []);
-        assert.deepEqual(external, []);
-    });
+    registered = true;
     const page = await newPanel();
     await page.goto(app.url + "#analyze");
     await ready(page);
@@ -212,14 +217,25 @@ test("Microsoft records use the existing source, widget, reader, Search and acco
 });
 
 test("a held layer snapshot retires the old Source popup before a fresh accepted choice", async t => {
-    const cleanup = [], app = await nativeConsumerFixture({ after: work => cleanup.push(work) }, {
+    const cleanup = [], errors = [], requests = [], external = [];
+    const release = Promise.withResolvers();
+    let app, browser, page, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        release.resolve();
+        await browser?.close();
+        for (const work of cleanup) await work();
+        if (registered) {
+            assert.deepEqual(errors, []);
+            assert.deepEqual(external, []);
+        }
+    });
+    app = await nativeConsumerFixture({ after: work => cleanup.push(work) }, {
         records: [fixture("source-readiness")], envelopes: [...chatFixture(), ...coworkFixture()],
     });
     await app.start();
-    const browser = await chromium.launch(), page = await browser.newPage();
+    browser = await chromium.launch(); page = await browser.newPage();
     page.setDefaultTimeout(7000);
-    const errors = [], requests = [], external = [];
-    const release = Promise.withResolvers();
     page.on("pageerror", error => errors.push(error.message));
     await page.route("**/*", route => {
         if (new URL(route.request().url()).origin !== new URL(app.url).origin) {
@@ -227,13 +243,7 @@ test("a held layer snapshot retires the old Source popup before a fresh accepted
         }
         return route.continue();
     });
-    t.after(async () => {
-        release.resolve();
-        await browser.close();
-        for (const work of cleanup) await work();
-        assert.deepEqual(errors, []);
-        assert.deepEqual(external, []);
-    });
+    registered = true;
     await page.goto(new URL("/?layer=reported-api", app.url).href);
     await ready(page);
     await expect(page.locator("#layerFilter")).toHaveValue("reported-api");
@@ -286,13 +296,16 @@ test("a held layer snapshot retires the old Source popup before a fresh accepted
 test("native Dates and Compare preserve unavailable call time instead of claiming zero", { timeout: 30000 }, async t => {
     const cleanup = [], github = fixture("native-date-comparison");
     github.toolCalls[0].startedAt = github.capturedAt;
-    const app = await nativeConsumerFixture({ after: work => cleanup.push(work) }, { records: [github] });
-    await app.start();
-    const browser = await chromium.launch(), page = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
     const errors = [];
+    let app, browser, page, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); for (const work of cleanup) await work(); if (registered) assert.deepEqual(errors, []); });
+    app = await nativeConsumerFixture({ after: work => cleanup.push(work) }, { records: [github] });
+    await app.start();
+    browser = await chromium.launch(); page = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
     page.on("pageerror", error => errors.push(error.message));
     await page.route("**/*", route => new URL(route.request().url()).origin === new URL(app.url).origin ? route.continue() : route.abort());
-    t.after(async () => { await browser.close(); for (const work of cleanup) await work(); assert.deepEqual(errors, []); });
+    registered = true;
     await page.goto(app.url + "#analyze?source=microsoft-365-cowork&range=custom&from=2026-01-01&to=2026-01-02");
     await ready(page);
     await expect(page.locator("#activityList .request-row")).toHaveCount(0);
@@ -322,15 +335,18 @@ test("native Dates and Compare preserve unavailable call time instead of claimin
 });
 
 test("Analyze Search keeps an accepted no-call conversation without retaining unrelated outcome counts", { timeout: 30000 }, async t => {
-    const cleanup = [], app = await nativeConsumerFixture({ after: work => cleanup.push(work) }, {
+    const cleanup = [], errors = [];
+    let app, browser, page, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); for (const work of cleanup) await work(); if (registered) assert.deepEqual(errors, []); });
+    app = await nativeConsumerFixture({ after: work => cleanup.push(work) }, {
         envelopes: [...chatFixture(), ...coworkFixture()],
     });
     await app.start();
-    const browser = await chromium.launch(), page = await browser.newPage();
-    const errors = [];
+    browser = await chromium.launch(); page = await browser.newPage();
     page.on("pageerror", error => errors.push(error.message));
     await page.route("**/*", route => new URL(route.request().url()).origin === new URL(app.url).origin ? route.continue() : route.abort());
-    t.after(async () => { await browser.close(); for (const work of cleanup) await work(); assert.deepEqual(errors, []); });
+    registered = true;
     await page.goto(app.url);
     await ready(page);
     await page.locator("#wireSearch").fill("An invented question");

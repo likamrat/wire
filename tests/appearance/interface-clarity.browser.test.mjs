@@ -8,7 +8,14 @@ import { privateFixture } from "../support/helpers.mjs";
 
 async function setup(t) {
     const { context, root } = await privateFixture(t);
-    const runtime = await startServer(context, createExportController(context), {
+    let runtime, browser;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        await browser?.close();
+        runtime?.server.closeAllConnections();
+        await runtime?.close();
+    });
+    runtime = await startServer(context, createExportController(context), {
         port: 0, collector: { timers: false },
         search: { modelDirectory: path.join(root, "model-not-provisioned") },
         evaluation: {
@@ -16,12 +23,7 @@ async function setup(t) {
             readSource: async () => { throw new Error("Interface proof cannot read external sources."); },
         },
     });
-    const browser = await chromium.launch();
-    t.after(async () => {
-        await browser.close();
-        runtime.server.closeAllConnections();
-        await runtime.close();
-    });
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, hasTouch: true });
     const errors = [], writes = [];
     page.on("pageerror", error => errors.push(error.message));

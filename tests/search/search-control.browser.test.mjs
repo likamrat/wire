@@ -9,22 +9,27 @@ import { loadBoardState } from "../../lib/store.mjs";
 
 async function setup(t, options = {}, browserOptions = {}) {
     const cleanup = [];
-    const app = await searchFixture({ after: action => cleanup.push(action) }, options);
-    const browser = await chromium.launch(browserOptions);
-    const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" });
     const errors = [], nonlocal = [];
+    let app, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        await browser?.close();
+        for (const action of cleanup) await action();
+        if (registered) {
+            assert.deepEqual(errors, []);
+            assert.deepEqual(nonlocal, []);
+        }
+    });
+    app = await searchFixture({ after: action => cleanup.push(action) }, options);
+    browser = await chromium.launch(browserOptions);
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" });
     await page.route("**/*", route => {
         const url = new URL(route.request().url());
         if (url.origin !== new URL(app.runtime.url).origin) { nonlocal.push(url.href); return route.abort(); }
         return route.continue();
     });
     page.on("pageerror", error => errors.push(error.message));
-    t.after(async () => {
-        await browser.close();
-        for (const action of cleanup) await action();
-        assert.deepEqual(errors, []);
-        assert.deepEqual(nonlocal, []);
-    });
+    registered = true;
     await page.goto(app.runtime.url);
     await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
     return { ...app, page };

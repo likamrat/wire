@@ -21,11 +21,20 @@ async function ready(page) {
 async function setup(t, records) {
     const before = JSON.stringify(records);
     const { context } = await privateFixture(t, records);
-    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
-    const browser = await chromium.launch();
+    const errors = [], mutations = [];
+    let runtime, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        await browser?.close(); await runtime?.close();
+        if (registered) {
+            assert.deepEqual(errors, []); assert.deepEqual(mutations, []);
+            assert.equal(JSON.stringify(records), before);
+        }
+    });
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1200, height: 1000 }, reducedMotion: "reduce" });
     page.setDefaultTimeout(5000);
-    const errors = [], mutations = [];
     page.on("pageerror", error => errors.push(error.message));
     page.on("request", request => {
         if (request.method() !== "GET" && !(request.method() === "POST" && ["/api/connect", "/api/snapshot", "/api/collection/status", "/api/assessment/detail", "/api/assessment/overview"].includes(new URL(request.url()).pathname))) mutations.push(request.url());
@@ -34,11 +43,7 @@ async function setup(t, records) {
         readText() { throw Error("No clipboard reads in result tests."); },
         writeText() { throw Error("No clipboard writes in result tests."); },
     } }));
-    t.after(async () => {
-        await browser.close(); await runtime.close();
-        assert.deepEqual(errors, []); assert.deepEqual(mutations, []);
-        assert.equal(JSON.stringify(records), before);
-    });
+    registered = true;
     return { page, url: runtime.url };
 }
 async function outcomes(node) {

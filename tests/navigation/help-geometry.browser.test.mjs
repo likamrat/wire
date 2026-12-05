@@ -30,10 +30,16 @@ async function setup(t, { laterBatch = false } = {}) {
         apiResults: [{ index: 0, path: "/me/drive/root", statusCode: 200 }, { index: 1, statusCode: 200 }] });
     let removeFixture;
     const { context } = await privateFixture({ after: fn => { removeFixture = fn; } }, [record]);
-    const runtime = await startServer(context, createExportController(context), { port: 0, frontend: "react", collector: { timers: false } });
-    const browser = await chromium.launch();
-    const page = await browser.newPage({ viewport: { width: 1200, height: 1000 }, reducedMotion: "reduce", hasTouch: true });
     const rejected = [], errors = [];
+    let runtime, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        try { await browser?.close(); await runtime?.close(); if (registered) { assert.deepEqual(rejected, []); assert.deepEqual(errors, []); } }
+        finally { await removeFixture(); }
+    });
+    runtime = await startServer(context, createExportController(context), { port: 0, frontend: "react", collector: { timers: false } });
+    browser = await chromium.launch();
+    const page = await browser.newPage({ viewport: { width: 1200, height: 1000 }, reducedMotion: "reduce", hasTouch: true });
     await page.addInitScript(() => Object.defineProperty(navigator, "clipboard", { value: {
         readText() { throw Error("Unexpected clipboard read"); }, writeText() { throw Error("Unexpected clipboard write"); },
     } }));
@@ -46,10 +52,7 @@ async function setup(t, { laterBatch = false } = {}) {
         rejected.push(r.method() + " " + u.pathname); return route.abort();
     });
     page.on("pageerror", e => errors.push(e.message));
-    t.after(async () => {
-        try { await browser.close(); await runtime.close(); assert.deepEqual(rejected, []); assert.deepEqual(errors, []); }
-        finally { await removeFixture(); }
-    });
+    registered = true;
     page.setDefaultTimeout(5000);
     await page.goto(runtime.url);
     await expect(page.locator("#workspace")).toBeVisible();

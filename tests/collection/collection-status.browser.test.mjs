@@ -391,13 +391,15 @@ for (const oldFailure of [true, false]) test(`a late route-entry detail ${oldFai
 test("history issues are scoped, bounded and stable during polling in both themes and touch layouts", { timeout: 90000 }, async t => {
     const { context } = await privateFixture(t);
     const before = await loadBoardState(context);
-    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
-    const browser = await chromium.launch();
+    let runtime, browser;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); await runtime?.close(); });
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1200, height: 900 }, timezoneId: "America/Los_Angeles", reducedMotion: "reduce", hasTouch: true });
     const failures = [], mutations = [], model = createCollectionStatus();
     page.on("pageerror", e => failures.push(e.message));
     page.on("request", r => { if (/\/api\/(?:export|preview|record|privacy-review|collection\/(?:now|enabled|configure))$/.test(r.url())) mutations.push(r.url()); });
-    t.after(async () => { await browser.close(); await runtime.close(); });
     const sources = Array.from({ length: 15 }, (_, i) => ({ sessionId: `source-${i}`, name: `Synthetic unavailable session ${i + 1}`,
         project: i % 2 ? null : "Synthetic project", projectId: i % 2 ? null : "synthetic-project", eligible: true }));
     sources.push({ sessionId: "limited", name: "Synthetic limited session", eligible: true });

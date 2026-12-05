@@ -20,9 +20,11 @@ async function setup(t, width = 1440) {
         promptMode: "none", formats: ["html"], timeContext }, { kind: "all", revision: state.revision });
     await controller.review("sidebar-fixture", preview.previewId, true, timeContext);
     const { bundle } = await controller.confirm("sidebar-fixture", preview.previewId, true, timeContext);
-    const runtime = await startServer(context, controller, { port: 0, collector: { timers: false } });
-    const browser = await chromium.launch();
-    t.after(async () => { await browser.close(); await runtime.close(); });
+    let runtime, browser;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); await runtime?.close(); });
+    runtime = await startServer(context, controller, { port: 0, collector: { timers: false } });
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width, height: 1000 }, reducedMotion: "reduce" });
     const errors = [], mutations = [];
     page.on("pageerror", error => errors.push(error.message));

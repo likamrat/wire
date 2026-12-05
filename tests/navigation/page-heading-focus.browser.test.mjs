@@ -13,13 +13,25 @@ const proofs = process.env.WIRE_HEADING_FOCUS_PROOFS;
 async function setup(t) {
     const record = fixture();
     record.sourceSessionName = "Synthetic review of a long chat heading that must stay readable when enlarged";
-    const cleanup = [];
-    const { root, context } = await privateFixture({ after: action => cleanup.push(action) }, [record]);
+    const cleanup = [], errors = [], denied = [];
     const previousHome = process.env.COPILOT_HOME;
+    let runtime, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        await browser?.close(); await runtime?.close();
+        for (const action of cleanup) await action();
+        if (previousHome === undefined) delete process.env.COPILOT_HOME;
+        else process.env.COPILOT_HOME = previousHome;
+        if (registered) {
+            assert.deepEqual(errors, []);
+            assert.deepEqual(denied, []);
+        }
+    });
+    const { root, context } = await privateFixture({ after: action => cleanup.push(action) }, [record]);
     process.env.COPILOT_HOME = path.join(root, "invented-copilot-home");
-    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
-    const browser = await chromium.launch(), page = await browser.newPage({ viewport: { width: 1614, height: 1100 }, reducedMotion: "reduce" });
-    const errors = [], denied = [];
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
+    browser = await chromium.launch();
+    const page = await browser.newPage({ viewport: { width: 1614, height: 1100 }, reducedMotion: "reduce" });
     const origin = new URL(runtime.url).origin;
     await page.route("**/*", route => {
         const request = route.request(), url = new URL(request.url());
@@ -33,14 +45,7 @@ async function setup(t) {
         return route.continue();
     });
     page.on("pageerror", error => errors.push(error.message));
-    t.after(async () => {
-        await browser.close(); await runtime.close();
-        for (const action of cleanup) await action();
-        if (previousHome === undefined) delete process.env.COPILOT_HOME;
-        else process.env.COPILOT_HOME = previousHome;
-        assert.deepEqual(errors, []);
-        assert.deepEqual(denied, []);
-    });
+    registered = true;
     if (proofs) await mkdir(proofs, { recursive: true });
     return { page, url: runtime.url };
 }

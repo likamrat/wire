@@ -20,9 +20,13 @@ const settled = async page => {
 };
 
 async function setup(t, touch = false) {
-    const app = await authorFilterFixture(t), browser = await chromium.launch();
-    const page = await browser.newPage({ viewport: { width: touch ? 375 : 1200, height: 1000 }, hasTouch: touch, timezoneId: "UTC", reducedMotion: "reduce" });
+    const app = await authorFilterFixture(t);
     const errors = [], blocked = [];
+    let browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    app.closeClient(async () => { await browser?.close(); if (registered) { assert.deepEqual(errors, []); assert.deepEqual(blocked, []); } });
+    browser = await chromium.launch();
+    const page = await browser.newPage({ viewport: { width: touch ? 375 : 1200, height: 1000 }, hasTouch: touch, timezoneId: "UTC", reducedMotion: "reduce" });
     page.setDefaultTimeout(10000);
     page.on("pageerror", error => errors.push(error.message));
     await page.route("**/*", route => {
@@ -32,7 +36,7 @@ async function setup(t, touch = false) {
         }
         return route.continue();
     });
-    app.closeClient(async () => { await browser.close(); assert.deepEqual(errors, []); assert.deepEqual(blocked, []); });
+    registered = true;
     await page.goto(app.runtime.url); await ready(page);
     await openAnalyzeFilters(page);
     await settled(page);

@@ -30,22 +30,27 @@ async function setup(t) {
             requestArgs: { entityUrls: ["/me/drive/items/synthetic-note"] } }];
         return record;
     });
-    const cleanups = [];
-    const { context } = await privateFixture({ after: fn => cleanups.push(fn) }, records);
-    const before = await loadBoardState(context), errors = [], denied = [];
-    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false },
+    const cleanups = [], errors = [], denied = [];
+    let context, before, runtime, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        try {
+            await browser?.close(); await runtime?.close();
+            if (registered) {
+                assert.deepEqual(errors, []); assert.deepEqual(denied, []);
+                assert.deepEqual(await loadBoardState(context), before);
+            }
+        } finally { for (const cleanup of cleanups) await cleanup(); }
+    });
+    ({ context } = await privateFixture({ after: fn => cleanups.push(fn) }, records));
+    before = await loadBoardState(context);
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false },
         evaluation: {
             evaluatorFactory() { throw Error("Providers denied in reader fallback proof."); },
             readSource() { throw Error("Source reads denied in reader fallback proof."); },
         } });
-    const browser = await chromium.launch();
-    t.after(async () => {
-        try {
-            await browser.close(); await runtime.close();
-            assert.deepEqual(errors, []); assert.deepEqual(denied, []);
-            assert.deepEqual(await loadBoardState(context), before);
-        } finally { for (const cleanup of cleanups) await cleanup(); }
-    });
+    browser = await chromium.launch();
+    registered = true;
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, reducedMotion: "reduce", timezoneId: "UTC" });
     page.on("pageerror", error => errors.push(error.message));
     await page.route("**/*", route => {

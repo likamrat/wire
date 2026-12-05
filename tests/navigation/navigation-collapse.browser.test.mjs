@@ -24,27 +24,31 @@ const records = ["/me/messages", "/me/events", "/me/drive/root/children", "/me/c
     }));
 
 async function setup(t, { empty = false, additionalReads = [], ...options } = {}) {
-    const cleanup = [];
-    const { context } = await privateFixture({ after: action => cleanup.push(action) }, empty ? [] : records);
-    const before = await loadBoardState(context);
-    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
-    const browser = await chromium.launch();
+    const cleanup = [], errors = [], requests = [];
+    let context, before, runtime, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        await browser?.close(); await runtime?.close();
+        try {
+            if (registered) {
+                const after = await loadBoardState(context);
+                for (const key of ["cards", "evidence", "exports", "pseudonymKey"]) assert.deepEqual(after[key], before[key], key);
+                assert.deepEqual(errors, []);
+                assert.ok(requests.every(url => ["/api/connect", "/api/snapshot", "/api/collection/status", "/api/assessment/detail",
+                    "/api/assessment/overview", "/api/preview", "/api/cancel-preview", ...additionalReads].includes(url)), `No collection, export, feedback or data mutations: ${requests}`);
+            }
+        } finally { for (const action of cleanup) await action(); }
+    });
+    ({ context } = await privateFixture({ after: action => cleanup.push(action) }, empty ? [] : records));
+    before = await loadBoardState(context);
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, reducedMotion: "reduce", ...options });
-    const errors = [], requests = [];
     page.on("pageerror", error => errors.push(error.message));
     page.on("request", request => { if (request.method() === "POST") requests.push(new URL(request.url()).pathname); });
     page.setDefaultTimeout(8000);
     if (proofs) await mkdir(proofs, { recursive: true });
-    t.after(async () => {
-        await browser.close(); await runtime.close();
-        try {
-            const after = await loadBoardState(context);
-            for (const key of ["cards", "evidence", "exports", "pseudonymKey"]) assert.deepEqual(after[key], before[key], key);
-            assert.deepEqual(errors, []);
-            assert.ok(requests.every(url => ["/api/connect", "/api/snapshot", "/api/collection/status", "/api/assessment/detail",
-                "/api/assessment/overview", "/api/preview", "/api/cancel-preview", ...additionalReads].includes(url)), `No collection, export, feedback or data mutations: ${requests}`);
-        } finally { for (const action of cleanup) await action(); }
-    });
+    registered = true;
     await page.goto(runtime.url + "#home?chart=workload"); await ready(page);
     await page.evaluate(() => document.fonts.ready);
     return { page, runtime, requests };

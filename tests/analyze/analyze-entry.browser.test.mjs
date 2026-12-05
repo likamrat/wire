@@ -14,16 +14,29 @@ const ready = page => expect(page.locator("#workspace")).toHaveAttribute("aria-b
 const frames = page => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 const sorted = values => [...values].sort();
 async function setup(t, records = scopeRecords()) {
-    const cleanup = [];
-    const { context } = await privateFixture({ after: action => cleanup.push(action) }, records);
-    const before = await loadBoardState(context);
+    const cleanup = [], errors = [], denied = [], requests = [], urls = [];
+    let context, before, runtime, browser, page, registered = false;
     let providerCalls = 0, snapshot;
-    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false },
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        try {
+            const storage = registered && await page.evaluate(() => JSON.stringify([Object.entries(localStorage), Object.entries(sessionStorage)]));
+            await browser?.close(); await runtime?.close();
+            if (registered) {
+                assert.deepEqual(errors, []); assert.deepEqual(denied, []); assert.equal(providerCalls, 0);
+                assert.doesNotMatch(JSON.stringify(requests) + JSON.stringify(urls) + storage, /INVENTED_PARITY_NEEDLE|NO_ANALYZE_MATCH/);
+                const after = await loadBoardState(context);
+                for (const key of ["evidence", "cards", "exports", "personalEvaluation"]) assert.deepEqual(after[key], before[key], key);
+            }
+        } finally { for (const action of cleanup) await action(); }
+    });
+    ({ context } = await privateFixture({ after: action => cleanup.push(action) }, records));
+    before = await loadBoardState(context);
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false },
         evaluation: { evaluatorFactory: async () => { providerCalls++; throw new Error("No provider work in Analyze proof"); },
             readSource: async () => { providerCalls++; throw new Error("No scoring source reads in Analyze proof"); } } });
-    const browser = await chromium.launch(), page = await browser.newPage({ viewport: { width: 1280, height: 900 }, timezoneId: "UTC", reducedMotion: "reduce" });
+    browser = await chromium.launch(); page = await browser.newPage({ viewport: { width: 1280, height: 900 }, timezoneId: "UTC", reducedMotion: "reduce" });
     page.setDefaultTimeout(6000);
-    const errors = [], denied = [], requests = [], urls = [];
     const reads = ["/api/snapshot", "/api/collection/status", "/api/assessment/overview", "/api/assessment/detail",
         "/api/evaluation/automatic/summary", "/api/report-artifacts/list"];
     let allowPreview = false;
@@ -41,16 +54,7 @@ async function setup(t, records = scopeRecords()) {
     page.on("response", async response => {
         if (response.ok() && response.url().endsWith("/api/snapshot")) snapshot = await response.json();
     });
-    t.after(async () => {
-        try {
-            const storage = await page.evaluate(() => JSON.stringify([Object.entries(localStorage), Object.entries(sessionStorage)]));
-            await browser.close(); await runtime.close();
-            assert.deepEqual(errors, []); assert.deepEqual(denied, []); assert.equal(providerCalls, 0);
-            assert.doesNotMatch(JSON.stringify(requests) + JSON.stringify(urls) + storage, /INVENTED_PARITY_NEEDLE|NO_ANALYZE_MATCH/);
-            const after = await loadBoardState(context);
-            for (const key of ["evidence", "cards", "exports", "personalEvaluation"]) assert.deepEqual(after[key], before[key], key);
-        } finally { for (const action of cleanup) await action(); }
-    });
+    registered = true;
     await page.goto(runtime.url); await ready(page);
     await page.evaluate(() => document.fonts.ready);
     return { page, runtime, requests, snapshot: () => snapshot, preview: () => { allowPreview = true; } };

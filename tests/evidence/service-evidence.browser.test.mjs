@@ -14,9 +14,11 @@ async function ready(page) {
 test("Guide separates an undisclosed service from an unclassified path and leads to its actual call", async t => {
     const record = serviceEvidenceFixture();
     const { context } = await privateFixture(t, [record]);
-    const runtime = await startServer(context, createExportController(context), { port: 0, frontend: "react", collector: { timers: false } });
-    const browser = await chromium.launch();
-    t.after(async () => { await browser.close(); await runtime.close(); });
+    let runtime, browser;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); await runtime?.close(); });
+    runtime = await startServer(context, createExportController(context), { port: 0, frontend: "react", collector: { timers: false } });
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1350, height: 900 }, reducedMotion: "reduce" });
     await page.goto(runtime.url); await ready(page);
     const article = page.locator("#chartReferenceExplanation");
@@ -51,9 +53,11 @@ test("profile relationship calls show People for the complete service denominato
         apiResults: [{ index: 0, statusCode: 200 }],
     }));
     const { context } = await privateFixture(t, [source]);
-    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
-    const browser = await chromium.launch();
-    t.after(async () => { await browser.close(); await runtime.close(); });
+    let runtime, browser;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); await runtime?.close(); });
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
+    browser = await chromium.launch();
     const page = await browser.newPage(), errors = [];
     page.on("pageerror", error => errors.push(error.message));
     await page.goto(runtime.url + "#analyze"); await ready(page);

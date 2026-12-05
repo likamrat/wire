@@ -14,8 +14,15 @@ import { uxIcons } from "../../web/ux-icons.mjs";
 import { contract, currentView, samples } from "./assessment-ui-fixtures.mjs";
 
 async function setup(t, { loadContract = true } = {}) {
-    const browser = await chromium.launch(), page = await browser.newPage();
     const errors = [], unexpected = [];
+    let browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        await browser?.close();
+        if (registered) { assert.deepEqual(errors, []); assert.deepEqual(unexpected, []); }
+    });
+    browser = await chromium.launch();
+    const page = await browser.newPage();
     const source = await readFile(new URL("../../lib/assessment-contract.mjs", import.meta.url), "utf8");
     page.on("pageerror", error => errors.push(error.message));
     await page.route("**/*", route => {
@@ -29,10 +36,7 @@ async function setup(t, { loadContract = true } = {}) {
         }
         unexpected.push(url.href); return route.abort();
     });
-    t.after(async () => {
-        await browser.close();
-        assert.deepEqual(errors, []); assert.deepEqual(unexpected, []);
-    });
+    registered = true;
     await page.goto("https://wire.invalid/");
     await page.addScriptTag({ content: `
         window.makeControls = ${createAssessmentControls.toString()};

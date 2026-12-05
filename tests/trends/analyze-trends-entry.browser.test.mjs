@@ -30,13 +30,16 @@ async function setup(t, frontend, records) {
     const before = structuredClone(state); let revision = state.revision;
     const collection = { state: "disconnected", revision: state.revision, configVersion: 0, connected: false, config: null,
         historyCoverage: null, historyIssues: [], metrics: {}, cadence: null };
-    const browser = await chromium.launch({ channel: process.env.WIRE_FRONTEND_BROWSER });
-    const page = await browser.newPage({ viewport: { width: 1100, height: 760 }, timezoneId: "America/Los_Angeles", reducedMotion: "reduce" });
     const reads = [], comparisons = [], errors = [], denied = [];
+    let browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
     t.after(async () => {
-        try { await browser.close(); assert.deepEqual(state, before); }
-        finally { assert.deepEqual(errors, []); assert.deepEqual(denied, []); }
+        try { await browser?.close(); if (registered) assert.deepEqual(state, before); }
+        finally { if (registered) { assert.deepEqual(errors, []); assert.deepEqual(denied, []); } }
     });
+    browser = await chromium.launch({ channel: process.env.WIRE_FRONTEND_BROWSER });
+    const page = await browser.newPage({ viewport: { width: 1100, height: 760 }, timezoneId: "America/Los_Angeles", reducedMotion: "reduce" });
+    registered = true;
     page.on("pageerror", e => errors.push(e.message));
     page.setDefaultTimeout(5000);
     // Nothing connects to the address: use the real build and both production projections entirely in memory.

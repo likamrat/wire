@@ -35,16 +35,19 @@ async function fixture(t, approved = true, timers = false, pageOptions = {}, met
         CREATE TABLE projects(id TEXT PRIMARY KEY,name TEXT);
         CREATE TABLE workspaces(id TEXT PRIMARY KEY,session_id TEXT,project_id TEXT,name TEXT,archived_at TEXT,host_id TEXT,workspace_type TEXT);`);
     const context = { dataDir: path.join(root, "private") };
-    let runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers } });
+    const errors = [], writes = [], receipts = [];
+    let runtime, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); await runtime?.close(); db.close(); await rm(root, { recursive: true, force: true }); if (registered) { assert.deepEqual(errors, []); } });
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers } });
     if (approved) await runtime.collector.configure(config);
-    const browser = await chromium.launch();
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1466, height: 1000 }, reducedMotion: "reduce", ...pageOptions });
     page.setDefaultTimeout(15000);
-    const errors = [], writes = [], receipts = [];
     page.on("pageerror", error => errors.push(error.message));
     page.on("request", r => { if (/\/api\/collection\/(?:now|configure|enabled)$/.test(r.url())) writes.push(new URL(r.url()).pathname); });
     page.on("response", async r => { if (r.url().endsWith("/api/collection/now") && r.ok()) receipts.push((await r.json()).check); });
-    t.after(async () => { await browser.close(); await runtime.close(); db.close(); await rm(root, { recursive: true, force: true }); assert.deepEqual(errors, []); });
+    registered = true;
     async function source(events = []) {
         const id = randomUUID();
         db.prepare("INSERT INTO sessions(id,title,session_type,archived_at,execution_location) VALUES(?,?,?,?,?)").run(id, "Synthetic new Copilot chat", "chat", null, "local");

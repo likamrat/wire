@@ -84,6 +84,12 @@ test("the reserved endpoint becomes the same enforced runtime after backend acce
 
 async function fixture(t, { githubProfile, transport, deletion, sessionTtlMs, observeCommand, storage } = {}) {
     const cleanups = [];
+    let lifecycle, access, runtime, exports;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        await runtime?.close(); access?.close(); await lifecycle?.close();
+        for (const work of cleanups) await work();
+    });
     const { context, root } = await privateFixture({ after: work => cleanups.push(work) });
     const config = { schemaVersion: 1, approved: true, approvedAt: "2026-10-01T12:00:00.000Z",
         appDbPath: path.join(root, "never-read.db"), sessionRoot: path.join(root, "never-read-history"),
@@ -91,7 +97,6 @@ async function fixture(t, { githubProfile, transport, deletion, sessionTtlMs, ob
     await mkdir(path.join(context.dataDir, "collector"), { recursive: true });
     const configFile = path.join(context.dataDir, "collector", "config.json");
     await writeFile(configFile, JSON.stringify(config));
-    let lifecycle, access, runtime, exports;
     const start = async () => {
         lifecycle = await createMicrosoftSession(context, { collection: settings, transport, storage: storage?.(context) });
         access = await createFixtureRuntimeAccess(context, { lifecycle: observeCommand ? {
@@ -102,10 +107,6 @@ async function fixture(t, { githubProfile, transport, deletion, sessionTtlMs, ob
     };
     await start();
     await seedRetainedReply(context, runtime.collector.assessmentSource(await loadBoardState(context)), "SYNTHETIC_RETAINED_REPLY");
-    t.after(async () => {
-        await runtime.close(); access.close(); await lifecycle.close();
-        for (const work of cleanups) await work();
-    });
     const api = async (capability, route, input, headers = {}) => {
         const origin = new URL(runtime.url).origin;
         const response = await nativeFetch(origin + route, {

@@ -267,9 +267,11 @@ test("account, Settings and narrow navigation retain their real owners and full 
         response.setHeader("Content-Type", "text/html");
         response.end(renderAccountSettingsFixture());
     });
+    let browser;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); await new Promise(resolve => server.close(resolve)); });
     await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
-    const browser = await chromium.launch();
-    t.after(async () => { await browser.close(); await new Promise(resolve => server.close(resolve)); });
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1200, height: 900 } });
     await page.goto(`http://127.0.0.1:${server.address().port}/`);
     await page.locator("#wireAccountTrigger").click();

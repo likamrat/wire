@@ -16,17 +16,24 @@ test("cards, reader and author filters explain fresh and retained failures witho
     const legacy = legacyFidelityRecord(source);
     legacy.scenarioId = "invented-legacy"; legacy.sourceSessionId = "invented-legacy";
     records.push(legacy);
-    const cleanups = [], { context } = await privateFixture({ after: fn => cleanups.push(fn) }, records);
-    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
-    const before = await loadBoardState(context), errors = [], forbidden = [];
-    const browser = await chromium.launch(), page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, reducedMotion: "reduce" });
+    const cleanups = [], errors = [], forbidden = [];
+    let context, runtime, before, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
     t.after(async () => {
         try {
-            await browser.close(); await runtime.close();
-            assert.deepEqual(await loadBoardState(context), before);
-            assert.deepEqual(errors, []); assert.deepEqual(forbidden, []);
+            await browser?.close(); await runtime?.close();
+            if (registered) {
+                assert.deepEqual(await loadBoardState(context), before);
+                assert.deepEqual(errors, []); assert.deepEqual(forbidden, []);
+            }
         } finally { for (const cleanup of cleanups) await cleanup(); }
     });
+    ({ context } = await privateFixture({ after: fn => cleanups.push(fn) }, records));
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
+    before = await loadBoardState(context);
+    browser = await chromium.launch();
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, reducedMotion: "reduce" });
+    registered = true;
     page.on("pageerror", error => errors.push(error.message));
     await page.route("**/*", route => {
         const request = route.request(), url = new URL(request.url());

@@ -40,13 +40,22 @@ async function setup(t, { width = 1200, bucket = "week", spreadDays = false, dra
             requestedApiPath: index % 2 ? "/me/messages" : "/me/calendarView" });
         return row;
     });
-    const cleanup = [];
+    const cleanup = [], errors = [], posts = [], denied = [];
+    let runtime, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        await browser?.close(); await runtime?.close();
+        for (const action of cleanup) await action();
+        if (registered) {
+            assert.deepEqual(errors, []);
+            assert.deepEqual(denied, []);
+        }
+    });
     const { context } = await privateFixture({ after: action => cleanup.push(action) }, records);
-    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
-    const browser = await chromium.launch();
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width, height: 900 }, timezoneId: "UTC" });
     page.setDefaultTimeout(6000);
-    const errors = [], posts = [], denied = [];
     const allowed = new Set(["/api/snapshot", "/api/collection/status", "/api/assessment/detail", "/api/app-update",
         ...(draft ? ["/api/report-drafts/list", "/api/report-drafts/edit"] : []),
         ...(search ? ["/api/search/query", "/api/search/status", "/api/search/events", "/api/search/cancel"] : [])]);
@@ -58,12 +67,7 @@ async function setup(t, { width = 1200, bucket = "week", spreadDays = false, dra
     });
     page.on("pageerror", error => errors.push(error.message));
     page.on("request", request => { if (request.method() === "POST") posts.push(new URL(request.url()).pathname); });
-    t.after(async () => {
-        await browser.close(); await runtime.close();
-        for (const action of cleanup) await action();
-        assert.deepEqual(errors, []);
-        assert.deepEqual(denied, []);
-    });
+    registered = true;
     await page.goto(runtime.url + `?range=30&from=${from}&to=${today}&bucket=${bucket}`);
     await ready(page);
     await expect(page.locator("#activityCount")).toHaveText("8");

@@ -20,10 +20,13 @@ async function setup(t, prompt = { text: original, status: "full", provenance: "
     record.project = "Synthetic project " + "longunbrokenproject".repeat(18);
     record.toolCalls[0].requestArgs = { command: "echo synthetic\n  echo " + "longcommand".repeat(45) + "\n" };
     const { context: store } = await privateFixture(t, [record]);
-    const runtime = await startServer(store, createExportController(store), { port: 0, collector: { timers: false } });
-    const browser = await chromium.launch();
-    const context = await browser.newContext({ viewport: { width: 1200, height: 1000 }, reducedMotion: "reduce", hasTouch: true });
     const errors = [];
+    let runtime, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); await runtime?.close(); if (registered) { assert.deepEqual(errors, []); } });
+    runtime = await startServer(store, createExportController(store), { port: 0, collector: { timers: false } });
+    browser = await chromium.launch();
+    const context = await browser.newContext({ viewport: { width: 1200, height: 1000 }, reducedMotion: "reduce", hasTouch: true });
     context.on("page", page => page.on("pageerror", error => errors.push(error.message)));
     await context.addInitScript(() => {
         window.syntheticCopies = [];
@@ -32,7 +35,7 @@ async function setup(t, prompt = { text: original, status: "full", provenance: "
             async writeText(text) { window.syntheticCopies.push(text); },
         } });
     });
-    t.after(async () => { await browser.close(); await runtime.close(); assert.deepEqual(errors, []); });
+    registered = true;
     const page = await context.newPage();
     page.setDefaultTimeout(5000);
     return { page, url: runtime.url, record, store };

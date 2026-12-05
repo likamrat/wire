@@ -31,14 +31,20 @@ async function ready(page) {
     await page.waitForFunction(() => document.querySelector("#workspace")?.getAttribute("aria-busy") === "false");
 }
 async function setup(t, record = source(), otherRecords = [], { enforced = false } = {}) {
-    const cleanup = [];
+    const cleanup = [], errors = [], mutations = [];
+    let access, runtime, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        try { await browser?.close(); await runtime?.close(); await access?.close(); }
+        finally { for (const fn of cleanup) await fn(); }
+        if (registered) { assert.deepEqual(errors, []); assert.deepEqual(mutations, []); }
+    });
     const { context } = await privateFixture({ after: fn => cleanup.push(fn) }, [record, ...otherRecords]);
-    const access = enforced ? await createCopilotRuntimeAccess(context) : undefined;
-    const runtime = await startServer(context, createExportController(context), { port: 0, frontend: "react", access, collector: { timers: false } });
-    const browser = await chromium.launch();
+    access = enforced ? await createCopilotRuntimeAccess(context) : undefined;
+    runtime = await startServer(context, createExportController(context), { port: 0, frontend: "react", access, collector: { timers: false } });
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1200, height: 1000 }, reducedMotion: "reduce" });
     page.setDefaultTimeout(7000);
-    const errors = [], mutations = [];
     page.on("pageerror", error => errors.push(error.message));
     await page.route("**/*", route => {
         const request = route.request(), url = new URL(request.url());
@@ -54,11 +60,7 @@ async function setup(t, record = source(), otherRecords = [], { enforced = false
         readText() { throw Error("Grouping never reads the clipboard."); },
         writeText() { throw Error("Grouping never writes the clipboard."); },
     } }));
-    t.after(async () => {
-        try { await browser.close(); await runtime.close(); await access?.close(); }
-        finally { for (const fn of cleanup) await fn(); }
-        assert.deepEqual(errors, []); assert.deepEqual(mutations, []);
-    });
+    registered = true;
     await page.goto(runtime.url); await ready(page);
     const card = page.locator('#activityList article[data-view-key="request:action-grouping"]');
     return { page, card, context, record };

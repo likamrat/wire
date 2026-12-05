@@ -29,11 +29,20 @@ async function ready(page) {
 }
 async function setup(t, source = records()) {
     const { context } = await privateFixture(t, source);
-    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
-    const browser = await chromium.launch();
+    const reads = [], errors = [], writes = [], snapshotRequests = [];
+    let runtime, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        await browser?.close(); await runtime?.close();
+        if (registered) {
+            assert.deepEqual(errors, []);
+            assert.deepEqual(writes, [], "Outcome filters cannot mutate collection, evidence, review or reports");
+        }
+    });
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1200, height: 960 }, reducedMotion: "reduce" });
     page.setDefaultTimeout(10000);
-    const reads = [], errors = [], writes = [], snapshotRequests = [];
     let observedInitialSnapshot;
     const initialSnapshot = new Promise(resolve => { observedInitialSnapshot = resolve; });
     page.on("pageerror", error => errors.push(error.message));
@@ -50,11 +59,7 @@ async function setup(t, source = records()) {
             observedInitialSnapshot();
         }
     });
-    t.after(async () => {
-        await browser.close(); await runtime.close();
-        assert.deepEqual(errors, []);
-        assert.deepEqual(writes, [], "Outcome filters cannot mutate collection, evidence, review or reports");
-    });
+    registered = true;
     await page.goto(runtime.url); await ready(page); await initialSnapshot;
     return { page, reads, snapshotRequests, context, runtime, source };
 }

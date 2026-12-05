@@ -29,15 +29,18 @@ async function setup(t, { undated = false } = {}) {
         since: "2026-09-05T07:00:00Z", until: "2026-10-05T12:00:00Z",
         counts: { includedSessions: 2, includedProjects: 1 }, roster: [],
     } }));
-    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
-    const browser = await chromium.launch();
+    const errors = [], posts = [];
+    let runtime, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); await runtime?.close(); if (registered) assert.deepEqual(errors, []); });
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1200, height: 960 }, timezoneId: "America/Los_Angeles", reducedMotion: "reduce" });
     page.setDefaultTimeout(10000);
     await page.clock.setFixedTime(new Date("2026-10-06T15:00:00Z"));
-    const errors = [], posts = [];
     page.on("pageerror", error => errors.push(error.message));
     page.on("request", request => { if (request.method() === "POST") posts.push({ path: new URL(request.url()).pathname, input: request.postDataJSON() }); });
-    t.after(async () => { await browser.close(); await runtime.close(); assert.deepEqual(errors, []); });
+    registered = true;
     return { page, runtime, context, posts };
 }
 async function period(page, from, to) {

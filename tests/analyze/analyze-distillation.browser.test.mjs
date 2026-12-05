@@ -33,15 +33,28 @@ function sample() {
     });
 }
 async function setup(t, { nativeScrollbars = false, records = sample() } = {}) {
-    const cleanup = [], { context } = await privateFixture({ after: fn => cleanup.push(fn) }, records);
-    const before = await loadBoardState(context);
-    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
-    const browser = await chromium.launch(nativeScrollbars ? {
+    const cleanup = [], errors = [], denied = [];
+    let context, before, runtime, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        try {
+            await browser?.close(); await runtime?.close();
+            if (registered) {
+                const after = await loadBoardState(context);
+                for (const key of ["evidence", "cards", "exports", "personalEvaluation"]) assert.deepEqual(after[key], before[key], key);
+                assert.deepEqual(errors, []); assert.deepEqual(denied, []);
+            }
+        } finally { for (const fn of cleanup) await fn(); }
+    });
+    ({ context } = await privateFixture({ after: fn => cleanup.push(fn) }, records));
+    before = await loadBoardState(context);
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
+    browser = await chromium.launch(nativeScrollbars ? {
         channel: process.platform === "win32" ? "msedge" : undefined, ignoreDefaultArgs: ["--hide-scrollbars"],
-    } : {}), page = await browser.newPage({
+    } : {});
+    const page = await browser.newPage({
         viewport: { width: 1600, height: 1000 }, reducedMotion: "reduce", timezoneId: "UTC",
     });
-    const errors = [], denied = [];
     page.on("pageerror", error => errors.push(error.message));
     await page.route("**/*", route => {
         const request = route.request(), url = new URL(request.url());
@@ -52,14 +65,7 @@ async function setup(t, { nativeScrollbars = false, records = sample() } = {}) {
         }
         return route.continue();
     });
-    t.after(async () => {
-        try {
-            await browser.close(); await runtime.close();
-            const after = await loadBoardState(context);
-            for (const key of ["evidence", "cards", "exports", "personalEvaluation"]) assert.deepEqual(after[key], before[key], key);
-            assert.deepEqual(errors, []); assert.deepEqual(denied, []);
-        } finally { for (const fn of cleanup) await fn(); }
-    });
+    registered = true;
     await page.goto(runtime.url); await ready(page);
     return page;
 }

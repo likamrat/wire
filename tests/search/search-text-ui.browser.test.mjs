@@ -31,22 +31,27 @@ async function setup(t, { touch = false, formatted = false } = {}) {
         }
     }
     const cleanup = [];
-    const app = await searchFixture({ after: action => cleanup.push(action) }, { records, formats: ["html"], reply: false });
-    const browser = await chromium.launch();
-    const page = await browser.newPage({ viewport: { width: touch ? 375 : 1440, height: 1000 }, hasTouch: touch, reducedMotion: "reduce" });
     const errors = [], requests = [];
+    let app, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        await browser?.close();
+        for (const action of cleanup) await action();
+        if (registered) {
+            assert.deepEqual(errors, []);
+            assert.ok(requests.every(request => request.origin === new URL(app.runtime.url).origin));
+            assert.equal(requests.filter(request => /\/api\/(?:evaluation|assessment\/feedback|export|collection\/now)/.test(request.path)).length, 0);
+        }
+    });
+    app = await searchFixture({ after: action => cleanup.push(action) }, { records, formats: ["html"], reply: false });
+    browser = await chromium.launch();
+    const page = await browser.newPage({ viewport: { width: touch ? 375 : 1440, height: 1000 }, hasTouch: touch, reducedMotion: "reduce" });
     page.setDefaultTimeout(10000);
     page.on("pageerror", error => errors.push(error.message));
     page.on("request", request => requests.push({ path: new URL(request.url()).pathname,
         query: request.url().endsWith("/api/search/query") ? request.postDataJSON().query : undefined,
         origin: new URL(request.url()).origin }));
-    t.after(async () => {
-        await browser.close();
-        for (const action of cleanup) await action();
-        assert.deepEqual(errors, []);
-        assert.ok(requests.every(request => request.origin === new URL(app.runtime.url).origin));
-        assert.equal(requests.filter(request => /\/api\/(?:evaluation|assessment\/feedback|export|collection\/now)/.test(request.path)).length, 0);
-    });
+    registered = true;
     await page.goto(app.runtime.url);
     await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
     await page.evaluate(() => document.fonts.ready);

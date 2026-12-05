@@ -16,9 +16,8 @@ import { readSavedReportFile, readSavedComparisonFile, readSavedComparison, repo
 
 async function setup(t, options) {
     const app = await searchFixture(t, options);
-    const browser = await chromium.launch();
+    const browser = await chromium.launch(); t.after(() => browser.close());
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" });
-    t.after(() => browser.close());
     page.setDefaultTimeout(15000);
     const errors = [], requests = [];
     let capability;

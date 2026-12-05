@@ -47,21 +47,22 @@ async function fixture(run, hostMode = "") {
         json({ error: "Mutations are forbidden in the theme fixture." });
     });
     await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-    const browser = await chromium.launch({ headless: true });
-    const context = await browser.newContext({ colorScheme: "light" });
-    const url = `http://127.0.0.1:${server.address().port}/`;
-    context.on("page", (page) => {
-        page.on("pageerror", (error) => errors.push(error.message));
-        page.on("request", (request) => assert.equal(new URL(request.url()).origin, new URL(url).origin, "No external resources"));
-    });
+    let browser;
     try {
+        browser = await chromium.launch({ headless: true });
+        const context = await browser.newContext({ colorScheme: "light" });
+        const url = `http://127.0.0.1:${server.address().port}/`;
+        context.on("page", (page) => {
+            page.on("pageerror", (error) => errors.push(error.message));
+            page.on("request", (request) => assert.equal(new URL(request.url()).origin, new URL(url).origin, "No external resources"));
+        });
         if (proofDir) await mkdir(proofDir, { recursive: true });
         await run({ context, url, requests });
         assert.deepEqual(errors, []);
         assert.deepEqual(requests.filter(route => !["/api/snapshot", "/api/collection/status", "/api/evaluation/automatic/summary"].includes(route)), [],
             "Appearance tests do not prepare or save reports, collect history or write preferences to the server");
     } finally {
-        await browser.close();
+        await browser?.close();
         await new Promise((resolve) => server.close(resolve));
     }
 }

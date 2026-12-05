@@ -40,19 +40,22 @@ async function setup(t, approved = false, sourceName = "source-a") {
         ].map(event => JSON.stringify({ ...event, id: randomUUID(), timestamp: at }) + "\n").join(""));
         return { appDbPath, sessionRoot, db };
     }
+    const errors = [], posts = [];
+    let runtime, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); await runtime?.close(); for (const db of databases) db.close(); await rm(root, { recursive: true, force: true }); if (registered) assert.deepEqual(errors, []); });
     const a = await source(sourceName), b = await source("source-b");
     const context = { dataDir: path.join(root, "private") };
     const controller = createExportController(context);
-    const runtime = await startServer(context, controller, { port: 0, collector: { timers: false } });
+    runtime = await startServer(context, controller, { port: 0, collector: { timers: false } });
     const config = { appDbPath: a.appDbPath, sessionRoot: a.sessionRoot, approved: true, enabled: true, windowDays: 30, pollSeconds: 5 };
     if (approved) await runtime.collector.configure(config);
-    const browser = await chromium.launch();
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1200, height: 900 }, timezoneId: "America/Los_Angeles", reducedMotion: "reduce", hasTouch: true });
     page.setDefaultTimeout(10000);
-    const errors = [], posts = [];
     page.on("pageerror", error => errors.push(error.message));
     page.on("request", request => { if (request.method() === "POST") posts.push({ path: new URL(request.url()).pathname, data: request.postDataJSON() }); });
-    t.after(async () => { await browser.close(); await runtime.close(); for (const db of databases) db.close(); await rm(root, { recursive: true, force: true }); assert.deepEqual(errors, []); });
+    registered = true;
     return { page, browser, runtime, controller, context, a, b, config, posts };
 }
 async function saved(page, text) {

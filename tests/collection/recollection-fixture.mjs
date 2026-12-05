@@ -32,14 +32,15 @@ export async function recollectionFixture(t, { collectInitially = true } = {}) {
         files.push(file);
     }
     db.close();
-    let runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
-    await collectorFor(context).configure({ appDbPath: dbPath, sessionRoot, approved: true, enabled: false, windowDays: 7, pollSeconds: 5 });
-    if (collectInitially) await collectorFor(context).collectNow();
-    let closeClient;
+    let runtime, closeClient;
+    // Registered before anything starts, so a failing setup step cannot leave a server running.
     t.after(async () => {
         try { await closeClient?.(); }
         finally { await runtime?.close(); await rm(root, { recursive: true, force: true }); }
     });
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
+    await collectorFor(context).configure({ appDbPath: dbPath, sessionRoot, approved: true, enabled: false, windowDays: 7, pollSeconds: 5 });
+    if (collectInitially) await collectorFor(context).collectNow();
     return { context, root, dbPath, files, sourceId, otherSourceId, firstDay, secondDay,
         closeClient(close) { closeClient = close; },
         get runtime() { return runtime; },

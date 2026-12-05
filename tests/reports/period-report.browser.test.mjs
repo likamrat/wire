@@ -41,9 +41,11 @@ for (const lostSaveResponse of [false, true]) test(lostSaveResponse
             grant.sourceConfigRef = source.sourceConfigRef; grant.sourceConfigRevision = source.sourceConfigRevision;
         }
     });
-    const server = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
-    const browser = await chromium.launch();
-    t.after(async () => { await browser.close(); await server.close(); });
+    let server, browser;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); await server?.close(); });
+    server = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
+    browser = await chromium.launch();
     const profile = await browser.newContext({ viewport: { width: 1365, height: 1000 }, timezoneId: "America/New_York", reducedMotion: "reduce" });
     const page = await profile.newPage();
     page.setDefaultTimeout(12000);

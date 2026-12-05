@@ -89,15 +89,18 @@ async function setup(t, { privateSearch = false, holdImport } = {}) {
     let cleanup;
     const { context } = await privateFixture({ after: fn => { cleanup = fn; } }, records);
     const before = await loadBoardState(context), errors = [], denied = [];
-    const server = await startServer(context, createExportController(context), {
+    let server, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        try { await browser?.close(); await server?.close(); if (registered) { assert.deepEqual(errors, []); assert.deepEqual(denied, []);
+            assert.deepEqual(await loadBoardState(context), before); } } finally { await cleanup(); }
+    });
+    server = await startServer(context, createExportController(context), {
         port: 0, collector: { timers: false },
         evaluation: { evaluatorFactory() { throw Error("Provider denied."); }, readSource() { throw Error("Source read denied."); } },
     });
-    const browser = await chromium.launch();
-    t.after(async () => {
-        try { await browser.close(); await server.close(); assert.deepEqual(errors, []); assert.deepEqual(denied, []);
-            assert.deepEqual(await loadBoardState(context), before); } finally { await cleanup(); }
-    });
+    browser = await chromium.launch();
+    registered = true;
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, timezoneId: "America/New_York", reducedMotion: "reduce" });
     let enteredImport, releaseImport;
     const importReady = new Promise(resolve => { enteredImport = resolve; });

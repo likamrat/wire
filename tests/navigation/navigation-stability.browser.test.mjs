@@ -34,8 +34,26 @@ async function setup(t, { width = 1200, scale = 1, route = "#activity?page=2", s
         }));
         return row;
     })).flat();
-    const cleanup = [];
-    const { context } = await privateFixture({ after: action => cleanup.push(action) }, records);
+    const cleanup = [], requests = [], errors = [];
+    const allowed = ["/api/snapshot", "/api/collection/status", "/api/assessment/overview",
+        "/api/assessment/detail", "/api/evaluation/automatic/summary", "/api/report-artifacts/list",
+    ];
+    let context, before, runtime, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        await browser?.close(); await runtime?.close();
+        try {
+            if (registered) {
+                const after = await loadBoardState(context);
+                assert.deepEqual(after.evidence, before.evidence);
+                assert.deepEqual(after.exports, before.exports);
+                assert.deepEqual(after.personalEvaluation, before.personalEvaluation);
+                assert.deepEqual(errors, []);
+                assert.ok(requests.every(url => allowed.includes(url)), JSON.stringify(requests));
+            }
+        } finally { for (const action of cleanup) await action(); }
+    });
+    ({ context } = await privateFixture({ after: action => cleanup.push(action) }, records));
     const controller = createExportController(context);
     // Real saved artifacts are needed only for the saved-history pager, and live solely in this invented store.
     for (let index = 0; index < savedReports; index++) {
@@ -45,32 +63,18 @@ async function setup(t, { width = 1200, scale = 1, route = "#activity?page=2", s
         await controller.review(owner, preview.previewId, true);
         await controller.confirm(owner, preview.previewId, true);
     }
-    const before = await loadBoardState(context);
-    const runtime = await startServer(context, controller, { port: 0, collector: { timers: false } });
-    const browser = await chromium.launch();
+    before = await loadBoardState(context);
+    runtime = await startServer(context, controller, { port: 0, collector: { timers: false } });
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width, height: 1000 }, timezoneId: "UTC", reducedMotion: "reduce" });
     page.setDefaultTimeout(6000);
-    const requests = [], errors = [];
-    const allowed = ["/api/snapshot", "/api/collection/status", "/api/assessment/overview",
-        "/api/assessment/detail", "/api/evaluation/automatic/summary", "/api/report-artifacts/list",
-    ];
     await page.route("**/api/**", route => {
         const request = route.request();
         return request.method() !== "POST" || allowed.includes(new URL(request.url()).pathname) ? route.continue() : route.abort();
     });
     page.on("pageerror", error => errors.push(error.message));
     page.on("request", request => { if (request.method() === "POST") requests.push(new URL(request.url()).pathname); });
-    t.after(async () => {
-        await browser.close(); await runtime.close();
-        try {
-            const after = await loadBoardState(context);
-            assert.deepEqual(after.evidence, before.evidence);
-            assert.deepEqual(after.exports, before.exports);
-            assert.deepEqual(after.personalEvaluation, before.personalEvaluation);
-            assert.deepEqual(errors, []);
-            assert.ok(requests.every(url => allowed.includes(url)), JSON.stringify(requests));
-        } finally { for (const action of cleanup) await action(); }
-    });
+    registered = true;
     await page.goto(runtime.url + route); await ready(page);
     await page.evaluate(() => document.fonts.ready);
     if (scale !== 1) await page.evaluate(scale => { document.documentElement.style.fontSize = `${scale * 100}%`; }, scale);

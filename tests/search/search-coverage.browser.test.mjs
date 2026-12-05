@@ -47,11 +47,14 @@ async function corruptedReportFixture(t) {
 }
 
 test("normal Analyze search remains usable when only an unrelated report is corrupt", { timeout: 30000 }, async t => {
-    const cleanups = [], app = await corruptedReportFixture({ after: action => cleanups.push(action) });
-    const browser = await chromium.launch(), page = await browser.newPage();
+    const cleanups = [];
+    let app, browser, page;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); for (const cleanup of cleanups) await cleanup(); });
+    app = await corruptedReportFixture({ after: action => cleanups.push(action) });
+    browser = await chromium.launch(); page = await browser.newPage();
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
-    t.after(async () => { await browser.close(); for (const cleanup of cleanups) await cleanup(); });
     await page.goto(app.runtime.url);
     await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
     await page.locator("#wireSearch").fill("physician");
@@ -76,9 +79,15 @@ test("normal Analyze search remains usable when only an unrelated report is corr
 });
 
 test("Search count and coverage are distinct readable facts through partial, scoped and native return states", { timeout: 30000 }, async t => {
-    const cleanups = [], app = await corruptedReportFixture({ after: action => cleanups.push(action) });
-    const browser = await chromium.launch(), page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, reducedMotion: "no-preference" });
-    const errors = [], nonlocal = [], measurements = [], proofs = process.env.WIRE_SEARCH_COVERAGE_PROOFS;
+    const cleanups = [], errors = [], nonlocal = [], measurements = [], proofs = process.env.WIRE_SEARCH_COVERAGE_PROOFS;
+    let app, browser, page, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        await browser?.close(); for (const cleanup of cleanups) await cleanup();
+        if (registered) { assert.deepEqual(errors, []); assert.deepEqual(nonlocal, []); }
+    });
+    app = await corruptedReportFixture({ after: action => cleanups.push(action) });
+    browser = await chromium.launch(); page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, reducedMotion: "no-preference" });
     page.on("pageerror", error => errors.push(error.message));
     await page.route("**/*", route => {
         if (new URL(route.request().url()).origin !== new URL(app.runtime.url).origin) {
@@ -86,10 +95,7 @@ test("Search count and coverage are distinct readable facts through partial, sco
         }
         return route.continue();
     });
-    t.after(async () => {
-        await browser.close(); for (const cleanup of cleanups) await cleanup();
-        assert.deepEqual(errors, []); assert.deepEqual(nonlocal, []);
-    });
+    registered = true;
     if (proofs) await mkdir(proofs, { recursive: true });
     await page.goto(app.runtime.url);
     await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");

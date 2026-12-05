@@ -56,23 +56,28 @@ async function setup(t) {
         await writeFile(path.join(directory, "events.jsonl"), events.map(value => JSON.stringify(value) + "\n").join(""));
     }
     const context = { dataDir: path.join(root, "private") }, denied = { provider: 0, scoringRead: 0 };
-    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false }, evaluation: {
-        evaluatorFactory: async () => { denied.provider++; throw new Error("No provider allowed in author roster proof"); },
-        readSource: async () => { denied.scoringRead++; throw new Error("No scoring source read allowed in author roster proof"); },
-    } });
-    const beforeApproval = structuredClone((await loadBoardState(context)).personalEvaluation?.modelEvaluation?.automatic?.approval);
+    let runtime, beforeApproval, registered = false;
     let browser, releasePending = () => {};
     const errors = [], forbidden = [];
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
     t.after(async () => {
         releasePending();
         try {
             await browser?.close();
-            assert.deepEqual(errors, []);
-            assert.deepEqual(forbidden, []);
-            assert.deepEqual(denied, { provider: 0, scoringRead: 0 });
-            assert.deepEqual((await loadBoardState(context)).personalEvaluation?.modelEvaluation?.automatic?.approval, beforeApproval);
-        } finally { await runtime.close(); db.close(); await rm(root, { recursive: true, force: true }); }
+            if (registered) {
+                assert.deepEqual(errors, []);
+                assert.deepEqual(forbidden, []);
+                assert.deepEqual(denied, { provider: 0, scoringRead: 0 });
+                assert.deepEqual((await loadBoardState(context)).personalEvaluation?.modelEvaluation?.automatic?.approval, beforeApproval);
+            }
+        } finally { await runtime?.close(); db.close(); await rm(root, { recursive: true, force: true }); }
     });
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false }, evaluation: {
+        evaluatorFactory: async () => { denied.provider++; throw new Error("No provider allowed in author roster proof"); },
+        readSource: async () => { denied.scoringRead++; throw new Error("No scoring source read allowed in author roster proof"); },
+    } });
+    beforeApproval = structuredClone((await loadBoardState(context)).personalEvaluation?.modelEvaluation?.automatic?.approval);
+    registered = true;
     await runtime.collector.configure(config);
     await runtime.collector.collectNow();
     browser = await chromium.launch();

@@ -9,12 +9,27 @@ import { scopeRecords, privateQuery } from "./analysis-scope-fixture.mjs";
 
 const ready = page => expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
 async function setup(t, { preview = false, records = scopeRecords() } = {}) {
-    const cleanup = [];
-    const { runtime, context } = await searchFixture({ after: fn => cleanup.push(fn) }, { records });
-    const before = await loadBoardState(context);
-    const browser = await chromium.launch(), page = await browser.newPage({ timezoneId: "UTC", reducedMotion: "reduce" });
+    const cleanup = [], errors = [], denied = [], nonSearchTraffic = [], urls = [];
+    let runtime, context, before, browser, page, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        try {
+            if (registered) {
+                const storage = await page.evaluate(() => JSON.stringify([history.state, { ...sessionStorage }, { ...localStorage }]));
+                assert.doesNotMatch(JSON.stringify([storage, urls, nonSearchTraffic]), /INVENTED_PARITY_NEEDLE|Invented(?:%20| )parity(?:%20| )chat/);
+                assert.deepEqual(errors, []); assert.deepEqual(denied, []);
+                const after = await loadBoardState(context);
+                for (const key of ["exports", "cards", "personalEvaluation"]) assert.deepEqual(after[key], before[key], key);
+            }
+        } finally {
+            await browser?.close();
+            for (const fn of cleanup) await fn();
+        }
+    });
+    ({ runtime, context } = await searchFixture({ after: fn => cleanup.push(fn) }, { records }));
+    before = await loadBoardState(context);
+    browser = await chromium.launch(); page = await browser.newPage({ timezoneId: "UTC", reducedMotion: "reduce" });
     page.setDefaultTimeout(6000);
-    const errors = [], denied = [], nonSearchTraffic = [], urls = [];
     const reads = new Set(["/api/snapshot", "/api/collection/status", "/api/search/events", "/api/search/query",
         "/api/search/cancel", "/api/search/status", "/api/search/close", "/api/search/membership",
         ...(preview ? ["/api/report-artifacts/list", "/api/preview", "/api/cancel-preview"] : [])]);
@@ -28,18 +43,7 @@ async function setup(t, { preview = false, records = scopeRecords() } = {}) {
         if (url.origin === new URL(runtime.url).origin && (req.method() === "GET" || reads.has(url.pathname))) return route.continue();
         denied.push(url.pathname); return route.abort();
     });
-    t.after(async () => {
-        try {
-            const storage = await page.evaluate(() => JSON.stringify([history.state, { ...sessionStorage }, { ...localStorage }]));
-            assert.doesNotMatch(JSON.stringify([storage, urls, nonSearchTraffic]), /INVENTED_PARITY_NEEDLE|Invented(?:%20| )parity(?:%20| )chat/);
-            assert.deepEqual(errors, []); assert.deepEqual(denied, []);
-            const after = await loadBoardState(context);
-            for (const key of ["exports", "cards", "personalEvaluation"]) assert.deepEqual(after[key], before[key], key);
-        } finally {
-            await browser.close();
-            for (const fn of cleanup) await fn();
-        }
-    });
+    registered = true;
     await page.goto(runtime.url); await ready(page);
     return { page, context, records, revision: before.revision };
 }

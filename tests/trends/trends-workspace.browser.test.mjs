@@ -38,12 +38,15 @@ function callsFixture() {
     });
 }
 async function setup(t, touch = false, { records = callsFixture(), now = "2026-11-18T19:00:00Z" } = {}) {
-    let cleanup;
-    const { context } = await privateFixture({ after(fn) { cleanup = fn; } }, records), original = await loadBoardState(context), errors = [], reads = [];
-    const server = await startServer(context, createExportController(context), { port: 0, frontend: "react",
+    let cleanup, context, original, server, browser, registered = false;
+    const errors = [], reads = [];
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { try { await browser?.close(); await server?.close(); if (registered) { assert.deepEqual(errors, []); assert.deepEqual(await loadBoardState(context), original); } } finally { await cleanup?.(); } });
+    ({ context } = await privateFixture({ after(fn) { cleanup = fn; } }, records)); original = await loadBoardState(context);
+    server = await startServer(context, createExportController(context), { port: 0, frontend: "react",
         collector: { timers: false }, evaluation: { evaluatorFactory() { throw Error("No evaluator in chart test"); }, readSource() { throw Error("No source in chart test"); } } });
-    const browser = await chromium.launch({ channel: process.env.WIRE_FRONTEND_BROWSER });
-    t.after(async () => { try { await browser.close(); await server.close(); assert.deepEqual(errors, []); assert.deepEqual(await loadBoardState(context), original); } finally { await cleanup(); } });
+    browser = await chromium.launch({ channel: process.env.WIRE_FRONTEND_BROWSER });
+    registered = true;
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: "no-preference", timezoneId: "UTC", hasTouch: touch });
     page.on("pageerror", e => errors.push(e.message));
     await page.route("**/*", async route => {

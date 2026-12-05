@@ -814,9 +814,10 @@ test("the normal CLI exposes a strict-first operation chooser only by explicit o
                 ["--development-frontend", "react", "--port", "0", ...(enabled ? ["--verified-record-recovery"] : [])],
                 { silent: true, execArgv: [], env: { ...process.env, COPILOT_HOME: root, GH_CONFIG_DIR: path.join(root, "no-profile"),
                     WORKIQ_EVIDENCE_DATA_DIR: f.context.dataDir, LOCALAPPDATA: root } });
-            const exited = once(child, "exit"), context = await browser.newContext();
-            let timer;
+            const exited = once(child, "exit");
+            let timer, context;
             try {
+                context = await browser.newContext();
                 const url = await new Promise((resolve, reject) => {
                     let output = "";
                     child.stdout.on("data", bytes => {
@@ -857,7 +858,7 @@ test("the normal CLI exposes a strict-first operation chooser only by explicit o
                 }
             } finally {
                 clearTimeout(timer);
-                await context.close();
+                await context?.close();
                 if (child.connected) child.disconnect();
                 const killTimer = setTimeout(() => child.kill(), 10000);
                 try { assert.equal((await exited)[0], 0); } finally { clearTimeout(killTimer); }

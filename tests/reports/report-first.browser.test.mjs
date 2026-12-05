@@ -30,10 +30,12 @@ function records() {
 async function setup(t, { source = records(), route = "#reports", enforced = false, frontend = "bundled", now, hasTouch = false, contextFixture = false, timezoneId = "America/Los_Angeles" } = {}) {
     const cleanup = [], lifetime = { after: work => cleanup.push(work) };
     const { context } = contextFixture ? await reportContextFixture(lifetime) : await privateFixture(lifetime, source);
-    const access = enforced ? await createCopilotRuntimeAccess(context) : undefined;
-    const runtime = await startServer(context, createExportController(context), { port: 0, frontend, collector: { timers: false }, ...(access ? { access } : {}) });
-    const browser = await chromium.launch();
-    t.after(async () => { await browser.close(); await runtime.close(); await access?.close(); for (const work of cleanup) await work(); });
+    let access, runtime, browser;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); await runtime?.close(); await access?.close(); for (const work of cleanup) await work(); });
+    access = enforced ? await createCopilotRuntimeAccess(context) : undefined;
+    runtime = await startServer(context, createExportController(context), { port: 0, frontend, collector: { timers: false }, ...(access ? { access } : {}) });
+    browser = await chromium.launch();
     const profile = await browser.newContext({ viewport: { width: 1280, height: 1000 }, timezoneId, hasTouch });
     const page = await profile.newPage();
     if (now) await page.clock.setFixedTime(new Date(now));

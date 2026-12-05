@@ -39,23 +39,28 @@ function records() {
     return [...rows, { ...structuredClone(rows[0]), scenarioId: "unified-legacy-alias", isLegacy: true }];
 }
 async function setup(t, source = records(), now = "2026-03-09T06:00:00Z") {
-    let cleanup;
-    const { context } = await privateFixture({ after: fn => { cleanup = fn; } }, source);
-    const before = await loadBoardState(context), errors = [], denied = [], inputs = [];
+    let cleanup, context, before, runtime, browser, registered = false;
+    const errors = [], denied = [], inputs = [];
     let snapshot, providers = 0;
-    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false },
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        try {
+            await browser?.close(); await runtime?.close();
+            if (registered) {
+                assert.deepEqual(errors, []); assert.deepEqual(denied, []); assert.equal(providers, 0);
+                assert.deepEqual(await loadBoardState(context), before);
+            }
+        } finally { await cleanup?.(); }
+    });
+    ({ context } = await privateFixture({ after: fn => { cleanup = fn; } }, source));
+    before = await loadBoardState(context);
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false },
         evaluation: {
             evaluatorFactory: async () => { providers++; throw new Error("Provider use forbidden in time-scope proof."); },
             readSource: async () => { providers++; throw new Error("Source reads forbidden in time-scope proof."); },
         } });
-    const browser = await chromium.launch();
-    t.after(async () => {
-        try {
-            await browser.close(); await runtime.close();
-            assert.deepEqual(errors, []); assert.deepEqual(denied, []); assert.equal(providers, 0);
-            assert.deepEqual(await loadBoardState(context), before);
-        } finally { await cleanup(); }
-    });
+    browser = await chromium.launch();
+    registered = true;
     const page = await browser.newPage({ timezoneId: "America/Los_Angeles", reducedMotion: "reduce",
         viewport: { width: 1440, height: 1000 } });
     page.setDefaultTimeout(5000);

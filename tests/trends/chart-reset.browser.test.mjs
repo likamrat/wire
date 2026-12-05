@@ -18,17 +18,20 @@ const recordsFor = days => days.flatMap(([day, count]) => Array.from({ length: c
 }));
 const ready = page => expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
 async function setup(t, days, address = "/") {
-    let remove;
-    const { context } = await privateFixture({ after: fn => { remove = fn; } }, recordsFor(days));
-    const before = await loadBoardState(context), requests = [], errors = [];
-    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
-    const browser = await chromium.launch();
+    let remove, context, before, runtime, browser, registered = false;
+    const requests = [], errors = [];
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
     t.after(async () => {
         try {
-            await browser.close(); await runtime.close();
-            assert.deepEqual(errors, []); assert.deepEqual(await loadBoardState(context), before);
-        } finally { await remove(); }
+            await browser?.close(); await runtime?.close();
+            if (registered) { assert.deepEqual(errors, []); assert.deepEqual(await loadBoardState(context), before); }
+        } finally { await remove?.(); }
     });
+    ({ context } = await privateFixture({ after: fn => { remove = fn; } }, recordsFor(days)));
+    before = await loadBoardState(context);
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
+    browser = await chromium.launch();
+    registered = true;
     const page = await browser.newPage({ viewport: { width: 1200, height: 960 }, reducedMotion: "reduce" });
     page.setDefaultTimeout(5000);
     page.on("pageerror", e => errors.push(e.message));

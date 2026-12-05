@@ -49,9 +49,18 @@ async function setup(t) {
         writes.push(req.url);
         res.writeHead(403).end(JSON.stringify({ error: "Source presentation proof does not permit mutations." }));
     });
+    let browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        await browser?.close(); await new Promise(resolve => server.close(resolve));
+        if (registered) {
+            assert.deepEqual(writes, [], "Navigation, presentation and cancel never mutate backend state");
+            assert.deepEqual(errors, []);
+        }
+    });
     await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
     const url = `http://127.0.0.1:${server.address().port}/`;
-    const browser = await chromium.launch();
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1200, height: 1000 }, reducedMotion: "reduce" });
     page.setDefaultTimeout(8000);
     page.on("pageerror", error => errors.push(error.message));
@@ -60,11 +69,7 @@ async function setup(t) {
         addEventListener("pointerdown", () => { window.sourceModality = "pointer"; }, true);
         addEventListener("keydown", () => { window.sourceModality = "keyboard"; }, true);
     });
-    t.after(async () => {
-        await browser.close(); await new Promise(resolve => server.close(resolve));
-        assert.deepEqual(writes, [], "Navigation, presentation and cancel never mutate backend state");
-        assert.deepEqual(errors, []);
-    });
+    registered = true;
     if (proofs) await mkdir(proofs, { recursive: true });
     await page.goto(url + "settings?section=source-access&setting=source-paths"); await ready(page);
     return { page, url, setPaths: next => { currentPaths = next; } };

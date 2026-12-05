@@ -37,13 +37,16 @@ async function setup(t) {
     await updateBoardState(context, state => { state.exports.find(item => item.bundleId === older.bundleId).manifestHash = reportHash(manifestBytes); });
     const originals = new Map();
     for (const bundle of bundles) for (const file of Object.values(bundle.files)) originals.set(file, await readFile(file));
-    const runtime = await startServer(context, exports, { port: 0, collector: { timers: false } });
-    const browser = await chromium.launch();
+    let runtime, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
     t.after(async () => {
-        await browser.close(); await runtime.close();
-        for (const [file, bytes] of originals) assert.deepEqual(await readFile(file), bytes);
+        await browser?.close(); await runtime?.close();
+        if (registered) for (const [file, bytes] of originals) assert.deepEqual(await readFile(file), bytes);
         for (const fn of cleanup) await fn();
     });
+    runtime = await startServer(context, exports, { port: 0, collector: { timers: false } });
+    browser = await chromium.launch();
+    registered = true;
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, colorScheme: "dark" });
     page.setDefaultTimeout(10000);
     const errors = [], outside = [];

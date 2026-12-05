@@ -44,9 +44,18 @@ async function capture(page, name) {
 }
 
 async function setup(t, options = {}, section = "connection") {
-    const browser = await chromium.launch({ channel: process.platform === "win32" ? "msedge" : undefined });
-    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, ...options });
     const errors = [], external = [], warnings = [];
+    let browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        await browser?.close();
+        if (registered) {
+            assert.deepEqual(errors, []);
+            assert.deepEqual(external, []);
+        }
+    });
+    browser = await chromium.launch({ channel: process.platform === "win32" ? "msedge" : undefined });
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, ...options });
     page.on("pageerror", error => errors.push(error.message));
     page.on("console", message => { if (message.type() === "warning") warnings.push(message.text()); });
     await page.route("https://wire.example.invalid/**", route => {
@@ -60,11 +69,7 @@ async function setup(t, options = {}, section = "connection") {
         external.push(route.request().url());
         return route.abort();
     });
-    t.after(async () => {
-        await browser.close();
-        assert.deepEqual(errors, []);
-        assert.deepEqual(external, []);
-    });
+    registered = true;
     await page.goto("https://wire.example.invalid/");
     await expect(page.locator("body")).toHaveAttribute("data-account-fixture-ready", "true");
     return { page, errors, external, warnings };

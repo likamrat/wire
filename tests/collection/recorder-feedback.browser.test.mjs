@@ -12,7 +12,15 @@ async function setup(t, options = {}) {
     const { context } = await privateFixture(t);
     const sent = [];
     let respond;
-    const runtime = await startServer(context, createExportController(context), {
+    const errors = [];
+    let runtime, browser, registered = false;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        respond?.(new Error("fixture closing"));
+        await browser?.close(); await runtime?.close();
+        if (registered) { assert.deepEqual(errors, []); }
+    });
+    runtime = await startServer(context, createExportController(context), {
         port: 0, collector: { timers: false },
         recorderDiagnostics: {
             timeoutMs: options.timeoutMs ?? 30000,
@@ -29,15 +37,10 @@ async function setup(t, options = {}) {
             },
         },
     });
-    const browser = await chromium.launch();
+    browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1200, height: 900 }, reducedMotion: "reduce" });
-    const errors = [];
     page.on("pageerror", error => errors.push(error.message));
-    t.after(async () => {
-        respond?.(new Error("fixture closing"));
-        await browser.close(); await runtime.close();
-        assert.deepEqual(errors, []);
-    });
+    registered = true;
     await page.goto(runtime.url);
     await page.locator("#workspace[aria-busy=false]").waitFor();
     await navigateMain(page, "collection-status");
