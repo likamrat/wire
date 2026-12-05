@@ -375,14 +375,21 @@ for (const theme of ["light", "dark"]) test(`sidebar and drawer controls keep th
                 const title = node.querySelector("h2"), actions = [...node.querySelectorAll("button")].filter(item => item.checkVisibility()), css = getComputedStyle(node);
                 const range = document.createRange(); range.selectNodeContents(title);
                 const text = range.getBoundingClientRect(), target = actions[0].getBoundingClientRect(), bounds = node.getBoundingClientRect();
+                const origin = node.querySelector("#contextSidebarOrigin");
                 return { bounds: bounds.toJSON(), title: title.getBoundingClientRect().toJSON(), text: text.toJSON(), target: target.toJSON(),
+                    origin: origin.checkVisibility() ? origin.getBoundingClientRect().toJSON() : null, rowGap: parseFloat(css.rowGap) || 0,
                     paddingTop: parseFloat(css.paddingTop), paddingBottom: parseFloat(css.paddingBottom), border: parseFloat(css.borderBottomWidth),
                     bodyY: document.querySelector("#contextSidebarBody").getBoundingClientRect().y, gap: parseFloat(css.columnGap),
                     titleOwnsText: title.contains(document.elementFromPoint(text.x + 2, text.y + text.height / 2)),
                     pageOverflow: document.documentElement.scrollWidth > innerWidth + 1 };
             });
             assert.ok(header.title.right <= header.target.x + 1 || header.title.bottom <= header.target.y + 1, `${label}: title/utility separation`);
-            assert.ok(Math.abs(header.bounds.height - Math.max(header.title.height, header.target.height)
+            // The reader header names where the interaction was recorded; when that line wraps below the command row it is its own row.
+            const commandRow = Math.max(header.title.height, header.target.height);
+            const originRow = header.origin && header.origin.y >= Math.max(header.title.bottom, header.target.bottom) - 1
+                ? header.rowGap + header.origin.height : 0;
+            if (header.origin && !originRow) assert.ok(header.origin.height <= commandRow, `${label}: an inline origin fits its command row`);
+            assert.ok(Math.abs(header.bounds.height - commandRow - originRow
                 - header.paddingTop - header.paddingBottom - header.border) < 1, `${label}: header height fits its command row`);
             assert.ok(Math.abs(header.bodyY - header.bounds.bottom) < 1, `${label}: no phantom row between header and body`);
             assert.ok(header.titleOwnsText && !header.pageOverflow, `${label}: utility target does not steal text or cause overflow`);

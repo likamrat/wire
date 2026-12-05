@@ -273,7 +273,12 @@ test("Settings action boundaries remain clearly visible against their surface in
             if (draft) await page.locator("#sourceSessions").fill(config.sessionRoot + "-draft");
             await capture(page, `action-boundaries-${draft ? "source-commit" : category}-${theme}`);
             for (const selector of selectors) for (const control of await page.locator(selector).all()) {
-                measurements.push({ theme, category, ...await actionBoundary(control) });
+                // The Collection control is a switch (4a403aefa): its visible shape is the painted track, its target the native input.
+                const isSwitch = await control.getAttribute("role") === "switch";
+                const face = isSwitch ? page.locator(`.settings-switch:has(${selector}) .switch-track`) : control;
+                const measured = await actionBoundary(face);
+                if (isSwitch) Object.assign(measured, { label: await control.getAttribute("aria-label"), target: (await control.boundingBox()).height });
+                measurements.push({ theme, category, ...measured });
             }
             if (draft) await page.locator("#cancelSource").click();
         }

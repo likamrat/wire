@@ -114,13 +114,16 @@ for (const frontend of ["react", "bundled"]) test(`${frontend}: collapsed Trends
     await page.getByRole("button", { name: "Open all charts", exact: true }).click();
     await page.getByRole("button", { name: "Collapse all", exact: true }).click();
     const cards = page.locator(".trends-panel[data-collapsed=true]");
-    await expect(cards).toHaveCount(8); await ready(page); await page.mouse.move(0, 0);
+    await expect(cards).toHaveCount(9); await ready(page); await page.mouse.move(0, 0);
     if (proof) await mkdir(proof, { recursive: true });
     for (const card of await cards.all()) {
         const title = await paintedWidgetInsets(card, undefined, ".trends-title-group h2");
-        const icon = await paintedWidgetInsets(card, undefined, ".trends-sizing>button:first-child svg");
+        // A collapsed row has no plot, so its Download chart as PNG action is hidden (web/trends.mjs card.download.hidden).
+        const icon = await paintedWidgetInsets(card, undefined, ".trends-sizing>button:not([hidden]) svg");
         readings.push({ name: await card.getAttribute("data-family"), title, icon });
-        for (const control of await card.locator(".trends-sizing>button").all()) {
+        const controls = card.locator(".trends-sizing>button:not([hidden])");
+        await expect(controls).toHaveCount(2);
+        for (const control of await controls.all()) {
             const box = await control.boundingBox();
             assert.ok(box.width >= 44 && box.height >= 44, "Collapsed controls keep their hit areas");
         }

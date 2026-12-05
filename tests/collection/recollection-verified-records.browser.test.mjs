@@ -10,6 +10,7 @@ import path from "node:path";
 import { chromium, expect } from "@playwright/test";
 import { createCollector } from "../../lib/collector.mjs";
 import { TAIL_LIMITS } from "../../lib/collector-io.mjs";
+import { SOURCE_CHANGE_RETRY_MS } from "../../lib/source-reader.mjs";
 import { withCausalHooks } from "../support/causal-hook-fixture.mjs";
 import { createDeletionController } from "../../lib/deletion.mjs";
 import { createExportController } from "../../lib/export.mjs";
@@ -256,6 +257,9 @@ for (const change of ["unrelated", "selected membership", "managed event", "repe
     const writer = new DatabaseSync(f.dbPath);
     writer.exec("PRAGMA journal_mode=WAL; CREATE TABLE activity_counter(n INTEGER); INSERT INTO activity_counter VALUES(0)");
     const bump = () => writer.exec("UPDATE activity_counter SET n=n+1");
+    // The revalidation first reads the app's chat list once, unguarded, to join CLI chats; the guarded
+    // selected read (an observed snapshot, then a fenced verification) follows it. Change the source there.
+    const rosterReads = 1, guarded = rosterReads + 1;
     let readingHistory = false, checks = 0;
     const open = fs.open, prepare = DatabaseSync.prototype.prepare;
     const openHook = t.mock.method(fs, "open", function (file, ...args) {
@@ -270,11 +274,11 @@ for (const change of ["unrelated", "selected membership", "managed event", "repe
             statement.get = () => {
                 const result = get();
                 checks++;
-                if (checks === 1 && change === "selected membership") {
+                if (checks === guarded && change === "selected membership") {
                     writer.prepare("UPDATE sessions SET archived_at=? WHERE id=?").run(at(f.day, 0), f.sourceId);
-                } else if (checks === 1 && change === "managed event") {
+                } else if (checks === guarded && change === "managed event") {
                     writer.prepare("DELETE FROM session_managed_mcp_event_display_names WHERE session_id=? AND event_id='start-known'").run(f.sourceId);
-                } else if (checks === 1 || change === "repeated churn") bump();
+                } else if (checks === guarded || checks > guarded && change === "repeated churn") bump();
                 return result;
             };
         }
@@ -282,7 +286,9 @@ for (const change of ["unrelated", "selected membership", "managed event", "repe
     });
     try {
         const response = await f.post("preview", { ...f.scope, mode });
-        assert.equal(checks, 2, "One observed SQL snapshot and one fully fenced verification");
+        // Churn that overlaps every guarded read is read again from scratch before it is refused.
+        assert.equal(checks - rosterReads, change === "repeated churn" ? 2 * (SOURCE_CHANGE_RETRY_MS.length + 1) : 2,
+            "One observed SQL snapshot and one fully fenced verification per guarded read");
         if (change === "unrelated") {
             const part = ok(response);
             assert.equal(part.phase, "reading");

@@ -71,7 +71,8 @@ async function setup(t, record = clarityRecord()) {
 test("a recorded failure explains its cause with the outcome from card to reader", async t => {
     const { page } = await setup(t);
     const card = page.locator(".request-card-open");
-    await expect(card).toHaveText("1 tool call failed");
+    await expect(card.locator(".card-outcome-label")).toHaveText("1 tool call failed");
+    await expect(card).toHaveText("1 tool call failedOpen Call #1 · workiq-retrieve");
     await expect(card).not.toContainText("Work IQ required sign-in at the time");
     await card.click();
     const call = page.locator('.journey-item[data-tool-call-id="clarity-call"]');

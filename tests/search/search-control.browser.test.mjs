@@ -311,7 +311,7 @@ test("compact Search exposes held, superseded, disconnected and retry states wit
     await page.route("**/api/search/query", route => route.fulfill({ status: 503, contentType: "application/json",
         body: JSON.stringify({ code: "runtime_unavailable", error: "Search is unavailable. Try again." }) }));
     await input.fill("INVENTED_UNAVAILABLE_QUERY_718");
-    await expect(page.locator("#wireSearchStatus")).toContainText("unavailable");
+    await expect(page.locator("#wireSearchStatus")).toHaveText("WIRE isn't running, so Search can't read your activity. Start WIRE, then choose Reconnect search.");
     await expect(page.locator("#wireSearchRetry")).toBeVisible();
     await expect(page.locator("#wireSearchResults button")).toHaveCount(0);
     await screenshot(page, "search-composer-unavailable");

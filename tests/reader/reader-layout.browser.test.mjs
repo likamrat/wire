@@ -7,7 +7,7 @@ import { chromium, expect } from "@playwright/test";
 import { startServer } from "../../lib/server.mjs";
 import { createExportController } from "../../lib/export.mjs";
 import { fixture, privateFixture, chooseTheme, revealAnalyzeRecords, navigateMain } from "../support/helpers.mjs";
-import { prepareLandingReport, clickReportOption } from "../reports/report-journey-helpers.mjs";
+import { prepareLandingReport, clickReportOption, chooseLandingReportDates } from "../reports/report-journey-helpers.mjs";
 import { contract, retainedResponse, samples } from "../evaluation/assessment-ui-fixtures.mjs";
 import { graphMatrixRecord } from "../reports/report-evidence-matrix-fixtures.mjs";
 import { loadBoardState, replaceEvidence } from "../../lib/store.mjs";
@@ -625,6 +625,11 @@ test("reader folding, exact Copy and report peek leave every frozen format byte-
     assert.deepEqual(await page.evaluate(() => window.readerCopies), [record.userPrompt.text]);
     await page.locator("#closeContextSidebar").click();
     await navigateMain(page, "reports");
+    // A fresh report covers the last 7 days; the record is dated 2026-09-30.
+    await chooseLandingReportDates(page, "Custom dates");
+    await page.locator("#reportDatefrom").fill("2026-09-30");
+    await page.locator("#reportDateto").fill("2026-09-30");
+    await page.locator("#reportCustomDates").getByRole("button", { name: "Apply dates", exact: true }).click();
     await prepareLandingReport(page, "all");
     await clickReportOption(page, "Change what's included");
     await page.getByRole("button", { name: "Change activity selection", exact: true }).click();

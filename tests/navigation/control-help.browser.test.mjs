@@ -233,13 +233,13 @@ test("Help explains report disclosure and recorded outcomes without starting a t
     const before = requests.length;
     await page.getByRole("link", { name: "Help", exact: true }).click();
     const reports = page.getByRole("article", { name: "Prepare a report" });
-    assert.match(await reports.innerText(), /keep, mask or leave out chat details/);
+    assert.match(await reports.innerText(), /Mask detected details is the default\. You can also keep chat details or leave out prompts and replies\./);
     assert.match(await reports.innerText(), /save writes the files on this device/i);
     const results = page.getByRole("navigation", { name: "Help topics" }).getByRole("link", { name: "Read tool results" });
     await results.press("Enter");
     const explanation = page.getByRole("article", { name: "Read tool results" });
     assert.match(await explanation.innerText(), /does not establish that the whole task finished/);
-    assert.match(await explanation.innerText(), /no recorded result is not a failed call/);
+    assert.match(await explanation.innerText(), /No result recorded means WIRE saved the call but not its result\. It doesn't mean the call failed\./);
     assert.equal(await reports.isVisible(), false);
     assert.equal(requests.length, before);
 }));
