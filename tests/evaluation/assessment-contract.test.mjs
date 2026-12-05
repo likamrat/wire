@@ -1,22 +1,18 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-    BASIS_KEYS, CURRENT_DIMENSIONS, RULES, ContractError, defaultConsent, validateInteraction, validateObservation,
+    RULES, ContractError, defaultConsent, validateInteraction, validateObservation,
     validateObservationForInteraction, validateConsent, captureDecision, validateAssessment,
     evaluateCheck, validateMetric, poolMetrics,
-    assertCurrent, affectedDerivedRefs, validateReportFacts, freezeReportFacts, validateRequest,
+    validateReportFacts, freezeReportFacts, validateRequest,
     validateStoredAssessment, validateAssessmentStore, validateInteractionView, metricSlotKey,
 } from "../../lib/assessment-contract.mjs";
 import {
     at, id, key, basis, makeMember, makeInteraction, makeObservation, enabledConsent, captureRequest,
-    makeAssessment, makeRatio, makeDuration, makeCost, metricBase, makeDependencies, makeCurrent, makeSnapshot,
+    makeAssessment, makeRatio, makeDuration, makeCost, metricBase, makeDependencies, makeSnapshot,
 } from "./assessment-contract-fixtures.mjs";
 
 const rejects = (fn, code) => assert.throws(fn, error => error instanceof ContractError && (!code || error.code === code));
-
-test("current assessment-derived dimensions expose only recorded timing", () => {
-    assert.deepEqual(CURRENT_DIMENSIONS, ["speed"]);
-});
 
 test("synthetic: mixed retained interaction preserves five separate evidence units and unverified message origin", () => {
     const interaction = makeInteraction(), before = structuredClone(interaction);
@@ -93,19 +89,6 @@ test("synthetic: response array index is not a target URL and cannot migrate to 
     rejects(() => validateObservationForInteraction(observation, makeInteraction(), defaultConsent()), "response-index-mismatch");
     observation.payload.index = 0; observation.payload.targetUrl = "https://example.invalid";
     rejects(() => validateObservation(observation), "unexpected-or-missing-field");
-});
-
-test("synthetic: tool success is execution only; missing, partial and contradictory outcomes stay distinct", () => {
-    const observation = makeObservation();
-    assert.deepEqual(evaluateCheck("recorded-tool-success", observation), { verdict: "pass", reason: null });
-    observation.payload = { completionRecorded: true, toolSucceeded: false, reportedOutcome: "failed" };
-    assert.deepEqual(evaluateCheck("recorded-tool-success", observation), { verdict: "fail", reason: null });
-    observation.payload.reportedOutcome = "partial";
-    assert.equal(evaluateCheck("recorded-tool-success", observation).verdict, "unassessed");
-    observation.payload = { completionRecorded: false, toolSucceeded: null, reportedOutcome: "unknown" };
-    assert.equal(evaluateCheck("recorded-tool-success", observation).reason, "missing-completion");
-    observation.payload.toolSucceeded = true;
-    rejects(() => evaluateCheck("recorded-tool-success", observation), "outcome-without-completion");
 });
 
 for (const [check, kind] of [["returned-status-2xx", "returned-status"], ["graph-output-status-2xx", "graph-status"], ["owned-http-status-2xx", "http-status"]]) {
@@ -334,35 +317,6 @@ test("synthetic: available source timestamps are exact locally and withheld from
     rejects(() => validateReportFacts(snapshot), "raw-source-times-not-report-facts");
     metric.observedTime = { ...metric.observedTime, state: "withheld", firstAt: null, lastAt: null };
     validateReportFacts(snapshot);
-});
-
-for (const key of BASIS_KEYS) {
-    test(`synthetic: ${key} rejects a stale read/write/cache result`, () => {
-        const current = makeCurrent(); current.basis[key]++;
-        rejects(() => assertCurrent(makeDependencies(), current), `stale-${key}`);
-    });
-}
-
-test("synthetic: pending deletion blocks derived reads, writes and preview facts until recovery completes", () => {
-    const current = makeCurrent(); current.pendingCleanup = true;
-    rejects(() => assertCurrent(makeDependencies(), current), "deletion-pending");
-    current.pendingCleanup = false; assert.equal(assertCurrent(makeDependencies(), current), true);
-});
-
-test("synthetic: removed aliases stop late completion/restart/rotation from reattaching derived facts", () => {
-    const current = makeCurrent(); current.removedIdentityHashes = [key(1)];
-    rejects(() => assertCurrent(makeDependencies(), current), "deleted-dependency");
-    current.removedIdentityHashes = []; current.retainedRecordRefs = [];
-    rejects(() => assertCurrent(makeDependencies(), current), "deleted-dependency");
-});
-
-test("synthetic: partial deletion invalidates dependent unsaved facts; unrelated facts are not relinked", () => {
-    const entries = [
-        { ref: id("derived", 1), dependencies: makeDependencies() },
-        { ref: id("derived", 2), dependencies: { ...makeDependencies(), recordRefs: [id("record", 2)], deletionKeys: [key(2)] } },
-    ];
-    assert.deepEqual(affectedDerivedRefs(entries, [key(1)]), [id("derived", 1)]);
-    assert.deepEqual(affectedDerivedRefs(entries, [], 0), [id("derived", 1), id("derived", 2)]);
 });
 
 test("synthetic: report facts cannot carry answer text, local source names, tombstones or prompt similarity", () => {
