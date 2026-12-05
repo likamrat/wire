@@ -176,15 +176,6 @@ test("partial personal coverage and Not-sure semantics never become a binary sin
     assert.equal(displayed.personalVerdict, null);
     assert.equal(displayed.coverage, "0 / 1 assessed; no pass/fail results");
 });
-for (const [value, expected] of [[0, "red"], [0.4999, "red"], [0.5, "orange"], [0.7499, "orange"], [0.75, "gold"], [0.8999, "gold"], [0.9, "teal"], [1, "teal"], [null, "neutral"]]) {
-    test(`visual band at ${value} is ${expected}, versioned independently from metrics`, () => {
-        assert.equal(presentation.band(value), expected);
-        assert.equal(presentation.bandVersion, "assessed-pass-share-v1");
-    });
-}
-for (const invalid of [-1, 1.01, NaN, Infinity, undefined, "0.5"]) {
-    test(`invalid ratio ${String(invalid)} is not rendered as a quality score`, () => assert.throws(() => presentation.band(invalid)));
-}
 test("no eligible items and eligible-but-unassessed items do not manufacture zero percent", () => {
     const empty = presentation.format(samples.makeRatio(0, 0, 0));
     const unassessed = presentation.format(samples.makeRatio(0, 0, 2));

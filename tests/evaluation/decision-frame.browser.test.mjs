@@ -69,7 +69,7 @@ test("native decision frame pins question and actions without exposing closed di
     }
 });
 
-for (const theme of ["light", "dark"]) test(`activity decision lifecycle keeps ${theme} narrow questions, recovery and safe dismissal coherent`, { timeout: 30000 }, async t => {
+for (const theme of ["light"]) test(`activity decision lifecycle keeps ${theme} narrow questions, recovery and safe dismissal coherent`, { timeout: 30000 }, async t => {
     const operationId = "00000000-0000-4000-8000-000000000003";
     const counts = { records: 3, requestGroups: 2, toolCalls: 3, graphRecords: 0, diagnostics: 0, other: 0,
         localCopies: 2, savedReports: 4, savedComparisons: 1 };

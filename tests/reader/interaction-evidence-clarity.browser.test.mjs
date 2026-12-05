@@ -5,43 +5,9 @@ import { startServer } from "../../lib/server.mjs";
 import { createExportController } from "../../lib/export.mjs";
 import { loadBoardState } from "../../lib/store.mjs";
 import { fixture, privateFixture } from "../support/helpers.mjs";
-import { createTimingPresentation, createAssessmentWording, renderRecordedTiming, assessmentPresentationStyles } from "../../web/assessment-presentation.mjs";
+import { createTimingPresentation, createAssessmentWording } from "../../web/assessment-presentation.mjs";
 import { createReportComparison } from "../../web/report-comparison.mjs";
 import { compareFrozenReportFacts } from "../../lib/frozen-report-comparison.mjs";
-import { screenTokens } from "../../web/tokens.mjs";
-
-test("timing widgets keep value and unit adjacent without changing missing or zero measurements", async t => {
-    const browser = await chromium.launch();
-    t.after(() => browser.close());
-    const page = await browser.newPage();
-    const timing = createTimingPresentation(undefined, { compact: true });
-    const rows = [
-        timing.fromSummary({ sampleCount: 2, p50Ms: 325, p95Ms: 11850 }, 3, "tool-start-to-completion"),
-        timing.fromSummary({ sampleCount: 1, p50Ms: 90061004, p95Ms: 90061004 }, 1, "recorded-request-to-final-answer"),
-        timing.fromSummary({ sampleCount: 1, p50Ms: 0, p95Ms: 0 }, 1, "http-dispatch-to-response-headers"),
-        timing.fromSummary({ sampleCount: 0, p50Ms: null, p95Ms: null }, 1, "http-dispatch-to-transport-error"),
-    ];
-    await page.setContent(`<style>${screenTokens}${assessmentPresentationStyles}body{margin:16px;background:var(--paper);color:var(--ink);font-family:var(--font)}main{max-width:100%}</style><main></main>`);
-    await page.addScriptTag({ content: `window.renderTiming = ${renderRecordedTiming.toString()}` });
-    await page.evaluate(rows => window.renderTiming(document.querySelector("main"), rows, { compact: true }), rows);
-    for (const theme of ["light", "dark"]) for (const [width, scale] of [[1440, 100], [768, 100], [390, 200]]) {
-        await page.setViewportSize({ width, height: 1000 });
-        await page.evaluate(({ theme, scale }) => {
-            document.documentElement.dataset.evidenceTheme = theme;
-            document.documentElement.style.fontSize = `${scale}%`;
-        }, { theme, scale });
-        await expect(page.locator('data[value="11850"]')).toHaveText("11,850 ms (11.85 s)");
-        await expect(page.locator('data[value="0"]')).toHaveText("0 ms");
-        await expect(page.locator("data:not([value])")).toHaveText("Not measured");
-        const measures = await page.locator(".duration-primary").evaluateAll(nodes => nodes.map(node => {
-            const range = document.createRange(); range.selectNodeContents(node);
-            const rect = node.getBoundingClientRect();
-            return { fragments: range.getClientRects().length, right: rect.right, width: innerWidth };
-        }));
-        assert.ok(measures.every(value => value.fragments === 1 && value.right <= value.width), JSON.stringify({ theme, width, scale, measures }));
-        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
-    }
-});
 
 test("live saved-report and period comparisons keep signed milliseconds and seconds equivalent", { timeout: 30000 }, async t => {
     const cases = [

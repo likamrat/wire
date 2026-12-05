@@ -116,9 +116,6 @@ export function makeCost(state = "not-measured") {
 export function makeDependencies() {
     return { interactionRefs: [id("interaction")], recordRefs: [id("record")], evidenceRefs: [id("evidence")], deletionKeys: [key(1)], basis: basis() };
 }
-export function makeCurrent() {
-    return { basis: basis(), pendingCleanup: false, retainedRecordRefs: [id("record")], removedIdentityHashes: [] };
-}
 export function makeSnapshot() {
     return {
         schemaVersion: 1, contractVersion: CONTRACT_VERSION, snapshotRef: id("snapshot"), preparedAt: at,
