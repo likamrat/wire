@@ -50,16 +50,15 @@ for (const example of cases) test(`ordinary retained ${example.name} has coheren
         await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
         await closeAnalyzeFilters(page);
         const card = page.locator("#activityList article");
-        if (["application-error", "mixed"].includes(example.name)) {
-            await expect(card).toContainText(example.expected);
-        } else await expect(card).not.toContainText("Reported result issue");
-        await expect(card.locator(".request-card-open")).toContainText("1 tool call completed");
+        // The row states the completion; the returned error it reports is read on the call in the reader below.
+        await expect(card).not.toContainText("Reported result issue");
+        await expect(card.locator(".card-glance-outcome")).toHaveText("1 tool call completed");
         await expect(card).not.toContainText(/tool call failed|missing\.\./i);
     }
     const ready = () => page.waitForFunction(() => !document.querySelector("#contextSidebar").getAnimations().length);
     for (const theme of ["light", "dark"]) {
         await chooseTheme(page, theme);
-        await page.locator(".request-card-open").click(); await ready();
+        await page.locator("#activityList .card-glance-open").press("Enter"); await ready();
         const call = page.locator('[data-reader-section=activity] [data-tool-call-id="result-call"]');
         const toggle = call.locator(".reader-call-toggle");
         if (await toggle.getAttribute("aria-expanded") !== "true") await toggle.click();
@@ -102,7 +101,7 @@ for (const example of cases) test(`ordinary retained ${example.name} has coheren
         await expect(page.locator("#contextSidebar")).not.toBeVisible();
     }
     await page.reload(); await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
-    await page.locator(".request-card-open").click(); await ready();
+    await page.locator("#activityList .card-glance-open").press("Enter"); await ready();
     const toggle = page.locator('[data-tool-call-id="result-call"] .reader-call-toggle');
     if (await toggle.getAttribute("aria-expanded") !== "true") await toggle.click();
     await expect(page.locator("#requestContent")).toContainText(example.expected);

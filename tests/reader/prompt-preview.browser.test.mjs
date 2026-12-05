@@ -81,7 +81,7 @@ async function setup(t, records, { frozen = false } = {}) {
 const prompt = page => page.locator('[data-reader-section="prompt"]');
 const content = page => prompt(page).locator(".full-text-content");
 const promptToggle = page => prompt(page).locator(".reader-section-heading .prompt-preview-toggle");
-const card = (page, id) => page.locator(`#activityList [data-view-key="request:${id}"] .request-card-open`);
+const card = (page, id) => page.locator(`#activityList [data-view-key="request:${id}"] .card-glance-open`);
 // The card's time row and the reader name the same moment with the same qualifier; a recorded message needs none.
 const cardTime = (page, id) => page.locator(`#activityList [data-view-key="request:${id}"] .card-identity-field:has(.request-card-time)`).evaluate(field => {
     const label = field.querySelector("dt").textContent, value = field.querySelector(".request-card-time").textContent;
@@ -90,7 +90,7 @@ const cardTime = (page, id) => page.locator(`#activityList [data-view-key="reque
 
 async function open(page, id) {
     if (await page.locator("#contextSidebar[open]").count()) await page.locator("#closeContextSidebar").click();
-    await card(page, id).click();
+    await card(page, id).press("Enter");
     await expect(page.locator("#contextSidebar[open]")).toBeVisible();
     await settled(page);
 }

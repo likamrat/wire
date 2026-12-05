@@ -27,7 +27,7 @@ test("a new stored read updates the total without displacing the reader's focuse
     const pager = page.locator("#activityPager");
     await pager.getByRole("button", { name: "Next", exact: true }).click();
     await expect(pager).toContainText("9-12 of 12 interactions");
-    const row = page.locator('#activityList [data-view-key="request:disclosure-9"] .request-card-open').first();
+    const row = page.locator('#activityList [data-view-key="request:disclosure-9"] .card-glance-open').first();
     await row.focus();
     const before = await row.boundingBox();
     const incoming = fixture("disclosure-later-read");

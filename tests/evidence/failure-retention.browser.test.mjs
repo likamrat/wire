@@ -99,13 +99,14 @@ test("paired ask failures survive incremental collection and reach cards, reader
     if (proofs) await mkdir(proofs, { recursive: true });
     for (const theme of ["light", "dark"]) {
         await chooseTheme(page, theme);
-        const card = page.locator(".request-card-open");
+        const card = page.locator("#activityList article");
         await expect(card.locator(".card-outcome-face")).toHaveText("2 of 8 tool calls failed");
         await expect(card).not.toContainText("SourcePolicyUnavailable");
         await expect(card).not.toContainText(message);
         await expect(card).not.toContainText("could not extract");
         if (proofs) await page.screenshot({ path: path.join(proofs, `ask-errors-card-${theme}.png`) });
-        await card.click();
+        await card.locator(".card-glance-open").press("Enter");
+        await expect(page.locator("#requestContent .reader-call-row:visible")).toHaveCount(2);
         for (const number of [5, 6]) {
             const call = page.locator(`[data-reader-section=activity] [data-tool-call-id="call-${number}"]`);
             await expect(call.locator(".reader-call-summary")).toContainText(message);
@@ -237,10 +238,11 @@ test("supported failure families keep their operation, recorded reason and hones
     t.after(async () => { await browser.close(); await runtime.close(); for (const fn of cleanup) await fn(); });
     await page.goto(runtime.url);
     await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
-    const card = page.locator(".request-card-open");
+    const card = page.locator("#activityList article");
     await expect(card.locator(".card-outcome-face")).toHaveText("16 of 19 tool calls failed");
     await expect(card).not.toContainText(/Call #|Requested:|WIRE interpretation|AccessDenied/);
-    await card.click();
+    await card.locator(".card-glance-open").press("Enter");
+    await expect(page.locator("#requestContent .reader-call-row:visible")).toHaveCount(16);
     await page.getByRole("link", { name: "Show full activity" }).click();
     for (const [id, , expected] of cases.filter(([, , expected]) => expected)) {
         const call = page.locator(`[data-reader-section=activity] [data-tool-call-id="${id}"]`);
@@ -350,7 +352,7 @@ for (const shape of ["sdk", "workiq-single"]) test(`ordinary collection retains 
     const settled = () => page.waitForFunction(() => !document.querySelector("#contextSidebar").getAnimations().length);
     for (const theme of ["light", "dark"]) {
         await chooseTheme(page, theme);
-        await page.locator(".request-card-open").click();
+        await page.locator("#activityList .card-glance-when").click();
         await settled();
         const call = page.locator('[data-reader-section=activity] [data-tool-call-id="second"]');
         const trigger = call.locator(".reader-call-toggle");
@@ -376,7 +378,7 @@ for (const shape of ["sdk", "workiq-single"]) test(`ordinary collection retains 
     }
     await page.reload();
     await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
-    await page.locator(".request-card-open").click();
+    await page.locator("#activityList .card-glance-open").press("Enter");
     await settled();
     const reopened = page.locator('[data-reader-section=activity] [data-tool-call-id="second"] .reader-call-toggle');
     if (await reopened.getAttribute("aria-expanded") !== "true") await reopened.click();

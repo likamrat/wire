@@ -37,8 +37,8 @@ test(`reader controls stay compact with doubled text in both layouts (${frontend
     await page.setViewportSize({ width: 2800, height: 1000 });
     await page.goto(runtime.url);
     await page.evaluate(() => document.documentElement.style.fontSize = "200%");
-    const prompt = page.locator("#activityList .request-card-open").first();
-    await prompt.click();
+    const prompt = page.locator("#activityList .card-glance-open").first();
+    await prompt.press("Enter");
     const reader = page.locator("#contextSidebar");
     for (const [mode, names] of [
         ["docked", ["Narrow interaction", "Widen interaction", "Maximize interaction", "Close interaction"]],
@@ -61,22 +61,22 @@ test(`losing an open bookmark releases the old Analyze cards without exposing a 
     const { page, runtime, context } = await setup(t, { frontend });
     await page.goto(runtime.url);
     const card = page.locator('#activityList article[data-view-key="request:bundled-first"]');
-    const bookmark = card.locator('.request-card-open[href*="record="]');
+    const bookmark = card.locator('.card-glance-open[href*="record="]');
     const excerpt = card.locator(".card-excerpt");
     await expect(excerpt).toContainText("SYNTHETIC_PRIVATE_PROMPT");
     const priorText = await excerpt.evaluateHandle(node => node.firstChild);
-    await bookmark.click();
+    await bookmark.press("Enter");
     assert.ok(new URL(page.url()).searchParams.has("record"));
     await expect(page.locator("#requestContent")).toContainText("SYNTHETIC_PRIVATE_PROMPT");
     await replaceEvidence(context, () => ({ records: [fixture("unrelated")], importCoverage: { counts: {}, roster: [] } }));
     await page.evaluate(() => dispatchEvent(new Event("online")));
     await expect(page.locator("#requestContent")).toContainText("This interaction is unavailable");
     await expect(page.locator("#workspace")).toBeHidden();
-    await expect(page.locator("#activityList .request-card-open")).toHaveCount(0);
+    await expect(page.locator("#activityList .card-glance-open")).toHaveCount(0);
     assert.equal(await priorText.evaluate(node => node.textContent), "");
     await page.locator("#closeContextSidebar").click();
     await navigateMain(page, "analyze");
-    await expect(page.locator("#activityList .request-card-open")).toHaveCount(1);
+    await expect(page.locator("#activityList .card-glance-open")).toHaveCount(1);
 });
 
 test(`the built module opens the real workspace with panel-local bootstrap and separately cacheable code (${frontend})`, async t => {
@@ -116,7 +116,7 @@ test(`bundled delivery preserves synchronous held-node clearance after another p
     const { page, runtime } = await setup(t, { enforced: true, frontend });
     await page.goto(runtime.url + "#analyze");
     await expect(page.locator("#activityList")).toContainText("SYNTHETIC_PRIVATE_PROMPT");
-    await page.locator('#activityList .request-card-open[href*="record="]').click();
+    await page.locator('#activityList article[data-view-key="request:bundled-first"] .card-glance-open[href*="record="]').press("Enter");
     await expect(page.locator("#contextSidebar[open]")).toBeVisible();
     const ordinary = page.url();
     assert.ok(new URL(ordinary).searchParams.has("record"));
@@ -136,7 +136,7 @@ test(`bundled delivery preserves synchronous held-node clearance after another p
         }
         window.heldPrivateNodes = nodes;
         window.retiredSearchAction = document.querySelector(".wire-search-hit");
-        window.retiredActivityAction = document.querySelector("#activityList .request-card-open");
+        window.retiredActivityAction = document.querySelector("#activityList .card-glance-open");
         window.retiredActivityAttribute = window.retiredActivityAction.closest(".request-row").getAttributeNode("data-view-key");
         if (!window.retiredActivityAttribute?.value.includes("bundled-")) throw new Error("Missing private activity identity in fixture");
     });

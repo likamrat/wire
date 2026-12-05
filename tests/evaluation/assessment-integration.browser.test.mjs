@@ -131,9 +131,9 @@ test("verified Open of historical JSON shows one pass and one fail over three in
         try { await close(); } finally { try { await runtime.close(); } finally { for (const action of cleanups.reverse()) await action(); } }
     });
     await page.goto(runtime.url); await settled(page);
-    await expect(page.locator("#activityList .request-card-open")).toHaveCount(3);
+    await expect(page.locator("#activityList .card-glance-open")).toHaveCount(3);
     await expect(page.locator("#activityList")).not.toContainText(/Your feedback|Personal feedback|rate this/i);
-    await page.locator('#activityList [data-view-key="request:unrated"] .request-card-open').click();
+    await page.locator('#activityList [data-view-key="request:unrated"] .card-glance-open').press("Enter");
     await expect(page.locator("#contextSidebar")).toContainText("Saving is off by default");
     await expect(page.locator("#contextSidebar")).not.toContainText(/Your feedback|Personal feedback/i);
     assert.ok(!calls.includes("/api/assessment/evidence"));

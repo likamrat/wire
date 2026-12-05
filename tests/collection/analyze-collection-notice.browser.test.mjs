@@ -79,7 +79,7 @@ for (const empty of [true, false]) test(`source notices on Analyze with ${empty 
 test("a failed status poll keeps the last accepted interaction and recovers without a write", async t => {
     const { page, runtime, failStatus } = await setup(t);
     await page.goto(runtime.url); await ready(page);
-    const link = page.locator("#activityList .request-card-open");
+    const link = page.locator("#activityList .card-glance-open");
     const target = await link.getAttribute("href");
     await link.focus();
     const poll = async status => {

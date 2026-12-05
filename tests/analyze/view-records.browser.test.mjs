@@ -111,7 +111,7 @@ test("the visible entry preserves page two and the card position through reader 
     await ready(page);
     await revealAnalyzeRecords(page);
     await expect(page.locator("#activityPager")).toContainText("9-10 of 10 interactions");
-    const card = page.locator(".request-card-open").first();
+    const card = page.locator(".card-glance-open").first();
     await card.focus();
     const origin = { url: page.url(), y: (await card.boundingBox()).y };
     for (const close of ["button", "history"]) {
@@ -161,7 +161,7 @@ test("native chart selection and modified links lead to the same matching record
     displayedOwners.push(...await ownersOnPage());
     assert.deepEqual(displayedOwners.sort(), [...new Set(accepted.analytics.rows.map(row => row.scenarioId))].sort());
     await expect(page.locator("#activityPager")).toContainText("9-10 of 10 interactions");
-    const card = page.locator("#activityList .request-card-open").first();
+    const card = page.locator("#activityList .card-glance-open").first();
     await card.focus();
     const origin = { url: page.url(), y: (await card.boundingBox()).y };
     await page.keyboard.press("Enter");

@@ -149,7 +149,7 @@ async function setup(t, records = [readerRecord()], { responseText, assessmentFi
     await page.goto(runtime.url);
     await page.locator('#workspace[aria-busy="false"]').waitFor();
     await revealAnalyzeRecords(page);
-    await page.locator(".request-card-open").first().click();
+    await page.locator("#activityList .card-glance-open").first().press("Enter");
     await expect(page.locator("#contextSidebar[open]")).toBeVisible();
     return { page, records, context, runtime, assessmentView, frozen };
 }
@@ -326,14 +326,16 @@ test("combined reader preserves a visible text line, identity, disclosure and ch
     await expect(page.locator("#expandInteraction svg")).toHaveAttribute("data-lucide-icon", "minimize-2");
     await page.locator("#closeContextSidebar").click();
     await expect(panel).not.toBeVisible();
-    await expect(page.locator(".request-card-open").first()).toBeFocused();
+    await expect(page.locator("#activityList .card-glance-open").first()).toBeFocused();
     assert.equal(await page.locator("#main").evaluate(node => node.inert), false);
-    await page.locator(".request-card-open").first().click();
+    await page.locator("#activityList .card-glance-open").first().press("Enter");
     await readerSettled(page);
     assert.ok(Math.abs(await width() - originalWidth) < 1, "Fresh opening retains the existing default");
-    const failed = page.locator('[data-tool-call-id="invented-second-call"]');
-    await expect(failed).toBeFocused();
-    await expect(failed).toBeInViewport();
+    // The failed call opens on its failing returned entry, the record that says why.
+    const failed = page.locator('[data-tool-call-id="invented-second-call"]'), entry = failed.locator(".api-result-entry");
+    await expect(entry).toBeFocused();
+    await expect(entry).toContainText("Tool-reported HTTP 404");
+    await expect(entry).toBeInViewport();
 });
 
 test("combined reader bounds, touch alternatives and responsive single-pane preserve the current reading", { timeout: 30000 }, async t => {
@@ -554,7 +556,7 @@ test("missing prompt and action facts stay explicit, while contradictory complet
     await expect(page.locator('[data-reader-section="source"] .reader-recorded-at')).toHaveText("Recorded time not available.");
     await captureCorrection(page, "ec92-missing-evidence", "prompt");
     await page.locator("#closeContextSidebar").click();
-    await page.locator(`[data-view-key="request:${conflict.scenarioId}"] .request-card-open`).click();
+    await page.locator(`[data-view-key="request:${conflict.scenarioId}"] .card-glance-open`).press("Enter");
     const activity = page.locator('[data-reader-section="activity"]');
     const toggle = activity.locator(".reader-call-toggle");
     if (await toggle.getAttribute("aria-expanded") === "false") await toggle.click();
@@ -699,7 +701,7 @@ test("correction: same-evidence persisted pageshow restores live owners only aft
     assert.deepEqual(await page.evaluate(() => window.readerCopies), [records[0].userPrompt.text]);
     await page.goBack();
     await expect(page.locator("#contextSidebar[open]")).toHaveCount(0);
-    await expect(page.locator(".request-card-open")).toBeFocused();
+    await expect(page.locator("#activityList .card-glance-open")).toBeFocused();
 });
 
 test("retirement: a pending historical personal receipt is preserved without blocking reading or replaying writes", { timeout: 20000 }, async t => {
@@ -821,7 +823,11 @@ for (const outcome of ["read-failure", "revoked-source"]) test(`correction: pers
         await page.unroute("**/api/snapshot");
         await page.evaluate(() => dispatchEvent(new Event("online")));
         await expect(page.getByRole("button", { name: "Copy prompt", exact: true })).toBeVisible();
-    } else await expect(page.locator("#unavailableCall")).toContainText("These completed calls are unavailable");
+    } else {
+        // The row opens the whole interaction, so its revoked reading is the interaction-level notice.
+        await expect(page.locator("#requestContent")).toContainText("This interaction is unavailable");
+        await expect(page.locator("#requestContent")).toContainText("Open a current interaction from Analyze.");
+    }
 });
 
 test("correction: an older snapshot finishing after pagehide cannot revive the disposed reader", { timeout: 20000 }, async t => {
@@ -883,10 +889,10 @@ test("retirement: stale A reader controls cannot fold or copy B or steal its foc
     b.userPrompt.text = "Invented B prompt; separate reading owner.\n  Preserve these bytes.";
     b.toolCalls[0].toolCallId = "invented-reader-b-call";
     const { page, context } = await setup(t, [a, b]);
-    await page.locator('[data-view-key="request:reader-approved"] .request-card-open').click();
+    await page.locator('[data-view-key="request:reader-approved"] .card-glance-open').press("Enter");
     const foldA = await sourceToggle(page).elementHandle();
     const copyA = await page.getByRole("button", { name: "Copy prompt", exact: true }).elementHandle();
-    await page.locator('[data-view-key="request:reader-guard-b"] .request-card-open').click();
+    await page.locator('[data-view-key="request:reader-guard-b"] .card-glance-open').press("Enter");
     await expect(page.locator("#requestContent")).toHaveAttribute("data-view-key", "request:reader-guard-b");
     const promptB = page.locator('[data-reader-section="prompt"]');
     const focusB = sourceToggle(page);
@@ -918,7 +924,7 @@ test("EC92 HTTP records retain exact individual durations and raw boundaries wit
     }));
     const { page } = await setup(t, [record]);
     await page.locator("#closeContextSidebar").click();
-    await page.locator("#activityList .card-tool-name").click();
+    await page.locator("#activityList .card-glance-open").press("Enter");
     const activity = page.locator('[data-reader-section="activity"]');
     const records = activity.locator(".journey-item").filter({ has: page.getByText("Explicit HTTP recorder", { exact: true }) });
     await expect(records).toHaveCount(3);

@@ -58,7 +58,7 @@ test("same-name chats stay separate through an exact failure filter, mixed reade
     await expect(page.locator("#activityListSummary")).toHaveText("2 interactions · 2 matching tool calls");
     assert.deepEqual((await list.locator(".request-row").evaluateAll(nodes => nodes.map(node => node.dataset.viewKey))).sort(),
         ["request:session-request-0", "request:session-request-13"]);
-    const open = list.locator('[data-view-key="request:session-request-0"] .request-card-open').first();
+    const open = list.locator('[data-view-key="request:session-request-0"] .card-glance-open').first();
     await open.focus(); await open.press("Enter");
     await expect(page.locator("#requestContent .reader-call-row")).toHaveCount(2);
     await expect(page.locator("#requestContent")).toContainText("AccessDenied");

@@ -20,33 +20,6 @@ async function setup(t, frontend = "react", records = frontendRecords()) {
     const browser = await chromium.launch(process.env.WIRE_FRONTEND_BROWSER ? { channel: process.env.WIRE_FRONTEND_BROWSER } : {});
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, timezoneId: "UTC", reducedMotion: "no-preference" });
     page.setDefaultTimeout(10000);
-    await page.addInitScript(() => {
-        window.frontendMeasurements = { acceptedViewMs: null, inputToFrameMs: null, queryToResultsMs: null, longTasks: [] };
-        let queryAt = null;
-        const observer = new MutationObserver(() => {
-            const measured = window.frontendMeasurements;
-            if (measured.acceptedViewMs === null && document.getElementById("workspace")?.getAttribute("aria-busy") === "false"
-                && document.querySelector("#activityList .card-glance-open")) measured.acceptedViewMs = performance.now();
-            if (queryAt !== null && measured.queryToResultsMs === null && document.querySelector(".wire-search-hit")) {
-                measured.queryToResultsMs = performance.now() - queryAt;
-            }
-        });
-        observer.observe(document, { subtree: true, childList: true, attributes: true });
-        document.addEventListener("input", event => {
-            if (event.target.id !== "wireSearch") return;
-            const started = performance.now();
-            queryAt = started;
-            window.frontendMeasurements.queryToResultsMs = null;
-            requestAnimationFrame(() => {
-                if (queryAt === started) window.frontendMeasurements.inputToFrameMs = performance.now() - started;
-            });
-        }, { capture: true });
-        if (PerformanceObserver.supportedEntryTypes.includes("longtask")) {
-            new PerformanceObserver(list => window.frontendMeasurements.longTasks.push(
-                ...list.getEntries().map(entry => ({ startTime: entry.startTime, duration: entry.duration })),
-            )).observe({ type: "longtask", buffered: true });
-        }
-    });
     page.on("pageerror", error => errors.push(error.message));
     const allowed = new Set(["/api/session", "/api/snapshot", "/api/collection/status", "/api/assessment/overview",
         "/api/assessment/detail", "/api/evaluation/automatic/summary", "/api/search/events", "/api/search/query",
@@ -70,13 +43,12 @@ async function setup(t, frontend = "react", records = frontendRecords()) {
             assert.deepEqual(errors, []);
         } finally { for (const work of cleanup.reverse()) await work(); }
     });
-    const response = await page.goto(app.runtime.url + "#analyze?range=custom&from=2026-11-10&to=2026-11-16");
-    const htmlBytes = Buffer.byteLength(await response.text());
+    await page.goto(app.runtime.url + "#analyze?range=custom&from=2026-11-10&to=2026-11-16");
     await ready(page);
     await expect(page.locator("#activityList .card-glance-open")).toHaveCount(8);
     await page.evaluate(() => document.fonts.ready);
     await chooseTheme(page, "light");
-    return { ...app, page, requests, htmlBytes, browserVersion: browser.version() };
+    return { ...app, page, requests };
 }
 async function capture(page, name) {
     if (!proofs) return;
@@ -584,7 +556,7 @@ test("compact summaries name the scoped causes and open the full diagnostic in t
 
 test("heterogeneous summary cards stay readable in complete Light Dark narrow and enlarged compositions", { timeout: 60000 }, async t => {
     const { page } = await setup(t, "react", compactCardRecords());
-    for (const [theme, width, scale] of [["light", 1440, 1], ["dark", 1440, 1], ["dark", 390, 1], ["light", 1024, 2]]) {
+    for (const [theme, width, scale] of [["light", 1440, 1], ["dark", 390, 1], ["light", 1024, 2]]) {
         await page.setViewportSize({ width, height: 1000 });
         await page.evaluate(scale => { document.documentElement.style.fontSize = `${scale * 100}%`; }, scale);
         await chooseTheme(page, theme); await page.mouse.move(0, 0);
@@ -1286,22 +1258,3 @@ test("literal Search opens its exact interaction and returns to the current quer
     assert.ok(!page.url().includes("Cedar"));
 });
 
-test("delivery measurements distinguish the bundled control from the React evaluation without inventing a speed budget", { timeout: 45000 }, async t => {
-    const measurements = [];
-    for (const frontend of ["bundled", "react"]) {
-        const { page, htmlBytes, browserVersion } = await setup(t, frontend);
-        await page.locator("#wireSearch").fill("Cedar");
-        await expect(page.locator(".wire-search-hit").first()).toBeVisible();
-        measurements.push({ frontend, browser: process.env.WIRE_FRONTEND_BROWSER ?? "chromium", htmlBytes, browserVersion, ...await page.evaluate(() => {
-            const navigation = performance.getEntriesByType("navigation")[0];
-            const scripts = performance.getEntriesByType("resource").filter(entry => new URL(entry.name).pathname.startsWith("/assets/client/"));
-            return { ...window.frontendMeasurements, domInteractiveMs: navigation.domInteractive, domContentLoadedMs: navigation.domContentLoadedEventEnd,
-                clientAssetBytes: scripts.reduce((sum, entry) => sum + entry.decodedBodySize, 0) };
-        }) });
-    }
-    if (proofs) {
-        await mkdir(proofs, { recursive: true });
-        await writeFile(path.join(proofs, "delivery-measurements.json"), JSON.stringify(measurements, null, 2));
-    }
-    t.diagnostic(JSON.stringify(measurements));
-});

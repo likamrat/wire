@@ -69,8 +69,8 @@ for (const frontend of ["bundled", "react"]) test(`Analyze Filters accepts All d
     await expect(page.locator("#chartReferenceData").getByRole("link", { name: /Aug 20, 2026: 1/ })).toBeVisible();
     await page.keyboard.press("Escape"); await page.keyboard.press("Escape");
     await page.locator("#activityPager").getByRole("button", { name: "Next", exact: true }).click();
-    const older = rows.filter({ hasText: "Find the August meeting minutes." }).locator(".request-card-open");
-    await older.click();
+    const older = rows.filter({ hasText: "Find the August meeting minutes." }).locator(".card-glance-open");
+    await older.press("Enter");
     await expect(page.locator("#requestContent")).toContainText("Find the August meeting minutes.");
     await page.goBack();
     await expect(older).toBeFocused();
@@ -289,8 +289,8 @@ for (const frontend of ["react", "bundled"]) test(`Analyze entry uses the saved 
     await page.locator("#applyDates").click();
     await expectScope("custom", "Sep 16–17, 2026", [1]);
     await closeAnalyzeFilters(page);
-    const reader = rows.getByRole("link", { name: /open call/ });
-    await reader.click();
+    const reader = rows.getByRole("link", { name: /^Open interaction: / });
+    await reader.press("Enter");
     await expect(page.locator("#contextSidebar")).toBeVisible();
     await expect(page).toHaveURL(url => url.pathname === "/request" && !url.searchParams.has("from") && !url.searchParams.has("tool"));
     await page.goBack(); await expect(reader).toBeFocused();

@@ -86,7 +86,8 @@ test("Petrol and coral screen roles keep service identity and authorship separat
                 assert.ok(contrast(ink, roles[surface]) >= 4.5, `${entry.name}: ${ink} on ${surface}`);
             }
         }
-        const card = page.locator(".request-card-open").first();
+        // The row link lies under its text columns; a pointer opens the row through its time column.
+        const card = page.locator(".card-glance-when").first();
         await card.hover();
         await card.click();
         await page.locator("#contextSidebar[open]").waitFor();

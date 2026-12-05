@@ -193,7 +193,7 @@ test("shared control roles preserve app journeys, full targets and frozen saved 
     const focusedOption = page.locator(".select-popup .select-option[data-active=true]");
     assert.equal(await focusedOption.evaluate(node => getComputedStyle(node).outlineWidth), "2px");
     await page.keyboard.press("Escape"); await closeAnalyzeFilters(page);
-    await page.locator("#activityList .request-card-open").first().click();
+    await page.locator("#activityList .card-glance-open").first().press("Enter");
     await expect(page.locator("#contextSidebar")).toBeVisible(); await capture(page, "interaction");
     await page.getByRole("button", { name: "Close interaction", exact: true }).click();
     await expect(page.locator("#contextSidebar")).toBeHidden();

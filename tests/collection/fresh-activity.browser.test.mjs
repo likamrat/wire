@@ -785,7 +785,8 @@ test("first Analyze entry can approve one source, select a newly collected reque
     const selected = state.evidence.find(r => r.toolCalls.some(c => c.toolCallId === "added"));
     assert.equal(state.evidence.length, 2);
     const card = page.getByRole("article").filter({ hasText: selected.userPrompt.text });
-    await card.getByRole("link", { name: "1 tool call failed" }).click();
+    await expect(card.locator(".card-glance-outcome .card-outcome")).toHaveText("1 tool call failed");
+    await card.getByRole("link", { name: /^Open interaction: .*\. Opens on its failed call$/ }).press("Enter");
     await expect(page.locator("#requestContent")).toContainText(selected.userPrompt.text);
     await page.locator("#closeContextSidebar").click();
     await chooseReportInteraction(page, selected.scenarioId);
@@ -834,7 +835,10 @@ test("Analyze Refresh commits appended calls, late completions and newly mapped 
     const updated = await applied(["one", "two"]);
     assert.equal(updated.receipt.changes.updated, 1);
     assert.equal(updated.board.evidence.flatMap(r => r.toolCalls).find(c => c.toolCallId === "two").reportedOutcome, "failed");
-    await expect(page.getByRole("article").filter({ hasText: "Invented second request" }).getByRole("link", { name: "1 tool call failed" })).toBeVisible();
+    const second = page.getByRole("article").filter({ hasText: "Invented second request" });
+    await expect(second.locator(".card-glance-outcome .card-outcome")).toHaveText("1 tool call failed");
+    await expect(second.locator(".card-glance-outcome .card-outcome")).toBeVisible();
+    await expect(second.getByRole("link", { name: /^Open interaction: .*\. Opens on its failed call$/ })).toBeAttached();
     await expect(page.getByRole("link", { name: /^Tool failed: 1 of 2 Work IQ tool calls \(50%\)/ })).toBeVisible();
     const mapped = await app.source([event("user.message", { content: "Invented newly mapped chat" }), call("three"), complete("three")]);
     await applied(["one", "three", "two"]);
@@ -1396,7 +1400,7 @@ test("Refresh and its completion stay in Analyze and the source task, not unrela
     await expect(page.locator("#checkActivity")).toBeHidden();
     await expect(page.locator("#analyzeRefreshStatus")).toHaveText("No additional activity in this check.");
     await capture("analyze-completed");
-    await page.locator("#activityList .request-card-open").first().click(); await ready(page);
+    await page.locator("#activityList .card-glance-open").first().press("Enter"); await ready(page);
     assert.equal(await page.locator("#checkActivity").isVisible(), false);
     assert.equal(await page.locator("#freshAwayNotice").isVisible(), false);
     await capture("request-completed");

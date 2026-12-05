@@ -333,8 +333,8 @@ test("app uncertainty belongs to the exact expanded call, not the prompt or a ne
         await page.setViewportSize({ width: 1440, height: 1000 }); await chooseTheme(page, theme);
         await page.setViewportSize({ width, height: 1000 }); await settle();
         for (const [id, count] of [["op-two", 2], ["op-three", 3], ["op-long", 9], ["op-mixed", 4]]) {
-            const card = page.locator("#activityList article").filter({hasText:`Review the invented ${id} workshop plan.`}).locator(".request-card-open");
-            await card.click(); await settle();
+            const card = page.locator("#activityList article").filter({hasText:`Review the invented ${id} workshop plan.`}).locator(".card-glance-open");
+            await card.press("Enter"); await settle();
             const full = page.getByRole("link", {name: "Show full activity"});
             if (await full.isVisible()) await full.click();
             const activity = page.locator('[data-reader-section="activity"]');
@@ -381,9 +381,11 @@ test("app uncertainty belongs to the exact expanded call, not the prompt or a ne
     }
     await page.goto(runtime.url + "#analyze?tool=workiq-retrieve");
     await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
-    await page.locator("#activityList article").filter({hasText:"Review the invented op-mixed workshop plan."}).locator(".request-card-open").click();
-    await page.getByRole("link", { name: "Show full activity" }).click();
-    await expect(page.locator("#requestContent .reader-scope")).toContainText("2 of 4");
+    const mixed = page.locator("#activityList article").filter({hasText:"Review the invented op-mixed workshop plan."});
+    await expect(mixed.locator(".card-glance-outcome .card-outcome")).toHaveText("2 tool calls completed");
+    // A row without failures opens the whole interaction, so the scoped calls are read there without Show full activity.
+    await mixed.locator(".card-glance-open").press("Enter");
+    await expect(page.locator("#requestContent .reader-scope:not(.reader-failure-run)")).toContainText("2 of 4");
     await expect(page.locator('[data-reader-section="activity"]')).not.toContainText("which apps");
     await expect(page.locator('[data-reader-section="activity"] .reader-call-row')).toHaveCount(4);
     if (proof) await writeFile(path.join(proof, "scopes.json"), JSON.stringify(observations, null, 2));
@@ -425,7 +427,7 @@ test("one author/service vocabulary and Asked Copilot color survive cards, reade
     await expect(card("copilot")).not.toContainText("Not shown");
     await expect(card("copilot").locator(".service-availability")).toHaveCount(0);
     await expect(card("preparation").locator(".service-availability")).toHaveCount(0);
-    await card("automatic").locator(".request-card-open").click();
+    await card("automatic").locator(".card-glance-open").press("Enter");
     await expect(page.locator('[data-reader-section="prompt"] .reader-section-heading > .reader-section-toggle')).toHaveText("Agent prompt (automatic continuation)");
     await expect(page.locator('[data-reader-section="prompt"] .ux-copy')).toHaveCount(0);
     await page.locator("#closeContextSidebar").click();
@@ -439,7 +441,7 @@ test("one author/service vocabulary and Asked Copilot color survive cards, reade
         if (proof) await card("automatic").screenshot({ path: path.join(proof, `vocabulary-${theme}-${width}-automatic.png`) });
         await card("copilot").scrollIntoViewIfNeeded();
         if (proof) await card("copilot").screenshot({ path: path.join(proof, `vocabulary-${theme}-${width}-card.png`) });
-        await card("copilot").locator(".request-card-open").click();
+        await card("copilot").locator(".card-glance-open").press("Enter");
         const cue = page.locator("#requestContent [data-operation=operation-ask]").first();
         const cueStyle = await cue.evaluate(node => {
             const style = getComputedStyle(node), root = getComputedStyle(document.documentElement);
@@ -473,7 +475,7 @@ test("one author/service vocabulary and Asked Copilot color survive cards, reade
     await page.evaluate(() => document.documentElement.style.fontSize = "100%");
     await selectActivityOption(page, "promptAuthorFilter", ["agent"]);
     await page.locator('#workspace[aria-busy="false"]').waitFor();
-    await expect(page.locator(".request-card-open")).toHaveCount(1);
+    await expect(page.locator(".card-glance-open")).toHaveCount(1);
     await expect(card("automatic")).toBeVisible();
     assert.deepEqual(await page.locator("#promptAuthorFilter option").evaluateAll(nodes => nodes.map(node => node.value)), ["user", "agent"]);
 });

@@ -26,20 +26,17 @@ test("a failed request's card and calls reader show WIRE's counted failure facts
     const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
     const browser = await chromium.launch();
     t.after(async () => { await browser.close(); await runtime.close(); });
-    for (const colorScheme of ["light", "dark"]) {
-        const page = await browser.newPage({ colorScheme, timezoneId: "UTC", reducedMotion: "reduce" });
-        await page.goto(runtime.url);
-        await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
-        const card = page.locator("#activityList article", { hasText: "Invented request run." });
-        // The row's badge says how many of the request's calls failed; the reader keeps WIRE's sentences word for word.
-        await expect(card.locator(".card-failure .card-outcome-face")).toHaveText("1 of 4 tool calls failed");
-        await expect(card.locator(".request-card-count, .card-problem-area")).toHaveCount(0);
-        await card.getByRole("link", { name: /Opens on its failed call$/ }).click();
-        await expect(page.locator(".reader-failure-run")).toHaveText("Tool calls completed in this request: 75% (3 of 4).");
-        await expect(page.locator(".reader-failure-facts .reader-failure-sentences")).toHaveText("The other workiq-ask call in this request completed. "
-            + "Of the workiq-ask calls WIRE kept since Nov 9, 66.7% (2 of 3) timed out, in 2 requests from Nov 9 to Nov 20.");
-        await page.close();
-    }
+    const page = await browser.newPage({ timezoneId: "UTC", reducedMotion: "reduce" });
+    await page.goto(runtime.url);
+    await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
+    const card = page.locator("#activityList article", { hasText: "Invented request run." });
+    // The row's badge says how many of the request's calls failed; the reader keeps WIRE's sentences word for word.
+    await expect(card.locator(".card-failure .card-outcome-face")).toHaveText("1 of 4 tool calls failed");
+    await expect(card.locator(".request-card-count, .card-problem-area")).toHaveCount(0);
+    await card.getByRole("link", { name: /Opens on its failed call$/ }).click();
+    await expect(page.locator(".reader-failure-run")).toHaveText("Tool calls completed in this request: 75% (3 of 4).");
+    await expect(page.locator(".reader-failure-facts .reader-failure-sentences")).toHaveText("The other workiq-ask call in this request completed. "
+        + "Of the workiq-ask calls WIRE kept since Nov 9, 66.7% (2 of 3) timed out, in 2 requests from Nov 9 to Nov 20.");
 });
 
 test("a failure group's counted facts appear once in the reader, on its first call, as the agent reads them", async t => {

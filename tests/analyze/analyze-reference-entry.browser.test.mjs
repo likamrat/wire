@@ -80,7 +80,7 @@ test("analytical Search counts every matched interaction once across pages and k
     await expect(page.locator("#activityPager")).toContainText("9-9 of 9");
     assert.deepEqual([...first, ...await ids()].sort(), Array.from({ length: 9 }, (_, i) => `request:parity-request-${i}`));
     await expect(page.locator("#activityCount")).toHaveText("11");
-    const link = page.locator("#activityList .request-card-open"), [id] = await ids();
+    const link = page.locator("#activityList .card-glance-open"), [id] = await ids();
     await link.press("Enter");
     await expect(page.locator("#requestContent")).toHaveAttribute("data-view-key", id);
     await page.goBack(); await expect(link).toBeFocused();
@@ -251,7 +251,7 @@ for (const entry of ["native plot", "chart guide"]) test(`private modified-click
     assert.equal(new URL(other.url()).searchParams.get("privateView"), "required", "The URL contains only a warning, not a transferable one-use key");
     assert.equal(await other.evaluate(() => window.opener), null);
     await expect(other.locator("#activityListSummary")).toContainText("1 matching tool call");
-    assert.deepEqual(await other.locator("#activityList .request-card-open").evaluateAll(nodes => nodes.map(node =>
+    assert.deepEqual(await other.locator("#activityList .card-glance-open").evaluateAll(nodes => nodes.map(node =>
         node.closest("[data-view-key^='request:']").dataset.viewKey)), ["request:" + app.cases.agentCalendar.scenarioId]);
     await other.close();
 });
@@ -321,7 +321,7 @@ test("a new tab rebinds private Search with its existing owner and never display
     await expectSearchMembership(other);
     await expect(other.locator("#activityListSummary")).toHaveText("1 interaction · 1 matching tool call");
     assert.ok(!(await other.evaluate(() => JSON.stringify(history.state))).includes("physician"));
-    assert.deepEqual(await other.locator("#activityList .request-card-open").evaluateAll(nodes => nodes.map(node =>
+    assert.deepEqual(await other.locator("#activityList .card-glance-open").evaluateAll(nodes => nodes.map(node =>
         node.closest("[data-view-key^='request:']").dataset.viewKey)), ["request:search-0"]);
     assert.ok(requests.some(request => request.page === other && request.path === "/api/search/query"),
         "The recipient obtains its own local receipt instead of accepting copied membership");
@@ -550,7 +550,7 @@ for (const elapsed of [29999, 30000]) test(`private handoff checks its deadline 
     const other = await opened;
     if (elapsed < 30000) {
         await expect(other.locator("#activityListSummary")).toContainText("1 matching tool call");
-        assert.deepEqual(await other.locator("#activityList .request-card-open").evaluateAll(nodes => nodes.map(node =>
+        assert.deepEqual(await other.locator("#activityList .card-glance-open").evaluateAll(nodes => nodes.map(node =>
             node.closest("[data-view-key^='request:']").dataset.viewKey)), ["request:" + app.cases.agentCalendar.scenarioId]);
     } else {
         await expect(other.locator("#message")).toContainText("The private selection could not be restored");

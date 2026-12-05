@@ -113,7 +113,7 @@ test("docked contextual glide moves the real main edge with the painted sidebar 
                 for (const { animation } of owners) animation.pause();
             });
             observer.observe(panel, { attributes: true, attributeFilter: [phase === "open" ? "open" : "inert"] });
-            document.querySelector(phase === "open" ? ".request-card-open" : "#closeContextSidebar").click();
+            document.querySelector(phase === "open" ? ".card-glance-open" : "#closeContextSidebar").click();
             for (let i = 0; i < 120 && !owners; i++) await frame();
             observer.disconnect();
             if (!owners) throw Error(`${phase} never started a docked glide`);
@@ -153,9 +153,9 @@ test("docked contextual glide moves the real main edge with the painted sidebar 
 test("combined geometry keeps exact origin and history through rapid reversal without leaking into saved inspection", async t => {
     const page = await setup(t, { savedReports: 1 });
     await revealAnalyzeRecords(page);
-    const card = page.locator(".request-card-open").nth(2);
+    const card = page.locator(".card-glance-open").nth(2);
     await card.scrollIntoViewIfNeeded();
-    const before = await page.evaluate(() => ({ y: scrollY, url: location.href, top: document.querySelectorAll(".request-card-open")[2].getBoundingClientRect().top }));
+    const before = await page.evaluate(() => ({ y: scrollY, url: location.href, top: document.querySelectorAll(".card-glance-open")[2].getBoundingClientRect().top }));
     const box = await card.boundingBox();
     await page.mouse.click(box.x + 30, box.y + 20);
     await page.locator("#contextSidebar[open]").waitFor();
@@ -165,7 +165,7 @@ test("combined geometry keeps exact origin and history through rapid reversal wi
         const values = [];
         for (const id of ["expandInteraction", "expandInteraction", "widenInteraction", "expandInteraction"]) {
             document.getElementById(id).click();
-            values.push({ id, y: scrollY, top: document.querySelectorAll(".request-card-open")[2].getBoundingClientRect().top });
+            values.push({ id, y: scrollY, top: document.querySelectorAll(".card-glance-open")[2].getBoundingClientRect().top });
         }
         return values;
     });
@@ -174,7 +174,7 @@ test("combined geometry keeps exact origin and history through rapid reversal wi
     await panel.waitFor({ state: "hidden" });
     await expect(card).toBeFocused();
     assert.equal(page.url(), before.url);
-    const after = await page.evaluate(() => ({ y: scrollY, top: document.querySelectorAll(".request-card-open")[2].getBoundingClientRect().top }));
+    const after = await page.evaluate(() => ({ y: scrollY, top: document.querySelectorAll(".card-glance-open")[2].getBoundingClientRect().top }));
     assert.ok(Math.abs(after.y - before.y) <= 2, `Close returns exact main scroll despite maximized reflow: ${JSON.stringify({ before, changes, after })}`);
     await page.goForward();
     await panel.waitFor();
@@ -207,12 +207,12 @@ test("in-flight shared motion reverses and replaces content without stale geomet
     await controlDockedGlide(page);
     const trace = await page.evaluate(async () => {
         const panel = document.querySelector("#contextSidebar"), main = document.querySelector("#main");
-        const rail = document.querySelector("#sidebar"), rows = [...document.querySelectorAll(".request-card-open")];
+        const rail = document.querySelector("#sidebar"), rows = [...document.querySelectorAll(".card-glance-open")];
         const frames = [], events = [], next = () => new Promise(resolve => requestAnimationFrame(resolve));
         let phase = "left-collapse";
         const sample = () => {
             const p = panel.getBoundingClientRect(), m = main.getBoundingClientRect(), r = rail.getBoundingClientRect();
-            const selected = document.querySelector(".request-card-open[aria-expanded=true]");
+            const selected = document.querySelector(".card-glance-open[aria-expanded=true]");
             frames.push({ phase, at: performance.now(), open: panel.open, x: p.x, width: p.width, railWidth: r.width,
                 mainX: m.x, mainRight: m.right, mainWidth: m.width, cardY: selected?.getBoundingClientRect().y,
                 panelMoving: panel.getAnimations().length > 0, railMoving: rail.hasAttribute("data-navigation-moving") });
@@ -231,7 +231,7 @@ test("in-flight shared motion reverses and replaces content without stale geomet
             const before = { x: panel.getBoundingClientRect().x, mainRight: main.getBoundingClientRect().right };
             action();
             events.push({ label, before, after: { x: panel.getBoundingClientRect().x, mainRight: main.getBoundingClientRect().right,
-                cardY: document.querySelector(".request-card-open[aria-expanded=true]")?.getBoundingClientRect().y } });
+                cardY: document.querySelector(".card-glance-open[aria-expanded=true]")?.getBoundingClientRect().y } });
         }
         document.querySelector("#navigationCollapse").click(); await advance(4);
         phase = "left-reverse"; document.querySelector("#navigationCollapse").click(); await settle(false);
@@ -276,7 +276,7 @@ test("in-flight shared motion reverses and replaces content without stale geomet
     assert.ok(Math.abs(trace.closeState.mainWidth - trace.closeState.available) < 1);
     assert.equal(trace.closeState.mainAnimations, 0);
     assert.equal(trace.closeState.overflowAnchor, "auto");
-    await page.locator(".request-card-open").first().click();
+    await page.locator(".card-glance-open").first().press("Enter");
     await page.waitForFunction(() => !document.querySelector("#contextSidebar").getAnimations().length);
     const hit = await page.locator("#closeContextSidebar").evaluate(node => {
         const rect = node.getBoundingClientRect();
@@ -291,12 +291,12 @@ test("native-modal and docked surfaces keep their proper main layout at normal a
         await page.setViewportSize({ width, height: 1000 });
         await chooseTheme(page, theme);
         await page.evaluate(scale => document.documentElement.style.fontSize = `${scale * 100}%`, scale);
-        await page.locator(".request-card-open").first().scrollIntoViewIfNeeded();
+        await page.locator(".card-glance-open").first().scrollIntoViewIfNeeded();
         const evidence = await page.evaluate(async () => {
             const panel = document.querySelector("#contextSidebar"), main = document.querySelector("#main"), samples = [];
             const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
             for (const phase of ["open", "close"]) {
-                document.querySelector(phase === "open" ? ".request-card-open" : "#closeContextSidebar").click();
+                document.querySelector(phase === "open" ? ".card-glance-open" : "#closeContextSidebar").click();
                 for (let i = 0; i < 120; i++) {
                     await frame();
                     samples.push({ phase, x: panel.getBoundingClientRect().x, mainWidth: main.getBoundingClientRect().width,
@@ -336,7 +336,7 @@ test("native scrollbar gutters keep main and sidebar edges registered throughout
         const main = document.querySelector("#main"), panel = document.querySelector("#contextSidebar"), frames = [];
         const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
         for (const phase of ["open", "close"]) {
-            document.querySelector(phase === "open" ? ".request-card-open" : "#closeContextSidebar").click();
+            document.querySelector(phase === "open" ? ".card-glance-open" : "#closeContextSidebar").click();
             for (let i = 0; i < 120; i++) {
                 await frame();
                 frames.push({ phase, gutter: innerWidth - document.documentElement.clientWidth,
@@ -363,7 +363,7 @@ test("left-rail reflow crossing the native-modal boundary settles the previous d
     const frames = await page.evaluate(async () => {
         const panel = document.querySelector("#contextSidebar"), main = document.querySelector("#main"), rows = [];
         const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
-        document.querySelector(".request-card-open").click();
+        document.querySelector(".card-glance-open").click();
         await frame(); await frame();
         document.querySelector("#navigationCollapse").click();
         for (let i = 0; i < 120; i++) {
@@ -505,9 +505,9 @@ test("trusted main-page scrolling revokes exit compensation for a reflow-sensiti
     const page = await setup(t, { nativeScrollbars: true });
     await controlDockedGlide(page);
     await revealAnalyzeRecords(page);
-    const origin = page.locator("#activityList .request-card-open").last();
+    const origin = page.locator("#activityList .card-glance-open").last();
     const wideTop = await origin.evaluate(node => node.getBoundingClientRect().top + scrollY);
-    await origin.click();
+    await origin.press("Enter");
     await page.waitForFunction(() => !document.querySelector("#contextSidebar").getAnimations().length);
     const dockedTop = await origin.evaluate(node => node.getBoundingClientRect().top + scrollY);
     assert.ok(Math.abs(dockedTop - wideTop) > 100, "The mounted anchor must actually change document position when the main column reflows");

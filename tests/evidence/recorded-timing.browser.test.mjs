@@ -86,7 +86,7 @@ test("Source keeps the whole prompt interval in a filtered reader; missing, reje
     const reader = page.locator("#requestContent");
     const final = reader.locator(".response-timing");
     async function open(name) {
-        await rowFor(page, name).locator(".request-card-open").click();
+        await rowFor(page, name).locator(".card-glance-open").press("Enter");
         await expect(reader).toHaveAttribute("data-view-key", `request:timing-${name}`);
         const source = reader.getByRole("button", { name: "Source details" });
         if (await source.getAttribute("aria-expanded") === "false") await source.click();
@@ -96,7 +96,7 @@ test("Source keeps the whole prompt interval in a filtered reader; missing, reje
     await expect(final.locator("data")).toHaveAttribute("value", "677960");
     await expect(reader.locator('[data-tool-call-id="call-0-0"] .reader-call-duration data')).toHaveAttribute("value", "0");
     await page.goBack();
-    await expect(rowFor(page).locator(".request-card-open")).toBeFocused();
+    await expect(rowFor(page).locator(".card-glance-open")).toBeFocused();
     await open("BETA");
     await expect(final).toHaveCount(0);
     await page.locator("#closeContextSidebar").click();
@@ -113,7 +113,7 @@ test("Source keeps the whole prompt interval in a filtered reader; missing, reje
 
 test("prompt timing is readable in both themes at desktop and narrow doubled text", { timeout: 45000 }, async t => {
     const { page } = await setup(t), measurements = [];
-    await rowFor(page).locator(".request-card-open").click();
+    await rowFor(page).locator(".card-glance-when").click();
     await page.getByRole("button", { name: "Source details" }).click();
     const timing = page.locator("#requestContent .response-timing");
     if (proofs) await mkdir(proofs, { recursive: true });

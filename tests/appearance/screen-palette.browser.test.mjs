@@ -134,8 +134,9 @@ test("tool, returned issue and disclosure inks follow the evidence through each 
         const card=page.locator('[data-view-key="request:review-plural-activity"]');
         await paint(page.locator(".card-outcome.result-tone-success").first(),"--tool-positive");
         await paint(card.locator(".card-failure"),"--tool-negative");
-        await paint(card.locator(".returned-issue-ink").first(),"--screen-returned-issue");
-        await card.locator(".card-failure").click();
+        // The returned-entry issue is read in the reader the row opens.
+        await card.locator(".card-glance-open").press("Enter");
+        await paint(page.locator("#requestContent .recorded-result.result-tone-failure").filter({hasText:"Returned entry 2: Tool-reported HTTP 403: AccessDenied"}).first(),"--screen-returned-issue");
         await paint(page.locator("#requestContent .reader-call-summary .result-status.result-tone-failure, #requestContent .reader-call-summary .recorded-result.failure:not(.result-explained)").first(),"--tool-negative");
         const completed = page.locator("#requestContent .reader-call-summary .result-tone-success .card-outcome-face").first();
         await paint(completed,"--tool-positive");
@@ -276,7 +277,7 @@ test("the built workbench carries each palette through screens and nested readin
         const disabled = await apply.evaluate(measureControlSurface);
         assert.ok(contrast(disabled.ink, disabled.face) >= 4.5);
         await page.keyboard.press("Escape"); await closeAnalyzeFilters(page);
-        await page.locator("#activityList article").filter({ hasText: /Cedar/ }).first().locator(".request-card-open").click();
+        await page.locator("#activityList article").filter({ hasText: /Cedar/ }).first().locator(".card-glance-open").press("Enter");
         await expect(page.locator("#contextSidebar[open]")).toBeVisible();
         await inspect("reader", theme);
         await page.locator("#requestContent .reader-call-toggle").first().hover();

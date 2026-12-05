@@ -210,7 +210,7 @@ test("the real reader report action remains recognizable at rest, hover, press a
         await page.goto(url); await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
         await chooseTheme(page, theme);
         await page.evaluate(scale => { document.documentElement.style.fontSize = `${scale}%`; }, scale);
-        await page.locator("#activityList .request-card-open").first().click();
+        await page.locator("#activityList .card-glance-open").first().press("Enter");
         const action = page.locator("#requestContent").getByRole("button", { name: "Add to report", exact: true });
         await expect(action).toBeVisible(); await settle(page);
         await action.scrollIntoViewIfNeeded();
@@ -293,7 +293,7 @@ test("Guide topic navigation and return actions retain visible hover feedback wi
 test("reader timestamp details use the same keyboard-readable hover surface instead of an unthemed title", async t => {
     const { page, url } = await native(t);
     await page.goto(url); await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
-    await page.locator("#activityList .request-card-open").first().click();
+    await page.locator("#activityList .card-glance-open").first().press("Enter");
     await page.locator("#requestContent .reader-call-toggle").first().click();
     const stamp = page.locator("#requestContent time").first();
     for (const details of await stamp.locator("xpath=ancestor::details").all()) {

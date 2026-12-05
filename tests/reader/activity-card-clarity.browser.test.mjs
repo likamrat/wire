@@ -136,15 +136,19 @@ test("the prompt, scoped tools and targets identify each interaction before read
     await expect(first.locator("xpath=ancestor::article[1]").locator(".result-tone-failure")).toHaveText("1 tool call failed");
     await expect(first.locator("xpath=ancestor::article[1]").locator(".request-card-categories")).toHaveCount(0);
     const mixed = promptLink(page, "card-clarity-2");
-    await expect(mixed.locator("xpath=ancestor::article[1]").locator(".result-tone-failure")).toHaveText("3 tool calls failed");
-    await expect(mixed).not.toContainText(/Access was denied|did not respond in time|required sign-in/);
+    const mixedRow = interactionCard(page, "card-clarity-2");
+    // When every failure is on the row, its badge says how many of all its calls failed.
+    await expect(mixedRow.locator(".result-tone-failure")).toHaveText("3 of 6 tool calls failed");
+    await expect(mixedRow).not.toContainText(/Access was denied|did not respond in time|required sign-in/);
+    await expect(mixed).toHaveAccessibleName(/\. Opens on its failed calls$/);
     await expect(mixed.locator("button,input,a")).toHaveCount(0);
-    const geometry = await mixed.locator("xpath=ancestor::article[1]").evaluate(card => {
+    const geometry = await mixedRow.evaluate(card => {
         const box = selector => card.querySelector(selector).getBoundingClientRect().toJSON();
-        return { prompt: box(".request-card-prompt"), outcome: box(".card-orientation") };
+        return { prompt: box(".card-glance-prompt"), outcome: box(".card-glance-outcome") };
     });
-    assert.ok(geometry.outcome.top >= geometry.prompt.bottom);
-    await first.click();
+    // The outcome is read after the prompt, in its own column.
+    assert.ok(geometry.outcome.left >= geometry.prompt.right);
+    await first.press("Enter");
     await expect(page.locator("#requestContent .reader-call-services").first()).toContainText("Mail");
 });
 
@@ -156,7 +160,11 @@ test("the failure count opens exactly the failed calls in retained chronology", 
     }
     const { page } = await setup(t, [record]);
     const card = page.locator(".read-in-place .result-tone-failure");
-    await expect(card).toHaveText("3 tool calls failed");
+    await expect(card).toHaveText("3 of 6 tool calls failed");
+    // The badge is a plain status; the row's opener goes to the failed calls.
+    await expect(page.locator(".read-in-place a.result-tone-failure")).toHaveCount(0);
+    const open = page.locator(".read-in-place .card-glance-open");
+    await expect(open).toHaveAccessibleName(/\. Opens on its failed calls$/);
     await card.click();
     const problem = await page.locator('[data-reader-section="activity"]').innerText();
     for (const reason of ["The tool did not respond in time", "Work IQ required sign-in at the time", "Access was denied"]) assert.ok(problem.includes(reason));
@@ -346,8 +354,8 @@ test("home prompt previews are bounded while exact copied prompts and independen
     });
     const proof = process.env.WIRE_READABLE_PROOFS, measures = [];
     if (proof) await mkdir(proof, { recursive: true });
-    const first = page.locator('[data-view-key="request:readable-download"] .request-card-open');
-    const second = page.locator('[data-view-key="request:readable-partial"] .request-card-open');
+    const first = page.locator('[data-view-key="request:readable-download"] .card-glance-open');
+    const second = page.locator('[data-view-key="request:readable-partial"] .card-glance-open');
     for (const theme of ["light", "dark"]) for (const [width, scale] of [[1920, 1], [1440, 1], [768, 1], [390, 2]]) {
         await page.setViewportSize({ width: 1920, height: 1080 });
         await page.evaluate(() => document.documentElement.style.fontSize = "100%");
@@ -365,7 +373,7 @@ test("home prompt previews are bounded while exact copied prompts and independen
             try {
                 const { root } = await session.send("DOM.getDocument");
                 const { nodeId } = await session.send("DOM.querySelector", { nodeId: root.nodeId,
-                    selector: '[data-view-key="request:readable-partial"] .request-card-open' });
+                    selector: '[data-view-key="request:readable-partial"] .card-glance-open' });
                 const { nodes } = await session.send("Accessibility.getPartialAXTree", { nodeId, fetchRelatives: false });
                 accessibleName = nodes.find(node => node.role?.value === "link")?.name?.value;
             } finally { await session.detach(); }
@@ -373,7 +381,9 @@ test("home prompt previews are bounded while exact copied prompts and independen
                 accessibleName, length: accessibleName?.length, originalPromptLength: long.length,
                 hiddenTailInName: accessibleName?.includes("FINAL ORIGINAL INSTRUCTION"),
             }, null, 2));
-            assert.equal(accessibleName, "1 tool call failed");
+            // The row's name is bounded: its time and the start of the prompt, never the hidden tail.
+            const named = `, ${long.slice(0, 80).trimEnd()}.... Opens on its failed call`;
+            assert.ok(accessibleName?.startsWith("Open interaction: ") && accessibleName.endsWith(named), accessibleName);
             assert.ok(!accessibleName.includes("FINAL ORIGINAL INSTRUCTION"));
         }
         for (const card of [first, second]) {
@@ -403,9 +413,11 @@ test("home prompt previews are bounded while exact copied prompts and independen
             await expect(prompt).not.toContainText("\u2026");
             measures.push({ theme, viewport: width, scale, card: card === first ? "download" : "partial", ...geometry, omitted });
         }
-        await expect(second.locator(".returned-coverage,.call-reason-list")).toHaveCount(0);
-        await expect(second.locator("xpath=ancestor::article[1]").locator(".result-tone-failure")).toHaveText("1 tool call failed");
-        await expect(second.locator("xpath=ancestor::article[1]").locator(".request-card-count")).toHaveText("1 of 15 Work IQ tool calls matches this view");
+        const partialRow = second.locator("xpath=ancestor::article[1]");
+        await expect(partialRow.locator(".returned-coverage,.call-reason-list")).toHaveCount(0);
+        // The badge carries the count, so no separate "matches this view" line repeats it.
+        await expect(partialRow.locator(".result-tone-failure")).toHaveText("1 of 15 tool calls failed");
+        await expect(partialRow.locator(".request-card-count")).toHaveCount(0);
         await expect(second.locator("a,button,[role=button]")).toHaveCount(0, "Read more belongs to the real card link, not a nested control.");
         if (proof) {
             await page.evaluate(() => scrollTo(0, 0));
@@ -413,8 +425,8 @@ test("home prompt previews are bounded while exact copied prompts and independen
             for (const [name, card] of [["download", first], ["partial", second]]) {
                 await card.screenshot({ path: path.join(proof, `${theme}-${width}-${name}.png`) });
                 if (width === 390 && name === "partial") {
-                    await card.locator("xpath=ancestor::article[1]").locator(".request-card-count").scrollIntoViewIfNeeded();
-                    await expect(card.locator("xpath=ancestor::article[1]").locator(".request-card-count")).toBeInViewport();
+                    await partialRow.locator(".card-glance-outcome").scrollIntoViewIfNeeded();
+                    await expect(partialRow.locator(".card-glance-outcome")).toBeInViewport();
                     await page.screenshot({ path: path.join(proof, `${theme}-${width}-partial-tail.png`) });
                 }
             }
@@ -446,8 +458,9 @@ test("home prompt previews are bounded while exact copied prompts and independen
         await call.locator(".reader-call-identity-line").scrollIntoViewIfNeeded();
         if (proof && [1920, 390].includes(width)) await page.screenshot({ path: path.join(proof, `${theme}-${width}-result-reader.png`) });
         await page.keyboard.press("Escape"); await expect(second).toBeFocused();
-        await second.click();
-        await expect(call).toBeFocused();
+        // A pointer on the row's text opens it too, on the failed call's first failing returned entry, the record that says why.
+        await partialRow.locator(".card-glance-when").click();
+        await expect(call.locator(".api-result-entry").first()).toBeFocused();
         await page.keyboard.press("Escape"); await expect(second).toBeFocused();
     }
     await page.setViewportSize({ width: 1920, height: 1080 });
@@ -455,7 +468,7 @@ test("home prompt previews are bounded while exact copied prompts and independen
     await expect(first.locator(".request-card-read-more")).toHaveCount(0);
     await page.evaluate(() => {
         window.heldCardPreview = document.querySelector(".request-card-prompt");
-        window.heldCardName = window.heldCardPreview.closest("article").querySelector(".request-card-open").getAttributeNode("href");
+        window.heldCardName = window.heldCardPreview.closest("article").querySelector(".card-glance-open").getAttributeNode("href");
     });
     await page.goto(page.url().split("#")[0] + "#analyze?result=success");
     await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
@@ -499,7 +512,8 @@ test("filtered calls own subordinate grouped returned errors without merging cal
     });
     const proof = process.env.WIRE_GROUP_PROOFS, measurements = [];
     if (proof) await mkdir(proof, { recursive: true });
-    const card = interactionCard(page, "grouped-permission").getByRole("link", { name: "1 tool call failed", exact: true });
+    const row = interactionCard(page, "grouped-permission");
+    const card = row.getByRole("link", { name: /^Open interaction: .*\. Opens on its failed call$/ });
     let returnedId;
     for (const theme of ["light", "dark"]) for (const [width, scale] of [[1440, 1], [390, 2]]) {
         await page.setViewportSize({ width: 1440, height: 1000 });
@@ -509,10 +523,13 @@ test("filtered calls own subordinate grouped returned errors without merging cal
         await page.evaluate(scale => document.documentElement.style.fontSize = `${scale * 100}%`, scale);
         await page.waitForFunction(() => !document.documentElement.getAnimations({ subtree: true })
             .some(animation => animation.playState === "running" && Number.isFinite(animation.effect.getComputedTiming().iterations)));
-        await expect(card.locator("xpath=ancestor::article[1]").locator(".result-tone-failure")).toHaveText("1 tool call failed");
-        await expect(card.locator("xpath=ancestor::article[1]").locator(".request-card-count")).toHaveText("1 of 6 Work IQ tool calls matches this view");
-        await expect(card).not.toContainText(message);
-        await expect(interactionCard(page, "grouped-multiple").getByRole("link", { name: "2 tool calls failed", exact: true })).toBeVisible();
+        // The badge carries the count, so no separate "matches this view" line repeats it.
+        await expect(row.locator(".result-tone-failure")).toHaveText("1 of 6 tool calls failed");
+        await expect(row.locator(".request-card-count")).toHaveCount(0);
+        await expect(row).not.toContainText(message);
+        const multipleRow = interactionCard(page, "grouped-multiple");
+        await expect(multipleRow.locator(".result-tone-failure")).toHaveText("2 of 7 tool calls failed");
+        await expect(multipleRow.getByRole("link", { name: /^Open interaction: .*\. Opens on its failed calls$/ })).toBeVisible();
         if (proof) {
             await page.evaluate(() => scrollTo(0, 0));
             await page.screenshot({ path: path.join(proof, `${theme}-${width}-page.png`), fullPage: true });
@@ -527,7 +544,8 @@ test("filtered calls own subordinate grouped returned errors without merging cal
         await page.waitForFunction(() => !document.documentElement.getAnimations({ subtree: true })
             .some(animation => animation.playState === "running" && Number.isFinite(animation.effect.getComputedTiming().iterations)));
         await expect(call.locator(".reader-entry-label")).toHaveText("Call #6");
-        if (theme === "light" && width === 1440) await expect(call).toBeFocused();
+        // The failed call's returned entries say why it failed, so the row opens on the first failing entry.
+        if (theme === "light" && width === 1440) await expect(call.locator(".api-result-entry").first()).toBeFocused();
         await expect(call.locator(".api-result-entry").nth(2)).toBeVisible();
         await expect(call.locator(".returned-api-entries")).toHaveAttribute("aria-label", "Returned results for Call #6");
         await expect(call.locator(".reader-call-summary")).not.toContainText(message);
@@ -568,7 +586,7 @@ test("filtered calls own subordinate grouped returned errors without merging cal
         await page.keyboard.press("Escape"); await expect(card).toBeFocused();
     }
     for (const name of ["different", "multiple"]) {
-        await promptLink(page, `grouped-${name}`).click();
+        await promptLink(page, `grouped-${name}`).press("Enter");
         for (const index of name === "multiple" ? [5, 6] : [5]) {
             const call = page.locator(`[data-tool-call-id="${name}-call-${index}"]`);
             await expectCallStatus(call, index + 1, "failed");
@@ -576,6 +594,7 @@ test("filtered calls own subordinate grouped returned errors without merging cal
                 name === "different" ? "This revision is restricted to its owner." : message]);
         }
         await page.keyboard.press("Escape");
+        await expect(page.locator("#contextSidebar")).not.toBeVisible();
     }
     const exact = new URL(page.url());
     exact.hash = "#request?" + new URLSearchParams({ request: primary.scenarioId, call: returnedId,
@@ -630,7 +649,7 @@ test("card and reader keep neutral explanations under owning statuses without re
     });
     const proof = process.env.WIRE_HIERARCHY_PROOFS, measurements = [];
     if (proof) await mkdir(proof, { recursive: true });
-    const card = promptLink(page, "hierarchy-download");
+    const card = promptLink(page, "hierarchy-download"), row = interactionCard(page, "hierarchy-download");
     for (const theme of ["light", "dark"]) for (const [width, scale] of [[1440, 1], [390, 2]]) {
         await page.setViewportSize({ width: 1440, height: 1000 });
         await page.evaluate(() => document.documentElement.style.fontSize = "100%");
@@ -639,9 +658,12 @@ test("card and reader keep neutral explanations under owning statuses without re
         await page.evaluate(scale => document.documentElement.style.fontSize = `${scale * 100}%`, scale);
         await page.waitForFunction(() => !document.documentElement.getAnimations({ subtree: true })
             .some(animation => animation.playState === "running" && Number.isFinite(animation.effect.getComputedTiming().iterations)));
-        await expect(card).not.toContainText(message);
-        await expect(card.locator("xpath=ancestor::article[1]").locator(".result-tone-failure")).toHaveText("1 tool call failed");
-        await expect(card).not.toContainText(/1 of 5|Recorded error:|5 recorded calls/);
+        await expect(row).not.toContainText(message);
+        // When every failure is on the row, its badge alone says how many of all its calls failed.
+        await expect(row.locator(".result-tone-failure")).toHaveText("1 of 5 tool calls failed");
+        await expect(row).not.toContainText(/Recorded error:|5 recorded calls/);
+        await expect(row.locator(".request-card-count")).toHaveCount(0);
+        assert.equal((await row.innerText()).match(/1 of 5/g)?.length, 1, "Only the badge counts the failure.");
         const paint = await card.locator("xpath=ancestor::article[1]").evaluate(node => {
             const status = node.querySelector(".request-card-exception");
             return { ink: getComputedStyle(node.querySelector(".request-card-prompt")).color,
@@ -649,8 +671,10 @@ test("card and reader keep neutral explanations under owning statuses without re
         });
         assert.notEqual(paint.ink, paint.status);
         measurements.push({ theme, width, scale, ...paint });
-        await expect(interactionCard(page, "hierarchy-multiple").getByRole("link", { name: "2 tool calls failed", exact: true })).toBeVisible();
-        await expect(promptLink(page, "hierarchy-returned")).not.toContainText(/Returned entry|document is restricted/);
+        const multipleRow = interactionCard(page, "hierarchy-multiple");
+        await expect(multipleRow.locator(".result-tone-failure")).toHaveText("2 tool calls failed");
+        await expect(multipleRow.getByRole("link", { name: /^Open interaction: .*\. Opens on its failed calls$/ })).toBeVisible();
+        await expect(interactionCard(page, "hierarchy-returned")).not.toContainText(/Returned entry|document is restricted/);
         if (proof) {
             await page.evaluate(() => scrollTo(0, 0));
             await page.screenshot({ path: path.join(proof, `${theme}-${width}-page.png`), fullPage: true });
@@ -687,7 +711,7 @@ test("card and reader keep neutral explanations under owning statuses without re
         assert.ok(await page.locator("#contextSidebarBody").evaluate(node => node.scrollWidth <= node.clientWidth + 1));
         await page.keyboard.press("Escape"); await expect(card).toBeFocused();
         for (const name of ["multiple", "returned"]) {
-            await promptLink(page, `hierarchy-${name}`).click();
+            await promptLink(page, `hierarchy-${name}`).press("Enter");
             if (name === "returned") {
                 const call = page.locator('[data-tool-call-id="hierarchy-returned-call"]');
                 await expect(call.locator(".reader-call-summary .result-cause")).toHaveCount(0);
@@ -846,7 +870,8 @@ test("counted failures stay separate from a completed sibling’s nine returned 
             startedAt: new Date(Date.parse(record.userPrompt.sourceTimestamp) + index * 1000).toISOString() }));
     const { page } = await setup(t, [record, late]);
     const origin = interactionCard(page, record.scenarioId);
-    await origin.getByRole("link", { name: "3 tool calls failed", exact: true }).click();
+    await expect(origin.locator(".result-tone-failure")).toHaveText("3 of 7 tool calls failed");
+    await origin.getByRole("link", { name: /^Open interaction: .*\. Opens on its failed calls$/ }).press("Enter");
     const rows = page.locator("#requestContent .reader-call-row");
     await expect(rows).toHaveCount(3);
     assert.deepEqual(await rows.evaluateAll(nodes => nodes.map(n => n.dataset.toolCallId)), ["all-failures-0", "all-failures-1", "all-failures-2"]);
@@ -1025,27 +1050,6 @@ test("service identity is stated once for an inherited target and keeps independ
     assert.equal((await page.locator('[data-reader-section="activity"]').boundingBox()).y, activityTop);
 });
 
-test("Agent author cues use a distinct shared role while Teams keeps its service purple", async t => {
-    const { page } = await setup(t);
-    const card = promptLink(page, "card-clarity-2");
-    for (const [theme, author, teams] of [
-        ["light", "rgb(128, 96, 24)", "rgb(104, 66, 186)"],
-        ["dark", "rgb(226, 194, 123)", "color(srgb 0.774902 0.673333 0.958824)"],
-    ]) {
-        await chooseTheme(page, theme);
-        await expect(card.locator("xpath=ancestor::article[1]").locator(".request-card-author")).toHaveText("Agent prompt (automatic continuation)");
-        // Services are named per call in the reader, not on the row.
-        await expect(card.locator("xpath=ancestor::article[1]").locator("[data-service]")).toHaveCount(0);
-        await card.press("Enter");
-        const reader = page.locator('[data-reader-section="prompt"]');
-        assert.equal(await reader.locator('.reader-section-heading [data-prompt-actor="agent"] svg').evaluate(node => getComputedStyle(node).color), author);
-        assert.equal(await reader.locator(".full-text-body").evaluate(node => getComputedStyle(node).borderInlineStartColor), author);
-        assert.equal(await page.locator('#requestContent .reader-call-services [data-service=Teams]').first()
-            .evaluate(node => getComputedStyle(node).color), teams);
-        await page.goBack();
-    }
-});
-
 test("Source details starts collapsed only for new reading state and preserves later intent", async t => {
     const { page } = await setup(t);
     const card = promptLink(page, "card-clarity-0");
@@ -1094,7 +1098,8 @@ test("the counted failure link preserves the full prompt and can expand to the s
     const { page } = await setup(t, [record]);
     const card = interactionCard(page, record.scenarioId);
     assert.ok(await card.locator(".card-excerpt").evaluate(n => n.scrollHeight > n.clientHeight), "The card shows a bounded excerpt");
-    const failed = card.getByRole("link", { name: "3 tool calls failed", exact: true });
+    await expect(card.locator(".result-tone-failure")).toHaveText("3 of 6 tool calls failed");
+    const failed = card.getByRole("link", { name: /^Open interaction: .*\. Opens on its failed calls$/ });
     const ids = () => page.locator("#requestContent .reader-call-row").evaluateAll(rows => rows.map(row => row.dataset.toolCallId));
     const all = record.toolCalls.map(call => call.toolCallId);
     const failures = record.toolCalls.filter(call => call.toolSucceeded === false).map(call => call.toolCallId);

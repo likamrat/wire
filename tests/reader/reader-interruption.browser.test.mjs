@@ -103,7 +103,7 @@ for (const action of view === "chart" ? ["history"] : ["history", "close", "newe
         await page.locator("#comparisonRecordsB").click();
     }
     const originLink = view === "comparison" ? page.locator("#comparisonExactRecordsB a.text-link").last()
-        : page.locator(".request-card-open").first();
+        : page.locator("#activityList .card-glance-open").first();
     await originLink.scrollIntoViewIfNeeded();
     await originLink.focus();
     const position = () => page.evaluate(() => ({

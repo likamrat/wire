@@ -108,7 +108,7 @@ test("every current interface excludes retired reviews, including menus, dialogs
     await page.locator("#closeAnalyzeFilters").click();
     await expect(page.locator("[data-analyze-mode],#callSort")).toHaveCount(0);
     await capture("activity");
-    await page.locator(".request-card-open").first().click();
+    await page.locator(".card-glance-open").first().press("Enter");
     await expect(page.locator("#contextSidebar[open]")).toBeVisible();
     await expect(page.locator("#contextSidebar .reader-call-duration").first()).toBeVisible();
     await expect(page.locator("#contextSidebar .reader-call-duration").first()).toContainText("Call duration:");

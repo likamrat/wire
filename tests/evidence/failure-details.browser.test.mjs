@@ -45,7 +45,7 @@ test("reader shows the recorded processing failure separately from the default u
     });
     await page.goto(runtime.url);
     await page.locator('#workspace[aria-busy="false"]').waitFor();
-    await page.locator(".request-card-open").click();
+    await page.locator("#activityList .card-glance-open").press("Enter");
     const reader = page.locator("#requestContent"), call = reader.locator('[data-tool-call-id="invented-call"]');
     await expect(call.locator(".reader-call-summary")).toContainText("1 tool call failed");
     await expect(call.locator(".reader-entry-label")).toHaveText("Call #1");
@@ -102,7 +102,7 @@ test("expanded fetch retains a separate completion detail without attributing it
     await page.route("**/*", route => new URL(route.request().url()).origin === new URL(app.runtime.url).origin
         ? route.continue() : route.abort());
     await page.goto(app.runtime.url);
-    await page.locator(".activity-card").filter({ hasText: prompt }).locator(".request-card-open").click();
+    await page.locator(".activity-card").filter({ hasText: prompt }).locator(".card-glance-when").click();
     const call = page.locator('[data-reader-section=activity] [data-tool-call-id="folder-call-6"]');
     const toggle = call.locator(".reader-call-toggle");
     if (await toggle.getAttribute("aria-expanded") !== "true") await toggle.click();

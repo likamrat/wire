@@ -69,13 +69,13 @@ test("normal Analyze, reader, Settings and Search retain replies and reporting w
     const personal = JSON.stringify((await loadBoardState(f.context)).personalEvaluation.feedback);
     await page.goto(runtime.url);
     await expect(page.locator('#workspace[aria-busy="false"]')).toBeVisible();
-    await expect(page.locator(".request-card-open").first()).toBeVisible();
+    await expect(page.locator(".card-glance-open").first()).toBeVisible();
     assert.equal(await page.locator("[data-automatic-scores],#automaticScoreSetup,[data-settings-section=ai]").count(), 0);
     const scenarioId = f.inputs[0].record.scenarioId;
     const card = page.locator(`#activityList [data-view-key="request:${scenarioId}"]`);
-    const opener = card.locator(".request-card-open");
+    const opener = card.locator(".card-glance-open");
     assert.ok(!(await opener.getAttribute("href")).includes(scenarioId), "Private selection stays out of the URL.");
-    await opener.click();
+    await opener.press("Enter");
     const reader = page.locator("#contextSidebar");
     await expect(reader).toContainText(answer);
     await page.waitForFunction(() => !document.querySelector("#contextSidebar").getAnimations().length);

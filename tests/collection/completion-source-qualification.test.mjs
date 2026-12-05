@@ -711,9 +711,20 @@ test("Check chats for missing calls marks an older call stopped from Copilot's r
         const page = await browser.newPage({ reducedMotion: "reduce", timezoneId: "UTC" });
         await page.goto(runtime.url); await page.locator("#workspace[aria-busy=false]").waitFor();
         const card = page.locator("#activityList article").filter({ hasText: prompt });
-        const problem = card.locator(".card-problem-area");
-        await expect(problem.locator(".card-problem-tool")).toHaveText("workiq-ask");
-        await expect(problem.locator(".card-problem-kind")).toHaveText("Copilot didn’t record a result");
+        // The row states the outcome; the reader names the call and why it has no result.
+        const call = page.locator('#requestContent [data-tool-call-id="ask-call"]');
+        const read = async () => {
+            await card.locator(".card-glance-open").press("Enter");
+            await expect(call.locator(".reader-tool-name")).toHaveText("workiq-ask");
+        };
+        const close = async () => {
+            await page.locator("#closeContextSidebar").click();
+            await expect(page.locator("#contextSidebar[open]")).toHaveCount(0);
+        };
+        await expect(card.locator(".card-glance-outcome")).toHaveText("No result recorded");
+        await read();
+        await expect(call).toContainText("Copilot didn’t record a result for this call.");
+        await close();
         await navigateMain(page, "settings"); await navigateSettings(page, "data");
         await page.locator("#recollectActivity").click();
         await page.locator(`#recollectSources input[value="${sourceId}"]`).check();
@@ -729,8 +740,11 @@ test("Check chats for missing calls marks an older call stopped from Copilot's r
         await page.locator("#recollectClose").click();
         assert.deepEqual((await loadBoardState(app.context)).evidence[0].toolCalls[0], collected);
         await navigateMain(page, "analyze");
-        await expect(problem.locator(".card-problem-kind")).toHaveText("Request stopped before the tool finished");
-        await expect(problem).toContainText("stopped from the chat (user_initiated) 22 seconds after the call started");
+        await expect(card.locator(".card-glance-outcome")).toHaveText("No result recorded");
+        await read();
+        await expect(call).toContainText("The request was stopped before this call finished.");
+        await expect(call).toContainText("stopped from the chat (user_initiated) 22 seconds after the call started");
+        await expect(call).not.toContainText("Copilot didn’t record a result for this call.");
     } finally { await browser?.close(); await runtime?.close(); await access?.close(); }
 });
 
@@ -1107,10 +1121,11 @@ test("qualified completion reaches normal cards, reader, report facts, analytics
         for (const theme of ["light", "dark"]) {
             await chooseTheme(page, theme);
             const card = page.locator("#activityList article").filter({ hasText: "Read the invented file." });
-            await expect(card.locator(".card-outcome-face")).toHaveText("1 tool call completed");
-            const calls = card.locator(".request-card-open");
-            await expect(calls).toHaveAccessibleName("1 tool call completed Open call");
-            await calls.click();
+            await expect(card.locator(".card-glance-outcome .card-outcome-face")).toHaveText("1 tool call completed");
+            // A row without failures opens the whole interaction, where the completed call is read.
+            const calls = card.locator(".card-glance-open");
+            await expect(calls).toHaveAccessibleName(/^Open interaction: .*, Read the invented file\.$/);
+            await calls.press("Enter");
             const call = page.locator('[data-reader-section=activity] [data-tool-call-id="call"]');
             await expect(call).toBeVisible();
             await expect(call.locator(".reader-entry-label")).toHaveText("Call #1");

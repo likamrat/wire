@@ -364,7 +364,7 @@ test("trusted sidebar reversals return the scrolled interaction to its original 
         "Native desktop scrollbar geometry is present, unlike the default headless overlay");
     await revealAnalyzeRecords(page);
     const selected = page.locator("#activityList .request-row").nth(1);
-    await selected.locator(".request-card-open").first().press("Enter");
+    await selected.locator(".card-glance-open").first().press("Enter");
     await page.locator("#closeContextSidebar").click();
     await expect(page.locator("#contextSidebar")).toBeHidden();
     // Current compact cards need headroom for the later downward wheel gesture.

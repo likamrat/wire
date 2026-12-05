@@ -358,7 +358,7 @@ test("large roster labels preserve every option, selected identity, source updat
     }
     await navigateMain(page, "analyze");
     await expect(page.locator("#pageProject .source-reference")).toHaveText("Chat ...a12345678");
-    await page.locator("#activityList .request-card-open").first().click();
+    await page.locator("#activityList .card-glance-open").first().press("Enter");
     assert.ok((await page.locator("#requestContent .source-reference").allTextContents()).includes("Chat ...a12345678"));
     await page.locator("#closeContextSidebar").click();
     await expect(page.locator("#contextSidebar")).toBeHidden();

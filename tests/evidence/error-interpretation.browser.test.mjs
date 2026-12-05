@@ -81,7 +81,7 @@ test("cards, expanded readers and prepared formats distinguish source reasons fr
     await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
     // The frozen report must retain both status channels; first verify that the live reader does too.
     const target = page.locator('#activityList article').filter({hasText: "invented conflict request"});
-    await target.locator(".request-card-open").click();
+    await target.locator(".card-glance-when").click();
     const call = page.locator('[data-tool-call-id="conflict-call"]');
     const toggle = call.locator(".reader-call-toggle");
     if (await toggle.getAttribute("aria-expanded") !== "true") await toggle.click();

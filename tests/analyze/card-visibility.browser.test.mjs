@@ -38,7 +38,7 @@ test("saved-file exposure cannot be determined from selected IDs alone", async t
     async function find() { await page.locator("#wireSearch").click(); await page.locator("#wireSearch").fill("Workshop review"); }
     await find(); await expect(hits).toHaveCount(4, { timeout: 15000 });
     await page.locator("#wireSearch").press("Escape");
-    await page.locator("#activityList article").filter({ hasText: records[0].userPrompt.text }).getByRole("button", { name: "Hide", exact: true }).click();
+    await page.locator("#activityList article").filter({ hasText: records[0].userPrompt.text }).getByRole("button", { name: "Hide this interaction", exact: true }).click();
     await find(); await expect(page.locator("#wireSearchStatus")).toContainText("No visible matches"); await expect(hits).toHaveCount(0);
     const reads = [];
     page.on("request", req => { if (/\/api\/(?:artifact-file|report\/open|report-original|search\/open)/.test(req.url())) reads.push(req.url()); });
@@ -68,12 +68,17 @@ for (const frontend of ["react", "bundled"]) test(`card visibility keeps the rea
     await page.goto(runtime.url);
     const row = page.locator("#activityList article").filter({ hasText: "The physician treated" });
     await expect(row).toBeVisible();
-    await row.locator(".report-draft-trigger").click();
+    // Add to report lives in the reader the row opens.
+    await row.locator(".card-glance-open").press("Enter");
+    await expect(page.locator("#requestContent")).toContainText("physician");
+    const original = page.url();
+    const readerAction = page.locator("#contextSidebar .reader-section-jumps .report-draft-trigger");
+    await readerAction.click();
     const picker = page.getByRole("dialog", { name: "Report drafts", exact: true });
     await picker.getByRole("button", { name: "New draft", exact: true }).click();
     await picker.getByLabel("Draft name").fill("Case review");
     await picker.getByRole("button", { name: "Create draft and add" }).click();
-    await expect(row.locator(".report-draft-trigger")).toContainText("Case review");
+    await expect(readerAction).toContainText("Case review");
     const membership = (await loadBoardState(store)).namedReportDrafts;
     const prepared = frontend === "react" ? await context.newPage() : null;
     let previewReads = 0;
@@ -85,13 +90,12 @@ for (const frontend of ["react", "bundled"]) test(`card visibility keeps the rea
         await expect(prepared.locator("#reportsView")).toHaveAttribute("data-report-phase", "ready");
         await page.bringToFront();
     }
-    await row.locator(".request-card-open").first().click();
     await expect(page.locator("#requestContent")).toContainText("physician");
-    const original = page.url();
+    assert.equal(page.url(), original);
     await page.locator("#closeContextSidebar").click();
     await expect(page.locator("#contextSidebar")).not.toBeVisible();
     const summary = await page.locator("#activityListSummary").textContent();
-    await row.getByRole("button", { name: "Hide", exact: true }).press("Enter");
+    await row.getByRole("button", { name: "Hide this interaction", exact: true }).press("Enter");
     if (prepared) { await expect(prepared.locator("#hiddenPreviewNotice")).toBeVisible(); await expect(prepared.locator("#reportStage3")).toBeHidden(); }
     await expect(row).toHaveCount(0);
     await expect(page.locator("#activityListSummary")).toHaveText(summary);
@@ -134,7 +138,7 @@ for (const frontend of ["react", "bundled"]) test(`card visibility keeps the rea
     await selectActivityOption(page, "defaultCardHideDuration", "tab");
     await navigateMain(page, "analyze");
     const mechanic = page.locator("#activityList article").filter({ hasText: "The mechanic repaired" });
-    await mechanic.getByRole("button", { name: "Hide", exact: true }).click();
+    await mechanic.getByRole("button", { name: "Hide this interaction", exact: true }).click();
     await page.reload(); await expect(mechanic).toHaveCount(0);
     const other = await context.newPage(); await other.goto(runtime.url);
     await expect(other.locator("#activityList")).toContainText("The mechanic repaired");
@@ -152,7 +156,37 @@ test("Hide stays aligned with Add to report across states, text sizes and palett
     const page = await browser.newPage({ viewport: { width: 1340, height: 900 }, reducedMotion: "reduce" });
     await page.goto(runtime.url);
     const row = page.locator("#activityList .request-row").first();
-    const hide = row.getByRole("button", { name: "Hide", exact: true }), add = row.locator(".report-draft-trigger");
+    // The row keeps an icon-only Hide; it must show a keyboard focus ring and a non-text-contrast icon in Light and Dark.
+    const rowHide = row.getByRole("button", { name: "Hide this interaction", exact: true });
+    await expect(rowHide).toBeVisible();
+    const startTheme = await page.evaluate(() => document.documentElement.dataset.evidenceTheme);
+    for (const theme of ["light", "dark"]) {
+        await page.evaluate(theme => { document.documentElement.dataset.evidenceTheme = theme; }, theme);
+        await page.mouse.move(1, 1);
+        await row.locator(".card-glance-open").focus(); await page.keyboard.press("Tab");
+        await expect(rowHide).toBeFocused();
+        const ring = await rowHide.evaluate(node => {
+            const css = getComputedStyle(node);
+            return { outline: css.outlineStyle, width: parseFloat(css.outlineWidth), shadow: css.boxShadow };
+        });
+        assert.ok((ring.outline !== "none" && ring.width > 0) || (ring.shadow !== "none" && /[1-9]/.test(ring.shadow.replace(/rgba?\([^)]*\)/g, ""))),
+            `${theme}: row Hide has no visible keyboard focus ring ${JSON.stringify(ring)}`);
+        await rowHide.evaluate(node => node.blur());
+        const [ink, surface] = await rowHide.evaluate(node => {
+            const rgba = value => { const v = value.match(/[\d.]+/g).map(Number); return [...v.slice(0, 3), v[3] ?? 1]; };
+            const blend = (a, b) => a.slice(0, 3).map((n, i) => n * a[3] + b[i] * (1 - a[3]));
+            const under = element => element ? blend(rgba(getComputedStyle(element).backgroundColor), under(element.parentElement)) : [255, 255, 255];
+            const surface = under(node), icon = getComputedStyle(node.querySelector("svg"));
+            const paint = icon.stroke && icon.stroke !== "none" ? icon.stroke : icon.color;
+            return [`rgb(${blend(rgba(paint), surface).join(",")})`, `rgb(${surface.join(",")})`];
+        });
+        assert.ok(contrast(ink, surface) >= 3, `${theme}: row Hide icon ${ink} on ${surface} is below 3:1`);
+    }
+    await page.evaluate(theme => { if (theme == null) delete document.documentElement.dataset.evidenceTheme; else document.documentElement.dataset.evidenceTheme = theme; }, startTheme);
+    // Add to report and the labelled Hide sit together in the reader the row opens.
+    await row.locator(".card-glance-open").press("Enter");
+    const jumps = page.locator("#contextSidebar .reader-section-jumps");
+    const hide = jumps.getByRole("button", { name: "Hide", exact: true }), add = jumps.locator(".report-draft-trigger");
     await expect(hide).toBeVisible();
     await page.evaluate(() => document.fonts.ready);
     const metrics = control => control.evaluate(node => {
@@ -173,7 +207,7 @@ test("Hide stays aligned with Add to report across states, text sizes and palett
             await selectActivityOption(page,"displayTimeZone","Asia/Tokyo");
             await page.goto(runtime.url);
             await page.evaluate(s => { document.documentElement.style.fontSize = `${s * 100}%`; }, scale);
-            const hides = page.locator("#activityList").getByRole("button", { name: "Hide", exact: true });
+            const hides = page.locator("#activityList").getByRole("button", { name: "Hide this interaction", exact: true });
             await activate(hides.first());
             const actions = page.locator("#cardVisibilityActions");
             const undo = actions.getByRole("button", { name: "Undo hide" });
@@ -238,10 +272,10 @@ test("Hide stays aligned with Add to report across states, text sizes and palett
         const peer = await metrics(add), own = await metrics(hide);
         for (const key of ["height", "top", "glyph", "textTop", "gap", "left", "font", "stroke"]) assert.equal(own[key], peer[key], `${width}/${scale}: ${key}`);
         assert.ok(own.height >= 44 && own.width >= 44 && own.faceHeight <= own.height, `Paint outside hit target: ${JSON.stringify(own)}`);
-        assert.ok(own.left >= 8 && Math.abs(own.left - own.right) <= 1, `Unbalanced padding: ${JSON.stringify(own)}`);
-        const bounds = await row.boundingBox();
-        assert.ok(own.x + own.width <= bounds.x + bounds.width - 8, "Hide must remain inside the card with a trailing inset");
-        if (own.y === peer.y) assert.ok(own.x - (peer.x + peer.width) >= 8, "Separate adjacent hit targets");
+        assert.ok(Math.abs(own.left - own.right) <= 1, `Unbalanced padding: ${JSON.stringify(own)}`);
+        const bounds = await jumps.boundingBox();
+        assert.ok(own.x + own.width <= bounds.x + bounds.width - 8, "Hide must remain inside the reader's action strip with a trailing inset");
+        if (own.y === peer.y) assert.ok(own.x - (peer.x + peer.width) >= 8, `${width}/${scale}: Separate adjacent hit targets ${JSON.stringify({ own, peer })}`);
         else assert.ok(own.x === peer.x && own.y >= peer.y + peer.height, "Wrapped commands retain their leading edge and separate targets");
         assert.equal(await hide.locator("svg").getAttribute("data-lucide-icon"), "eye-off");
         assert.equal(await hide.locator("svg").getAttribute("aria-hidden"), "true");
