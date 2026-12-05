@@ -442,7 +442,7 @@ test("source read/edit targets retain drafts across search, categories, time zon
     await page.waitForFunction(() => document.activeElement?.id === "sourceDatabase");
     await navigateMain(page, "activity"); await ready(page);
     await openActivitySessions(page);
-    await page.locator("#activityList .request-card-open").first().click(); await ready(page);
+    await page.locator("#activityList .card-glance-open").first().press("Enter"); await ready(page);
     await page.locator("#closeContextSidebar").click(); await ready(page);
     assert.equal(await page.locator("#settingsDraftNotice").isVisible(), true);
     assert.equal(posts.filter(row => row.path === "/api/collection/configure").length, 0);
