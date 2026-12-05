@@ -17,8 +17,10 @@ async function capture(page, name) {
 async function setup(t) {
     const record = fixture("geometry-batch");
     record.userPrompt.text = "Find the Cedar room and its review notes.";
+    // The call failed and its returned entry 2 says why, so its row opens the reader on that entry (c3915d9fa).
     Object.assign(record.toolCalls[0], {
         startedAt: "2026-11-12T14:00:00Z", requestArgs: { entityUrls: ["/me/events", "/me/messages"] },
+        toolSucceeded: false, reportedOutcome: "failed",
         apiResults: [{ index: 0, path: "/me/events", statusCode: 200 }, { index: 1, statusCode: 403 }],
     });
     let removeFixture;
@@ -52,8 +54,8 @@ async function setup(t) {
 }
 
 async function openBatch(page) {
-    await page.getByRole("link", { name: /returned entry 2.*HTTP 403/i }).click();
-    await expect(page.locator(".api-result-entry:focus")).toContainText("403");
+    await page.locator("#activityList .card-glance-open").press("Enter");
+    await expect(page.locator(".api-result-entry:focus")).toContainText("Returned entry 2: Tool-reported HTTP 403");
     const help = page.getByRole("button", { name: "About batch target", exact: true });
     await expect(help).toBeVisible();
     return help;
@@ -227,7 +229,8 @@ test("hover, held press, keyboard and touch leave the info hit area unpainted an
     }
     for (const theme of ["light", "dark"]) for (const [width, scale] of [[1200, 1], [375, 1], [375, 2]]) {
         // Set the theme before re-entering the modal reader on small screens.
-        await page.locator("#closeContextSidebar").click(); await resize(page, width, scale); await chooseTheme(page, theme); await openBatch(page);
+        await page.locator("#closeContextSidebar").click(); await expect(page.locator("#activityList .card-glance-open")).toBeFocused();
+        await resize(page, width, scale); await chooseTheme(page, theme); await openBatch(page);
         await help.scrollIntoViewIfNeeded();
         const before = await paint(), content = await entry.innerText();
         await help.hover(); await expect(page.getByRole("tooltip")).toBeVisible(); const hover = await paint();

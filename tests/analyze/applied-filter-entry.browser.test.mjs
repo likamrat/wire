@@ -17,7 +17,9 @@ async function capture(page, name) {
 }
 for (const [width, scale, theme] of [[1440, 1, "light"], [390, 2, "dark"]]) {
     test(`Analyze names only accepted filters at rest (${width}px, ${scale}×)`, async t => {
-        const { runtime } = await searchFixture(t, { frontend: "react", records: frontendRecords(16), reply: false });
+        // Invented detection: this machine's own Copilot CLI would otherwise raise the source-found notice mid-test.
+        const cliDetection = { "cli-windows": { sessionRoot: null, available: false, reason: "not-found" }, "cli-wsl": { sessionRoot: null, available: false, reason: "not-found" } };
+        const { runtime } = await searchFixture(t, { frontend: "react", records: frontendRecords(16), reply: false, cliDetection });
         const browser = await chromium.launch({ channel: process.env.WIRE_FRONTEND_BROWSER });
         t.after(() => browser.close());
         const page = await browser.newPage({ viewport: { width, height: 900 }, timezoneId: "UTC" });

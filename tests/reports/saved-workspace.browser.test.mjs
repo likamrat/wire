@@ -23,13 +23,30 @@ async function setup(t, { count = 8, motion = "reduce" } = {}) {
         await controller.review("saved-workspace-fixture", preview.previewId, true, timeContext);
         bundles.push((await controller.confirm("saved-workspace-fixture", preview.previewId, true, timeContext)).bundle);
     }
-    let forbiddenSourceReads = 0;
+    let forbiddenSourceReads = 0, ended = false;
+    const requests = [], errors = [], forbidden = [], closers = [];
+    // Cleanup is registered before anything starts, and a server or browser that
+    // finishes starting after the test ended is closed at once, so a timeout
+    // during setup can't leave the file running.
+    t.after(async () => {
+        ended = true;
+        let failure;
+        for (const close of closers.reverse()) await close().catch(error => { failure ??= error; });
+        if (failure) throw failure;
+        assert.deepEqual(errors, []); assert.deepEqual(forbidden, []);
+        assert.equal(forbiddenSourceReads, 0);
+    });
+    const own = async (starting, close) => {
+        const value = await starting;
+        if (ended) { await close(value); throw new Error("The test ended while saved-workspace setup was starting."); }
+        closers.push(() => close(value));
+        return value;
+    };
     const refuse = async () => { forbiddenSourceReads++; throw new Error("Source/provider reads forbidden in saved workspace proof."); };
-    const runtime = await startServer(context, controller, { port: 0, collector: { timers: false },
-        evaluation: { evaluatorFactory: refuse, readSource: refuse } });
-    const browser = await chromium.launch();
+    const runtime = await own(startServer(context, controller, { port: 0, collector: { timers: false },
+        evaluation: { evaluatorFactory: refuse, readSource: refuse } }), value => value.close());
+    const browser = await own(chromium.launch(), value => value.close());
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, hasTouch: true, reducedMotion: motion });
-    const requests = [], errors = [], forbidden = [];
     page.setDefaultTimeout(8000);
     page.on("pageerror", error => errors.push(error.message));
     await page.route("**/*", route => {
@@ -39,11 +56,6 @@ async function setup(t, { count = 8, motion = "reduce" } = {}) {
         }
         if (request.method() === "POST") requests.push({ path: url.pathname, body: request.postDataJSON() });
         return route.continue();
-    });
-    t.after(async () => {
-        await browser.close(); await runtime.close();
-        assert.deepEqual(errors, []); assert.deepEqual(forbidden, []);
-        assert.equal(forbiddenSourceReads, 0);
     });
     await page.goto(runtime.url);
     await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
@@ -185,7 +197,7 @@ test("saved inspection preserves paged sorted origins, real motion anchors, hist
     await expect(page.locator("#savedReportReader iframe")).toBeVisible();
     const reads = requests.filter(item => ["/api/report/open", "/api/artifact-file"].includes(item.path)).length;
     await page.reload();
-    await expect(page.locator("#message")).toContainText(/private (selection could not be restored|view)/);
+    await expect(page.locator("#message")).toContainText("This page was reloaded, so WIRE didn't bring back your Search, chat filter");
     await expect(page.locator("#savedReportReader iframe,#savedReportReader .report-file-action")).toHaveCount(0);
     assert.equal(requests.filter(item => ["/api/report/open", "/api/artifact-file"].includes(item.path)).length, reads);
     await expect(page.locator("#contextSidebar")).toBeHidden();

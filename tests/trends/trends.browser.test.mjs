@@ -1962,7 +1962,7 @@ async function measureSidebarMotion(page, { keyboard = false, reverse = false } 
     const button = page.locator("#navigationCollapse");
     if (keyboard) await button.focus();
     else await button.hover();
-    await page.evaluate(() => {
+    await page.evaluate(reverse => {
         const sidebar = document.getElementById("sidebar"), plots = [...document.querySelectorAll(".trends-plot")];
         const avatar = document.querySelector("#wireAccountTrigger img");
         const result = { frames: [], longTasks: [], plotRebuilds: 0, started: null, ended: null, inputTimes: [] };
@@ -1977,13 +1977,20 @@ async function measureSidebarMotion(page, { keyboard = false, reverse = false } 
         }))));
         tasks.observe({ type: "longtask" });
         const trigger = document.getElementById("navigationCollapse");
+        // The reversal activates the same toggle 110ms into the visible motion. It is dispatched here, on
+        // the page's own frame clock, because a second harness input can arrive hundreds of ms late on a
+        // loaded host, after the first motion has already finished.
+        let reversalDue = reverse, motionStarted = null;
         const click = () => {
             const now = performance.now();
             result.inputTimes.push(now);
             if (result.started !== null) return;
             result.started = now;
+            const initialWidth = sidebar.getBoundingClientRect().width;
             const sample = () => {
                 const at = performance.now(), width = sidebar.getBoundingClientRect().width;
+                if (motionStarted === null && Math.abs(width - initialWidth) > .5) motionStarted = at;
+                if (reversalDue && motionStarted !== null && at - motionStarted >= 110) { reversalDue = false; trigger.click(); }
                 const animations = sidebar.getAnimations({ subtree: true }).filter(animation => animation.playState === "running");
                 result.frames.push({ at, width, avatarSame: avatar === document.querySelector("#wireAccountTrigger img") && (!avatar || avatar.isConnected),
                     animations: animations.length, durations: animations.filter(animation => animation.effect.target === sidebar)
@@ -1998,19 +2005,11 @@ async function measureSidebarMotion(page, { keyboard = false, reverse = false } 
             requestAnimationFrame(sample);
         };
         trigger.addEventListener("click", click, true);
-    });
+    }, reverse);
     if (keyboard) await page.keyboard.press("Enter");
     else {
         const box = await button.boundingBox();
         await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-    }
-    if (reverse) {
-        await page.waitForTimeout(110);
-        if (keyboard) await page.keyboard.press("Enter");
-        else {
-            const box = await button.boundingBox();
-            await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-        }
     }
     await page.waitForFunction(() => window.sidebarPerformance.ended !== null);
     return page.evaluate(() => {

@@ -20,7 +20,7 @@ import { BACKFILL_DIRECTORY } from "../../lib/collector-backfill.mjs";
 import { createMicrosoftSession } from "../../lib/microsoft-session.mjs";
 import { createFixtureRuntimeAccess, createNativeRuntimeAccess, createCopilotRuntimeAccess } from "../../lib/runtime-access.mjs";
 import { createMicrosoftNativeReadTransport } from "../../lib/microsoft-native-transport.mjs";
-import { loadBoardState, exclusiveBoard } from "../../lib/store.mjs";
+import { loadBoardState, exclusiveBoard, REPLACE_RETRY_DELAYS_MS } from "../../lib/store.mjs";
 import { executeAssessmentAction } from "../../lib/assessment.mjs";
 import { createDeletionController } from "../../lib/deletion.mjs";
 import { selectPersonalEvaluationCleanup } from "../../lib/personal-evaluation.mjs";
@@ -279,12 +279,22 @@ test("a detached Windows writer keeps serving and collecting when its launcher's
     Object.assign(env, { HOME: app.root, USERPROFILE: app.root, APPDATA: app.root, LOCALAPPDATA: app.root, TEMP: app.root, TMP: app.root,
         COPILOT_HOME: app.root, NODE_OPTIONS: "--import=data:text/javascript," + encodeURIComponent(guard) });
     const script = `import { spawnOwned } from ${JSON.stringify(new URL("../../lib/update-launch-child.mjs", import.meta.url).href)};
-        import { storeIdentity } from ${JSON.stringify(new URL("../../lib/update-launch-state.mjs", import.meta.url).href)};
+        import { storeIdentity, privateError } from ${JSON.stringify(new URL("../../lib/update-launch-state.mjs", import.meta.url).href)};
         const [directory, location, dataDir] = process.argv.slice(1);
-        const owner = spawnOwned({ directory, location, dataDir, port: 0, commit: 'a'.repeat(40), store: await storeIdentity(dataDir),
-            request() { throw Error("No updates in this fixture"); }, onExit(_, intentional) { if (!intentional) process.exitCode = 1; } });
+        const commit = 'a'.repeat(40);
+        let healthy;
+        // Like the real launcher, refuse requests until the writer's health checks pass, then confirm
+        // only this writer's settled activation, which a managed writer needs before it collects.
+        const owner = spawnOwned({ directory, location, dataDir, port: 0, commit, store: await storeIdentity(dataDir),
+            request(_, input) {
+                if (!healthy) throw privateError("The requesting WIRE runtime is no longer active.");
+                if (input.action === "status" && input.writerRuntime === healthy.runtimeId)
+                    return { installed: commit, clientEntry: healthy.clientEntry, writerSettledV1: true };
+                throw Error("No updates in this fixture");
+            }, onExit(_, intentional) { if (!intentional) process.exitCode = 1; } });
         process.once("disconnect", async () => { await owner.stop(); });
-        process.send(await owner.ready());`;
+        healthy = await owner.ready();
+        process.send(healthy);`;
     // A read-only fd deterministically reproduces detached console write EBADF in headless CI.
     const output = path.join(installation, "output");
     await writeFile(output, "");
@@ -667,59 +677,62 @@ test("enforced recovery withholds retired previews and resolves an ambiguous pub
 });
 
 test("approved GitHub timer keeps collecting while a scheduled Microsoft source read is waiting", { timeout: 15000 }, async t => {
-    const app = await fixture(t, { startCollector: false });
     const entered = Promise.withResolvers(), release = Promise.withResolvers(), completed = Promise.withResolvers();
-    const envelopes = [...chatFixture(), ...coworkFixture()], account = envelopes[0].scope.account;
     let runtime, access, persistence, lifecycle;
-    t.mock.timers.enable({ apis: ["setTimeout"] });
-    try {
-        const transport = createMicrosoftNativeReadTransport({
-            async open() {},
-            async verifyAccount() { return { tenantId: account.tenantId, subjectId: account.subjectId, knownAccountMatched: true,
-                evidence: { kind: "native-account-metadata", issuer: "https://example.invalid", observedAt: new Date().toISOString() } }; },
-            async stop() { return { processExited: true, profileReleased: true }; },
-        });
-        lifecycle = await createMicrosoftSession(app.context, { transport, sourceAware: true, globalCollection: null,
-            collection: { paused: true, windowDays: 30 },
-            persistCollectionSettings: (settings, token) => persistence.persistCollectionSettings(settings, token) });
-        persistence = await createNativePersistence(app.context, { lifecycle, transport, configurationIntents: true, preAccount: "metadata-only" });
-        access = await createNativeRuntimeAccess(app.context, { lifecycle, nativePersistence: persistence,
-            sourceAware: true, nativeConnection: true, nativeScheduling: true,
-            async acquireNative() { entered.resolve(); await release.promise; return envelopes; },
-            completeNative(_ticket, receipt) { completed.resolve(receipt); },
-        });
-        runtime = await startServer(app.context, createExportController(app.context), { port: 0, access, collector: { timers: true } });
-        for (const action of ["wire-sign-in", "microsoft-connect"]) {
-            await lifecycle.command(owner, { action, operationId: randomUUID(), generation: (await lifecycle.status()).generation,
-                ...(action === "microsoft-connect" ? { replace: false } : {}) }, () => true);
-        }
-        const admission = { owner, check() {}, dispatched() {} }, offer = await access.nativeConfigurationOffer(admission);
-        await access.configureNativeIntent({ schemaVersion: 2, intent: offer.intent, generation: offer.generation,
-            authorizationRevision: offer.authorizationRevision, globalRevision: offer.globalRevision,
-            expectedRevision: offer.expectedRevision, surfaces: ["chat", "cowork"], windowDays: 30 }, admission);
-        t.mock.timers.tick(0);
-        await entered.promise;
-        await app.append(interaction("during-microsoft-read"));
-        t.mock.timers.tick(5000);
-        const deadline = Date.now() + 2000;
-        let current;
-        do {
-            current = await loadBoardState(app.context);
-            if (current.evidence?.some(row => JSON.stringify(row).includes("during-microsoft-read"))) break;
-            await setImmediate();
-        } while (Date.now() < deadline);
-        assert.ok(current.evidence?.some(row => JSON.stringify(row).includes("during-microsoft-read")),
-            "Provider waiting must not clear the approved GitHub timer for the entire native operation.");
+    // Registered before the fixture's own cleanup, so it runs first and also when the test fails or times out mid-step.
+    t.after(async () => {
         release.resolve();
-        assert.equal((await completed.promise).status, "committed");
-        const saved = await loadBoardState(app.context);
-        assert.ok(saved.evidence.some(row => JSON.stringify(row).includes("during-microsoft-read")));
-        assert.equal(saved.nativeRetention.partitions.length, 1);
-        assert.deepEqual(JSON.parse(await readFile(path.join(app.context.dataDir, "collector", "config.json"), "utf8")), app.config);
-    } finally {
-        release.resolve();
+        // A failed step may still wait on the mocked clock; let it finish so closing cannot wait forever.
+        if (!t.passed) t.mock.timers.runAll();
         await runtime?.close(); access?.close(); persistence?.close(); await lifecycle?.close();
+    });
+    const app = await fixture(t, { startCollector: false });
+    const envelopes = [...chatFixture(), ...coworkFixture()], account = envelopes[0].scope.account;
+    mockSchedulingTimers(t);
+    const transport = createMicrosoftNativeReadTransport({
+        async open() {},
+        async verifyAccount() { return { tenantId: account.tenantId, subjectId: account.subjectId, knownAccountMatched: true,
+            evidence: { kind: "native-account-metadata", issuer: "https://example.invalid", observedAt: new Date().toISOString() } }; },
+        async stop() { return { processExited: true, profileReleased: true }; },
+    });
+    lifecycle = await createMicrosoftSession(app.context, { transport, sourceAware: true, globalCollection: null,
+        collection: { paused: true, windowDays: 30 },
+        persistCollectionSettings: (settings, token) => persistence.persistCollectionSettings(settings, token) });
+    persistence = await createNativePersistence(app.context, { lifecycle, transport, configurationIntents: true, preAccount: "metadata-only" });
+    access = await createNativeRuntimeAccess(app.context, { lifecycle, nativePersistence: persistence,
+        sourceAware: true, nativeConnection: true, nativeScheduling: true,
+        async acquireNative() { entered.resolve(); await release.promise; return envelopes; },
+        completeNative(_ticket, receipt) { completed.resolve(receipt); },
+    });
+    runtime = await startServer(app.context, createExportController(app.context), { port: 0, access, collector: { timers: true } });
+    for (const action of ["wire-sign-in", "microsoft-connect"]) {
+        await lifecycle.command(owner, { action, operationId: randomUUID(), generation: (await lifecycle.status()).generation,
+            ...(action === "microsoft-connect" ? { replace: false } : {}) }, () => true);
     }
+    const admission = { owner, check() {}, dispatched() {} }, offer = await access.nativeConfigurationOffer(admission);
+    await access.configureNativeIntent({ schemaVersion: 2, intent: offer.intent, generation: offer.generation,
+        authorizationRevision: offer.authorizationRevision, globalRevision: offer.globalRevision,
+        expectedRevision: offer.expectedRevision, surfaces: ["chat", "cowork"], windowDays: 30 }, admission);
+    t.mock.timers.tick(0);
+    await entered.promise;
+    await app.append(interaction("during-microsoft-read"));
+    const cycles = (await runtime.collector.status()).metrics.cycles;
+    t.mock.timers.tick(5000);
+    // Wait for the timer's GitHub cycle to settle, not for wall-clock time; a loaded host may take seconds.
+    let checked;
+    do {
+        await setImmediate();
+        checked = await runtime.collector.status();
+    } while (checked.metrics.cycles === cycles && !checked.error && !t.signal.aborted);
+    const current = await loadBoardState(app.context);
+    assert.ok(current.evidence?.some(row => JSON.stringify(row).includes("during-microsoft-read")),
+        "Provider waiting must not clear the approved GitHub timer for the entire native operation.");
+    release.resolve();
+    assert.equal((await completed.promise).status, "committed");
+    const saved = await loadBoardState(app.context);
+    assert.ok(saved.evidence.some(row => JSON.stringify(row).includes("during-microsoft-read")));
+    assert.equal(saved.nativeRetention.partitions.length, 1);
+    assert.deepEqual(JSON.parse(await readFile(path.join(app.context.dataDir, "collector", "config.json"), "utf8")), app.config);
 });
 
 test("GitHub Refresh refuses a queued captured config change before reading source and keeps manual Pause semantics", async t => {
@@ -1308,7 +1321,7 @@ test("one actual admission orders evidence, consented reply and checkpoints befo
 });
 
 test("the existing scheduler sleeps behind WIRE and Pause gates and resumes only authorized fixture reads", async t => {
-    t.mock.timers.enable({ apis: ["setTimeout"] });
+    mockSchedulingTimers(t);
     const app = await fixture(t, { timers: true });
     await app.append(interaction("scheduled"));
     t.mock.timers.tick(5000);
@@ -1772,6 +1785,14 @@ test("joined consent revocation waits in the common order and removes reply auth
 });
 
 const nativeWait = milliseconds => new Promise(resolve => nativeTimeout(resolve, milliseconds));
+function mockSchedulingTimers(t) {
+    // The test owns the scheduling clock, but the store's bounded rename retry (store.mjs replaceFile) must wait for
+    // Windows to release a just-written file. Frozen on the mocked clock, that retry deadlocks a loaded host.
+    const real = globalThis.setTimeout;
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const mocked = globalThis.setTimeout, retries = new Set(REPLACE_RETRY_DELAYS_MS);
+    globalThis.setTimeout = (work, delay, ...args) => (retries.has(delay) ? real : mocked)(work, delay, ...args);
+}
 function shortenNativePolling(t) {
     // Keep real Timeout resources and inherited async context; change only the fixture cadence.
     t.mock.method(globalThis, "setTimeout", (work, delay, ...args) =>

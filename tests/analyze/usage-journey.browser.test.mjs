@@ -854,6 +854,13 @@ for (const [frontend,width] of [["react",1360],["bundled",390]]) test(`${fronten
     assert.deepEqual(tokenOnly.snapshot.usageFacts.cohorts.selected.rows.map(r=>r.total),[92500,62000]);
     assert.doesNotMatch(JSON.stringify(tokenOnly.snapshot.usageFacts),/"usd"|"pricing"|"priced"/);
     await page.keyboard.press("Escape");
+    if (width < 500) {
+        // Narrow Settings is a modal over the preview. Esc first closes Change what's included,
+        // then returns to reading (docs/reporting.md), where Save is.
+        await expect(page.locator("#reportIncludeOptions")).toBeHidden();
+        await page.keyboard.press("Escape");
+        await expect(page.locator("#reportSettingsDrawer[open]")).toHaveCount(0);
+    }
     await page.getByRole("button",{name:"Save report",exact:true}).click();
     await page.getByRole("button",{name:"Open saved report",exact:true}).click();
     await expect(page.locator("#savedReportReader")).toContainText("Tools in high-usage interactions");

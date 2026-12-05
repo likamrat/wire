@@ -299,9 +299,10 @@ test("normal contributor browser uses protected clean URLs on the selected port"
         assert.equal(page.url(), origin + "/");
         await page.reload(); await ready(page);
         await expect(page).toHaveURL(origin + "/"); await expect(page.locator("#pageTitle")).toHaveText("Analyze");
+        // An older filter link still opens its scope; filters stay off the address (docs/user-guide.md "Pages and addresses").
         await page.goto(origin + "/analyze/?service=Multiple%20workloads");
         await ready(page); await expect(page.locator("#serviceFilter")).toHaveValue("Multiple workloads");
-        await expect(page).toHaveURL(origin + "/?service=Multiple+workloads");
+        await expect(page).toHaveURL(origin + "/");
         await page.goto(origin + "/#analyze"); await ready(page);
         await expect(page).toHaveURL(origin + "/");
         const nav = view => page.locator(`nav a[data-nav="${view}"]`);

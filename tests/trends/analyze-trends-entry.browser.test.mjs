@@ -283,14 +283,16 @@ test("qualified outcome transition cancels in place, accepts only supported scop
     const link = page.getByRole("link", { name: "View trend: Errors & failures", exact: true });
     await link.click();
     const decision = page.getByRole("dialog"), original = page.url();
-    for (const text of ["affected interactions", "Outcome filter does not carry over", "all prompt authors", "all services"]) {
+    for (const text of ["affected interactions", "Outcome filter does not carry over", "all services"]) {
         await expect(decision).toContainText(text);
     }
+    // Every prompt is Human or Agent: the link's legacy third value selects no sender, so Human prompts is one author Trends applies.
+    await expect(decision).not.toContainText("prompt author");
     await page.keyboard.press("Escape"); await expect(link).toBeFocused();
     assert.equal(page.url(), original); assert.equal(reads.length, 0);
     await link.click(); await decision.getByRole("button", { name: "Open trend" }).click();
     await expect(visiblePanel(page)).toHaveAttribute("data-family", "problems");
-    assert.deepEqual(reads.at(-1).filters, {collection:"history"}); assert.equal(page.url(), url + privateTrends);
+    assert.deepEqual(reads.at(-1).filters, {collection:"history", author:"user"}); assert.equal(page.url(), url + privateTrends);
     const beforeReload = reads.length;
     await page.reload(); await ready(page);
     assert.equal(reads.length, beforeReload, "reload cannot replace a bound home scope with all calls");
@@ -366,7 +368,9 @@ test("no retained supported calls: unbounded Analyze offers no widget transfer, 
     await page.goto(url); await ready(page);
     await expect(page.locator(".analyze-trend-link:visible")).toHaveCount(0);
     await page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Trends" }).click();
-    await expect(page.locator(".trends-landing .trends-no-activity")).toContainText("No matching calls"); assert.deepEqual(reads.at(-1).filters, {});
+    await expect(page.locator(".trends-landing .trends-no-activity")).toContainText("No matching calls");
+    await expect.poll(() => reads.length).toBeGreaterThan(0);
+    assert.deepEqual(reads.at(-1).filters, {});
     await expect(page.getByRole("button", { name: "Back to Analyze" })).toHaveCount(0);
     assert.equal(page.url(), url + "/trends");
 });

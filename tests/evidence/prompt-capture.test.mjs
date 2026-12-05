@@ -151,11 +151,13 @@ for (const envelope of ["canonical", "ignored-host-context", "multiple-chunks"])
         await app.restart();
         let state = await app.collect();
         if (envelope === "multiple-chunks") {
-            // The first read included the preceding prompt. Only the next full
-            // chunk establishes that this entry cannot be projected.
+            // The first read included the preceding prompt. The next read takes
+            // the entry to its end in 1 MiB pieces (7f12d5939), counts it as
+            // oversized and keeps none of it; the call after it is read next.
             const { cursor } = await app.checkpoint();
-            assert.equal(cursor.skipping, true);
-            assert.equal(cursor.skipReason, "oversized-line");
+            assert.equal(cursor.oversizedLines, 1);
+            assert.equal(cursor.skipping, false);
+            assert.equal(cursor.partialBytes, 0);
             assert.ok(cursor.backlogBytes > 0);
             assert.deepEqual(state.evidence, []);
             await app.restart();
