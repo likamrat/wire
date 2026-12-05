@@ -8,8 +8,8 @@ browser; nothing is copied.
 
 **Contents:** [Install the plugin](#install-the-plugin) ·
 [First-time setup](#first-time-setup) · [Three ways in](#three-ways-in) ·
-[What the agent can do](#what-the-agent-can-do) ·
-[What it asks before doing](#what-it-asks-before-doing)
+[How the agent answers](#how-the-agent-answers) ·
+[What it asks before doing](#what-it-asks-before-doing) · [Skills](#skills)
 
 ## Install the plugin
 
@@ -84,30 +84,23 @@ WIRE as usual.
 When you say "this" or "what I'm looking at", the agent reads the page and the
 interaction open in the WIRE panel.
 
-## What the agent can do
+## How the agent answers
 
-The agent does what you'd do by hand in WIRE, with WIRE doing the counting:
+The agent does what you'd do by hand in WIRE, with WIRE doing the counting.
+Every answer:
 
-| Ask about | For example |
-| --- | --- |
-| Failures | Why a call failed, compared with similar calls that succeeded, related failures and what to try next |
-| Analyze | Counts by tool, service, outcome, source or author, with any filters |
-| Trends | How errors, timing or tool use changed over 7, 14, 30 days or custom dates |
-| Compare | One period against another, with the same filters |
-| Search | Where some text appears in your saved activity, using WIRE's literal Search |
-| Report drafts | Adding or removing interactions in a named report draft |
+- Opens with one line on how it read your question. If your words could mean
+  things with different answers, such as "errors", "last week" or "slow", it
+  asks you once which you mean.
+- Gives a few highlights with WIRE's numbers, then the explanation, and a
+  chart when one helps.
+- Links to the matching WIRE page. In the CLI, you open those links in your
+  browser.
+- Ends with two or three prompts you can paste next, each one WIRE can answer.
 
-Answers start with a few highlights using WIRE's numbers, then the explanation
-and links that open the matching WIRE page. In the CLI, those are links you
-open in your browser.
-
-- About a failed call, the agent quotes the same facts the reader shows, such
-  as how many of the request's calls completed and how often that failure
-  recurs.
-- It works from WIRE's saved evidence and says when something goes beyond it.
-- It leaves out interactions you've hidden in WIRE: it doesn't list, read or
-  quote them, and while any are hidden its numbers cover only what you can see.
-- Its Search matches text as WIRE shows it, like WIRE's own Search.
+About a failed call, the agent quotes the facts the reader shows, such as how
+many of the request's calls completed and how often that failure recurs. It
+works from WIRE's saved evidence and says when something goes beyond it.
 
 <img src="images/copilot-agent-answer.png" alt="An example WIRE agent answer from the Copilot CLI, shown as a page, not a screenshot of the Copilot app. Asked why Work IQ calls failed on November 24, it opens with highlights: 2 of 5 calls failed and workiq-retrieve also succeeded twice. Then a table of the two failed calls with their recorded causes and durations, the exact messages, an interpretation and links to the failed calls in WIRE." width="600">
 
@@ -115,8 +108,13 @@ open in your browser.
 screenshot of the Copilot app.*
 
 The agent can't prepare, save, export or delete reports, retry calls, change
-settings or sources, or start collection. It tells you what to do in WIRE
-instead.
+settings or sources, or start collection. It says what it can do instead, or
+what to do in WIRE.
+
+**Hidden interactions.** The agent leaves out interactions you've hidden in
+WIRE: it doesn't list, read, quote or report them. While any are hidden, its
+numbers cover only what you can see, and it says that some activity is hidden
+without saying how much.
 
 ## What it asks before doing
 
@@ -125,7 +123,90 @@ before the agent:
 
 - reads the text of a prompt you wrote,
 - shows Search excerpts from your saved activity, or
-- changes a report draft.
+- changes a report draft. The agent first says what it will add to which draft.
 
 You can allow once or choose a broader Copilot permission option. Saving a
 report is always your click in WIRE's Reports page.
+
+## Skills
+
+The agent uses one skill for each kind of question and picks it from what you
+ask. The examples below each start the skill they're listed under.
+
+### Analyze
+
+Counts across many interactions, as on WIRE's Analyze page: how much, which
+and how well, with any filters. Links open Analyze with the same filters.
+
+> Which Work IQ tools did I use most between Nov 24 and Dec 4, and how well did each one work?
+
+### Interaction
+
+One request from start to finish: what it did, which tools and services it
+used and how long each call took. **Ask the WIRE agent** on a row without
+problems starts this skill.
+
+### Diagnostic
+
+Why something failed and what to do: the recorded reason word for word, WIRE's
+counted facts, what they likely mean and next steps. **Ask the WIRE agent** on
+a row with problems, or asking about "the issue I'm seeing", starts this
+skill. Links open the failed call in WIRE.
+
+> What failed in Work IQ from Dec 1 to Dec 3?
+
+### Trends
+
+Change over days or weeks, including several series side by side: by tool,
+service, outcome, operation or surface, per day or per week. Links open the
+matching Trends view.
+
+> Show my Work IQ failures by tool per week from Nov 1 to Dec 4.
+
+### Compare
+
+Two things side by side: two periods, two tools, services, operations,
+sources or surfaces, your prompts against agent prompts, or one call against
+its peers. Response models can't be compared side by side; the agent offers
+the models trend instead. Links open WIRE's Compare page for two periods, or
+each side in Analyze.
+
+> Compare workiq-ask with workiq-retrieve over the last 30 days.
+
+### Search
+
+WIRE's literal Search over your recorded activity, replies, reports and
+settings. Copilot asks permission first, because matches can quote your text.
+
+> Where have I seen "took too long"?
+
+### Reports
+
+Two kinds of report:
+
+- **A WIRE report draft.** With your permission, the agent adds or removes
+  interactions in a named draft. You prepare and save it in WIRE's Reports
+  page.
+- **An engineering report in the chat.** Findings for people, followed by one
+  JSON block another agent can use to file a bug, open a ticket or add a Work
+  IQ eval. WIRE doesn't save it. Prompt text goes in only if you agree, and
+  hidden interactions never do. See the
+  [`wire.engineering-report` format](../plugin/skills/wire-reports/references/engineering-report.md).
+
+> Write an engineering report of the Work IQ failures from Dec 1 to Dec 3 that another agent can use to file bugs or improve evals.
+
+### Collection
+
+Whether WIRE's data is current and complete: whether it's collecting, when it
+last checked, when it last found new activity, and which sources and chats it
+left out. Links open WIRE's collection status.
+
+> Is WIRE up to date? When did it last pick up new Work IQ activity?
+
+### Visualize
+
+How answers are shown: highlights, then one chart that fits the data, from
+bars and lines to heatmaps, slope and bump charts, or no chart when a sentence
+is clearer.
+
+> What share of my Work IQ calls went to each tool from Nov 24 to Dec 4? Show it as a chart.

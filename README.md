@@ -110,7 +110,8 @@ copilot plugin install wire@wire
 ```
 
 To update it after a WIRE release, choose **Update** next to **wire** in the
-app's **Settings > Plugins**. See [Use WIRE in GitHub Copilot](docs/copilot-plugin.md).
+app's **Settings > Plugins**. See [Use WIRE in GitHub Copilot](docs/copilot-plugin.md)
+and [what you can ask the agent](docs/copilot-plugin.md#skills).
 
 ## How WIRE fits
 

@@ -360,7 +360,8 @@ Inside GitHub Copilot, each row has **Ask the WIRE agent** under its outcome.
 On a row with failed calls it asks the WIRE agent about all of them at once; on
 other rows it asks the agent to analyze the interaction. The answer appears in
 your Copilot chat, and the button then reads **Sent to your chat**. WIRE in a
-browser doesn't show it.
+browser doesn't show it. For other questions to ask the agent, see
+[Skills](copilot-plugin.md#skills).
 
 ### Calls and results
 

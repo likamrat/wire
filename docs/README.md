@@ -10,7 +10,7 @@ Start with [installation](../README.md), then choose the task you need.
 | Understand recorded activity, token usage or a single call | [Use WIRE](user-guide.md) |
 | Find out why a call failed or has no result | [Failed calls](user-guide.md#failed-calls-and-returned-entries) and [calls without a result](user-guide.md#calls-without-a-result) |
 | Show or hide chats archived or deleted in Copilot | [Archived and deleted chats](user-guide.md#archived-and-deleted-chats) |
-| Open WIRE inside GitHub Copilot, or ask the WIRE agent about an interaction | [WIRE in GitHub Copilot](copilot-plugin.md) |
+| Use WIRE from GitHub Copilot: the panel, the WIRE agent and its skills | [WIRE in GitHub Copilot](copilot-plugin.md) |
 | Follow daily tool use, services, errors or timing back to recorded calls | [Trends](user-guide.md#trends) |
 | Save a chart as an image for a slide or message | [Download a chart](user-guide.md#download-a-chart) |
 | Find saved prompts, results or report text | [Find saved text](user-guide.md#find-saved-text) |
