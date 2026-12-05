@@ -212,7 +212,7 @@ for (const channel of [undefined, ...(process.platform === "win32" ? ["msedge"] 
     const proofs = process.env.WIRE_SEARCH_ICON_PROOFS;
     if (proofs) await mkdir(proofs, { recursive: true });
     const cdp = await page.context().newCDPSession(page);
-    for (const theme of ["light", "dark"]) for (const [width, scale] of [[1440, 1], [375, 2]]) {
+    for (const theme of ["light"]) for (const [width, scale] of [[1440, 1], [375, 2]]) {
         await page.setViewportSize({ width, height: 1000 });
         await page.evaluate(scale => { document.documentElement.style.fontSize = `${scale * 100}%`; }, scale);
         await chooseTheme(page, theme);

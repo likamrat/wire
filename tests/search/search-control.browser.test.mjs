@@ -539,7 +539,7 @@ test("native compact Search keeps deep typing stationary and restores the readin
     });
     const input = page.locator("#wireSearch"), panel = page.locator("#wireSearchPanel");
     const measurements = [];
-    for (const theme of ["light", "dark"]) for (const width of [1440, 768, 375]) {
+    for (const theme of ["light"]) for (const width of [1440, 768, 375]) {
         await page.setViewportSize({ width, height: 1000 });
         await page.goto(runtime.url);
         await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");

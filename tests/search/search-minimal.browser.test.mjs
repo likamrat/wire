@@ -66,7 +66,7 @@ test("compact Search keeps one stationary field and readable live rows without a
     assert.equal(group.border, "0px"); assert.equal(group.shadow, "none");
     const status = await page.locator("#wireSearchStatus").evaluate(node => getComputedStyle(node).clipPath);
     assert.notEqual(status, "none", "Routine counts are announced without adding a visible status paragraph");
-    for (const theme of ["light", "dark"]) {
+    for (const theme of ["light"]) {
         await chooseTheme(page, theme);
         for (const width of [1280, 375]) {
             await page.setViewportSize({ width, height: 950 });

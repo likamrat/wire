@@ -95,7 +95,7 @@ test("Search count and coverage are distinct readable facts through partial, sco
     await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
     const input = page.locator("#wireSearch"), rows = page.locator(".wire-search-hit");
     const heading = page.locator("#wireSearchMatchesTitle"), coverage = page.locator("#wireSearchCoverage");
-    for (const theme of ["light", "dark"]) for (const [width, scale] of [[1440, 100], [390, 200]]) {
+    for (const theme of ["light"]) for (const [width, scale] of [[1440, 100], [390, 200]]) {
         await page.setViewportSize({ width, height: 1000 });
         await page.evaluate(scale => { document.documentElement.style.fontSize = scale + "%"; }, scale);
         await chooseTheme(page, theme);

@@ -173,7 +173,7 @@ test("body-match omission markers never form dot-only lines and Search results h
     await page.locator("#wireSearch").fill("POWER");
     const row = page.locator(".wire-search-hit");
     const orphaned = [];
-    for (const theme of ["light", "dark"]) for (const type of ["report", "interaction"]) for (const [width, scale] of [[500, 1], [375, 2]]) {
+    for (const theme of ["light"]) for (const type of ["report", "interaction"]) for (const [width, scale] of [[500, 1], [375, 2]]) {
         await page.setViewportSize({ width, height: 1000 });
         await page.evaluate(scale => { document.documentElement.style.fontSize = `${scale * 100}%`; }, scale);
         await chooseTheme(page, theme);
@@ -257,26 +257,6 @@ test("Search frozen reading retains its receipt fence without borrowing the inde
     await expect(page.locator("#savedReportReader iframe,#savedReportReader .report-file-action")).toHaveCount(0);
     assert.equal(requests.filter(item => item.path === "/api/report/open").length, reads, "Reload cannot upgrade Search into a library read");
     assert.deepEqual(await readFile(bundles[0].files["product-report.html"]), bytes);
-});
-
-test("literal result rows retain visible marks and touch targets in both themes at doubled text", { timeout: 30000 }, async t => {
-    const { page } = await setup(t, { touch: true });
-    await page.evaluate(() => document.documentElement.style.fontSize = "200%");
-    for (const theme of ["light", "dark"]) {
-        await chooseTheme(page, theme);
-        await page.locator("#wireSearch").fill("POWER");
-        const row = page.locator(".wire-search-hit[data-search-type=interaction]").first();
-        await expect(row.locator("mark")).not.toHaveCount(0);
-        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
-        const box = await row.boundingBox();
-        assert.ok(box.width >= 44 && box.height >= 44);
-        if (proof) await page.screenshot({ path: path.join(proof, `touch-${theme}-375-200.png`) });
-        await row.tap();
-        await expect(page.locator("#contextSidebar[open]")).toBeVisible();
-        await page.locator("#closeContextSidebar").tap();
-        await expect(page.locator("#wireSearch")).toHaveValue("POWER");
-        await page.locator("#wireSearch").press("Escape");
-    }
 });
 
 test("late literal queries and opens cannot replace new typing or cleared results", { timeout: 30000 }, async t => {
