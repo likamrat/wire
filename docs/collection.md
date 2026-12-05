@@ -349,7 +349,7 @@ on again.
   That includes copies an early WIRE version saved from those chats.
 - **Include archived chats** on: WIRE reads, rechecks and fills in an archived
   chat exactly like an active one, under the same history window and read
-  limits. Its activity shows **Archived chat** on the card, in the reader,
+  limits. Its activity shows **Archived chat** on its Analyze row, in the reader,
   after the chat's name in the **Chat** filter, in **Filtered to chat** and on
   Search results. Unarchiving removes the label at the next check.
 - A chat is deleted only when the app's complete chat list, read successfully,
@@ -400,8 +400,8 @@ first in the next cycle, ahead of chats already read to their end. That cycle or
 then read up to 144 MiB (`LARGE_LINE_LIMITS.cycleBytes`), enough to read back
 over the call's `postToolUse` hook, which holds the same result, to its start.
 Memory stays at one 1 MiB piece, and nothing else is read in that cycle. An
-entry over 64 MiB still leaves the call without a recorded result, and its card
-says so. If a cycle that read a large entry whole fails for that chat, the next
+entry over 64 MiB still leaves the call without a recorded result, and the
+reader says so. If a cycle that read a large entry whole fails for that chat, the next
 cycle reads from the same position under the ordinary limits, so a failure can't
 make WIRE reread the same entry every cycle. **Check chats for missing calls**
 still can't check a chat over the 64 MiB history window to its start; it reports
@@ -1154,7 +1154,7 @@ Work IQ, and the original start, envelope and retained aliases must agree on
 the connector. A different completion or a changed mapping invalidates the
 check. The result contains counts and hashes, not the original error text.
 This comparison does not enable managed-call writes or discover original
-records from a card.
+records from an interaction.
 
 Newly collected, unambiguously matched managed `fetch` failures can also carry
 a private location for the original error: the source generation and byte
@@ -1175,7 +1175,7 @@ their original reason.
 
 Every prompt has a sender: Human or Agent. A prompt whose sender WIRE can't
 read is a WIRE defect, never a third sender. WIRE counts it, shows it as a WIRE
-problem on its card, reader, Prompt authors widget and Trends, and never
+problem on its Analyze row, reader, Prompt authors widget and Trends, and never
 defaults it to Human or Agent.
 
 The sender comes from Copilot's own record, not the `user.message` role or the
@@ -1204,10 +1204,10 @@ WIRE defect (`creator-kickoff-v1`).
   original take the result. A sender already read as Human or Agent isn't
   reopened. A prompt whose original is no longer available stays a defect.
   With **Include archived chats** on, archived chats are rechecked like
-  active ones. A deleted chat can't be read again, so its card and reader say
+  active ones. A deleted chat can't be read again, so its row and reader say
   its sender can't be rechecked. A chat WIRE no longer collects (Copilot no
   longer links it to a workspace, or it no longer runs on this computer)
-  isn't read either; the card and reader say so and why, instead of promising
+  isn't read either; the row and reader say so and why, instead of promising
   a recheck.
 - An HTTP request from WIRE's own network check in Settings runs only after a
   person confirms it, and no Copilot prompt started it. Its interaction is a
@@ -1217,7 +1217,7 @@ WIRE defect (`creator-kickoff-v1`).
   hand-built legacy snapshots, labeled `human-authored` or
   `coordinator-message`, with no link to a Copilot message or call. No source
   record names their sender, so they stay a WIRE defect and are never given
-  one. The card and reader say that an early version of WIRE saved the copy
+  one. The row and reader say that an early version of WIRE saved the copy
   without that link. When exactly one interaction WIRE collected from the same
   chat has a call with the same tool and request for each of the copy's calls,
   they also say WIRE later collected those calls separately. The copy stays its
@@ -1233,8 +1233,8 @@ empty text: a blank line, then whole `canvas-context`, `system_notification` or
 `system_reminder` frames, and nothing else. Each `canvas-context` line names a
 canvas (`- name="…"`). WIRE keeps that original unchanged in the store, so
 identity, sender and recheck checks are unaffected, and reads the typed text as
-empty everywhere it presents the person's words: the card, the reader, Copy,
-Prompt size (**No typed text**), Search and newly prepared reports. The card
+empty everywhere it presents the person's words: the Analyze row, the reader, Copy,
+Prompt size (**No typed text**), Search and newly prepared reports. The row
 and reader say **Sent without typed text** and name what the app added; the
 reader keeps the frames under **Added by the Copilot app**, collapsed and
 opaque. Any other text, or a frame WIRE doesn't recognize, stays the person's
@@ -1290,8 +1290,8 @@ initiating request.
   call an older WIRE saved under skill instructions it treated as the prompt.
   A group left empty is removed, saved reports keep their bytes, and a call
   with no recorded link stays where it is. Saved groups that already name the
-  same prompt, which an older collection could leave as separate cards for one
-  interaction, fold into one card when every folded call carries a recorded
+  same prompt, which an older collection could leave as separate rows for one
+  interaction, fold into one row when every folded call carries a recorded
   link to that prompt. **Missing calls and results** still adds
   only missing calls.
 - Each new call also keeps `agentMarkerEvidence`: whether Copilot recorded the
@@ -1398,8 +1398,8 @@ WIRE problem message, not a sender.
 | 13 | Reads the Copilot journal's `user.message.data.agentAuthored: true` as an explicit Agent origin, including a kickoff with no separate sender envelope. A false or absent flag doesn't identify a Human. An explicit user or system source that contradicts the flag stays unverified. `shell` is a supported execution mode, not a sender. |
 | 14 | An older idle original with no logical send ID. It needs a valid journal event ID, the matching timestamp and exact original display boundary, plus either the validated app direct-input reference or an explicit host-added cross-chat sender. An ID, plain timestamped text or a marker typed in the prompt isn't enough, and WIRE doesn't invent a logical message ID or attach a tool call to a message by order. |
 | 15 | A system-delivered message carrying the [SDK's per-message continuation flag](https://github.com/microsoft/copilot-sdk/blob/2dfe56f7a205e0a4f13b6c02fc36afeb035650eb/nodejs/src/generated/session-events.ts#L7321-L7323) becomes **Agent prompt (automatic continuation)** when there's no competing sender evidence or unresolved kickoff guard. See [reader compatibility](#prompt-origin-reader-compatibility). |
-| 16 | A `system` source records that Copilot delivered the message, not who wrote it. A system-delivered message with a valid host-added cross-chat sender frame becomes **Agent prompt**, as the same frame does without a source. An agent-authored flag or continuation flag still competes with that frame and keeps the sender unclear. Without a frame, the card says **Copilot delivered this without saying whether a person or an agent wrote it.** |
-| 17 | Saves `canvas-layout-v1` or `host-context-bound-v1` with an unsupported layout, so the card and reader say which layout stopped the sender check. The sender stays unclear; nothing new is accepted as Human or Agent. Reports and interaction facts keep the established `unsupported-source` without these codes, so existing saved-report readers open them unchanged. |
+| 16 | A `system` source records that Copilot delivered the message, not who wrote it. A system-delivered message with a valid host-added cross-chat sender frame becomes **Agent prompt**, as the same frame does without a source. An agent-authored flag or continuation flag still competes with that frame and keeps the sender unclear. Without a frame, the row and reader say **Copilot delivered this without saying whether a person or an agent wrote it.** |
+| 17 | Saves `canvas-layout-v1` or `host-context-bound-v1` with an unsupported layout, so the row and reader say which layout stopped the sender check. The sender stays unclear; nothing new is accepted as Human or Agent. Reports and interaction facts keep the established `unsupported-source` without these codes, so existing saved-report readers open them unchanged. |
 | 18 | Known neutral host frames appended after the original (`system_notification`, `system_reminder`, `canvas-context`, and the validated image notice) no longer hide positive origin evidence. With the app's validated direct-message reference, or a verified cross-chat sender frame before the original, WIRE reads whole frames from the end in any order and keeps their contents opaque. Beside the reference, a sender-bearing frame (cross-chat, forwarded, coordinator or peer sender guidance) makes the origin conflicting, and any other frame or a second reference keeps the sender unclear with `host-suffix-v1`. Without that evidence, only the exact earlier layouts qualify. Steering input with no timestamp qualifies only with the validated reference. This covers the Copilot app layout that places a notice between the prompt or canvas and the reference. |
 | 19 | Reads Copilot's documented send provenance tags ([`SessionSendParams.source`](https://github.com/microsoft/copilot-sdk/blob/2dfe56f7a205e0a4f13b6c02fc36afeb035650eb/java/sdk/src/generated/java/com/microsoft/copilot/generated/rpc/SessionSendParams.java)). `schedule-<id>` and `automation-<id>` turns are sent automatically, not by a person at the time, and become **Agent prompt**; saved reports record them as another agent's prompt. `command-<id>` names a command without saying who ran it and keeps the sender unclear with `command-source-v1`. A `system` source names only the delivery, so Copilot's agent-authored mark on a system-delivered message identifies an **Agent prompt** instead of conflicting. A hidden skill injection (`skill-<name>`) is host context inside the current request: it no longer becomes the prompt for the calls that follow it, and compact checkpoints keep a closed mark so rescans agree. Interactions already saved under an injection keep their identity. |
 | 20 | Separates a proven mismatch from an unverified referent. A `user` source beside the agent-authored or continuation flag saves the diagnostic `sender-fields-v1`; these fields describe dispatch and writing, so WIRE doesn't call them a contradiction. A host-added sender frame beside another sender claim (for example a direct-message reference with a relay or peer guidance frame) saves `origin-referent-v1`, because no documented producer contract binds either frame to this message rather than to quoted or forwarded words. The screen gives the same sentence for both and for other unreconciled evidence: WIRE can't tell from this record whether a person or an agent sent the prompt. All three keep the saved-report reading unchanged. A reply naming hidden skill context names no original: WIRE uses the run's single qualified prompt only when the reply and the injection record that same run, otherwise the original stays unresolved. Saved anchors keep their identity. |
@@ -1427,7 +1427,7 @@ canvas layout or more than 65,536 characters of host context stopped the check,
 so the screen says so for those records. An uncoded `invalid-source` saved by an
 older rule means the recorded message didn't fit a supported form and the
 failing detail wasn't kept. Before version 16, a `system-source` prompt wasn't
-checked for another chat's sender frame. The card and reader name each limit as
+checked for another chat's sender frame. The row and reader name each limit as
 a WIRE problem and say whether WIRE will recheck the prompt automatically (an
 older rule's reading whose original is still available) or counts it as a
 defect to fix.
@@ -1847,8 +1847,8 @@ The preview names each proposed change (up to 32).
   result, the entry is over 64 MiB, large entries use a field WIRE doesn't
   recognize (named), the result didn't match the call, entries couldn't be
   read, or the check didn't reach the end. When you confirm, or choose **Record
-  what WIRE found** if nothing needs restoring, the card shows that outcome
-  instead of offering the check again; Cancel leaves the cards as they were.
+  what WIRE found** if nothing needs restoring, the reader shows that outcome
+  instead of offering the check again; Cancel changes nothing.
   WIRE keeps only the call's identity hash, counts and field names in its data
   folder, with its reader version; a WIRE that can read more offers the check
   again. Each collection cycle drops findings for calls that are no longer open

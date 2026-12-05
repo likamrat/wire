@@ -622,7 +622,7 @@ fold in place. Missing text has an availability label, not a
 title inferred from the arguments. A bounded source preview is not a full
 conversation; opening it uses its own authorized reader.
 
-Message text that uses Markdown shows its words on cards, titles and labels,
+Message text that uses Markdown shows its words on rows, titles and labels,
 not its syntax: emphasis and link markup drop away, and a table contributes its
 header names. Readers render the same text with the shared message formatter.
 
@@ -654,7 +654,7 @@ arrow's tip also appears on keyboard focus.
   cycle saves newer activity, while each call is still in the interaction with
   that outcome. If one changed, the reader names its tool and new state, for
   example **1 workiq-fetch call is now recorded as failed**, and points back to
-  the card.
+  the row.
 - Under each call, a returned-entry link opens that entry in its parent call,
   even when siblings have the same status.
 - Unavailable reasons are text, not actions. Report selection is separate.
@@ -662,7 +662,7 @@ arrow's tip also appears on keyboard focus.
 Keep the native links, text selection, focus return and disclosure controls
 independent. Opening the reader doesn't alter report membership.
 
-Back from a card opened in **Change activity selection** returns to the chooser
+Back from an interaction opened in **Change activity selection** returns to the chooser
 at its previous scroll position and focuses the same action, provided that
 report, membership and action are still current.
 
@@ -683,12 +683,12 @@ Failure presentation keeps three boundaries:
 
 A retained code doesn't hide a privacy, size or format gap in the rest of the
 diagnostic. Source-absent details and details WIRE didn't retain stay distinct.
-If Work IQ reports only its generic retrieval `InternalError`, the card names
+If Work IQ reports only its generic retrieval `InternalError`, the reader names
 the code and says the saved error doesn't identify the cause. The expanded
 call keeps the provider's exact message. A completion WIRE couldn't decode
 is a different case: don't attribute a provider code or cause to it.
-If a failed call also returned a specific error, label it **Result error** on
-the card. Keep a distinct invocation reason beside it; a generic failure marker
+If a failed call also returned a specific error, label it **Result error** in
+the reader. Keep a distinct invocation reason beside it; a generic failure marker
 alone doesn't need to precede a more useful result. The reader keeps both.
 The reader explains completed calls through their recorded completion evidence,
 without claiming the answer was correct or the overall task succeeded.
@@ -706,7 +706,7 @@ again**. When WIRE read the whole chat and Copilot recorded nothing, the
 message says there's nothing more to recover. The counters don't identify which
 entry held the result. After a confirmed check that couldn't fill the call, the
 message says what that check found and on which day, and offers no button; a
-WIRE that can read more offers it again. Preview alone never changes the card.
+WIRE that can read more offers it again. Preview alone never changes the reader.
 
 #### WIRE interpretation
 
@@ -738,7 +738,7 @@ Each section folds independently. Jumping to a folded section opens it and
 focuses its heading. Reopening a reply or linked context doesn't read the
 retained reply text; **Read response** does that.
 
-A quiet date and time line beneath the selected prompt matches its card's
+A quiet date and time line beneath the selected prompt matches its row's
 recorded time and display zone. Any first-action fallback stays explicitly
 labeled.
 
@@ -790,8 +790,8 @@ metadata or report copy.
 - Failure stays explicit with manual-copy guidance.
 - No Clipboard read is required.
 
-For local Copilot interactions in Analyze, the card utility and the reader action
-after Source share one named-draft picker.
+For local Copilot interactions in Analyze, the reader action after Source opens
+the named-draft picker.
 
 - In the reader strip, its hover follows the icon and label like Source, not the
   remaining row width. Only a clipped label needs a tooltip.
@@ -858,7 +858,7 @@ receipts.
   paragraph.
 - Match ranges come from the server and use inert text nodes, preserving original
   graphemes and full visible matches.
-- Message prose reads as the card shows it: the emphasis and code markers Search
+- Message prose reads as WIRE shows it: the emphasis and code markers Search
   matches through are not shown, and the highlight stays on the visible words.
 - Title, excerpt and source wrap independently; no clamp hides the actual match.
 - Use original ranges and a single boundary ellipsis where text is omitted.

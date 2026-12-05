@@ -118,7 +118,7 @@ without its object, and no "unavailable" without a reason or next step. Keep it
 to two or three short sentences; the full diagnostic text stays in the reader.
 
 Build block messages with `ux.problemMessage({ what, why, next, action, tone })`
-from [`web/ux.mjs`](../web/ux.mjs). It shares the card **Problem** area's edge,
+from [`web/ux.mjs`](../web/ux.mjs). It shares the reader's problem edge,
 inset and body type. `tone` is an outcome role (`failure`, `returned`,
 `warning`, `unknown` or `neutral`), never a new color. The optional `action` is
 an ordinary WIRE button or link whose words say what it does, for example
@@ -205,7 +205,7 @@ In the reader:
   attribution. Keep the glyph beside its label.
 - Align field labels with their first value and list targets vertically, one
   icon and name per line. The outcome belongs to the call, not to its targets.
-- **Model tokens** read as one line, `Input 6,100 · Output 800`. Input is what
+- **Token usage** leads with Input and Output, for example 6,100 and 800 tokens. Input is what
   the prompt brought into the conversation, measured as each main-chat call's
   growth over the call before it; never show re-reads, setup sent again or the
   conversation total as the headline. A chat's first prompt includes Copilot's
