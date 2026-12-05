@@ -25,9 +25,32 @@ export function searchHitPresentation(hit, { showSource = true } = {}) {
         { text: text.slice(from, to), match: true },
         { text: text.slice(to), match: false },
     ].filter(part => part.text);
+    // Message prose reads as WIRE shows it, with the same Markdown emphasis and code markers rendered away that Search
+    // skips when it matches displayed text. A match that begins or ends on markers was typed with them and stays as stored.
+    const prose = ["interaction", "context", "reply"].includes(hit.type);
+    function displayed(text, from, to) {
+        if (!prose || !/[*_~`]/u.test(text)) return { text, from, to };
+        const runs = [];
+        for (const run of text.matchAll(/([*~`])\1*|_+/gu)) {
+            const at = run.index, after = at + run[0].length, left = text[at - 1] ?? "", right = text[after] ?? "";
+            if (!/\S/u.test(left) && !/\S/u.test(right) || run[0][0] === "_" && /[\p{L}\p{N}]/u.test(left) && /[\p{L}\p{N}]/u.test(right)) continue;
+            runs.push([at, after]);
+        }
+        const literal = from < to && runs.some(([a, b]) => a <= from && from < b || a < to && to <= b);
+        let shown = "", cursor = 0, start = from, end = to;
+        for (const [a, b] of runs) {
+            if (literal && a < to && b > from) continue;
+            shown += text.slice(cursor, a); cursor = b;
+            if (b <= from) start -= b - a;
+            if (b <= to) end -= b - a;
+        }
+        return { text: shown + text.slice(cursor), from: start, to: end };
+    }
+    const title = displayed(hit.title, field === "title" ? start : 0, field === "title" ? end : 0);
+    const body = field === "content" ? displayed(hit.excerpt, from, to) : null;
     const shown = {
-        title: field === "title" ? marked(hit.title, start, end) : plain(hit.title),
-        excerpt: field === "content" ? marked(hit.excerpt, from, to) : [],
+        title: field === "title" ? marked(title.text, title.from, title.to) : plain(title.text),
+        excerpt: body ? marked(body.text, body.from, body.to) : [],
         source: field === "source" ? marked(hit.source.label, start, end) : hit.source.label.trim() ? plain(hit.source.label) : [],
     };
     if (shown.excerpt.length && hit.excerpt === hit.title) {
@@ -44,7 +67,7 @@ export function searchHitPresentation(hit, { showSource = true } = {}) {
     const saved = ["report", "comparison"].includes(hit.type) && hit.source.kind === "saved-" + hit.type;
     if (saved && field !== "source" && hit.source.label === "Approved frozen " + hit.type) shown.source = [];
     if (shown.excerpt.length) {
-        const prefix = hit.excerpt.slice(0, from), suffix = hit.excerpt.slice(to);
+        const prefix = body.text.slice(0, body.from), suffix = body.text.slice(body.to);
         const graphemes = new Intl.Segmenter("und", { granularity: "grapheme" });
         function context(text, before) {
             const paragraphs = text.split(/\r\n|[\r\n]/u), paragraph = before ? paragraphs.at(-1) : paragraphs[0];
@@ -58,7 +81,7 @@ export function searchHitPresentation(hit, { showSource = true } = {}) {
         // Keep each omission mark attached to its context rather than on a line of its own.
         shown.excerpt = [
             { text: left.length < prefix.length ? "\u2026\u00a0" + leftText.trimStart() : leftText, match: false },
-            { text: hit.excerpt.slice(from, to), match: true },
+            { text: body.text.slice(body.from, body.to), match: true },
             { text: right.length < suffix.length ? rightText.trimEnd() + "\u00a0\u2026" : rightText, match: false },
         ].filter(part => part.text);
     }

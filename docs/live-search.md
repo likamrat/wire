@@ -25,7 +25,10 @@ For the user task, see [Find saved text](user-guide.md#find-saved-text).
    `fetch_blob`, remain text. So `incident record evaluator` finds
    `**incident record** evaluator`, and a search for `**` or a backtick still
    matches the stored characters. The range maps back to the stored text and
-   includes any markers inside the match.
+   includes any markers inside the match. Interaction, context and reply results
+   show their title and excerpt the same way, with those markers removed and the
+   highlight on the visible words; a match that begins or ends on markers keeps
+   them, as typed.
 
 Internal whitespace, accents and punctuation are not stripped. A match cannot
 cross field boundaries. `POWER` and `owerp` find `PowerPoint`;

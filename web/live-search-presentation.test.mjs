@@ -92,6 +92,30 @@ test("formatted body previews stay match-centered without changing the original 
     assert.deepEqual(serialized(hit), shown);
 });
 
+test("message prose shows without its emphasis and code markers, and the highlight stays on the visible words", () => {
+    const excerpt = "Bindings: **12 Teams, 6 emails** in `two` chains.";
+    const hit = (start, end, type = "interaction") => ({ type, title: "Invented corpus task", excerpt, source: { label: "Invented chat" },
+        textMatch: { field: "content", start: 100 + start, end: 100 + end, excerptStart: 100 } });
+    const text = parts => parts.map(part => part.text).join(""), mark = parts => parts.find(part => part.match).text;
+    const at = value => [excerpt.indexOf(value), excerpt.indexOf(value) + value.length];
+    const inside = search.searchHitPresentation(hit(...at("6 emails")));
+    assert.equal(text(inside.excerpt), "Bindings: 12 Teams, 6 emails in two chains.");
+    assert.equal(mark(inside.excerpt), "6 emails");
+    // Search matched "Bindings: 12 Teams" as displayed; its stored range holds the markers.
+    assert.equal(mark(search.searchHitPresentation(hit(...at("Bindings: **12 Teams"))).excerpt), "Bindings: 12 Teams");
+    assert.equal(mark(search.searchHitPresentation(hit(...at("emails** in `two"))).excerpt), "emails in two");
+    const typed = search.searchHitPresentation(hit(...at("**12")));
+    assert.equal(mark(typed.excerpt), "**12", "A query typed with markers keeps them");
+    assert.equal(text(typed.excerpt), "Bindings: **12 Teams, 6 emails in two chains.");
+    const title = "Ask **Guardian T1** about fetch_blob";
+    const titled = search.searchHitPresentation({ type: "reply", title, excerpt: title, source: { label: "Invented chat" },
+        textMatch: { field: "title", start: 6, end: 17, excerptStart: 0 } });
+    assert.deepEqual(titled.title, [{ text: "Ask ", match: false }, { text: "Guardian T1", match: true }, { text: " about fetch_blob", match: false }]);
+    assert.equal(text(search.searchHitPresentation(hit(...at("6 emails"), "report")).excerpt).includes("**12"), true, "Saved files show their own text");
+    const serialized = new Function("return (" + search.searchHitPresentation.toString() + ")")();
+    assert.deepEqual(serialized(hit(...at("Bindings: **12 Teams"))), search.searchHitPresentation(hit(...at("Bindings: **12 Teams"))));
+});
+
 test("body context stays bounded and grapheme-safe but never truncates a supplied long match", () => {
     const cluster = "\u{1f469}\u200d\u{1f680}", match = "Original matched content ".repeat(20);
     const prefix = cluster.repeat(70), suffix = " e\u0301".repeat(70);

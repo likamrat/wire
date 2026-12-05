@@ -831,6 +831,8 @@ receipts.
   paragraph.
 - Match ranges come from the server and use inert text nodes, preserving original
   graphemes and full visible matches.
+- Message prose reads as the card shows it: the emphasis and code markers Search
+  matches through are not shown, and the highlight stays on the visible words.
 - Title, excerpt and source wrap independently; no clamp hides the actual match.
 - Use original ranges and a single boundary ellipsis where text is omitted.
 - Formats provide disambiguation, not invented metadata.
