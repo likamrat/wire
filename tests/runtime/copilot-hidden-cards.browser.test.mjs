@@ -31,7 +31,7 @@ test("a card hidden in the WIRE panel is withheld from the WIRE agent until it's
     await expect.poll(() => views.at(-1)?.[2]?.hidden).toEqual([]);
     const { interactionId } = await evidence.getInteraction({ record });
 
-    await card.getByRole("button", { name: /^Hide(?: this card)?$/ }).click();
+    await card.getByRole("button", { name: /^Hide(?: this (?:card|interaction))?$/ }).click();
     await expect.poll(() => views.at(-1)?.[2]?.hidden?.length).toBe(1);
     assert.match(views.at(-1)[2].hidden[0], /^card-[a-f0-9]{32}$/);
     assert.ok(views.every(([, , extras]) => !/physician/i.test(JSON.stringify(extras))), "the panel reports references, never card text");
