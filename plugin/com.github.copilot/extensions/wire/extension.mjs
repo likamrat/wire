@@ -73,6 +73,7 @@ const handlers = {
     wire_query: input => evidence.query(input),
     wire_trends: input => evidence.trends(input),
     wire_compare_periods: input => evidence.comparePeriods(input),
+    wire_compare: input => evidence.compareScopes(input),
     wire_collection_status: () => evidence.collectionStatus(),
     wire_find_failures: input => evidence.findFailures(input),
     wire_get_interaction: input => evidence.getInteraction(input),

@@ -1,4 +1,6 @@
-# Reading `wire_compare_periods`
+# Reading comparisons
+
+## `wire_compare_periods`
 
 | Field | Use it for |
 |---|---|
@@ -16,3 +18,16 @@ Wording:
 - "Success rose from 91.1% (113 of 124) to 94.9% (112 of 118), up 3.8 percentage points."
 - Never say "up 4%" for a percentage-point change.
 - When a group appears in only one period, say it was absent, not "dropped to zero", unless WIRE shows zero calls.
+
+## `wire_compare`
+
+| Field | Use it for |
+|---|---|
+| `a`, `b` | Each side's `label`, `period`, `filters`, `totals` (calls, succeeded, failed, success percent), `interactions`, `durationMs` (median and p95) and `topGroups`. |
+| `difference` | `b` minus `a`: calls, failed, `successPoints` (percentage points) and `medianMs`. |
+| `groupBy` | How `topGroups` were broken down: tool, workload or endpoint. |
+| `a.wireView`, `b.wireView` | Each side as WIRE's Analyze page. |
+
+- Name each side by its `label`, then its period, for example "workiq-ask, Nov 5 to Dec 4".
+- The two sides can overlap (the same call can match both); say so when the filters overlap.
+- Durations are per call, start to completion. A missing median means no timed calls on that side.

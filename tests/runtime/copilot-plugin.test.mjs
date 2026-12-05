@@ -325,6 +325,25 @@ test("WIRE's tool results say how WIRE read the question and offer next prompts 
     assert.equal(rejectionOf({ code: "wire_unavailable", message: "down" }), null);
 });
 
+test("WIRE compares any two scopes, each counted by WIRE with its own filters", async () => {
+    const wire = await fakeWire();
+    try {
+        const result = await wire.evidence.compareScopes({ a: { label: "fetch", from: "2026-12-01", to: "2026-12-03", filters: { tools: ["workiq-fetch"] } },
+            b: { label: "ask", days: 3, filters: { tools: ["workiq-ask"] } } });
+        const reads = wire.seen.filter(item => item.url === "/api/snapshot");
+        assert.deepEqual(reads.map(item => item.body.filters), [
+            { scope: "history", tools: ["workiq-fetch"], from: "2026-12-01", to: "2026-12-03" },
+            { scope: "history", tools: ["workiq-ask"], from: "2026-12-01", to: "2026-12-03" },
+        ], "one WIRE read per side, each with its own filters");
+        assert.equal(result.a.totals.failed, 2, "WIRE's own totals");
+        assert.equal(result.difference.successPoints, 0);
+        assert.equal(result.a.wireView, "/analyze?from=2026-12-01&to=2026-12-03&tool=workiq-fetch");
+        await assert.rejects(wire.evidence.compareScopes({ a: { filters: { models: ["x"] } }, b: {} }), { code: "compare_unsupported_dimension" });
+    } finally {
+        await wire.close();
+    }
+});
+
 test("WIRE agent tools retry a read refused while collection updates", async () => {
     const wire = await fakeWire({ conflicts: 1 });
     try {

@@ -575,6 +575,51 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             });
         },
 
+        // Compare: any two scopes side by side. Each side has its own period and WIRE filters; WIRE counts each
+        // side, and the plugin lines them up. Period-only comparisons stay with WIRE's own Compare (comparePeriods).
+        async compareScopes({ a, b, groupBy = "tool" } = {}) {
+            if (!a || !b) throw new WireToolError("invalid_selection", "Give both sides, a and b.");
+            if ([a, b].some(side => side.filters?.models)) {
+                throw new WireToolError("compare_unsupported_dimension", "WIRE has no model filter, so it can't count two models side by side.");
+            }
+            if (!["tool", "workload", "endpoint"].includes(groupBy)) throw new WireToolError("invalid_selection", "Group by tool, workload or endpoint.");
+            const context = timeContext();
+            const hiding = anyHidden();
+            const field = { tool: row => row.tool, workload: row => row.workload, endpoint: row => row.endpoint?.path ?? null }[groupBy];
+            const percentile = (values, share) => values.length ? values[Math.min(values.length - 1, Math.floor(share * values.length))] : null;
+            return withSession(async session => {
+                const side = async input => {
+                    const period = periodFilters(input, { now: now(), timeZone: context.timeZone });
+                    const filters = { ...(input.filters ?? {}), ...period };
+                    const snapshot = await snapshotOf(session, { filters, groupBy });
+                    const hidden = hiddenIds(snapshot);
+                    const rows = (snapshot.analytics?.calls ?? []).filter(row => !hidden.has(row.scenarioId));
+                    const durations = rows.map(row => row.durationMs).filter(Number.isFinite).sort((x, y) => x - y);
+                    const groups = hiding
+                        ? [...rows.reduce((all, row) => all.set(field(row) ?? "Unknown", [...(all.get(field(row) ?? "Unknown") ?? []), row]), new Map())]
+                            .map(([label, list]) => ({ label, ...visibleTotals(list) })).sort((x, y) => y.calls - x.calls)
+                        : (snapshot.analytics?.visibleGroups ?? snapshot.analytics?.groups ?? []).map(groupSummary);
+                    return {
+                        label: input.label ?? null, period: { ...period, timeZone: context.timeZone }, filters: input.filters ?? {},
+                        totals: hiding ? visibleTotals(rows) : totals(snapshot.analytics?.totals),
+                        interactions: new Set(rows.map(row => row.scenarioId)).size,
+                        durationMs: { median: percentile(durations, 0.5), p95: percentile(durations, 0.95) },
+                        topGroups: groups.slice(0, 10),
+                        wireView: views.analyze(filters), wireUrl: `${session.origin}${views.analyze(filters)}`,
+                    };
+                };
+                const sideA = await side(a), sideB = await side(b);
+                const delta = (x, y) => x == null || y == null ? null : Math.round((y - x) * 10) / 10;
+                return {
+                    countUnit: "Work IQ tool calls", groupBy, a: sideA, b: sideB,
+                    difference: { calls: delta(sideA.totals?.calls, sideB.totals?.calls), failed: delta(sideA.totals?.failed, sideB.totals?.failed),
+                        successPoints: delta(sideA.totals?.successPercent, sideB.totals?.successPercent),
+                        medianMs: delta(sideA.durationMs.median, sideB.durationMs.median) },
+                    ...withheld(hiding),
+                };
+            });
+        },
+
         // WIRE's literal, on-device Search: the same matches the Search box shows, with excerpts.
         async search({ query, types, limit = 25 } = {}) {
             if (typeof query !== "string" || !query.trim() || query.length > 500) throw new WireToolError("invalid_query", "Search for 1 to 500 characters of literal text.");

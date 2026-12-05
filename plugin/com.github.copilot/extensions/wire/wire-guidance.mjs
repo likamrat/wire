@@ -88,6 +88,21 @@ const guides = {
         };
     },
 
+    wire_compare(input, result) {
+        const name = (side, fallback) => side.label ?? (Object.entries(side.filters ?? {}).map(([key, value]) => `${key} ${[].concat(value).join(", ")}`).join("; ") || fallback);
+        const { a, b } = result;
+        const worse = (b.totals?.successPercent ?? 100) < (a.totals?.successPercent ?? 100) ? b : a;
+        const tool = worse.filters?.tools?.[0];
+        return {
+            reading: { interpretation: `${name(a, "side A")} (${range(a.period)}) against ${name(b, "side B")} (${range(b.period)}), counted in Work IQ tool calls, ${a.period.timeZone}. Rate differences are in percentage points.`,
+                alternatives: [] },
+            suggestions: take([
+                worse.totals?.failed > 0 && `What failed in ${tool ?? "Work IQ"} from ${label(worse.period.from)} to ${label(worse.period.to)}?`,
+                `How did my Work IQ problems trend from ${label(a.period.from < b.period.from ? a.period.from : b.period.from)} to ${label(a.period.to > b.period.to ? a.period.to : b.period.to)}?`,
+            ]),
+        };
+    },
+
     wire_get_interaction(input, result) {
         const day = DAY.test(result.recordedAt?.slice(0, 10) ?? "") ? dayOf(result.recordedAt, result.timeZone) : null;
         const tools = [...new Set((result.calls ?? []).map(call => call.tool).filter(Boolean))];
@@ -110,6 +125,8 @@ const guides = {
 const REJECTIONS = {
     interaction_hidden: [],
     compare_needs_wire: ["Compare only GitHub Copilot activity", "Open Compare in WIRE"],
+    compare_unsupported_dimension: ["See how each response model's interactions changed over time with WIRE Trends' models measure (wire_trends, measures [\"models\"])",
+        "Compare the tools or services those requests used with wire_compare"],
     interaction_not_found: ["Find it by its date with wire_find_failures, or by words from it with wire_search"],
     call_not_found: ["Read the whole interaction with wire_get_interaction"],
     draft_exists: ["Add to that draft by its id"],

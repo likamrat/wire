@@ -647,6 +647,388 @@
             "skipPermission": true
         },
         {
+            "name": "wire_compare",
+            "title": "Compare any two scopes in WIRE",
+            "description": "Load the wire-compare skill first. Compare any two scopes of recorded Work IQ activity side by side: each side has its own period and its own WIRE filters (tools, services, operations, outcomes, sources, surfaces, chat states, prompt authors). WIRE counts each side; the result gives each side's calls, success rate, failures, interactions, median and p95 duration and top groups, and the difference (rates in percentage points). Use for tool vs tool, service vs service, Human vs Agent prompts, app vs CLI, or the same scope in two periods with different filters. For two periods over the same filters, wire_compare_periods uses WIRE's own Compare page. Read-only.",
+            "parameters": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                    "a",
+                    "b"
+                ],
+                "properties": {
+                    "a": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                            "label": {
+                                "type": "string",
+                                "maxLength": 100,
+                                "description": "How to name this side in the answer, for example 'workiq-ask' or 'Human prompts'."
+                            },
+                            "days": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 366,
+                                "description": "Last N days including today. Ignored when from or to is given."
+                            },
+                            "from": {
+                                "type": "string",
+                                "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                                "description": "First local date, YYYY-MM-DD."
+                            },
+                            "to": {
+                                "type": "string",
+                                "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                                "description": "Last local date, YYYY-MM-DD."
+                            },
+                            "filters": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "description": "WIRE's own Analyze filters for this side.",
+                                "properties": {
+                                    "sources": {
+                                        "type": "array",
+                                        "maxItems": 50,
+                                        "uniqueItems": true,
+                                        "items": {
+                                            "enum": [
+                                                "github-copilot",
+                                                "microsoft-365-chat",
+                                                "microsoft-365-cowork"
+                                            ]
+                                        },
+                                        "description": "Where the activity was recorded."
+                                    },
+                                    "origins": {
+                                        "type": "array",
+                                        "maxItems": 50,
+                                        "uniqueItems": true,
+                                        "items": {
+                                            "enum": [
+                                                "app",
+                                                "cli-windows",
+                                                "cli-wsl"
+                                            ]
+                                        },
+                                        "description": "GitHub Copilot surface: the app, CLI on Windows, CLI in WSL."
+                                    },
+                                    "chatStates": {
+                                        "type": "array",
+                                        "maxItems": 50,
+                                        "uniqueItems": true,
+                                        "items": {
+                                            "enum": [
+                                                "active",
+                                                "archived",
+                                                "deleted"
+                                            ]
+                                        },
+                                        "description": "Chat state."
+                                    },
+                                    "tools": {
+                                        "type": "array",
+                                        "maxItems": 50,
+                                        "uniqueItems": true,
+                                        "items": {
+                                            "type": "string",
+                                            "maxLength": 300
+                                        },
+                                        "description": "Work IQ tools, for example workiq-fetch, workiq-ask."
+                                    },
+                                    "workloads": {
+                                        "type": "array",
+                                        "maxItems": 50,
+                                        "uniqueItems": true,
+                                        "items": {
+                                            "enum": [
+                                                "Mail",
+                                                "Calendar",
+                                                "Files",
+                                                "Teams",
+                                                "People",
+                                                "Tasks",
+                                                "Notes",
+                                                "Directory",
+                                                "Search",
+                                                "Discovery",
+                                                "Multiple workloads",
+                                                "Platform metadata",
+                                                "Unknown"
+                                            ]
+                                        },
+                                        "description": "Microsoft 365 services as WIRE names them."
+                                    },
+                                    "endpoints": {
+                                        "type": "array",
+                                        "maxItems": 50,
+                                        "uniqueItems": true,
+                                        "items": {
+                                            "type": "string",
+                                            "maxLength": 300
+                                        },
+                                        "description": "Requested operation paths, for example /me/messages."
+                                    },
+                                    "outcomes": {
+                                        "type": "array",
+                                        "maxItems": 50,
+                                        "uniqueItems": true,
+                                        "items": {
+                                            "enum": [
+                                                "success",
+                                                "failure",
+                                                "unknown",
+                                                "partial",
+                                                "other",
+                                                "transport"
+                                            ]
+                                        },
+                                        "description": "Recorded result."
+                                    },
+                                    "promptAuthors": {
+                                        "type": "array",
+                                        "minItems": 1,
+                                        "maxItems": 3,
+                                        "uniqueItems": true,
+                                        "items": {
+                                            "enum": [
+                                                "user",
+                                                "agent",
+                                                "unknown"
+                                            ]
+                                        },
+                                        "description": "Who wrote the prompt."
+                                    },
+                                    "projectIds": {
+                                        "type": "array",
+                                        "maxItems": 50,
+                                        "uniqueItems": true,
+                                        "items": {
+                                            "type": [
+                                                "string",
+                                                "null"
+                                            ],
+                                            "maxLength": 300
+                                        },
+                                        "description": "Project IDs; null means no project."
+                                    },
+                                    "sourceSessionIds": {
+                                        "type": "array",
+                                        "maxItems": 50,
+                                        "uniqueItems": true,
+                                        "items": {
+                                            "type": "string",
+                                            "maxLength": 300
+                                        },
+                                        "description": "Specific chat IDs."
+                                    },
+                                    "models": {
+                                        "type": "array",
+                                        "maxItems": 10,
+                                        "items": {
+                                            "type": "string",
+                                            "maxLength": 200
+                                        },
+                                        "description": "Response models. WIRE can't filter by model; asking returns a rejection with what WIRE can do instead."
+                                    }
+                                }
+                            }
+                        },
+                        "description": "The first side (the baseline)."
+                    },
+                    "b": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                            "label": {
+                                "type": "string",
+                                "maxLength": 100,
+                                "description": "How to name this side in the answer, for example 'workiq-ask' or 'Human prompts'."
+                            },
+                            "days": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 366,
+                                "description": "Last N days including today. Ignored when from or to is given."
+                            },
+                            "from": {
+                                "type": "string",
+                                "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                                "description": "First local date, YYYY-MM-DD."
+                            },
+                            "to": {
+                                "type": "string",
+                                "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                                "description": "Last local date, YYYY-MM-DD."
+                            },
+                            "filters": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "description": "WIRE's own Analyze filters for this side.",
+                                "properties": {
+                                    "sources": {
+                                        "type": "array",
+                                        "maxItems": 50,
+                                        "uniqueItems": true,
+                                        "items": {
+                                            "enum": [
+                                                "github-copilot",
+                                                "microsoft-365-chat",
+                                                "microsoft-365-cowork"
+                                            ]
+                                        },
+                                        "description": "Where the activity was recorded."
+                                    },
+                                    "origins": {
+                                        "type": "array",
+                                        "maxItems": 50,
+                                        "uniqueItems": true,
+                                        "items": {
+                                            "enum": [
+                                                "app",
+                                                "cli-windows",
+                                                "cli-wsl"
+                                            ]
+                                        },
+                                        "description": "GitHub Copilot surface: the app, CLI on Windows, CLI in WSL."
+                                    },
+                                    "chatStates": {
+                                        "type": "array",
+                                        "maxItems": 50,
+                                        "uniqueItems": true,
+                                        "items": {
+                                            "enum": [
+                                                "active",
+                                                "archived",
+                                                "deleted"
+                                            ]
+                                        },
+                                        "description": "Chat state."
+                                    },
+                                    "tools": {
+                                        "type": "array",
+                                        "maxItems": 50,
+                                        "uniqueItems": true,
+                                        "items": {
+                                            "type": "string",
+                                            "maxLength": 300
+                                        },
+                                        "description": "Work IQ tools, for example workiq-fetch, workiq-ask."
+                                    },
+                                    "workloads": {
+                                        "type": "array",
+                                        "maxItems": 50,
+                                        "uniqueItems": true,
+                                        "items": {
+                                            "enum": [
+                                                "Mail",
+                                                "Calendar",
+                                                "Files",
+                                                "Teams",
+                                                "People",
+                                                "Tasks",
+                                                "Notes",
+                                                "Directory",
+                                                "Search",
+                                                "Discovery",
+                                                "Multiple workloads",
+                                                "Platform metadata",
+                                                "Unknown"
+                                            ]
+                                        },
+                                        "description": "Microsoft 365 services as WIRE names them."
+                                    },
+                                    "endpoints": {
+                                        "type": "array",
+                                        "maxItems": 50,
+                                        "uniqueItems": true,
+                                        "items": {
+                                            "type": "string",
+                                            "maxLength": 300
+                                        },
+                                        "description": "Requested operation paths, for example /me/messages."
+                                    },
+                                    "outcomes": {
+                                        "type": "array",
+                                        "maxItems": 50,
+                                        "uniqueItems": true,
+                                        "items": {
+                                            "enum": [
+                                                "success",
+                                                "failure",
+                                                "unknown",
+                                                "partial",
+                                                "other",
+                                                "transport"
+                                            ]
+                                        },
+                                        "description": "Recorded result."
+                                    },
+                                    "promptAuthors": {
+                                        "type": "array",
+                                        "minItems": 1,
+                                        "maxItems": 3,
+                                        "uniqueItems": true,
+                                        "items": {
+                                            "enum": [
+                                                "user",
+                                                "agent",
+                                                "unknown"
+                                            ]
+                                        },
+                                        "description": "Who wrote the prompt."
+                                    },
+                                    "projectIds": {
+                                        "type": "array",
+                                        "maxItems": 50,
+                                        "uniqueItems": true,
+                                        "items": {
+                                            "type": [
+                                                "string",
+                                                "null"
+                                            ],
+                                            "maxLength": 300
+                                        },
+                                        "description": "Project IDs; null means no project."
+                                    },
+                                    "sourceSessionIds": {
+                                        "type": "array",
+                                        "maxItems": 50,
+                                        "uniqueItems": true,
+                                        "items": {
+                                            "type": "string",
+                                            "maxLength": 300
+                                        },
+                                        "description": "Specific chat IDs."
+                                    },
+                                    "models": {
+                                        "type": "array",
+                                        "maxItems": 10,
+                                        "items": {
+                                            "type": "string",
+                                            "maxLength": 200
+                                        },
+                                        "description": "Response models. WIRE can't filter by model; asking returns a rejection with what WIRE can do instead."
+                                    }
+                                }
+                            }
+                        },
+                        "description": "The second side."
+                    },
+                    "groupBy": {
+                        "enum": [
+                            "tool",
+                            "workload",
+                            "endpoint"
+                        ],
+                        "description": "How to break each side down. Default: tool."
+                    }
+                }
+            },
+            "skipPermission": true
+        },
+        {
             "name": "wire_collection_status",
             "title": "Check WIRE collection",
             "description": "Load the wire-collection skill first. Check whether WIRE is collecting: state, last check, last new activity, the window checked and any recorded collection failure. Use when results look empty, stale or incomplete. Read-only.",
