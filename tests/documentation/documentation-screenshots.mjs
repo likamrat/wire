@@ -283,9 +283,9 @@ test("capture documentation through the normal renderer with isolated light-them
             hover: { target: failedLabel, tooltip: "4 of 20 tool calls" } });
         await page.setViewportSize({ width: 1600, height: 1000 });
         const card = page.locator("#activityList article").filter({ hasText: "jordan@example.invalid" });
-        // The row opens the reader on its failed call.
-        const outcome = card.getByRole("link", { name: /^Open interaction: .*Opens on its failed call$/ });
-        await outcome.click();
+        // A plain click on the row opens the reader on its failed call.
+        await expect(card.getByRole("link", { name: /^Open interaction: .*Opens on its failed call$/ })).toHaveCount(1);
+        await card.locator(".card-glance-when").click();
         await expect(page.locator("#contextSidebar")).toBeVisible();
         await expect(page.locator("#contextSidebar")).toContainText("Request timed out");
         const expanded = page.locator('#requestContent [data-reader-section=prompt] .prompt-preview-toggle[aria-expanded=true]');
