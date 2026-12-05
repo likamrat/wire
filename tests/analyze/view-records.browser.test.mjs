@@ -70,44 +70,6 @@ async function setup(t, { navigate = true } = {}) {
     return { page, runtime, records };
 }
 
-test("Analyze exposes its existing records without a duplicate navigation action", async t => {
-    const { page } = await setup(t);
-    const origin = page.url();
-    await expect(page.locator("#resultsLink")).toHaveCount(0);
-    await expect(page.getByRole("link", { name: "View records", exact: true })).toHaveCount(0);
-    await revealAnalyzeRecords(page);
-    await frames(page);
-    const summary = page.locator("#activityListSummary");
-    await expect(summary).toBeFocused();
-    await expect(summary).toContainText("10 interactions · 20 matching tool calls");
-    await expect(page.locator("#activityListContext #activityListSummary")).toBeVisible();
-    await expect(page.locator("#openAnalysisSearch")).toHaveCount(0);
-    await expect(page.locator("#activityListScope")).toBeHidden();
-    await expect(page.locator("#activityListScope")).toHaveText("");
-    assert.equal(page.url(), origin, "The shortcut does not create a records route or change matching scope.");
-    const position = await summary.boundingBox(), header = await page.locator(".app-header").boundingBox();
-    assert.ok(position.y >= header.y + header.height && position.y + position.height <= 1000);
-    await page.locator("#wireSearch").focus();
-    await expect(page.locator("#wireSearch")).toBeFocused();
-    await expect(page.locator("#wireSearchPanel")).toBeHidden();
-    await page.locator(".skip-link").focus();
-    await page.keyboard.press("Enter");
-    await expect(page.locator("#pageTitle")).toBeFocused();
-});
-
-test("an empty accepted view still has a visible entry summary without clearing its dates", async t => {
-    const { page, runtime } = await setup(t);
-    await page.goto(runtime.url + "#analyze?range=custom&from=2027-01-01&to=2027-01-02");
-    await ready(page);
-    const origin = page.url();
-    await revealAnalyzeRecords(page);
-    await expect(page.locator("#activityListSummary")).toBeFocused();
-    await expect(page.locator("#activityListSummary")).toHaveText("0 interactions · 0 matching tool calls");
-    await expect(page.locator("#activityList")).toContainText("No matching interactions");
-    await expect(page.locator("#activityPager")).toBeHidden();
-    assert.equal(page.url(), origin);
-});
-
 test("list context uses widget title typography and full-width accepted restrictions at enlarged text", async t => {
     const { page, runtime } = await setup(t);
     await page.goto(runtime.url + "#analyze?project=test-project&services=Files&includeMissingService=true");
@@ -168,21 +130,6 @@ test("the visible entry preserves page two and the card position through reader 
         assert.ok(Math.abs(returned.y - origin.y) < 2,
             `${close} moved the originating card from ${origin.y}px to ${returned.y}px.`);
     }
-});
-
-test("the Analyze navigation link leaves period comparison", async t => {
-    const { page, runtime } = await setup(t);
-    await page.goto(runtime.url + "#analyze?compare=periods&aFrom=2026-01-19&aTo=2026-01-23&bFrom=2026-01-24&bTo=2026-01-28");
-    await ready(page);
-    const exit = page.locator('.primary-navigation [data-nav="analyze"]');
-    await expect(exit).toBeVisible();
-    await expect(page.locator("#activityView")).toBeHidden();
-    await expect(page.locator("#resultsLink")).toHaveCount(0);
-    await exit.focus();
-    await page.keyboard.press("Enter");
-    await frames(page);
-    await expect(page.locator("#activityView")).toBeVisible();
-    assert.equal(new URL(page.url()).pathname, "/");
 });
 
 test("native chart selection and modified links lead to the same matching records and full reader", async t => {

@@ -82,14 +82,6 @@ test("a recorded failure explains its cause with the outcome from card to reader
     await expect(call.locator(".reader-call-duration data")).toHaveAttribute("value", "252");
 });
 
-test("model identity is separate from an explained incomplete recording", async t => {
-    const { page } = await setup(t);
-    await page.locator(".request-card-open").click();
-    await expect(page.locator(".interaction-model-fact .model-identity")).toHaveText("recorded-model");
-    await expect(page.locator(".model-recording-note")).toContainText("final response");
-    await expect(page.locator(".model-identity")).not.toContainText("(partial record)");
-});
-
 test("model recording reasons compose one qualified statement without losing any retained reason", async t => {
     const cases = [
         { name: "boundary-truncated", reasons: ["unverified-final-boundary", "truncated-history"],

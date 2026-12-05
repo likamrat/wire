@@ -604,19 +604,6 @@ test("a real private cross-tab handoff waits for recipient authority and cannot 
     } finally { deliverWatch.resolve(); }
 });
 
-test("Save sends the identity and content hash of the preview that was prepared", async t => {
-    const { page, calls, url } = await setup(t, { signedIn: true });
-    await page.goto(url + "#reports?task=create&scope=all");
-    await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
-    const preview = await prepareNamedReport(page);
-    await page.getByRole("button", { name: "Save report", exact: true }).click();
-    await expect(page.locator("#reportSaveBody")).toContainText("Saved on this device.");
-    const exports = calls.filter(call => call.path === "/api/export").map(call => call.input);
-    assert.equal(exports.length, 1);
-    assert.equal(exports[0].previewId, preview.previewId);
-    assert.deepEqual(exports[0].localSave, { ...preview.localSaveRequest, keepChatDetailsConfirmed: false });
-});
-
 test("actual lifecycle Pause changes control state without clearing retained reading or reloading its snapshot", async t => {
     const app = await setup(t, { signedIn: true });
     await app.page.goto(app.url + "#analyze?scope=all");

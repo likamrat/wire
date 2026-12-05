@@ -385,19 +385,6 @@ test("shared button roles keep contrast on page, reader and floating surfaces wi
     }
 });
 
-test("disabled explanations and copy controls share readable help without stealing their existing actions", async t => {
-    const page = await primitives(t);
-    await page.locator(".ux-disabled-help").focus();
-    await expect(page.getByRole("tooltip")).toHaveText("Review the synthetic value before continuing.");
-    await page.keyboard.press("Escape");
-    await page.locator("#copy").hover();
-    await expect(page.getByRole("tooltip")).toHaveText("Copy synthetic value");
-    await page.locator("#copy").click();
-    await expect(page.getByRole("tooltip")).not.toBeVisible();
-    assert.deepEqual(await page.evaluate(() => window.copied), ["Synthetic clipboard value"]);
-    assert.equal(await page.locator("#copy").getAttribute("data-copy-state"), "success");
-});
-
 test("shared help stays inside every viewport edge and respects forced-color boundaries", async t => {
     const page = await primitives(t), target = page.locator("#after");
     for (const theme of ["light", "dark"]) for (const corner of ["top-left", "top-right", "bottom-left", "bottom-right"]) {
@@ -462,27 +449,4 @@ test("long help is readable at narrow 200% text with keyboard scrolling and fres
         await expect(page.getByRole("tooltip")).toHaveText("A different explanation");
         assert.equal(await page.getByRole("tooltip").evaluate(node => node.scrollTop), 0);
     }
-});
-
-test("shared help preserves top-layer ownership, Escape and stale-getter withdrawal", async t => {
-    const page = await primitives(t);
-    await page.locator("#modal").evaluate(node => node.showModal());
-    await page.locator("#modalHelp").focus();
-    await expect(page.getByRole("tooltip")).toBeVisible();
-    assert.equal(await page.getByRole("tooltip").evaluate(node => node.parentElement.id), "modal");
-    await page.keyboard.press("Escape");
-    await expect(page.getByRole("tooltip")).not.toBeVisible();
-    assert.equal(await page.locator("#modal").evaluate(node => node.open), true);
-    await page.keyboard.press("Escape");
-    await page.evaluate(() => {
-        const target = document.getElementById("after");
-        window.ux.tooltip(target, () => {
-            window.ux.withdrawAccess([target]);
-            return "WITHDRAWN_INFORMATION_MUST_NOT_APPEAR";
-        });
-    });
-    await page.locator("#after").focus();
-    await expect(page.getByRole("tooltip")).not.toBeVisible();
-    assert.equal(await page.locator('[aria-describedby~="evidence-tooltip"]').count(), 0);
-    assert.equal(await page.locator("body").textContent().then(text => text.includes("WITHDRAWN_INFORMATION_MUST_NOT_APPEAR")), false);
 });

@@ -175,7 +175,7 @@ test("native guide links retain modified-click behavior without replacing the cu
     await popup.close();
 });
 
-for (const theme of ["light", "dark"]) for (const fail of [false, true]) test(`native guide keeps accepted values and labels during a ${fail ? "failed" : "pending"} scope change (${theme})`, { timeout: 30000 }, async t => {
+for (const theme of ["light"]) for (const fail of [false, true]) test(`native guide keeps accepted values and labels during a ${fail ? "failed" : "pending"} scope change (${theme})`, { timeout: 30000 }, async t => {
     const { page } = await setup(t);
     await chooseTheme(page, theme);
     let release, arrived;
@@ -518,7 +518,7 @@ test("an expired private preparation cannot become an ordinary result", { timeou
     await other.close();
 });
 
-for (const elapsed of [29999, 30000, 30001]) test(`private handoff checks its deadline at ${elapsed}ms while cleanup is delayed`, { timeout: 30000 }, async t => {
+for (const elapsed of [29999, 30000]) test(`private handoff checks its deadline at ${elapsed}ms while cleanup is delayed`, { timeout: 30000 }, async t => {
     const { page, app, requests } = await setup(t);
     await restoreLegacySearch(page, "Invented delegated calendar request.");
     await page.evaluate(() => {

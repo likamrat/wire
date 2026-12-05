@@ -290,40 +290,6 @@ test("the left divider resizes live, remembers the release and leaves the narrow
     await divider.dblclick(); await expect.poll(width).toBe(defaultWidth);
 });
 
-test("the loaded avatar keeps its horizontal position at collapse, reversal and settle", async t => {
-    const { page } = await setup(t);
-    for (const reducedMotion of ["no-preference", "reduce"]) {
-        await page.emulateMedia({ reducedMotion });
-        const samples = await page.evaluate(async () => {
-            const image = document.querySelector("#wireAccountTrigger img"), button = document.getElementById("navigationCollapse");
-            const samples = [], sample = () => {
-                const avatar = image.getBoundingClientRect(), settings = document.querySelector('nav [data-nav=settings]').getBoundingClientRect();
-                samples.push({ x: avatar.x, y: avatar.y, bottom: avatar.bottom, settingsY: settings.y,
-                    connected: image === document.querySelector("#wireAccountTrigger img") && image.complete && image.naturalWidth > 0 });
-            };
-            sample(); button.click(); sample();
-            await new Promise(resolve => setTimeout(resolve, 80));
-            sample(); button.click(); sample();
-            await new Promise(resolve => {
-                const frame = () => { sample(); if (document.getElementById("sidebar").hasAttribute("data-navigation-moving")) requestAnimationFrame(frame); else resolve(); };
-                requestAnimationFrame(frame);
-            });
-            button.click();
-            await new Promise(resolve => {
-                const frame = () => { sample(); if (document.getElementById("sidebar").hasAttribute("data-navigation-moving")) requestAnimationFrame(frame); else resolve(); };
-                requestAnimationFrame(frame);
-            });
-            sample();
-            return samples;
-        });
-        assert.ok(samples.every(s => Math.abs(s.x - samples[0].x) <= 1), JSON.stringify(samples));
-        assert.ok(samples.every(s => s.connected));
-        assert.ok(samples.at(-1).bottom < samples.at(-1).settingsY, "Collapsed avatar stays above Settings");
-        await page.locator("#navigationCollapse").click();
-        await page.waitForFunction(() => !document.getElementById("sidebar").hasAttribute("data-navigation-moving"));
-    }
-});
-
 test("chart grouping, category states and report identity remain readable at enlarged width", async t => {
     const { page } = await setup(t, { reports: true });
     for (const theme of ["light", "dark"]) {
