@@ -1765,7 +1765,9 @@ How dates apply:
 This is logical and filesystem deletion, not forensic erasure or an undoable
 backup.
 
-Only hash-based suppression of the confirmed identities and events remains.
+Only hash-based suppression of the confirmed identities and events remains,
+in the live state; recovery copies keep the deletion epoch, not a second copy
+of those markers.
 Polling, rotation, restart and later results can't automatically reimport them.
 Genuinely new calls stay collectible; previously unread history wasn't part of
 the confirmed set.
@@ -1778,9 +1780,10 @@ guess.
 | --- | --- |
 | Files / total bytes | 20,000 / 2 GiB |
 | One file | 16 MiB |
-| Unique records / compact metadata | 64 MiB / 32 MiB |
+| Unique records / other compact metadata | 64 MiB / 32 MiB |
 
-Exceeding a bound refuses before anything changes.
+Collector checkpoints are read one chat at a time, so their events don't count
+toward the compact metadata budget. Exceeding a bound refuses before anything changes.
 
 Saved-artifact deletion has its own [scope and recovery contract](report-contract.md#saved-artifact-deletion);
 activity permission isn't artifact mutation permission.
