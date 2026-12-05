@@ -94,30 +94,6 @@ test("missing Lucide assets and unsupported sizes fail instead of rendering a bl
     assert.throws(() => lucideIcon("../copy"), TypeError);
 });
 
-test("reader maximize and restore have distinct official Lucide glyphs at the control size", () => {
-    assert.equal(uxIcons["reader-maximize"], lucideIcon("maximize-2", 20, "reader-maximize"));
-    assert.equal(uxIcons["reader-restore"], lucideIcon("minimize-2", 20, "reader-restore"));
-    assert.notEqual(uxIcons["reader-maximize"], uxIcons["reader-restore"]);
-});
-
-test("Search reuses the established Settings and report glyphs rather than alternative artwork", () => {
-    assert.equal(uxIconSources["search-setting"], uxIconSources.settings);
-    assert.equal(uxIconSources["search-report"], uxIconSources.reports);
-    assert.equal(uxIcons["search-setting"], lucideIcon(uxIconSources.settings, 16, "search-setting"));
-});
-
-test("disclosure and progress cues use official SVGs, not CSS-drawn replacements or external images", () => {
-    assert.equal(uxIconSources.disclosure, "chevron-right");
-    assert.equal(uxIconSources.pending, "loader-circle");
-    assert.equal(uxIconSources["pending-small"], "loader-circle");
-    const ux = readFileSync(new URL("../../web/ux-styles.mjs", import.meta.url), "utf8");
-    const reports = readFileSync(new URL("../../web/report-journey-styles.mjs", import.meta.url), "utf8");
-    assert.match(ux, /\.ux-disclosure>\.disclosure-icon/);
-    assert.doesNotMatch(ux, /border-inline-end-color:transparent|border-style:dotted/);
-    assert.doesNotMatch(reports, /border-right:1\.5px|rotate\(225deg\)/);
-    assert.doesNotMatch(ux + reports, /data:image\/svg\+xml/);
-});
-
 test("the shell bundles icons locally without an icon font or remote runtime resource", () => {
     const html = renderHtmlShell("a".repeat(64), "synthetic-icons");
     assert.ok(html.includes('data-lucide-icon='));

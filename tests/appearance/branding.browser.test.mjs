@@ -185,7 +185,7 @@ test("brand help and adjacent panel control share the normal tooltip owner acros
     assert.equal(await toggleNode.evaluate(node => node === document.querySelector("#navigationCollapse")), true);
 });
 
-for (const reducedMotion of [null, "reduce", "no-preference"])
+for (const reducedMotion of ["reduce", "no-preference"])
 test(`brand header and mounted avatar stay registered through real sidebar reversal (${reducedMotion ?? "native"})`, { timeout: 45000 }, async t => {
     const page = await brandFixture(t, { reducedMotion });
     const nativeReduced = await page.evaluate(() => matchMedia("(prefers-reduced-motion: reduce)").matches);

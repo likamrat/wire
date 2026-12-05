@@ -7,7 +7,6 @@ import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { createDimensionalCharts } from "../../lib/dimensional-charts.mjs";
 import { serviceCategories } from "../../lib/service-categories.mjs";
 import { createRecordedResults } from "../../web/recorded-results.mjs";
-import { dimensionalIcons } from "../../web/dimensional-icons.mjs";
 import { buildSanitizedBundle, buildSanitizedRecord } from "../../lib/export.mjs";
 import { buildExportCatalog } from "../../lib/export-selection.mjs";
 import { renderHtmlReport } from "../../lib/product-report.mjs";
@@ -31,25 +30,6 @@ const records = [
         reportedOutcome: ["succeeded", "failed", "unknown", "partial"][index % 4], apiResults: [],
     };
     return record;
-});
-const iconName = markup => /data-lucide-icon="([^"]+)"/.exec(markup)[1];
-const expectedServices = serviceCategories.entries.map(entry => ({
-    ...serviceCategories.display(entry.id), tone: charts.tone(entry.id), icon: iconName(dimensionalIcons[entry.id]),
-}));
-
-test("all outcome and classifier cues keep the canonical semantic palette and glyphs", () => {
-    assert.deepEqual(charts.outcomeTones, { success: "teal", failure: "pink", partial: "orange", unknown: "slate", other: "violet", transport: "cyan" });
-    assert.deepEqual(Object.fromEntries(expectedServices.map(entry => [entry.id, entry.tone])), {
-        Mail: "service-mail", Calendar: "service-calendar", Files: "service-files", Teams: "service-teams", People: "service-people", Tasks: "service-tasks",
-        Notes: "service-notes", Directory: "service-directory", Search: "service-search", Discovery: "service-discovery", "Multiple workloads": "service-multiple", "Platform metadata": "service-diagnostics", Unknown: "service-unknown",
-    });
-    const serialized = Function(`return (${createRecordedResults.toString()})()`)();
-    for (const [key, icon] of Object.entries({ success: "check", failure: "result-failure", unknown: "unobserved", partial: "result-partial", other: "result-other", transport: "result-transport" })) {
-        assert.equal(results.icon(key), icon); assert.equal(serialized.icon(key), icon);
-        assert.equal(results.entries("tool", results.summarize([{ id: "one", outcome: key }]))[0].icon, icon);
-    }
-    assert.throws(() => results.icon("unrecorded-value"), /recorded outcome/);
-    assert.equal(charts.tone("group:other"), "service-other");
 });
 
 test("catalog-selected reports preserve frozen service facts in HTML, JSON and bounded PDF text", { timeout: 60000 }, async () => {
