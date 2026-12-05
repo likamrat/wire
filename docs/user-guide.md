@@ -189,6 +189,18 @@ For a request with failed calls, the reader shows:
   often that tool failed the same way across everything WIRE kept. For example:
   "Of the workiq-ask calls WIRE kept since Sep 8, 9.3% (5 of 54) timed out, in
   3 requests from Nov 9 to Dec 3." These are counts, not a diagnosis.
+- Up to three more counted lines, each only when WIRE has the fact:
+  - **Later in this chat**: whether a later call to the same tool and operation
+    in that chat completed, and how soon. For example: "100% (3 of 3) of the
+    later workiq-fetch calls to /chats/{id}/messages completed; the first came
+    4 minutes after these, on the same path."
+  - **Arguments**: how the failed call's argument and field names compare with
+    the completed calls to the same operation that WIRE kept. Values are never
+    compared. For example: "None of the 10 completed workiq-fetch calls to
+    /chats/{id}/messages WIRE kept since Sep 8 asked for attachments in
+    $select; these did."
+  - **Timing**, for a timeout: how many calls of the same tool ran longer and
+    still completed. WIRE doesn't record the deadline itself.
 
 If WIRE doesn't recognize an error, it keeps Work IQ's words. If Copilot
 couldn't deliver the call to Work IQ, for example because the connector

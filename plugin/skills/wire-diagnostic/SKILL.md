@@ -24,8 +24,13 @@ Read [wire-facts.md](references/wire-facts.md). `failureFacts` on the interactio
 - how many of the request's calls completed;
 - the recorded reason: message (verbatim), code, HTTP status, MCP error;
 - how the same tool did in this request;
-- how often the same kind of failure recurs across retained calls, with dates (absent while some activity is hidden);
+- how often the same kind of failure recurs across retained calls, with dates;
+- whether a later call to the same tool and operation in that chat completed, and how soon;
+- for a call with an operation, which argument or field names only the failed calls used, compared with completed calls to that operation;
+- for a timeout, how many calls of the same tool ran longer and still completed;
 - where the evidence stops.
+
+History counts (recurrence, later calls, arguments, timing) are absent while some activity is hidden.
 
 These are the facts the card and the calls reader show. Restate them in the same numbers; don't recount them. **Never contradict a recorded fact silently**: if your reading differs, say what you counted and why.
 
@@ -35,7 +40,7 @@ Stop at WIRE's facts when they answer the question. Call more tools only to test
 
 - **Same operation elsewhere:** `wire_compare_call` (one call). If the operation usually succeeds, the difference is the item, access, input, size or timing.
 - **A cluster in time:** `wire_find_failures` with a narrow `from`/`to`.
-- **The request's wording:** `wire_get_prompt_text`, only when the cause may be in what was asked. Say why first; Copilot asks the user's permission.
+- **The request's wording or argument values:** `wire_get_prompt_text`, only when the cause may be in what was asked. WIRE compares argument names, not values. Say why first; Copilot asks the user's permission.
 
 Use [failure-reasons.md](references/failure-reasons.md) for what each recorded reason usually means.
 
@@ -46,7 +51,7 @@ Use [failure-reasons.md](references/failure-reasons.md) for what each recorded r
 3. **What to do next:** one to three concrete steps.
 4. **What the evidence can't tell:** for example, WIRE records the Work IQ call, not the Microsoft Graph traffic behind it.
 
-If you found something countable that WIRE doesn't show, such as a time cluster or a recovery later in the chat, say so plainly.
+If you found something countable that WIRE doesn't show, such as a time cluster, a difference in argument values or a recovery by another route, say so plainly.
 
 Present with `wire-visualize`: percentage first, then the count in parentheses. Each call's `evidenceUrl` holds the `/request?record=…` view for the WIRE canvas.
 

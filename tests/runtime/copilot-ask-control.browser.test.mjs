@@ -221,6 +221,11 @@ test("the WIRE agent gets the card's own Problem sentences, word for word", { ti
     // The agent's sentences are WIRE's sentences: one formatter, no copy that can drift.
     assert.equal(facts.shown.completion, run);
     assert.deepEqual(facts.shown.failures.map(entry => entry.sentences.join(" ")).filter(Boolean).sort(), shownInWire.map(text => text.trim()).sort());
+    const ids = ["slow-search", "slow-ask", "proxy"];
+    const insightsInWire = await page.locator(ids.map(id => `[data-tool-call-id="${id}"] .reader-failure-insight`).join(",")).allTextContents();
+    assert.ok(insightsInWire.length > 0);
+    assert.deepEqual(facts.shown.failures.filter(entry => entry.toolCallIds.some(id => ids.includes(id)))
+        .flatMap(entry => entry.insights.map(({ lead, text }) => `${lead}: ${text}`)).sort(), insightsInWire.map(text => text.trim()).sort());
     // Each wording, with its verb: a recurring share, "The one other …" and "None of the other N …".
     const all = shownInWire.join("\n");
     assert.match(run, /^Tool calls completed in this request: 25% \(1 of 4\)\.$/);

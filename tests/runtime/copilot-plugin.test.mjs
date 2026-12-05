@@ -277,7 +277,8 @@ test("interactions hidden in WIRE never reach the agent, and no count lets anyon
         const elsewhere = await wire.evidence.findFailures({ days: 7 });
         assert.equal(elsewhere.hidden.some, true);
         assert.equal(elsewhere.totals.failed, 2);
-        assert.equal((await wire.evidence.getInteraction({ interactionId: "s-2" })).failureFacts.failures[0].recurrence, null, "history counts are withheld");
+        const withheld = (await wire.evidence.getInteraction({ interactionId: "s-2" })).failureFacts.failures[0];
+        assert.deepEqual([withheld.recurrence, withheld.laterInChat, withheld.arguments, withheld.durations], [null, null, null, null], "history counts are withheld");
         // WIRE couldn't read its hidden cards: like WIRE, every card counts as hidden.
         state = { refs: new Set(), unknown: true };
         await assert.rejects(wire.evidence.getInteraction({ interactionId: "s-1" }), { code: "interaction_hidden" });

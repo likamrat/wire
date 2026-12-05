@@ -8096,16 +8096,26 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             // The same sentences the WIRE agent reads, once per failure group, on its first call in this reader,
             // whether the call's own failure or its returned entries explain it.
             const group = row?.outcome === "failure" ? factsGroup(tool) : null;
-            const facts = group && factsOwners.get(group) === tool ? results.failureFacts(scenario.failureFacts, group.toolCallIds,
-                { day: value => new Intl.DateTimeFormat(timeContext.locale,
-                    { timeZone: timeContext.timeZone, month: "short", day: "numeric" }).format(new Date(value)) }) : null;
+            const owner = group && factsOwners.get(group) === tool;
+            const factDay = value => new Intl.DateTimeFormat(timeContext.locale,
+                { timeZone: timeContext.timeZone, month: "short", day: "numeric" }).format(new Date(value));
+            const facts = owner ? results.failureFacts(scenario.failureFacts, group.toolCallIds, { day: factDay }) : null;
+            // Further counted facts, each under its own lead, only where WIRE has them.
+            const insights = owner ? results.failureInsights(scenario.failureFacts, group.toolCallIds, { day: factDay }) : [];
             const factsLine = () => {
+                const lines = insights.map(insight => {
+                    const line = el("p", "reader-failure-insight");
+                    line.dataset.insight = insight.key;
+                    line.append(el("strong", "", insight.lead + ":"), " ", insight.text);
+                    return line;
+                });
+                if (!facts) return lines;
                 const line = el("p", "reader-failure-facts");
                 const members = (scenario.toolCalls || []).filter(call => group.toolCallIds.includes(call.toolCallId)).map(call => ordinals.get(call));
                 if (group.toolCallIds.length > 1 && members.length === group.toolCallIds.length && members.every(Number.isSafeInteger))
                     line.append(el("strong", "", `${results.callGroupLabel(members)}:`), " ");
                 line.append(el("span", "reader-failure-sentences", facts.join(" ")));
-                return line;
+                return [line, ...lines];
             };
             if (guide) {
                 const note = el("div", "reader-call-evidence reader-failure-guide");
@@ -8116,14 +8126,14 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                     meaning.append(el("strong", "", "What this means:"), " ", guide.meaning);
                     note.append(meaning);
                 }
-                if (facts) note.append(factsLine());
+                note.append(...factsLine());
                 const next = el("p", "reader-next-step");
                 next.append(el("strong", "", "What you can do:"), " ", guide.next);
                 note.append(next);
                 item.append(note);
-            } else if (facts) {
+            } else if (facts || insights.length) {
                 const note = el("div", "reader-call-evidence reader-failure-guide");
-                note.append(factsLine());
+                note.append(...factsLine());
                 item.append(note);
             }
             if (row?.outcome === "unknown" && results.missingResultAction(tool)) {

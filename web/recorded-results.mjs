@@ -1118,5 +1118,53 @@ export function createRecordedResults({ scope = () => null, screen = false } = {
         }
         return lines.length ? lines : null;
     }
-    return { labels, icon, selection, filterValue, summarize, valid, entries, countedExecution, toolCardOutcome, failureReason, failureGuide, runCompletion, failureFacts, missingResultKind, missingResultReason, missingResultAction, historyCheck, checkRejection, unreadableReasons, failureMessage, recordedCallCause, diagnosticDetails, resultDetails, explainedEntries, activitySummary, callLabel, callGroupLabel, callReasonItems, cardIssues, entryCue, callOperation, returnedErrorGroups, returnedCoverage, interpretation, interpretationItems, validateInterpretation, unit, populationLabel, columnUnit, canInspect, countLabel, heading, outcomeTitle, pathText, callPaths, returnedResult, returnedEntryLabel, returnedPath, inheritsCallService, layers: Object.keys(units) };
+    // Further counted facts about a failure group, each under its own lead, and only where WIRE has the fact.
+    function failureInsights(facts, toolCallIds, { day = value => new Date(value).toLocaleDateString(undefined, { month: "short", day: "numeric" }) } = {}) {
+        if (facts?.version !== 1 || !toolCallIds?.length) return [];
+        const entry = facts.failures.find(item => toolCallIds.every(id => item.toolCallIds.includes(id)));
+        if (!entry) return [];
+        const out = [], n = toolCallIds.length, tool = entry.tool ?? "this tool", count = value => value.toLocaleString();
+        const since = facts.retainedFrom ? ` since ${day(facts.retainedFrom)}` : "";
+        const these = n > 1 ? "these" : "this one", calls = value => `${tool} ${value === 1 ? "call" : "calls"}${entry.operation ? ` to ${entry.operation}` : ""}`;
+        const later = entry.laterInChat;
+        if (later) {
+            const k = later.completed, m = later.calls;
+            const when = k ? `${elapsed(later.firstCompletedAfterMs)} after ${these}${later.sameTarget ? ", on the same path" : ""}` : "";
+            out.push({ key: "later", lead: "Later in this chat", text: !m ? `WIRE kept no later ${calls(1)}.`
+                : !k ? (m === 1 ? `The one later ${calls(1)} didn’t complete either.` : `None of the ${count(m)} later ${calls(m)} completed.`)
+                : m === 1 ? `A ${calls(1)} completed ${when}.`
+                : `${share(k, m)} (${count(k)} of ${count(m)}) of the later ${calls(m)} completed; the first came ${when}.` });
+        }
+        const args = entry.arguments;
+        if (args?.completed && (args.onlyFailed.length || args.sameAsCompleted !== null)) {
+            const c = args.completed;
+            out.push({ key: "arguments", lead: "Arguments", text: args.onlyFailed.length ? `${c === 1 ? `The one completed ${calls(1)} WIRE kept${since} didn’t ask for`
+                    : `None of the ${count(c)} completed ${calls(c)} WIRE kept${since} asked for`} ${list(args.onlyFailed.map(argumentLabel))}; ${n > 1 ? "these did" : "this one did"}.`
+                : c === 1 ? `The one completed ${calls(1)} WIRE kept${since} asked for ${args.sameAsCompleted ? "the same" : "different"} fields and arguments ${args.sameAsCompleted ? "as" : "from"} ${these}${args.sameAsCompleted ? ", with its own values" : ""}.`
+                : args.sameAsCompleted ? `${share(args.sameAsCompleted, c)} (${count(args.sameAsCompleted)} of ${count(c)}) of the completed ${calls(c)} WIRE kept${since} asked for the same fields and arguments as ${these}, with their own values.`
+                : `None of the ${count(c)} completed ${calls(c)} WIRE kept${since} asked for exactly the same fields and arguments as ${these}.` });
+        }
+        const timing = entry.durations;
+        if (timing && timing.calls > n) {
+            const longest = timing.longestCompletedMs == null ? "" : `, the longest for ${Math.round(timing.longestCompletedMs / 1000).toLocaleString()} seconds`;
+            out.push({ key: "durations", lead: "Timing", text: timing.longerCompleted
+                ? `${share(timing.longerCompleted, timing.calls)} (${count(timing.longerCompleted)} of ${count(timing.calls)}) of the ${tool} calls WIRE kept${since} ran longer than ${these} and still completed${longest}.`
+                : `None of the ${count(timing.calls - n)} other ${tool} calls WIRE kept${since} ran longer than ${these} and completed.` });
+        }
+        return out;
+    }
+    function elapsed(ms) {
+        const minutes = Math.round(ms / 60000), hours = Math.round(ms / 3600000), days = Math.round(ms / 86400000);
+        const unit = (value, name) => `${value.toLocaleString()} ${name}${value === 1 ? "" : "s"}`;
+        return ms < 60000 ? unit(Math.max(1, Math.round(ms / 1000)), "second") : minutes < 60 ? unit(minutes, "minute")
+            : hours < 48 ? unit(hours, "hour") : unit(days, "day");
+    }
+    function argumentLabel(name) {
+        const [kind, key, field] = name.split(":");
+        return kind === "field" ? `${field} in ${key}` : kind === "parameter" ? key : `the ${key} argument`;
+    }
+    function list(values) {
+        return values.length < 3 ? values.join(" or ") : `${values.slice(0, -1).join(", ")} or ${values.at(-1)}`;
+    }
+    return { labels, icon, selection, filterValue, summarize, valid, entries, countedExecution, toolCardOutcome, failureReason, failureGuide, runCompletion, failureFacts, failureInsights, missingResultKind, missingResultReason, missingResultAction, historyCheck, checkRejection, unreadableReasons, failureMessage, recordedCallCause, diagnosticDetails, resultDetails, explainedEntries, activitySummary, callLabel, callGroupLabel, callReasonItems, cardIssues, entryCue, callOperation, returnedErrorGroups, returnedCoverage, interpretation, interpretationItems, validateInterpretation, unit, populationLabel, columnUnit, canInspect, countLabel, heading, outcomeTitle, pathText, callPaths, returnedResult, returnedEntryLabel, returnedPath, inheritsCallService, layers: Object.keys(units) };
 }

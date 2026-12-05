@@ -65,6 +65,10 @@ test("a failure group's counted facts appear once in the reader, on its first ca
     await expect(page.locator('[data-tool-call-id="pair-call-0"] .reader-failure-facts')).toHaveCount(1);
     await expect(facts.locator(".reader-failure-sentences")).toHaveText("They ran for 8 and 8 seconds. The other workiq-ask call in this request completed. "
         + "Of the workiq-ask calls WIRE kept since Nov 9, 75% (3 of 4) timed out, in 2 requests from Nov 9 to Nov 20.");
+    // Further counted facts follow, each under its own lead, only where WIRE has them: no operation, so no Arguments line.
+    await expect(page.locator('[data-tool-call-id="pair-call-0"] .reader-failure-insight')).toHaveText([
+        "Later in this chat: A workiq-ask call completed 10 seconds after these.",
+        "Timing: None of the 2 other workiq-ask calls WIRE kept since Nov 9 ran longer than these and completed."]);
 });
 
 test("a failure its returned entries explain keeps WIRE's counted facts in the reader", async t => {
@@ -90,4 +94,8 @@ test("a failure its returned entries explain keeps WIRE's counted facts in the r
     const call = page.locator('[data-tool-call-id="run-call-0"]');
     await expect(call).toContainText("Returned entry 1: Tool-reported HTTP 403");
     await expect(call.locator(".reader-failure-facts .reader-failure-sentences")).toHaveText(/^The other workiq-fetch call in this request completed\. Of the workiq-fetch calls WIRE kept since Nov 9, .+ \(2 of 3\) .+, in 2 requests from Nov 9 to Nov 20\.$/);
+    // The further counted lines follow the same facts when returned entries explain the failure.
+    await expect(call.locator(".reader-failure-insight")).toHaveText([
+        "Later in this chat: A workiq-fetch call to /me/calendarView completed 10 seconds after this one, on the same path.",
+        "Arguments: The one completed workiq-fetch call to /me/calendarView WIRE kept since Nov 9 asked for the same fields and arguments as this one, with its own values."]);
 });

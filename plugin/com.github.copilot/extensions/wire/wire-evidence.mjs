@@ -149,7 +149,7 @@ function visibleSummary(rows, { tool = row => row.tool, service = row => row.ser
 // which tools hidden activity used can't be told apart; the request's own counts stay.
 function visibleFacts(facts, hiding) {
     if (!facts || !hiding) return facts ?? null;
-    const failures = (facts.failures ?? []).map(entry => ({ ...entry, recurrence: null }));
+    const failures = (facts.failures ?? []).map(entry => ({ ...entry, recurrence: null, laterInChat: null, arguments: null, durations: null }));
     const shown = facts.shown && { ...facts.shown, failures: (facts.shown.failures ?? []).map(item => ({ toolCallIds: item.toolCallIds, sentences: [] })) };
     return { ...facts, failures, ...(shown && { shown }),
         historyWithheld: "Some activity is hidden in WIRE, so WIRE's history counts for these tools are withheld. Use only this request's own counts." };

@@ -52,3 +52,37 @@ test("failure facts count the run, each recorded reason, this request's siblings
         "The one other workiq-fetch_blob call WIRE kept since 11-09 didn’t fail this way."]);
     assert.equal(results.failureFacts(run, ["r2"]), null, "a completed call has no failure facts");
 });
+
+const serverError = { version: 1, reason: "error-code-recorded", code: "InternalServerError", messageStatus: "text-excluded", messageSignal: null };
+const chat = (id, session, calls) => ({ ...request(id, calls), sourceSessionId: session });
+
+test("failure insights say what came later in the chat, which names only failed calls used and how long completed calls ran", () => {
+    const fetch = (select, chatId = "INVENTED") => ({ entityUrls: [`/chats/${chatId}/messages?$select=${select}&$top=20`] });
+    const facts = buildFailureFacts([
+        chat("first", "chat-a", [
+            call("f1", "workiq-fetch", "2026-11-10T19:47:00.000Z", 1600, serverError, fetch("id,body,attachments")),
+            call("a1", "workiq-ask", "2026-11-10T19:48:00.000Z", 90000, timeout),
+            call("d1", "workiq-fetch", "2026-11-10T19:49:00.000Z", 1700, denied, { entityUrls: ["/shares/u!INVENTED/driveItem"] }),
+        ]),
+        chat("next", "chat-a", [
+            call("f2", "workiq-fetch", "2026-11-10T19:51:00.000Z", 2700, null, fetch("id,body")),
+            call("a2", "workiq-ask", "2026-11-10T20:00:00.000Z", 120000),
+        ]),
+        chat("elsewhere", "chat-b", [call("f3", "workiq-fetch", "2026-11-11T09:00:00.000Z", 2000, null, fetch("id,body", "OTHER")),
+            call("a3", "workiq-ask", "2026-11-11T09:05:00.000Z", 30000)]),
+    ]).get("first");
+    const results = createRecordedResults({ screen: true }), day = value => value.slice(5, 10);
+    const lines = ids => results.failureInsights(facts, ids, { day }).map(({ lead, text }) => `${lead}: ${text}`);
+    // The later completed call used the same path; only the failed call asked for attachments.
+    assert.deepEqual(lines(["f1"]), [
+        "Later in this chat: A workiq-fetch call to /chats/{id}/messages completed 4 minutes after this one, on the same path.",
+        "Arguments: None of the 2 completed workiq-fetch calls to /chats/{id}/messages WIRE kept since 11-10 asked for attachments in $select; this one did."]);
+    // A timeout has no operation to compare arguments with; WIRE counts calls of the tool that ran longer and completed.
+    assert.deepEqual(lines(["a1"]), [
+        "Later in this chat: A workiq-ask call completed 12 minutes after this one.",
+        "Timing: 33.3% (1 of 3) of the workiq-ask calls WIRE kept since 11-10 ran longer than this one and still completed, the longest for 120 seconds."]);
+    // Nothing later to the same operation is a kept absence; with no completed call to compare, there is no Arguments line.
+    assert.deepEqual(lines(["d1"]), ["Later in this chat: WIRE kept no later workiq-fetch call to /shares/{id}/driveItem."]);
+    assert.deepEqual(facts.failures.find(entry => entry.toolCallIds.includes("f1")).arguments,
+        { completed: 2, onlyFailed: ["field:$select:attachments"], sameAsCompleted: 0 });
+});
