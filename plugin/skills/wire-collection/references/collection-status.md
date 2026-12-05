@@ -6,7 +6,7 @@
 |---|---|
 | `state` | Whether WIRE collects: `collecting` (checking now), `collecting-on-interval` (checks on a schedule), `paused`, `error`, `disconnected` (no approved source) or `stopped`. `connected` says whether a source connection is live. |
 | `lastCheckedAt` | When WIRE last looked for new activity. |
-| `lastNewDataAt` | When that check last found something new. Activity after this time isn't in WIRE yet. |
+| `lastNewDataAt` | When that check last found something new. Activity after this time isn't in WIRE until a later check finds it. |
 | `checkedWindow.since`, `until` | The period WIRE reads from its sources. Older activity is only what WIRE already kept. |
 | `lastCheck.coverage` | The last check's sources: `eligible`, `readable`, `unavailable`, `limited`. `groups` names why some were limited (for example `oversized`, `truncated`, `missing`). |
 | `lastCheck.coverage.excluded` | Chats WIRE didn't read, by reason, for example `archived` or `unmapped-workspace-session`. |

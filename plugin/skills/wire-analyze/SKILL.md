@@ -1,6 +1,6 @@
 ---
 name: wire-analyze
-description: WIRE Analyze. Load first, before any other wire_ tool, when the user asks how much, which, where, how often or how well recorded Work IQ or Copilot tool activity went across many interactions, by any mix of dates, source, surface, tool, service, operation, result, prompt author, project or chat, or about the numbers or chart they see on WIRE's Analyze page ("what does this chart show"), even without saying "WIRE". For one card, use wire-interaction; for an issue or failure, wire-diagnostic.
+description: WIRE Analyze. Load first, before any other wire_ tool, when the user asks how much, which, where, how often or how well recorded Work IQ or Copilot tool activity went across many interactions, by any mix of dates, source, surface, tool, service, operation, result, prompt author, project or chat, or about the numbers or chart they see on WIRE's Analyze page ("what does this chart show"), even without saying "WIRE". Not for failures: what failed, errors or why something went wrong belong to wire-diagnostic, and one card to wire-interaction.
 ---
 
 # WIRE Analyze
@@ -36,4 +36,8 @@ Present with `wire-visualize`: percentage first, then the count in parentheses. 
 
 **Hidden activity:** when a result carries `hidden`, WIRE's aggregate is replaced by `visibleOnly`, counted over visible activity. Say the numbers cover visible activity and that some activity is hidden, without saying how much or when, and never suggest restoring it.
 
-**Answer patterns:** follow [answer-patterns.md](../wire-visualize/references/answer-patterns.md) for WIRE's `responseType`, how it read the question, asking "what did you mean?" and suggested next prompts.
+**Every answer** (details in [answer-patterns.md](../wire-visualize/references/answer-patterns.md)):
+- Before querying: if the user's words have readings that give different WIRE answers ("errors", "last week", "slow", "usage"; see the reference) and nothing in the conversation settles it, ask once with `ask_user`, each reading as a prompt.
+- Open with the result's `reading.interpretation` in one line.
+- End with its `reading.alternatives` and `suggestions` as prompts the user can paste, and only those.
+- `responseType: clarification`: ask once with `ask_user`, offering exactly its `options`. `rejection`: say what WIRE can do instead, without calling it an error.

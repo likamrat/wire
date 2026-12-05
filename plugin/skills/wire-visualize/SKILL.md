@@ -24,7 +24,7 @@ Every WIRE answer has these parts, in this order (wording in [answer-patterns.md
 
 Open the canvas only when the user asked to see something or the view adds what chat can't show, such as the evidence for one interaction. Open it once per answer, never in a loop.
 
-Pick the chart from the question, not from the data you happen to have. See [chart-recipes.md](references/chart-recipes.md).
+Pick the chart from the shape of WIRE's data: a trend, a comparison, a ranking, a share, two dimensions, a distribution or exact values. [chart-recipes.md](references/chart-recipes.md) maps each shape to one of the app's chart types (bar, grouped and stacked bar, line, area, scatter, pie and donut, histogram, heatmap, boxplot, bullet, waterfall, lollipop, bump, slope, calendar heatmap, table). Skip the chart when one sentence is clearer.
 
 ## Rules for the numbers
 

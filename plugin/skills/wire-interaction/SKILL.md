@@ -31,4 +31,8 @@ Present with `wire-visualize`. A short table of calls is usually enough; the int
 
 **Hidden activity:** when a result carries `hidden`, its counts cover visible activity only. Say so, without saying how much or when, and never suggest restoring it. `interaction_hidden` means the user hid that card: say only that it's hidden, and don't look for it another way.
 
-**Answer patterns:** follow [answer-patterns.md](../wire-visualize/references/answer-patterns.md) for WIRE's `responseType`, how it read the question, asking "what did you mean?" and suggested next prompts.
+**Every answer** (details in [answer-patterns.md](../wire-visualize/references/answer-patterns.md)):
+- Before querying: if the user's words have readings that give different WIRE answers ("errors", "last week", "slow", "usage"; see the reference) and nothing in the conversation settles it, ask once with `ask_user`, each reading as a prompt.
+- Open with the result's `reading.interpretation` in one line.
+- End with its `reading.alternatives` and `suggestions` as prompts the user can paste, and only those.
+- `responseType: clarification`: ask once with `ask_user`, offering exactly its `options`. `rejection`: say what WIRE can do instead, without calling it an error.

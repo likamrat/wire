@@ -25,7 +25,7 @@
         {
             "name": "wire_status",
             "title": "Check WIRE",
-            "description": "Check whether the user's WIRE (Work IQ Request Explorer) is running and get its address. Read-only.",
+            "description": "Load the wire-collection skill first. Check whether the user's WIRE (Work IQ Request Explorer) is running and get its address. Read-only.",
             "parameters": {
                 "type": "object",
                 "additionalProperties": false,
@@ -47,7 +47,7 @@
         {
             "name": "wire_query",
             "title": "Query WIRE activity",
-            "description": "Analyze recorded Work IQ activity with any combination of WIRE's filters, grouped by tool, operation (endpoint), Microsoft 365 service (workload) or service category, with an optional time series. Returns WIRE's own totals, groups, notes and the matching WIRE Analyze view. Defaults to the last 7 days. Read-only.",
+            "description": "Load the wire-analyze skill first. Analyze recorded Work IQ activity with any combination of WIRE's filters, grouped by tool, operation (endpoint), Microsoft 365 service (workload) or service category, with an optional time series. Returns WIRE's own totals, groups, notes and the matching WIRE Analyze view. Defaults to the last 7 days. Read-only.",
             "parameters": {
                 "type": "object",
                 "additionalProperties": false,
@@ -250,7 +250,7 @@
         {
             "name": "wire_find_failures",
             "title": "Find failed Work IQ calls",
-            "description": "List failed Work IQ tool calls recorded by WIRE for a period, with WIRE's own totals, failures grouped by tool, operation and recorded reason, and each call's HTTP status, error code, recorded error message and evidence link. Never includes prompt text. Defaults to the last 7 days. Read-only.",
+            "description": "Load the wire-diagnostic skill first. List failed Work IQ tool calls recorded by WIRE for a period, with WIRE's own totals, failures grouped by tool, operation and recorded reason, and each call's HTTP status, error code, recorded error message and evidence link. Never includes prompt text. Defaults to the last 7 days. Read-only.",
             "parameters": {
                 "type": "object",
                 "additionalProperties": false,
@@ -294,7 +294,7 @@
         {
             "name": "wire_get_interaction",
             "title": "Read a WIRE interaction",
-            "description": "Read every Work IQ tool call in one recorded interaction with its outcome, operation, HTTP status, recorded error and evidence link. Pass interactionId, or record (the interaction-bookmark-v1-… reference in a WIRE /request?record= address). Says whether prompt text exists but never returns it. Read-only.",
+            "description": "Load the wire-interaction (one card) or wire-diagnostic (a failure) skill first. Read every Work IQ tool call in one recorded interaction with its outcome, operation, HTTP status, recorded error and evidence link. Pass interactionId, or record (the interaction-bookmark-v1-… reference in a WIRE /request?record= address). Says whether prompt text exists but never returns it. Read-only.",
             "parameters": {
                 "type": "object",
                 "additionalProperties": false,
@@ -316,7 +316,7 @@
         {
             "name": "wire_compare_call",
             "title": "Compare a Work IQ call",
-            "description": "Compare one recorded Work IQ tool call with others: how often the same tool and operation succeeded or failed, recent examples of each, and other calls that failed for the same recorded reason. Covers all recorded activity unless a period is given. Read-only.",
+            "description": "Load the wire-diagnostic skill first. Compare one recorded Work IQ tool call with others: how often the same tool and operation succeeded or failed, recent examples of each, and other calls that failed for the same recorded reason. Covers all recorded activity unless a period is given. Read-only.",
             "parameters": {
                 "type": "object",
                 "additionalProperties": false,
@@ -353,7 +353,7 @@
         {
             "name": "wire_trends",
             "title": "Read WIRE Trends",
-            "description": "Read WIRE Trends for a period: per measure, the overall values and a daily series. Measures: rhythm, problems (errors and failures), tools, services, timing, authors, prompt-size, models, usage. Returns the matching WIRE Trends views. Defaults to the last 30 days and all measures. Read-only.",
+            "description": "Load the wire-trends skill first. Read WIRE Trends for a period: per measure, the overall values and a daily series. Measures: rhythm, problems (errors and failures), tools, services, timing, authors, prompt-size, models, usage. Returns the matching WIRE Trends views. Defaults to the last 30 days and all measures. Read-only.",
             "parameters": {
                 "type": "object",
                 "additionalProperties": false,
@@ -445,7 +445,7 @@
         {
             "name": "wire_compare_periods",
             "title": "Compare two periods in WIRE",
-            "description": "Compare two date ranges over the same WIRE filters with WIRE's period comparison: outcomes, success and failure rates with the change in percentage points, timing, top groups per period and result changes. Returns the matching WIRE Compare view. Read-only.",
+            "description": "Load the wire-compare skill first. Compare two date ranges over the same WIRE filters with WIRE's period comparison: outcomes, success and failure rates with the change in percentage points, timing, top groups per period and result changes. Returns the matching WIRE Compare view. Read-only.",
             "parameters": {
                 "type": "object",
                 "additionalProperties": false,
@@ -649,7 +649,7 @@
         {
             "name": "wire_collection_status",
             "title": "Check WIRE collection",
-            "description": "Check whether WIRE is collecting: state, last check, last new activity, the window checked and any recorded collection failure. Use when results look empty, stale or incomplete. Read-only.",
+            "description": "Load the wire-collection skill first. Check whether WIRE is collecting: state, last check, last new activity, the window checked and any recorded collection failure. Use when results look empty, stale or incomplete. Read-only.",
             "parameters": {
                 "type": "object",
                 "additionalProperties": false,
@@ -660,7 +660,7 @@
         {
             "name": "wire_search",
             "title": "Search WIRE",
-            "description": "Search the user's recorded activity in WIRE for literal text, exactly like WIRE's Search box: case-insensitive, on this computer, no AI. Returns matching interactions, replies, tools, services, reports and settings with a short excerpt of the matching text and a WIRE link. Excerpts can contain the user's own words, so the user approves each use unless they chose to allow it.",
+            "description": "Load the wire-search skill first. Search the user's recorded activity in WIRE for literal text, exactly like WIRE's Search box: case-insensitive, on this computer, no AI. Returns matching interactions, replies, tools, services, reports and settings with a short excerpt of the matching text and a WIRE link. Excerpts can contain the user's own words, so the user approves each use unless they chose to allow it.",
             "parameters": {
                 "type": "object",
                 "additionalProperties": false,
@@ -706,7 +706,7 @@
         {
             "name": "wire_report_drafts",
             "title": "List WIRE report drafts",
-            "description": "List the user's named report drafts in WIRE (saved selections of interactions for a report) with how many interactions each holds. Read-only.",
+            "description": "Load the wire-reports skill first. List the user's named report drafts in WIRE (saved selections of interactions for a report) with how many interactions each holds. Read-only.",
             "parameters": {
                 "type": "object",
                 "additionalProperties": false,
@@ -717,7 +717,7 @@
         {
             "name": "wire_edit_report_draft",
             "title": "Change a WIRE report draft",
-            "description": "Add interactions to a named report draft in WIRE (or remove them with remove: true), creating the draft when given a new name. A draft stores references only; it copies no text and saves no report. Preparing the report, choosing its format and saving happen in WIRE's Reports page, and only the user can Save. The user approves this change.",
+            "description": "Load the wire-reports skill first. Add interactions to a named report draft in WIRE (or remove them with remove: true), creating the draft when given a new name. A draft stores references only; it copies no text and saves no report. Preparing the report, choosing its format and saving happen in WIRE's Reports page, and only the user can Save. The user approves this change.",
             "parameters": {
                 "type": "object",
                 "additionalProperties": false,

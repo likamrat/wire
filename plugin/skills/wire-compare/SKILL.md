@@ -29,4 +29,8 @@ A request involving Microsoft 365 Copilot sources may be refused with `compare_n
 
 **Hidden activity:** when a result carries `hidden`, WIRE compared visible interactions only. Say both periods cover visible activity and that some activity is hidden, without saying how much or when, and never suggest restoring it.
 
-**Answer patterns:** follow [answer-patterns.md](../wire-visualize/references/answer-patterns.md) for WIRE's `responseType`, how it read the question, asking "what did you mean?" and suggested next prompts.
+**Every answer** (details in [answer-patterns.md](../wire-visualize/references/answer-patterns.md)):
+- Before querying: if the user's words have readings that give different WIRE answers ("errors", "last week", "slow", "usage"; see the reference) and nothing in the conversation settles it, ask once with `ask_user`, each reading as a prompt.
+- Open with the result's `reading.interpretation` in one line.
+- End with its `reading.alternatives` and `suggestions` as prompts the user can paste, and only those.
+- `responseType: clarification`: ask once with `ask_user`, offering exactly its `options`. `rejection`: say what WIRE can do instead, without calling it an error.

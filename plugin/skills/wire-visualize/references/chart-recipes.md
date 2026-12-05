@@ -1,16 +1,35 @@
 # Which chart for which WIRE question
 
-| The user wants… | Data from | Chart | Encodings |
-|---|---|---|---|
-| Activity or failures over time | `wire_query` with `bucket`, or `wire_trends` daily values | Stacked Bar Chart (succeeded/failed) or Line Chart (one rate) | x = date, y = calls, color = result |
-| Which tools, services or operations dominate | `wire_query` with `groupBy` | Bar Chart, sorted descending | x = label, y = calls |
-| Where failures concentrate | `wire_query` with `groupBy` and outcomes | Stacked Bar Chart | x = label, y = calls, color = result |
-| Share of a whole (≤ 6 parts) | `wire_query` groups' `sharePercent` | Pie Chart with `innerRadius` (donut) | size = calls, color = label |
-| Period A vs period B | `wire_compare_periods` | Slope Chart for rates, Grouped Bar Chart for counts | x = period, y = value, color or group = label |
-| How a mix changed over time (tools, services, authors) | `wire_trends` daily values | Area Chart (stacked) | x = date, y = percent or calls, color = label |
-| Latency | groups' `medianMs` and `p95Ms` | Grouped Bar Chart | x = label, y = [medianMs, p95Ms] |
-| One interaction | — | No chart. Open the reader instead. | — |
+Choose by the shape of what WIRE returned, not by what's available. Every chart type the Copilot app draws has a use here. When one sentence says it more clearly (one or two numbers, a yes or no), skip the chart.
 
-When a period has more than 60 days, use the weekly or monthly `bucket` rather than daily points.
+## By the shape of the data
 
-Keep at most 8 categories. Put the rest in one "Other" row and say so.
+| Shape | The user wants… | Chart | Encodings | WIRE data |
+|---|---|---|---|---|
+| **Trend** | one measure over time | Line Chart | x = date, y = value | `wire_trends` daily, or `wire_query` `bucket` |
+| Trend | several series over time (by tool, service, outcome) | Line Chart (≤ 5 series) or Area Chart (a mix that adds up) | x = date, y = value, color = series | `wire_trends` `splitBy` |
+| Trend | counts per day split into parts | Stacked Bar Chart | x = date, y = calls, color = result | `wire_trends` `splitBy: "outcome"` |
+| Trend | activity across many weeks, by day | Calendar Heatmap | x = date, color = calls | `wire_trends` daily over 60+ days |
+| Trend | how a ranking changed (which tool led each week) | Bump Chart | x = week, y = rank, color = label | `wire_trends` `splitBy`, `bucket: "week"` |
+| **Comparison** | two sides, several measures | Grouped Bar Chart | x = measure, y = value, group = side | `wire_compare`, `wire_compare_periods` |
+| Comparison | two sides, one rate per item | Slope Chart | x = side, y = rate, color = label | `wire_compare` top groups |
+| Comparison | a value against a target or another side | Bullet Chart | x = label, y = value, goal = target | `wire_compare` |
+| Comparison | what made a total go up or down | Waterfall Chart | x = label, y = change | `wire_compare` group differences |
+| **Ranking** | which tools, services or operations dominate | Bar Chart, sorted descending | x = label, y = calls | `wire_query` `groupBy` |
+| Ranking | many items, a light visual | Lollipop Chart | x = label, y = value | `wire_query` `groupBy` |
+| **Share** | parts of one whole (≤ 6 parts) | Pie Chart with `innerRadius` (donut) | size = calls, color = label | `wire_query` groups |
+| Share | where failures concentrate | Stacked Bar Chart | x = label, y = calls, color = result | `wire_query` `groupBy` + outcome |
+| **Two dimensions** | one measure across two categories (services × outcome, tool × day) | Heatmap | x = one, y = other, color = value | `wire_trends` `splitBy`, `wire_query` |
+| **Distribution** | how values spread (durations) | Boxplot (per group) or Histogram (one set) | x = label, y = ms | groups' `medianMs`/`p95Ms`, call durations |
+| Distribution | two measures per item (calls vs failure rate) | Scatter Plot | x = one measure, y = the other | `wire_query` groups |
+| **Exact values** | the user asked for the numbers, or more than 8 rows | Table | `encodings: {}` | any |
+| **One interaction** | what one card did | No chart: a short call table, then open the reader | — | `wire_get_interaction` |
+
+## Rules
+
+- At most 8 categories or series. Put the rest in one "Other" row and say so.
+- More than 60 days: use weekly points (`bucket: "week"`), or a Calendar Heatmap for daily rhythm.
+- One unit per chart. Calls and interactions never share an axis.
+- Percent and counts: plot one; give the other in the title or bullets.
+- A day that isn't complete is marked in the subtitle.
+- In the Copilot CLI there's no chart block: use a Markdown table of at most 8 rows.

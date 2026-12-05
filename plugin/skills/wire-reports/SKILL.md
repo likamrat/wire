@@ -1,11 +1,14 @@
 ---
 name: wire-reports
-description: WIRE Reports. Use when the user wants a WIRE report of chosen Work IQ interactions, wants to add or remove interactions in a report draft, or asks which report drafts they have.
+description: WIRE Reports. Use when the user wants a report of Work IQ activity: a WIRE report draft of chosen interactions, adding or removing interactions in a draft, which drafts they have, or a structured report in the chat for filing bugs, opening tickets or improving Work IQ evals.
 ---
 
 # WIRE Reports
 
-Report drafts, as WIRE's Reports page keeps them. You choose the interactions; WIRE prepares the report; the user saves it. You can't prepare, save, export or delete a report.
+Two kinds of report:
+
+- **A WIRE report** (sections 1–4): a draft in WIRE's Reports page. You choose the interactions; WIRE prepares the report; the user saves it. You can't prepare, save, export or delete a report.
+- **An engineering report in the chat** (section 5): findings written for another agent or a person to act on, such as filing a bug, opening a ticket or adding a Work IQ eval. Use it when the user asks for a report to act on rather than one to keep in WIRE; when it's unclear, ask which they want.
 
 ## 1. Agree on what goes in
 
@@ -27,6 +30,14 @@ Open `wireView` (`/reports`) in the WIRE canvas in the app, or give the link in 
 
 Never say a report was created or saved. Say the draft is ready to prepare.
 
+## 5. Engineering report in the chat
+
+Follow [engineering-report.md](references/engineering-report.md): a short summary, one section per finding, then one `json` block in the `wire.engineering-report` schema. Build it from WIRE results already in the conversation, adding only the calls the findings need (usually `wire_find_failures` for the period). Ask before including any prompt text. Say that it lives in the chat; for a frozen report the user can save, offer a WIRE draft.
+
 **Hidden activity:** an interaction the user hid can't go into a draft; WIRE skips it with reason `hidden`. When a result carries `hidden`, draft counts cover visible members only. Say some activity is hidden, without describing it or saying how much, and never suggest restoring it.
 
-**Answer patterns:** follow [answer-patterns.md](../wire-visualize/references/answer-patterns.md) for WIRE's `responseType`, how it read the question, asking "what did you mean?" and suggested next prompts.
+**Every answer** (details in [answer-patterns.md](../wire-visualize/references/answer-patterns.md)):
+- Before querying: if the user's words have readings that give different WIRE answers ("errors", "last week", "slow", "usage"; see the reference) and nothing in the conversation settles it, ask once with `ask_user`, each reading as a prompt.
+- Open with the result's `reading.interpretation` in one line.
+- End with its `reading.alternatives` and `suggestions` as prompts the user can paste, and only those.
+- `responseType: clarification`: ask once with `ask_user`, offering exactly its `options`. `rejection`: say what WIRE can do instead, without calling it an error.
