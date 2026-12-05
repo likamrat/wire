@@ -204,6 +204,11 @@ test("Settings results reveal every available destination without changing data 
     const targets = {
         "microsoft-connection": "connectionTitle",
         "save-preferences": "connectionTitle",
+        // Until token records are approved, the switch is hidden and the approval choice is the destination.
+        "token-records": "approveUsageRecords",
+        // An unconnected CLI source has no switches yet; its heading is where to connect it.
+        "cli-windows-deleted-chats": "cliWindowsSourceToggle",
+        "cli-wsl-deleted-chats": "cliWslSourceToggle",
     };
     for (const entry of navigation.entries.filter(entry => !unavailableHere.has(entry.id))) {
         await navigateMain(page, "settings");
