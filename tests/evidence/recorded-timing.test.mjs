@@ -112,7 +112,6 @@ test("human duration rounding crosses minute/hour boundaries without losing exac
         assert.equal(row.reading.value, text);
         assert.equal(row.evidence.measurement.value, value);
         assert.match(row.details.join(" "), new RegExp(`Single sample: ${String(value).replace(".", "\\.")} ms`));
-        assert.equal(row.band, "neutral");
     }
 });
 

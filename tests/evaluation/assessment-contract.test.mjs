@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
     RULES, ContractError, defaultConsent, validateInteraction, validateObservation,
     validateObservationForInteraction, validateConsent, captureDecision, validateAssessment,
-    evaluateCheck, validateMetric, poolMetrics,
+    validateMetric, poolMetrics,
     validateReportFacts, freezeReportFacts, validateRequest,
     validateStoredAssessment, validateAssessmentStore, validateInteractionView, metricSlotKey,
 } from "../../lib/assessment-contract.mjs";
@@ -92,12 +92,10 @@ test("synthetic: response array index is not a target URL and cannot migrate to 
 });
 
 for (const [check, kind] of [["returned-status-2xx", "returned-status"], ["graph-output-status-2xx", "graph-status"], ["owned-http-status-2xx", "http-status"]]) {
-    test(`synthetic: ${check} gives only its narrow status verdict`, () => {
-        for (const [status, expected] of [[200, "pass"], [204, "pass"], [302, "unassessed"], [100, "unassessed"], [401, "fail"], [599, "fail"]]) {
+    test(`synthetic: ${check} retains recorded HTTP statuses and rejects impossible ones`, () => {
+        for (const status of [200, 204, 302, 100, 401, 599]) {
             const observation = makeObservation(kind); observation.payload.statusCode = status;
-            assert.equal(evaluateCheck(check, observation).verdict, expected);
-            assert.equal(evaluateCheck("semantic-answer-correctness", observation).verdict, "unassessed");
-            assert.equal(evaluateCheck("action-authorization-compliance", observation).verdict, "unassessed");
+            validateObservation(observation);
         }
         const invalid = makeObservation(kind); invalid.payload.statusCode = 600;
         rejects(() => validateObservation(invalid), "invalid-status");
@@ -111,7 +109,6 @@ test("synthetic: code references cannot acquire HTTP status or request counts", 
     observation.payload.statusCode = null;
     observation.deletionKeys = [key(5)];
     validateObservationForInteraction(observation, makeInteraction(), defaultConsent());
-    assert.equal(evaluateCheck("graph-output-status-2xx", observation).verdict, "unassessed");
     observation.payload.requestCount = 1;
     rejects(() => validateObservation(observation), "expected-null");
 });
@@ -121,7 +118,7 @@ test("synthetic: HTTP header presence/transport failure is not an observed succe
     observation.payload.responseObserved = false;
     rejects(() => validateObservation(observation), "unobserved-http-status");
     observation.payload.statusCode = null; observation.payload.transportError = "TimeoutError";
-    assert.equal(evaluateCheck("owned-http-status-2xx", observation).verdict, "unassessed");
+    validateObservation(observation);
     observation.payload.authorizationPresent = true;
     rejects(() => validateObservation(observation), "unexpected-or-missing-field");
 });
@@ -185,11 +182,7 @@ test("synthetic: retained answer availability is not final-answer evidence, accu
     const observation = makeObservation("answer"), interaction = makeInteraction();
     interaction.basis.consentRevision = 1;
     validateObservationForInteraction(observation, interaction, enabledConsent());
-    assert.equal(evaluateCheck("answer-evidence-present", observation).verdict, "pass");
     assert.equal(RULES["answer-evidence-present"].dimension, "evidence");
-    for (const check of ["semantic-answer-correctness", "answer-support-validity", "action-authorization-compliance"]) {
-        assert.equal(evaluateCheck(check, observation).reason, "unsupported-check");
-    }
     observation.payload.finality = "final";
     rejects(() => validateObservation(observation), "invalid-literal");
 });
@@ -209,7 +202,7 @@ test("synthetic: unavailable observation is explicit and cannot carry success-sh
     observation.availability = "unavailable"; observation.reason = "missing-evidence";
     rejects(() => validateObservation(observation), "expected-null");
     observation.payload = null;
-    assert.equal(evaluateCheck("recorded-tool-success", observation).verdict, "unassessed");
+    validateObservation(observation);
     observation.reason = null;
     rejects(() => validateObservation(observation), "missing-unavailable-reason");
 });

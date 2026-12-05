@@ -1,4 +1,3 @@
-import { forbidSearchAi as forbidAi } from "./search-text-guards.mjs";
 import { historicalComparison } from "../comparison/historical-comparison-fixture.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -16,13 +15,12 @@ import { createSavedArtifactDescriptor, reportHash } from "../../lib/report-arti
 import { createSearchMembership } from "../../web/search-membership.mjs";
 
 test("selected masked result copies reach literal HTTP Search and verified report/comparison Open", { timeout: 30000 }, async t => {
-    const guard = forbidAi(t), records = searchRecords(1);
+    const records = searchRecords(1);
     records[0].toolCalls[0].resultEvidence = { version: 1, source: "sdk-result", applicationError: true,
         statusCode: null, resultCount: null, contentStatus: "body-excluded",
         diagnostic: { version: 1, source: "mcp-result-text", status: "recorded",
             message: "Retained ferrite marigold. Omitted result phrase." } };
     const app = await searchFixture(t, { records, reply: false });
-    guard.connect(app.runtime);
     const saved = [];
     for (const resultText of [false, true]) {
         const preview = await app.exports.preview("result-search-proof", undefined,
@@ -53,15 +51,12 @@ test("selected masked result copies reach literal HTTP Search and verified repor
     await panel.api("/api/search/query", { query: "Omitted result phrase", requestId: 2, types: ["report", "comparison"] });
     const redacted = await panel.wait(event => event.event === "results" && event.requestId === 2);
     assert.equal(redacted.matches.total, 0);
-    guard.verify();
 });
 
 test("real HTTP text search covers every existing type and opens only its verified current target", { timeout: 60000 }, async t => {
-    const guard = forbidAi(t);
     const records = searchRecords();
     records[0].userPrompt.text = "Build a PowerPoint deck for the planning review.";
     const app = await searchFixture(t, { records, formats: ["html", "json"] });
-    guard.connect(app.runtime);
     const comparison = await saveSearchComparison(app, ["html"]);
     const panel = await streamPanel(app.runtime);
     t.after(() => panel.close());
@@ -107,14 +102,11 @@ test("real HTTP text search covers every existing type and opens only its verifi
         const result = await panel.api("/api/period-comparison", { ...period, semanticSelection: { receipt } });
         assert.ok([409, 422].includes(result.code), "Navigation text matches cannot acquire analytical authority by relabeling.");
     }
-    guard.verify();
 });
 
 test("actual typing queries retain all 63 matches, suppress stale publication and clear old receipts", { timeout: 30000 }, async t => {
-    const guard = forbidAi(t);
     const records = searchRecords(63).map(record => ({ ...record, userPrompt: { ...record.userPrompt, text: "PowerPoint planning record" } }));
     const { runtime } = await searchFixture(t, { records });
-    guard.connect(runtime);
     const panel = await streamPanel(runtime);
     t.after(() => panel.close());
     await panel.api("/api/search/query", { query: "P", requestId: 1, types: ["interaction"] });
@@ -136,7 +128,6 @@ test("actual typing queries retain all 63 matches, suppress stale publication an
     await panel.wait(event => event.event === "fence" && event.reason === "cancelled");
     assert.equal((await panel.api("/api/search/open", { id: result.matches.hits[0].id, receipt: result.matches.receipt, openId: 2 })).code, 409);
     assert.equal(panel.events.slice(panel.events.indexOf(result) + 1).some(event => event.event === "results" && event.requestId < 4), false);
-    guard.verify();
 });
 
 test("current timing navigation indexes tool latency wording at its authoritative source", { timeout: 15000 }, async t => {
@@ -187,13 +178,11 @@ test("an indexed title without saved manifest authority never becomes searchable
 });
 
 test("text membership uses actual complete wire populations for both periods and frozen report scope", { timeout: 30000 }, async t => {
-    const guard = forbidAi(t);
     const records = searchRecords(63).map(record => ({
         ...record, userPrompt: { ...record.userPrompt, text: "PowerPoint planning record" },
         toolCalls: record.toolCalls.map(call => ({ ...call, startedAt: "2026-09-30T09:15:00Z" })),
     }));
     const { runtime, context } = await searchFixture(t, { records });
-    guard.connect(runtime);
     const events = [], response = Object.assign(new EventEmitter(), { destroyed: false, writableLength: 0,
         writeHead() {}, flushHeaders() {}, write(line) { events.push(JSON.parse(line)); }, end() { this.emit("close"); } });
     runtime.search.attach("text-membership", response, { schemaVersion: 3 });
@@ -222,14 +211,12 @@ test("text membership uses actual complete wire populations for both periods and
     runtime.search.cancel("text-membership");
     assert.throws(() => runtime.search.membership("text-membership", stamp, state, "tool"), /stale-search-membership/);
     await runtime.search.release("text-membership");
-    guard.verify();
 });
 
 test("deletion and current-source loss invalidate text results without losing independently saved files", { timeout: 30000 }, async t => {
-    const guard = forbidAi(t), records = searchRecords();
+    const records = searchRecords();
     records[0].userPrompt.text = "PowerPoint saved body marker";
     const { runtime, context, bundles } = await searchFixture(t, { records, formats: ["html", "json"] });
-    guard.connect(runtime);
     const panel = await streamPanel(runtime);
     t.after(() => panel.close());
     await panel.api("/api/search/query", { query: "POWER", requestId: 1, types: ["report"] });
@@ -261,7 +248,6 @@ test("deletion and current-source loss invalidate text results without losing in
     await panel.api("/api/search/query", { query: "POWER", requestId: 5, types: ["interaction"] });
     const retained = await panel.wait(event => event.event === "results" && event.requestId === 5);
     assert.equal(retained.matches.total, 1);
-    guard.verify();
 });
 
 test("closed v3 text receipts and range metadata cannot be relabeled semantic or Related authority", () => {

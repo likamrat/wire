@@ -10,31 +10,11 @@ import { loadBoardState, updateBoardState, replaceEvidence } from "../../lib/sto
 import { readSavedReportFile, reportHash } from "../../lib/report-artifacts.mjs";
 import { fixture, privateFixture } from "../support/helpers.mjs";
 import { inventedSource, seedRetainedReply } from "./search-corpus-fixture.mjs";
-import { forbidSearchAi } from "./search-text-guards.mjs";
+import { observePdfWorkers } from "./pdf-worker-observer.mjs";
 
-const forbidInference = (t, options) => forbidSearchAi(t, options).verify;
 const row = (id, text) => ({
     ...fixture(id), sourceSessionName: "Invented local source", followUpPrompts: [],
     userPrompt: { text, status: "full", provenance: "human-authored" },
-});
-
-test("text modules import independently without a cycle or any inference dependency", async () => {
-    for (const file of ["search-text.mjs", "search-wire-contract.mjs", "search-retrieval.mjs"]) {
-        const url = new URL(`../../lib/${file}`, import.meta.url).href;
-        const program = `
-            import { registerHooks } from "node:module";
-            registerHooks({ resolve(specifier, context, next) {
-                if (/search-model|search-linguistics|search-ranking|search-intent|onnxruntime|@huggingface|copilot-sdk/.test(specifier)) {
-                    throw new Error("Unexpected inference dependency: " + specifier);
-                }
-                return next(specifier, context);
-            } });
-            await import(${JSON.stringify(url)});
-            console.log("text-only import");
-        `;
-        const result = await promisify(execFile)(process.execPath, ["--input-type=module", "-e", program], { cwd: process.cwd() });
-        assert.equal(result.stdout.trim(), "text-only import");
-    }
 });
 
 test("field-local literal matches have truthful original ranges and deterministic title priority", async () => {
@@ -145,7 +125,6 @@ async function setFixtureTitle(context, bundle, title) {
 }
 
 test("generated saved HTML title-only and real report body extraction match POWER with original source and target", async t => {
-    const noInference = forbidInference(t);
     const records = [row("body", "Prepare the PowerPoint bodymarker presentation."),
         row("title", "Describe a quiet planning session."), row("source", "Review the quarterly schedule.")];
     records[2].sourceSessionName = "PowerPoint source-label-only";
@@ -183,7 +162,6 @@ test("generated saved HTML title-only and real report body extraction match POWE
     assert.equal(source.excerpt, "PowerPoint source-label-only");
     assert.ok(hits.some(hit => hit.type === "context" && /follow-up/.test(hit.excerpt)));
     assert.ok(hits.some(hit => hit.type === "reply" && /retained reply/.test(hit.excerpt)));
-    noInference();
 
     await fs.appendFile(body.files["product-report.html"], "<!-- unapproved change -->");
     let staleDisclosed = false;
@@ -199,7 +177,6 @@ test("generated saved HTML title-only and real report body extraction match POWE
 });
 
 test("source-only matches retain distinct original prompt, follow-up and reply previews with revision-bound titles", async t => {
-    const noInference = forbidInference(t);
     const records = [row("chat", "Prepare the quarterly agenda."), row("missing", "")];
     records[0].sourceSessionName = records[1].sourceSessionName = "PowerPoint planning source";
     records[0].followUpPrompts = [
@@ -240,11 +217,9 @@ test("source-only matches retain distinct original prompt, follow-up and reply p
         assert.equal(changed.title, "Review the newly revised agenda.");
         assert.notEqual(changed.revision, original.revision);
     });
-    noInference();
 });
 
 test("retained titles are bounded original grapheme slices without synthetic ellipses or lost body matches", async t => {
-    const noInference = forbidInference(t);
     const text = "  \u{1F469}\u200D\u{1F4BB} " + "Original planning detail ".repeat(40) + "PowerPoint tail";
     const { context } = await privateFixture(t, [row("long-title", text)]);
     const engine = createSearchRetrieval(context, { source: inventedSource, onInvalidate: () => {} });
@@ -261,12 +236,11 @@ test("retained titles are bounded original grapheme slices without synthetic ell
         assert.equal(hit.textMatch.field, "content");
         assert.match(hit.excerpt, /PowerPoint tail/);
     });
-    noInference();
 });
 
 test("JSON, Markdown and PDF saved report bodies use real non-AI extraction", { timeout: 60000 }, async t => {
     let pdfParses = 0;
-    const noInference = forbidInference(t, { pdf: true, onPdf: () => pdfParses++ });
+    observePdfWorkers(t, () => pdfParses++);
     const { context } = await privateFixture(t, [row("body", "PowerPoint format body marker")]);
     const exports = createExportController(context), bundles = [];
     for (const format of ["json", "markdown", "pdf"]) bundles.push(await saveReport(context, exports, "body", format));
@@ -294,11 +268,9 @@ test("JSON, Markdown and PDF saved report bodies use real non-AI extraction", { 
     assert.equal((await engine.build()).mode, "text");
     assert.ok(pdfParses > indexedParses, "The evicted PDF extraction must not survive invalidation");
     await engine.close();
-    noInference();
 });
 
 test("replacement, invalidation and empty queries retain their distinct text-search outcomes", async t => {
-    const noInference = forbidInference(t);
     const { context } = await privateFixture(t, [row("power", "PowerPoint planning"), row("calendar", "Calendar planning")]);
     await seedRetainedReply(context, inventedSource(), "An unrelated retained reply.");
     let source = inventedSource();
@@ -328,11 +300,10 @@ test("replacement, invalidation and empty queries retain their distinct text-sea
     source = { available: false, sourceConfigRef: null, sourceConfigRevision: 0 };
     assert.equal((await pending).state, "stale");
     assert.equal(engine.status().indexId, null);
-    noInference();
 });
 
 test("asynchronous disclosure is unavailable and text queries do not create stored query/index files", async t => {
-    const noInference = forbidInference(t), { context } = await privateFixture(t, [row("power", "PowerPoint notes")]);
+    const { context } = await privateFixture(t, [row("power", "PowerPoint notes")]);
     const before = await fs.readdir(context.dataDir);
     const engine = createSearchRetrieval(context, { source: inventedSource, onInvalidate: () => {} });
     t.after(() => engine.close());
@@ -342,11 +313,9 @@ test("asynchronous disclosure is unavailable and text queries do not create stor
     assert.equal(engine.status().items, 0);
     assert.equal(engine.status().indexId, null);
     assert.deepEqual(await fs.readdir(context.dataDir), before);
-    noInference();
 });
 
 test("private values and routing metadata never become new searchable text", async t => {
-    const noInference = forbidInference(t);
     const record = row("hidden-routing-marker", "PowerPoint notes password='not-searchable-secret'");
     record.notes = "hidden-notes-marker";
     const { context } = await privateFixture(t, [record]);
@@ -361,11 +330,9 @@ test("private values and routing metadata never become new searchable text", asy
         assert.equal(hits.length, 1);
         assert.doesNotMatch(hits[0].excerpt, /not-searchable-secret/);
     });
-    noInference();
 });
 
 test("complete long records and long literal queries include the final tail without a chunk or page cutoff", async t => {
-    const noInference = forbidInference(t);
     const prefix = "Ordinary saved planning text. ";
     const text = prefix.repeat(3000) + "PowerPoint final tail";
     const { context } = await privateFixture(t, [row("long", text)]);
@@ -380,12 +347,11 @@ test("complete long records and long literal queries include the final tail with
             assert.ok(normalizeSearchText(hits[0].excerpt).includes(normalizeSearchText(query.trim())));
         });
     }
-    noInference();
 });
 
 test("closing text Search waits for actual active PDF extraction to terminate", { timeout: 15000 }, async t => {
     const started = Promise.withResolvers();
-    const noInference = forbidInference(t, { pdf: true, onPdf: child => started.resolve(child) });
+    observePdfWorkers(t, child => started.resolve(child));
     const { context } = await privateFixture(t, [row("body", "PowerPoint PDF cancellation marker")]);
     await saveReport(context, createExportController(context), "body", "pdf");
     const engine = createSearchRetrieval(context, { source: inventedSource, onInvalidate: () => {} });
@@ -396,11 +362,9 @@ test("closing text Search waits for actual active PDF extraction to terminate", 
     assert.equal((await building).state, "closed");
     assert.ok(child.exitCode !== null || child.signalCode !== null);
     assert.equal(engine.status().indexId, null);
-    noInference();
 });
 
 test("actual corpus text search finds POWER and middle-of-word text without initializing any model", async t => {
-    const noInference = forbidInference(t);
     const { context } = await privateFixture(t, [
         row("slides", "Prepare a PowerPoint presentation."),
         row("unrelated", "Arrange a calendar meeting."),
@@ -409,7 +373,6 @@ test("actual corpus text search finds POWER and middle-of-word text without init
     const engine = createSearchRetrieval(context, { source: inventedSource, onInvalidate: () => {} });
     t.after(() => engine.close());
     const built = await engine.build();
-    noInference();
     assert.equal(built.mode, "text");
     assert.equal(Object.hasOwn(built, "model"), false);
     let requestId = 0;
@@ -426,5 +389,4 @@ test("actual corpus text search finds POWER and middle-of-word text without init
         assert.deepEqual(hits.map(hit => hit.target.href), expected, query);
         assert.ok(hits.every(hit => hit.match === "text"));
     }
-    noInference();
 });

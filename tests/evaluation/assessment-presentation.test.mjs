@@ -117,14 +117,11 @@ test("historical summaries omit Cost and retain distinct answer/action trust", (
     assert.match(model.takeaway, /Timing is available/);
     assert.match(model.takeaway, /No saved review of the answer or tool use/);
 });
-test("recorded tool success never becomes accuracy, trust or a colored quality score", () => {
+test("recorded tool success never becomes accuracy or trust", () => {
     const model = presentation.summarize([samples.makeRatio(8, 2)]);
     assert.equal(model.diagnostics[0].label, "Recorded tool completion");
     assert.equal(model.diagnostics[0].value, "80%");
-    assert.equal(model.diagnostics[0].band, "neutral");
     assert.equal(row(model, "accuracy").value, "No saved review");
-    assert.equal(row(model, "answer-trust").band, "neutral");
-    assert.equal(row(model, "action-trust").band, "neutral");
     assert.match(model.takeaway, /^2 of 10 calls.*failed/);
     assert.match(model.takeaway, /does not tell us whether the answer was correct/);
     assert.doesNotMatch(model.takeaway, /assessed tool/);
@@ -137,7 +134,6 @@ test("automatic and personal accuracy remain distinct origin lanes with exact pa
     assert.equal(rows[1].value, "75%");
     assert.equal(rows[1].origin, "Your feedback");
     assert.equal(rows[1].coverage, "3 / 4 passed; 4 / 8 assessed");
-    assert.equal(rows[1].band, "gold");
 });
 test("opposed trust feedback is not averaged or blended", () => {
     const model = presentation.summarize([
@@ -191,10 +187,9 @@ test("a real zero and a small denominator remain visible facts", () => {
     assert.equal(displayed.coverage, "0 / 1 passed; 1 / 1 assessed");
     assert.doesNotMatch(displayed.qualification, /confidence|guaranteed|excellent|poor/i);
 });
-test("display rounding cannot turn a below-threshold share into the next color band", () => {
+test("display rounding floors a share instead of rounding it up", () => {
     const displayed = presentation.format(quality("accuracy", { pass: 3752, fail: 1251, unassessed: 0, personal: true }));
     assert.equal(displayed.value, "74.99%");
-    assert.equal(displayed.band, "orange");
     assert.match(displayed.coverage, /3,752 \/ 5,003 passed/);
 });
 test("tiny positive shares and durations are not displayed as zero", () => {
@@ -258,7 +253,6 @@ test("call latency displays the backend median, not a sum or a recomputed averag
     assert.equal(displayed.label, "Median tool latency");
     assert.equal(displayed.qualification, "Call start to recorded completion");
     assert.deepEqual(displayed.summary, { label: "Tool latency", coverage: "Median \u00b7 3 / 3 calls timed" });
-    assert.equal(displayed.band, "neutral");
 });
 test("compact final-response copy preserves full definitions, numeric values and exact request coverage", () => {
     const metric = samples.makeDuration([114247, 677960]);

@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
-import childProcess from "node:child_process";
 import { syncBuiltinESMExports } from "node:module";
 import { randomUUID } from "node:crypto";
 import { chromium, expect } from "@playwright/test";
@@ -21,19 +20,11 @@ const visibility = (page, hidden) => page.evaluate(hidden => {
 }, hidden);
 
 async function setup(t, options = {}, prepare) {
-    const cleanup = [], children = [], fork = childProcess.fork;
-    const forkMock = t.mock.method(childProcess, "fork", (...args) => {
-        const child = fork(...args);
-        if (/search-(?:model|linguistics)-worker\.mjs$/.test(String(args[0]))) children.push(child);
-        return child;
-    });
-    syncBuiltinESMExports();
+    const cleanup = [];
     let browser;
     t.after(async () => {
         await browser?.close();
         for (const close of cleanup) await close();
-        forkMock.mock.restore(); syncBuiltinESMExports();
-        assert.equal(children.length, 0, "Literal Search must not start model or linguistic inference helpers.");
     });
     const app = await searchFixture({ after: close => cleanup.push(close) }, {
         search: { heartbeatMs: 50 },
@@ -64,13 +55,13 @@ async function setup(t, options = {}, prepare) {
             headers: { "Content-Type": "application/json", "X-Board-Capability": capability }, body: JSON.stringify(input) });
         return { status: response.status, body: await response.json() };
     }, { capability, route, input });
-    return { ...app, page, queries, api, cleanup, children, status: () => api("/api/search/status") };
+    return { ...app, page, queries, api, cleanup, status: () => api("/api/search/status") };
 }
 
 test("four typed intents ending in latest retain one preparing index across hide and return", { timeout: 30000 }, async t => {
     const records = searchRecords();
     records[0].userPrompt.text = "The latest physician appointment.";
-    const { page, bundles, runtime, queries, status, cleanup, children } = await setup(t, { records, formats: ["html"] });
+    const { page, bundles, runtime, queries, status, cleanup } = await setup(t, { records, formats: ["html"] });
     const report = bundles[0].files["product-report.html"], read = fs.readFile;
     const entered = Promise.withResolvers(), release = Promise.withResolvers();
     let hold = true;
@@ -105,8 +96,6 @@ test("four typed intents ending in latest retain one preparing index across hide
     await expect.poll(async () => (await status()).body.indexId, { timeout: 10000 }).toBeTruthy();
     const built = (await status()).body;
     assert.equal(built.mode, "text");
-    assert.equal(Object.hasOwn(built, "model"), false);
-    assert.equal(children.length, 0);
     assert.equal(queries.length, 4, "Hiding must not dispatch another query.");
     assert.equal(await page.locator("#wireSearchResults button").count(), 0, "Hidden frames must not disclose saved text.");
     await visibility(page, false);
@@ -114,7 +103,6 @@ test("four typed intents ending in latest retain one preparing index across hide
     await expect(page.locator("#wireSearchStatus")).toHaveText("2 matches", { timeout: 10000 });
     assert.equal((await status()).body.indexId, built.indexId, "Return must reuse the prepared current index.");
     assert.equal(queries.length, 5, "Return must revalidate once, not start a retry loop.");
-    assert.equal(children.length, 0, "Return does not initialize an inference helper.");
     assert.equal(queries.at(-1).query, "latest");
     assert.equal(await input.inputValue(), "latest");
     assert.deepEqual(await input.evaluate(node => ({

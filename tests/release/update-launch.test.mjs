@@ -84,7 +84,7 @@ async function fixture(t, host, releaseFeed = false, development = false) {
         "-c", "commit.gpgSign=false", ...args], { env, cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
     for (const file of ["scripts/start.mjs", "scripts/launch.mjs", "lib/update-launch.mjs", "lib/update-launch-artifact.mjs",
         "lib/update-launch-child.mjs", "lib/update-launch-state.mjs", "lib/update-source.mjs", "lib/wire-release.mjs", "lib/update-compatibility.json",
-        "lib/update-bridge.mjs", "lib/paths.mjs", "lib/search-model-assets.mjs", "lib/search-linguistics-assets.mjs", "lib/runtime-endpoint.mjs"]) {
+        "lib/update-bridge.mjs", "lib/paths.mjs", "lib/runtime-endpoint.mjs"]) {
         await copyFile(path.join(project, file), path.join(origin, file));
     }
     if (development && process.platform === "win32") {

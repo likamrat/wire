@@ -46,7 +46,7 @@ import { createRequestTiming } from "./request-timing.mjs";
 import { mountRecorderDiagnostics } from "./recorder-diagnostics.mjs";
 import { createDeletionFlow, mountDeletion } from "./deletion-flow.mjs";
 import { mountRecollection, describeRecollection } from "./recollection-flow.mjs";
-import { createAssessmentPresentation, createAssessmentWording, createTimingPresentation, renderRecordedTiming } from "./assessment-presentation.mjs";
+import { createAssessmentPresentation, createAssessmentWording, createTimingPresentation } from "./assessment-presentation.mjs";
 import { createAssessmentControls } from "./assessment-controls.mjs";
 import { mountConsentSetup } from "./assessment-control-views.mjs";
 import { createAssessmentExperience } from "./assessment-experience.mjs";
@@ -103,7 +103,7 @@ function factories() {
     const timing = createTimingPresentation(createActivityProjection(null, null, ["unknown"]).summarize, { compact: true });
     const wording = createAssessmentWording(), searchContract = createSearchWireContract(__WIRE_TEXT_POLICY__);
     return {
-        createOperationIcons, timing, renderTiming: renderRecordedTiming, wording, reportIdentity: createReportIdentity(), preparedFrame: createPreparedReportFrame,
+        createOperationIcons, timing, wording, reportIdentity: createReportIdentity(), preparedFrame: createPreparedReportFrame,
         mountDocumentation, createPagePaths, createSearchFields, createAnalyzeScope, createAnalyzeTrendsEntry, mountAnalyzeControls, mountFirstConnection, createWorkspaceState,
         createPageDefaults: () => createPageDefaults(pageDefaultSpecs),
         createCardVisibility, createChartDownload, renderDailyTokenChart, modelName: modelDisplayName, ...createUsageReading({ ...usage, modelName: modelDisplayName }),

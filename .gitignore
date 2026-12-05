@@ -1,5 +1,6 @@
 node_modules/
 dist/
+# Retired local Search resources. Older clones may still hold them; keep them out of update status checks.
 assets/search-models/
 assets/search-linguistics/
 coverage/

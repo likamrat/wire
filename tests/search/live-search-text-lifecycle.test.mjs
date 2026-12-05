@@ -5,7 +5,7 @@ import { randomUUID, createHash } from "node:crypto";
 import { writeFile, appendFile } from "node:fs/promises";
 import path from "node:path";
 import { searchFixture, streamPanel, saveSearchComparison } from "./live-search-fixture.mjs";
-import { forbidSearchAi } from "./search-text-guards.mjs";
+import { observePdfWorkers } from "./pdf-worker-observer.mjs";
 import { exclusiveBoard, loadBoardState } from "../../lib/store.mjs";
 import { BOARD_ID } from "../../lib/evidence.mjs";
 
@@ -22,9 +22,9 @@ async function ownedPanel(runtime, owner, query, types) {
 }
 
 test("actual PDF typing coalesces newest text and cancel closes its owned extraction", { timeout: 60000 }, async t => {
-    const parsers = [], guard = forbidSearchAi(t, { pdf: true, onPdf: child => parsers.push(child) });
+    const parsers = [];
+    observePdfWorkers(t, child => parsers.push(child));
     const { runtime } = await searchFixture(t, { formats: ["pdf"], reportTitles: ["Saved report"] });
-    guard.connect(runtime);
     const a = await streamPanel(runtime), b = await streamPanel(runtime);
     t.after(async () => { await a.close(); await b.close(); });
     const third = await streamPanel(runtime);
@@ -53,13 +53,10 @@ test("actual PDF typing coalesces newest text and cancel closes its owned extrac
     assert.ok(parsers.length > 0);
     assert.ok(parsers.every(child => child.exitCode !== null || child.signalCode !== null));
     assert.equal(runtime.search.status().closing, 0);
-    guard.verify();
 });
 
 test("idle expiry and capability TTL/reconnect do not replay text authority", { timeout: 15000 }, async t => {
-    const guard = forbidSearchAi(t);
     const { runtime } = await searchFixture(t, { sessionTtlMs: 650, search: { heartbeatMs: 50, idleMs: 250 } });
-    guard.connect(runtime);
     const old = await streamPanel(runtime);
     t.after(() => old.close());
     await old.api("/api/search/query", { query: "physician", requestId: 1 });
@@ -74,12 +71,10 @@ test("idle expiry and capability TTL/reconnect do not replay text authority", { 
     await fresh.api("/api/search/query", { query: "physician", requestId: 1 });
     const next = await fresh.wait(event => event.event === "results");
     assert.notEqual(next.matches.receipt.panelId, result.matches.receipt.panelId);
-    guard.verify();
 });
 
 test("text Open rejects foreign origin, anonymous reads and caller paths", { timeout: 10000 }, async t => {
-    const guard = forbidSearchAi(t), { runtime } = await searchFixture(t);
-    guard.connect(runtime);
+    const { runtime } = await searchFixture(t);
     const origin = new URL(runtime.url).origin;
     const foreign = await fetch(origin + "/api/search/events", { method: "POST",
         headers: { Origin: "https://foreign.invalid", "Content-Type": "application/json" }, body: '{"schemaVersion":3}' });
@@ -95,12 +90,10 @@ test("text Open rejects foreign origin, anonymous reads and caller paths", { tim
     assert.equal((await panel.api("/api/search/open", { id: found.matches.hits[0].id, receipt: found.matches.receipt,
         openId: 1, path: "unregistered.html" })).code, 422);
     assert.equal(panel.events.some(event => event.event === "opened"), false);
-    guard.verify();
 });
 
 test("changed retained content cannot reuse a text receipt even when the state revision is reused", { timeout: 10000 }, async t => {
-    const guard = forbidSearchAi(t), { runtime, context } = await searchFixture(t);
-    guard.connect(runtime);
+    const { runtime, context } = await searchFixture(t);
     const panel = await streamPanel(runtime);
     t.after(() => panel.close());
     await panel.api("/api/search/query", { query: "physician", requestId: 1, types: ["interaction"] });
@@ -113,12 +106,10 @@ test("changed retained content cannot reuse a text receipt even when the state r
     await writeFile(path.join(context.dataDir, `${BOARD_ID}.state.json`), JSON.stringify(state));
     assert.equal((await panel.api("/api/search/open", { id: found.matches.hits[0].id, receipt: found.matches.receipt, openId: 1 })).code, 409);
     assert.equal(panel.events.some(event => event.event === "opened"), false);
-    guard.verify();
 });
 
 test("one owned Open slot, Close waiting and backpressure prevent late or truncated disclosure", { timeout: 15000 }, async t => {
-    const guard = forbidSearchAi(t), { runtime, context } = await searchFixture(t);
-    guard.connect(runtime);
+    const { runtime, context } = await searchFixture(t);
     const panel = await ownedPanel(runtime, "open-slot", "physician", ["interaction"]);
     const entered = Promise.withResolvers(), release = Promise.withResolvers();
     const lock = exclusiveBoard(context, async () => { entered.resolve(); await release.promise; }, { readOnly: true });
@@ -145,12 +136,10 @@ test("one owned Open slot, Close waiting and backpressure prevent late or trunca
     while (runtime.search.status().panels) { deadline.throwIfAborted(); await new Promise(resolve => setTimeout(resolve, 10)); }
     assert.equal(events.some(event => event.event === "results"), false);
     assert.equal(runtime.search.status().closing, 0);
-    guard.verify();
 });
 
 test("frozen comparison Open remains exact-owner and cannot deliver bytes after Close", { timeout: 15000 }, async t => {
-    const guard = forbidSearchAi(t), app = await searchFixture(t, { formats: ["json", "json"] });
-    guard.connect(app.runtime);
+    const app = await searchFixture(t, { formats: ["json", "json"] });
     const comparison = await saveSearchComparison(app, ["json"]);
     const a = await ownedPanel(app.runtime, "comparison-a", comparison.title, ["comparison"]);
     await ownedPanel(app.runtime, "comparison-b", comparison.title, ["comparison"]);
@@ -167,12 +156,10 @@ test("frozen comparison Open remains exact-owner and cannot deliver bytes after 
     assert.equal(closed, false);
     release.resolve(); await lock; await rejected; await closing;
     assert.equal(a.events.some(event => event.event === "opened"), false);
-    guard.verify();
 });
 
 test("actual permission revocation fences both owners before acknowledgment while approved frozen content survives", { timeout: 20000 }, async t => {
-    const guard = forbidSearchAi(t), app = await searchFixture(t, { formats: ["json"] });
-    guard.connect(app.runtime);
+    const app = await searchFixture(t, { formats: ["json"] });
     const a = await streamPanel(app.runtime), b = await streamPanel(app.runtime);
     t.after(async () => { await a.close(); await b.close(); });
     await a.api("/api/search/query", { query: "physician", requestId: 1, types: ["interaction"] });
@@ -199,5 +186,4 @@ test("actual permission revocation fences both owners before acknowledgment whil
     await appendFile(app.bundles[0].files["product-report.json"], "\nUnreviewed bytes");
     assert.equal((await a.api("/api/search/open", { id: saved.matches.hits[0].id, receipt: saved.matches.receipt, openId: 3 })).code, 409);
     assert.equal(a.events.some(event => event.event === "opened" && event.openId === 3), false);
-    guard.verify();
 });

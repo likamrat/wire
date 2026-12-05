@@ -976,27 +976,6 @@ export function createRecordedResults({ scope = () => null, screen = false } = {
             ? [...failures].map(([reason, detail]) => ({ ...entry, count: detail.count, reason,
                 ...concise ? { reasonOnly: detail.reasonOnly } : {} })) : [entry]);
     }
-    function activitySummary(layer, rows, callFor, { contextual = false } = {}) {
-        const summary = summarize(rows), values = explainedEntries(layer, rows, callFor, { contextual });
-        if (!values) return null;
-        const scoped = layer === "tool" ? [...new Map(rows.map(row => [row.id, row])).values()].flatMap(row =>
-            explainedEntries(layer, [row], callFor, { contextual }).filter(entry => entry.reason).map(entry => {
-                const items = contextual ? callReasonItems(callFor(row), row.outcome) : null;
-                return {
-                    reason: items ? items.map(item => (item.label ? item.label + ": " : "") + item.text).join("\n") : entry.reason,
-                    ...(items ? { items, coverage: returnedCoverage(callFor(row)) } : {}), count: 1, rowId: row.id, outcome: row.outcome, tone: entry.tone ?? entry.key,
-                };
-            })) : [];
-        const problems = scoped.filter(entry => ["failure", "partial", "transport"].includes(entry.tone));
-        const detailed = problems.length ? problems : contextual && scoped.some(entry => entry.coverage
-            || entry.items?.some(item => item.interpretation)) ? scoped : null;
-        const reasons = detailed ?? values.filter(entry => entry.reason)
-            .map(({ reason, count, key, tone }) => ({ reason, count, outcome: key, tone: tone ?? key,
-                ...(contextual ? { items: [{ label: null, text: reason }] } : {}) }));
-        const outcome = ["failure", "transport", "partial", "unknown", "other", "success"]
-            .find(key => values.some(entry => (entry.tone ?? entry.key) === key)) ?? null;
-        return { summary, entries: values, outcome, reasons, moreReasons: 0 };
-    }
     function unit(layer, count, accepted = scope()) {
         if (accepted?.layer === layer) {
             if (layer === "tool" && count === 0 && accepted.measurementEligibility?.nativeActivityDates === "unqualified") return "recorded tool calls";
@@ -1166,5 +1145,5 @@ export function createRecordedResults({ scope = () => null, screen = false } = {
     function list(values) {
         return values.length < 3 ? values.join(" or ") : `${values.slice(0, -1).join(", ")} or ${values.at(-1)}`;
     }
-    return { labels, icon, selection, filterValue, summarize, valid, entries, countedExecution, toolCardOutcome, failureReason, failureGuide, runCompletion, failureFacts, failureInsights, missingResultKind, missingResultReason, missingResultAction, historyCheck, checkRejection, unreadableReasons, failureMessage, recordedCallCause, diagnosticDetails, resultDetails, explainedEntries, activitySummary, callLabel, callGroupLabel, callReasonItems, cardIssues, entryCue, callOperation, returnedErrorGroups, returnedCoverage, interpretation, interpretationItems, validateInterpretation, unit, populationLabel, columnUnit, canInspect, countLabel, heading, outcomeTitle, pathText, callPaths, returnedResult, returnedEntryLabel, returnedPath, inheritsCallService, layers: Object.keys(units) };
+    return { labels, icon, selection, filterValue, summarize, valid, entries, countedExecution, toolCardOutcome, failureReason, failureGuide, runCompletion, failureFacts, failureInsights, missingResultKind, missingResultReason, missingResultAction, historyCheck, checkRejection, unreadableReasons, failureMessage, recordedCallCause, diagnosticDetails, resultDetails, explainedEntries, callLabel, callGroupLabel, callReasonItems, cardIssues, entryCue, callOperation, returnedErrorGroups, returnedCoverage, interpretation, interpretationItems, validateInterpretation, unit, populationLabel, columnUnit, canInspect, countLabel, heading, outcomeTitle, pathText, callPaths, returnedResult, returnedEntryLabel, returnedPath, inheritsCallService, layers: Object.keys(units) };
 }

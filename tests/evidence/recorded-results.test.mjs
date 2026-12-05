@@ -246,11 +246,10 @@ test("all parent, structured-detail and returned error reasons survive one call 
     assert.doesNotMatch(text, /more returned errors/);
     const completed = { ...call, failureEvidence: undefined, resultEvidence: { version: 1, applicationError: true,
         diagnostic: { version: 1, status: "recorded", message: "Application validation failed." } } };
-    const summary = results.activitySummary("tool", [{ id: "completed", outcome: "success" }], () => completed);
-    assert.equal(summary.summary.success, 1);
-    assert.equal(summary.summary.failure, 0);
+    const [shown] = results.explainedEntries("tool", [{ id: "completed", outcome: "success" }], () => completed).filter(entry => entry.reason);
+    assert.equal(shown.tone, "failure");
     for (const expected of ["application error", "Application validation failed.", "Returned entry 4"]) {
-        assert.ok(summary.reasons[0].reason.includes(expected), expected);
+        assert.ok(shown.reason.includes(expected), expected);
     }
 });
 
@@ -258,11 +257,10 @@ test("partial completion and code-only details keep their own facts without an i
     const results = createRecordedResults({ screen: true });
     const partial = { resultEvidence: { version: 1, diagnostic: { version: 1, status: "recorded",
         details: [{ code: "FirstMissing" }, { code: "SecondMissing", statusCode: 409 }] } } };
-    const summary = results.activitySummary("tool", [{ id: "partial", outcome: "partial" }], () => partial);
-    assert.equal(summary.summary.partial, 1);
-    assert.equal(summary.summary.failure, 0);
-    assert.match(summary.reasons[0].reason, /^Tool partly completed;/);
-    assert.match(summary.reasons[0].reason, /FirstMissing\nSecondMissing; status 409/);
+    const [shown] = results.explainedEntries("tool", [{ id: "partial", outcome: "partial" }], () => partial).filter(entry => entry.reason);
+    assert.equal(shown.key, "partial");
+    assert.match(shown.reason, /^Tool partly completed;/);
+    assert.match(shown.reason, /FirstMissing\nSecondMissing; status 409/);
     const failure = { failureEvidence: { version: 1, diagnostic: partial.resultEvidence.diagnostic } };
     assert.equal(results.failureReason(failure), "Recorded error: FirstMissing\nSecondMissing; status 409");
     const prefix = "A repeated boundary ".repeat(5), suffix = "An unchanged diagnostic tail ".repeat(7);
@@ -270,10 +268,10 @@ test("partial completion and code-only details keep their own facts without an i
         details: [{ message: prefix + "SECOND distinct middle " + suffix }] };
     const reason = results.failureReason({ failureEvidence: { version: 1, diagnostic: diagnostics } });
     assert.equal(reason.split("\n").length, 2, "Distinct full reasons must not deduplicate just because their excerpts match.");
-    const completed = results.activitySummary("tool", [{ id: "completed", outcome: "success" }],
+    const [completed] = results.explainedEntries("tool", [{ id: "completed", outcome: "success" }],
         () => ({ resultEvidence: { version: 1, statusCode: 204, diagnostic: { version: 1, status: "not-supplied" } } }));
-    assert.equal(completed.outcome, "success");
-    assert.equal(completed.reasons[0].reason, "Tool completed; reported status 204");
+    assert.equal(completed.tone, "success");
+    assert.equal(completed.reason, "Tool completed; reported status 204");
 });
 
 test("contextual explanations omit WIRE recitals but never strip the same words from source messages", () => {
@@ -287,7 +285,7 @@ test("contextual explanations omit WIRE recitals but never strip the same words 
     assert.match(results.failureReason(call), /^Recorded error: Recorded error:/, "Default projections retain their existing contract.");
     const plain = { failureEvidence: { version: 1, diagnostic: { version: 1, status: "recorded",
         message: "Payload too large; downloads are limited to 4 MB." } } };
-    assert.equal(results.activitySummary("tool", [{ id: "call", outcome: "failure" }], () => plain, { contextual: true }).reasons[0].reason,
+    assert.equal(results.explainedEntries("tool", [{ id: "call", outcome: "failure" }], () => plain, { contextual: true })[0].reason,
         "Payload too large; downloads are limited to 4 MB.");
 });
 
@@ -359,18 +357,16 @@ test("grouped screen reasons keep parent outcomes, partial coverage and conflict
                 code: "DiagnosticConflict", message: "The retained document could not be updated." } }] };
     const before = structuredClone(call);
     for (const outcome of ["failure", "success", "unknown", "partial"]) {
-        const view = results.activitySummary("tool", [{ id: "own-call", outcome }], () => call, { contextual: true });
-        assert.equal(view.summary[outcome], 1);
-        assert.equal(view.summary.count, 1);
-        assert.equal(view.reasons[0].rowId, "own-call");
-        assert.match(view.reasons[0].reason, /status 409.*returned status 403.*returned code EntryDenied/);
-        assert.equal(view.reasons[0].coverage.state, "partial");
-        assert.equal(view.reasons[0].coverage.retained, 1);
-        assert.equal(view.reasons[0].coverage.supplied, null);
-        assert.match(view.reasons[0].coverage.text, /WIRE saved part of the response: 1 returned entry.*total is unknown/);
-        assert.equal(view.reasons[0].items.filter(item => !item.interpretation).length, 1, "Retention coverage is not another source-recorded failure reason.");
-        assert.ok(view.reasons[0].items.some(item => item.interpretation && item.label.startsWith("WIRE interpretation")));
-        assert.ok(!view.reasons[0].reason.includes("of 1"), "One retained entry cannot become a known batch total.");
+        const items = results.callReasonItems(call, outcome), coverage = results.returnedCoverage(call);
+        const reason = items.map(item => (item.label ? item.label + ": " : "") + item.text).join("\n");
+        assert.match(reason, /status 409.*returned status 403.*returned code EntryDenied/);
+        assert.equal(coverage.state, "partial");
+        assert.equal(coverage.retained, 1);
+        assert.equal(coverage.supplied, null);
+        assert.match(coverage.text, /WIRE saved part of the response: 1 returned entry.*total is unknown/);
+        assert.equal(items.filter(item => !item.interpretation).length, 1, "Retention coverage is not another source-recorded failure reason.");
+        assert.ok(items.some(item => item.interpretation && item.label.startsWith("WIRE interpretation")));
+        assert.ok(!reason.includes("of 1"), "One retained entry cannot become a known batch total.");
     }
     assert.deepEqual(call, before);
     const partial = { ...call, resultEvidence: { version: 1, contentStatus: "body-excluded", resultCount: 7 } };
@@ -389,14 +385,10 @@ test("retention coverage is typed separately and never strips equal words from a
     const sourceText = "Only part of the returned results was retained; total unknown.";
     const call = { failureEvidence: { version: 1, diagnostic: { version: 1, source: "completion-error",
         status: "recorded", message: sourceText } } };
-    const view = results.activitySummary("tool", [{ id: "original", outcome: "failure" }], () => call, { contextual: true });
-    assert.deepEqual(view.reasons[0].items, [{ label: null, text: sourceText }]);
-    assert.equal(view.reasons[0].coverage, null);
+    assert.deepEqual(results.callReasonItems(call, "failure"), [{ label: null, text: sourceText }]);
+    assert.equal(results.returnedCoverage(call), null);
     const partial = { resultEvidence: { version: 1, contentStatus: "partial", resultCount: null }, apiResults: [{ index: 0, statusCode: 200 }] };
-    const success = results.activitySummary("tool", [{ id: "completed", outcome: "success" }], () => partial, { contextual: true });
-    assert.equal(success.summary.success, 1);
-    assert.equal(success.summary.failure, 0);
-    assert.equal(success.reasons[0].coverage.state, "partial");
+    assert.equal(results.returnedCoverage(partial).state, "partial");
     assert.equal(results.returnedCoverage({ resultEvidence: { version: 1, contentStatus: "body-excluded", resultCount: 1 }, apiResults: [{}] }), null);
 });
 
@@ -404,12 +396,13 @@ test("successful body exclusion stays a retained policy fact, not a screen reaso
     const results = createRecordedResults({ screen: true });
     const call = { resultEvidence: { version: 1, contentStatus: "body-excluded" } };
     const row = { id: "completed", outcome: "success" };
-    assert.deepEqual(results.activitySummary("tool", [row], () => call, { contextual: true }).reasons, []);
-    assert.equal(results.activitySummary("tool", [row], () => call).reasons[0].reason,
+    const reasons = options => results.explainedEntries("tool", [row], () => call, options).filter(entry => entry.reason);
+    assert.deepEqual(reasons({ contextual: true }), []);
+    assert.equal(reasons()[0].reason,
         "Tool completed; response body excluded from retention", "Default projection remains unchanged.");
     assert.deepEqual(results.resultDetails(call.resultEvidence), [["Result content", "Response bodies are excluded from activity retention."]]);
     call.resultEvidence.diagnostic = { version: 1, status: "recorded", source: "result-error", message: "Response body excluded from retention" };
-    assert.equal(results.activitySummary("tool", [row], () => call, { contextual: true }).reasons[0].reason,
+    assert.equal(reasons({ contextual: true })[0].reason,
         "Response body excluded from retention", "Actual diagnostic words are never stripped by string matching.");
 });
 

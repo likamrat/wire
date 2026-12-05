@@ -121,8 +121,8 @@ test("MCP application error remains visible alongside a successful SDK completio
     const record = fixture(); record.toolCalls = [call];
     const analytics = buildActivityAnalytics([record], { filters: { scope: "all", outcomes: ["success"] } });
     assert.equal(analytics.rows.length, 1, "The existing SDK-completion filter denominator must not be reclassified");
-    const summary = createRecordedResults({ screen: true }).activitySummary("tool", analytics.rows, () => call);
-    assert.match(summary.reasons[0].reason, /application error/);
+    const [shown] = createRecordedResults({ screen: true }).explainedEntries("tool", analytics.rows, () => call).filter(entry => entry.reason);
+    assert.match(shown.reason, /application error/);
 });
 
 test("mixed members retain their own diagnostics and bounded cardinality, never a parent verdict", () => {
@@ -183,7 +183,8 @@ test("conflicting structured/text statuses and opposite completion flags remain 
     const record = fixture(); record.toolCalls = [unknown];
     const rows = buildActivityAnalytics([record], { filters: { scope: "all", outcomes: ["unknown"] } }).rows;
     assert.equal(rows.length, 1);
-    const summary = createRecordedResults({ screen: true }).activitySummary("tool", rows, () => unknown);
-    assert.match(summary.reasons[0].reason, /^Completion not recorded;.*application error/);
-    assert.equal(summary.outcome, "failure", "Visual attention does not change the canonical unknown completion count");
+    const [shown] = createRecordedResults({ screen: true }).explainedEntries("tool", rows, () => unknown).filter(entry => entry.reason);
+    assert.match(shown.reason, /^Completion not recorded;.*application error/);
+    assert.equal(shown.key, "unknown", "Visual attention does not change the canonical unknown completion count");
+    assert.equal(shown.tone, "failure");
 });
