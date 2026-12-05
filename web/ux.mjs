@@ -727,14 +727,14 @@ export function createEvidenceUX(icons, operations) {
         }, { signal });
         return line;
     }
-    function helpButton(label, text) {
+    function helpButton(label, text, { glyph = "info" } = {}) {
         const control = document.createElement("button");
         control.type = "button";
         control.className = "ux-help";
         control.setAttribute("aria-label", "About " + label);
-        const glyph = icon("info");
-        control.append(glyph);
-        tooltip(control, text, { anchor: glyph });
+        const mark = icon(glyph);
+        control.append(mark);
+        tooltip(control, text, { anchor: mark });
         control.addEventListener("click", (event) => {
             event.preventDefault();
             event.stopPropagation();

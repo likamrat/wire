@@ -67,3 +67,29 @@ test("Analyze does not count the same saved model receipt under two different pr
     await expect(page.locator("[data-reader-section=usage]")).toContainText("Different prompts in this chat claim the same model charge.");
     assert.deepEqual((await loadBoardState(context)).evidence, before, "Withholding a disputed reading must not rewrite either retained claim");
 });
+
+test("Input unavailable stays a short label; its ? gives the reason on keyboard focus", async t => {
+    const record = fixture("unmetered"), at = "2026-11-20T17:00:00.000Z";
+    Object.assign(record.userPrompt, { text: "Continue from where you left off.", sourceEventId: "unmetered-prompt", sourceTimestamp: at,
+        authorship: { actor: "user", basis: "source-user" } });
+    Object.assign(record.toolCalls[0], { startedAt: at, completionEventId: "unmetered-done", completedAt: at });
+    record.usageCalls = [{ apiCallId: "unmetered-call", receiptId: "unmetered-receipt", at: "2026-11-20T17:00:05.000Z", model: "example",
+        tokens: { input: 229730, freshInput: 229730, cacheRead: 0, cacheWrite: 0, output: 40508 }, linkedToolStarts: [record.toolCalls[0].startEventId] }];
+    record.usageBaseline = { input: null, unmetered: true, at: "2026-11-20T16:59:00.000Z" };
+    const { context } = await privateFixture(t, [record]);
+    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
+    t.after(() => runtime.close());
+    const browser = await chromium.launch(); t.after(() => browser.close());
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, timezoneId: "UTC", reducedMotion: "reduce" });
+    await page.goto(runtime.url);
+    await page.locator("#activityList article", { hasText: "Continue from where you left off." }).getByRole("link", { name: /^Open interaction:/ }).press("Enter");
+    const usage = page.locator("[data-reader-section=usage]"), label = usage.locator(".usage-input-unavailable");
+    await expect(label).toHaveText("Input unavailable");
+    await expect(usage).toContainText("Copilot couldn't reuse its cache, so its first call sent its setup and the conversation in full: 229,730 tokens.");
+    const help = label.getByRole("button", { name: "About input unavailable" });
+    await help.focus(); await page.keyboard.press("Shift+Tab"); await page.keyboard.press("Tab");
+    await expect(help).toBeFocused();
+    await expect(page.locator(".ux-tooltip:popover-open")).toContainText("That request has no token count");
+    const box = await usage.boundingBox(), right = await label.evaluate(n => n.getBoundingClientRect().right);
+    assert.ok(right <= box.x + box.width + 1, "The label stays inside the reader");
+});

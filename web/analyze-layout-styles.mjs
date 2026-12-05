@@ -51,6 +51,8 @@ export const analyzeLayoutStyles = `
 .usage-scope {margin-block:0 var(--space-md);color:var(--muted)}
 .usage-explained {display:grid;gap:var(--space-sm);margin-block-end:var(--space-md)}
 .usage-explained>p {margin:0}
+.usage-explained>.usage-input-unavailable {display:flex;flex-wrap:wrap;align-items:center;gap:var(--help-gap);min-width:0}
+.usage-input-unavailable>.ux-help {justify-content:center;width:var(--help-target);min-width:var(--help-target);height:var(--help-target);min-height:var(--help-target);margin-block:calc((1lh - var(--help-target)) / 2)}
 .usage-sources {margin:0;padding-inline-start:var(--space-lg)}.usage-sources li {padding-block:var(--space-xs)}
 .usage-help-link {display:inline-flex;align-items:center;gap:var(--space-xs);justify-self:start;min-height:var(--pill-height)}
 .token-pair-note {color:var(--muted)}

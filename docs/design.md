@@ -206,9 +206,11 @@ In the reader:
   growth over the call before it; never show re-reads, setup sent again or the
   conversation total as the headline. A chat's first prompt includes Copilot's
   setup, sent once. Only when WIRE has no record of the call before the prompt
-  and the cache wasn't reused does it show `Input unavailable` and say why. The
-  reader links to the Help topic **How to read token numbers**
-  (`/help?topic=tokens`).
+  and the cache wasn't reused does it show `Input unavailable`. The label stays
+  that short: a ? beside it (hover or keyboard focus) says why, and the lines
+  below give the amounts. No text runs past the reader's edge; long values wrap
+  in their column. The reader links to the Help topic **How to read token
+  numbers** (`/help?topic=tokens`).
 - Use the same text scale for labels, targets and operations.
 - Name the recorded operation (for example **Reply-all draft**); its exact API
   path stays in the call reader.
