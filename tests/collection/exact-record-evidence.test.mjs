@@ -744,6 +744,20 @@ test("privacy and deletion veto the entire candidate, not just its displayed tex
     ]) assert.equal(decide(reads, { state: { deletion } }).excluded, 1);
 });
 
+test("a whole store's deletion markers, far past one source's limits, still let a chat verify and still veto its own calls", async () => {
+    const reads = await parts(encode([boot, p, a, s, e]));
+    // An All delete of a long-used store leaves markers for every chat. Stored lists are sorted; also cover unsorted ones.
+    const others = Array.from({ length: 300000 }, (_, index) => eventIdentity("another-chat", `event-${index}`));
+    const calls = Array.from({ length: 300000 }, (_, index) => callIdentity("another-chat", `call-${index}`));
+    for (const order of [list => list.toSorted(), list => list.toReversed()]) {
+        assert.equal(decide(reads, { state: { deletion: { events: order(others), contextCalls: order(calls) } } }).records.length, 1);
+        assert.equal(decide(reads, { state: { deletion: { events: order([...others, eventIdentity(sessionId, s.id)]),
+            contextCalls: order(calls) } } }).excluded, 1);
+        assert.equal(decide(reads, { state: { deletion: { events: order(others),
+            contextCalls: order([...calls, callIdentity(sessionId, s.data.toolCallId)]) } } }).excluded, 1);
+    }
+});
+
 test("a logical-only start needs its own mapping and independently unique, undeleted original chain", async () => {
     const bare = change(s, { toolName: "fetch", mcpToolName: undefined, mcpServerName: undefined });
     const rows = [p, a, bare, e];

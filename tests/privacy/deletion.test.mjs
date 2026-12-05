@@ -163,6 +163,21 @@ test("deletion rejects a linked private directory rather than touching an extern
     assert.equal(await readFile(target, "utf8"), '{"recordId":"external"}');
 });
 
+test("a linked collector chat directory is refused even after its parent folders were checked once for the scan", async t => {
+    const { context, root } = await privateFixture(t);
+    const collector = path.join(context.dataDir, "collector");
+    await mkdir(path.join(collector, "a".repeat(64)), { recursive: true });
+    await writeFile(path.join(collector, "a".repeat(64), "test-session.json"), JSON.stringify({ schemaVersion: 1, cursor: { offset: 1 }, events: [] }));
+    const external = path.join(root, "external-chat");
+    await mkdir(external);
+    const target = path.join(external, "other-session.json");
+    const original = JSON.stringify({ schemaVersion: 1, cursor: { offset: 1 }, events: [{ id: "external", type: "assistant.turn_end", timestamp: "2026-09-30T12:00:00Z", data: {} }] });
+    await writeFile(target, original);
+    await symlink(external, path.join(collector, "b".repeat(64)), "junction");
+    await assert.rejects(createDeletionController(context).preview("panel", all), /[Ll]inked/);
+    assert.equal(await readFile(target, "utf8"), original);
+});
+
 test("HTTP deletion is panel-bound, stale-safe, explicit, and status never replays a mutation", async t => {
     const { context } = await privateFixture(t);
     const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
