@@ -543,11 +543,11 @@ you just restored, and **Results** takes you back to where you were.
 - While any interaction is hidden in a tab, saved reports and comparisons stay
   closed there and out of Search, because they could quote it. Drafts keep
   their selection, and files you've saved don't change.
-- Cards you hide in the WIRE panel in GitHub Copilot are hidden from the WIRE
-  agent too, in every chat: it won't show, quote or summarize them. While any
-  card is hidden, the numbers it gives cover only the activity you can see, and
-  it says some activity is hidden. Cards hidden in a browser tab stay hidden in
-  that browser only.
+- Interactions you hide in the WIRE panel in GitHub Copilot are hidden from
+  the WIRE agent too, in every chat: it won't show, quote or summarize them.
+  While any interaction is hidden, the numbers it gives cover only the activity
+  you can see, and it says some activity is hidden. Interactions hidden in a
+  browser tab stay hidden in that browser only.
 
 ## Trends
 

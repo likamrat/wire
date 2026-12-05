@@ -111,10 +111,11 @@ The agent can't prepare, save, export or delete reports, retry calls, change
 settings or sources, or start collection. It says what it can do instead, or
 what to do in WIRE.
 
-**Hidden interactions.** The agent leaves out interactions you've hidden in
-WIRE: it doesn't list, read, quote or report them. While any are hidden, its
-numbers cover only what you can see, and it says that some activity is hidden
-without saying how much.
+**Hidden interactions.** The agent leaves out interactions you've hidden in the
+WIRE panel: it doesn't list, read, quote or report them, in any chat. While any
+are hidden, its numbers cover only what you can see, and it says that some
+activity is hidden without saying how much. Interactions hidden in a browser
+tab stay hidden in that browser only.
 
 ## What it asks before doing
 
