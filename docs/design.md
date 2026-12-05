@@ -143,6 +143,10 @@ and how the calls went. Everything else is one click away in the reader.
 | Outcome | The recorded outcome badge. Inside GitHub Copilot, **Ask the WIRE agent** sits under it at the same width. |
 | Hide | One icon-only **Hide this interaction** utility. |
 
+Hidden interactions live in the **Hidden** tab beside Results and Guide, shown only
+while something is hidden. Its rows are glance rows on the same grid, without the
+prompt; the **Restore** eye takes Hide's place, so every column lines up with Results.
+
 Author and date:
 
 - Every prompt has one of two senders, Human or Agent, with a high-contrast
@@ -254,7 +258,7 @@ Use one restrained screen hierarchy throughout the application.
 The heading and controls, chart group, list heading and interaction list use the
 same workspace edges as the sidebars resize.
 
-- Keep Hidden cards, Sort and the fold control together at the trailing edge of
+- Keep Sort and the fold control together at the trailing edge of
   the list heading. When they wrap below the count, keep Sort beside the fold
   control and leave the full row available for the applied restrictions.
 - The charts and the list each have one rounded surface. A single divider

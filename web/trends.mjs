@@ -1087,7 +1087,7 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
         dialogBody.append(el("p", "muted", subject === "prompt-size" ? `${quantity(ids.size, "original prompt")}.` : `${count} ${detail}`));
         let returnLink = null;
         for (const member of data.members.filter(row => ids.has(row.id))) {
-            if (hiddenInteraction(member.scenarioId)) { dialogBody.append(el("p", "trends-evidence-row", "Hidden card")); continue; }
+            if (hiddenInteraction(member.scenarioId)) { dialogBody.append(el("p", "trends-evidence-row", "Hidden interaction")); continue; }
             const promptReading = subject === "prompt-size";
             const row = el("div", "trends-evidence-row"), link = recordLink(member, promptReading);
             if (!current()) { for (const attribute of [...link.attributes]) { attribute.value = ""; link.removeAttributeNode(attribute); } scrub(link); return; }

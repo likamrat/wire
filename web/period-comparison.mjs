@@ -1047,7 +1047,7 @@ export function mountPeriodComparison({ root, setup = root, toggle, api, time, s
                 const exact = table(`${names[index].label}: ${number(side.rowIds.length)} exact ${results.columnUnit(value.definitions.layer, side.rowIds.length)}`,
                     [value.definitions.layer === "tool" ? "Call and interaction" : "Record and interaction", "Started", "Result", value.definitions.layer === "tool" ? "Latency" : "Duration"],
                     side.analytics.rows.map((row, rowIndex) => {
-                        if (hiddenInteraction(row.scenarioId)) return ["Hidden card", "", "", ""];
+                        if (hiddenInteraction(row.scenarioId)) return ["Hidden interaction", "", "", ""];
                         const nameCell = el("div", undefined, "compare-record-identity"), link = recordLink(row, side, value);
                         const title = records.get(row.scenarioId)?.title, startedAt = time.formatTime(row.startedAt, value.timeContext);
                         const knownTool = typeof row.tool === "string" && row.tool.length > 0;

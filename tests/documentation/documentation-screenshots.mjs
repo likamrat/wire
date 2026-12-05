@@ -330,14 +330,14 @@ test("capture documentation through the normal renderer with isolated light-them
         await page.locator("#wireSearchClear").click();
         await page.locator("#wireSearch").press("Escape");
         if (!widgetsOnly) {
-            const hide = page.locator("#activityList").getByRole("button", { name: "Hide this interaction", exact: true });
+            const hide = page.locator("#activityList .card-glance:not(.hidden-slim)").getByRole("button", { name: "Hide this interaction", exact: true });
             await hide.first().click(); await hide.first().click();
-            await page.getByRole("button", { name: "Hidden cards (2)" }).click();
-            const dialog = page.getByRole("dialog", { name: "Hidden cards", exact: true });
-            await expect(dialog.getByRole("button", { name: "Restore", exact: true })).toHaveCount(2);
-            await expect(dialog).not.toContainText("jordan@example.invalid");
-            await capture("hidden-cards", { locator: dialog });
-            await dialog.getByRole("button", { name: "Restore all (2)" }).click();
+            await page.locator("#analyzeHiddenSection").click();
+            const hidden = page.locator("#activityList");
+            await expect(hidden.getByRole("button", { name: "Restore this interaction", exact: true })).toHaveCount(2);
+            await expect(hidden).not.toContainText("jordan@example.invalid");
+            await capture("hidden-cards", { region: [page.locator("#analyzeReferenceEntry"), page.locator("#activityList")], pad: 8 });
+            await page.getByRole("button", { name: "Restore all (2)" }).click();
             await expect(card).toBeVisible();
             // Start the next pages without the restore notice.
             await page.reload(); await ready();

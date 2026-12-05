@@ -205,7 +205,11 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     const time = createTimeContext();
     const pageDefaults = assessmentFactories.createPageDefaults();
     const hiddenCards = assessmentFactories.createCardVisibility(window, refreshCardVisibility);
-    let undoCard = null, hiddenDialog = null;
+    // Page memory for hidden interactions: the Hidden view, rows hidden or restored on this page, and where focus goes next.
+    // Page memory for hidden interactions: whether the Hidden tab is open and where Results was, rows hidden or restored on this page,
+    // and where focus goes next.
+    let hiddenTab = false, hiddenFocus = null, hiddenReturn = null;
+    const recentlyHidden = new Set(), restoredRefs = new Set(), recentlyRestored = new Set();
     const chartDownload = assessmentFactories.createChartDownload({
         icon: () => ux.icon("download"), report: reason => announce(reason, "error"),
         current: () => {
@@ -2397,7 +2401,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         return text.length > length ? text.slice(0, length).trimEnd() + "..." : text;
     }
     function excerpt(scenario) {
-        if (hiddenCards.has(scenario.scenarioId)) return "Hidden card";
+        if (hiddenCards.has(scenario.scenarioId)) return "Hidden interaction";
         if (nativeActivity.isNative(scenario)) return nativeActivity.recognition(scenario).text;
         return textAccess.excerpt(scenario.userPrompt);
     }
@@ -5087,7 +5091,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const route = workspaceState.route, visible = route.view === "analyze" && !route.compare && (semanticQuery === null || semanticBound);
         analyzeReferenceEntry.show(visible);
         const guide = visible && route.analyzeSection === "guide";
-        for (const [id, current] of [["analyzeResultsSection", !guide], ["openChartReference", guide]]) {
+        if (guide && hiddenTab) { hiddenTab = false; hiddenReturn = null; document.documentElement.removeAttribute("data-hidden-tab"); $("analyzeHiddenSection")?.removeAttribute("aria-current"); renderActivity(); }
+        for (const [id, current] of [["analyzeResultsSection", !guide && !hiddenTab], ["openChartReference", guide]]) {
             if (current) $(id).setAttribute("aria-current", "page"); else $(id).removeAttribute("aria-current");
         }
         if (guide && chartReferenceUI.value().view === "closed" && $("workspace").checkVisibility())
@@ -5095,7 +5100,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         else if (guide || route.view === "analyze" && route.compare) chartReferenceUI.refresh();
         else chartReferenceUI.leave();
     }
-    $("analyzeResultsSection").addEventListener("click", () => selectAnalyzeSection(false));
+    $("analyzeResultsSection").addEventListener("click", () => { if (hiddenTab) showHiddenTab(false, "#analyzeResultsSection"); else selectAnalyzeSection(false); });
     $("analyzeReferenceEntry").addEventListener("keydown", event => {
         if (event.key === "Escape" && !event.defaultPrevented && chartReferenceUI.value().view !== "closed") {
             event.preventDefault(); selectAnalyzeSection(false);
@@ -5313,7 +5318,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         if (stage) {
             let notice = $("hiddenPreviewNotice");
             if (covered && !notice) {
-                notice = empty("Preview kept closed", "This preview could show a hidden card. Restore it in Analyze to read the preview. The report has not changed.");
+                notice = empty("Preview kept closed", "This preview could show a hidden interaction. Restore it in Analyze to read the preview. The report hasn’t changed.");
                 notice.id = "hiddenPreviewNotice"; stage.before(notice);
             }
             if (covered && !stage.hasAttribute("inert") && stage.contains(document.activeElement)) {
@@ -6309,12 +6314,9 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         }
         if (source.missing || source.unavailable || source.eligible === false || source.pending || reasons.length || !source.coverageKnown) return coverageNotice;
     }
-    function closeHiddenDialog() {
-        if (hiddenDialog) { hiddenDialog.close(); hiddenDialog.remove(); hiddenDialog = null; }
-    }
     function refreshCardVisibility() {
         if (clearingAccess || !api.publicationToken() || !workspaceState.evidence) return;
-        ux.hideTooltip(); closeHiddenDialog();
+        ux.hideTooltip();
         namedDrafts.close(false); namedDrafts.dismissNotice();
         requestRenderKey = null;
         liveSearchUI.visibilityChanged();
@@ -6322,86 +6324,293 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         if (hiddenCards.any()) clearSavedReader();
         render();
     }
-    function setCardVisibility(id, restoreRefs) {
+    function resetHiddenView() {
+        hiddenTab = false; hiddenFocus = null; hiddenReturn = null;
+        recentlyHidden.clear(); restoredRefs.clear(); recentlyRestored.clear();
+        paintHiddenTab({ all: [], shown: [] });
+    }
+    const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+    // The row and the line it folds into share one view-transition name, so hiding and restoring fold in place.
+    function foldInPlace(update, ref, id) {
+        if (reducedMotion() || !document.startViewTransition || workspaceState.route.view === "request") { update(); return Promise.resolve(); }
+        const find = () => document.querySelector(`#activityList [data-hidden-ref="${ref}"]`)
+            ?? (id && document.querySelector(`#activityList [data-view-key="request:${CSS.escape(id)}"]`));
+        const old = find();
+        if (old) old.style.viewTransitionName = "wire-hidden-fold";
+        const transition = document.startViewTransition(() => {
+            if (old) old.style.viewTransitionName = "";
+            update();
+            const next = find();
+            if (next) next.style.viewTransitionName = "wire-hidden-fold";
+        });
+        transition.finished.catch(() => {}).finally(() => {
+            document.querySelectorAll("#activityList [style*=view-transition-name]").forEach(node => { node.style.viewTransitionName = ""; });
+        });
+        return transition.updateCallbackDone;
+    }
+    // Keep what the person was looking at in the same place while the list re-renders around it.
+    function holdListPosition() {
+        const anchor = [...document.querySelectorAll("#activityList [data-view-key], #activityListContext")]
+            .find(node => { const box = node.getBoundingClientRect(); return box.bottom > 80 && box.top < innerHeight; });
+        if (!anchor) return () => {};
+        const key = anchor.id ? "#" + anchor.id : `[data-view-key="${CSS.escape(anchor.dataset.viewKey)}"]`;
+        const top = anchor.getBoundingClientRect().top;
+        return () => {
+            const next = document.querySelector(key);
+            if (next) window.scrollBy({ top: next.getBoundingClientRect().top - top, behavior: "instant" });
+        };
+    }
+    // The Hidden tab lights up for a moment when an interaction moves there.
+    function flashHiddenTab() {
+        const tab = $("analyzeHiddenSection");
+        if (!tab) return;
+        tab.classList.remove("hidden-place-flash"); void tab.offsetWidth; tab.classList.add("hidden-place-flash");
+        setTimeout(() => tab.classList.remove("hidden-place-flash"), 1600);
+    }
+    function setCardVisibility(id, restoreRefs, focus) {
         if (clearingAccess || !api.publicationToken()) return;
-        if (workspaceState.stale || workspaceState.loading) { announce("Wait for current activity before changing hidden cards.", "stale"); return; }
-        try {
-            if (restoreRefs) { hiddenCards.restore(restoreRefs); undoCard = null; }
-            else undoCard = hiddenCards.hide(id, pageDefaults.get("cardHideDuration"));
-        } catch (error) { announce("Could not save card visibility on this device: " + error.message, "error"); return; }
-        refreshCardVisibility();
-        announce(restoreRefs ? restoreRefs.length === 1 ? "Card restored." : "Cards restored." : "Card hidden.");
-        const target = workspaceState.route.view === "request" ? $("requestContent").querySelector("[data-undo-hide],button")
-            : $("cardVisibilityActions")?.querySelector("[data-undo-hide],button") ?? $("activityListSummary");
-        target?.focus({ preventScroll: true });
-    }
-    function visibilityButton(label, role, onClick, cls = "quiet") {
-        const publication = api.publicationToken();
-        const node = button(label, () => { if (node.isConnected && api.isCurrent(publication)) onClick(); }, cls);
-        node.classList.add("icon-action"); node.prepend(ux.icon(role)); return node;
-    }
-    function showHiddenCards(trigger) {
-        closeHiddenDialog();
-        const dialog = el("dialog", "hidden-cards-dialog"), head = el("div", "dialog-head"), body = el("div", "dialog-body");
-        hiddenDialog = dialog; dialog.setAttribute("aria-labelledby", "hiddenCardsTitle");
-        const title = el("h2", "", "Hidden cards"); title.id = "hiddenCardsTitle"; title.tabIndex = -1; title.autofocus = true;
-        const dismiss = button("Close", () => dialog.close(), "quiet");
-        head.append(title, dismiss);
-        const list = hiddenCards.entries();
-        const rows = el("ul", "hidden-card-list");
-        body.append(rows);
-        for (const entry of list) {
-            const row = el("li", "hidden-card-row"), identity = el("div");
-            identity.append(el("span", "", entry.order ? `Hidden card ${entry.order}` : "Hidden card"));
-            if (entry.at && Number.isFinite(new Date(entry.at).getTime())) {
-                const instant = new Date(entry.at).toISOString();
-                const when = el("time", "muted", time.formatMoment(instant, workspaceState.scope?.timeContext || viewerTime));
-                when.dateTime = instant; identity.append(when);
-            }
-            row.append(identity, visibilityButton("Restore", "read", () => setCardVisibility(null, [entry.ref]))); rows.append(row);
-        }
-        if (list.length > 1) {
-            const footer = el("div", "hidden-card-actions");
-            footer.append(visibilityButton(`Restore all (${count(list.length)})`, "reset", () => setCardVisibility(null, list.map(v => v.ref))));
-            body.append(footer);
-        }
-        dialog.append(head, body); document.body.append(dialog);
-        dialog.addEventListener("close", () => {
-            dialog.remove();
-            if (hiddenDialog === dialog) { hiddenDialog = null; if (trigger.isConnected) trigger.focus({ preventScroll: true }); }
-        }, { once: true });
-        dialog.showModal(); title.focus({ preventScroll: true });
-    }
-    function undoHideButton() {
-        const ref = undoCard, undo = visibilityButton("Undo hide", "reset", () => setCardVisibility(null, [ref]));
-        undo.dataset.undoHide = ""; return undo;
-    }
-    function renderHiddenActions() {
-        let actions = $("cardVisibilityActions");
-        if (!actions) { actions = el("div", "card-visibility-actions"); actions.id = "cardVisibilityActions"; $("activityListSummary").after(actions); }
-        const list = hiddenCards.entries();
-        actions.replaceChildren(); actions.hidden = !list.length;
-        if (!list.length) {
-            undoCard = null;
-            if (hiddenCards.problem()) { actions.hidden = false; actions.append(el("span", "context-help-note", hiddenCards.problem())); }
+        if (workspaceState.stale || workspaceState.loading) { announce("Wait for current activity before hiding or restoring interactions.", "stale"); return; }
+        const scenarioFor = ref => workspaceState.evidence.scenarios.find(item => item.cardVisibilityRef === ref);
+        const wasTab = hiddenTab;
+        const apply = () => {
+            try {
+                if (restoreRefs) {
+                    hiddenCards.restore(restoreRefs);
+                    for (const item of restoreRefs) { recentlyHidden.delete(item); restoredRefs.add(item); if (hiddenTab && restoreRefs.length === 1) recentlyRestored.add(item); }
+                } else recentlyHidden.add(hiddenCards.hide(id, pageDefaults.get("cardHideDuration")));
+            } catch (error) { announce("Couldn't save this on this device: " + error.message, "error"); return false; }
+            if (!hiddenCards.entries().length) { hiddenTab = false; recentlyRestored.clear(); }
+            refreshCardVisibility();
+            return true;
+        };
+        const single = restoreRefs?.length === 1 ? restoreRefs[0] : !restoreRefs ? hiddenCards.ref(id) : null;
+        const hold = holdListPosition();
+        let done = Promise.resolve();
+        if (single && !hiddenTab) done = foldInPlace(apply, single, restoreRefs ? scenarioFor(single)?.scenarioId : id);
+        else if (!apply()) return;
+        const leftTab = wasTab && !hiddenTab;
+        announce(restoreRefs ? restoreRefs.length === 1 ? "Interaction restored." : `${count(restoreRefs.length)} interactions restored.`
+            : "Interaction hidden. It's in the Hidden tab.");
+        if (!restoreRefs) done.then(flashHiddenTab);
+        if (workspaceState.route.view === "request") {
+            $("requestContent").querySelector("button")?.focus({ preventScroll: true });
             return;
         }
-        if (list.some(v => v.ref === undoCard)) actions.append(undoHideButton());
-        const manage = visibilityButton(`Hidden cards (${count(list.length)})`, "hide", () => showHiddenCards(manage));
-        actions.append(manage);
+        if (leftTab) {
+            // Restoring the last hidden interaction closes the tab: return to Results where the person left it.
+            hiddenFocus = "#analyzeResultsSection";
+            requestAnimationFrame(() => { returnFromHiddenTab(); applyHiddenFocus(); });
+        } else {
+            const restoredId = single && restoreRefs ? scenarioFor(single)?.scenarioId : null;
+            hiddenFocus = focus ?? (!restoreRefs ? `[data-hidden-ref="${single}"] [data-hidden-action]`
+                : restoredId && !hiddenTab ? `#activityList [data-view-key="request:${CSS.escape(restoredId)}"] .card-glance-open` : "#analyzeHiddenSection");
+            done.catch(() => {}).then(() => { if (!hiddenTab) hold(); requestAnimationFrame(() => { if (!hiddenTab) hold(); applyHiddenFocus(); }); });
+        }
+        if (restoreRefs) setTimeout(() => {
+            for (const item of restoreRefs) restoredRefs.delete(item);
+            document.querySelectorAll("#activityList .card-restored").forEach(node => node.classList.remove("card-restored"));
+        }, 2600);
+    }
+    function applyHiddenFocus() {
+        const target = hiddenFocus; hiddenFocus = null;
+        if (!target) return;
+        const find = () => { const node = typeof target === "function" ? target() : target; return typeof node === "string" ? document.querySelector(node) : node; };
+        const node = find();
+        if (node) { node.focus({ preventScroll: true }); return; }
+        // The list may still be committing its staged rows; look once more before falling back to the list heading.
+        setTimeout(() => (find() ?? $("activityListSummary"))?.focus({ preventScroll: true }), 120);
+    }
+    function visibilityButton(label, role, onClick, cls = "quiet") {
+        // A background refresh replaces the publication; the action re-checks access itself, so a still-shown control keeps working.
+        const node = button(label, event => { if (node.isConnected && api.publicationToken() && !clearingAccess) onClick(event); }, cls);
+        node.classList.add("icon-action"); node.prepend(ux.icon(role)); return node;
+    }
+    // Results re-renders its charts and rows after the tab closes; wait until the page is tall enough to return to the same place.
+    function returnFromHiddenTab() {
+        const back = hiddenReturn; hiddenReturn = null;
+        if (back === null) return;
+        const started = performance.now();
+        const settle = () => {
+            const room = document.documentElement.scrollHeight - innerHeight;
+            window.scrollTo({ top: Math.min(back, room), behavior: "instant" });
+            if (room < back && performance.now() - started < 1500) requestAnimationFrame(settle);
+        };
+        settle();
+    }
+    function showHiddenTab(open, focus) {
+        if (open === hiddenTab) { if (focus) { hiddenFocus = focus; requestAnimationFrame(applyHiddenFocus); } return; }
+        if (open) {
+            if (workspaceState.route.view === "analyze" && workspaceState.route.analyzeSection === "guide") selectAnalyzeSection(false);
+            hiddenReturn = window.scrollY;
+        }
+        hiddenTab = open; activityPage = 0; hiddenFocus = focus ?? null;
+        if (workspaceState.route.page) navigate(routeFor(underlyingRoute().view, { widget: underlyingRoute().widget, page: undefined }), true);
+        else renderActivity();
+        refreshChartReference();
+        requestAnimationFrame(() => {
+            if (open) window.scrollTo({ top: 0, behavior: "instant" }); else returnFromHiddenTab();
+            applyHiddenFocus();
+        });
+    }
+    // Recognition without the prompt: when it was asked, by whom and where, and how its calls went.
+    function hiddenIdentity(scenario) {
+        const description = textAccess.describePrompt(scenario.userPrompt);
+        const actor = authorship.read(scenario.userPrompt).actor;
+        const moment = requestTiming.entry(scenario, workspaceState.scope.timeContext);
+        const author = el("span", "request-card-author", description.label);
+        author.dataset.promptActor = actor; author.prepend(ux.icon("author-" + actor));
+        const rows = rowsFor(scenario.scenarioId) ?? fullRowsFor(scenario.scenarioId, "tool") ?? [];
+        const origin = interactionOrigin(scenario), sourceIdentity = filterState.sourceIdentity(rows);
+        let source = null;
+        if (origin || sourceIdentity) {
+            source = el("span", "request-card-source");
+            if (origin) { source.dataset.sourceOrigin = origin; source.append(ux.icon("source-github")); }
+            source.append(el("span", "", origin ? originName(origin) : sourceIdentity.label));
+        }
+        const summary = results.summarize(fullRowsFor(scenario.scenarioId, "tool") ?? rows);
+        const outcome = summary?.count ? results.toolCardOutcome(summary) : null;
+        return { when: el("span", "request-card-time", moment.value), author, source, badge: outcome ? ux.cardOutcome(outcome) : null };
+    }
+    // Restore mirrors Hide: the same icon-only utility in the same place at the end of the row.
+    function restoreButton(ref, focus) {
+        const node = el("button", "quiet");
+        node.type = "button"; node.dataset.hiddenAction = "";
+        ux.utility(node, "read", "Restore this interaction", "Restore");
+        node.addEventListener("click", () => { if (node.isConnected && api.publicationToken() && !clearingAccess) setCardVisibility(null, [ref], focus?.()); });
+        return node;
+    }
+    function hiddenTabLink(total) {
+        const go = el("a", "hidden-place-chip");
+        go.href = "#analyzeReferenceEntry";
+        go.append(ux.icon("hide"), el("span", "", `Hidden tab (${count(total)})`), ux.icon("move-up"));
+        go.setAttribute("aria-label", "Open the Hidden tab");
+        go.addEventListener("click", event => {
+            event.preventDefault();
+            if (workspaceState.route.view === "request") closeContextSidebar();
+            requestAnimationFrame(() => showHiddenTab(true, "#analyzeHiddenSection"));
+        });
+        return go;
+    }
+    // One glance row without a reader link: the same columns as Results, so every edge and column lines up.
+    function glanceShell(cls, viewKeyValue, ref, { when, prompt, outcome, tail }) {
+        const row = viewKey(el("article", `request-row activity-card card-glance ${cls}`), viewKeyValue);
+        if (ref) row.dataset.hiddenRef = ref;
+        const line = el("div", "card-glance-row hidden-glance-row");
+        const column = (name, nodes) => { const node = el("div", name); node.append(...nodes.filter(Boolean)); return node; };
+        // Every column is present, even empty, so Restore stays in Hide's column at every width.
+        line.append(column("card-glance-when", when), column("card-glance-prompt", prompt),
+            column("card-glance-outcome", outcome ?? []), column("card-glance-tail", tail ?? []));
+        row.append(line);
+        return row;
+    }
+    // A hidden row folds into one quiet line in its own place, saying where it went; Restore sits where Hide was.
+    function hiddenLine(scenario, ref, total) {
+        const identity = hiddenIdentity(scenario), label = el("span", "hidden-slim-label", "Hidden");
+        label.prepend(ux.icon("hide"));
+        const moved = el("p", "hidden-slim-where");
+        moved.append(el("span", "", "Moved to"), hiddenTabLink(total));
+        return glanceShell("hidden-slim", "hidden:" + ref, ref, { when: [label, identity.when], prompt: [moved], tail: [restoreButton(ref)] });
+    }
+    // One hidden interaction in the Hidden tab: the Results row with the prompt kept out of view.
+    function hiddenGlance(scenario, ref, focusNext) {
+        const identity = hiddenIdentity(scenario);
+        return glanceShell("hidden-glance", "hidden-row:" + ref, ref, {
+            when: [identity.when, identity.author, identity.source], prompt: [el("p", "hidden-glance-prompt", "Prompt hidden")],
+            outcome: [identity.badge], tail: [restoreButton(ref, focusNext)] });
+    }
+    function goToRestored(scenario) {
+        showHiddenTab(false);
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+            const row = document.querySelector(`#activityList [data-view-key="request:${CSS.escape(scenario.scenarioId)}"]`);
+            if (!row) { announce("This interaction is back in Results, outside the dates and filters shown there."); $("analyzeResultsSection")?.focus({ preventScroll: true }); return; }
+            row.scrollIntoView({ block: "center", behavior: reducedMotion() ? "auto" : "smooth" });
+            row.classList.remove("card-restored"); void row.offsetWidth; row.classList.add("card-restored");
+            row.querySelector(".card-glance-open")?.focus({ preventScroll: true });
+        }));
+    }
+    // A restored interaction leaves a line behind in the Hidden tab, so the person sees it went back and can follow it.
+    function restoredLine(scenario) {
+        const identity = hiddenIdentity(scenario), label = el("span", "hidden-slim-label", "Back in Results");
+        label.prepend(ux.icon("read"));
+        const go = el("a", "text-link hidden-where-link", "Go to it");
+        go.href = "#activityList";
+        go.addEventListener("click", event => { event.preventDefault(); goToRestored(scenario); });
+        return glanceShell("hidden-slim hidden-restored", "restored:" + scenario.scenarioId, null, { when: [label, identity.when], prompt: [go] });
+    }
+    // The Hidden tab holds everything hidden, whatever Results' dates and filters.
+    function hiddenScope() {
+        const entries = hiddenCards.entries();
+        const byRef = new Map(workspaceState.evidence.scenarios.filter(item => item.cardVisibilityRef).map(item => [item.cardVisibilityRef, item]));
+        const shown = entries.filter(entry => byRef.has(entry.ref)).map(entry => ({ ...entry, scenario: byRef.get(entry.ref) }));
+        const restored = workspaceState.evidence.scenarios.filter(item => recentlyRestored.has(item.cardVisibilityRef) && !hiddenCards.has(item.scenarioId));
+        return { all: entries, shown, restored };
+    }
+    function nextRestoreFocus(ref) {
+        return () => () => [...document.querySelectorAll("#activityList [data-hidden-action]")]
+            .find(node => node.closest("[data-hidden-ref]")?.dataset.hiddenRef !== ref) ?? $("analyzeHiddenSection");
+    }
+    function renderHiddenTab(host, scope) {
+        const stamp = item => String(item.userPrompt?.sourceTimestamp || item.capturedAt || "");
+        const ordered = [...scope.shown.map(entry => ({ entry, at: stamp(entry.scenario) })), ...scope.restored.map(scenario => ({ scenario, at: stamp(scenario) }))]
+            .sort((a, b) => b.at.localeCompare(a.at));
+        for (const { entry, scenario } of ordered) host.append(entry ? hiddenGlance(entry.scenario, entry.ref, nextRestoreFocus(entry.ref)) : restoredLine(scenario));
+    }
+    // The Hidden tab sits with Results and Guide and appears only while something is hidden.
+    function paintHiddenTab(scope) {
+        let tab = $("analyzeHiddenSection");
+        if (scope.all.length) {
+            if (!tab) {
+                tab = el("button", "quiet"); tab.type = "button"; tab.id = "analyzeHiddenSection";
+                tab.addEventListener("click", () => showHiddenTab(true, "#analyzeHiddenSection"));
+                $("analyzeReferenceEntry").append(tab);
+            }
+            const total = count(scope.shown.length || scope.all.length);
+            tab.replaceChildren(ux.icon("hide"), el("span", "analyze-entry-label", "Hidden"), el("span", "hidden-tab-count", `(${total})`));
+            tab.setAttribute("aria-label", `Hidden interactions: ${total}`);
+            if (hiddenTab) tab.setAttribute("aria-current", "page"); else tab.removeAttribute("aria-current");
+        } else tab?.remove();
+        document.documentElement.toggleAttribute("data-hidden-tab", hiddenTab);
+        const results = $("analyzeResultsSection"), guide = workspaceState.route?.analyzeSection === "guide";
+        if (results) { if (hiddenTab || guide) results.removeAttribute("aria-current"); else results.setAttribute("aria-current", "page"); }
+    }
+    function renderHiddenActions(scope = hiddenScope()) {
+        paintHiddenTab(scope);
+        let actions = $("cardVisibilityActions");
+        if (!actions) { actions = el("div", "card-visibility-actions"); actions.id = "cardVisibilityActions"; $("activityListSummary").after(actions); }
+        actions.replaceChildren(); actions.hidden = true;
+        if (hiddenCards.problem()) { actions.hidden = false; actions.append(el("span", "context-help-note", hiddenCards.problem())); }
+        else if (hiddenTab && scope.shown.length > 1) {
+            // Restore all sits on the tab's heading line, at the right edge above the Restore column, so it's in view without scrolling.
+            actions.hidden = false;
+            actions.append(button(`Restore all (${count(scope.shown.length)})`, () => setCardVisibility(null, scope.all.map(v => v.ref)), "hidden-restore-all"));
+        }
+        let note = $("hiddenTabNote");
+        if (hiddenTab) {
+            if (!note) { note = el("p", "hidden-tab-note"); note.id = "hiddenTabNote"; $("activityListContext").append(note); }
+            note.textContent = "Everything you've hidden, from any date. Prompts stay out of view until you restore them, and counts in Results still include them.";
+        } else note?.remove();
     }
     function renderActivity() {
         const publication = api.publicationToken();
         if (!publication || clearingAccess) return;
         const scope = frontendActivity
-            ? JSON.stringify([workspaceState.scope, search, semanticQuery, semanticMembership?.receipt, workspaceState.route.withinServices, underlyingRoute().widget, activityPage, hiddenCards.version(), usageSort]) : "";
+            ? JSON.stringify([workspaceState.scope, search, semanticQuery, semanticMembership?.receipt, workspaceState.route.withinServices, underlyingRoute().widget, activityPage, hiddenCards.version(), usageSort,
+                hiddenTab, [...recentlyHidden].join(), [...restoredRefs].join(), [...recentlyRestored].join()]) : "";
         if (!workspaceState.evidence.nativeRead && frontendActivity?.retain(publication, workspaceState.evidence, scope)) return;
         const stage = frontendActivity?.begin(publication, workspaceState.evidence, scope);
         if (frontendActivity && !stage) return;
+        // A background refresh rebuilds the hidden controls; keep keyboard focus on the same control.
+        const active = document.activeElement, owner = active?.closest?.("[data-hidden-ref]");
+        const keep = !active?.closest?.("#cardVisibilityActions,#activityList") ? null : active.id ? "#" + CSS.escape(active.id)
+            : active.dataset.hiddenView ? `[data-hidden-view=${active.dataset.hiddenView}]`
+            : owner && active.matches("[data-hidden-action]") ? `[data-hidden-ref="${owner.dataset.hiddenRef}"] [data-hidden-action]` : null;
         try {
             if (!renderActivityContent(publication, stage?.host ?? $("activityList"), stage)) return;
             stage?.commit();
-        } finally { stage?.discard(); }
+        } finally {
+            stage?.discard();
+            if (keep && (!active.isConnected || document.activeElement === document.body)) document.querySelector(keep)?.focus({ preventScroll: true });
+        }
     }
     // Calls without a recorded result, summarized by the same classes as each card's Problem. Only a class with a
     // card action (results skipped in large history entries) offers the scoped check.
@@ -6516,8 +6725,12 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const allItems = [...ordered
             .map(scenario => ({ scenario })), ...orphaned.map(record => ({ record })),
             ...(widget && !group?.interactionIds ? selectionRows().filter(row => members.has(row.id)).map(match => ({ match })) : [])];
-        const items = allItems.filter(item => !hiddenCards.has((item.scenario ?? item.match ?? item.record).scenarioId));
-        renderHiddenActions();
+        const isHidden = item => hiddenCards.has((item.scenario ?? item.match ?? item.record).scenarioId);
+        const keptNote = item => item.scenario && recentlyHidden.has(hiddenCards.ref(item.scenario.scenarioId));
+        const hiddenNow = hiddenScope();
+        if (hiddenTab && !hiddenNow.all.length) hiddenTab = false;
+        const items = hiddenTab ? [] : allItems.filter(item => !isHidden(item) || keptNote(item));
+        renderHiddenActions(hiddenNow);
         const native = widget ? null : sharedNativeView(), nativePage = boundedNative.presentation();
         const roster = assessmentFactories.activityPage({ index: activityPage, github: items.length,
             native: native?.aggregates.conversations ?? 0, githubSize: pageSize, nativeSize: native?.page.limit ?? 10,
@@ -6539,6 +6752,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             : `${nativeUnavailable ? "GitHub: " : ""}${groups} \u00b7 ${count(selectionRows().length)} matching ${workspaceState.scope.layer === "tool"
                 ? selectionRows().length === 1 ? "tool call" : "tool calls" : results.unit(workspaceState.scope.layer, selectionRows().length)}`
             + (unlinked ? `. WIRE couldn’t link ${count(unlinked)} ${unlinked === 1 ? "record" : "records"} to an interaction. See the separate list below.` : "");
+        if (hiddenTab) $("activityListSummary").textContent = `${count(hiddenNow.shown.length)} hidden ${hiddenNow.shown.length === 1 ? "interaction" : "interactions"}`;
         $("activityListSummary").hidden = false;
         if (!$("activityUsageSort")) {
             const label = el("label", "usage-sort", "Sort: "), select = el("select"); select.id = "activityUsageSort";
@@ -6558,8 +6772,12 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         if (widget) host.append(routeLink("Show all matching activity", routeFor("activity"), "text-link widget-record-exit", { revealReferenceRecords: true }));
         const unknownNotice = unknownResultsMessage();
         if (unknownNotice) host.append(unknownNotice);
-        if (!roster.total && allItems.length && !items.length) {
-            host.append(empty("All matching cards are hidden", "Choose Hidden cards to restore them."));
+        const visibleCount = items.filter(item => !isHidden(item)).length;
+        if (hiddenTab) renderHiddenTab(host, hiddenNow);
+        else if (!visibleCount && allItems.length && allItems.every(isHidden)) {
+            const state = empty(allItems.length === 1 ? "The matching interaction is hidden" : `All ${count(allItems.length)} matching interactions are hidden`);
+            state.append(hiddenTabLink(hiddenNow.all.length));
+            host.append(state);
         } else if (!roster.total && !nativeUnavailable && !widget) {
             host.append(empty(native ? "No matching activity" : !workspaceState.evidence.scenarios.length ? "No collected activity yet" : `No matching ${noun}`,
                 workspaceState.evidence.scenarios.length
@@ -6568,8 +6786,10 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                         : "Check your source and collection progress in Settings."));
         }
         for (const item of items.slice(roster.githubOffset, roster.githubOffset + roster.githubLimit)) {
-            const card = item.scenario ? requestCard(item.scenario, { eventSignal: stage?.signal })
+            const hiddenRef = item.scenario && isHidden(item) ? hiddenCards.ref(item.scenario.scenarioId) : null;
+            const card = hiddenRef ? hiddenLine(item.scenario, hiddenRef, hiddenNow.all.length) : item.scenario ? requestCard(item.scenario, { eventSignal: stage?.signal })
                 : item.match ? widgetRecord(item.match) : matchingAction(item.record);
+            if (card && item.scenario && restoredRefs.has(item.scenario.cardVisibilityRef)) card.classList.add("card-restored");
             if (card && stage) host.append(card);
             if (!api.isCurrent(publication)) return false;
             if (card && !stage) host.append(card);
@@ -7321,10 +7541,12 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         if (hiddenCards.has(workspaceState.route.request)) {
             clearReaderSections(); $("contextSidebarTitle").textContent = "Hidden interaction";
             const body = $("requestContent");
-            body.replaceChildren(empty("This card is hidden", "Its prompt and call details are out of view."));
-            if (hiddenCards.entries().some(v => v.ref === undoCard)) body.append(undoHideButton());
+            body.replaceChildren(empty("You hid this interaction", "Its prompt and calls stay out of view until you restore it."));
+            const where = el("p", "hidden-slim-where hidden-reader-where");
+            where.append("Moved to ", hiddenTabLink(hiddenCards.entries().length));
+            body.append(where);
             const id = workspaceState.route.request;
-            if (hiddenCards.available(id)) body.append(visibilityButton("Restore card", "read", () => setCardVisibility(null, [hiddenCards.ref(id)])));
+            if (hiddenCards.available(id)) body.append(visibilityButton("Restore", "read", () => setCardVisibility(null, [hiddenCards.ref(id)])));
             else body.append(el("p", "context-help-note", hiddenCards.problem()));
             $("contextSidebarFooter").replaceChildren(); return;
         }
@@ -8414,7 +8636,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const hiddenLinkedContext = draft.options().recordedContext && requests.some(r =>
             requestContext.select(workspaceState.evidence.scenarios, r.scenarioId).groups.some(g => hiddenCards.has(g.scenario.scenarioId)));
         if (hiddenLinkedContext || reportDatesReplaced && kind === "current" || requests.some(r => r.aliases.some(id => hiddenCards.has(id)))) {
-            return "This preview could show a hidden card. Restore it in Analyze or choose other interactions. Your selection has not changed.";
+            return "This preview could show a hidden interaction. Restore it in Analyze or choose other interactions. Your selection hasn’t changed.";
         }
         return "";
     }
@@ -8974,7 +9196,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                         toggle.disabled = reportRequestSelection(scenario.scenarioId).disabled;
                         const label = el("label", "report-selection-toggle"); label.htmlFor = toggle.id; label.append(toggle); row.append(label);
                     }
-                    row.append(ux.icon("hide"), el("span", "", "Hidden card"));
+                    row.append(ux.icon("hide"), el("span", "", "Hidden interaction"));
                     return row;
                 }
                 let selection;
@@ -9589,7 +9811,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         if (hiddenCards.any()) {
             clearSavedReader();
             $("savedReportReader").replaceChildren(button("Back to Reports", backSaved, "quiet"),
-                empty("Saved file kept closed", "While a card is hidden, WIRE keeps all saved reports and comparisons closed. A file can quote a card it didn’t count. Restore hidden cards in Analyze to open saved files again."));
+                empty("Saved file kept closed", "While an interaction is hidden, WIRE keeps all saved reports and comparisons closed, because a file can quote it. Restore hidden interactions in Analyze to open saved files again."));
             return;
         }
         if (savedReportView?.bundleId === workspaceState.route.bundle && savedReportView.entryKey === workspaceState.route.savedEntry) return;
@@ -12691,7 +12913,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     function withdrawPrivateContent() {
         appUpdate?.beforeOwnerRetirement();
         messageText?.clear();
-        hiddenCards.bind(null); undoCard = null; closeHiddenDialog(); $("cardVisibilityActions")?.remove();
+        hiddenCards.bind(null); resetHiddenView(); $("cardVisibilityActions")?.remove();
         homepage.leave();
         analyzeDatesPicker.close(false); analyzeDatesPicker.showRange("");
         analyzeCalendar.clear();

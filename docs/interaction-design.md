@@ -593,8 +593,18 @@ rings it. Ask and Hide sit above that link with their own focus and hover cues.
   activity**. A single failure opens the whole interaction on that call, or on
   its failing returned entry when one explains it. Other rows open the whole
   interaction; reopening one in the same view returns to where you left it.
-- **Hide this interaction** hides the row at once; **Undo hide** above the list
-  brings it back.
+- **Hide this interaction** folds the row in place into one quiet line on the
+  same grid: **Hidden** and its time, **Moved to Hidden tab (N)** and, where Hide
+  was, the **Restore this interaction** eye. Focus moves to that eye, the reading
+  position doesn't change and the **Hidden** tab briefly lights up. The line stays
+  until the page reloads.
+- While anything is hidden, a **Hidden (N)** tab sits with **Results** and
+  **Guide**. It lists every hidden interaction, from any date, as the same glance
+  row without its prompt, with Restore in Hide's place. **Restore all** is a quiet
+  link on the heading line, above the Restore column. Restoring one leaves **Back
+  in Results · Go to it** and moves focus to the next Restore. **Results** returns
+  to the same reading position; restoring the last one closes the tab and does
+  the same.
 - **Ask the WIRE agent** sends references only: on a row with failures, the
   interaction, its record reference and every failed call's number, tool and
   call ID; on a clean row, the interaction and its record reference with no

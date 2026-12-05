@@ -21,7 +21,7 @@ export function createCardVisibility(host, changed) {
             }
         } catch (error) {
             if (error.name !== "SecurityError") throw error;
-            storageError = "Browser storage is unavailable. WIRE cannot check which interaction cards are hidden.";
+            storageError = "Browser storage is unavailable, so WIRE can’t check which interactions you hid.";
         }
         if (bindingChanged || storageError !== previousError || next.size !== hidden.size || [...next.values()].some(entry => {
             const previous = hidden.get(entry.ref);
@@ -50,7 +50,7 @@ export function createCardVisibility(host, changed) {
         ref: id => refs.get(id),
         has: id => storageError ? refs.has(id) : hidden.has(refs.get(id)),
         any: () => Boolean(storageError || hidden.size),
-        problem: () => storageError || (hidden.size && !owner ? "The card owner could not be verified. Hidden cards stay out of view." : ""),
+        problem: () => storageError || (hidden.size && !owner ? "WIRE couldn’t confirm which account hid these interactions, so they stay out of view." : ""),
         entries: () => owner && !storageError ? [...hidden.values()].sort((a,b) => b.order - a.order) : [],
         hide(id, duration) {
             const ref = refs.get(id);

@@ -18,7 +18,7 @@ Windows, see [platform setup](development.md#windows-wsl-and-linux).
 - [Inspect an interaction](#inspect-an-interaction): [calls and results](#calls-and-results),
   [tokens](#tokens-and-returned-text), [token numbers](#how-to-read-token-numbers), [prompt sender](#prompt-sender),
   [archived and deleted chats](#archived-and-deleted-chats),
-  [reader size](#resize-or-maximize-the-reader), [hide and restore cards](#hide-and-restore-cards)
+  [reader size](#resize-or-maximize-the-reader), [hide and restore interactions](#hide-and-restore-interactions)
 - [Trends](#trends): [period and activity](#choose-the-period-and-activity),
   [measures](#read-the-measures), [compare two measures](#compare-two-measures),
   [what each chart measures](#what-each-chart-measures), [inspect a change](#inspect-a-change),
@@ -520,19 +520,26 @@ Open the interaction and choose **Add to report** in the reader, then pick a dra
 the picker again to add it to another draft or remove it. See
 [Keep interactions in a draft](reporting.md#keep-interactions-in-a-draft).
 
-### Hide and restore cards
+### Hide and restore interactions
 
-Choose **Hide this interaction**, the eye icon at the end of a row. To bring it back, choose **Undo hide**, **Restore**
-in **Hidden cards**, or **Restore all**.
+Choose **Hide this interaction**, the crossed-out eye at the end of a row. The
+row folds into one line that says it moved to the **Hidden** tab. To bring it
+straight back, choose the eye at the end of that line.
 
-<img src="images/hidden-cards.png" alt="Hidden cards lists each card by number and the time you hid it, without showing its prompt." width="481">
+Everything you've hidden is in the **Hidden** tab, next to **Results** and
+**Guide** at the top of Analyze. Each interaction shows when it was asked, who
+asked and how its calls went, but not its prompt. Choose the eye at the end of a
+row to restore it, or **Restore all**. **Go to it** takes you to an interaction
+you just restored, and **Results** takes you back to where you were.
 
-- Cards stay hidden until you restore them. To hide them only in this tab,
-  choose **Settings > Analyze > Keep hidden cards out of view > Only in this
-  tab**. It applies to cards you hide after that.
-- Counts in Analyze, Trends and Compare don't change. The card's text stays
-  out of view, including in Search.
-- While any card is hidden in a tab, saved reports and comparisons stay
+<img src="images/hidden-cards.png" alt="The Hidden tab lists each hidden interaction by when it was asked, who asked and its outcome, with a Restore eye, and without its prompt." width="640">
+
+- Interactions stay hidden until you restore them. To hide them only in this
+  tab, choose **Settings > Analyze > Keep hidden interactions out of view >
+  Only in this tab**. It applies to interactions you hide after that.
+- Counts in Analyze, Trends and Compare don't change. The prompt stays out of
+  view, including in Search.
+- While any interaction is hidden in a tab, saved reports and comparisons stay
   closed there and out of Search, because they could quote it. Drafts keep
   their selection, and files you've saved don't change.
 - Cards you hide in the WIRE panel in GitHub Copilot are hidden from the WIRE

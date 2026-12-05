@@ -526,7 +526,7 @@ export function mountLiveSearch({ api, createState, navigate, presentDocument, g
             "no-match": nativeSearch?.active() ? "No GitHub, saved or navigation matches. Microsoft results are separate."
                 : elsewhere > 0 ? `No ${new Intl.ListFormat("en", { type: "disjunction" }).format(chosen.map(type => typeLabel(type).toLowerCase()))} match. ${elsewhere} ${elsewhere === 1 ? "match is" : "matches are"} in other types.`
                     : "No matches. Try different words." };
-        replaceSearchText($("wireSearchStatus"), !input.value.trim() ? "" : omitted && !hits.length ? "No visible matches. Hidden cards and saved-file text are not shown."
+        replaceSearchText($("wireSearchStatus"), !input.value.trim() ? "" : omitted && !hits.length ? "No visible matches. Hidden interactions and saved-file text aren’t shown."
             : current.matches.receipt ? current.matches.total
                 ? `${current.matches.total} ${partial ? "available " : ""}match${current.matches.total === 1 ? "" : "es"}`
                 : partial ? (nativeSearch?.active() ? coverage : "No matches in the items WIRE could search. " + coverage) : labels["no-match"]

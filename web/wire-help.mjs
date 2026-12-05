@@ -7,7 +7,7 @@ const topics = [
         <h3>Where does it go?</h3><p>Save writes the files on this device. Open <strong>Reports → Saved library</strong> to find them again.</p>`],
     ["history", "Find missing activity", `<ol><li>In <strong>Analyze → Filters</strong>, choose <strong>All dates</strong> and clear other restrictions. This shows more saved activity without reading more history.</li>
         <li>Scroll across the time chart for more days. On long timelines, choose <strong>First dates</strong> to reach the earliest days.</li>
-        <li>If you hid a card, open <strong>Hidden cards</strong> above the interaction list and choose <strong>Restore</strong> beside it.</li>
+        <li>If you hid an interaction, open the <strong>Hidden</strong> tab next to <strong>Results</strong> at the top of Analyze and choose the <strong>Restore</strong> eye at the end of its row.</li>
         <li>If the interaction is still missing, open <strong>Settings → Sources</strong>. Check the approved source and <strong>History to include</strong> under <strong>Schedule</strong>. <strong>Collection status</strong> shows which history is pending, blocked, missing or only partly checked.</li></ol>
         <h3>Missing text in Search</h3><p>Search looks in saved activity and reports. It can’t find reply text that wasn’t retained.</p>`],
     ["counts", "Understand activity counts", `<p>One interaction can include several calls. Not every saved call identifies the prompt that started it.</p>

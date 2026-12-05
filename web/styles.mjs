@@ -587,15 +587,44 @@ ${reportJourneyStyles}
 .reader-section-jumps:has(.report-draft-trigger)>button{flex:none}
 .wire-section-nav.reader-section-jumps>.report-draft-trigger{min-width:0;max-width:min(24em,100%);color:var(--report-action-ink)}
 .reader-section-jumps>.report-draft-trigger>.wire-icon{color:var(--accent)}
-.card-visibility-actions,.hidden-card-row{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-sm)}
-.hidden-cards-dialog{width:min(30rem,calc(100% - 24px))}
-.hidden-cards-dialog .dialog-body{padding-block:var(--space-sm)}
-.hidden-card-list{list-style:none;margin:0;padding:0}
-.hidden-card-row{padding-block:var(--space-xs)}
-.hidden-card-row>button{margin-inline-start:auto}
-.hidden-card-row time{display:block;font:var(--type-small)/var(--leading-ui) var(--font)}
-.hidden-card-row+.hidden-card-row,.hidden-card-actions{border-block-start:1px solid var(--rule)}
-.hidden-cards-dialog .hidden-card-actions{display:flex;justify-content:flex-end;margin:0;padding-block-start:var(--space-xs)}
+/* Hidden interactions: the Hidden tab beside Results and Guide, the line a hidden row folds into and the tab's rows.
+   Both reuse the glance row's grid, so their columns, edges and the Restore control line up with Results and its Hide. */
+.card-visibility-actions{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-sm)}
+.card-visibility-actions[hidden]{display:none}
+#analyzeHiddenSection .hidden-tab-count{color:var(--muted);font-weight:var(--weight-regular)}
+#analyzeHiddenSection[aria-current] .hidden-tab-count{color:inherit}
+:root[data-hidden-tab] :is(#homeView .analyze-chart-grid,#analyzeUsage,#percentageCharts,#frontendBreakdowns,#analyzeResultCommands,#activityPager,#homeView .chart-actions,#activityListContext>:is(.usage-sort,.analyze-widget-toggle),#activityList>.problem-message-group){display:none!important}
+.hidden-tab-note{grid-column:1/-1;margin:0;color:var(--muted);font:var(--type-small)/1.5 var(--font);max-width:68ch}
+#activityList .card-glance.hidden-slim{background:var(--canvas)}
+#activityList .card-glance :is(.hidden-glance-row,.hidden-glance-row:hover){cursor:default;background:transparent}
+.hidden-slim .card-glance-when .hidden-slim-label{display:inline-flex;align-items:center;gap:6px;color:var(--ink);font-weight:var(--weight-medium)}
+.hidden-slim .card-glance-when .hidden-slim-label>.wire-icon{flex:none;width:var(--icon-size-small);height:var(--icon-size-small)}
+.hidden-slim-where{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-xs) var(--space-sm);margin:0;color:var(--muted);font:var(--type-small)/1.5 var(--font)}
+.hidden-glance-prompt{margin:0;color:var(--muted);font:var(--type-small)/1.5 var(--font)}
+.hidden-place-chip{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:0 var(--pill-inset);border:1px solid var(--pill-border);border-radius:var(--radius-pill);background:var(--pill-fill);color:var(--pill-ink);font:var(--weight-medium) var(--type-small)/1 var(--font);text-decoration:none;white-space:nowrap}
+.hidden-place-chip:hover{background:var(--pill-hover);text-decoration:none}
+.hidden-place-chip:active{background:var(--pill-pressed)}
+.hidden-place-chip:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.hidden-place-chip>.wire-icon{width:16px;height:16px;flex:none}
+.hidden-where-link{color:var(--accent);font-weight:var(--weight-medium);text-decoration:underline;text-decoration-color:color-mix(in srgb,currentColor 40%,transparent);text-underline-offset:3px}
+.hidden-where-link:hover{text-decoration-color:currentColor}
+.hidden-restored .card-glance-prompt{align-content:center}
+@container (max-width:52rem){.hidden-slim .card-glance-outcome:empty{display:none}}
+.hidden-reader-where{justify-content:center;margin-block:var(--space-md) var(--space-sm)}
+#cardVisibilityActions>.hidden-restore-all{min-height:44px;margin-inline-end:var(--space-sm);padding:0;border:0;background:none;box-shadow:none;color:var(--muted);font:var(--type-small)/1.5 var(--font);text-decoration:underline;text-decoration-color:color-mix(in srgb,currentColor 40%,transparent);text-underline-offset:3px;white-space:nowrap}
+#cardVisibilityActions>.hidden-restore-all::before{content:none}
+:root[data-hidden-tab] #activityView>#activityListContext>#activityListSummary{grid-column:1;grid-row:1}
+:root[data-hidden-tab] #activityView>#activityListContext>#cardVisibilityActions{grid-column:2/-1;grid-row:1;justify-content:flex-end;margin-inline-start:var(--space-sm)}
+:root[data-hidden-tab] #activityView>#activityListContext>.hidden-tab-note{grid-row:2}
+#cardVisibilityActions>.hidden-restore-all:hover{color:var(--ink);text-decoration-color:currentColor}
+#cardVisibilityActions>.hidden-restore-all:focus-visible{outline:2px solid var(--focus);outline-offset:2px;border-radius:var(--radius-control)}
+.card-restored .card-glance-row{animation:wire-restored 2.4s cubic-bezier(.2,0,0,1)}
+@keyframes wire-restored{from{background:var(--accent-soft)}to{background:transparent}}
+.hidden-place-flash{animation:wire-place-flash 1.4s cubic-bezier(.2,0,0,1)}
+@keyframes wire-place-flash{0%,35%{--section-cue:var(--accent-soft)}100%{--section-cue:transparent}}
+::view-transition-group(wire-hidden-fold){animation-duration:220ms;animation-timing-function:cubic-bezier(.2,0,0,1)}
+::view-transition-old(root),::view-transition-new(root){animation-duration:180ms}
+@media(prefers-reduced-motion:reduce){.card-restored .card-glance-row{animation:none;background:var(--accent-soft)}.hidden-place-flash{animation:none}}
 .hidden-report-card{display:flex;align-items:center;gap:var(--space-sm);padding:var(--space-lg);color:var(--muted)}
 #reportStage3[data-cards-covered]{display:none!important}
 #activityList .card-reading-actions>.report-draft-trigger::before{content:"";display:block;position:absolute;inset:calc((100% - 2em)/2) 0;z-index:-1;pointer-events:none;border-radius:var(--radius-control);background:var(--report-action-face);border:1px solid var(--report-action-edge)}

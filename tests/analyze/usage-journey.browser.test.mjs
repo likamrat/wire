@@ -953,9 +953,8 @@ test("normal React entry exposes exact interaction tokens, scoped shares, reader
     await reading.locator("details.usage-details > summary").click(); await expect(reading.getByRole("row",{name:"Output 2,000"})).toBeVisible();
     await page.setViewportSize({width:390,height:844});await page.keyboard.press("Escape");await expect(open).toBeFocused();
     await launch.getByRole("button",{name:"Hide this interaction",exact:true}).click();
-    await expect(cards).toHaveCount(7);
-    await page.getByRole("button",{name:"Hidden cards (1)"}).click();
-    await page.getByRole("dialog",{name:"Hidden cards"}).getByRole("button",{name:"Restore",exact:true}).click();
+    await expect(page.locator("#activityList article:not(.hidden-slim)")).toHaveCount(7);
+    await page.locator("#activityList .hidden-slim").getByRole("button",{name:"Restore this interaction"}).click();
     await expectTokenReading(await readerTokens(page,launch),"14,000","2,000");
     await page.keyboard.press("Escape");
     await page.goto(new URL("/settings?section=reports",runtime.url).href);
