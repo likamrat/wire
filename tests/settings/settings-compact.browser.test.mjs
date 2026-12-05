@@ -14,7 +14,7 @@ import { contrast } from "../support/color-measurements.mjs";
 const proofs = process.env.WIRE_COMPACT_SETTINGS_PROOFS;
 const categories = ["connection", "privacy", "regional"];
 
-async function setup(t, { running = false } = {}) {
+async function setup(t, { running = false, historyCoverage } = {}) {
     const cleanups = [], denied = [], errors = [];
     const f = await evaluationFixture({ after: action => cleanups.push(action) });
     await materializeEvaluationSource(f);
@@ -51,6 +51,12 @@ async function setup(t, { running = false } = {}) {
             return route.abort("blockedbyclient");
         }
         return route.continue();
+    });
+    // Discovery isn't run here; supply the history gaps a real store reports so Sources carries that line too.
+    if (historyCoverage) await page.route("**/api/snapshot", async route => {
+        const response = await route.fetch(), body = await response.text();
+        assert.match(body, /"historyCoverage":null/);
+        await route.fulfill({ response, body: body.replace('"historyCoverage":null', `"historyCoverage":${JSON.stringify(historyCoverage)}`) });
     });
     page.on("pageerror", error => errors.push(error.message));
     await page.goto(runtime.url + "#settings?section=connection");
@@ -92,7 +98,7 @@ async function geometry(page) {
 }
 
 test("Collection, Privacy and Regional settings fit their controls without clipping text", { timeout: 60000 }, async t => {
-    const page = await setup(t), measures = [];
+    const page = await setup(t, { historyCoverage: { eligible: 1158, unavailable: 18, limited: 110, affected: 128, pending: 0 } }), measures = [];
     await page.emulateMedia({ reducedMotion: "reduce" });
     for (const theme of ["light", "dark"]) for (const width of [1440, 820, 375]) {
         await page.setViewportSize({ width, height: width === 1440 ? 768 : 1000 });
@@ -101,6 +107,7 @@ test("Collection, Privacy and Regional settings fit their controls without clipp
             await navigateSettings(page, category);
             // Folding sources is how the merged Sources page fits one desktop screen.
             if (category === "connection" && width === 1440 && await page.locator("#toggleAllSources").getAttribute("data-state") === "expanded") await page.locator("#toggleAllSources").click();
+            if (category === "connection") await expect(page.locator("#freshCoverageAnnouncement")).toHaveText("GitHub history: 18 Copilot chats unavailable, 110 incomplete.");
             const value = await geometry(page);
             await capture(page, `${category}-${width}-${theme}`);
             assert.equal(value.overflow, false);

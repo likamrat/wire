@@ -2011,11 +2011,10 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         $("freshCoverageAnnouncement").classList.toggle("visually-hidden", !connection);
         const c = model.combined || nativePersistence ? null : partial && check ? check.coverage : collection?.historyCoverage;
         const pending = partial && check ? check.pendingSources : c?.pending;
-        const gaps = c ? [
-            c.unavailable > 0 ? `${chatCopy.count(c.unavailable)} unavailable` : "",
-            c.limited > 0 ? `${chatCopy.count(c.limited)} incomplete` : "",
-            pending > 0 ? "more history remains to read" : "",
-        ].filter(Boolean) : [];
+        // Name the chats once: "18 Copilot chats unavailable, 110 incomplete".
+        const counts = c ? [[c.unavailable, "unavailable"], [c.limited, "incomplete"]].filter(([total]) => total > 0)
+            .map(([total, state], index) => `${index ? total.toLocaleString() : chatCopy.count(total)} ${state}`) : [];
+        const gaps = c ? [counts.join(", "), pending > 0 ? "more history remains to read" : ""].filter(Boolean) : [];
         const coverage = model.combined || nativePersistence ? model.coverage : gaps.length ? `GitHub history: ${gaps.join("; ")}.`
             : partial ? model.coverage : "";
         setText($("freshCoverageAnnouncement"), coverage);

@@ -1110,7 +1110,7 @@ test("Refresh explains the effect of incomplete history without making diagnosti
     await page.locator("#checkActivity").focus(); await page.keyboard.press("Enter");
     await expect(page.locator("#freshActivity")).toHaveAttribute("data-phase", "partial");
     await expect(page.locator("#freshStatus")).toHaveText("No additional activity in this check.");
-    await expect(page.locator("#freshCoverageAnnouncement")).toHaveText("GitHub history: 19 Copilot chats unavailable; 101 Copilot chats incomplete.");
+    await expect(page.locator("#freshCoverageAnnouncement")).toHaveText("GitHub history: 19 Copilot chats unavailable, 101 incomplete.");
     await expect(page.locator("#settingsRefreshDetails")).toHaveCount(0);
     await expect(page.locator("#freshIssues")).toBeHidden();
     const visible = await page.locator("#freshActivity").innerText();

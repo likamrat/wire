@@ -1035,7 +1035,7 @@ test("partial, bounded and failed checks retain coverage and the last accepted A
         await appendFile(source.file, JSON.stringify(event("assistant.message", { content: "x".repeat(1024 * 1024 + 20) })) + "\n");
         await check();
         assert.equal(await page.locator("#freshStatus").innerText(), "No additional activity in this check.");
-        await expect(page.locator("#freshCoverageAnnouncement")).toHaveText("GitHub history: 1 Copilot chat unavailable; 1 Copilot chat incomplete.");
+        await expect(page.locator("#freshCoverageAnnouncement")).toHaveText("GitHub history: 1 Copilot chat unavailable, 1 incomplete.");
         assert.match(await page.locator("#freshCheckDetails").textContent(), /with limits/);
         assert.equal(app.receipts.at(-1).coverage.limited, 1);
         const previous = await page.locator("#chart").innerHTML();

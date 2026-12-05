@@ -420,14 +420,18 @@ button.app-update-action {--pill-fill:var(--update-fill);--pill-ink:var(--update
 .settings-group-heading {display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px 16px;margin-bottom:12px}
 .settings-view :is(.settings-group h3,.fresh-activity>h3) {font-size:var(--type-reading);font-weight:var(--weight-strong);margin:0}
 .settings-view .fresh-activity {display:grid;grid-template-columns:auto minmax(0,1fr) auto;column-gap:var(--space-md);margin:0;padding-block:var(--space-md);border-top:1px solid var(--rule)}
-.settings-view .fresh-activity>h3 {display:flex;align-items:center;grid-column:1;grid-row:1;min-height:44px;margin:0}
+.settings-view .fresh-activity>h3 {display:flex;align-items:center;grid-column:1;grid-row:1/span 2;align-self:center;min-height:44px;margin:0}
 .settings-view .fresh-activity:has(#checkActivity[hidden])>h3 {min-height:0}
 .settings-view .fresh-controls {display:contents}
-.settings-view .fresh-controls>:is(#checkActivity,.ux-disabled-help) {grid-column:3;grid-row:1;justify-self:end;align-self:center;margin-inline-start:var(--space-md)}
+.settings-view .fresh-controls>:is(#checkActivity,.ux-disabled-help) {grid-column:3;grid-row:1/span 2;justify-self:end;align-self:center;margin-inline-start:var(--space-md)}
 .settings-view .fresh-details {display:none}
-/* Like Collection above it, the check names its effect on the same line. */
-.settings-view .settings-refresh-context {grid-column:2;grid-row:1;align-self:center;margin:0;color:var(--muted)}
-.settings-view .fresh-result {grid-column:1/-1;grid-row:2;margin-top:12px}
+/* Like Collection above it, the check names its effect and latest history gaps beside its heading. */
+.settings-view .settings-refresh-context {grid-column:2;grid-row:1/span 2;align-self:center;margin:0;color:var(--muted)}
+.settings-view .fresh-result {grid-column:2;grid-row:1/span 2;align-self:center;margin-top:0}
+@container settings-pane not (max-width:34rem) {
+ .settings-view .fresh-activity:has(#settingsRefreshContext:not([hidden])):has(#freshResult:not([hidden])) .settings-refresh-context {grid-row:1;align-self:end}
+ .settings-view .fresh-activity:has(#settingsRefreshContext:not([hidden])):has(#freshResult:not([hidden])) .fresh-result {grid-row:2;align-self:start}
+}
 .fresh-result-summary {display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 16px}
 .fresh-result-summary #freshChecked {font-size:var(--type-small);font-weight:var(--weight-regular)}
 .settings-view .fresh-result-summary>p {margin:0}
@@ -658,10 +662,10 @@ body .notice.settings-draft-notice>* {margin-block:0}
  .settings-view .settings-task-row>:is(button,.button-link,.ux-disabled-help),.settings-display-field>.select-control {justify-self:start}
  .settings-display-field>.select-control {width:100%}
  .settings-view .fresh-activity {grid-template-columns:minmax(0,1fr)}
- .settings-view .fresh-activity>h3 {min-height:0;margin-bottom:6px}
+ .settings-view .fresh-activity>h3 {grid-row:1;min-height:0;margin-bottom:6px}
  .settings-view .settings-refresh-context {grid-column:1;grid-row:2;margin-bottom:8px}
  .settings-view .fresh-controls>:is(#checkActivity,.ux-disabled-help) {grid-column:1;grid-row:3;justify-self:start}
- .settings-view .fresh-result {grid-row:4}
+ .settings-view .fresh-result {grid-column:1;grid-row:4;margin-top:12px}
  .settings-view .settings-refresh-actions {grid-column:1;grid-row:3;justify-content:flex-start}
  .settings-view :is(.settings-actions,.assessment-control-actions) {justify-content:flex-start}
 }
