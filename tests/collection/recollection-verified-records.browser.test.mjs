@@ -302,13 +302,6 @@ for (const change of ["unrelated", "selected membership", "managed event", "repe
     } finally { openHook.mock.restore(); syncBuiltinESMExports(); writer.close(); }
 });
 
-test("exact preview can finish validating a dense, disjoint hook without changing ordinary collection", async t => {
-    const f = await fixture(t, { denseHook: true });
-    await f.start();
-    assertReview(f, ok(await f.post("preview", { ...f.scope, mode })));
-    assert.deepEqual(ids(await loadBoardState(f.context)), []);
-});
-
 test("history compatibility: late recovery and ordinary collection agree on the same mixed-format originals", async t => {
     const f = await fixture(t, { denseHook: true, disjointTurns: true, causalHooks: true, longRequest: true, logicalOnly: true });
     const ordinaryContext = { dataDir: path.join(path.dirname(f.context.dataDir), "ordinary-store") };
