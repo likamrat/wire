@@ -483,7 +483,9 @@ export function createSelectControls(ux, { decorateOption = () => {}, pagingFor 
         const { select, trigger, value } = entry;
         const options = optionsFor(select);
         const signature = JSON.stringify(options.map((option) => [option.value, option.label, option.displayLabel, option.count, option.disabled, option.group, option.detail]));
-        const structure = JSON.stringify(options.map((option) => [option.value, option.label, option.displayLabel, option.disabled, option.group, option.detail]));
+        // A counted option's native label repeats its count, which is not structure.
+        const structure = JSON.stringify(options.map((option) => [option.value, option.count !== undefined && option.label !== option.displayLabel ? "" : option.label,
+            option.displayLabel, option.disabled, option.group, option.detail]));
         const replaced = options.some((option, index) => option.node !== entry.options[index]?.node);
         if (entry.sizer && signature !== entry.signature) {
             clearRendered(entry.sizer);
@@ -495,9 +497,11 @@ export function createSelectControls(ux, { decorateOption = () => {}, pagingFor 
         }
         const selected = options.filter(option => option.node.selected);
         const selectedKey = entry.multiple ? JSON.stringify(selected.map(option => option.value)) : select.value;
-        if (active === entry && (structure !== entry.structure || replaced || !entry.multiple && selectedKey !== entry.selectedValue || unavailable(entry))) close();
+        const dismiss = active === entry && (structure !== entry.structure || replaced || !entry.multiple && selectedKey !== entry.selectedValue || unavailable(entry));
+        const recount = active === entry && !dismiss && signature !== entry.signature;
+        if (dismiss) close();
         // A count that arrives while the list is open updates in place rather than dismissing the open choice.
-        else if (active === entry && signature !== entry.signature) options.forEach((option, index) => {
+        else if (recount) options.forEach((option, index) => {
             const row = entry.rows?.[index];
             if (!row) return;
             let count = row.querySelector(".select-option-count");
@@ -520,6 +524,8 @@ export function createSelectControls(ux, { decorateOption = () => {}, pagingFor 
         entry.signature = signature;
         entry.structure = structure;
         entry.selectedValue = selectedKey;
+        // The draft and its select-all caption keep the open choice; only the caption's count can change.
+        if (recount) entry.updateDraft?.();
         const state = select.dataset.selectState;
         const text = state === "loading" ? "Loading options..." : state === "stale" ? "Refresh to choose" :
             entry.multiple && selected.length > 1 ? selected.length === options.length ? select.dataset.allLabel || "All results" : `${selected.length} ${select.dataset.selectionNoun || "statuses"}`

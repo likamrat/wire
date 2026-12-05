@@ -1815,8 +1815,29 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     }
     function option(value, label) { const node = el("option", "", label); node.value = value; return node; }
     function replacePrivateChoices(control, ...choices) {
-        const walker = document.createTreeWalker(control, NodeFilter.SHOW_TEXT);
-        for (let text = walker.nextNode(); text; text = walker.nextNode()) text.data = "";
+        const scrub = node => {
+            const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+            for (let text = walker.nextNode(); text; text = walker.nextNode()) text.data = "";
+        };
+        const current = [...control.children];
+        // The same options in the same order refresh in place, so an open list keeps its rows, highlight and draft.
+        if (control.tagName === "SELECT" && current.length === choices.length && choices.every((choice, index) =>
+            choice.tagName === "OPTION" && current[index].tagName === "OPTION" && !choice.children.length && !current[index].children.length
+            && choice.value === current[index].value)) {
+            choices.forEach((choice, index) => {
+                const node = current[index];
+                if (choice === node) return;
+                for (const attribute of [...node.attributes]) if (attribute.name !== "selected" && !choice.hasAttribute(attribute.name)) {
+                    attribute.value = "";
+                    node.removeAttributeNode(attribute);
+                }
+                for (const { name, value } of choice.attributes) if (node.getAttribute(name) !== value) node.setAttribute(name, value);
+                if (node.textContent !== choice.textContent) { scrub(node); node.textContent = choice.textContent; }
+                scrub(choice);
+            });
+            return;
+        }
+        scrub(control);
         for (const child of control.querySelectorAll("*")) for (const attribute of [...child.attributes]) {
             attribute.value = "";
             child.removeAttributeNode(attribute);

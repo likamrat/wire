@@ -31,7 +31,9 @@ async function setup(t, { completeSearch = false, disputedOrigin = false, qualif
         record.toolCalls[0].promptLink = { version: 1, promptEventId: record.userPrompt.sourceEventId, requestEventId: "invented-request" };
     }
     if (completeSearch) records[3].userPrompt = { ...records[3].userPrompt, status: "full", text: "Harbor review: read the mailbox updates." };
-    const app = await searchFixture({ after: fn => cleanups.push(fn) }, { records, reply: completeSearch });
+    // Invented detection: this machine's own Copilot CLI would otherwise raise the source-found notice mid-test.
+    const cliDetection = { "cli-windows": { sessionRoot: null, available: false, reason: "not-found" }, "cli-wsl": { sessionRoot: null, available: false, reason: "not-found" } };
+    const app = await searchFixture({ after: fn => cleanups.push(fn) }, { records, reply: completeSearch, cliDetection });
     const before = await loadBoardState(app.context), errors = [], denied = [];
     const browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1440, height: 1100 }, locale: "en-US", timezoneId: "UTC" });
@@ -71,9 +73,11 @@ async function exact(page, widget, counts, calls) {
     })));
     if (total) {
         // Every prompt is Human or Agent. Prompts WIRE couldn't read are counted as a WIRE problem, never as a third row.
-        assert.deepEqual(rows.map(row => row.actor), ["user", "agent"]);
-        assert.deepEqual(rows.map(row => row.count), counts.slice(0, 2));
-        assert.deepEqual(rows.map(row => row.label), ["Human prompts", "Agent prompts"]);
+        // A sender with no matching prompts has no row; its definition stays in help and Filters.
+        const shown = [["user", "Human prompts"], ["agent", "Agent prompts"]].filter((_, index) => counts[index] > 0);
+        assert.deepEqual(rows.map(row => row.actor), shown.map(([actor]) => actor));
+        assert.deepEqual(rows.map(row => row.count), counts.slice(0, 2).filter(count => count > 0));
+        assert.deepEqual(rows.map(row => row.label), shown.map(([, label]) => label));
         const problem = widget.locator(".problem-message");
         if (counts[2]) await expect(problem).toContainText(`WIRE couldn't read who sent ${counts[2]} of these prompts.`);
         else await expect(problem).toHaveCount(0);
@@ -125,7 +129,26 @@ test("a disputed canonical origin is a WIRE problem through filters and the actu
         await page.locator("#closeContextSidebar").click();
         await expect(page.locator("#contextSidebar")).toBeHidden();
     }
+    // A list opened while the read is pending stays open when it lands: same highlight and focus, new counts.
+    let release;
+    await page.route("**/api/snapshot", async route => { await new Promise(resolve => { release = resolve; }); await route.continue(); }, { times: 1 });
     await selectActivityOption(page, "promptAuthorFilter", "agent");
+    await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "true");
+    const outcome = page.locator("[data-select-id=outcomeFilter]"), count = value => page.locator(`.select-popup .select-option[data-value=${value}] .select-option-count`);
+    await outcome.click();
+    await page.keyboard.press("ArrowDown");
+    const highlighted = await outcome.getAttribute("aria-activedescendant");
+    assert.ok(highlighted);
+    await expect(count("failure")).toHaveText("18");
+    await expect.poll(() => typeof release).toBe("function");
+    release();
+    await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
+    await expect(count("failure")).toHaveText("4");
+    await expect(count("success")).toHaveText("6");
+    await expect(outcome).toHaveAttribute("aria-expanded", "true");
+    await expect(outcome).toHaveAttribute("aria-activedescendant", highlighted);
+    await expect(outcome).toBeFocused();
+    await page.keyboard.press("Escape");
     await selectActivityOption(page, "outcomeFilter", "failure");
     await exact(page, widget, [0, 2, 0], 4);
 });
