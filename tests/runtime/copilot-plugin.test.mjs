@@ -394,6 +394,25 @@ test("WIRE agent tools say when WIRE isn't running", async () => {
     assert.deepEqual(await evidence.status(), { running: false });
 });
 
+test("WIRE agent tools say plainly when WIRE is too busy to answer, with WIRE's own reason", async () => {
+    const { toolResult } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+    const reason = "Too many active local panels. Close unused panels or wait for inactive panel connections to expire.";
+    const server = await listen((req, res) => { res.statusCode = 429; json({ error: reason })(req, res); });
+    try {
+        const evidence = createWireEvidence({ findWire: async () => ({ origin: server.origin }) });
+        const result = await toolResult("wire_find_failures", {}, () => evidence.findFailures({}));
+        assert.equal(result.resultType, "failure");
+        assert.deepEqual(JSON.parse(result.textResultForLlm), {
+            responseType: "error",
+            message: "wire_busy: WIRE is busy right now and turned this request away.",
+            recorded: `${reason} (WIRE answered 429.)`,
+            next: "Close WIRE tabs and panels you aren't using, wait a minute, then ask again.",
+        });
+    } finally {
+        await server.close();
+    }
+});
+
 test("the WIRE agent opens only WIRE pages it could have produced", () => {
     const analyze = views.analyze({ from: "2026-12-01", to: "2026-12-03", outcomes: ["failure"], workloads: ["Mail"], origins: ["app", "cli-wsl"] });
     assert.equal(analyze, "/analyze?from=2026-12-01&to=2026-12-03&origins=app%2Ccli-wsl&service=Mail&result=failure");

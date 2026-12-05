@@ -282,6 +282,11 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
     }
     function refused(result, fallback) {
         const reason = result.body?.error || fallback;
+        // WIRE turns work away while it has too many open connections; that's WIRE being busy, not a broken read.
+        if (result.status === 429) return Object.assign(new WireToolError("wire_busy", "WIRE is busy right now and turned this request away."), {
+            status: 429, recorded: `${reason} (WIRE answered 429.)`,
+            next: "Close WIRE tabs and panels you aren't using, wait a minute, then ask again.",
+        });
         return Object.assign(new WireToolError(result.body?.code || `wire_http_${result.status}`, `${reason} (WIRE answered ${result.status}.)`),
             { status: result.status });
     }

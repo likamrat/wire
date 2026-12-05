@@ -9,7 +9,7 @@ import { createWireFetch } from "./wire-transport.mjs";
 import { createLauncher } from "./wire-launcher.mjs";
 import { createAgentHandoff } from "./wire-handoff.mjs";
 import { createHiddenCards } from "./wire-hidden.mjs";
-import { guide, rejectionOf } from "./wire-guidance.mjs";
+import { toolResult } from "./wire-guidance.mjs";
 import { setupWindows, setupWsl } from "./wire-setup.mjs";
 
 const [declaration] = manifest.canvases;
@@ -63,7 +63,7 @@ const panels = createPanelServer({
     onView: (path, record, extras) => currentView.update(path, record, extras),
 });
 
-// Tool results are JSON for the model; failures explain themselves instead of a generic error.
+// Tool results are JSON for the model (toolResult in wire-guidance.mjs).
 const handlers = {
     wire_status: async () => {
         const wire = await findWire();
@@ -87,17 +87,7 @@ const handlers = {
 function tool(definition) {
     return {
         ...definition,
-        handler: async input => {
-            try {
-                return { textResultForLlm: JSON.stringify(guide(definition.name, input, await handlers[definition.name](input ?? {}))), resultType: "success" };
-            } catch (error) {
-                // A rejection is WIRE correctly refusing; it isn't presented as a failed tool call.
-                const rejection = rejectionOf(error);
-                if (rejection) return { textResultForLlm: JSON.stringify(rejection), resultType: "success" };
-                const reason = error?.code ? `${error.code}: ${error.message}` : "WIRE couldn't answer this request.";
-                return { textResultForLlm: JSON.stringify({ responseType: "error", message: reason }), resultType: "failure" };
-            }
-        },
+        handler: input => toolResult(definition.name, input, () => handlers[definition.name](input ?? {})),
     };
 }
 

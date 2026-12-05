@@ -154,6 +154,21 @@ export function rejectionOf(error) {
         : null;
 }
 
+// One tool call as the model sees it. Failures explain themselves: what happened, WIRE's own reason
+// word for word and what the user can do, instead of a generic error.
+export async function toolResult(tool, input, run) {
+    try {
+        return { textResultForLlm: JSON.stringify(guide(tool, input, await run())), resultType: "success" };
+    } catch (error) {
+        // A rejection is WIRE correctly refusing; it isn't presented as a failed tool call.
+        const rejection = rejectionOf(error);
+        if (rejection) return { textResultForLlm: JSON.stringify(rejection), resultType: "success" };
+        const reason = error?.code ? `${error.code}: ${error.message}` : "WIRE couldn't answer this request.";
+        return { textResultForLlm: JSON.stringify({ responseType: "error", message: reason,
+            ...(typeof error?.recorded === "string" && { recorded: error.recorded }), ...(typeof error?.next === "string" && { next: error.next }) }), resultType: "failure" };
+    }
+}
+
 export function guide(tool, input, result) {
     if (!result || typeof result !== "object" || Array.isArray(result)) return result;
     const responseType = result.responseType ?? "value";
