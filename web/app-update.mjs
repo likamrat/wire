@@ -2,6 +2,7 @@ import { createUnsavedEdits } from "./unsaved-edits.mjs";
 
 const day = 24 * 60 * 60 * 1000;
 export const receiptKey = "wire.app-update.expected";
+const freshNotesKey = "wire.app-update.fresh-notes";
 const sha = value => typeof value === "string" && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(value);
 const asset = value => typeof value === "string" && /^\/assets\/client\/[A-Za-z0-9_-]+-[A-Za-z0-9_-]{8,}\.js$/.test(value);
 const phases = ["current", "available", "unknown", "checking", "preparing", "restarting", "error", "manual"];
@@ -93,6 +94,28 @@ function inlineNotes(parent, text) {
     parent.append(text.slice(at));
     return parent;
 }
+// Items are "- ", "* ", "+ " or "1. "; an indented line continues the item above it.
+function appendNotes(body, text) {
+    const blocks = [];
+    for (const line of (text ?? "").split(/\r?\n/)) {
+        if (!line.trim() || /^## What's new in v[\d.]+\s*$/i.test(line)) continue;
+        const entry = /^ {0,3}(?:[-*+]|(\d{1,9})[.)]) +(\S.*)$/.exec(line), heading = /^#{1,6} (.+)/.exec(line), last = blocks.at(-1);
+        if (entry) {
+            const ordered = entry[1] !== undefined;
+            if (last?.items && last.ordered === ordered) last.items.push(entry[2]);
+            else blocks.push({ ordered, start: Number(entry[1] ?? 1), items: [entry[2]] });
+        } else if (last?.items && /^(?: {2,}|\t)\S/.test(line)) last.items[last.items.length - 1] += " " + line.trim();
+        else blocks.push({ tag: heading ? "h3" : "p", text: heading?.[1] ?? line });
+    }
+    for (const block of blocks) {
+        if (!block.items) { body.append(inlineNotes(document.createElement(block.tag), block.text)); continue; }
+        const list = document.createElement(block.ordered ? "ol" : "ul");
+        if (block.ordered && block.start !== 1) list.start = block.start;
+        for (const item of block.items) list.append(inlineNotes(document.createElement("li"), item));
+        body.append(list);
+    }
+    return body;
+}
 // The restart's real stage, as the runtime reports it.
 function progress(value) {
     if (!value || !["preparing", "restarting"].includes(value.phase)) return null;
@@ -138,6 +161,14 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
         else sessionStorage.removeItem(receiptKey);
         expected = value;
     }
+    // After an update, the installed notes stay highlighted until they're opened once.
+    function freshNotes(tag) {
+        try {
+            if (tag === undefined) return localStorage.getItem(freshNotesKey);
+            if (tag) localStorage.setItem(freshNotesKey, tag); else localStorage.removeItem(freshNotesKey);
+        } catch { /* Without storage the pill stays neutral. */ }
+        return null;
+    }
     function render() {
         const available = state?.supported && state.phase === "available" && sha(state.candidate) && state.candidate !== state.installed;
         const unconfirmed = state?.supported && state.phase === "error" && state.offerUnconfirmed === true && state.availableRelease
@@ -147,11 +178,17 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
         if (available && announced !== state.candidate) {
             announced = state.candidate; nextAutomatic = Date.now() + 5000;
         }
-        for (const [id, release] of [["noticeReleaseNotes", shown && !success && !result && offered],["availableReleaseNotes",offered],["installedReleaseNotes",installed]]) {
+        for (const [id, release] of [["noticeReleaseNotes", success ? installed : shown && !result && offered],["availableReleaseNotes",offered],["installedReleaseNotes",installed]]) {
             const link = $(id);
             link.hidden = !release;
             if (release) link.href = `/settings?section=release-notes&release=${release.tag}`;
             else link.removeAttribute("href");
+            if (id === "installedReleaseNotes") {
+                const fresh = Boolean(release) && freshNotes() === release.tag;
+                link.toggleAttribute("data-fresh", fresh);
+                const label = fresh ? `What's new in ${release.tag}` : "Release notes";
+                if (link.textContent !== label) link.textContent = label;
+            }
         }
         if (notesTag !== null) {
             const record = [offered,installed].find(r=>r && r.tag===notesTag);
@@ -178,24 +215,7 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
                     body.append(note);
                 }
                 // Items are "- ", "* ", "+ " or "1. "; an indented line continues the item above it.
-                const blocks = [];
-                for (const line of (missing ? "" : notesText ?? "").split(/\r?\n/)) {
-                    if (!line.trim() || /^## What's new in v[\d.]+\s*$/i.test(line)) continue;
-                    const entry = /^ {0,3}(?:[-*+]|(\d{1,9})[.)]) +(\S.*)$/.exec(line), heading = /^#{1,6} (.+)/.exec(line), last = blocks.at(-1);
-                    if (entry) {
-                        const ordered = entry[1] !== undefined;
-                        if (last?.items && last.ordered === ordered) last.items.push(entry[2]);
-                        else blocks.push({ ordered, start: Number(entry[1] ?? 1), items: [entry[2]] });
-                    } else if (last?.items && /^(?: {2,}|\t)\S/.test(line)) last.items[last.items.length - 1] += " " + line.trim();
-                    else blocks.push({ tag: heading ? "h3" : "p", text: heading?.[1] ?? line });
-                }
-                for (const block of blocks) {
-                    if (!block.items) { body.append(inlineNotes(document.createElement(block.tag), block.text)); continue; }
-                    const list = document.createElement(block.ordered ? "ol" : "ul");
-                    if (block.ordered && block.start !== 1) list.start = block.start;
-                    for (const item of block.items) list.append(inlineNotes(document.createElement("li"), item));
-                    body.append(list);
-                }
+                appendNotes(body, missing ? "" : notesText);
             }
             $("releaseReaderApply").hidden = !available || !record || record !== offered;
             $("releaseReaderApply").disabled = shownBusy || Boolean(expected) || !panelVerified;
@@ -214,6 +234,14 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
                 : unconfirmed ? "Check again in General before installing." : "Update and restart WIRE. Your saved data won’t change.");
             detail.hidden = !description;
             if (detail.textContent !== description) detail.textContent = description;
+            // The installed notes read in place; What's new below opens them in full.
+            const notes = $("appUpdateNotes"), notesFor = success && installed?.notes?.trim() ? installed.tag : "";
+            if (notes.dataset.release !== notesFor) {
+                notes.dataset.release = notesFor; notes.replaceChildren();
+                if (notesFor) appendNotes(notes, installed.notes);
+                if (notesFor) notes.setAttribute("aria-label", `${notesFor} release notes`); else notes.removeAttribute("aria-label");
+            }
+            notes.hidden = !notesFor;
             $("appUpdateApply").hidden = !available || !shown || Boolean(success);
         }
         $("settingsAppUpdate").hidden = !available;
@@ -627,29 +655,31 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
         receipt(null); allowReload = false;
         unsaved.resume();
         if (dialog.open) dialog.close();
-        if (completed) { success = message; result = feedback = ""; }
+        if (completed) { success = message; result = feedback = ""; if (state?.installedRelease?.tag) freshNotes(state.installedRelease.tag); }
         else if (deferred) {
             attemptedHere = undefined; nextAutomatic = Date.now() + 5000; installWait = message; result = success = feedback = "";
         } else { result = message; success = feedback = ""; }
         busy = shownBusy = false; render(); schedule();
         if (completed) fadeLater();
     }
-    // The timer runs only while the tab is visible and keyboard focus is outside
-    // the notice. Pointing doesn't hold it: after Update in the notice, the pointer
-    // usually rests where "WIRE updated" appears. Its edits-restored line stays in General.
+    // The timer runs only while the tab is visible. Pointing, clicking or focus inside
+    // the notice doesn't hold it; General keeps the notes link and the edits-restored line.
     let fadeTimer;
-    const holding = () => document.hidden || notice.matches(":focus-within");
+    const holding = () => document.hidden;
     function fadeLater() {
         clearTimeout(fadeTimer);
         if (!success || notice.inert || holding()) return;
         fadeTimer = setTimeout(() => {
             if (!success || notice.inert || holding()) return;
+            const focused = notice.contains(document.activeElement);
             notice.setAttribute("data-fading", "");
             success = ""; render();
+            if (focused) {
+                const target = [manual, $("settingsAppUpdate"), $("pageTitle")].find(node => node?.checkVisibility() && !node.closest("[inert]"));
+                (target ?? $("main")).focus({ preventScroll: true });
+            }
         }, restoredNote ? 2 * updatedNoticeMs : updatedNoticeMs);
     }
-    notice.addEventListener("focusin", () => clearTimeout(fadeTimer));
-    notice.addEventListener("focusout", event => { if (!notice.contains(event.relatedTarget)) fadeLater(); });
     document.addEventListener("visibilitychange", fadeLater);
     // A replacement is verified in the fresh document, never by the old page that requested it.
     let missedReads = 0;
@@ -794,8 +824,9 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
     for (const id of ["noticeReleaseNotes","availableReleaseNotes","installedReleaseNotes"]) $(id).addEventListener("click", e => {
         if (e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
         e.preventDefault();
-        const record = id === "installedReleaseNotes" ? state?.installedRelease : state?.availableRelease;
+        const record = id === "installedReleaseNotes" || id === "noticeReleaseNotes" && success ? state?.installedRelease : state?.availableRelease;
         if (record && !expected) {
+            if (record === state?.installedRelease && freshNotes() === record.tag) { freshNotes(null); render(); }
             $(id).focus({preventScroll:true});
             openNotes(record.tag, id);
         }

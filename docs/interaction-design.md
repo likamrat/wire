@@ -1169,16 +1169,21 @@ update result and the time of the last successful check when known.
   hides only the notification. With reduced motion it appears and disappears
   without sliding. **WIRE updated** fades out in place by itself after five
   seconds (ten when it also says unsaved edits are back), counted only while
-  the tab is visible and keyboard focus is outside it. The pointer doesn't hold
-  it, because after Update in the notice it rests where this one appears. X still
+  the tab is visible. Pointing, clicking or keyboard focus inside it doesn't
+  hold it; if focus was inside, it moves to **Check for updates**. It links to
+  the installed version's notes. X still
   closes it at once. In the page flow on narrow screens its space closes after
   the fade. With reduced motion it disappears at the same time without a fade
   or movement. While WIRE is still checking, the notification for the same
   release stays in place and keeps focus; only the check's answer can change or
   withdraw it. Choosing Update then starts the update once the check confirms
   the same release.
-- **Installed release notes** and **What's new** are navigation actions. Use
-  the same arrows, hover tint and keyboard focus as other directional links.
+- **What's new** links are navigation actions. Use the same arrows, hover tint
+  and keyboard focus as other directional links.
+- **Release notes** is a pill matching **Check for updates** (or **Update and
+  restart**), beneath it at the same width. It opens the installed version's
+  notes whenever WIRE knows the installed release. After an update it reads
+  **What's new in v…** with the success tint until those notes are opened once.
 - The reader puts **Update and restart** beside the offered version. It keeps
   the release notes when available and has one link to the exact release on
   GitHub. When WIRE has no notes, a problem message names the version, GitHub's

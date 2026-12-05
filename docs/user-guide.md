@@ -695,8 +695,9 @@ When a release is available, WIRE shows a notice with its version.
 2. Choose **Update and restart** in the notice, the notes or **Settings >
    General**.
 3. WIRE installs the verified release and restarts. **WIRE updated** then
-   shows the new version. **Installed release notes** in General reopens its
-   notes.
+   shows the new version and what changed for about five seconds; its **What's
+   new** opens the full notes. In General, the pill under **Check for updates**
+   reads **What's new in v…** until you open it, then **Release notes**.
 
 Your saved activity, reports and settings don't change. One click updates
 every open WIRE window, and each window puts back your unsaved Settings

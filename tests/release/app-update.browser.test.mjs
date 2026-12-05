@@ -99,15 +99,22 @@ test("What's new opens the offered version's notes in WIRE without installing or
     const proof = process.env.WIRE_SETTINGS_GENERAL_PROOFS;
     if (proof) await mkdir(proof, { recursive: true });
     const capture = async name => { if (proof) await page.screenshot({path:path.join(proof, `release-links-${name}.png`)}); };
-    const installed = page.getByRole("link", {name:"Installed release notes"});
+    const installed = page.getByRole("link", {name:"Release notes", exact:true});
     for (const theme of ["light", "dark"]) {
         await chooseTheme(page, theme);
-        for (const link of [installed, page.locator("#availableReleaseNotes"), page.locator("#noticeReleaseNotes")]) {
+        for (const link of [page.locator("#availableReleaseNotes"), page.locator("#noticeReleaseNotes")]) {
             await expect(link).toBeVisible();
             await expect(link).toHaveCSS("text-decoration-line", "none");
             await expect(link.locator('[data-icon-role="forward"]')).toBeVisible();
             assert.ok((await link.boundingBox()).height >= 44);
         }
+        // The installed notes are a pill beneath the card's action, the same size as it and inside the card.
+        await expect(installed).toBeVisible();
+        await expect(installed).toHaveCSS("text-decoration-line", "none");
+        const [pill, action, card] = await Promise.all([installed, page.locator("#settingsAppUpdate"), page.locator(".app-version-card")].map(n => n.boundingBox()));
+        assert.ok(pill.height >= 44 && pill.height === action.height && pill.width === action.width && pill.x === action.x && pill.y > action.y);
+        assert.ok(pill.x >= card.x + 16 && pill.x + pill.width <= card.x + card.width - 16, JSON.stringify({ pill, card }));
+        assert.ok(pill.width < card.width / 3, "the pills keep their own width beside the version text: " + JSON.stringify({ pill, card }));
         await installed.hover(); await capture(`${theme}-general`);
         const face = () => installed.evaluate(n => getComputedStyle(n, "::before").backgroundColor);
         const hover = await face(); assert.notEqual(hover, "rgba(0, 0, 0, 0)");
@@ -1176,7 +1183,7 @@ test("single activation stays fenced through transport loss until the authentica
     assert.equal(actions.filter(a => a.action === "preferences").length, 0);
 });
 
-test("WIRE updated fades out by itself once read, waits while focused, and X still closes it at once", { timeout: 90000 }, async t => {
+test("WIRE updated leaves by itself after five seconds even while focused, links its notes, and X still closes it at once", { timeout: 90000 }, async t => {
     const notes = "### Fixed\n- Saved reports reopen.";
     const { page } = await workspace(t, { offer: null, prepare: async ({ page, setup, state }) => {
         Object.assign(state, { installed: next, clientEntry: setup.entry, installedRelease: { tag: "v1.2.0", commit: next, notes,
@@ -1189,17 +1196,14 @@ test("WIRE updated fades out by itself once read, waits while focused, and X sti
     } });
     const notice = page.locator("#appUpdateNotice"), dismiss = page.locator("#appUpdateDismiss");
     await expect(notice.getByRole("status")).toHaveText("WIRE updated to v1.2.0", { useInnerText: true, timeout: 15000 });
-    // Someone reading it with the keyboard keeps it, and keeps their focus.
-    await dismiss.focus();
-    await page.waitForTimeout(updatedNoticeMs + 1500);
-    await expect(notice).toBeVisible(); await expect(dismiss).toBeFocused();
+    await expect(notice.locator("#noticeReleaseNotes")).toHaveAttribute("href", "/settings?section=release-notes&release=v1.2.0");
     await page.evaluate(() => {
-        const box = document.getElementById("appUpdateNotice"), start = box.getBoundingClientRect();
+        const box = document.getElementById("appUpdateNotice");
         window.fade = [];
         new MutationObserver((_, observer) => {
             if (!box.hasAttribute("data-fading")) return;
             observer.disconnect();
-            const began = performance.now();
+            const began = performance.now(), start = box.getBoundingClientRect();
             const sample = () => {
                 const rect = box.getBoundingClientRect();
                 window.fade.push({ at: performance.now() - began, opacity: Number(getComputedStyle(box).opacity), moved: rect.top !== start.top || rect.left !== start.left });
@@ -1208,17 +1212,28 @@ test("WIRE updated fades out by itself once read, waits while focused, and X sti
             requestAnimationFrame(sample);
         }).observe(box, { attributes: true, attributeFilter: ["data-fading"] });
     });
+    // Keyboard focus inside doesn't hold it; focus moves to Check when it leaves.
     const left = Date.now();
-    await page.locator("#appUpdateCheck").focus();
-    await expect(notice).toBeHidden({ timeout: updatedNoticeMs + 2000 });
+    await dismiss.focus();
+    await page.waitForTimeout(updatedNoticeMs - 1500);
+    await expect(notice).toBeVisible();
+    await expect(notice).toBeHidden({ timeout: 3500 });
     const elapsed = Date.now() - left, fade = await page.evaluate(() => window.fade);
-    assert.ok(elapsed >= updatedNoticeMs - 100, `faded after ${elapsed} ms`);
+    assert.ok(elapsed <= updatedNoticeMs + 1500, `faded after ${elapsed} ms`);
     assert.ok(fade.some(s => s.opacity > 0.05 && s.opacity < 0.95), "the notice fades rather than vanishing: " + JSON.stringify(fade));
     assert.ok(fade.every(s => !s.moved), "the notice fades in place");
     await expect(page.locator("#appUpdateCheck")).toBeFocused();
-    // What's new stays in General after the notice leaves.
-    await page.locator("#installedReleaseNotes").click();
+    // After the update, the installed notes pill is highlighted until it's opened once.
+    const pill = page.locator("#installedReleaseNotes");
+    await expect(pill).toHaveText("What's new in v1.2.0");
+    await expect(pill).toHaveAttribute("data-fresh", "");
+    const neutral = await page.locator("#appUpdateCheck").evaluate(n => getComputedStyle(n, "::before").backgroundColor);
+    assert.notEqual(await pill.evaluate(n => getComputedStyle(n, "::before").backgroundColor), neutral);
+    await pill.click();
     await expect(page.locator("#releaseNotesBody li")).toHaveText("Saved reports reopen.");
+    await page.goBack();
+    await expect(pill).toHaveText("Release notes");
+    await expect(pill).not.toHaveAttribute("data-fresh", "");
     // X closes a fresh notice at once, without waiting for the fade.
     await page.reload();
     await expect(notice.getByRole("status")).toHaveText("WIRE updated to v1.2.0", { useInnerText: true, timeout: 15000 });
@@ -1234,6 +1249,37 @@ test("WIRE updated fades out by itself once read, waits while focused, and X sti
     await expect(notice).toHaveAttribute("data-fading", "", { timeout: updatedNoticeMs + 2000 });
     assert.deepEqual(await notice.evaluate(box => [getComputedStyle(box).transform, getComputedStyle(box).opacity]), ["none", "0"]);
     await expect(notice).toBeHidden();
+});
+
+test("WIRE updated keeps its heading on one line and scrolls long notes inside a bounded area at narrow and wide widths", { timeout: 90000 }, async t => {
+    const notes = Array.from({ length: 8 }, (_, i) => `### Section ${i + 1}\n- ${"A long release note line that wraps across the notice. ".repeat(3)}\n- Another **bold** item.`).join("\n\n");
+    const { page } = await workspace(t, { offer: null, prepare: async ({ page, setup, state }) => {
+        Object.assign(state, { installed: next, clientEntry: setup.entry, installedRelease: { tag: "v1.2.0", commit: next, notes,
+            url: "https://github.com/likamrat/wire/releases/tag/v1.2.0" } });
+        setup.runtimeId = replacement;
+        setup.health = { ...setup.health, build: next, runtimeId: replacement };
+        await page.addInitScript(([key, value]) => sessionStorage.setItem(key, value),
+            [receiptKey, JSON.stringify({ candidate: next, previous: old, runtimeId: originalRuntime, origin })]);
+        await page.setViewportSize({ width: 633, height: 1600 });
+    } });
+    const notice = page.locator("#appUpdateNotice");
+    for (const viewport of [{ width: 633, height: 1600 }, { width: 633, height: 560 }, { width: 1440, height: 900 }]) {
+        if (viewport.width !== 633 || viewport.height !== 1600) { await page.setViewportSize(viewport); await page.reload(); }
+        await expect(notice.getByRole("status")).toHaveText("WIRE updated to v1.2.0", { useInnerText: true, timeout: 15000 });
+        const shape = await notice.evaluate(box => {
+            const r = n => n.getBoundingClientRect(), heading = document.getElementById("appUpdateHeading"), body = document.getElementById("appUpdateNotes");
+            const lines = parseFloat(getComputedStyle(heading).lineHeight);
+            return { box: r(box).toJSON(), headingHeight: r(heading).height, lines, link: r(document.getElementById("noticeReleaseNotes")).toJSON(),
+                body: { ...r(body).toJSON(), scroll: body.scrollHeight, client: body.clientHeight }, sections: body.querySelectorAll("h3").length,
+                plain: [...box.children].filter(n => n.tagName === "UL").length };
+        });
+        const where = JSON.stringify({ viewport, ...shape });
+        assert.ok(shape.headingHeight < 2 * shape.lines, "heading stays on one line: " + where);
+        assert.ok(shape.link.height < 60 && shape.link.width > 60, "What's new stays on one line: " + where);
+        assert.ok(shape.body.scroll > shape.body.client && shape.body.client <= 17 * 16 + 1, "notes scroll inside a bounded area: " + where);
+        assert.equal(shape.sections, 8); assert.equal(shape.plain, 0);
+        assert.ok(shape.box.left >= 0 && shape.box.right <= viewport.width && shape.box.top >= 0 && shape.box.bottom <= viewport.height, "notice stays in view: " + where);
+    }
 });
 
 test("the replacement shell shows recovery before its module loads and stops on a failed entry", async t => {

@@ -20,16 +20,22 @@ export const settingsStyles = `
 #releaseNotesBody a{color:var(--accent);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}
 #releaseNotesBody a:is(:hover,:active){color:var(--ink)}
 #releaseNotesBody a:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
-:is(.release-reader,.app-version-card,.app-update-copy) .navigation-action{display:inline-flex;align-items:center;gap:var(--pill-gap);min-height:44px;max-width:100%;color:var(--ink);font:var(--weight-medium) var(--type-control)/var(--leading-control) var(--font);overflow-wrap:anywhere}
-:is(.release-reader,.app-version-card,.app-update-copy) .navigation-action .wire-icon{flex:none;width:var(--icon-size-small);height:var(--icon-size-small)}
-@media(forced-colors:active){:is(.release-reader,.app-version-card,.app-update-copy) .navigation-action:focus-visible::before{outline-color:Highlight}}
+:is(.release-reader,.app-version-card,#appUpdateNotice) .navigation-action{display:inline-flex;align-items:center;gap:var(--pill-gap);min-height:44px;max-width:100%;color:var(--ink);font:var(--weight-medium) var(--type-control)/var(--leading-control) var(--font);overflow-wrap:anywhere}
+:is(.release-reader,.app-version-card,#appUpdateNotice) .navigation-action .wire-icon{flex:none;width:var(--icon-size-small);height:var(--icon-size-small)}
+@media(forced-colors:active){:is(.release-reader,.app-version-card,#appUpdateNotice) .navigation-action:focus-visible::before{outline-color:Highlight}}
 #appUpdateNotice {position:relative;box-sizing:border-box;max-width:100%;padding:var(--space-lg);margin-bottom:var(--space-lg);
  border:1px solid var(--rule);border-radius:var(--radius);background:var(--paper);box-shadow:var(--surface-shadow);
  transition:transform 300ms cubic-bezier(.2,0,0,1),opacity 200ms ease-out,visibility 300ms}
 #appUpdateNotice>.wire-icon,#appUpdateDismiss>.wire-icon {display:none}
-#appUpdateNotice[data-updated] {display:flex;align-items:center;gap:var(--space-xs);padding:var(--space-xs);padding-inline-start:var(--space-md);
+#appUpdateNotice[data-updated] {display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;column-gap:var(--space-xs);padding:var(--space-xs);padding-inline-start:var(--space-md);
  color:var(--ink);box-shadow:none}
 #appUpdateNotice[data-updated]>.wire-icon,#appUpdateNotice[data-updated] #appUpdateDismiss>.wire-icon {display:block;flex:none}
+#appUpdateNotice[data-updated]>.wire-icon {grid-area:1/1}
+#appUpdateNotice[data-updated] .app-update-copy {grid-area:1/2}
+#appUpdateNotice[data-updated] .app-update-notes {grid-area:2/2/3/4}
+#appUpdateNotice[data-updated] #noticeReleaseNotes {grid-area:3/2;justify-self:start}
+#appUpdateNotice[data-updated] .app-update-actions {grid-area:1/3}
+#appUpdateNotice:not([data-updated]) .app-update-notes,.app-update-notes[hidden] {display:none}
 #appUpdateNotice[data-updated]>.wire-icon {width:var(--icon-size-small);height:var(--icon-size-small);color:var(--success)}
 #appUpdateNotice[data-updated] .app-update-copy {flex:1;min-width:0;overflow-wrap:anywhere}
 #appUpdateNotice[data-updated] strong {font-weight:var(--weight-medium)}
@@ -43,8 +49,8 @@ export const settingsStyles = `
 #appUpdateNotice[data-fading][inert] {transform:none;transition:opacity 400ms ease-out,visibility 0s linear 400ms}
 body:has(#appUpdateFence[open]) #appUpdateNotice,body:has(#workspace:not([hidden]) #settingsView:not([hidden]) [data-settings-section=general]:not([hidden])) #appUpdateNotice[data-install-result] {display:none;transition:none}
 @media(min-width:64rem) {
- #appUpdateNotice {position:fixed;z-index:var(--layer-header);inset-inline-start:10px;inset-block-end:7.5rem;width:clamp(14rem,calc(var(--app-sidebar-width,216px) - 20px),19rem);padding:var(--space-md);margin:0}
- :root[data-navigation=collapsed] #appUpdateNotice {inset-inline-start:calc(var(--app-sidebar-width,64px) + 8px);width:16rem}
+ #appUpdateNotice:not([data-updated]) {position:fixed;z-index:var(--layer-header);inset-inline-start:10px;inset-block-end:7.5rem;width:clamp(14rem,calc(var(--app-sidebar-width,216px) - 20px),19rem);padding:var(--space-md);margin:0}
+ :root[data-navigation=collapsed] #appUpdateNotice:not([data-updated]) {inset-inline-start:calc(var(--app-sidebar-width,64px) + 8px);width:16rem}
 }
 @media(width < 64rem) {
  #appUpdateNotice {transition-property:transform,opacity,visibility,display;transition-behavior:allow-discrete}
@@ -59,6 +65,27 @@ body:has(#appUpdateFence[open]) #appUpdateNotice,body:has(#workspace:not([hidden
 @media(prefers-reduced-motion:reduce) {
  #appUpdateNotice,#appUpdateNotice[inert] {transition:none;transform:none}
 }
+/* "WIRE updated" floats at the top right of the content at every width, with the installed
+   notes scrolling inside a bounded area so they never squeeze the heading. */
+#appUpdateNotice[data-updated] {position:fixed;z-index:var(--layer-header);margin:0;grid-template-rows:auto minmax(0,auto) auto;
+ inset:calc(var(--app-header-height,76px) + var(--space-md)) var(--space-md) auto auto;width:min(26rem,calc(100% - 2 * var(--space-md)));
+ max-height:calc(100dvh - var(--app-header-height,76px) - 2 * var(--space-md));background:var(--floating-paper);box-shadow:var(--surface-shadow)}
+@media(min-width:64rem) {#appUpdateNotice[data-updated] {inset-inline-end:var(--space-xl)}}
+#appUpdateNotice[data-updated][data-fading][inert] {height:auto;overflow:visible;padding-block:var(--space-xs);margin:0;border-block-width:1px;
+ transition:opacity 400ms ease-out,visibility 0s linear 400ms,display 0s linear 400ms allow-discrete}
+@media(prefers-reduced-motion:reduce) {#appUpdateNotice[data-updated][data-fading][inert] {transition:none}}
+.app-update-notes {min-height:0;max-height:min(17rem,45vh);overflow:auto;overscroll-behavior:contain;margin-block-start:var(--space-xs);margin-inline-end:var(--space-sm);
+ padding:var(--space-sm) var(--space-sm) var(--space-sm) 0;border-block:1px solid var(--surface-divider);
+ font-size:var(--type-small);line-height:var(--leading-small,1.45);color:var(--ink);overflow-wrap:anywhere}
+.app-update-notes:focus-visible {outline:2px solid var(--focus);outline-offset:2px}
+.app-update-notes h3 {margin:var(--space-md) 0 var(--space-xs);font-size:var(--type-small);font-weight:var(--weight-medium)}
+.app-update-notes h3:first-child {margin-top:0}
+.app-update-notes :is(ul,ol) {margin:0;padding-inline-start:1.2em}
+.app-update-notes li+li {margin-top:var(--space-xs)}
+.app-update-notes p {margin:var(--space-xs) 0}
+.app-update-notes strong {font-weight:var(--weight-medium)}
+.app-update-notes code {font-family:var(--mono);font-size:.92em}
+.app-update-notes a {color:var(--accent);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}
 .app-update-copy p {margin:.25em 0 0;color:var(--muted)}
 .app-update-copy strong {display:block}
 #appUpdateDetail {text-wrap:balance}
@@ -70,6 +97,22 @@ button.app-update-action {--pill-fill:var(--update-fill);--pill-ink:var(--update
 [data-settings-section=general] .settings-actions {margin-top:0}
 [data-settings-section=general] .settings-task-row.app-version-card {display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-md);padding:var(--space-md);border:1px solid var(--surface-edge);border-radius:var(--radius)}
 .app-version-card .settings-row-copy {flex:1 1 12rem}
+[data-settings-section=general] {container:general-card/inline-size}
+[data-settings-section=general] .settings-task-row.app-version-card {display:grid;grid-template-columns:48px minmax(0,1fr) auto;grid-template-areas:"logo copy actions";align-items:center;gap:var(--space-sm) var(--space-lg);padding:var(--space-lg)}
+.app-version-card>img {grid-area:logo;width:48px;height:48px}
+.app-version-card>.settings-row-copy {grid-area:copy;min-width:0}
+/* Pills keep 44px targets around a 32px face, so stacked faces already sit 12px apart. */
+.settings-actions.app-version-actions {grid-area:actions;display:grid;justify-items:stretch;gap:0}
+.app-version-actions>[hidden] {display:none}
+.app-version-actions>:is(button,.button-link) {width:100%;white-space:nowrap}
+/* Just updated: the installed notes take the success role until they're opened. */
+.release-notes-pill[data-fresh] {--pill-fill:color-mix(in srgb,var(--success) 14%,var(--paper));--pill-border:var(--success);--pill-hover-border:var(--success);
+ --pill-hover:color-mix(in srgb,var(--success) 22%,var(--paper));--pill-pressed:color-mix(in srgb,var(--success) 30%,var(--paper));--pill-ink:var(--ink)}
+@container general-card (width < 34rem) {
+ [data-settings-section=general] .settings-task-row.app-version-card {grid-template-areas:"logo copy" ". actions";grid-template-columns:48px minmax(0,1fr);align-items:start}
+ .settings-actions.app-version-actions {display:flex;flex-wrap:wrap;justify-content:flex-start;gap:0 var(--space-sm)}
+ .app-version-actions>:is(button,.button-link) {width:auto}
+}
 #appUpdateAutoRow.settings-task-row{grid-template-columns:minmax(0,1fr) auto;align-items:center}
 #appUpdateFence {box-sizing:border-box;width:min(21rem,calc(100vw - 2rem));padding:var(--space-lg);border:1px solid var(--rule);border-radius:var(--radius-dialog);color:var(--ink);background:var(--paper)}
 #appUpdateFence:focus-visible {outline:2px solid var(--focus);outline-offset:-2px}

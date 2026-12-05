@@ -39,14 +39,14 @@ export const settingsMarkup = `
   <button id="settingsGeneralBack" type="button" class="quiet" hidden>${uxIcons.back} Back to General</button>
   <section class="settings-section" data-settings-section="general" aria-labelledby="generalTitle" hidden>
     <h2 id="generalTitle" tabindex="-1">General</h2>
-    <div class="settings-task-row app-version-card"><img src="/favicon.svg" width="32" height="32" alt=""><div class="settings-row-copy"><h3 id="appUpdateVersion">WIRE</h3>
+    <div class="settings-task-row app-version-card"><img src="/favicon.svg" width="48" height="48" alt=""><div class="settings-row-copy"><h3 id="appUpdateVersion">WIRE</h3>
       <p id="appUpdateStatus" role="status">Reading update status…</p>
       <a id="availableReleaseNotes" class="navigation-action" hidden>What's new in this update ${uxIcons.forward}</a>
-      <a id="installedReleaseNotes" class="navigation-action" hidden>Installed release notes ${uxIcons.forward}</a>
       </div>
-      <div class="settings-actions"><button id="appUpdateCheck" type="button" disabled><span class="check-action-label">Check for updates</span><span class="check-action-pending" hidden><span class="update-spinner" aria-hidden="true"></span>Checking</span></button>
+      <div class="settings-actions app-version-actions"><button id="appUpdateCheck" type="button" disabled><span class="check-action-label">Check for updates</span><span class="check-action-pending" hidden><span class="update-spinner" aria-hidden="true"></span>Checking</span></button>
         <a id="appUpdateGuide" class="button-link" href="https://github.com/likamrat/wire/blob/main/docs/development.md#updating-wire" target="_blank" rel="noopener noreferrer" hidden>Update instructions</a>
-        <button id="settingsAppUpdate" class="primary app-update-action" type="button" hidden>Update and restart</button></div>
+        <button id="settingsAppUpdate" class="primary app-update-action" type="button" hidden>Update and restart</button>
+        <a id="installedReleaseNotes" class="button-link release-notes-pill" hidden>Release notes</a></div>
     </div>
     <div class="settings-task-row" id="appUpdateAutoRow" hidden><div class="settings-row-copy"><h3><label for="appUpdateAuto">Automatically check for updates</label></h3>
       <p id="appUpdateAutoHelp">Check in the background. You can still check manually when this is off.</p></div>
