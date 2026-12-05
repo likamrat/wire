@@ -28,3 +28,5 @@ Open `wireView` (`/reports`) in the WIRE canvas in the app, or give the link in 
 Never say a report was created or saved. Say the draft is ready to prepare.
 
 **Hidden activity:** an interaction the user hid can't go into a draft; WIRE skips it with reason `hidden`. When a result carries `hidden`, draft counts cover visible members only. Say some activity is hidden, without describing it or saying how much, and never suggest restoring it.
+
+**Answer patterns:** follow [answer-patterns.md](../wire-visualize/references/answer-patterns.md) for WIRE's `responseType`, how it read the question, asking "what did you mean?" and suggested next prompts.

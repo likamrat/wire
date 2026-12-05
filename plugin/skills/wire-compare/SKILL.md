@@ -28,3 +28,5 @@ Present with the `wire-visualize` skill. `wireView` opens WIRE's Compare page wi
 A request involving Microsoft 365 Copilot sources may be refused with `compare_needs_wire`. Then offer to open Compare in WIRE instead.
 
 **Hidden activity:** when a result carries `hidden`, WIRE compared visible interactions only. Say both periods cover visible activity and that some activity is hidden, without saying how much or when, and never suggest restoring it.
+
+**Answer patterns:** follow [answer-patterns.md](../wire-visualize/references/answer-patterns.md) for WIRE's `responseType`, how it read the question, asking "what did you mean?" and suggested next prompts.

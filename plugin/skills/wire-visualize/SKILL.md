@@ -7,11 +7,13 @@ description: WIRE Visualize. Use when presenting WIRE numbers to the user, or wh
 
 How every WIRE answer is presented, whichever skill found the numbers. It adds no WIRE reads of its own.
 
-Every WIRE answer has three layers, in this order:
+Every WIRE answer has these parts, in this order (wording in [answer-patterns.md](references/answer-patterns.md)):
 
-1. **Highlights:** 2–4 bullets with WIRE's numbers, the period and the time zone.
-2. **One visual** that makes the main point easier to see (below).
-3. **Explanation, evidence links and limits:** what WIRE can't show.
+1. **How WIRE read the question:** the result's `reading`, in one line, when it has one.
+2. **Highlights:** 2–4 bullets with WIRE's numbers, the period and the time zone.
+3. **One visual** that makes the main point easier to see (below).
+4. **Explanation, evidence links and limits:** what WIRE can't show.
+5. **Next:** the `reading` alternatives and the `suggestions`, as prompts the user can paste.
 
 ## Choose the visual for the place you're running
 

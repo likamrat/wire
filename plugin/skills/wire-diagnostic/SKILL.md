@@ -51,3 +51,5 @@ If you found something countable that WIRE doesn't show, such as a time cluster 
 Present with `wire-visualize`: percentage first, then the count in parentheses. Each call's `evidenceUrl` holds the `/request?record=…` view for the WIRE canvas.
 
 **Hidden activity:** when a result carries `hidden`, its counts cover visible activity only. Say so, without saying how much or when, never describe a hidden interaction, and never suggest restoring it. `interaction_hidden` means the user hid that card: say only that it's hidden.
+
+**Answer patterns:** follow [answer-patterns.md](../wire-visualize/references/answer-patterns.md) for WIRE's `responseType`, how it read the question, asking "what did you mean?" and suggested next prompts.

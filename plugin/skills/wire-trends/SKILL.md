@@ -36,3 +36,5 @@ Request only the measures the question needs; several are fine. Measures don't a
 Use the `wire-visualize` skill. The matching Trends view for each measure is in `wireViews`. In the app, open the one that answers the question. Trends views carry the measure and the dates, not your filters, so say which filters you applied.
 
 **Hidden activity:** when a result carries `hidden`, WIRE's measures are withheld and `visibleOnly.daily` gives calls, failed calls and interactions per day over visible activity. Use those, say they cover visible activity and that some activity is hidden, without saying how much or when, and never suggest restoring it.
+
+**Answer patterns:** follow [answer-patterns.md](../wire-visualize/references/answer-patterns.md) for WIRE's `responseType`, how it read the question, asking "what did you mean?" and suggested next prompts.

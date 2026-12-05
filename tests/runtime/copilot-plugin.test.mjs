@@ -301,6 +301,30 @@ test("the WIRE panel's hidden cards carry over to the agent in later conversatio
     }
 });
 
+test("WIRE's tool results say how WIRE read the question and offer next prompts WIRE can answer", async () => {
+    const { guide, rejectionOf } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+    const wire = await fakeWire();
+    try {
+        const failures = guide("wire_find_failures", {}, await wire.evidence.findFailures({}));
+        assert.equal(failures.responseType, "value");
+        assert.match(failures.reading.interpretation, /^Failed Work IQ tool calls .*Nov 27 to Dec 3, UTC \("last 7 days" counts today/);
+        assert.deepEqual(failures.reading.alternatives.map(item => item.prompt), [
+            "How did my Work IQ problems trend from Nov 27 to Dec 3?",
+            "Which Work IQ calls had no recorded result from Nov 27 to Dec 3?",
+            "What failed in Work IQ from Nov 23 to Nov 29?",
+        ], "a rolling week can also mean the previous calendar week");
+        assert.deepEqual(failures.suggestions, ["Why did workiq-fetch fail on Dec 3?", "Compare my Work IQ reliability from Nov 20 to Nov 26 with Nov 27 to Dec 3."]);
+        const dated = guide("wire_find_failures", { from: "2026-12-01", to: "2026-12-03" }, await wire.evidence.findFailures({ from: "2026-12-01", to: "2026-12-03" }));
+        assert.equal(dated.reading.alternatives.length, 2, "explicit dates have no calendar-week alternative");
+        assert.equal(guide("wire_report_drafts", {}, { drafts: [] }).suggestions, undefined, "no invented suggestions");
+    } finally {
+        await wire.close();
+    }
+    // Hidden activity is a rejection, said plainly; something broken is not.
+    assert.deepEqual(rejectionOf({ code: "interaction_hidden", message: "hidden" }), { responseType: "rejection", code: "interaction_hidden", message: "hidden", alternatives: [] });
+    assert.equal(rejectionOf({ code: "wire_unavailable", message: "down" }), null);
+});
+
 test("WIRE agent tools retry a read refused while collection updates", async () => {
     const wire = await fakeWire({ conflicts: 1 });
     try {

@@ -27,3 +27,5 @@ WIRE's own Search: literal, case-insensitive text on this computer. No AI, no sy
 A table of category, title and link is usually enough; skip charts for search results.
 
 **Hidden activity:** when a result carries `hidden`, hidden activity, saved reports and comparisons weren't searched. Say so, without saying what or how much, and never suggest restoring it.
+
+**Answer patterns:** follow [answer-patterns.md](../wire-visualize/references/answer-patterns.md) for WIRE's `responseType`, how it read the question, asking "what did you mean?" and suggested next prompts.

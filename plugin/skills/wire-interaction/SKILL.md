@@ -30,3 +30,5 @@ If the user asks whether something was typical ("was that slow?"), make **one** 
 Present with `wire-visualize`. A short table of calls is usually enough; the interaction's `evidenceUrl` is its WIRE view.
 
 **Hidden activity:** when a result carries `hidden`, its counts cover visible activity only. Say so, without saying how much or when, and never suggest restoring it. `interaction_hidden` means the user hid that card: say only that it's hidden, and don't look for it another way.
+
+**Answer patterns:** follow [answer-patterns.md](../wire-visualize/references/answer-patterns.md) for WIRE's `responseType`, how it read the question, asking "what did you mean?" and suggested next prompts.

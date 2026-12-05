@@ -43,7 +43,9 @@ export function createCurrentView({ evidence, findWire, hiddenCards = null, now 
                     : withProblems.length > 1 ? `Several cards on screen have problems. ${ROUTE} Ask the user which one with ask_user, offering exactly these cards as choices (recorded time, problems, tools). Don't ask for a link.`
                         : visible.length ? `No card on screen has a problem. ${ROUTE} Say so, and offer to look further with wire_find_failures.`
                             : `No cards are on screen. ${ROUTE} Ask which date or tool to look at, then use wire_find_failures.`;
-            return { ...result, ...(focused && { focused }), cards: visible, cardsWithProblems: withProblems.length, note };
+            return { ...result, ...(focused && { focused }), cards: visible, cardsWithProblems: withProblems.length, note,
+                ...(!focused && withProblems.length > 1 && { responseType: "clarification",
+                    options: withProblems.map(card => `${card.recorded ?? "Card"} · ${card.problems} ${card.problems === 1 ? "problem" : "problems"} · ${(card.problemTools ?? []).join(", ")}`) }) };
         },
     };
 }

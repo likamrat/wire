@@ -1,6 +1,6 @@
 ---
 name: wire-collection
-description: WIRE Collection. Use when the user asks whether WIRE's data is current or complete: why recent activity, a chat or a day is missing, whether WIRE is still collecting or up to date, when it last checked, why chats were left out or unreadable, or whether WIRE is running at all.
+description: WIRE Collection. Load first, before wire_collection_status or wire_status, when the user asks whether WIRE's data is current or complete: why recent activity, a chat or a day is missing, whether WIRE is still collecting or up to date, when it last checked, why chats were left out or unreadable, or whether WIRE is running at all.
 ---
 
 # WIRE Collection
@@ -32,3 +32,5 @@ You can't start, pause, resume or change collection, sources or settings. Point 
 Present with `wire-visualize`; a short list is usually enough.
 
 **Hidden activity:** cards the user hid aren't a collection problem. If an answer elsewhere says some activity is hidden, don't explain it as missing data, and never suggest restoring it.
+
+**Answer patterns:** follow [answer-patterns.md](../wire-visualize/references/answer-patterns.md) for WIRE's `responseType`, how it read the question, asking "what did you mean?" and suggested next prompts.

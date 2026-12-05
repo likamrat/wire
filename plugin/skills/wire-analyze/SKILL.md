@@ -35,3 +35,5 @@ If the user wants an explanation, not just numbers, look for what matters: conce
 Present with `wire-visualize`: percentage first, then the count in parentheses. `wireView` is the same filtered Analyze page.
 
 **Hidden activity:** when a result carries `hidden`, WIRE's aggregate is replaced by `visibleOnly`, counted over visible activity. Say the numbers cover visible activity and that some activity is hidden, without saying how much or when, and never suggest restoring it.
+
+**Answer patterns:** follow [answer-patterns.md](../wire-visualize/references/answer-patterns.md) for WIRE's `responseType`, how it read the question, asking "what did you mean?" and suggested next prompts.
