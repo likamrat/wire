@@ -37,7 +37,7 @@ const guides = {
             reading: { interpretation: `Failed Work IQ tool calls (recorded outcome "failure"), ${range(period)}, ${period.timeZone}${rolling(input, period)}.`, alternatives },
             suggestions: take([
                 top && `Why did ${top.tool} fail on ${label(dayOf(top.latest, period.timeZone))}?`,
-                n && `Compare my Work IQ reliability from ${label(shift(period.from, -n))} to ${label(shift(period.from, -1))} with ${label(period.from)} to ${label(period.to)}.`,
+                n && `Compare my Work IQ reliability ${n === 1 ? `on ${label(shift(period.from, -1))} with ${label(period.from)}` : `from ${label(shift(period.from, -n))} to ${label(shift(period.from, -1))} with ${label(period.from)} to ${label(period.to)}`}.`,
                 !top && `Which Work IQ tools did I use most from ${label(period.from)} to ${label(period.to)}, and how well did each work?`,
             ]).filter(prompt => prompt !== failures),
         };
