@@ -1059,7 +1059,7 @@
         {
             "name": "wire_search",
             "title": "Search WIRE",
-            "description": "Load the wire-search skill first. Search the user's recorded activity in WIRE for literal text, exactly like WIRE's Search box: case-insensitive, on this computer, no AI. Returns matching interactions, replies, tools, services, reports and settings with a short excerpt of the matching text and a WIRE link. Excerpts can contain the user's own words, so the user approves each use unless they chose to allow it.",
+            "description": "Load the wire-search skill first. Use for \"where have I seen ...\" or \"find ...\" questions about a quoted phrase, error message or name, even without WIRE or Work IQ named, before searching chat or session history. Search the user's recorded activity in WIRE for literal text, exactly like WIRE's Search box: case-insensitive, on this computer, no AI. Returns matching interactions, replies, tools, services, reports and settings with a short excerpt of the matching text and a WIRE link. Excerpts can contain the user's own words, so the user approves each use unless they chose to allow it.",
             "parameters": {
                 "type": "object",
                 "additionalProperties": false,

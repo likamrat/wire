@@ -321,8 +321,10 @@ test("WIRE's tool results say how WIRE read the question and offer next prompts 
     } finally {
         await wire.close();
     }
-    // Hidden activity is a rejection, said plainly; something broken is not.
-    assert.deepEqual(rejectionOf({ code: "interaction_hidden", message: "hidden" }), { responseType: "rejection", code: "interaction_hidden", message: "hidden", alternatives: [] });
+    // Hidden activity is a rejection, said plainly; something broken is not. A rejection tells the agent not to rebuild the answer.
+    const { next, ...hiddenRejection } = rejectionOf({ code: "interaction_hidden", message: "hidden" });
+    assert.deepEqual(hiddenRejection, { responseType: "rejection", code: "interaction_hidden", message: "hidden", alternatives: [] });
+    assert.match(next, /don't estimate or rebuild it from other WIRE results/);
     assert.equal(rejectionOf({ code: "wire_unavailable", message: "down" }), null);
 });
 
@@ -355,6 +357,12 @@ test("WIRE trends split into one series per tool, service or outcome, per day or
         const byDay = await wire.evidence.trends({ from: "2026-12-01", to: "2026-12-03", splitBy: "tool" });
         assert.deepEqual(byDay.series[0].points.map(point => point.bucket), ["2026-12-01", "2026-12-02", "2026-12-03"]);
         await assert.rejects(wire.evidence.trends({ splitBy: "models" }), { code: "invalid_split" });
+        // Weeks a chart can label honestly: every week in the period, cut-off weeks and the current one marked.
+        const { guide } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+        const weekly = await wire.evidence.trends({ days: 30, splitBy: "tool", bucket: "week" });
+        assert.deepEqual(weekly.buckets.map(item => item.label), ["Nov 4–8 (partial)", "Nov 9–15", "Nov 16–22", "Nov 23–29", "Nov 30–Dec 3 (so far)"]);
+        assert.deepEqual(weekly.series[0].points.map(point => [point.label, point.partial]), [["Nov 30–Dec 3 (so far)", true]]);
+        assert.match(guide("wire_trends", { splitBy: "tool", bucket: "week" }, weekly).chart, /^Required: .*x = buckets\[\]\.label in the given order, oldest on the left/);
     } finally {
         await wire.close();
     }

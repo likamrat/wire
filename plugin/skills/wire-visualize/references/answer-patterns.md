@@ -10,7 +10,7 @@ Every WIRE tool result carries `responseType`:
 |---|---|---|
 | `value` | WIRE answered. | The answer, with its `reading` and `suggestions`. |
 | `clarification` | WIRE has several matching choices (`options`). | Ask once with `ask_user`, offering exactly those options. Don't pick one yourself. |
-| `rejection` | WIRE correctly can't do this (`code`, `alternatives`). | "WIRE can't …; it can …" with the alternatives. It isn't an error: don't apologize, don't call it a failure, and don't work around it with other tools. |
+| `rejection` | WIRE correctly can't do this (`code`, `alternatives`). | "WIRE can't …; it can …" with the alternatives as prompts. It isn't an error: don't apologize or call it a failure. Stop there: don't work around it with other tools or rebuild it from other results (for example by picking days or filters where one value dominated). |
 | `error` | Something broke, such as WIRE not running. | What broke in one sentence and what the user can do. One retry is fine. |
 
 ## Assume, expose, recover

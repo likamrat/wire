@@ -1,6 +1,6 @@
 # Which chart for which WIRE question
 
-Choose by the shape of what WIRE returned, not by what's available. Every chart type the Copilot app draws has a use here. When one sentence says it more clearly (one or two numbers, a yes or no), skip the chart.
+Choose by the shape of what WIRE returned, not by what's available. When a tool result carries `chart`, that's the chart: draw it as given. Skip the chart only when the answer is a single number.
 
 ## By the shape of the data
 
@@ -27,9 +27,8 @@ Choose by the shape of what WIRE returned, not by what's available. Every chart 
 
 ## Rules
 
-- At most 8 categories or series. Put the rest in one "Other" row and say so.
+- Check every chart against "Check every chart before you send it" in the wire-visualize skill: time left to right, buckets labelled by the days they cover, axes from zero, largest first, stack only parts of one bar, one unit.
+- At most 8 categories or series. Put the rest in one "Other" row, last, and say so.
 - More than 60 days: use weekly points (`bucket: "week"`), or a Calendar Heatmap for daily rhythm.
-- One unit per chart. Calls and interactions never share an axis.
 - Percent and counts: plot one; give the other in the title or bullets.
-- A day that isn't complete is marked in the subtitle.
 - In the Copilot CLI there's no chart block: use a Markdown table of at most 8 rows.

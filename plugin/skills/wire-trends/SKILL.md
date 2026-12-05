@@ -46,9 +46,9 @@ When the user wants a trend broken down ("failures by tool over the weeks", "eac
 - Today is incomplete (`complete: false`). Say so and don't compare a partial day with full ones.
 - An empty period is a valid answer. If the user expected activity, `wire-collection` explains whether WIRE has it.
 
-## Show it
+## Show it: always a chart
 
-Use the `wire-visualize` skill. The matching Trends view for each measure is in `wireViews`. In the app, open the one that answers the question. Trends views carry the measure and the dates, not your filters, so say which filters you applied.
+Every answer from this skill includes a chart; only a single number goes without. Draw the result's `chart` exactly as given (or pick one with `wire-visualize` when there's none), in the chat, before any canvas or link. Use each bucket's `label` unchanged, oldest on the left, so partial weeks and today stay marked. The matching Trends view for each measure is in `wireViews`; in the app, you may open the one that answers the question after the chart. Trends views carry the measure and the dates, not your filters, so say which filters you applied.
 
 **Hidden activity:** when a result carries `hidden`, WIRE's measures are withheld and `visibleOnly.daily` gives calls, failed calls and interactions per day over visible activity. Use those, say they cover visible activity and that some activity is hidden, without saying how much or when, and never suggest restoring it.
 
@@ -56,4 +56,4 @@ Use the `wire-visualize` skill. The matching Trends view for each measure is in 
 - Before querying: if the user's words have readings that give different WIRE answers ("errors", "last week", "slow", "usage"; see the reference) and nothing in the conversation settles it, ask once with `ask_user`, each reading as a prompt.
 - Open with the result's `reading.interpretation` in one line.
 - End with its `reading.alternatives` and `suggestions` as prompts the user can paste, and only those.
-- `responseType: clarification`: ask once with `ask_user`, offering exactly its `options`. `rejection`: say what WIRE can do instead, without calling it an error.
+- `responseType: clarification`: ask once with `ask_user`, offering exactly its `options`. `rejection`: say what WIRE can do instead, without calling it an error, and stop there: never rebuild the refused answer from other WIRE results.

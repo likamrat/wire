@@ -32,7 +32,9 @@ Comparing values inside one period ("Mail vs Calendar"): group by `workload` in 
 
 If the user wants an explanation, not just numbers, look for what matters: concentrations, outliers, tools or services that behave differently. Test an idea with one more targeted query before stating it, and label your interpretation as yours. Don't run exploratory queries the question didn't call for.
 
-Present with `wire-visualize`: percentage first, then the count in parentheses. `wireView` is the same filtered Analyze page.
+## Show it: always a chart
+
+Every answer from this skill includes a chart; only a single number goes without. Draw the result's `chart` exactly as given (or pick one with `wire-visualize` when there's none), in the chat, before any canvas or link. Bullets alone or the WIRE canvas alone isn't an answer. Percentage first, then the count in parentheses. `wireView` is the same filtered Analyze page.
 
 **Hidden activity:** when a result carries `hidden`, WIRE's aggregate is replaced by `visibleOnly`, counted over visible activity. Say the numbers cover visible activity and that some activity is hidden, without saying how much or when, and never suggest restoring it.
 
@@ -40,4 +42,4 @@ Present with `wire-visualize`: percentage first, then the count in parentheses. 
 - Before querying: if the user's words have readings that give different WIRE answers ("errors", "last week", "slow", "usage"; see the reference) and nothing in the conversation settles it, ask once with `ask_user`, each reading as a prompt.
 - Open with the result's `reading.interpretation` in one line.
 - End with its `reading.alternatives` and `suggestions` as prompts the user can paste, and only those.
-- `responseType: clarification`: ask once with `ask_user`, offering exactly its `options`. `rejection`: say what WIRE can do instead, without calling it an error.
+- `responseType: clarification`: ask once with `ask_user`, offering exactly its `options`. `rejection`: say what WIRE can do instead, without calling it an error, and stop there: never rebuild the refused answer from other WIRE results.

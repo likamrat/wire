@@ -706,6 +706,9 @@ separate approval and a fresh verification.
   "some activity is hidden" note everywhere, so nothing can be subtracted.
 - Read-only WIRE tools (`wire_query`, `wire_trends`, `wire_compare_periods`, `wire_compare`,
   `wire_find_failures`, `wire_search`, …) that call WIRE's own APIs, so WIRE does the counting.
+  Each result also names the one chart the answer must draw (`chart`), chosen
+  from the result's shape in `wire-guidance.mjs`, and trend buckets carry their
+  own labels with partial weeks marked.
   Prompt text and Search excerpts have tools that ask for permission. The only
   change the agent can make is to a named report draft (`wire_edit_report_draft`,
   also permission-gated). Preparing and saving stay in WIRE's Reports page.
@@ -721,6 +724,10 @@ the plugin in the WSL CLI too. Its tools use the Windows WIRE through WSL
 interop (Windows `curl.exe`), so there's still one WIRE and one store.
 Remove an older `~/.copilot/extensions/workiq-evidence`
 entry first so only one **WIRE** item appears.
+
+To check a plugin change against an installed release without touching it,
+load only the checkout's plugin for one CLI run:
+`$env:COPILOT_PLUGIN_DIR_ONLY = "true"; copilot --plugin-dir ./plugin -p "<prompt>"`.
 
 Users install from the marketplace in `.github/plugin/marketplace.json`
 ([Use WIRE in GitHub Copilot](copilot-plugin.md#install-the-plugin)). Its entry

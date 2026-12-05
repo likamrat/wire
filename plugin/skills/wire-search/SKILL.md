@@ -1,6 +1,6 @@
 ---
 name: wire-search
-description: WIRE Search. Use when the user wants to find where a word, phrase, name, error text or tool appears in their recorded Work IQ activity, replies, reports or WIRE settings, or to find a request by words they remember from it.
+description: WIRE Search. Load first, before any other wire_ tool and before searching chat or session history, when the user asks where they've seen, got or had a quoted word, phrase, error message or name ("where have I seen "…"?", "find "…"", "which requests mentioned …"), even without saying WIRE or Work IQ. WIRE's Search covers their recorded Work IQ requests, replies, error messages, tools, services, reports and WIRE settings. Also to find a request by words they remember from it.
 ---
 
 # WIRE Search
@@ -32,4 +32,4 @@ A table of category, title and link is usually enough; skip charts for search re
 - Before querying: if the user's words have readings that give different WIRE answers ("errors", "last week", "slow", "usage"; see the reference) and nothing in the conversation settles it, ask once with `ask_user`, each reading as a prompt.
 - Open with the result's `reading.interpretation` in one line.
 - End with its `reading.alternatives` and `suggestions` as prompts the user can paste, and only those.
-- `responseType: clarification`: ask once with `ask_user`, offering exactly its `options`. `rejection`: say what WIRE can do instead, without calling it an error.
+- `responseType: clarification`: ask once with `ask_user`, offering exactly its `options`. `rejection`: say what WIRE can do instead, without calling it an error, and stop there: never rebuild the refused answer from other WIRE results.

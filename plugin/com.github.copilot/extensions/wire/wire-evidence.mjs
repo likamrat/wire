@@ -25,6 +25,16 @@ function shiftDay(day, delta) {
     return date.toISOString().slice(0, 10);
 }
 
+const monthDay = day => new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short", day: "numeric" }).format(new Date(`${day}T00:00:00Z`));
+// A chart label for a time bucket: the days it actually covers inside the period, and whether it's a full bucket.
+// A week cut off by the period's start or end, or a bucket that runs through today, is partial and says so.
+export function bucketLabel({ from, to, full, today }) {
+    const days = from === to ? monthDay(from)
+        : from.slice(0, 7) === to.slice(0, 7) ? `${monthDay(from)}–${Number(to.slice(8))}` : `${monthDay(from)}–${monthDay(to)}`;
+    const partial = !full || to >= today;
+    return { from, to, label: partial ? `${days} (${to >= today ? "so far" : "partial"})` : days, partial };
+}
+
 // A period is either explicit local dates or the last N days, today included.
 export function periodFilters({ from, to, days } = {}, { now, timeZone }) {
     for (const value of [from, to]) {
@@ -252,14 +262,23 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 points.set(at, point); series.set(name, points);
             }
             const view = views.trends(undefined, period);
+            // Every bucket in the period, oldest first, including empty ones, so a chart keeps the timeline whole.
+            const today = civil.format(now());
+            const buckets = new Map();
+            for (let start = bucketOf(`${period.from}T12:00:00Z`); start <= period.to; start = shiftDay(start, bucket === "day" ? 1 : 7)) {
+                const end = bucket === "day" ? start : shiftDay(start, 6);
+                buckets.set(start, bucketLabel({ from: start < period.from ? period.from : start, to: end > period.to ? period.to : end,
+                    full: start >= period.from && end <= period.to, today }));
+            }
             return {
                 period: { ...period, timeZone: session.context.timeZone }, filters, splitBy, bucket,
                 countUnit: "Work IQ tool calls", ...(bucket === "week" && { weekStarts: "Monday" }),
+                buckets: [...buckets.values()],
                 series: [...series].map(([name, points]) => ({ label: name, calls: [...points.values()].reduce((sum, point) => sum + point.calls, 0),
                     points: [...points.values()].sort((x, y) => x.bucket.localeCompare(y.bucket))
-                        .map(point => ({ bucket: point.bucket, calls: point.calls, succeeded: point.succeeded, failed: point.failed, interactions: point.interactions.size })) }))
+                        .map(point => ({ bucket: point.bucket, ...buckets.get(point.bucket), calls: point.calls, succeeded: point.succeeded, failed: point.failed, interactions: point.interactions.size })) }))
                     .sort((x, y) => (x.label === "Other") - (y.label === "Other") || y.calls - x.calls),
-                note: "A bucket missing from a series had no calls of that kind. One interaction can appear in several series.",
+                note: "A bucket missing from a series had no calls of that kind (0). `buckets` lists every bucket in order with its chart label; a partial bucket's label says so. One interaction can appear in several series.",
                 ...withheld(anyHidden()),
                 wireUrl: `${session.origin}${view}`,
             };
@@ -529,7 +548,15 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                     otherGroup: analytics.otherGroup ? groupSummary(analytics.otherGroup) : null,
                     timeSeries: analytics.timeSeries ? {
                         bucket: analytics.timeSeries.bucket,
-                        points: (analytics.timeSeries.points ?? []).map(point => ({ from: point.from, to: point.to, ...totals(point) })),
+                        points: (analytics.timeSeries.points ?? []).map(point => {
+                            const kind = analytics.timeSeries.bucket;
+                            const full = !DAY.test(point.from ?? "") || !DAY.test(point.to ?? "") ? true
+                                : kind === "week" ? shiftDay(point.from, 6) === point.to && new Date(`${point.from}T00:00:00Z`).getUTCDay() === 1
+                                : kind === "month" ? point.from.endsWith("-01") && shiftDay(point.to, 1).endsWith("-01") : true;
+                            const label = DAY.test(point.from ?? "") && DAY.test(point.to ?? "")
+                                ? bucketLabel({ from: point.from, to: point.to, full, today: civilDay(now(), session.context.timeZone) }) : { from: point.from, to: point.to };
+                            return { ...label, ...totals(point) };
+                        }),
                     } : null,
                     notes: [analytics.denominatorNote, ...(analytics.warnings ?? []).map(warning => warning.message)].filter(Boolean),
                 };

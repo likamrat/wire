@@ -137,6 +137,7 @@ const guides = {
 };
 
 // Rejections are WIRE correctly refusing something; errors are something that broke.
+const REJECTED = "Say plainly what WIRE can't do and offer the alternatives as prompts. Stop there: don't estimate or rebuild it from other WIRE results (for example days, periods or filters where one value happened to dominate), because those numbers would be your estimate, not WIRE's count.";
 const REJECTIONS = {
     interaction_hidden: [],
     compare_needs_wire: ["Compare only GitHub Copilot activity", "Open Compare in WIRE"],
@@ -150,7 +151,7 @@ const REJECTIONS = {
 
 export function rejectionOf(error) {
     return Object.hasOwn(REJECTIONS, error?.code)
-        ? { responseType: "rejection", code: error.code, message: error.message, alternatives: REJECTIONS[error.code] }
+        ? { responseType: "rejection", code: error.code, message: error.message, alternatives: REJECTIONS[error.code], next: REJECTED }
         : null;
 }
 
@@ -169,10 +170,63 @@ export async function toolResult(tool, input, run) {
     }
 }
 
+// The chart every answer built on this result must include, decided from the result's shape so it reads the
+// right way round: time runs oldest to newest left to right, rankings put the largest first, stacks only split
+// calls that add up to the bar, and rates sit on a 0–100 scale. Null when one number or one interaction says it all.
+const REQUIRED = "Required: include this chart in the chat as one fenced block with the language `chart` holding one JSON object "
+    + "{ \"data\": { \"values\": [rows] }, \"semantic_types\": { field: type }, \"chart_spec\": { \"chartType\", \"title\", \"subtitle\", \"encodings\" } } "
+    + "(no other chart format; details in wire-visualize's chart-format reference). In a chat that can't draw charts, a Markdown table of the same rows.";
+const RESULT_COLORS = "color = result: Succeeded (succeeded), then Failed (failed), then each other outcome that isn't 0 (noResultRecorded as No result, partial, transport), so every bar adds up to its calls";
+const charts = {
+    wire_query(input, result) {
+        const groups = result.visibleOnly ? (result.groupBy === "workload" ? result.visibleOnly.byService : result.visibleOnly.byTool) : result.groups ?? [];
+        const calls = result.visibleOnly?.totals?.calls ?? result.totals?.calls ?? 0;
+        if (!calls) return null;
+        if (groups.length > 1) {
+            const exclusive = (result.groupBy ?? "tool") === "tool";
+            return `${REQUIRED} Stacked Bar Chart: x = each group's label, most calls on the left (Other last); y = Work IQ tool calls from zero; ${RESULT_COLORS}. `
+                + `If the user asked for each one's share of the whole, use a donut instead (Pie Chart, size = calls, color = label, innerRadius set)${exclusive ? "" : " only if they can't overlap; these groups can, so keep bars"}. `
+                + "If they asked how long calls take, use a Grouped Bar Chart of medianMs and p95Ms per group in milliseconds, slowest first. Success rates go in the title or bullets, percentage first.";
+        }
+        if (result.timeSeries?.points?.length > 1) {
+            return `${REQUIRED} Stacked Bar Chart: x = each timeSeries point's label, in the given order (oldest on the left, every point kept, zeros included); y = Work IQ tool calls from zero; ${RESULT_COLORS}. Keep the labels as given; they mark partial periods.`;
+        }
+        return null;
+    },
+    wire_trends(input, result) {
+        if (result.series?.length) {
+            const many = result.series.length > 5;
+            return `${REQUIRED} ${many ? "Stacked Bar Chart" : "Stacked Bar Chart, or a Line Chart when the user asked how each one moved"}: `
+                + "x = buckets[].label in the given order, oldest on the left, one position for every bucket including empty ones (0); "
+                + `y = failed for a question about failures, otherwise calls, from zero; color = series label, Other last. Keep the labels as given; they mark partial ${result.bucket}s. Name the unit (${result.countUnit}) and time zone in the subtitle.`;
+        }
+        const daily = result.visibleOnly?.daily ?? Object.values(result.measures ?? {}).find(measure => measure.daily?.length)?.daily;
+        if (!daily?.length) return null;
+        return `${REQUIRED} Line Chart: x = date, oldest on the left; y = the measure's count from zero, in its own unit (problems counts interactions, rhythm counts calls); `
+            + "color = the value's label when a measure has several (for example one line per model). Plot each measure in its own unit, one chart per unit. "
+            + "Mark a day whose complete is false as incomplete in the subtitle; days missing from daily had 0.";
+    },
+    wire_compare_periods(input, result) {
+        if (!result.baseline?.totals || !result.later?.totals) return null;
+        return `${REQUIRED} Stacked Bar Chart: x = the two periods labelled by their dates, the earlier one on the left; y = Work IQ tool calls from zero; ${RESULT_COLORS}. `
+            + "State both success rates and the change in percentage points in the title, percentage first.";
+    },
+    wire_compare(input, result) {
+        if (!result.a?.totals || !result.b?.totals) return null;
+        return `${REQUIRED} Stacked Bar Chart: x = each side's label, side a on the left; y = Work IQ tool calls from zero; ${RESULT_COLORS}. `
+            + "Give each side's success rate and the difference in percentage points in the title or bullets. When the question is about time, use a Grouped Bar Chart of durationMs median and p95 per side, in milliseconds, instead.";
+    },
+    wire_find_failures(input, result) {
+        if ((result.totals?.failed ?? 0) < 2 || (result.groups?.length ?? 0) < 2) return null;
+        return `When the answer covers failures across the period (not one request): ${REQUIRED} Bar Chart: x = each group's tool and recorded reason, most failed calls on the left; y = failed Work IQ tool calls from zero.`;
+    },
+};
+
 export function guide(tool, input, result) {
     if (!result || typeof result !== "object" || Array.isArray(result)) return result;
     const responseType = result.responseType ?? "value";
     const extra = responseType === "value" ? guides[tool]?.(input ?? {}, result) ?? {} : {};
     const suggestions = (extra.suggestions ?? []).filter(Boolean);
-    return { responseType, ...result, ...(extra.reading && { reading: extra.reading }), ...(suggestions.length && { suggestions }) };
+    const chart = responseType === "value" ? charts[tool]?.(input ?? {}, result) ?? null : null;
+    return { responseType, ...result, ...(extra.reading && { reading: extra.reading }), ...(suggestions.length && { suggestions }), ...(chart && { chart }) };
 }

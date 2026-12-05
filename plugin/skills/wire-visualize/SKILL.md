@@ -1,6 +1,6 @@
 ---
 name: wire-visualize
-description: WIRE Visualize. Use when presenting WIRE numbers to the user, or when they ask to see, show, chart or plot Work IQ activity, trends, failures or comparisons.
+description: WIRE Visualize. How every WIRE answer with numbers is shown, always with a chart. Use whenever presenting WIRE numbers, or when the user asks to see, show, chart or plot Work IQ activity, trends, failures or comparisons.
 ---
 
 # WIRE Visualize
@@ -11,25 +11,32 @@ Every WIRE answer has these parts, in this order (wording in [answer-patterns.md
 
 1. **How WIRE read the question:** the result's `reading`, in one line, when it has one.
 2. **Highlights:** 2–4 bullets with WIRE's numbers, the period and the time zone.
-3. **One visual** that makes the main point easier to see (below).
+3. **A chart** (below). Always.
 4. **Explanation, evidence links and limits:** what WIRE can't show.
 5. **Next:** the `reading` alternatives and the `suggestions`, as prompts the user can paste.
 
-## Choose the visual for the place you're running
+## Always include a chart
 
-| You have the `open_canvas` tool (GitHub Copilot app) | You don't (Copilot CLI) |
-|---|---|
-| Draw an inline chart with a fenced `chart` block (format in [chart-format.md](references/chart-format.md)). | Draw a compact Markdown table: at most 8 rows, aligned numbers. |
-| Then open the matching WIRE view beside the chat: `open_canvas` with canvasId `wire` and input `{ "view": "<wireView>" }`. | Then give the matching `wireUrl` as a link. |
+Every answer built on WIRE's counts (activity, failures across a period, trends, comparisons) includes one chart. Bullets alone, a link or the WIRE canvas alone is not an answer. The only exceptions: the answer is a single number, the result is empty, or it's about one interaction or a search result.
 
-Open the canvas only when the user asked to see something or the view adds what chat can't show, such as the evidence for one interaction. Open it once per answer, never in a loop.
+- **A result with `chart`:** draw that chart exactly: its type, axes, order, colors and labels. WIRE's plugin chose it from the result's shape.
+- **No `chart`:** pick one from the shape of the data with [chart-recipes.md](references/chart-recipes.md).
+- **Where to draw it:** in a chat that draws fenced `chart` blocks (the GitHub Copilot app), write one block in exactly the format in [chart-format.md](references/chart-format.md): `data.values`, `semantic_types` and `chart_spec`. No other chart format (no Vega-Lite, no `type`/`series` objects). In a chat that can't (the Copilot CLI), write a Markdown table of the same rows, at most 8.
+- **The WIRE canvas comes second.** Draw the chart in the chat first. Then, in the app, you may open the matching view beside the chat with `open_canvas` (canvasId `wire`, input `{ "view": "<wireView>" }`); in the CLI, give the `wireUrl`. Open it once per answer, never in a loop.
 
-Pick the chart from the shape of WIRE's data: a trend, a comparison, a ranking, a share, two dimensions, a distribution or exact values. [chart-recipes.md](references/chart-recipes.md) maps each shape to one of the app's chart types (bar, grouped and stacked bar, line, area, scatter, pie and donut, histogram, heatmap, boxplot, bullet, waterfall, lollipop, bump, slope, calendar heatmap, table). Skip the chart when one sentence is clearer.
+## Check every chart before you send it
+
+- **Time runs left to right, oldest first.** Sort rows by date ascending. Keep one position for every day or week in the period, empty ones at 0, so the timeline isn't squeezed.
+- **Label time by the days it covers.** Use the `label` WIRE's tools give each bucket, unchanged. A week cut off by the period, or one that runs through today, says "(partial)" or "(so far)"; never label it by a Monday outside the period.
+- **Counts, durations and rates start at zero and go up.** Never reverse an axis. Rates are percentages on 0–100 (semantic type `Percentage`). Only a Bump Chart's rank axis puts 1 at the top.
+- **Rankings put the largest first**, then descending, with Other last.
+- **Stack only parts of the same bar:** the outcomes of the same calls. Groups that can overlap (services, operations, models) go side by side, never stacked, and never in a donut.
+- **A donut only for parts of one whole that can't overlap**, at most 6 plus Other.
+- **One unit per chart.** The subtitle names the unit (`countUnit`, such as "Work IQ tool calls" or "interactions"), the period and the time zone.
+- **The title states the finding** with WIRE's numbers. In text and titles, shares are percentage first, then the count in parentheses, for example `12.7% (69)`.
 
 ## Rules for the numbers
 
-- Plot only values a WIRE tool returned. Never interpolate missing days or estimate partial ones; mark today as incomplete when `complete` is false.
-- Follow the repo's display convention for shares: percentage first, then the count in parentheses, for example `12.7% (69)`.
-- Name the unit WIRE used (`countUnit`, such as "Work IQ tool calls" or "interactions"). Never mix units in one chart.
+- Plot only values a WIRE tool returned. Never interpolate missing days or estimate partial ones; mark a day whose `complete` is false as incomplete.
 - One chart per answer unless the user asked for several.
 - While some activity is hidden, label charts "visible activity" and never plot or annotate anything about hidden activity.

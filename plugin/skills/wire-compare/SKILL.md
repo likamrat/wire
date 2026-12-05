@@ -14,7 +14,7 @@ Anything against anything the user asks for, counted by WIRE. One comparison cal
 | Two periods, same scope | `wire_compare_periods` | `baseline` and `later` dates, shared `filters`. WIRE's own Compare page, with change details. |
 | Two tools, services, operations, sources, surfaces, chat states, outcomes or prompt authors, in one period or two | `wire_compare` | `a` and `b`, each with its own period and `filters` and a short `label` |
 | One call against the same operation elsewhere | `wire_compare_call` | the call's `interactionId` and `toolCallId` |
-| Two response models | `wire_compare` with `filters.models` | WIRE answers with a rejection and what it can show instead: pass that on |
+| Two response models | `wire_compare` with `filters.models` | WIRE answers with a rejection: WIRE has no model filter, so it can't count outcomes per model. Say so and offer its alternatives as prompts. Stop there: never estimate per-model numbers from days, periods or filters where one model dominated. |
 
 Examples of `wire_compare` sides:
 
@@ -37,9 +37,9 @@ See [reading-comparisons.md](references/reading-comparisons.md). Key rules:
 - Under about 20 calls on either side, lead with counts and say the rate is unstable.
 - A difference shows *that* something differs, not *why*. Look for a cause with `wire-diagnostic` only if the user asks.
 
-## Show it
+## Show it: always a chart
 
-Present with `wire-visualize`: a Grouped Bar Chart for several measures, a Slope Chart for one rate per item. Each `wire_compare` side has its own `wireView`; `wire_compare_periods` has one Compare view.
+Every comparison answer includes a chart, with the two sides next to each other in one unit. Draw the result's `chart` exactly as given (or pick one with `wire-visualize` when there's none), in the chat, before any canvas or link. Bullets alone or the WIRE canvas alone isn't an answer. Each `wire_compare` side has its own `wireView`; `wire_compare_periods` has one Compare view, which you may open after the chart.
 
 `compare_needs_wire` (Microsoft 365 Copilot sources): offer to open Compare in WIRE.
 
@@ -49,4 +49,4 @@ Present with `wire-visualize`: a Grouped Bar Chart for several measures, a Slope
 - Before querying: if the user's words have readings that give different WIRE answers ("errors", "last week", "slow", "usage"; see the reference) and nothing in the conversation settles it, ask once with `ask_user`, each reading as a prompt.
 - Open with the result's `reading.interpretation` in one line.
 - End with its `reading.alternatives` and `suggestions` as prompts the user can paste, and only those.
-- `responseType: clarification`: ask once with `ask_user`, offering exactly its `options`. `rejection`: say what WIRE can do instead, without calling it an error.
+- `responseType: clarification`: ask once with `ask_user`, offering exactly its `options`. `rejection`: say what WIRE can do instead, without calling it an error, and stop there: never rebuild the refused answer from other WIRE results.

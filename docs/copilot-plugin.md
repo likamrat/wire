@@ -92,8 +92,10 @@ Every answer:
 - Opens with one line on how it read your question. If your words could mean
   things with different answers, such as "errors", "last week" or "slow", it
   asks you once which you mean.
-- Gives a few highlights with WIRE's numbers, then the explanation, and a
-  chart when one helps.
+- Gives a few highlights with WIRE's numbers, then the explanation. An answer
+  with counts across many requests (activity, failures over a period, trends,
+  comparisons) always includes a chart; only a single number goes without. In
+  the CLI, the chart is a table.
 - Links to the matching WIRE page. In the CLI, you open those links in your
   browser.
 - Ends with two or three prompts you can paste next, each one WIRE can answer.
@@ -207,7 +209,8 @@ left out. Links open WIRE's collection status.
 ### Visualize
 
 How answers are shown: highlights, then one chart that fits the data, from
-bars and lines to heatmaps, slope and bump charts, or no chart when a sentence
-is clearer.
+bars and lines to donuts and heatmaps. Time runs from oldest on the left to
+newest on the right, with a week cut off by your dates or still in progress
+marked as partial. Rankings put the largest first.
 
 > What share of my Work IQ calls went to each tool from Nov 24 to Dec 4? Show it as a chart.
