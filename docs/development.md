@@ -728,7 +728,7 @@ separate approval and a fresh verification.
   its tools never list, read or quote a hidden interaction. While any card is
   hidden, every count they return covers visible activity only, with the same
   "some activity is hidden" note everywhere, so nothing can be subtracted.
-- Read-only WIRE tools (`wire_query`, `wire_trends`, `wire_compare_periods`,
+- Read-only WIRE tools (`wire_query`, `wire_trends`, `wire_compare_periods`, `wire_compare`,
   `wire_find_failures`, `wire_search`, …) that call WIRE's own APIs, so WIRE does the counting.
   Prompt text and Search excerpts have tools that ask for permission. The only
   change the agent can make is to a named report draft (`wire_edit_report_draft`,
