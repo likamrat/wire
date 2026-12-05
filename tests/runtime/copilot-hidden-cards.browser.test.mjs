@@ -42,7 +42,9 @@ test("a card hidden in the WIRE panel is withheld from the WIRE agent until it's
     assert.equal(found.hidden?.some, true, "and says some matches are hidden, not how many");
     assert.equal(createHiddenCards({ directory }).current().refs.size, 1, "a later conversation inherits it");
 
-    await wire.getByRole("button", { name: "Undo hide" }).click();
+    // Restore by clearing WIRE's hidden-card storage directly, so this test doesn't depend on the restore control's wording.
+    const frame = copilot.frames().find(item => item.url().startsWith(app.runtime.url));
+    await frame.evaluate(() => { for (const storage of [localStorage, sessionStorage]) for (const key of Object.keys(storage)) if (key.startsWith("wire.hidden-card.v1.")) storage.removeItem(key); });
     await expect.poll(() => views.at(-1)?.[2]?.hidden).toEqual([]);
     assert.equal((await evidence.getInteraction({ record })).interactionId, interactionId, "restored in WIRE, readable again");
 });
