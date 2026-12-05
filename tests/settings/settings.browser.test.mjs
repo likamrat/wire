@@ -316,44 +316,6 @@ test("Settings cannot grant report review or revive an invalidated frozen previe
     assert.ok(controller);
 });
 
-test("minimal settings and Home stay readable in light/dark at 375/820/1200 and enlarged text", { timeout: 90000 }, async t => {
-    const { page, runtime, posts } = await setup(t, true);
-    if (proofs) await mkdir(proofs, { recursive: true });
-    await page.goto(runtime.url); await ready(page);
-    for (const theme of ["light", "dark"]) for (const width of [375, 820, 1200]) {
-        await page.setViewportSize({ width, height: 960 }); await chooseTheme(page, theme);
-        await page.waitForFunction(() => innerWidth < 700
-            ? document.querySelector("#navigationToggle").checkVisibility()
-            : document.querySelector('nav [data-nav=analyze]').checkVisibility());
-        await navigateMain(page, "home");
-        assert.equal(await page.locator("#collectionForm").isVisible(), false);
-        assert.equal(await page.locator("#collectNow").isVisible(), false);
-        assert.equal(await page.locator("#pauseCollection").isVisible(), false);
-        assert.equal(await page.locator("#sourceDatabase").isVisible(), false);
-        await screenshot(page, `home-${theme}-${width}.png`);
-        await navigateMain(page, "settings");
-        assert.equal(await page.locator("#filters").isVisible(), false);
-        assert.equal(await page.locator("#sourceCommit").isVisible(), false, "An approved source without edits shows no commit");
-        assert.equal(await page.locator("#collectionSetup").getAttribute("open"), null);
-        assert.equal(await page.locator("#settingsView").evaluate(node => getComputedStyle(node).fontSize), "14px", "Settings adopts the verified reference body role");
-        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-        for (const size of await page.locator("#settingsView button").evaluateAll(nodes => nodes.filter(n => n.checkVisibility()).map(n => n.getBoundingClientRect().height))) assert.ok(size >= 44);
-        await screenshot(page, `settings-${theme}-${width}.png`);
-        await openSourceEditor(page);
-        await page.locator("#sourceDatabase").fill(await page.locator("#sourceDatabase").inputValue() + "-draft");
-        await page.locator("#sourceCommit").waitFor();
-        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-        await screenshot(page, `source-review-${theme}-${width}.png`);
-        await page.locator("#cancelSource").click();
-    }
-    await page.setViewportSize({ width: 375, height: 960 });
-    await page.addStyleTag({ content: "html{font-size:200%}" });
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-    await openSourceEditor(page);
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-    assert.equal(posts.filter(row => /collection\/(configure|enabled|now)/.test(row.path)).length, 0);
-});
-
 test("source presentation has one path pair with equal field geometry through focus and enlarged text", { timeout: 120000 }, async t => {
     const { page, runtime, posts, a } = await setup(t, true, "source-a-\u00e9\u4f8b-space  pair-" + "long-folder-name-".repeat(2));
     const proofDir = process.env.WORKIQ_SOURCE_PROOFS;

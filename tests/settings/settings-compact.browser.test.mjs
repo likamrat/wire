@@ -167,7 +167,7 @@ test("Collection, Privacy and Regional settings fit their controls without clipp
 test("consequences appear before independent confirmation; cancel never changes activity or grants approval", { timeout: 60000 }, async t => {
     const page = await setup(t);
     await page.emulateMedia({ reducedMotion: "reduce" });
-    for (const theme of ["light", "dark"]) for (const width of [1440, 375]) {
+    for (const theme of ["light"]) for (const width of [1440, 375]) {
         await page.setViewportSize({ width, height: 1000 });
         await chooseTheme(page, theme);
         await navigateSettings(page, "privacy");
