@@ -90,7 +90,7 @@ export const settingsMarkup = `
     </div>
     <div class="settings-task-row"><div class="settings-row-copy">
     <h3>Missing calls and results</h3>
-    <p id="recollectActivityHelp">Read chosen chats again from your Copilot history to add calls and results WIRE missed. You see what WIRE finds before anything changes. Deleted activity and replies stay deleted.</p>
+    <p id="recollectActivityHelp">Read chosen chats again for what WIRE missed. You review first; deleted stays deleted.</p>
     <p id="recollectionUpdateStatus" role="status" aria-live="polite" hidden></p>
     </div><button id="recollectActivity" type="button" aria-describedby="recollectActivityHelp">Choose chats</button></div>
     <div class="settings-task-row"><div class="settings-row-copy"><h3>Saved reports</h3></div><a class="button-link quiet" href="/reports" data-settings-link>Open saved reports ${uxIcons.forward}</a></div>

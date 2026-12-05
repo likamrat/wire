@@ -419,14 +419,15 @@ button.app-update-action {--pill-fill:var(--update-fill);--pill-ink:var(--update
 .settings-view .settings-group {padding-block:20px;border-top-color:var(--rule)}
 .settings-group-heading {display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px 16px;margin-bottom:12px}
 .settings-view :is(.settings-group h3,.fresh-activity>h3) {font-size:var(--type-reading);font-weight:var(--weight-strong);margin:0}
-.settings-view .fresh-activity {display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:24px;margin:0;padding-block:20px;border-top:1px solid var(--rule)}
+.settings-view .fresh-activity {display:grid;grid-template-columns:auto minmax(0,1fr) auto;column-gap:var(--space-md);margin:0;padding-block:var(--space-md);border-top:1px solid var(--rule)}
 .settings-view .fresh-activity>h3 {display:flex;align-items:center;grid-column:1;grid-row:1;min-height:44px;margin:0}
 .settings-view .fresh-activity:has(#checkActivity[hidden])>h3 {min-height:0}
 .settings-view .fresh-controls {display:contents}
-.settings-view .fresh-controls>:is(#checkActivity,.ux-disabled-help) {grid-column:2;grid-row:1;justify-self:end;align-self:center}
+.settings-view .fresh-controls>:is(#checkActivity,.ux-disabled-help) {grid-column:3;grid-row:1;justify-self:end;align-self:center;margin-inline-start:var(--space-md)}
 .settings-view .fresh-details {display:none}
-.settings-view .settings-refresh-context {grid-column:1;grid-row:2;margin:0;color:var(--muted)}
-.settings-view .fresh-result {grid-column:1/-1;grid-row:3;margin-top:12px}
+/* Like Collection above it, the check names its effect on the same line. */
+.settings-view .settings-refresh-context {grid-column:2;grid-row:1;align-self:center;margin:0;color:var(--muted)}
+.settings-view .fresh-result {grid-column:1/-1;grid-row:2;margin-top:12px}
 .fresh-result-summary {display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 16px}
 .fresh-result-summary #freshChecked {font-size:var(--type-small);font-weight:var(--weight-regular)}
 .settings-view .fresh-result-summary>p {margin:0}
@@ -452,9 +453,13 @@ button.app-update-action {--pill-fill:var(--update-fill);--pill-ink:var(--update
 .source-list-heading button svg {color:var(--muted)}
 .collection-state-line {display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px}
 .settings-view .collection-state-line>p {margin:0}
-.settings-view .source-block {padding:var(--space-sm) var(--space-lg);border:1px solid var(--surface-edge);border-radius:var(--radius);background:var(--paper);transition:var(--control-paint-transition)}
-.settings-view .source-block~.source-block {margin-top:var(--space-sm)}
-.settings-view #sourceFoldControls {margin-bottom:var(--space-sm)}
+/* The sources read as one list: rows share their dividers instead of each carrying its own card. */
+.settings-view .source-block {padding:0 var(--space-lg);border:1px solid var(--surface-edge);border-radius:0;background:var(--paper);transition:var(--control-paint-transition)}
+.settings-view .source-block~.source-block {margin-top:-1px}
+.settings-view .source-block:not(.source-block~.source-block) {border-start-start-radius:var(--radius);border-start-end-radius:var(--radius)}
+.settings-view .source-block:not(:has(~.source-block:not([hidden]))) {border-end-start-radius:var(--radius);border-end-end-radius:var(--radius)}
+.settings-view .source-block:hover {position:relative}
+.settings-view #sourceFoldControls {margin-top:0;margin-bottom:var(--space-sm);padding-top:var(--space-md)}
 .settings-view .source-block:not(.source-upcoming):hover {border-color:var(--control)}
 .settings-view .source-block:has(>.source-block-heading .source-toggle[aria-expanded=false]):hover {background:var(--hover)}
 .settings-view .source-block:has(>.source-block-heading .source-toggle[aria-expanded=false]):active {background:var(--pill-pressed)}
@@ -480,6 +485,16 @@ button.app-update-action {--pill-fill:var(--update-fill);--pill-ink:var(--update
 .settings-view .source-actions {margin-top:var(--space-lg)}
 .settings-view .source-actions .source-remove {margin-inline-start:auto}
 .settings-view #connectionPreferences {margin-top:var(--space-lg)}
+/* Where the pane has room, Schedule is one row like the status rows above: its name, then each labelled choice. */
+@container settings-pane (min-width:40rem) {
+ .settings-view #connectionPreferences {display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;column-gap:var(--space-xl);margin-top:var(--space-md);padding-top:var(--space-md)}
+ .settings-view #connectionPreferences>* {grid-column:1/-1}
+ .settings-view #connectionPreferences>#preferencesTitle {grid-column:1;grid-row:1;margin:0}
+ .settings-view #connectionPreferences>#collectionPreferenceFields {grid-column:2;grid-row:1;margin:0;gap:var(--space-sm) var(--space-xl)}
+ #connectionPreferences .settings-preferences .settings-field:not([hidden]) {flex-direction:row;align-items:center;gap:var(--space-sm)}
+ #connectionPreferences .settings-preferences .settings-field>label {flex:none;margin:0;white-space:nowrap}
+ #connectionPreferences .settings-preferences .settings-field>:is(select,.select-control) {flex:1 1 auto;min-width:0}
+}
 .source-change-dialog {width:min(560px,calc(100% - 32px))}
 #settingsMessage:not([hidden]) {animation:settings-outcome-in .22s ease-out}
 @keyframes settings-outcome-in {from {opacity:0;transform:translateY(-4px)}}
@@ -489,6 +504,7 @@ button.app-update-action {--pill-fill:var(--update-fill);--pill-ink:var(--update
 .settings-view .source-block-title {flex:0 1 auto;min-width:0;margin:0;font-size:var(--type-section)}
 .settings-view .source-toggle {display:inline-flex;align-items:center;gap:8px;min-height:44px;margin-inline-start:-4px;padding:0 8px 0 4px;border:0;border-radius:var(--radius-small);background:none;color:var(--ink);font:var(--weight-medium) var(--type-section)/var(--leading-section) var(--font);text-align:start;white-space:nowrap;width:auto;max-width:100%;cursor:pointer}
 .settings-view .source-toggle::before {display:none}
+.settings-view .source-block-heading .source-toggle {padding-block:0}
 .settings-view .source-toggle:focus-visible {outline:2px solid var(--focus);outline-offset:2px}
 .source-toggle-chevron {display:inline-flex;padding:2px;border-radius:6px;color:var(--muted)}
 .source-toggle:hover .source-toggle-chevron {background:var(--hover);color:var(--ink)}
