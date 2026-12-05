@@ -1,6 +1,6 @@
 ---
 name: wire-collection
-description: WIRE Collection. Load first, before wire_collection_status or wire_status, when the user asks whether WIRE's data is current or complete: why recent activity, a chat or a day is missing, whether WIRE is still collecting or up to date, when it last checked, why chats were left out or unreadable, or whether WIRE is running at all.
+description: WIRE Collection. Load first, before wire_collection_status or wire_status, when the user asks whether WIRE's data is current or complete, such as why recent activity, a chat or a day is missing, whether WIRE is still collecting or up to date, when it last checked, why chats were left out or unreadable, or whether WIRE is running at all.
 ---
 
 # WIRE Collection

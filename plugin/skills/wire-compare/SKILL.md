@@ -1,6 +1,6 @@
 ---
 name: wire-compare
-description: WIRE Compare. Use when the user wants two things side by side in their Work IQ activity: two periods (this week versus last, before and after a change), two tools, services, operations, sources or surfaces (app versus CLI), Human versus Agent prompts, two models, or one call against its peers.
+description: WIRE Compare. Use when the user wants two things side by side in their Work IQ activity, such as two periods (this week versus last, before and after a change), two tools, services, operations, sources or surfaces (app versus CLI), Human versus Agent prompts, two models, or one call against its peers.
 ---
 
 # WIRE Compare

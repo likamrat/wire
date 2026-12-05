@@ -1,6 +1,6 @@
 ---
 name: wire-interaction
-description: WIRE Interaction. Load first, before any other wire_ tool, when the user asks about one recorded request, card or interaction that has no problem: what it did, which Work IQ tools and services it used, how long its calls took, its tokens ("analyze this card", "what did this card do", "tell me about my 9 AM request"), including a card open or clicked in the WIRE panel. A message from WIRE's Ask the WIRE agent control that lists no failed calls ("Analyze this WIRE card") belongs here. For a card with failed calls, use wire-diagnostic.
+description: WIRE Interaction. Load first, before any other wire_ tool, when the user asks about one recorded request, card or interaction that has no problem, such as what it did, which Work IQ tools and services it used, how long its calls took or its tokens ("analyze this card", "what did this card do", "tell me about my 9 AM request"), including a card open or clicked in the WIRE panel. A message from WIRE's Ask the WIRE agent control that lists no failed calls ("Analyze this WIRE card") belongs here. For a card with failed calls, use wire-diagnostic.
 ---
 
 # WIRE Interaction

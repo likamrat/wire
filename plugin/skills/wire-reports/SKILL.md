@@ -1,6 +1,6 @@
 ---
 name: wire-reports
-description: WIRE Reports. Use when the user wants a report of Work IQ activity: a WIRE report draft of chosen interactions, adding or removing interactions in a draft, which drafts they have, or a structured report in the chat for filing bugs, opening tickets or improving Work IQ evals.
+description: WIRE Reports. Use when the user wants a report of Work IQ activity, either a WIRE report draft of chosen interactions (adding or removing interactions in a draft, or which drafts they have) or a structured report in the chat for filing bugs, opening tickets or improving Work IQ evals.
 ---
 
 # WIRE Reports

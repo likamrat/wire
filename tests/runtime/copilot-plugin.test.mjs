@@ -359,6 +359,24 @@ test("WIRE trends split into one series per tool, service or outcome, per day or
     }
 });
 
+test("every plugin skill loads: its frontmatter is plain YAML and its references exist", async () => {
+    const root = new URL("../../plugin/skills/", import.meta.url);
+    const names = (await readdir(root, { withFileTypes: true })).filter(entry => entry.isDirectory()).map(entry => entry.name);
+    assert.ok(names.length >= 9);
+    for (const name of names) {
+        const text = readFileSync(new URL(`${name}/SKILL.md`, root), "utf8").replaceAll("\r\n", "\n");
+        const front = /^---\n([\s\S]*?)\n---\n/.exec(text)?.[1];
+        assert.ok(front, `${name} has frontmatter`);
+        const fields = Object.fromEntries(front.split("\n").map(line => [line.slice(0, line.indexOf(":")), line.slice(line.indexOf(":") + 2)]));
+        assert.equal(fields.name, name);
+        // An unquoted ": " or " #" inside a plain YAML value breaks the whole skill, which then never loads.
+        assert.doesNotMatch(fields.description, /: | #/, `${name}'s description is a plain YAML scalar`);
+        for (const [, link] of text.matchAll(/\]\(((?:\.\.\/|references\/)[^)#]+)\)/g)) {
+            await open(new URL(`${name}/${link}`, root)).then(file => file.close(), () => assert.fail(`${name} links to a missing ${link}`));
+        }
+    }
+});
+
 test("WIRE agent tools retry a read refused while collection updates", async () => {
     const wire = await fakeWire({ conflicts: 1 });
     try {

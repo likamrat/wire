@@ -1,6 +1,6 @@
 ---
 name: wire-diagnostic
-description: WIRE Diagnostic. Load first, before any other wire_ tool, when the user asks about an issue, problem, error or failure, including one on a card, in the WIRE panel or on the canvas ("analyze the issue I'm seeing on the canvas", "what's wrong here"), even without saying "WIRE" or "failed". Also for what failed in a period ("what failed between…", "any errors last week?") and any failed, slow, timed-out, refused, denied, missing or partial Work IQ or Copilot tool call, request or chat: why it happened and what to do.
+description: WIRE Diagnostic. Load first, before any other wire_ tool, when the user asks about an issue, problem, error or failure, including one on a card, in the WIRE panel or on the canvas ("analyze the issue I'm seeing on the canvas", "what's wrong here"), even without saying "WIRE" or "failed". Also for what failed in a period ("what failed between…", "any errors last week?") and any failed, slow, timed-out, refused, denied, missing or partial Work IQ or Copilot tool call, request or chat, why it happened and what to do.
 ---
 
 # WIRE Diagnostic
