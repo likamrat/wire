@@ -9,11 +9,8 @@ license: MIT
 Start with the [source mapping and read bounds](../../../docs/collection.md#source-mapping-and-bounded-reads).
 For Windows/WSL changes, check [platform setup](../../../docs/development.md#windows-wsl-and-linux).
 
-Normal startup reads approved local GitHub Copilot app metadata and history.
-The development-only Microsoft 365 Chat and Cowork adapters have separate
-configuration and access requirements. Do not advertise them as normal
-sources or turn them on to test the Copilot-only experience. A fixture is not
-evidence of access to a real account.
+Normal startup reads approved local GitHub Copilot app and CLI metadata and
+history. A fixture is not evidence of access to a real account.
 
 ## Establish the source contract first
 

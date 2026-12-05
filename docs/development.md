@@ -809,7 +809,6 @@ npm run test:files -- tests/search/search-text.test.mjs
 | --- | --- | --- |
 | Production installation | `npm run test:packaging` | Builds the browser assets, then checks the packaged browser and local Search against the same disposable install. |
 | Analyze homepage ordering | `node --test tests/analyze/analyze-layout.qualification.mjs` (after building the browser assets) | Playwright exercises both arrows for each widget in both renderers. It checks full-width and paired widgets against the Settings preview on wide and narrow Analyze tabs, then restarts Chromium to verify the custom and restored layouts. Uses invented records. |
-| Native report selection, saving or recovery | `npm run build`, then `node --test tests/reports/native-report-save.qualification.mjs` | A browser check with invented Microsoft activity and a disposable store. Needs no live Microsoft account or separate backend checkout. Runs separately from `npm test`. |
 
 ### Checks that need an explicit environment
 
@@ -819,10 +818,6 @@ Use a fresh PowerShell session for each:
   `$env:WIRE_CHART_NATIVE_ZOOM = '1'`. Run
   `node --test --test-concurrency=1 --test-name-pattern="actual 200% browser zoom|complete filter qualifications until reset \(native zoom\)" tests/analyze/analyze-entry-layout.browser.test.mjs tests/trends/chart-reference-integration.browser.test.mjs`.
   These checks zoom the browser itself, not just the page font.
-- **Offline operator and transport:** On a clean Windows checkout, set
-  `$env:WIRE_HISTORY_TEST_COMMIT = (git rev-parse HEAD)`. Run
-  `node --test --test-concurrency=1 --test-name-pattern="offline clean candidate:" tests/native-sources/microsoft-engineering-admission.test.mjs tests/native-sources/microsoft-native-transport.test.mjs`.
-  This exercises startup, cancellation and cleanup without launching a live provider.
 
 ### Changing a Copilot journal format
 

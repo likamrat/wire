@@ -24,9 +24,7 @@ For setup, see [Connect local history](user-guide.md#connect-local-history).
 - [Refresh and uncertain outcomes](#refresh-and-uncertain-outcomes)
 
 Collection does not rerun Work IQ requests or read remote-only chats through a
-provider. Normal startup supports the GitHub Copilot app only. The separate
-development-only Microsoft 365 Chat and Cowork adapters are not additional
-sources you can enable in a normal installation.
+provider. WIRE reads the GitHub Copilot app and the GitHub Copilot CLI only.
 
 ## Operations and permissions
 
