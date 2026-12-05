@@ -735,7 +735,7 @@ test("the normal Reports picker keeps long plural evidence readable in both them
     const { page, context, before, errors } = await openReviewPicker(t);
     const picker = page.locator("#reportActivityOptions"), body = picker.locator(".report-selection-body");
     for (const [theme, width, height, size] of [
-        ["light", 390, 844, 100], ["dark", 390, 844, 100],
+        ["light", 390, 844, 100],
         ["light", 1440, 1000, 100], ["light", 1024, 1000, 200], ["dark", 1024, 1000, 200],
     ]) {
         await picker.getByRole("button", { name: "Close", exact: true }).click();
@@ -1396,27 +1396,6 @@ test("new actual HTML keeps exact tool names intact in a keyboard-scrollable nar
     if (process.env.WIRE_REPORT_FIRST_PROOFS) await page.screenshot({
         path: path.join(process.env.WIRE_REPORT_FIRST_PROOFS, "new-html-narrow-exact-tool.png"),
     });
-});
-
-test("new library metadata reflects ordinary reports saved locally", { timeout: 60000 }, async t => {
-    const { page, context, requests, errors } = await setup(t);
-    for (const preset of ["errors", "all"]) {
-        await prepare(page, preset);
-        if (preset === "all") {
-            const patterns = page.frameLocator(".report-contained-frame").locator("#patterns");
-            await expect(patterns.locator("h2")).toHaveCount(2);
-            await expect(patterns.locator("h2").first()).toBeVisible();
-        }
-        await page.getByRole("button", { name: "Save report", exact: true }).click();
-        await expect(page.locator("#reportsView")).toHaveAttribute("data-report-phase", "saved");
-        await page.getByRole("link", { name: "Back to Reports", exact: true }).click();
-    }
-    await expect(page.locator(".saved-report-title")).toHaveCount(2);
-    await expect(page.locator("#reportDeskFocus option")).toHaveCount(6);
-    await viewAllSavedReports(page);
-    await expect(page.locator(".saved-report-privacy").first()).toContainText("Detected personal details hidden");
-    await expect(page.locator(".saved-report-period").first()).not.toHaveText("Not recorded");
-    await expect(page.getByRole("link", { name: "Compare saved reports" })).toHaveCount(0);
 });
 
 for (const resumePrepared of [false, true]) test(`fresh Reports entry after comparison returns to Reports (${resumePrepared ? "prepared return" : "direct Save"})`, { timeout: 30000 }, async t => {

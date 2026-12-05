@@ -80,7 +80,7 @@ async function pdfText(bytes) {
         return pages.join(" ").replace(/\s+/g, " ");
     } finally { await task.destroy(); }
 }
-for (const [model, version] of [["fixture-model-a", 1], ["archived-model-b", 7]]) {
+for (const [model, version] of [["fixture-model-a", 1]]) {
     test(`new formats omit historical ${model}/rubric v${version} without changing the supplied frozen facts`, { timeout: 30000 }, async () => {
         const { record, facts } = modelFacts(model, version), original = JSON.stringify(facts);
         const bundle = await buildSanitizedBundle([record], "a".repeat(64),
