@@ -105,6 +105,8 @@ open in your browser.
   as how many of the request's calls completed and how often that failure
   recurs.
 - It works from WIRE's saved evidence and says when something goes beyond it.
+- It leaves out interactions you've hidden in WIRE: it doesn't list, read or
+  quote them, and while any are hidden its numbers cover only what you can see.
 - Its Search matches text as WIRE shows it, like WIRE's own Search.
 
 <img src="images/copilot-agent-answer.png" alt="An example WIRE agent answer from the Copilot CLI, shown as a page, not a screenshot of the Copilot app. Asked why Work IQ calls failed on November 24, it opens with highlights: 2 of 5 calls failed and workiq-retrieve also succeeded twice. Then a table of the two failed calls with their recorded causes and durations, the exact messages, an interpretation and links to the failed calls in WIRE." width="600">

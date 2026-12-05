@@ -464,8 +464,8 @@ questions from a meeting:
 
 The reader shows an input of 3,600 and an output of 950, even if the cache
 expired and call 1 sent all 20,600 tokens again. When the call before your
-prompt is missing or has no count, it shows **Input: unavailable** with the
-reason. See
+prompt is missing or has no count, it shows **Input unavailable**, with the
+reason behind its **?**. See
 [The call before a prompt](collection.md#the-call-before-a-prompt).
 
 ### Prompt sender
