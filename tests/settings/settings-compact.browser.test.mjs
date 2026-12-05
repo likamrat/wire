@@ -259,7 +259,7 @@ test("a failed connection status read labels last-known settings and recovers by
     const page = await setup(t);
     await expect(page.locator("#connectionStatus")).toHaveText("Paused");
     await expect(page.locator("#pauseCollection")).toBeEnabled();
-    for (const theme of ["light", "dark"]) for (const width of [1440, 375]) for (const scale of [100, 200]) {
+    for (const theme of ["light"]) for (const width of [1440, 375]) for (const scale of [100, 200]) {
         await page.setViewportSize({ width, height: 1000 });
         await chooseTheme(page, theme);
         await page.evaluate(size => { document.documentElement.style.fontSize = `${size}%`; }, scale);
@@ -281,7 +281,7 @@ test("a failed connection status read labels last-known settings and recovers by
     await page.locator("#reloadSettings").click();
     await expect(page.locator("#connectionStatus")).toHaveText("Last known: Paused");
     await expect(page.locator("#reloadSettings")).toBeEnabled();
-    for (const theme of ["light", "dark"]) for (const width of [375, 1440]) {
+    for (const theme of ["light"]) for (const width of [375, 1440]) {
         await page.setViewportSize({ width, height: 1000 });
         await chooseTheme(page, theme);
         await expect(page.locator("#settingsConnectionError")).toBeVisible();

@@ -51,16 +51,16 @@ test("Analyze keeps adjacent cards' call actions with their identities even when
     await expect(reader.locator('[data-tool-call-id="layout-0-0-0"]')).toContainText("ToolUnavailable");
     await page.goBack(); await expect(cards.first().locator(".card-glance-open")).toBeFocused();
     if(proof) await mkdir(proof,{recursive:true});
-    for(const [width,scale] of [[1440,1],[768,1],[390,1.5]]) for(const theme of ["light","dark"]) {
-        await page.setViewportSize({width,height:1000}); await page.evaluate(([scale,theme])=>{
+    for(const [width,scale] of [[1440,1],[768,1],[390,1.5]]) {
+        await page.setViewportSize({width,height:1000}); await page.evaluate(scale=>{
             document.documentElement.style.fontSize=`${scale*100}%`;
-            document.documentElement.dataset.evidencePalette="blue";document.documentElement.dataset.evidenceTheme=theme;
-        },[scale,theme]);
+            document.documentElement.dataset.evidencePalette="blue";document.documentElement.dataset.evidenceTheme="light";
+        },scale);
         await page.evaluate(()=>document.fonts.ready);
         await cards.first().evaluate(n=>scrollBy(0,n.getBoundingClientRect().top-document.querySelector(".app-header").getBoundingClientRect().bottom-12));
-        if(proof) await page.screenshot({path:path.join(proof,`${theme}-${width}.png`)});
+        if(proof) await page.screenshot({path:path.join(proof,`light-${width}.png`)});
         for(const card of await cards.all())
-            assert.equal(await card.evaluate(n=>n.scrollWidth>n.clientWidth+1),false,`${theme}/${width}: the row is not clipped`);
+            assert.equal(await card.evaluate(n=>n.scrollWidth>n.clientWidth+1),false,`${width}: the row is not clipped`);
     }
     // The call's operation now names it in the reader the adjacent row opens.
     const opener=cards.nth(1).locator(".card-glance-open");

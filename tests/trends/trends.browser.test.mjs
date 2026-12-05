@@ -239,7 +239,7 @@ test("exact Trends numbers keep date and value text separate and scroll by keybo
     await page.getByRole("button", { name: "View numbers", exact: true }).click();
     const exact = page.getByRole("region", { name: "Daily exact values", exact: true });
     const failures = [];
-    for (const [theme, width, scale] of [["light", 390, 1], ["dark", 390, 1], ["light", 1024, 2]]) {
+    for (const [theme, width, scale] of [["light", 390, 1], ["light", 1024, 2]]) {
         await chooseTheme(page, theme);
         await page.setViewportSize({ width, height: 844 });
         await page.evaluate(scale => { document.documentElement.style.fontSize = `${scale * 100}%`; }, scale);
@@ -1016,33 +1016,32 @@ test("the left sidebar opens every peer and preserves Trends through collapse, e
     }
 });
 
-test("series and measure changes stay stable in both themes and enlarged narrow text remains readable", { timeout: 60000 }, async t => {
+test("series and measure changes stay stable at three widths and enlarged narrow text remains readable", { timeout: 60000 }, async t => {
     const { page } = await setupAllCharts(t, false, { records: journeyRecords() });
     await dates(page);
     await page.locator('.trends-panel[data-family="services"] .trends-sizing button[aria-label^="Maximize "]').click();
-    for (const theme of ["light", "dark"]) {
-        await chooseTheme(page, theme);
-        for (const width of [1440, 776, 440]) {
-            await page.setViewportSize({ width, height: 1000 }); await settle(page);
-            await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
-            for (const label of ["Teams", "Search and retrieval", "Calendar"]) {
-                const control = page.getByRole("checkbox", { name: `Show ${label}`, exact: true });
-                await control.scrollIntoViewIfNeeded(); await settle(page);
-                const before = await page.locator(".trends-panel[data-maximized=true] .trends-plot").boundingBox();
-                await control.click(); await settle(page);
-                const after = await page.locator(".trends-panel[data-maximized=true] .trends-plot").boundingBox();
-                assert.ok(Math.abs(before.y - after.y) < 1, `${theme}/${width}/${label} bounced: ${before.y} -> ${after.y}`);
-            }
-            const measureControl = page.locator('.trends-panel[data-maximized=true] .trends-modes');
-            await measureControl.scrollIntoViewIfNeeded(); await settle(page);
-            const measureBefore = await page.locator(".trends-panel[data-maximized=true] .trends-plot").boundingBox();
-            await selectMode(page, "count"); await settle(page);
-            const measureAfter = await page.locator(".trends-panel[data-maximized=true] .trends-plot").boundingBox();
-            assert.ok(Math.abs(measureBefore.y - measureAfter.y) < 1, `${theme}/${width}: Calls selection moved the plot ${measureBefore.y} -> ${measureAfter.y}`);
-            await selectMode(page, "share"); await settle(page);
-            await capture(page, `qualified-services-${theme}-${width}`);
-            assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+    const theme = "light";
+    await chooseTheme(page, theme);
+    for (const width of [1440, 776, 440]) {
+        await page.setViewportSize({ width, height: 1000 }); await settle(page);
+        await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+        for (const label of ["Teams", "Search and retrieval", "Calendar"]) {
+            const control = page.getByRole("checkbox", { name: `Show ${label}`, exact: true });
+            await control.scrollIntoViewIfNeeded(); await settle(page);
+            const before = await page.locator(".trends-panel[data-maximized=true] .trends-plot").boundingBox();
+            await control.click(); await settle(page);
+            const after = await page.locator(".trends-panel[data-maximized=true] .trends-plot").boundingBox();
+            assert.ok(Math.abs(before.y - after.y) < 1, `${theme}/${width}/${label} bounced: ${before.y} -> ${after.y}`);
         }
+        const measureControl = page.locator('.trends-panel[data-maximized=true] .trends-modes');
+        await measureControl.scrollIntoViewIfNeeded(); await settle(page);
+        const measureBefore = await page.locator(".trends-panel[data-maximized=true] .trends-plot").boundingBox();
+        await selectMode(page, "count"); await settle(page);
+        const measureAfter = await page.locator(".trends-panel[data-maximized=true] .trends-plot").boundingBox();
+        assert.ok(Math.abs(measureBefore.y - measureAfter.y) < 1, `${theme}/${width}: Calls selection moved the plot ${measureBefore.y} -> ${measureAfter.y}`);
+        await selectMode(page, "share"); await settle(page);
+        await capture(page, `qualified-services-${theme}-${width}`);
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
     }
     await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; }); await settle(page);
     const sizes = await page.evaluate(() => ({

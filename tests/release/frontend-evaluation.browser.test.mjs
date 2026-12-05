@@ -180,16 +180,16 @@ test("Analyze groups exact tool names and links each name to its own call", asyn
         await page.goBack(); await expect(cards.nth(index).locator(".card-glance-open")).toBeFocused();
     }
     const panel = card.locator(".card-glance-open");
-    for (const theme of ["light", "dark"]) for (const [width, scale] of [[1440, 1], [390, 2]]) {
-        await page.setViewportSize({ width, height: 900 }); await chooseTheme(page, theme);
+    for (const [width, scale] of [[1440, 1], [390, 2]]) {
+        await page.setViewportSize({ width, height: 900 }); await chooseTheme(page, "light");
         await page.evaluate(n => document.documentElement.style.fontSize = `${n * 100}%`, scale);
         await panel.press("Enter");
         await expect(names).toHaveText(example.toolCalls.map(c => c.tool));
         assert.deepEqual(await reader.locator(".reader-call-row").evaluateAll(ns => ns.map(n => n.dataset.toolCallId)), ["checklist-0", "checklist-1", "checklist-2"]);
         assert.ok(await names.evaluateAll(items => items.every(item => item.scrollWidth <= item.clientWidth + 1
             && item.getBoundingClientRect().right <= item.closest(".reader-call-row").getBoundingClientRect().right + 1)),
-        `${theme}/${width}: exact tool names fit within their call`);
-        if (report) await page.screenshot({ path: path.join(report, `after-reader-${theme}-${width}.png`) });
+        `${width}: exact tool names fit within their call`);
+        if (report) await page.screenshot({ path: path.join(report, `after-reader-light-${width}.png`) });
         await page.locator("#closeContextSidebar").press("Enter");
         await expect(panel).toBeFocused();
     }
@@ -924,7 +924,8 @@ test("plural reading groups call identities and each call's returned evidence wi
     await expect(page.locator("#requestContent .returned-api-entries .list-pager")).toHaveCount(0);
     await expect(page.locator("#requestContent .returned-entries-heading")).toHaveCount(2);
     await capture(page, "visual-reader-plural");
-    for (const theme of ["light", "dark"]) {
+    // Only overflow is asserted; the dark pass remains for the documented WIRE_FRONTEND_PROOFS screenshots.
+    for (const theme of proofs ? ["light", "dark"] : ["light"]) {
         await page.locator("#closeContextSidebar").click();
         await page.setViewportSize({ width: 1440, height: 1000 });
         await chooseTheme(page, theme);

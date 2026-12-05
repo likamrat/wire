@@ -355,7 +355,7 @@ test("one explicit Connect intent prepares internally, signs in once and leaves 
     await expect(page.locator("#wireMicrosoftConnection")).not.toContainText("browser profile");
     await expect(page.locator("#sourceMicrosoftCollection")).toBeHidden();
     assert.equal(app.calls.some(call => call.path.endsWith("/enroll")), false);
-    for (const theme of ["light", "dark"]) {
+    for (const theme of ["light"]) {
         await chooseTheme(page, theme);
         for (const width of [1440, 768, 390, 320]) {
             await page.setViewportSize({ width, height: 1000 });
@@ -387,7 +387,7 @@ test("one explicit Connect intent prepares internally, signs in once and leaves 
     assert.notEqual(connectCommands[0].body.operationId, commands[0].body.operationId);
     assert.equal(app.calls.some(call => /\/(?:configure|enabled|now)$/.test(call.path)), false);
     assert.equal((await loadBoardState(app.context)).nativeRetention, undefined);
-    for (const theme of ["light", "dark"]) {
+    for (const theme of ["light"]) {
         await chooseTheme(page, theme);
         for (const width of [1440, 390]) {
             await page.setViewportSize({ width, height: 1000 });

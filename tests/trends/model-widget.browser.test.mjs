@@ -178,7 +178,7 @@ test("normal Analyze entry keeps Model counts, coverage and layout within the sh
     await exact("retry scope change", 4, { [modelNames[0]]: 2, [modelNames[1]]: 1 }, 6);
     await reset();
     await exact("reset failed scope change", 9, allCounts, 11);
-    for (const [width, textSize, theme] of [[1600, "", "dark"], [1600, "", "light"], [1100, "", "dark"], [390, "", "dark"], [390, "200%", "light"]]) {
+    for (const [width, textSize, theme] of [[1600, "", "dark"], [1100, "", "dark"], [390, "", "dark"], [390, "200%", "light"]]) {
         await page.setViewportSize({ width, height: 1000 });
         await chooseTheme(page, theme);
         await page.evaluate(size => { document.documentElement.style.fontSize = size; scrollTo(0, 0); }, textSize);

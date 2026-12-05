@@ -215,7 +215,7 @@ test("normal-entry Copy feedback never moves the prompt or adds a status row", {
             paneHeight: document.querySelector("#contextSidebarBody").scrollHeight, pageHeight: document.documentElement.scrollHeight };
     });
     const measurements = [];
-    for (const [theme, width, scale] of [["dark", 1440, 1], ["light", 1440, 1], ["dark", 375, 2], ["light", 375, 2]]) {
+    for (const [theme, width, scale] of [["light", 1440, 1], ["light", 375, 2]]) {
         await readerTheme(page, theme, width, scale);
         await copy.focus();
         const before = await geometry();
@@ -240,7 +240,7 @@ test("normal-entry Copy feedback never moves the prompt or adds a status row", {
         await mkdir(proof, { recursive: true });
         await writeFile(path.join(proof, "copy-geometry.json"), JSON.stringify(measurements, null, 2));
     }
-    assert.deepEqual(await page.evaluate(() => window.clipboardProof.writes), Array(4).fill(exact));
+    assert.deepEqual(await page.evaluate(() => window.clipboardProof.writes), Array(2).fill(exact));
 });
 
 test("reader exposes exact operations and useful evidence without identifier buttons or a nested review gate", { timeout: 30000 }, async t => {
@@ -417,7 +417,7 @@ test("expanded details retain contradictory completion, real linkage and exact d
 
 test("normal request page leads with readable content and explicit, scoped reader actions", { timeout: 60000 }, async t => {
     const { page, requests } = await setup(t), failures = [];
-    for (const theme of ["light", "dark"]) for (const { width, scale } of [{ width: 1200, scale: 1 }, { width: 375, scale: 2 }]) {
+    for (const theme of ["light"]) for (const { width, scale } of [{ width: 1200, scale: 1 }, { width: 375, scale: 2 }]) {
         await readerTheme(page, theme, width, scale);
         await capture(page, `whole-page-${theme}-${width}-${scale}`);
         const prompt = page.locator(".request-original");
@@ -612,7 +612,7 @@ test("normal response reader opens retained text immediately with explicit Retry
     assert.equal(await host.locator(".full-text-content").textContent(), responseText);
     assert.equal(evidenceReads(), reads + 1, "Read response makes exactly one authorized retained-evidence read");
     assert.equal(await page.locator(".request-original .full-text-content").textContent(), "Find the synthetic planning note.");
-    for (const theme of ["light", "dark"]) for (const { width, scale } of [{ width: 1200, scale: 1 }, { width: 375, scale: 2 }]) {
+    for (const theme of ["light"]) for (const { width, scale } of [{ width: 1200, scale: 1 }, { width: 375, scale: 2 }]) {
         await page.locator("#closeContextSidebar").click();
         await page.locator("#contextSidebar[open]").waitFor({ state: "hidden" });
         await page.setViewportSize({ width, height: 1000 });

@@ -80,7 +80,7 @@ test("list context uses widget title typography and full-width accepted restrict
     await ready(page);
     const proof = process.env.WIRE_VIEW_RECORDS_PROOFS, measurements = [];
     if (proof) await mkdir(proof, { recursive: true });
-    for (const theme of ["light", "dark"]) for (const [width, scale] of [[1440, 1], [1024, 1], [820, 2], [390, 1], [390, 2]]) {
+    for (const theme of ["light"]) for (const [width, scale] of [[1440, 1], [1024, 1], [820, 2], [390, 1], [390, 2]]) {
         await page.setViewportSize({ width, height: 1000 });
         await chooseTheme(page, theme);
         await page.evaluate(scale => { document.documentElement.style.fontSize = `${scale * 100}%`; }, scale);

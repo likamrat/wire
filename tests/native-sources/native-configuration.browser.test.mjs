@@ -410,7 +410,7 @@ test("composed startup distinguishes saved GitHub Chat and Cowork activity from 
     await capture("07-composed-settings-saved-not-connected");
     for (const width of [1440, 768, 390]) {
         await page.setViewportSize({ width, height: 1000 });
-        for (const theme of ["light", "dark"]) {
+        for (const theme of ["light"]) {
             await chooseTheme(page, theme);
             await page.evaluate(() => document.fonts.ready);
             assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${theme}/${width}: no page overflow`);

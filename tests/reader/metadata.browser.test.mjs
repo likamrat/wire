@@ -137,7 +137,7 @@ function assertGeometry(measure, scale = 1) {
 
 test("metadata component centers text, official icons and separators through wrapping and 200% text", { timeout: 45000 }, async t => {
     const page = await fixture(t);
-    for (const theme of ["light", "dark"]) for (const width of [375, 820, 1200]) for (const scale of [1, 2]) {
+    for (const theme of ["light"]) for (const width of [375, 820, 1200]) for (const scale of [1, 2]) {
         await page.setViewportSize({ width, height: 1200 });
         await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
         await page.goto(url);

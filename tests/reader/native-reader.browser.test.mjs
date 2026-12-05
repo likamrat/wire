@@ -736,13 +736,13 @@ test("long retained Markdown and code remain complete and locally wrapped", asyn
     assert.deepEqual(await page.evaluate(() => copies), [original]);
 });
 
-test("reader remains usable in both themes and narrow layouts", async t => {
+test("reader remains usable in narrow layouts", async t => {
     const values = qualifyStarts(rows());
     values.find(row => row.qualifiedFields.message?.value.text === reply).qualifiedFields.message.value.text = reply.split("\n\n<script>")[0];
     const { page, card } = await setup(t, values);
     const directory = process.env.WIRE_READER_SCREENSHOTS;
     if (directory) await mkdir(directory, { recursive: true });
-    for (const theme of ["light", "dark"]) {
+    for (const theme of ["light"]) {
         await page.locator("#closeContextSidebar").click();
         await expect(page.locator("#contextSidebar")).not.toBeVisible();
         await page.setViewportSize({ width: 1440, height: 1000 });

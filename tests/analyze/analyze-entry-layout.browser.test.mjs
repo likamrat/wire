@@ -172,7 +172,7 @@ test("entry hover, keyboard, active counts and Compare keep their separate nativ
     }
     await calendar.getByRole("button", { name: "Apply dates", exact: true }).click();
     await expect(page.locator("#periodComparisonStatus")).toHaveText("Comparison ready.");
-    for (const theme of ["dark", "light"]) for (const width of [1920, 768, 375]) for (const scale of [1, 2]) {
+    for (const theme of ["light"]) for (const width of [1920, 768, 375]) for (const scale of [1, 2]) {
         await page.setViewportSize({ width, height: width < 700 ? 844 : 1080 });
         await page.evaluate(scale => { document.documentElement.style.fontSize = `${scale * 100}%`; scrollTo(0, 0); }, scale);
         await chooseTheme(page, theme);

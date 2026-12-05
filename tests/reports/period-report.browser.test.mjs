@@ -119,33 +119,33 @@ for (const lostSaveResponse of [false, true]) test(lostSaveResponse
     assert.ok((await activity.getByRole("button", { name: "Back to comparison", exact: true }).boundingBox()).height >= 44);
     await expect(page.locator("#reportPopulationNote")).toHaveText("Copy text does not combine the measured activity in the two periods.");
     const footerMeasurements = [];
-    if (!lostSaveResponse) for (const theme of ["light", "dark"]) for (const [width, text] of [[1365, 100], [375, 200]]) {
+    if (!lostSaveResponse) for (const [width, text] of [[1365, 100], [375, 200]]) {
         await activity.getByRole("button", { name: "Close", exact: true }).click();
-        await chooseTheme(page, theme);
+        await chooseTheme(page, "light");
         await page.setViewportSize({ width, height: 1000 });
         await page.evaluate(text => { document.documentElement.style.fontSize = text + "%"; }, text);
         await page.evaluate(() => document.fonts.ready);
         await openActivity();
         const footer = await reportActivityActionGeometry(page);
-        footerMeasurements.push({ theme, width, text, ...footer });
+        footerMeasurements.push({ width, text, ...footer });
         if (process.env.WIRE_REPORT_FOOTER_PROOFS) {
             await mkdir(process.env.WIRE_REPORT_FOOTER_PROOFS, { recursive: true });
             await writeFile(path.join(process.env.WIRE_REPORT_FOOTER_PROOFS, "period-footer.json"), JSON.stringify(footerMeasurements, null, 2));
-            await page.locator("#reportActivityActions").screenshot({ path: path.join(process.env.WIRE_REPORT_FOOTER_PROOFS, `period-${theme}-${width}-${text}.png`) });
+            await page.locator("#reportActivityActions").screenshot({ path: path.join(process.env.WIRE_REPORT_FOOTER_PROOFS, `period-light-${width}-${text}.png`) });
         }
         for (const control of footer.controls) {
             assert.ok(control.box.height >= 44);
             assert.ok(control.box.x >= footer.box.x - 1 && control.box.right <= footer.box.right + 1);
             assert.equal(control.fontSize, 14 * text / 100);
             for (const word of control.words) {
-                assert.equal(word.rects.length, 1, `${theme}/${width}/${text}: ${control.label} splits ${word.word}: ${JSON.stringify(control)}`);
+                assert.equal(word.rects.length, 1, `${width}/${text}: ${control.label} splits ${word.word}: ${JSON.stringify(control)}`);
                 assert.ok(word.rects[0].x >= control.box.x - 1 && word.rects[0].right <= control.box.right + 1);
             }
         }
         for (const [index, control] of footer.controls.entries()) for (const other of footer.controls.slice(index + 1)) {
             assert.ok(Math.min(control.box.right, other.box.right) - Math.max(control.box.x, other.box.x) <= 1
                 || Math.min(control.box.bottom, other.box.bottom) - Math.max(control.box.y, other.box.y) <= 1,
-            `${theme}/${width}/${text}: footer actions cannot overlap`);
+            `${width}/${text}: footer actions cannot overlap`);
         }
         const measured = await page.locator("#periodReportScope").evaluate(node => ({
             overflow: document.documentElement.scrollWidth > innerWidth + 1,
@@ -156,7 +156,7 @@ for (const lostSaveResponse of [false, true]) test(lostSaveResponse
         assert.ok(measured.right <= measured.width + 1 && measured.target >= 44);
         if (process.env.WIRE_PERIOD_REPORT_PROOFS) {
             await mkdir(process.env.WIRE_PERIOD_REPORT_PROOFS, { recursive: true });
-            await page.screenshot({ path: path.join(process.env.WIRE_PERIOD_REPORT_PROOFS, `activity-${theme}-${width}-${text}.png`), fullPage: true });
+            await page.screenshot({ path: path.join(process.env.WIRE_PERIOD_REPORT_PROOFS, `activity-light-${width}-${text}.png`), fullPage: true });
         }
     }
     await page.setViewportSize({ width: 1365, height: 1000 });

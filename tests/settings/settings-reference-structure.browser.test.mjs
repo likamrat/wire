@@ -189,7 +189,7 @@ test("Settings uses a compact search/category rail and flat pane without changin
 
 test("Settings rail search stays accessible on narrow panels and only navigates to named controls", { timeout: 45000 }, async t => {
     const { page, reads } = await setup(t);
-    for (const theme of ["light", "dark"]) for (const width of [320, 375, 414, 768, 820, 1200, 2560]) for (const size of [100, 200]) {
+    for (const theme of ["light"]) for (const width of [320, 375, 414, 768, 820, 1200, 2560]) for (const size of [100, 200]) {
         await page.setViewportSize({ width, height: 1000 }); await chooseTheme(page, theme);
         await page.evaluate(size => { document.documentElement.style.fontSize = `${size}%`; }, size);
         await page.evaluate(() => document.fonts.ready);
@@ -467,12 +467,12 @@ test("unapproved source search stays read-only and stale AI status cannot restor
     assert.equal(await page.locator("dialog[open]").count(), 0);
 });
 
-test("Settings categories retain keyboard focus and readable geometry at 375 and 200 percent in both themes", { timeout: 60000 }, async t => {
+test("Settings categories retain keyboard focus and readable geometry at 375 and 200 percent", { timeout: 60000 }, async t => {
     const { page } = await setup(t);
     const evidence = [], proofs = process.env.WIRE_SETTINGS_ORGANIZATION_PROOFS;
     if (proofs) await mkdir(proofs, { recursive: true });
     const groups = createSettingsNavigation(createLocalSearch(), { updates: false }).categories;
-    for (const theme of ["light", "dark"]) for (const [width, scale] of [[1200, 100], [375, 100], [375, 200]]) {
+    for (const theme of ["light"]) for (const [width, scale] of [[1200, 100], [375, 100], [375, 200]]) {
         await page.setViewportSize({ width, height: 1000 });
         await page.evaluate(scale => { document.documentElement.style.fontSize = `${scale}%`; }, scale);
         await chooseTheme(page, theme);

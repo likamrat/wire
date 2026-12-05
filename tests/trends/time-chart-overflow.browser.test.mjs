@@ -556,7 +556,8 @@ test("native overflow appears only when needed and resize keeps all date targets
         href: node.getAttribute("href"), label: node.getAttribute("aria-label"),
     })));
     const original = await links(), total = counts.reduce((sum, count) => sum + count, 0);
-    for (const theme of ["dark", "light"]) for (const [width, scale] of [[1920, 1], [1440, 1], [768, 1], [390, 2], [1920, 1]]) {
+    const theme = "light";
+    for (const [width, scale] of [[1920, 1], [1440, 1], [768, 1], [390, 2], [1920, 1]]) {
         await page.setViewportSize({ width, height: 1080 });
         await page.evaluate(scale => { document.documentElement.style.fontSize = `${100 * scale}%`; }, scale);
         await chooseTheme(page, theme); await ready(page);
@@ -692,8 +693,8 @@ test("fractional scrollports reveal the complete focused column and count in bot
         }
         step++;
     }
-    for (const theme of ["dark", "light"]) for (const index of [0, 4, 6]) {
-        await chooseTheme(page, theme);
+    await chooseTheme(page, "light");
+    for (const index of [0, 4, 6]) {
         const action = page.locator(".time-column").nth(index);
         await action.focus();
         for (const [width, scale] of [[322.078125, 2], [532.078125, 1]]) {

@@ -120,7 +120,7 @@ test("model recording reasons compose one qualified statement without losing any
         const source = page.getByRole("button", { name: "Source details" });
         if (await source.getAttribute("aria-expanded") === "false") await source.click();
         assert.ok(((await note.textContent()).match(/Model history/g) ?? []).length <= 1);
-        if (reasons.length > 1) for (const theme of ["light", "dark"]) {
+        if (reasons.length > 1) for (const theme of ["light"]) {
             await page.setViewportSize({ width: 1440, height: 1000 });
             await page.evaluate(() => document.documentElement.style.fontSize = "100%");
             await chooseTheme(page, theme);

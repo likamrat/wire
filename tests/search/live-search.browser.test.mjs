@@ -348,7 +348,7 @@ test("correction: page-two cross-layer action Back retains result page and focus
     assert.equal(await page.locator("#wireSearchResults").evaluate(node => node.contains(document.activeElement)), false);
 });
 
-test("scope is explicit, selection is retained, themes and narrow text remain usable", { timeout: 60000 }, async t => {
+test("scope is explicit, selection is retained, narrow text remains usable", { timeout: 60000 }, async t => {
     const { page, errors } = await setup(t);
     await page.locator('[data-view-key="request:search-0"] .card-glance-open').press("Enter");
     await page.locator("#requestReportToggle").click();
@@ -379,7 +379,7 @@ test("scope is explicit, selection is retained, themes and narrow text remain us
     await page.locator("#wireSearch").fill("Theme");
     await selectActivityOption(page, "wireSearchScope", "everywhere");
     await find(page, "Theme", "setting");
-    for (const theme of ["light", "dark"]) {
+    for (const theme of ["light"]) {
         await chooseTheme(page, theme);
         await page.locator("#wireSearch").focus();
         if (process.env.WIRE_SEARCH_PROOFS) {

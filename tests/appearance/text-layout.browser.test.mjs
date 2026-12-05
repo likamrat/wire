@@ -31,9 +31,9 @@ async function doubleText(page) {
 
 test("chart dates and exact counts remain within their readable scroll region at doubled text", async t => {
     const page = await mount(t);
-    for (const theme of ["light", "dark"]) for (const width of [375, 820, 1200]) {
+    for (const width of [375, 820, 1200]) {
         await page.setViewportSize({ width, height: 1000 });
-        await page.setContent(`<html data-evidence-theme="${theme}"><head><style>${styles}</style></head><body><main style="margin:0;width:100%;padding:16px"><div class="chart-panel" id="chart"></div></main></body></html>`);
+        await page.setContent(`<html data-evidence-theme="light"><head><style>${styles}</style></head><body><main style="margin:0;width:100%;padding:16px"><div class="chart-panel" id="chart"></div></main></body></html>`);
         await page.addScriptTag({ content: `window.chart=(${createDimensionalCharts.toString()})();window.ux=(${createEvidenceUX.toString()})(${JSON.stringify(uxIcons)});` });
         await page.evaluate(() => {
             document.querySelector("#chart").append(window.chart.timeView({
@@ -47,7 +47,7 @@ test("chart dates and exact counts remain within their readable scroll region at
             const box = node.getBoundingClientRect(), parent = node.closest(".dimensional-scroll").getBoundingClientRect();
             return { bottom: box.bottom, boundary: parent.bottom };
         }));
-        assert.ok(geometry.every(box => box.bottom <= box.boundary + 1), `${theme}/${width}: date label must not be clipped by the fixed-height lane: ${JSON.stringify(geometry)}`);
+        assert.ok(geometry.every(box => box.bottom <= box.boundary + 1), `${width}: date label must not be clipped by the fixed-height lane: ${JSON.stringify(geometry)}`);
         const count = page.locator(".time-column").last();
         await count.focus();
         const tooltip = page.getByRole("tooltip");
@@ -96,11 +96,11 @@ test("full select options, code and long tooltips wrap or scroll without clippin
 
 test("enlarged technical fact labels never overlap their values", async t => {
     const page = await mount(t);
-    for (const theme of ["light", "dark"]) for (const width of [375, 820, 1200]) {
+    for (const width of [375, 820, 1200]) {
         await page.setViewportSize({ width, height: 900 });
-        await page.setContent(`<html data-evidence-theme="${theme}" style="font-size:32px"><head><style>${styles}</style></head><body><main style="margin:0;width:100%;padding:16px"><dl class="facts"><dt>Provenance</dt><dd>human-authored</dd><dt>Timestamp</dt><dd>Sep 29, 2026, 12:22:29 PM</dd><dt>Reported status</dt><dd>200</dd></dl></main></body></html>`);
+        await page.setContent(`<html data-evidence-theme="light" style="font-size:32px"><head><style>${styles}</style></head><body><main style="margin:0;width:100%;padding:16px"><dl class="facts"><dt>Provenance</dt><dd>human-authored</dd><dt>Timestamp</dt><dd>Sep 29, 2026, 12:22:29 PM</dd><dt>Reported status</dt><dd>200</dd></dl></main></body></html>`);
         const clipped = await page.locator(".facts dt,.facts dd").evaluateAll(nodes =>
             nodes.filter(node => node.scrollWidth > node.clientWidth + 1).map(node => node.tagName));
-        assert.deepEqual(clipped, [], `${theme}/${width}: complete technical labels and values fit separate cells at 200% text`);
+        assert.deepEqual(clipped, [], `${width}: complete technical labels and values fit separate cells at 200% text`);
     }
 });

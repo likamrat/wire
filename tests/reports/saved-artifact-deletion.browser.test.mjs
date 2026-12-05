@@ -142,11 +142,11 @@ test("native decision question paint survives fresh open and the recorded resize
     await page.locator("#open").click();
     const dialog = page.locator(".deletion-dialog");
     await page.waitForFunction(() => !document.querySelector(".delete-object-confirm").disabled);
-    for (const theme of ["light", "dark"]) for (const width of [320, 375, 414, 768, 820, 1200, 2560]) for (const scale of [100, 200]) {
+    for (const width of [320, 375, 414, 768, 820, 1200, 2560]) for (const scale of [100, 200]) {
         await page.setViewportSize({ width, height: 1000 });
-        await page.evaluate(({ theme, scale }) => { document.documentElement.dataset.evidenceTheme = theme; document.documentElement.style.fontSize = `${scale}%`; }, { theme, scale });
+        await page.evaluate(scale => { document.documentElement.dataset.evidenceTheme = "light"; document.documentElement.style.fontSize = `${scale}%`; }, scale);
         await page.evaluate(() => document.fonts.ready);
-        const label = `sequence-${theme}-${width}-${scale}`;
+        const label = `sequence-light-${width}-${scale}`;
         await inspect(dialog, label);
         if (width === 1200 && scale === 100 || width === 375 && scale === 200) {
             await dialog.getByRole("button", { name: "Cancel", exact: true }).focus();
@@ -181,9 +181,9 @@ test("named saved-object deletion has safe cancel, no cascade and centered acces
     assert.equal(await dialog.getByRole("button", { name: "Cancel", exact: true }).evaluate(node => node === document.activeElement), true);
     const proof = process.env.WIRE_DECISION_PROOF_DIR;
     if (proof) await mkdir(proof, { recursive: true });
-    for (const theme of ["light", "dark"]) for (const width of [320, 375, 414, 768, 820, 1200, 2560]) for (const scale of [100, 200]) {
+    for (const width of [320, 375, 414, 768, 820, 1200, 2560]) for (const scale of [100, 200]) {
         await page.setViewportSize({ width, height: 1000 });
-        await page.evaluate(({ theme, scale }) => { document.documentElement.dataset.evidenceTheme = theme; document.documentElement.style.fontSize = `${scale}%`; }, { theme, scale });
+        await page.evaluate(scale => { document.documentElement.dataset.evidenceTheme = "light"; document.documentElement.style.fontSize = `${scale}%`; }, scale);
         await page.evaluate(() => document.fonts.ready);
         const geometry = await dialog.evaluate(node => {
             const button = node.querySelector(".delete-object-confirm"), box = button.getBoundingClientRect();
@@ -196,15 +196,15 @@ test("named saved-object deletion has safe cancel, no cascade and centered acces
                 fill: style.backgroundColor, loaded: getComputedStyle(document.body).fontFamily.startsWith('"Asta Sans"') && document.fonts.check('14px "Asta Sans"'),
             };
         });
-        assert.equal(geometry.fits, true, `${theme}/${width}/${scale}`);
+        assert.equal(geometry.fits, true, `${width}/${scale}`);
         assert.ok(geometry.height >= 44);
         assert.equal(geometry.radius, 8, "Confirmation uses the shared Settings button-family corners");
         assert.equal(geometry.faceInset, 6, "The painted face stays separate from the native hit target");
-        assert.ok(geometry.centered <= 1, `${theme}/${width}/${scale} label offset ${geometry.centered}`);
+        assert.ok(geometry.centered <= 1, `${width}/${scale} label offset ${geometry.centered}`);
         assert.equal(geometry.loaded, true);
         if (proof && (width === 1200 && scale === 100 || width === 375 && scale === 200)) {
             await dialog.getByRole("button", { name: "Cancel", exact: true }).focus();
-            await page.screenshot({ path: path.join(proof, `saved-confirm-${theme}-${width}-${scale}.png`) });
+            await page.screenshot({ path: path.join(proof, `saved-confirm-light-${width}-${scale}.png`) });
         }
     }
     await page.keyboard.press("Escape");

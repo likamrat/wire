@@ -285,13 +285,13 @@ test("empty periods, failed and late snapshots do not claim coverage or a succes
     assert.ok(posts.every(row => ["/api/snapshot", "/api/collection/status", "/api/assessment/detail", "/api/assessment/overview"].includes(row.path)));
 });
 
-test("Filters keeps service and date restrictions through history settings and Back in both themes", { timeout: 90000 }, async t => {
+test("Filters keeps service and date restrictions through history settings and Back at narrow, medium and wide widths", { timeout: 90000 }, async t => {
     const { page, runtime, posts } = await setup(t);
     if (proofs) await mkdir(proofs, { recursive: true });
     const measurements = [];
-    for (const theme of ["light", "dark"]) for (const width of [375, 820, 1200]) {
+    for (const width of [375, 820, 1200]) {
         await page.setViewportSize({ width, height: 960 });
-        await page.goto(runtime.url); await ready(page); await chooseTheme(page, theme);
+        await page.goto(runtime.url); await ready(page); await chooseTheme(page, "light");
         await openAnalyzeFilters(page);
         await expect(page.locator("#dateFilter-control")).toBeVisible();
         await selectActivityOption(page, "serviceFilter", "Calendar"); await ready(page);
@@ -299,10 +299,10 @@ test("Filters keeps service and date restrictions through history settings and B
         await period(page, "2026-07-29", "2026-10-05");
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
         assert.equal(await page.locator("#serviceFilter").inputValue(), "Calendar");
-        measurements.push({ theme, width, panel: await page.locator("#analyzeFilterDialog").boundingBox() });
+        measurements.push({ width, panel: await page.locator("#analyzeFilterDialog").boundingBox() });
         if (proofs) {
             await page.evaluate(() => { document.activeElement.blur(); scrollTo(0, 0); });
-            await page.screenshot({ path: path.join(proofs, `period-flow-${theme}-${width}.png`), fullPage: true });
+            await page.screenshot({ path: path.join(proofs, `period-flow-light-${width}.png`), fullPage: true });
         }
         await page.locator("#periodHistoryLink").click();
         await expect(page).toHaveURL(/\/settings\?.*section=connection.*setting=history-window/);

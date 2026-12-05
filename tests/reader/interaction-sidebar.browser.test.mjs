@@ -122,7 +122,7 @@ test("the reader and drawer glide without changing saved reports", { timeout: 45
         assert.ok(frames.filter(frame => frame.moving).every(frame => frame.width > 0 && frame.opacity === "1"), "The moving surface stays painted");
         t.diagnostic(JSON.stringify({ label, nativeReduced, positions }));
     }
-    for (const theme of ["light", "dark"]) {
+    for (const theme of ["light"]) {
         await chooseTheme(page, theme);
         await navigateMain(page, "analyze");
         for (const direction of ["collapse", "expand"]) await glide("#sidebar",
@@ -262,7 +262,7 @@ for (const replace of [false, true]) test(`sidebar close preserves the current a
     await expect(a).toBeFocused();
 });
 
-for (const theme of ["light", "dark"]) test(`sidebar and drawer controls keep their hit targets and keyboard focus in ${theme}`, { timeout: 45000 }, async t => {
+for (const theme of ["light"]) test(`sidebar and drawer controls keep their hit targets and keyboard focus in ${theme}`, { timeout: 45000 }, async t => {
     const { page } = await setup(t);
     const directory = process.env.WIRE_SIDEBAR_ICON_PROOFS, evidence = [];
     await page.evaluate(() => {

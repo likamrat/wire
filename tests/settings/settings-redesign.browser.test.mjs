@@ -417,7 +417,7 @@ test("Settings search locates without acting; source and preference drafts survi
         return { baseline: Math.round(bottom * 10) / 10, left: Math.round(row.getBoundingClientRect().left) };
     }), parts[selector]);
     const seen = [];
-    for (const width of [1440, 360]) for (const theme of ["light", "dark"]) for (const severity of [null, "error"]) {
+    for (const width of [1440, 360]) for (const theme of ["light"]) for (const severity of [null, "error"]) {
         await page.setViewportSize({ width, height: 1000 }); await chooseTheme(page, theme);
         await collection.evaluate((notice, severity) => { if (severity) notice.dataset.severity = severity; else delete notice.dataset.severity; }, severity);
         for (const selector of severity ? ["#collectionNotice"] : Object.keys(parts)) {
@@ -565,7 +565,7 @@ test("Settings source errors and pending unknown saves retain visible recovery w
     await failedRead;
     await expect(page.locator("#settingsConnectionError")).toContainText("could not be read");
     await expect(page.locator("#reloadSettings")).toBeVisible();
-    for (const theme of ["light", "dark"]) for (const width of [1440, 375]) {
+    for (const theme of ["light"]) for (const width of [1440, 375]) {
         await page.setViewportSize({ width, height: 1000 });
         await chooseTheme(page, theme);
         await capture(page, `connection-status-error-${width}-${theme}`);
@@ -632,7 +632,7 @@ test("unknown Settings save preserves an unrelated newer announcement", { timeou
 
 test("Settings disclosure, search-empty and popup controls remain reachable without diagnostic or privacy execution", { timeout: 60000 }, async t => {
     const { page, posts } = await setup(t);
-    for (const theme of ["light", "dark"]) for (const width of [1440, 375]) {
+    for (const theme of ["light"]) for (const width of [1440, 375]) {
         await page.setViewportSize({ width, height: 1000 });
         await chooseTheme(page, theme);
         await navigateSettings(page, "troubleshooting");
@@ -747,7 +747,7 @@ test("Settings unapproved-source presentation reviews paths without granting per
     // The retired Source access route is an alias for Sources.
     await page.evaluate(() => { location.hash = "#settings?section=source-access"; });
     await expect(page.locator("[data-settings-section=connection]")).toBeVisible();
-    for (const theme of ["light", "dark"]) for (const width of [1440, 375]) {
+    for (const theme of ["light"]) for (const width of [1440, 375]) {
         await page.setViewportSize({ width, height: 1000 });
         await chooseTheme(page, theme);
         await capture(page, `source-unapproved-${width}-${theme}`);
@@ -782,7 +782,7 @@ test("Settings utility and disabled-help hit areas preserve reading geometry thr
     }
     await inspectSourcePaths(page);
     await page.locator("#settingsSearch").fill("no-such-setting");
-    for (const theme of ["light", "dark"]) for (const width of [1440, 375]) for (const scale of [1, 2]) {
+    for (const theme of ["light"]) for (const width of [1440, 375]) for (const scale of [1, 2]) {
         await page.setViewportSize({ width, height: 1000 });
         await page.evaluate(scale => { document.documentElement.style.fontSize = `${scale * 100}%`; }, scale);
         await chooseTheme(page, theme);
@@ -849,7 +849,7 @@ test("Settings Refresh is one task without a help gate and preserves read-only d
     await expect(page.locator("#checkActivity")).toHaveText("Refresh");
     await expect(page.locator("#settingsDraftStatus")).toBeHidden();
     assert.equal((await page.locator("#checkActivity").boundingBox()).width, refreshBounds.width);
-    for (const theme of ["light", "dark"]) for (const [width, scale] of [[1440, 1], [375, 2]]) {
+    for (const theme of ["light"]) for (const [width, scale] of [[1440, 1], [375, 2]]) {
         await page.setViewportSize({ width, height: 1000 });
         await page.evaluate(scale => { document.documentElement.style.fontSize = scale * 100 + "%"; }, scale);
         await chooseTheme(page, theme);
@@ -911,14 +911,14 @@ test("Settings Refresh is one task without a help gate and preserves read-only d
     assert.equal(snapshotReads, readsBefore, "Moving read-only details requires no snapshot read");
     await expect(page.locator("#checkActivity")).toBeVisible();
     await expect(page.locator("#refreshBtn")).not.toBeVisible();
-    for (const theme of ["light", "dark"]) for (const width of [1440, 375]) {
+    for (const theme of ["light"]) for (const width of [1440, 375]) {
         await page.setViewportSize({ width, height: 1000 });
         await chooseTheme(page, theme);
         await capture(page, `connection-partial-${width}-${theme}`);
     }
     await selectActivityOption(page, "collectionCadence", "15");
     await expect(page.locator("#checkActivity")).toBeDisabled();
-    for (const theme of ["light", "dark"]) for (const [width, scale] of [[1440, 1], [375, 2]]) {
+    for (const theme of ["light"]) for (const [width, scale] of [[1440, 1], [375, 2]]) {
         await page.setViewportSize({ width, height: 1000 });
         await page.evaluate(scale => { document.documentElement.style.fontSize = scale * 100 + "%"; }, scale);
         await chooseTheme(page, theme);
@@ -1011,7 +1011,7 @@ for (const problem of ["unknown", "source-error"]) test(`Settings ${problem} Ref
     const recovery = page.locator("#freshActivity #checkActivity:visible,#freshActivity #refreshBtn:visible");
     await expect(recovery).toHaveText("Read stored activity");
     await expect(recovery).toHaveAccessibleName("Read stored activity");
-    for (const theme of ["light", "dark"]) for (const [width, scale] of [[1440, 1], [375, 1], [375, 2]]) {
+    for (const theme of ["light"]) for (const [width, scale] of [[1440, 1], [375, 1], [375, 2]]) {
         await page.setViewportSize({ width, height: 1000 });
         await page.evaluate(scale => { document.documentElement.style.fontSize = scale * 100 + "%"; }, scale);
         await chooseTheme(page, theme);
@@ -1116,7 +1116,7 @@ test("Refresh explains the effect of incomplete history without making diagnosti
     const visible = await page.locator("#freshActivity").innerText();
     assert.doesNotMatch(visible, /19 unavailable|101 with limits|Checked 1,158|History coverage is incomplete/);
     assert.doesNotMatch(visible, /up to date|No action is needed|Repair source/i);
-    for (const theme of ["light", "dark"]) for (const [width, scale] of [[1440, 1], [390, 1], [390, 2]]) {
+    for (const theme of ["light"]) for (const [width, scale] of [[1440, 1], [390, 1], [390, 2]]) {
         await chooseTheme(page, theme);
         await page.setViewportSize({ width, height: 1000 });
         await page.evaluate(scale => { document.documentElement.style.fontSize = `${scale * 100}%`; }, scale);

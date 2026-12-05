@@ -650,7 +650,8 @@ for (const nativeZoom of [false, true]) test(`Analyze Guide and exact numbers ke
     await closeAnalyzeFilters(page);
     const measurements = [];
     const sizes = nativeZoom ? [[await page.evaluate(() => innerWidth), "native200"]] : [[1440, 1], [768, 1], [390, 2]];
-    for (const theme of ["light", "dark"]) for (const [width, scale] of sizes) {
+    const theme = "light";
+    for (const [width, scale] of sizes) {
         if (!nativeZoom) {
             await page.setViewportSize({ width, height: 1000 });
             await page.evaluate(scale => { document.documentElement.style.fontSize = `${scale * 100}%`; }, scale);

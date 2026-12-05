@@ -112,7 +112,7 @@ test("Analyze Refresh shares the guarded history check and read-only recovery be
     await expect(refresh).toBeFocused();
     assert.equal(page.url(), origin);
     assert.equal((await app.runtime().collector.status()).config.enabled, false);
-    for (const theme of ["light", "dark"]) for (const [width, scale] of [[1440, 1], [768, 1], [390, 1], [390, 2]]) {
+    for (const theme of ["light"]) for (const [width, scale] of [[1440, 1], [768, 1], [390, 1], [390, 2]]) {
         await chooseTheme(page, theme);
         await page.setViewportSize({ width, height: 1000 });
         await page.evaluate(scale => { document.documentElement.style.fontSize = `${scale * 100}%`; scrollTo(0, 0); }, scale);

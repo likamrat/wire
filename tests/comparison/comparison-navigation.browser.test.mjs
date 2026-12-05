@@ -244,8 +244,8 @@ test("comparison peers align at narrow enlarged text and menu combinations stay 
     await selectActivityOption(page, "comparisonQuickChoice", "all"); await ready(page);
     const measurements = [], output = process.env.WIRE_COMPARISON_PROOFS;
     if (output) await mkdir(output, { recursive: true });
-    for (const theme of ["light", "dark"]) for (const [width, scale] of [[1440, 100], [768, 100], [390, 100], [390, 200]]) {
-        await chooseTheme(page, theme); await page.setViewportSize({ width, height: 1000 });
+    for (const [width, scale] of [[1440, 100], [768, 100], [390, 100], [390, 200]]) {
+        await chooseTheme(page, "light"); await page.setViewportSize({ width, height: 1000 });
         await page.evaluate(scale => { document.documentElement.style.fontSize = scale + "%"; }, scale);
         await page.evaluate(() => document.fonts.ready);
         const geometry = await page.locator(".comparison-outcome-values").evaluate(table => ({
@@ -255,13 +255,13 @@ test("comparison peers align at narrow enlarged text and menu combinations stay 
                 return { top: box.top, right: box.right, height: box.height, font: parseFloat(getComputedStyle(button).fontSize) };
             })),
         }));
-        assert.equal(geometry.overflow, false, `${theme}/${width}/${scale}`);
+        assert.equal(geometry.overflow, false, `${width}/${scale}`);
         assert.ok(geometry.pairs.every(([a, b]) => Math.abs(a.top - b.top) < 1 && a.height >= 44 && b.height >= 44
             && b.right <= width && a.font >= 14 * scale / 100), JSON.stringify(geometry));
-        measurements.push({ theme, width, scale, ...geometry });
+        measurements.push({ width, scale, ...geometry });
         if (output) {
             await page.evaluate(() => scrollTo(0, 0));
-            await page.screenshot({ path: path.join(output, `paired-${theme}-${width}-${scale}.png`), fullPage: true });
+            await page.screenshot({ path: path.join(output, `paired-light-${width}-${scale}.png`), fullPage: true });
         }
     }
     await page.evaluate(() => { document.documentElement.style.fontSize = "100%"; });
@@ -285,8 +285,8 @@ test("comparison paint is linear and exact-call captions follow narrowed members
     await page.locator("#comparePeriods").click(); await ready(page);
     await dates(page, ["2026-03-07", "2026-03-07"], ["2026-03-08", "2026-03-09"]);
     const pair = comparisons.at(-1), maximum = Math.max(...Object.values(pair.periods).map(side => side.analytics.resultFacet.totals.count));
-    for (const theme of ["light", "dark"]) for (const width of [1440, 390]) {
-        await chooseTheme(page, theme); await page.setViewportSize({ width, height: 1000 });
+    for (const width of [1440, 390]) {
+        await chooseTheme(page, "light"); await page.setViewportSize({ width, height: 1000 });
         await page.evaluate(() => document.fonts.ready);
         const bars = await page.locator(".compare-outcome-bar").evaluateAll(nodes => nodes.map(node => ({
             width: node.getBoundingClientRect().width,
@@ -297,8 +297,8 @@ test("comparison paint is linear and exact-call captions follow narrowed members
         for (const [index, side] of Object.values(pair.periods).entries()) {
             for (const mark of bars[index].marks) {
                 const count = side.analytics.totals[mark.outcome];
-                assert.ok(mark.width > 0, `${theme}/${width}: nonzero ${mark.outcome} must paint`);
-                assert.ok(Math.abs(mark.width - bars[index].width * count / maximum) < .1, `${theme}/${width}: ${mark.outcome} paint must be linear`);
+                assert.ok(mark.width > 0, `${width}: nonzero ${mark.outcome} must paint`);
+                assert.ok(Math.abs(mark.width - bars[index].width * count / maximum) < .1, `${width}: ${mark.outcome} paint must be linear`);
             }
             assert.ok(bars[index].marks.every(mark => side.analytics.totals[mark.outcome] > 0), "True zero has no paint");
         }

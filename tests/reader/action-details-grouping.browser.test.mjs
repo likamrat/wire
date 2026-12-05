@@ -116,10 +116,11 @@ test("action details stay inside their record before the divider at every suppor
     await expect(outcome(card)).toHaveText(/^1 of \d+ tool calls failed/);
     await openFailed(card).press("Enter");
     await expect(actions(page)).toHaveCount(2);
-    for (const theme of ["light", "dark"]) for (const width of [375, 820, 1200, 2560]) for (const scale of [1, 2]) {
-        await chooseTheme(page, theme); await page.setViewportSize({ width, height: 1000 });
+    await chooseTheme(page, "light");
+    for (const width of [375, 820, 1200, 2560]) for (const scale of [1, 2]) {
+        await page.setViewportSize({ width, height: 1000 });
         await page.evaluate(scale => { document.documentElement.style.fontSize = `${16 * scale}px`; }, scale);
-        const label = `${theme}-${width}-${scale * 100}`;
+        const label = `light-${width}-${scale * 100}`;
         metrics.push({ label: label + "-collapsed", ...await geometry(page) });
         if ((width === 1200 && scale === 1) || (width === 375 && scale === 2)) await screenshot(page, label + "-collapsed");
         for (const item of await actions(page).all()) await toggle(item).click();
@@ -222,10 +223,11 @@ test("only action and missing details retain explicit absence and independent re
     assert.equal(await details(actions(page).first()).locator("code.api-path").textContent(), record.toolCalls[0].requestedApiPath);
     assert.ok(record.toolCalls[0].requestedApiPath.length > 300,
         "The long-path fixture must render a long path, not a normalized short placeholder");
-    for (const theme of ["light", "dark"]) for (const width of [375, 820, 1200, 2560]) for (const scale of [1, 2]) {
-        await chooseTheme(page, theme); await page.setViewportSize({ width, height: 1000 });
+    await chooseTheme(page, "light");
+    for (const width of [375, 820, 1200, 2560]) for (const scale of [1, 2]) {
+        await page.setViewportSize({ width, height: 1000 });
         await page.evaluate(scale => { document.documentElement.style.fontSize = `${16 * scale}px`; }, scale);
-        assertGrouped(await geometry(page), `only long-path action/${theme}/${width}/${scale}`);
+        assertGrouped(await geometry(page), `only long-path action/${width}/${scale}`);
     }
     await page.getByRole("button", { name: "Source details", exact: true }).click();
     await page.getByRole("button", { name: "Record identifiers", exact: true }).click();

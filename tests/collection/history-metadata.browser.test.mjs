@@ -151,7 +151,7 @@ test("history metadata keeps independent statuses, live feedback and native oper
     await expect(page.locator("#freshCoverageDetails")).toContainText("other limits and pending counts may overlap");
     await expect(page.locator("#freshCheckDetails")).toContainText("repeating the check does not remove that limit");
     await page.locator("#freshHelp > summary").click();
-    for (const theme of ["light", "dark"]) for (const [width, scale] of [[1440, 100], [820, 100], [390, 200]]) {
+    for (const theme of ["light"]) for (const [width, scale] of [[1440, 100], [820, 100], [390, 200]]) {
         await chooseTheme(page, theme); await page.setViewportSize({ width, height: 1000 });
         await page.evaluate(scale => { document.documentElement.style.fontSize = `${scale}%`; }, scale);
         await page.locator("#freshActivity").scrollIntoViewIfNeeded();

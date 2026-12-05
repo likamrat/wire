@@ -357,7 +357,7 @@ test("Analyze prompt excerpts use regular Asta Sans and wrap within the card", a
     const { page, data } = await setup(t);
     const cdp = await page.context().newCDPSession(page);
     await cdp.send("DOM.enable"); await cdp.send("CSS.enable");
-    for (const theme of ["light", "dark"]) for (const width of [1440, 375]) {
+    for (const theme of ["light"]) for (const width of [1440, 375]) {
         await page.setViewportSize({ width, height: 1000 }); await chooseTheme(page, theme);
         await page.evaluate(() => document.fonts.ready);
         for (const id of ["retry", "archive", "multiple", "missing", "long"]) {

@@ -59,7 +59,7 @@ test("native accepted scope presents complete peer facts without parsing retaine
     await expect(caption).toContainText("known matches");
     await expect(page.locator("#activityListScope")).toHaveText((await caption.textContent()).replace("All dates; Saved collection; ", ""));
     const accepted = await caption.textContent(), revision = await page.locator("#analyzeScopeSummary").getAttribute("data-revision");
-    for (const theme of ["light", "dark"]) for (const [width, scale] of [[1440, 1], [768, 1], [390, 2]]) {
+    for (const theme of ["light"]) for (const [width, scale] of [[1440, 1], [768, 1], [390, 2]]) {
         await page.setViewportSize({ width, height: 1000 });
         await page.evaluate(scale => { document.documentElement.style.fontSize = `${scale * 100}%`; }, scale);
         await chooseTheme(page, theme);

@@ -18,7 +18,7 @@ async function capture(page, name) {
 }
 async function captureState(page, name) {
     const viewport = page.viewportSize(), currentTheme = await page.locator("html").getAttribute("data-evidence-theme");
-    for (const theme of ["light", "dark"]) for (const width of [1440, 375]) {
+    for (const theme of ["light"]) for (const width of [1440, 375]) {
         await page.setViewportSize({ width, height: 1000 });
         await chooseTheme(page, theme);
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false);

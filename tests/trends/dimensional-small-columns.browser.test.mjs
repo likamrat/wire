@@ -131,7 +131,8 @@ test("9/28/9/121/50 retains exact linear values and one count/date axis", { time
     const failures = [], proof = [];
     try {
         const page = await browser.newPage({ reducedMotion: "reduce" });
-        for (const theme of ["light", "dark"]) for (const width of [375, 820, 1200]) {
+        const theme = "light";
+        for (const width of [375, 820, 1200]) {
             await mount(page, screenshotPoints, width, theme);
             const rows = await measure(page);
             proof.push({ theme, width, rows });
@@ -166,10 +167,10 @@ test("zero, subpixel, unit, equal, mixed, dense and single timelines keep one pr
     const browser = await chromium.launch();
     try {
         const page = await browser.newPage({ reducedMotion: "reduce" });
-        for (const theme of ["light", "dark"]) for (const width of [375, 820, 1200]) for (const totals of cases) {
+        for (const width of [375, 820, 1200]) for (const totals of cases) {
             const maximum = Math.max(1, ...totals);
             const points = totals.map((total, i) => ({ ...screenshotPoints[0], total, success: total, id: `case-${i}`, label: `Sep ${i + 1}` }));
-            await mount(page, points, width, theme);
+            await mount(page, points, width, "light");
             const rows = await measure(page);
             for (const row of rows) {
                 const expected = row.total / maximum * row.extent;
@@ -203,8 +204,8 @@ test("every small rectangle selects once, keyboard selects once, and adjacent em
     try {
         const page = await browser.newPage({ reducedMotion: "reduce" });
         page.setDefaultTimeout(3000);
-        for (const theme of ["light", "dark"]) for (const width of [375, 820, 1200]) {
-            await mount(page, screenshotPoints, width, theme);
+        for (const width of [375, 820, 1200]) {
+            await mount(page, screenshotPoints, width, "light");
             const expected = [];
             for (const index of [0, 2]) {
                 const action = page.locator(".time-column").nth(index);

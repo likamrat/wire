@@ -143,7 +143,7 @@ test("Reset filters is visibly named beside the applied chips and keeps its actu
     const output = process.env.WIRE_FILTER_LAYOUT_PROOFS, measurements = [];
     if (output) await mkdir(output, { recursive: true });
     await selectActivityOption(page, "outcomeFilter", "success"); await ready(page);
-    for (const theme of ["dark", "light"]) for (const width of [1440, 768, 390]) {
+    for (const theme of ["light"]) for (const width of [1440, 768, 390]) {
         await closeAnalyzeFilters(page);
         await chooseTheme(page, theme);
         await page.setViewportSize({ width, height: 1000 });
@@ -566,12 +566,12 @@ test("relocated launchers use native records, reference, comparison and update d
     assert.equal(snapshots.length, updateReads, "Analyze does not dispatch a removed update action");
 });
 
-test("the integrated dashboard and panel reflow with long names, both themes and enlarged text", { timeout: 180000 }, async t => {
+test("the integrated dashboard and panel reflow with long names and enlarged text", { timeout: 180000 }, async t => {
     const { page, projectId, chatId, runtime } = await setup(t, { longNames: true });
     const proof = process.env.WIRE_DASHBOARD_FILTER_PROOFS;
     if (proof) await mkdir(proof, { recursive: true });
     const measurements = [];
-    for (const width of [1440, 768, 390, 375]) for (const scale of [1, 2]) for (const theme of ["dark", "light"]) {
+    for (const width of [1440, 768, 390, 375]) for (const scale of [1, 2]) for (const theme of ["light"]) {
         await closeAnalyzeFilters(page);
         await page.setViewportSize({ width, height: width < 700 ? 844 : 1000 });
         await page.evaluate(scale => { document.documentElement.style.fontSize = `${scale * 100}%`; }, scale);

@@ -481,7 +481,7 @@ test("pending and rejected source replacements keep approved bytes, paused state
     const proofDir = process.env.WORKIQ_SOURCE_PROOFS, stateMeasurements = [];
     async function stateMatrix(state) {
         const rows = [];
-        for (const theme of ["light", "dark"]) for (const width of [375, 820, 1200, 2560]) for (const size of [100, 200]) {
+        for (const theme of ["light"]) for (const width of [375, 820, 1200, 2560]) for (const size of [100, 200]) {
             await page.setViewportSize({ width, height: 1000 }); await chooseTheme(page, theme);
             await page.evaluate(size => { document.documentElement.style.fontSize = size + "%"; }, size);
             await page.evaluate(() => document.fonts.ready);

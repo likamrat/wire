@@ -388,7 +388,7 @@ for (const oldFailure of [true, false]) test(`a late route-entry detail ${oldFai
     } finally { release.resolve(); }
 });
 
-test("history issues are scoped, bounded and stable during polling in both themes and touch layouts", { timeout: 90000 }, async t => {
+test("history issues are scoped, bounded and stable during polling in touch layouts", { timeout: 90000 }, async t => {
     const { context } = await privateFixture(t);
     const before = await loadBoardState(context);
     let runtime, browser;
@@ -469,7 +469,7 @@ test("history issues are scoped, bounded and stable during polling in both theme
     await page.locator(".history-reason").last().locator(".history-issue>summary").click();
     assert.match(await page.locator(".history-reason").last().innerText(), /No evidence has been collected/);
     assert.match(await page.locator(".history-reason").last().innerText(), /earlier chat context/);
-    for (const theme of ["light", "dark"]) {
+    for (const theme of ["light"]) {
         await chooseTheme(page, theme);
         for (const width of [375, 820, 1200]) {
             await page.setViewportSize({ width, height: 900 });

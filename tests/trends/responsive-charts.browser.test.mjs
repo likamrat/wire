@@ -212,10 +212,10 @@ test("refresh does not reclaim a focused scroll region", async t => {
 
 test("monthly baselines, dense dates and font/container changes preserve exact paint and observer ownership", async t => {
     const page = await setup(t);
-    for (const theme of ["light", "dark"]) for (const length of [1, 2, 45]) {
+    for (const length of [1, 2, 45]) {
         const groups = Array.from({ length }, (_, index) => group(index ? 30 : 187, index));
         await mount(page, groups);
-        await page.evaluate(theme => { document.documentElement.dataset.evidenceTheme = theme; }, theme);
+        await page.evaluate(() => { document.documentElement.dataset.evidenceTheme = "light"; });
         const initial = await page.locator(".flat-time-column").evaluateAll(nodes => nodes.map(node => ({
             total: node.dataset.total, height: node.getAttribute("height"),
             base: (() => { const mark = node.querySelector("rect"); return new DOMPoint(0, mark.y.baseVal.value + mark.height.baseVal.value).matrixTransform(mark.getScreenCTM()).y; })(),

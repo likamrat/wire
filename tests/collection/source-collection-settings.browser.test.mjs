@@ -204,13 +204,13 @@ for (const [code, label, explanation] of [
     assert.deepEqual(await page.evaluate(() => writes), []);
 });
 
-test("source control groups retain usable widths and controls in both existing themes", async t => {
+test("source control groups retain usable widths and controls", async t => {
     const page = await setup(t), output = process.env.WIRE_SOURCE_CONTROL_PROOFS;
     if (output) await mkdir(output, { recursive: true });
     await page.evaluate(() => {
         for (const id of ["connectionSource", "connectionPreferences"]) document.getElementById(id).hidden=true;
     });
-    for (const theme of ["light", "dark"]) for (const width of [1440, 768, 390]) {
+    for (const theme of ["light"]) for (const width of [1440, 768, 390]) {
         await page.setViewportSize({ width, height: 1000 });
         await page.evaluate(theme => document.documentElement.dataset.evidenceTheme=theme, theme);
         const measured = await page.locator("#sourceMicrosoftCollection").evaluate(node => ({

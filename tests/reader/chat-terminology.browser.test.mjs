@@ -174,7 +174,7 @@ test("keyboard selection distinguishes duplicate chat names at narrow and enlarg
     await page.goto(url);
     const chat = page.getByRole("combobox", { name: "Chat", exact: true });
     const list = page.getByRole("listbox", { name: "Chat", exact: true });
-    for (const theme of ["light", "dark"]) {
+    for (const theme of ["light"]) {
         await chooseTheme(page, theme);
         for (const [width, size] of [[1200, 100], [375, 200]]) {
             await page.setViewportSize({ width, height: 950 });

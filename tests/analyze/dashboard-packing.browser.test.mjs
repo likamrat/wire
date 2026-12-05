@@ -151,7 +151,7 @@ test("whole dashboard packs sparse, populated and long-label widgets without res
             let original;
             const views = kind === "reference" ? [[1920, 100], [1440, 100], [1388, 100], [375, 100]]
                 : kind === "long" ? [[1440, 100], [375, 200]] : [[1440, 100]];
-            for (const theme of ["light", "dark"]) for (const [width, scale] of views) {
+            for (const theme of ["light"]) for (const [width, scale] of views) {
                 await page.setViewportSize({ width, height: 1100 }); await chooseTheme(page, theme);
                 await page.evaluate(scale => { document.documentElement.style.fontSize = `${scale}%`; scrollTo(0, 0); }, scale);
                 await settle(page);

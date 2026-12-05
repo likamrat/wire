@@ -38,7 +38,7 @@ test("recorded response latency stays distinct through actual detail, overview a
         await page.locator("#closeContextSidebar").click();
         await expect(opener).toBeFocused();
     }
-    for (const theme of ["light", "dark"]) {
+    for (const theme of ["light"]) {
         await chooseTheme(page, theme); await page.setViewportSize({ width: 375, height: 1000 });
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true);
     }

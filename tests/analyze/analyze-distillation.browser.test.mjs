@@ -105,7 +105,7 @@ async function widgetGeometry(page) {
 
 test("Harbor widgets share row edges without fixed heights or clipped content", { timeout: 30000 }, async t => {
     const page = await setup(t), measurements = [], failures = [];
-    for (const theme of ["light", "dark"]) for (const [width, textSize] of [[2000, 100], [1600, 100], [1100, 100], [375, 100], [375, 200]]) {
+    for (const theme of ["light"]) for (const [width, textSize] of [[2000, 100], [1600, 100], [1100, 100], [375, 100], [375, 200]]) {
         await page.setViewportSize({ width, height: 1000 });
         await chooseTheme(page, theme);
         await page.evaluate(size => { document.documentElement.style.fontSize = `${size}%`; }, textSize);

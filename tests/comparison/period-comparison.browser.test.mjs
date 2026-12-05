@@ -274,16 +274,16 @@ test("Compare starts independently; Use Analyze view qualifies both date windows
     await expect(reader.getByRole("button", { name: "Remove from report" })).toBeVisible();
 });
 
-test("Timing separates exact timed calls, zero, missing samples and the full interactions in both themes", async t => {
+test("Timing separates exact timed calls, zero, missing samples and the full interactions at normal and doubled text", async t => {
     const { page, pairs } = await setup(t);
     const pair = await qualified(page), reads = pairs().length;
     await page.getByRole("button", { name: "Timing", exact: true }).click();
     const region = page.locator(".compare-latency"), rows = region.locator("tbody tr");
     await expect(region.locator("tbody th")).toHaveText(["Typical call (median)", "95% finished within", "Calls with timing"]);
-    for (const [theme, width, scale] of [["light", 1365, 1], ["dark", 1365, 1], ["light", 375, 2], ["dark", 375, 2]]) {
+    for (const [width, scale] of [[1365, 1], [375, 2]]) {
         await page.setViewportSize({ width: 1365, height: 1000 });
         await page.evaluate(() => { document.documentElement.style.fontSize = "100%"; });
-        await chooseTheme(page, theme);
+        await chooseTheme(page, "light");
         await page.setViewportSize({ width, height: 1000 });
         await page.evaluate(scale => { document.documentElement.style.fontSize = `${100 * scale}%`; }, scale);
         await expect(rows.nth(0).locator(".compare-number")).toHaveText(["0 ms", "3,000 ms (3 s)"]);

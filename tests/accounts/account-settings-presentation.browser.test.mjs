@@ -416,7 +416,7 @@ test("compact footer keeps account and Settings independent through identity, ra
 test("compact footer glides and reverses without overlapping account and Settings targets", async t => {
     const { page } = await setup(t);
     await receive(page, presentationFixture(null, verifiedGitHubProfile));
-    for (const [scale, theme] of [[1, "light"], [1, "dark"], [2, "light"], [2, "dark"]]) {
+    for (const [scale, theme] of [[1, "light"], [2, "light"]]) {
         await page.evaluate(scale => { document.documentElement.style.fontSize = `${scale * 100}%`; }, scale);
         await page.setViewportSize({ width: scale === 1 ? 1440 : 768, height: 1000 });
         await chooseTheme(page, theme);

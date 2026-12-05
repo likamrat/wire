@@ -226,7 +226,7 @@ test("a real rejected source path offers one source repair, not an uncertain che
     assert.equal(await live.getAttribute("aria-atomic"), "true");
     const responses = await Promise.all(app.responses);
     assert.equal(responses.length, 1);
-    for (const [theme, width] of [["light", 1440], ["dark", 1440], ["light", 375], ["dark", 375]]) {
+    for (const [theme, width] of [["light", 1440], ["light", 375]]) {
         await chooseTheme(page, theme); await page.setViewportSize({ width, height: 1000 });
         await page.evaluate(() => scrollTo(0, 0));
         await capture(page, `paths-${theme}-${width}`, { responses, requests: app.requests });

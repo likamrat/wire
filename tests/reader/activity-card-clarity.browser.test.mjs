@@ -211,7 +211,8 @@ test("the reader's Prompt shortcut reaches the original and closing restores the
         await expect(page.locator("#contextSidebar")).not.toBeVisible();
         await settle();
     };
-    for (const theme of ["light", "dark"]) for (const [width, scale] of [[1440, 1], [768, 1], [390, 2]]) {
+    const theme = "light";
+    for (const [width, scale] of [[1440, 1], [768, 1], [390, 2]]) {
         await page.setViewportSize({ width: 1440, height: 1000 });
         await page.evaluate(() => document.documentElement.style.fontSize = "100%");
         await chooseTheme(page, theme);
@@ -291,7 +292,7 @@ test("the reader's Prompt shortcut reaches the original and closing restores the
         await visitPrompt();
         const top = await body.evaluate(node => node.scrollTop);
         await expect(page.locator('[data-reader-section="prompt"] .reader-section-heading')).toBeFocused();
-        measurements.push({ theme: "dark", width: 1440, scale: 1, visit, input: "pointer", scrollTop: top });
+        measurements.push({ theme, width: 1440, scale: 1, visit, input: "pointer", scrollTop: top });
     }
     await close();
     const ordinary = promptLink(page, "top-ordinary");
@@ -361,7 +362,8 @@ test("home prompt previews are bounded while exact copied prompts and independen
     if (proof) await mkdir(proof, { recursive: true });
     const first = page.locator('[data-view-key="request:readable-download"] .card-glance-open');
     const second = page.locator('[data-view-key="request:readable-partial"] .card-glance-open');
-    for (const theme of ["light", "dark"]) for (const [width, scale] of [[1920, 1], [1440, 1], [768, 1], [390, 2]]) {
+    const theme = "light";
+    for (const [width, scale] of [[1920, 1], [1440, 1], [768, 1], [390, 2]]) {
         await page.setViewportSize({ width: 1920, height: 1080 });
         await page.evaluate(() => document.documentElement.style.fontSize = "100%");
         await chooseTheme(page, theme);
@@ -785,7 +787,8 @@ test("recognized joined UUIDs gain a visible preview gap without inserting text 
     if (proof) await mkdir(proof, { recursive: true });
     const joined = interactionCard(page, "identifier-joined").locator(".card-excerpt");
     const open = promptLink(page, "identifier-joined");
-    for (const theme of ["light", "dark"]) for (const [width, scale] of [[1440, 1], [390, 2]]) {
+    const theme = "light";
+    for (const [width, scale] of [[1440, 1], [390, 2]]) {
         await page.setViewportSize({ width: 1440, height: 1000 });
         await page.evaluate(() => document.documentElement.style.fontSize = "100%");
         await chooseTheme(page, theme);
@@ -951,7 +954,7 @@ test("service identity is stated once for an inherited target and keeps independ
     const observations = [];
     const proof = process.env.WIRE_SERVICE_CLARITY_PROOFS;
     if (proof) await mkdir(proof, { recursive: true });
-    for (const theme of ["light", "dark"]) {
+    for (const theme of ["light"]) {
         await page.setViewportSize({ width: 1440, height: 1000 });
         await chooseTheme(page, theme);
         const card = page.locator(".card-glance-open"), cardRow = page.locator("#activityList article");

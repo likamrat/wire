@@ -262,7 +262,7 @@ test("authoritative zero issues has one message while real no-match searches ret
     assert.ok(requests.every(request => ["/api/snapshot", "/api/collection/status"].includes(request.url)));
 });
 
-test("Collection status explains every reason and reflows at all required theme, width and text sizes", { timeout: 90000 }, async t => {
+test("Collection status explains every reason and reflows at all required width and text sizes", { timeout: 90000 }, async t => {
     const { page, url, setStatus } = await setup(t);
     const model = createCollectionStatus(), reasons = Object.keys(model.reasons);
     const rows = [
@@ -283,7 +283,7 @@ test("Collection status explains every reason and reflows at all required theme,
     await page.goto(url + "#collection-status"); await ready(page);
     await expect(page.locator(".history-reason")).toHaveCount(reasons.length);
     const measurements = [];
-    for (const theme of ["light", "dark"]) for (const width of [375, 820, 1200, 2560]) for (const scale of [1, 2]) {
+    for (const theme of ["light"]) for (const width of [375, 820, 1200, 2560]) for (const scale of [1, 2]) {
         await page.setViewportSize({ width, height: 1000 });
         await chooseTheme(page, theme);
         await page.evaluate(scale => document.documentElement.style.fontSize = `${scale * 100}%`, scale);

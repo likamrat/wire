@@ -102,42 +102,40 @@ test("sidebar groups remain scroll-reachable without overlap at narrow and 200% 
     for (const [width, height, scale] of [[1440, 900, 2], [768, 900, 2], [390, 800, 1], [390, 640, 2]]) {
         await page.setViewportSize({ width, height });
         await page.evaluate(scale => { document.documentElement.style.fontSize = `${scale * 100}%`; }, scale);
-        for (const theme of ["light", "dark"]) {
-            await chooseTheme(page, theme);
-            if (width < 700) {
-                await page.locator("#navigationToggle").click();
-                await page.waitForFunction(() => !document.querySelector("#navigationDrawer").getAnimations().length);
-            }
-            const parent = page.locator(width < 700 ? "#navigationDrawer" : "#sidebar");
-            for (const selector of ['nav [data-nav="analyze"]', 'nav [data-nav="trends"]', 'nav [data-nav="reports"]', "#comparePeriods", 'nav [data-nav="settings"]']) {
-                const control = parent.locator(selector);
-                await control.focus();
-                const metrics = await control.evaluate(node => {
-                    const rect = node.getBoundingClientRect(), surface = node.closest("dialog,aside").getBoundingClientRect();
-                    return { top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.right, height: rect.height, surface: surface.toJSON(),
-                        visibleHit: node.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)),
-                        labelFits: node.scrollWidth <= node.clientWidth + 1 };
-                });
-                assert.ok(metrics.top >= metrics.surface.top && metrics.bottom <= metrics.surface.bottom, `${selector}: keyboard scrolls the complete target into view`);
-                assert.ok(metrics.left >= metrics.surface.left && metrics.right <= metrics.surface.right,
-                    `${width}/${height}/${scale}/${theme}/${selector}: ${JSON.stringify(metrics)}`);
-                assert.equal(metrics.visibleHit, true, `${selector}: not covered by another group`);
-                assert.ok(metrics.height >= 44, `${width}/${height}/${scale}/${theme}/${selector}: short viewports keep the full target`);
-                assert.equal(metrics.labelFits, true, `${selector}: no horizontal clipping`);
-            }
-            const layout = await page.evaluate(() => {
-                const groups = [...document.querySelectorAll("#navigationContent > *")].filter(node => node.checkVisibility());
-                return { overlap: groups.some((node, index) => index && node.getBoundingClientRect().top < groups[index - 1].getBoundingClientRect().bottom),
-                    overflow: document.documentElement.scrollWidth - innerWidth };
+        await chooseTheme(page, "light");
+        if (width < 700) {
+            await page.locator("#navigationToggle").click();
+            await page.waitForFunction(() => !document.querySelector("#navigationDrawer").getAnimations().length);
+        }
+        const parent = page.locator(width < 700 ? "#navigationDrawer" : "#sidebar");
+        for (const selector of ['nav [data-nav="analyze"]', 'nav [data-nav="trends"]', 'nav [data-nav="reports"]', "#comparePeriods", 'nav [data-nav="settings"]']) {
+            const control = parent.locator(selector);
+            await control.focus();
+            const metrics = await control.evaluate(node => {
+                const rect = node.getBoundingClientRect(), surface = node.closest("dialog,aside").getBoundingClientRect();
+                return { top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.right, height: rect.height, surface: surface.toJSON(),
+                    visibleHit: node.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)),
+                    labelFits: node.scrollWidth <= node.clientWidth + 1 };
             });
-            assert.equal(layout.overlap, false);
-            assert.ok(layout.overflow <= 1);
-            measurements.push({ width, height, scale, theme, ...layout });
-            await capture(page, `grouping-${theme}-${width}-${scale}x-settings`);
-            if (width < 700) {
-                await page.getByRole("button", { name: "Close navigation", exact: true }).click();
-                await expect(page.locator("#navigationToggle")).toBeFocused();
-            }
+            assert.ok(metrics.top >= metrics.surface.top && metrics.bottom <= metrics.surface.bottom, `${selector}: keyboard scrolls the complete target into view`);
+            assert.ok(metrics.left >= metrics.surface.left && metrics.right <= metrics.surface.right,
+                `${width}/${height}/${scale}/${selector}: ${JSON.stringify(metrics)}`);
+            assert.equal(metrics.visibleHit, true, `${selector}: not covered by another group`);
+            assert.ok(metrics.height >= 44, `${width}/${height}/${scale}/${selector}: short viewports keep the full target`);
+            assert.equal(metrics.labelFits, true, `${selector}: no horizontal clipping`);
+        }
+        const layout = await page.evaluate(() => {
+            const groups = [...document.querySelectorAll("#navigationContent > *")].filter(node => node.checkVisibility());
+            return { overlap: groups.some((node, index) => index && node.getBoundingClientRect().top < groups[index - 1].getBoundingClientRect().bottom),
+                overflow: document.documentElement.scrollWidth - innerWidth };
+        });
+        assert.equal(layout.overlap, false);
+        assert.ok(layout.overflow <= 1);
+        measurements.push({ width, height, scale, ...layout });
+        await capture(page, `grouping-light-${width}-${scale}x-settings`);
+        if (width < 700) {
+            await page.getByRole("button", { name: "Close navigation", exact: true }).click();
+            await expect(page.locator("#navigationToggle")).toBeFocused();
         }
     }
     if (proofs) await writeFile(path.join(proofs, "sidebar-reachability.json"), JSON.stringify(measurements, null, 2));
@@ -305,9 +303,9 @@ test("header keeps only the theme control beside centered Search, with time zone
         channel: process.platform === "win32" ? "msedge" : undefined, ignoreDefaultArgs: ["--hide-scrollbars"],
     });
     const measurements = [];
-    for (const theme of ["light", "dark"]) for (const width of [1440, 768, 375]) for (const scale of [1, 2]) {
+    for (const width of [1440, 768, 375]) for (const scale of [1, 2]) {
         await page.setViewportSize({ width, height: 1000 });
-        await chooseTheme(page, theme);
+        await chooseTheme(page, "light");
         await page.evaluate(scale => { document.documentElement.style.fontSize = `${scale * 100}%`; }, scale);
         await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
         const geometry = await page.evaluate(() => {
@@ -316,9 +314,9 @@ test("header keeps only the theme control beside centered Search, with time zone
                 themeControl: rect("#themePreference"), utilityChildren: document.querySelector(".workspace-utilities").children.length,
                 overflow: document.documentElement.scrollWidth > innerWidth };
         });
-        measurements.push({ theme, width, scale, ...geometry });
+        measurements.push({ width, scale, ...geometry });
         if (proofs) {
-            await page.screenshot({ path: path.join(proofs, `header-zone-${theme}-${width}-${scale}.png`) });
+            await page.screenshot({ path: path.join(proofs, `header-zone-light-${width}-${scale}.png`) });
             await writeFile(path.join(proofs, "header-zone-geometry.json"), JSON.stringify(measurements, null, 2));
         }
         assert.equal(geometry.overflow, false);

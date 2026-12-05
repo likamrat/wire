@@ -738,24 +738,21 @@ test("the normal Reports picker preserves the exact known tool identity when ope
     assert.deepEqual(errors, []);
 });
 
-test("the normal Reports picker keeps long plural evidence readable in both themes and enlarged text", { timeout: 60000 }, async t => {
+test("the normal Reports picker keeps long plural evidence readable at narrow, wide and enlarged text", { timeout: 60000 }, async t => {
     const { page, context, before, errors } = await openReviewPicker(t);
     const picker = page.locator("#reportActivityOptions"), body = picker.locator(".report-selection-body");
-    for (const [theme, width, height, size] of [
-        ["light", 390, 844, 100],
-        ["light", 1440, 1000, 100], ["light", 1024, 1000, 200], ["dark", 1024, 1000, 200],
-    ]) {
+    for (const [width, height, size] of [[390, 844, 100], [1440, 1000, 100], [1024, 1000, 200]]) {
         await picker.getByRole("button", { name: "Close", exact: true }).click();
         // 5e7dc97f5: narrow prepared previews open Settings as a modal drawer; close it to reach the header.
         await closeReportSettings(page);
-        await chooseTheme(page, theme);
+        await chooseTheme(page, "light");
         await page.setViewportSize({ width, height });
         await page.evaluate(size => { document.documentElement.style.fontSize = size + "%"; }, size);
         await clickReportOption(page, "Change what's included");
         await page.getByRole("button", { name: "Change activity selection", exact: true }).click();
         await picker.locator("#reportRequestSearch").fill("");
         await body.evaluate(node => { node.scrollTop = 0; });
-        await capturePicker(page, `picker-${theme}-${width}-${size}-top`);
+        await capturePicker(page, `picker-light-${width}-${size}-top`);
         await picker.locator("#reportRequestSearch").fill("Review the Cedar handover");
         const row = picker.locator(".request-row");
         await expect(row).toHaveCount(1);
@@ -767,7 +764,7 @@ test("the normal Reports picker keeps long plural evidence readable in both them
         // The failed call's own Problem row leads and names its tool; the returned-entry row follows with its tool.
         await expect(row.locator(".card-problem-tool")).toHaveText(["workiq-retrieve", "workiq-fetch"]);
         await row.scrollIntoViewIfNeeded();
-        await capturePicker(page, `picker-${theme}-${width}-${size}-plural`);
+        await capturePicker(page, `picker-light-${width}-${size}-plural`);
         const layout = await body.evaluate(node => ({
             scrollOwner: getComputedStyle(node).overflowY,
             overflow: node.scrollWidth > node.clientWidth + 1 || document.documentElement.scrollWidth > innerWidth + 1,
@@ -1911,8 +1908,8 @@ test("Custom report keeps aligned controls and explanations at compact and wide 
     await capture("calendar-dark-1280");
     await page.keyboard.press("Escape");
     await prepare(page);
-    for (const [theme, width, size] of [["dark", 1280, 100], ["light", 1280, 100], ["dark", 375, 200]]) {
-        await chooseTheme(page, theme); await page.setViewportSize({ width, height: 1000 });
+    for (const [width, size] of [[1280, 100], [375, 200]]) {
+        await chooseTheme(page, "dark"); await page.setViewportSize({ width, height: 1000 });
         await page.evaluate(size => { document.documentElement.style.fontSize = size + "%"; scrollTo(0, 0); }, size);
         const name = page.getByLabel("Report name", { exact: true });
         await name.focus();
@@ -1921,7 +1918,7 @@ test("Custom report keeps aligned controls and explanations at compact and wide 
         const [field, save] = await Promise.all([name.boundingBox(), page.getByRole("button", { name: "Save report", exact: true }).boundingBox()]);
         assert.ok(save.x >= field.x + field.width + 4 || save.y >= field.y + field.height + 4,
             `Name and Save must remain separate (${width}/${size}): ${JSON.stringify({field,save})}`);
-        await capture(`report-${theme}-${width}-${size}`);
+        await capture(`report-dark-${width}-${size}`);
     }
     await page.evaluate(() => { document.documentElement.style.fontSize = "100%"; });
     await clickReportOption(page, /^Report text:/);

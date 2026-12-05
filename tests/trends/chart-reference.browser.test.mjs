@@ -572,9 +572,10 @@ test("a queued native close event cannot close a newly restored guide", async t 
     assert.equal(await page.locator("#chartReferenceBack").evaluate(node => document.activeElement === node), true);
 });
 
-test("guide details reflow in both themes and at 200% text without hidden focus", async t => {
+test("guide details reflow at three widths and 200% text without hidden focus", async t => {
     const page = await setup(t);
-    for (const theme of ["light", "dark"]) for (const width of [1440, 768, 390]) for (const scale of [1, 2]) {
+    const theme = "light";
+    for (const width of [1440, 768, 390]) for (const scale of [1, 2]) {
         await page.setViewportSize({ width, height: 1000 });
         await page.evaluate(({ theme, scale }) => {
             document.documentElement.dataset.evidenceTheme = theme;

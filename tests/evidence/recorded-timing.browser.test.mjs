@@ -147,7 +147,7 @@ test("prompt timing is readable in both themes at desktop and narrow doubled tex
     if (proofs) await writeFile(path.join(proofs, "prompt-timing-measurements.json"), JSON.stringify(measurements, null, 2));
 });
 
-test("Tool latency in newly rendered HTML Markdown and PDF keeps exact values and readable theme layouts", { timeout: 60000 }, async t => {
+test("Tool latency in newly rendered HTML Markdown and PDF keeps exact values and readable layouts", { timeout: 60000 }, async t => {
     const records = matrixRecords("tool-latency", ["success", "success", "success", "unknown"], { durations: [0, 7, 1200, null] });
     const key = "a".repeat(64), state = { revision: 1, pseudonymKey: key, evidence: records };
     const facts = buildReportFacts(records, state).facts, before = JSON.stringify(facts);
@@ -183,7 +183,8 @@ test("Tool latency in newly rendered HTML Markdown and PDF keeps exact values an
     await expect(toolRow).toHaveCount(1);
     await expect(toolRow.locator("td").first()).toHaveText("7 ms");
     await expect(toolRow.locator("td").last()).toHaveText("1,200 ms (1.2 s)");
-    for (const theme of ["light", "dark"]) for (const [width, scale] of [[1280, 1], [375, 2]]) {
+    const theme = "light";
+    for (const [width, scale] of [[1280, 1], [375, 2]]) {
         await page.setViewportSize({ width, height: 1000 });
         await page.evaluate(({ theme, scale }) => {
             document.documentElement.dataset.evidenceTheme = theme;

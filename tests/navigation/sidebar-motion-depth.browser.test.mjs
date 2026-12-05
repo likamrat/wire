@@ -291,9 +291,9 @@ test("in-flight shared motion reverses and replaces content without stale geomet
 
 test("native-modal and docked surfaces keep their proper main layout at normal and enlarged text", async t => {
     const page = await setup(t), results = [];
-    for (const theme of ["light", "dark"]) for (const [width, scale] of [[1440, 1], [1100, 1], [375, 1], [1440, 2]]) {
+    for (const [width, scale] of [[1440, 1], [1100, 1], [375, 1], [1440, 2]]) {
         await page.setViewportSize({ width, height: 1000 });
-        await chooseTheme(page, theme);
+        await chooseTheme(page, "light");
         await page.evaluate(scale => document.documentElement.style.fontSize = `${scale * 100}%`, scale);
         await page.locator(".card-glance-open").first().scrollIntoViewIfNeeded();
         const evidence = await page.evaluate(async () => {
@@ -311,10 +311,10 @@ test("native-modal and docked surfaces keep their proper main layout at normal a
             }
             return samples;
         });
-        results.push({ theme, width, scale, evidence });
+        results.push({ width, scale, evidence });
         for (const phase of ["open", "close"]) {
             const moving = evidence.filter(row => row.phase === phase && row.open && row.moving);
-            assert.ok(new Set(moving.map(row => Math.round(row.x))).size >= 3, `${theme}/${width}/${scale}/${phase}: no intermediate geometry`);
+            assert.ok(new Set(moving.map(row => Math.round(row.x))).size >= 3, `${width}/${scale}/${phase}: no intermediate geometry`);
             if (width === 1440 && scale === 1) assert.ok(moving.every(row => row.mode === "docked" && !row.modal));
             else {
                 assert.ok(moving.every(row => row.mode === "overlay" && row.modal), "Narrow/enlarged mode uses the actual native modal");

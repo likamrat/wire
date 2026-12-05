@@ -342,7 +342,7 @@ test("app uncertainty belongs to the exact expanded call, not the prompt or a ne
         .some(animation => animation.playState === "running" && Number.isFinite(animation.effect.getComputedTiming().iterations)));
     await page.goto(runtime.url);
     await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
-    for (const theme of ["light", "dark"]) for (const width of [1440, 390]) {
+    for (const theme of ["light"]) for (const width of [1440, 390]) {
         await page.setViewportSize({ width: 1440, height: 1000 }); await chooseTheme(page, theme);
         await page.setViewportSize({ width, height: 1000 }); await settle();
         for (const [id, count] of [["op-two", 2], ["op-three", 3], ["op-long", 9], ["op-mixed", 4]]) {

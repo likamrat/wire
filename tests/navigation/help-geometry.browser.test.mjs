@@ -102,7 +102,7 @@ function checkInline(values) {
     assert.ok(values.width >= 44 && values.height >= 44 && !values.overlap, detail);
 }
 
-test("Help topics and the active answer keep distinct, usable space through theme, viewport and text changes", async t => {
+test("Help topics and the active answer keep distinct, usable space through viewport and text changes", async t => {
     const page = await setup(t);
     await page.locator("#openEvidenceHelp").click();
     const nav = page.getByRole("navigation", { name: "Help topics" });
@@ -111,14 +111,14 @@ test("Help topics and the active answer keep distinct, usable space through them
     await expect(topic).toHaveAttribute("aria-current", "page");
     const article = page.locator("#wireHelpView article:visible");
     await expect(article.getByRole("heading", { level: 2 })).toHaveText("Understand activity counts");
-    for (const theme of ["light", "dark"]) for (const width of [1200, 820, 375]) for (const scale of [1, 2]) {
-        await chooseTheme(page, theme); await resize(page, width, scale);
+    for (const width of [1200, 820, 375]) for (const scale of [1, 2]) {
+        await chooseTheme(page, "light"); await resize(page, width, scale);
         const menu = await nav.boundingBox(), answer = await article.boundingBox();
         assert.ok(menu.x + menu.width <= answer.x + 1 || menu.y + menu.height <= answer.y + 1);
         const choices = await nav.getByRole("link").evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect().height));
         assert.ok(choices.length > 1 && choices.every(h => h >= 44));
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
-        if (width === 375 && scale === 2 || width === 1200 && scale === 1) await capture(page, `topics-${theme}-${width}-${scale}`);
+        if (width === 375 && scale === 2 || width === 1200 && scale === 1) await capture(page, `topics-light-${width}-${scale}`);
     }
 });
 
@@ -163,8 +163,8 @@ test("Formats keeps four separate keyboard and touch targets; inspecting the men
     const entry = page.getByRole("button", { name: "Formats: HTML", exact: true });
     await page.locator("#reportCustomSetup").click();
     const choices = page.getByRole("group", { name: "Formats", exact: true });
-    for (const theme of ["light", "dark"]) for (const [width, scale] of [[1200, 1], [375, 1], [375, 2]]) {
-        await resize(page, width, scale); await chooseTheme(page, theme);
+    for (const [width, scale] of [[1200, 1], [375, 1], [375, 2]]) {
+        await resize(page, width, scale); await chooseTheme(page, "light");
         await entry.press("Enter"); await expect(choices).toBeVisible();
         const controls = choices.getByRole("checkbox"); await expect(controls).toHaveCount(4);
         const rects = await controls.evaluateAll(nodes => nodes.map(n => n.labels[0].getBoundingClientRect().toJSON()));

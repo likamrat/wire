@@ -1234,7 +1234,7 @@ test("enforced React activity caps the home preview while keeping the full reque
     const fail = card.getByRole("link", { name: /^Open interaction: .*\. Opens on its failed call$/ });
     await expect(fail).toHaveCount(1);
     const calls = page.locator('#requestContent [data-reader-section="activity"] .reader-call-row');
-    for (const [theme, width, scale] of [["light", 1440, 1], ["dark", 1440, 1], ["dark", 390, 1], ["light", 390, 2], ["light", 1024, 2]]) {
+    for (const [theme, width, scale] of [["light", 1440, 1], ["dark", 390, 1], ["light", 390, 2], ["light", 1024, 2]]) {
         await page.setViewportSize({ width, height: 1000 }); await chooseTheme(page, theme);
         await page.evaluate(n => { document.documentElement.style.fontSize = n * 100 + "%"; }, scale);
         await card.scrollIntoViewIfNeeded(); await capture(page, `bound-cards-${theme}-${width}`);

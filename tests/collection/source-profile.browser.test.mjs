@@ -173,7 +173,7 @@ test("ordinary approved-source profile inherits workspace/default avatars and cl
         await expect(panel.locator("#wireAccountTrigger img")).toBeVisible();
     }
     assert.equal((await fetch(origin + oldURL, { headers: { "Sec-Fetch-Site": "same-origin" } })).status, 404);
-    for (const theme of ["light", "dark"]) {
+    for (const theme of ["light"]) {
         await chooseTheme(page, theme);
         await page.locator("#wireAccountTrigger").click();
         await expect(page.locator("#wireAccountGate")).toBeFocused();

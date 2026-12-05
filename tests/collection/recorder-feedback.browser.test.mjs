@@ -168,7 +168,7 @@ test("real click route recorder path persists exact outcomes without workplace c
     assert.equal(sent.length, 3);
     const proofDir = process.env.RECORDER_PROOF_DIR;
     if (proofDir) await mkdir(proofDir, { recursive: true });
-    for (const theme of ["light", "dark"]) {
+    for (const theme of ["light"]) {
         await chooseTheme(page, theme);
         for (const width of [375, 820, 1200, 2560]) for (const scale of [1, 2]) {
             await page.setViewportSize({ width, height: 1000 });

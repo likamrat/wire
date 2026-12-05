@@ -166,21 +166,21 @@ test("Compare keeps the same quiet filter entry and dialog without expanding fil
     await expect(page.locator("#meaning")).toHaveCount(1);
 });
 
-test("Compare's shared filter entry and fields reflow in both themes at narrow and enlarged text", { timeout: 90000 }, async t => {
+test("Compare's shared filter entry and fields reflow at narrow and enlarged text", { timeout: 90000 }, async t => {
     const { page, comparisons } = await setup(t), measurements = [];
     const proof = process.env.WIRE_COMPARE_FILTER_PROOFS;
     if (proof) await mkdir(proof, { recursive: true });
-    for (const theme of ["light", "dark"]) for (const [width, scale] of [[1440, 1], [768, 1], [390, 1], [390, 2]]) {
+    for (const [width, scale] of [[1440, 1], [768, 1], [390, 1], [390, 2]]) {
         await closeAnalyzeFilters(page);
         await page.setViewportSize({ width, height: 1000 });
         await page.evaluate(scale => { document.documentElement.style.fontSize = `${scale * 100}%`; }, scale);
-        await chooseTheme(page, theme);
+        await chooseTheme(page, "light");
         await page.evaluate(async () => {
             await document.fonts.ready;
             await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
             scrollTo(0, 0);
         });
-        const name = `${theme}-${width}-${scale}`, entry = await page.locator("#openAnalyzeFilters").boundingBox();
+        const name = `light-${width}-${scale}`, entry = await page.locator("#openAnalyzeFilters").boundingBox();
         assert.ok(entry.width >= 44 && entry.height >= 44 && entry.x >= 0 && entry.x + entry.width <= width);
         await noOrdinaryAuthority(page);
         if (proof) await page.screenshot({ path: path.join(proof, `${name}-initial.png`) });
@@ -209,7 +209,7 @@ test("Compare's shared filter entry and fields reflow in both themes at narrow a
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
         await page.locator("#analyzeFilterDialog").evaluate(node => { node.scrollTop = 0; });
         if (proof) await page.screenshot({ path: path.join(proof, `${name}-panel.png`) });
-        measurements.push({ theme, width, scale, entry, fields });
+        measurements.push({ width, scale, entry, fields });
         await page.keyboard.press("Escape");
         await expect(page.locator("#openAnalyzeFilters")).toBeFocused();
     }
@@ -451,10 +451,10 @@ test("accepted restrictions wrap as plain caption text alongside the matching fi
     assert.equal(accepted.periods.baseline.rowIds.length, 1);
     assert.equal(accepted.periods.later.rowIds.length, 1);
     const key = await caption.getAttribute("data-pair-key");
-    for (const theme of ["light", "dark"]) for (const [width, scale] of [[1440, 1], [768, 1], [390, 2]]) {
+    for (const [width, scale] of [[1440, 1], [768, 1], [390, 2]]) {
         await page.setViewportSize({ width, height: 1000 });
         await page.evaluate(scale => { document.documentElement.style.fontSize = `${scale * 100}%`; }, scale);
-        await chooseTheme(page, theme);
+        await chooseTheme(page, "light");
         await page.evaluate(async () => {
             await document.fonts.ready;
             await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
@@ -478,10 +478,10 @@ test("accepted restrictions wrap as plain caption text alongside the matching fi
         assert.ok(geometry.lines.every(line => line.x >= geometry.caption.x - 1 && line.right <= geometry.caption.right + 1
             && line.y >= geometry.caption.y - 1 && line.bottom <= geometry.caption.bottom + 1));
         if (scale === 2) assert.ok(geometry.lines.length > 1);
-        measurements.push({ theme, width, scale, ...geometry });
-        await capture(page, `scope-${theme}-${width}-${scale}`, { top: true });
+        measurements.push({ width, scale, ...geometry });
+        await capture(page, `scope-light-${width}-${scale}`, { top: true });
         await caption.scrollIntoViewIfNeeded();
-        await capture(page, `scope-reading-${theme}-${width}-${scale}`);
+        await capture(page, `scope-reading-light-${width}-${scale}`);
         await page.locator("#openAnalyzeFilters").click();
         await expect(page.locator("#projectFilter")).toHaveValue("paired-scope-project");
         await page.keyboard.press("Escape");

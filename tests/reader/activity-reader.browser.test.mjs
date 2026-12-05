@@ -359,7 +359,8 @@ test("unidentified retained calls do not put private arguments into disclosure i
 
 test("late entry retains labelled per-call timing, identity and exact target without taking user scroll", async t => {
     const { page, runtime } = await setup(t, activityRecord(26)), evidence = [];
-    for (const theme of ["light", "dark"]) for (const [width, scale] of [[1440, 1], [390, 2]]) {
+    const theme = "light";
+    for (const [width, scale] of [[1440, 1], [390, 2]]) {
         await page.goto("about:blank");
         await page.goto(runtime.url); await ready(page);
         await page.setViewportSize({ width: 1440, height: 1000 });

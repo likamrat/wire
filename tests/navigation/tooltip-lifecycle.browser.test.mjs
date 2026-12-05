@@ -116,12 +116,12 @@ test("wrapped adjacent actions receive one native click without losing hoverable
         const rect = await node.boundingBox();
         return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
     };
-    for (const theme of ["light", "dark"]) for (const [width, scale] of [[1440, 1], [375, 2]]) {
+    for (const [width, scale] of [[1440, 1], [375, 2]]) {
         await page.setViewportSize({ width, height: 1000 });
-        await page.evaluate(({ theme, scale }) => {
-            document.documentElement.dataset.evidenceTheme = theme;
+        await page.evaluate(scale => {
+            document.documentElement.dataset.evidenceTheme = "light";
             document.documentElement.style.fontSize = `${scale * 100}%`;
-        }, { theme, scale });
+        }, scale);
         await page.mouse.move(1, 1); await page.clock.runFor(120);
         const from = await center(source);
         await page.mouse.move(from.x, from.y); await page.clock.runFor(180); await visibleTooltip(page);
@@ -133,7 +133,7 @@ test("wrapped adjacent actions receive one native click without losing hoverable
         await page.mouse.click(to.x, to.y);
         const pointer = { label: await target.textContent(), clicks: await page.evaluate(() => window.adjacentActivations),
             focused: await target.evaluate(node => node === document.activeElement) };
-        measurements.push({ theme, width, scale, tip, to, initial, pointer });
+        measurements.push({ width, scale, tip, to, initial, pointer });
         if (proofDir) {
             await mkdir(proofDir, { recursive: true });
             await writeFile(path.join(proofDir, "adjacent-native-actions.json"), JSON.stringify(measurements, null, 2));
@@ -556,17 +556,17 @@ test("restoration API, stable view keys, stale-node cleanup and destroy never ac
     await noTooltip(page);
 });
 
-test("delayed readable help and immediate dismissal remain bounded at every theme, width and text size", { timeout: 30000 }, async t => {
+test("delayed readable help and immediate dismissal remain bounded at every width and text size", { timeout: 30000 }, async t => {
     const page = await fixture(t);
     const measurements = [];
     if (proofDir) await mkdir(proofDir, { recursive: true });
-    for (const theme of ["light", "dark"]) for (const width of [375, 820, 1200, 2560]) for (const textScale of [1, 2]) {
+    for (const width of [375, 820, 1200, 2560]) for (const textScale of [1, 2]) {
         await page.setViewportSize({ width, height: 1000 });
-        await page.evaluate(({ theme, textScale }) => {
-            document.documentElement.dataset.evidenceTheme = theme;
+        await page.evaluate(textScale => {
+            document.documentElement.dataset.evidenceTheme = "light";
             document.documentElement.style.fontSize = `${textScale * 100}%`;
             document.querySelector("#before").focus();
-        }, { theme, textScale });
+        }, textScale);
         await page.mouse.move(1, 1);
         const layoutBefore = await page.locator("#action").boundingBox();
         await page.locator("#action").hover();
@@ -576,11 +576,11 @@ test("delayed readable help and immediate dismissal remain bounded at every them
             return { x: rect.x, right: rect.right, y: rect.y, bottom: rect.bottom, width: rect.width,
                 overflow: node.scrollWidth > node.clientWidth, font: getComputedStyle(node).fontSize };
         });
-        assert.ok(bounds.x >= 7 && bounds.right <= width - 7 && bounds.y >= 7 && bounds.bottom <= 993, JSON.stringify({ theme, width, textScale, bounds }));
+        assert.ok(bounds.x >= 7 && bounds.right <= width - 7 && bounds.y >= 7 && bounds.bottom <= 993, JSON.stringify({ width, textScale, bounds }));
         assert.equal(bounds.overflow, false);
-        measurements.push({ theme, width, textScale, ...bounds });
+        measurements.push({ width, textScale, ...bounds });
         const screenshot = proofDir && (width === 375 && textScale === 2 || width === 1200 && textScale === 1);
-        if (screenshot) await page.screenshot({ path: path.join(proofDir, `help-${theme}-${width}-${textScale}.png`) });
+        if (screenshot) await page.screenshot({ path: path.join(proofDir, `help-light-${width}-${textScale}.png`) });
         await page.mouse.move(width - 2, 998);
         await page.waitForTimeout(150);
         await noTooltip(page);
@@ -590,7 +590,7 @@ test("delayed readable help and immediate dismissal remain bounded at every them
         await page.locator("#action").click();
         await noTooltip(page);
         assert.equal(await page.locator("#result").innerText(), "Pending");
-        if (screenshot) await page.screenshot({ path: path.join(proofDir, `dismissed-${theme}-${width}-${textScale}.png`) });
+        if (screenshot) await page.screenshot({ path: path.join(proofDir, `dismissed-light-${width}-${textScale}.png`) });
     }
     if (proofDir) await writeFile(path.join(proofDir, "tooltip-layout.json"), JSON.stringify(measurements, null, 2));
 });

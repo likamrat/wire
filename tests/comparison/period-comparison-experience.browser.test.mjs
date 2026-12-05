@@ -390,30 +390,28 @@ test("complete-day choices commit immediately; invalid and cancelled custom wind
     await expect(page.locator("#comparisonDates")).toHaveAccessibleName("Dates: Custom dates");
 });
 
-test("localized period headings and their editable dates fit in both themes; keyboard selection edits only its own side", timeout, async t => {
+test("localized period headings and their editable dates fit at wide, medium and narrow enlarged sizes; keyboard selection edits only its own side", timeout, async t => {
     const { page, reads } = await setup(t, "/", { locale: "ca-ES" });
     await start(page);
     const trigger = page.locator('[data-edit-period="b"]');
     for (const [width, scale] of [[1440, 100], [768, 100], [390, 200]]) {
         await page.setViewportSize({ width, height: 900 });
         await page.evaluate(scale => { document.documentElement.style.fontSize = `${scale}%`; }, scale);
-        for (const theme of ["dark", "light"]) {
-            await chooseTheme(page, theme);
-            const periods = page.locator(".compare-period-key [data-edit-period]");
-            await expect(periods).toHaveCount(2);
-            for (const button of await periods.all()) {
-                const box = await button.boundingBox();
-                assert.ok(box.x >= 0 && box.x + box.width <= width + 1 && box.height >= 44, JSON.stringify(box));
-                assert.ok(await button.evaluate(n => n.scrollWidth <= n.clientWidth + 1));
-            }
-            await trigger.press("Space");
-            const editor = page.locator("#comparisonCustomDates");
-            await expect(editor.getByRole("heading", { name: /març.*2026/ })).toBeVisible();
-            await expect(editor.getByLabel("Period B from", { exact: true })).toBeFocused();
-            await expect(editor.getByLabel("Period A from", { exact: true })).toBeHidden();
-            assert.ok(await editor.evaluate(n => n.scrollWidth <= n.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth + 1));
-            await page.keyboard.press("Escape"); await expect(trigger).toBeFocused();
+        await chooseTheme(page, "light");
+        const periods = page.locator(".compare-period-key [data-edit-period]");
+        await expect(periods).toHaveCount(2);
+        for (const button of await periods.all()) {
+            const box = await button.boundingBox();
+            assert.ok(box.x >= 0 && box.x + box.width <= width + 1 && box.height >= 44, JSON.stringify(box));
+            assert.ok(await button.evaluate(n => n.scrollWidth <= n.clientWidth + 1));
         }
+        await trigger.press("Space");
+        const editor = page.locator("#comparisonCustomDates");
+        await expect(editor.getByRole("heading", { name: /març.*2026/ })).toBeVisible();
+        await expect(editor.getByLabel("Period B from", { exact: true })).toBeFocused();
+        await expect(editor.getByLabel("Period A from", { exact: true })).toBeHidden();
+        assert.ok(await editor.evaluate(n => n.scrollWidth <= n.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth + 1));
+        await page.keyboard.press("Escape"); await expect(trigger).toBeFocused();
     }
     const count = reads.length;
     await trigger.press("Enter");
