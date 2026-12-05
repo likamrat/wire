@@ -3,6 +3,9 @@
 // so Copilot-only actions stay hidden there. WIRE sends only references the plugin
 // can re-read from WIRE itself: no prompt text and no recorded results.
 const BOOKMARK = /^interaction-bookmark-v1-[0-9a-f]{32}$/;
+// WIRE's hidden-card storage (web/card-visibility.mjs): `${HIDDEN_PREFIX}<owner>.<ref>`.
+const HIDDEN_PREFIX = "wire.hidden-card.v1.";
+const HIDDEN_REF = /^card-[a-f0-9]{32}$/;
 
 function loopback(origin) {
     try {
@@ -30,6 +33,22 @@ export function createCopilotHost({ win = window, doc = document, timeoutMs = 20
         const value = event.target?.closest?.("[data-interaction-record]")?.dataset.interactionRecord;
         if (BOOKMARK.test(value ?? "") && value !== focused) { focused = value; report(); }
     }
+    // The cards hidden in this WIRE, as their opaque visibility references, so the agent withholds them too.
+    // Read straight from WIRE's hidden-card storage (both durations) rather than the cards in the current scope,
+    // so a card hidden outside today's filters still counts. Unreadable storage hides every card, as WIRE does.
+    function hiddenCards() {
+        const refs = [];
+        try {
+            for (const storage of [win.sessionStorage, win.localStorage]) for (let i = 0; i < storage.length; i++) {
+                const key = storage.key(i);
+                const ref = key?.startsWith(HIDDEN_PREFIX) ? key.slice(key.lastIndexOf(".") + 1) : null;
+                if (HIDDEN_REF.test(ref ?? "") && !refs.includes(ref)) refs.push(ref);
+            }
+        } catch {
+            return { hidden: [], hiddenUnknown: true };
+        }
+        return { hidden: refs.sort().slice(0, 2000), hiddenUnknown: false };
+    }
     // Tells the panel which WIRE page is showing, so the agent can answer "what I have open".
     // WIRE addresses hold filters and opaque record references, never Search text or prompts.
     function report() {
@@ -37,11 +56,12 @@ export function createCopilotHost({ win = window, doc = document, timeoutMs = 20
         const path = win.location.pathname + win.location.search;
         const reading = path.startsWith("/request") && BOOKMARK.test(record ?? "") ? record : null;
         const visible = cards(), last = reading ?? (focused && doc.querySelector(`[data-interaction-record="${focused}"]`) ? focused : null);
-        const key = JSON.stringify([path, reading, visible, last]);
+        const hidden = hiddenCards();
+        const key = JSON.stringify([path, reading, visible, last, hidden]);
         if (key === lastView) return;
         lastView = key;
         win.parent.postMessage({ type: "wire-copilot-view", version: 1, path, ...(reading && { record: reading }),
-            cards: visible, ...(last && { focused: last }) }, host.origin);
+            cards: visible, ...(last && { focused: last }), ...hidden }, host.origin);
     }
     function watchView() {
         doc.addEventListener("focusin", touched);

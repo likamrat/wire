@@ -123,7 +123,8 @@ addEventListener("message", async event => {
   const data = event.data;
   if (data.type === "wire-copilot-hello") frame.contentWindow.postMessage(hello, wireOrigin);
   else if (data.type === "wire-copilot-view" && typeof data.path === "string") relay("/view", { path: data.path, record: data.record ?? null,
-    cards: Array.isArray(data.cards) ? data.cards.slice(0, 20) : [], focused: data.focused ?? null });
+    cards: Array.isArray(data.cards) ? data.cards.slice(0, 20) : [], focused: data.focused ?? null,
+    ...(Array.isArray(data.hidden) && { hidden: data.hidden.slice(0, 2000), hiddenUnknown: data.hiddenUnknown === true }) });
   else if (data.type === "wire-copilot-ask" && typeof data.id === "string") {
     const result = await relay("/ask", data.request ?? {});
     frame.contentWindow.postMessage({ type: "wire-copilot-result", version: 1, id: data.id, ok: result.ok === true, message: result.message ?? "" }, wireOrigin);
@@ -175,8 +176,13 @@ export function createPanelServer({ status, wireUrl, ask = null, onView = () => 
                     }
                     if (req.method === "POST" && ["/ask", "/view"].includes(url.pathname)) {
                         if (req.headers["x-wire-panel"] !== token || req.headers.origin !== self) return json(403, { ok: false });
-                        const body = await readJson(req);
-                        if (url.pathname === "/view") { onView(body.path, body.record, { cards: body.cards, focused: body.focused }); return json(200, { ok: true }); }
+                        // A view report can list up to 2,000 hidden-card references.
+                        const body = await readJson(req, url.pathname === "/view" ? 262144 : 65536);
+                        if (url.pathname === "/view") {
+                            onView(body.path, body.record, { cards: body.cards, focused: body.focused,
+                                ...(Array.isArray(body.hidden) && { hidden: body.hidden, hiddenUnknown: body.hiddenUnknown === true }) });
+                            return json(200, { ok: true });
+                        }
                         if (!ask) return json(404, { ok: false, message: "This panel can't reach the WIRE agent." });
                         return json(200, await ask(body));
                     }

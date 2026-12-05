@@ -8,6 +8,7 @@ import { createCurrentView } from "./wire-current-view.mjs";
 import { createWireFetch } from "./wire-transport.mjs";
 import { createLauncher } from "./wire-launcher.mjs";
 import { createAgentHandoff } from "./wire-handoff.mjs";
+import { createHiddenCards } from "./wire-hidden.mjs";
 import { setupWindows, setupWsl } from "./wire-setup.mjs";
 
 const [declaration] = manifest.canvases;
@@ -37,9 +38,10 @@ async function wireForTools() {
         ? "WIRE isn't running and no WIRE installation was found on this computer. The user can start WIRE the usual way."
         : `WIRE couldn't start: ${result.message ?? "unknown reason"}`);
 }
-const evidence = createWireEvidence({ findWire: wireForTools, fetchImpl });
+const hiddenCards = createHiddenCards();
+const evidence = createWireEvidence({ findWire: wireForTools, fetchImpl, hiddenCards: () => hiddenCards.current() });
 const handoff = createAgentHandoff({ session: () => session, cardTime: async record => (await evidence.cards([record]))[0]?.recorded ?? null });
-const currentView = createCurrentView({ evidence, findWire });
+const currentView = createCurrentView({ evidence, findWire, hiddenCards });
 
 const panels = createPanelServer({
     // Opening the canvas is the start action; status never retries a failed start.

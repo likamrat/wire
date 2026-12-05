@@ -12,6 +12,7 @@ import { createLauncher } from "../../plugin/com.github.copilot/extensions/wire/
 import { createWireEvidence } from "../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs";
 import { safeView, views } from "../../plugin/com.github.copilot/extensions/wire/wire-views.mjs";
 import { createCurrentView } from "../../plugin/com.github.copilot/extensions/wire/wire-current-view.mjs";
+import { createHiddenCards } from "../../plugin/com.github.copilot/extensions/wire/wire-hidden.mjs";
 import { createInteropFetch, createWireFetch, isWsl } from "../../plugin/com.github.copilot/extensions/wire/wire-transport.mjs";
 
 async function listen(handler) {
@@ -182,13 +183,14 @@ const FACTS = { version: 1, unit: "Work IQ tool calls", retainedFrom: "2026-09-0
         recurrence: { failed: 5, interactions: 3, toolCalls: 54, firstAt: "2026-11-10T00:17:30Z", lastAt: "2026-12-03T23:07:00Z" } }] };
 
 // A WIRE stand-in that records what the plugin asked for.
-async function fakeWire({ conflicts = 0, timeZone = "UTC" } = {}) {
+const cardRef = id => `card-${id.replace(/\D/g, "").padStart(32, "0")}`;
+async function fakeWire({ conflicts = 0, timeZone = "UTC", hidden = () => ({ refs: new Set(), unknown: false }) } = {}) {
     const seen = [];
     const a = failedCall("s-1", "c-1", "2026-12-02T10:00:00Z", "No permission to access it.");
     const b = failedCall("s-2", "c-2", "2026-12-03T10:00:00Z", "No permission to access it.");
     const ok = { scenarioId: "s-3", toolCallId: "c-3", startedAt: "2026-12-01T10:00:00Z", tool: "workiq-fetch",
         endpoint: { path: "/shares/{id}/driveItem" }, outcome: "success", status: 200 };
-    const scenario = (id, call) => ({ scenarioId: id, interactionBookmark: BOOKMARK, toolCalls: [call],
+    const scenario = (id, call) => ({ scenarioId: id, interactionBookmark: BOOKMARK, toolCalls: [call], cardVisibilityRef: cardRef(id),
         userPrompt: { text: "secret prompt", provenance: "human-authored" }, ...(id === "s-2" && { failureFacts: FACTS }) });
     const server = await listen(async (req, res) => {
         let body = "";
@@ -206,7 +208,7 @@ async function fakeWire({ conflicts = 0, timeZone = "UTC" } = {}) {
         }));
     });
     const evidence = createWireEvidence({ findWire: async () => ({ origin: server.origin }), now: () => new Date("2026-12-03T12:00:00Z"),
-        timeContext: () => ({ timeZone, locale: "en-US" }) });
+        timeContext: () => ({ timeZone, locale: "en-US" }), hiddenCards: hidden });
     return { evidence, seen, close: server.close, origin: server.origin };
 }
 
@@ -250,6 +252,46 @@ test("WIRE agent call times read on WIRE's clock, as the card shows them", async
         assert.match(result.calls[0].started, /^Dec 3, 2:00:00\sAM$/u, "not 10:00 UTC");
     } finally {
         await wire.close();
+    }
+});
+
+test("interactions hidden in WIRE never reach the agent; counts keep them and say some are hidden", async () => {
+    let state = { refs: new Set([cardRef("s-2")]), unknown: false };
+    const wire = await fakeWire({ hidden: () => state });
+    try {
+        const failures = await wire.evidence.findFailures({ days: 7 });
+        assert.equal(failures.totals.failed, 2, "WIRE's count is unchanged");
+        assert.deepEqual(failures.failures.map(call => call.interactionId), ["s-1"]);
+        assert.deepEqual(failures.interactions.map(item => item.interactionId), ["s-1"]);
+        assert.deepEqual([failures.hidden.interactions, failures.hidden.failedCalls], [1, 1]);
+        assert.match(failures.hidden.note, /don't suggest restoring/);
+        assert.doesNotMatch(JSON.stringify(failures), /s-2|c-2/);
+        for (const read of [() => wire.evidence.getInteraction({ interactionId: "s-2" }), () => wire.evidence.promptText({ interactionId: "s-2" }),
+            () => wire.evidence.compareCall({ interactionId: "s-2" })]) await assert.rejects(read(), { code: "interaction_hidden" });
+        const comparison = await wire.evidence.compareCall({ interactionId: "s-1" });
+        assert.deepEqual(comparison.sameOperation.outcomes, { failure: 1, success: 1 }, "counts keep the hidden call");
+        assert.deepEqual(comparison.sameOperation.recentFailed, [], "but never show it");
+        assert.equal(comparison.hidden.interactions, 1);
+        // WIRE couldn't read its hidden cards: like WIRE, every card counts as hidden.
+        state = { refs: new Set(), unknown: true };
+        await assert.rejects(wire.evidence.getInteraction({ interactionId: "s-1" }), { code: "interaction_hidden" });
+    } finally {
+        await wire.close();
+    }
+});
+
+test("the WIRE panel's hidden cards carry over to the agent in later conversations", async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), "wire-hidden-"));
+    try {
+        const first = createHiddenCards({ directory }), later = createHiddenCards({ directory });
+        assert.equal(later.current().reported, false);
+        const view = createCurrentView({ evidence: { cards: async () => [] }, findWire: async () => null, hiddenCards: first });
+        view.update("/", null, { cards: [], hidden: [cardRef("s-2"), "not a ref"], hiddenUnknown: false });
+        assert.deepEqual([...later.current().refs], [cardRef("s-2")]);
+        view.update("/", null, { cards: [], hidden: [] });
+        assert.equal(later.current().refs.size, 0, "restoring a card in WIRE shows it to the agent again");
+    } finally {
+        await rm(directory, { recursive: true, force: true });
     }
 });
 

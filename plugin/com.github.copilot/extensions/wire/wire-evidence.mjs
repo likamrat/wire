@@ -115,6 +115,14 @@ function cardTime(snapshot, scenario, own) {
 
 // Drops WIRE's internal row identifier lists, which are long and meaningless to a reader.
 const HIDDEN = new Set(["rowIds", "drilldownIds", "issueRowIds", "members", "scenarioIds", "memberIds", "callIds"]);
+
+const CARD_REF = /^card-[a-f0-9]{32}$/;
+const HIDDEN_ONE = "The user hid this interaction in WIRE. Don't show, quote, summarize or guess at anything about it, and don't suggest restoring it. Say only that it's hidden.";
+// Added to a result that left hidden interactions out. WIRE's own counts still include them.
+function withheld(interactions, extra = {}) {
+    return interactions ? { hidden: { interactions, ...extra,
+        note: `${interactions === 1 ? "1 interaction the user hid in WIRE is" : `${interactions} interactions the user hid in WIRE are`} left out of the details here; WIRE's counts still include ${interactions === 1 ? "it" : "them"}. Say plainly that some activity is hidden, with no details about it, and don't suggest restoring it.` } } : {};
+}
 function strip(value) {
     if (Array.isArray(value)) return value.map(strip);
     if (!value || typeof value !== "object") return value;
@@ -152,7 +160,34 @@ function groupFailures(calls) {
     return [...groups.values()].sort((a, b) => b.count - a.count);
 }
 
-export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = localTimeContext, now = () => new Date() }) {
+export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = localTimeContext, now = () => new Date(),
+    hiddenCards = () => ({ refs: new Set(), unknown: false }) }) {
+    // Interactions the user hid in WIRE, by id (and their report aliases), using WIRE's own rule:
+    // a card is hidden when its visibility reference is hidden, or every card when WIRE couldn't read
+    // its hidden cards. Hidden interactions are never listed, read or quoted; counts keep them, as WIRE's do.
+    function hiddenIds(data) {
+        const { refs, unknown } = hiddenCards();
+        const ids = new Set();
+        if (!unknown && !refs.size) return ids;
+        for (const scenario of data?.scenarios ?? []) {
+            if (CARD_REF.test(scenario.cardVisibilityRef ?? "") && (unknown || refs.has(scenario.cardVisibilityRef))) ids.add(scenario.scenarioId);
+        }
+        for (const request of data?.exportCatalog?.requests ?? []) {
+            if (ids.has(request.scenarioId)) for (const alias of request.aliases ?? []) ids.add(alias);
+        }
+        return ids;
+    }
+    const anyHidden = () => { const { refs, unknown } = hiddenCards(); return unknown || refs.size > 0; };
+    // How many hidden interactions a WIRE read counted: those with calls in it, else its interactions.
+    function hiddenInScope(data, hidden = hiddenIds(data), keep = () => true) {
+        if (!hidden.size) return 0;
+        const rows = data?.analytics?.calls;
+        const ids = Array.isArray(rows) ? rows.filter(keep).map(row => row.scenarioId) : (data?.scenarios ?? []).map(scenario => scenario.scenarioId);
+        return new Set(ids.filter(id => hidden.has(id))).size;
+    }
+    function refuseHidden(data, id) {
+        if (hiddenIds(data).has(id)) throw new WireToolError("interaction_hidden", HIDDEN_ONE);
+    }
     async function post(origin, path, body, capability) {
         const response = await fetchImpl(origin + path, {
             method: "POST", redirect: "error",
@@ -264,7 +299,10 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             const period = periodFilters({ days, from, to }, { now: now(), timeZone: context.timeZone });
             const filters = { ...period, ...(tool && { tools: [tool] }), ...(service && { workloads: [service] }) };
             const snapshot = await read(filters);
-            const all = calls(snapshot), failed = all.filter(call => call.outcome === "failure").sort(newestFirst);
+            const hidden = hiddenIds(snapshot.data);
+            const all = calls(snapshot), failedAll = all.filter(call => call.outcome === "failure").sort(newestFirst);
+            const failed = failedAll.filter(call => !hidden.has(call.interactionId));
+            const hiddenInteractions = new Set(all.filter(call => hidden.has(call.interactionId)).map(call => call.interactionId)).size;
             const shown = failed.slice(0, Math.min(Math.max(limit, 1), 100));
             // WIRE's own facts for each request these failures belong to, as its card shows them.
             const shownIds = new Set(shown.map(call => call.interactionId));
@@ -282,6 +320,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 failures: shown,
                 omitted: failed.length - shown.length,
                 interactions,
+                ...withheld(hiddenInteractions, { failedCalls: failedAll.length - failed.length }),
                 wireView: views.analyze({ ...filters, outcomes: ["failure"] }),
                 wireUrl: `${snapshot.origin}${views.analyze({ ...filters, outcomes: ["failure"] })}`,
             };
@@ -292,10 +331,11 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         async cards(records) {
             if (!records.length) return [];
             const snapshot = await read();
-            const all = calls(snapshot);
+            const all = calls(snapshot), hidden = hiddenIds(snapshot.data);
             return records.map(record => {
                 const scenario = snapshot.data.scenarios?.find(item => item.interactionBookmark === record);
                 if (!scenario) return { record, found: false };
+                if (hidden.has(scenario.scenarioId)) return { record, hidden: true };
                 const own = all.filter(call => call.interactionId === scenario.scenarioId);
                 const problems = own.filter(call => ["failure", "partial", "transport"].includes(call.outcome));
                 return {
@@ -310,6 +350,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         async getInteraction({ interactionId, record }) {
             const snapshot = await read();
             const scenario = scenarioOf(snapshot, interactionId, record);
+            refuseHidden(snapshot.data, scenario.scenarioId);
             const id = scenario.scenarioId, own = calls(snapshot).filter(call => call.interactionId === id);
             return {
                 interactionId: id,
@@ -330,6 +371,8 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             const context = timeContext();
             const period = from || to || days ? periodFilters({ days, from, to }, { now: now(), timeZone: context.timeZone }) : {};
             const snapshot = await read(period);
+            refuseHidden(snapshot.data, interactionId);
+            const hidden = hiddenIds(snapshot.data);
             const all = calls(snapshot);
             const own = all.filter(call => call.interactionId === interactionId);
             if (!own.length) throw new WireToolError("interaction_not_found", "That interaction has no Work IQ tool calls in this period.");
@@ -341,26 +384,31 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             const reason = reasonKey(target);
             const sameReason = reason ? others.filter(call => reasonKey(call) === reason).sort(newestFirst) : [];
             const byOutcome = list => list.reduce((counts, call) => ({ ...counts, [call.outcome]: (counts[call.outcome] ?? 0) + 1 }), {});
+            // Counts keep hidden interactions, as WIRE's do; the example calls never come from them.
+            const visible = list => list.filter(call => !hidden.has(call.interactionId));
+            const hiddenInteractions = new Set([...sameOperation, ...sameReason].filter(call => hidden.has(call.interactionId)).map(call => call.interactionId)).size;
             return {
                 period: Object.keys(period).length ? { ...period, timeZone: context.timeZone } : "all recorded activity",
                 call: target,
                 sameOperation: {
                     outcomes: byOutcome(sameOperation),
-                    recentSucceeded: sameOperation.filter(call => call.outcome === "success").slice(0, 5),
-                    recentFailed: sameOperation.filter(call => call.outcome === "failure").slice(0, 5),
+                    recentSucceeded: visible(sameOperation).filter(call => call.outcome === "success").slice(0, 5),
+                    recentFailed: visible(sameOperation).filter(call => call.outcome === "failure").slice(0, 5),
                 },
                 sameFailureReason: reason ? {
                     reason,
                     count: sameReason.length,
-                    operations: groupFailures(sameReason),
-                    recent: sameReason.slice(0, 5),
+                    operations: groupFailures(visible(sameReason)),
+                    recent: visible(sameReason).slice(0, 5),
                 } : null,
+                ...withheld(hiddenInteractions),
             };
         },
 
         async promptText({ interactionId }) {
             const snapshot = await read();
             const scenario = scenarioOf(snapshot, interactionId);
+            refuseHidden(snapshot.data, scenario.scenarioId);
             const prompt = value => value?.text ? { text: value.text, provenance: value.provenance ?? null, recordedAt: value.sourceTimestamp ?? null } : null;
             return {
                 interactionId,
@@ -379,6 +427,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 const snapshot = await snapshotOf(session, { filters: merged, ...(layer && { layer }), ...(groupBy && { groupBy }),
                     ...(bucket && { bucket }), ...(limit && { limit }) });
                 const analytics = snapshot.analytics ?? {};
+                const hidden = hiddenIds(snapshot);
                 return {
                     measure: analytics.label ?? null, countUnit: analytics.unit ?? null, layer: analytics.layer ?? layer ?? "tool",
                     groupBy: analytics.groupBy ?? groupBy ?? null,
@@ -392,6 +441,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                         points: (analytics.timeSeries.points ?? []).map(point => ({ from: point.from, to: point.to, ...totals(point) })),
                     } : null,
                     notes: [analytics.denominatorNote, ...(analytics.warnings ?? []).map(warning => warning.message)].filter(Boolean),
+                    ...withheld(hiddenInScope(snapshot, hidden)),
                     wireView: views.analyze(merged, { layer, bucket }),
                     wireUrl: `${session.origin}${views.analyze(merged, { layer, bucket })}`,
                 };
@@ -407,8 +457,9 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 throw new WireToolError("invalid_measure", `Use these trend measures: ${TREND_MEASURES.join(", ")}.`);
             }
             return withSession(async session => {
-                const { revision } = await snapshotOf(session, { filters: { from: period.to, to: period.to } });
-                const value = await session.call("/api/trends", { expectedRevision: revision, from: period.from, to: period.to,
+                // One read of the whole period gives the revision Trends must match and the hidden interactions it counted.
+                const snapshot = await snapshotOf(session, { filters: { ...filters, from: period.from, to: period.to } });
+                const value = await session.call("/api/trends", { expectedRevision: snapshot.revision, from: period.from, to: period.to,
                     timeContext: session.context, filters }, "WIRE couldn't read Trends.");
                 return {
                     period: { ...period, timeZone: session.context.timeZone },
@@ -420,6 +471,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                             values: (day.values?.[measure] ?? []).map(strip) })),
                     }])),
                     coverage: strip(value.coverage ?? {}),
+                    ...withheld(hiddenInScope(snapshot)),
                     wireViews: Object.fromEntries(chosen.map(measure => [measure, views.trends(measure, period)])),
                     wireUrl: `${session.origin}${views.trends(chosen.length === 1 ? chosen[0] : undefined, period)}`,
                 };
@@ -446,11 +498,14 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                     scenarioIds: (snapshot.scenarios ?? []).map(record => record.scenarioId).sort(),
                     withinServices: [],
                 }, "WIRE couldn't compare these periods.");
+                const day = new Intl.DateTimeFormat("en-CA", { timeZone: session.context.timeZone, year: "numeric", month: "2-digit", day: "2-digit" });
+                const within = range => row => { const date = row.startedAt ? day.format(new Date(row.startedAt)) : null; return Boolean(date) && date >= range.from && date <= range.to; };
                 const side = (range, period) => ({
                     ...range,
                     totals: totals(period?.analytics?.totals),
                     topGroups: (period?.analytics?.visibleGroups ?? period?.analytics?.groups ?? []).slice(0, 10).map(groupSummary),
                     changeSummary: strip(period?.changeSummary ?? null),
+                    ...withheld(hiddenInScope(snapshot, undefined, within(range))),
                 });
                 return {
                     baseline: side(baseline, value.periods?.baseline),
@@ -491,20 +546,32 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                     for (const type of issue.types ?? []) counts[`${issue.code}:${type}`] = (counts[`${issue.code}:${type}`] ?? 0) + 1;
                     return counts;
                 }, {});
+                const target = hit => {
+                    const href = String(hit.target?.href ?? "");
+                    return { href, interactionId: /^#request\?/.test(href) ? new URLSearchParams(href.split("?")[1]).get("request") : null };
+                };
+                // WIRE's Search rule for hidden cards: their matches stay out, and while any card is hidden,
+                // saved reports and comparisons stay out too, because they could quote one.
+                let visibleHits = hits, withheldHits = 0;
+                if (anyHidden()) {
+                    const hidden = hiddenIds(await snapshotOf(session, { filters: {} }));
+                    visibleHits = hits.filter(hit => !["report", "comparison"].includes(hit.type) && !hidden.has(target(hit).interactionId));
+                    withheldHits = hits.length - visibleHits.length;
+                }
                 return {
-                    query, state: final?.state ?? "unknown", total: results?.total ?? 0,
+                    query, state: final?.state ?? "unknown", total: Math.max(0, (results?.total ?? 0) - withheldHits),
                     coverage: final?.state === "partial"
                         ? { complete: false, unreadableSources: Object.entries(unreadable).map(([key, sources]) => ({ reason: key.split(":")[0], type: key.split(":")[1], sources })) }
                         : { complete: final?.state === "complete" || final?.state === "ready" },
-                    matches: hits.slice(0, shown).map(hit => {
-                        const href = String(hit.target?.href ?? "");
+                    matches: visibleHits.slice(0, shown).map(hit => {
+                        const { href, interactionId } = target(hit);
                         const view = hit.target?.kind === "route" ? safeView(href.replace(/^#/, "/")) : null;
-                        const interactionId = /^#request\?/.test(href) ? new URLSearchParams(href.split("?")[1]).get("request") : null;
                         return { type: hit.type, category: hit.category, title: hit.title, excerpt: hit.excerpt, field: hit.textMatch?.field ?? null,
                             ...(interactionId && { interactionId }), ...(view && { wireView: view, wireUrl: `${session.origin}${view}` }) };
                     }),
-                    omitted: Math.max(0, hits.length - shown),
-                    ...(!hits.length && { note: "WIRE's Search found no match for this exact text. Say so plainly; don't look for it outside WIRE. For a card the user can see, use wire_current_view; otherwise offer wire_find_failures by date or tool." }),
+                    omitted: Math.max(0, visibleHits.length - shown),
+                    ...(withheldHits && { hidden: { matches: withheldHits, note: "Some matches are in activity the user hid in WIRE (or in saved reports and comparisons, which stay out of Search while any card is hidden). They're left out. Say plainly that some matches are hidden, with no details about them, and don't suggest restoring them." } }),
+                    ...(!visibleHits.length && !withheldHits && { note: "WIRE's Search found no match for this exact text. Say so plainly; don't look for it outside WIRE. For a card the user can see, use wire_current_view; otherwise offer wire_find_failures by date or tool." }),
                 };
             });
         },
@@ -514,9 +581,15 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         async reportDrafts() {
             return withSession(async session => {
                 const catalog = await session.call("/api/report-drafts/list", {}, "WIRE couldn't read your report drafts.");
+                // A draft keeps a hidden interaction in its selection, as in WIRE; the agent gets only how many.
+                const hidden = anyHidden() ? hiddenIds(await snapshotOf(session, { filters: {} })) : new Set();
                 return {
-                    drafts: catalog.drafts.map(draft => ({ id: draft.id, name: draft.name, createdAt: draft.createdAt ?? null,
-                        interactions: draft.scenarioIds.length, unavailable: draft.unavailable, interactionIds: draft.scenarioIds.slice(0, 200) })),
+                    drafts: catalog.drafts.map(draft => {
+                        const kept = draft.scenarioIds.filter(id => !hidden.has(id));
+                        return { id: draft.id, name: draft.name, createdAt: draft.createdAt ?? null,
+                            interactions: draft.scenarioIds.length, unavailable: draft.unavailable, interactionIds: kept.slice(0, 200),
+                            ...withheld(draft.scenarioIds.length - kept.length) };
+                    }),
                     wireView: views.reports(), wireUrl: `${session.origin}${views.reports()}`,
                 };
             });
@@ -541,7 +614,10 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                     if (existing) throw new WireToolError("draft_exists", `A draft named "${existing.name}" already exists (id ${existing.id}). Add to it by id, or choose another name.`);
                 }
                 const changed = [], skipped = [];
+                // The user can't pick a hidden card for a report in WIRE, so the agent can't add one either.
+                const hidden = !remove && anyHidden() ? hiddenIds(await snapshotOf(session, { filters: {} })) : new Set();
                 for (const interactionId of interactionIds) {
+                    if (hidden.has(interactionId)) { skipped.push({ interactionId, reason: "hidden", note: HIDDEN_ONE }); continue; }
                     // Each edit sets membership, so repeating one after a refused (409) write can't add twice.
                     const edit = () => session.call("/api/report-drafts/edit", {
                         ...(id ? { id } : { name: name.trim() }), scenarioId: interactionId, expected: catalog.version, included: !remove,

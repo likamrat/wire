@@ -6,11 +6,13 @@ import { reportedView, views } from "./wire-views.mjs";
 const ROUTE = "For an issue, problem or error, load the wire-debug-failure skill; for activity questions, load wire-analyze.";
 const PAGE_NAMES = { analyze: "Analyze", trends: "Trends", compare: "Compare", reports: "Reports", request: "an interaction's calls", "collection-status": "Collection status" };
 
-export function createCurrentView({ evidence, findWire, now = () => new Date() }) {
+export function createCurrentView({ evidence, findWire, hiddenCards = null, now = () => new Date() }) {
     let current = null;
     return {
-        // A page report from the panel: its address, the reader's record, the cards on screen and the one last touched.
-        update(path, record, { cards = [], focused = null } = {}) {
+        // A page report from the panel: its address, the reader's record, the cards on screen, the one last touched,
+        // and the cards hidden in that WIRE (kept for every conversation, so the agent withholds them everywhere).
+        update(path, record, { cards = [], focused = null, hidden, hiddenUnknown = false } = {}) {
+            if (Array.isArray(hidden)) hiddenCards?.report({ hidden, hiddenUnknown });
             const reading = views.request(record);
             const view = reading ?? reportedView(path);
             if (!view) return;
@@ -29,7 +31,10 @@ export function createCurrentView({ evidence, findWire, now = () => new Date() }
             let cards;
             try { cards = await evidence.cards(records); }
             catch { return { ...result, cards: null, note: `WIRE couldn't read the cards on screen right now. ${ROUTE} Ask the user which card by its recorded date and time, or use wire_find_failures.` }; }
-            const found = cards.filter(card => card.found !== false);
+            const found = cards.filter(card => card.found !== false && !card.hidden);
+            if (current.focused && cards.some(card => card.record === current.focused && card.hidden)) {
+                return { ...result, cards: [], note: "The card the user has open or last clicked is hidden in WIRE. Say only that it's hidden: don't describe, quote or summarize it, and don't suggest restoring it." };
+            }
             const focused = found.find(card => card.record === current.focused) ?? null;
             const visible = found.filter(card => current.cards.includes(card.record));
             const withProblems = visible.filter(card => card.problems > 0);

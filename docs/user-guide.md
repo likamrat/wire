@@ -518,6 +518,10 @@ in **Hidden cards**, or **Restore all**.
 - While any card is hidden in a tab, saved reports and comparisons stay
   closed there and out of Search, because they could quote it. Drafts keep
   their selection, and files you've saved don't change.
+- Cards you hide in the WIRE panel in GitHub Copilot are hidden from the WIRE
+  agent too, in every chat: it won't show, quote or summarize them, and it says
+  only that some activity is hidden. Cards hidden in a browser tab stay
+  hidden in that browser only.
 
 ## Trends
 

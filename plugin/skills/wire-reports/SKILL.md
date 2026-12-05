@@ -9,7 +9,7 @@ You choose the interactions; WIRE prepares the report; the user saves it. You ca
 
 ## 1. Agree on what goes in
 
-Find the interactions with the other WIRE skills (failures, Analyze, Search). Show the list you intend to include: tool, operation, outcome and date, a few rows. Say how many there are.
+Find the interactions with the other WIRE skills (failures, Analyze, Search). Show the list you intend to include: tool, operation, outcome and date, a few rows. Say how many there are. Interactions the user hid in WIRE can't go into a report: leave them out without describing them, and say only that hidden activity isn't included.
 
 ## 2. Ask only what the user hasn't said
 
