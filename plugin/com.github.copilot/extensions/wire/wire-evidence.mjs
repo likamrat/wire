@@ -68,7 +68,8 @@ function failureDetail(call) {
 }
 
 // One tool call as WIRE counted it, joined to the failure evidence WIRE recorded for it.
-function projectCall(row, evidence, origin) {
+// `started` is the call's start in WIRE's time zone, so answers use the same clock as the card.
+function projectCall(row, evidence, origin, local = () => null) {
     const scenario = evidence.byId.get(row.scenarioId);
     const call = evidence.calls.get(`${row.scenarioId}\n${row.toolCallId}`);
     const result = call?.resultEvidence;
@@ -76,6 +77,7 @@ function projectCall(row, evidence, origin) {
         interactionId: row.scenarioId,
         toolCallId: row.toolCallId ?? null,
         startedAt: row.startedAt ?? null,
+        started: local(row.startedAt),
         durationMs: row.durationMs ?? null,
         tool: row.tool ?? null,
         operation: row.endpoint?.path ?? null,
@@ -240,7 +242,10 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
     }
     function calls(snapshot) {
         const evidence = index(snapshot.data.scenarios);
-        return (snapshot.data.analytics?.calls ?? []).map(row => projectCall(row, evidence, snapshot.origin));
+        const { timeZone, locale } = snapshot.context ?? {};
+        const format = new Intl.DateTimeFormat(locale, { timeZone, month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit" });
+        const local = value => value && !Number.isNaN(Date.parse(value)) ? format.format(new Date(value)) : null;
+        return (snapshot.data.analytics?.calls ?? []).map(row => projectCall(row, evidence, snapshot.origin, local));
     }
     function scenarioOf(snapshot, interactionId, record) {
         const scenario = snapshot.data.scenarios?.find(item => interactionId ? item.scenarioId === interactionId : item.interactionBookmark === record);
@@ -309,6 +314,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             return {
                 interactionId: id,
                 ...cardTime(snapshot, scenario, own),
+                timeZone: snapshot.context.timeZone,
                 capturedAt: scenario.capturedAt ?? null,
                 sourceHost: scenario.sourceHost ?? null,
                 evidenceLayer: scenario.evidenceLayer ?? null,

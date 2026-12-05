@@ -182,7 +182,7 @@ const FACTS = { version: 1, unit: "Work IQ tool calls", retainedFrom: "2026-09-0
         recurrence: { failed: 5, interactions: 3, toolCalls: 54, firstAt: "2026-11-10T00:17:30Z", lastAt: "2026-12-03T23:07:00Z" } }] };
 
 // A WIRE stand-in that records what the plugin asked for.
-async function fakeWire({ conflicts = 0 } = {}) {
+async function fakeWire({ conflicts = 0, timeZone = "UTC" } = {}) {
     const seen = [];
     const a = failedCall("s-1", "c-1", "2026-12-02T10:00:00Z", "No permission to access it.");
     const b = failedCall("s-2", "c-2", "2026-12-03T10:00:00Z", "No permission to access it.");
@@ -206,7 +206,7 @@ async function fakeWire({ conflicts = 0 } = {}) {
         }));
     });
     const evidence = createWireEvidence({ findWire: async () => ({ origin: server.origin }), now: () => new Date("2026-12-03T12:00:00Z"),
-        timeContext: () => ({ timeZone: "UTC", locale: "en-US" }) });
+        timeContext: () => ({ timeZone, locale: "en-US" }) });
     return { evidence, seen, close: server.close, origin: server.origin };
 }
 
@@ -236,6 +236,18 @@ test("WIRE agent tools report WIRE's counts and recorded reasons without prompt 
         assert.doesNotMatch(JSON.stringify(await wire.evidence.getInteraction({ interactionId: "s-1" })), /secret prompt/);
         assert.equal((await wire.evidence.promptText({ interactionId: "s-1" })).prompt.text, "secret prompt");
         await assert.rejects(wire.evidence.getInteraction({ interactionId: "missing" }), { code: "interaction_not_found" });
+    } finally {
+        await wire.close();
+    }
+});
+
+test("WIRE agent call times read on WIRE's clock, as the card shows them", async () => {
+    const wire = await fakeWire({ timeZone: "America/Los_Angeles" });
+    try {
+        const result = await wire.evidence.getInteraction({ interactionId: "s-2" });
+        assert.equal(result.timeZone, "America/Los_Angeles");
+        assert.equal(result.calls[0].startedAt, "2026-12-03T10:00:00Z", "the exact instant stays");
+        assert.match(result.calls[0].started, /^Dec 3, 2:00:00\sAM$/u, "not 10:00 UTC");
     } finally {
         await wire.close();
     }
