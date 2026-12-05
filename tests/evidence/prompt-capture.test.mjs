@@ -443,7 +443,7 @@ test("a later claim naming a different origin withdraws direct linkage from the 
         const page = await browser.newPage();
         await page.goto(runtime.url);
         for (const record of after.evidence) {
-            await page.locator(`[data-view-key="request:${record.scenarioId}"] .request-card-open`).click();
+            await page.locator(`[data-view-key="request:${record.scenarioId}"] .card-glance-open`).press("Enter");
             const reader = page.locator("#contextSidebar");
             await reader.locator(".reader-section-jumps").getByRole("button", { name: "Source", exact: true }).click();
             await expect(reader.locator(`[data-context-group="${record.scenarioId}"] .reader-record-limits p`).first()).toHaveText(expected);

@@ -218,7 +218,7 @@ test("a tampered saved copy refuses opening and leaves an explicit search retry"
 
 test("partial searchable coverage blocks only current-view reports, preserving hidden Selected and All", { timeout: 30000 }, async t => {
     const { page } = await setup(t, { reply: false });
-    await page.locator("#activityList .request-card-open").nth(1).click();
+    await page.locator("#activityList .card-glance-open").nth(1).press("Enter");
     await page.locator("#requestReportToggle").click();
     await page.locator("#closeContextSidebar").click();
     await page.locator("#wireSearch").fill("PHYS");
@@ -351,7 +351,7 @@ test("correction: page-two cross-layer action Back retains result page and focus
 
 test("scope is explicit, selection is retained, themes and narrow text remain usable", { timeout: 60000 }, async t => {
     const { page, errors } = await setup(t);
-    await page.locator('[data-view-key="request:search-0"] .request-card-open').click();
+    await page.locator('[data-view-key="request:search-0"] .card-glance-open').press("Enter");
     await page.locator("#requestReportToggle").click();
     await page.locator("#closeContextSidebar").click();
     await page.locator("#wireSearch").fill("PHYS");
@@ -362,7 +362,7 @@ test("scope is explicit, selection is retained, themes and narrow text remain us
     await expect(page.locator("#homeView")).toBeVisible();
     await expect(page.locator("#activityCount")).toHaveText("1");
     await expect(page.locator("#activityList .request-row")).toHaveCount(1);
-    await page.locator('[data-view-key="request:search-0"] .request-card-open').click();
+    await page.locator('[data-view-key="request:search-0"] .card-glance-open').press("Enter");
     await expect(page.locator("#requestReportToggle")).toHaveText("Remove from report");
     await page.locator("#closeContextSidebar").click();
     const changedScope = page.waitForResponse(response => response.url().endsWith("/api/snapshot"));
@@ -374,7 +374,7 @@ test("scope is explicit, selection is retained, themes and narrow text remain us
     await openSearchFilters(page);
     await page.locator("#wireSearchClear").click();
     await expect(page.locator("#activityCount")).toHaveText("3");
-    await page.locator('[data-view-key="request:search-0"] .request-card-open').click();
+    await page.locator('[data-view-key="request:search-0"] .card-glance-open').press("Enter");
     await expect(page.locator("#requestReportToggle")).toHaveText("Remove from report");
     await page.locator("#closeContextSidebar").click();
     await page.locator("#wireSearch").fill("Theme");

@@ -139,7 +139,7 @@ for (const statusFailure of [false, true]) test(`Copilot-only explicit Refresh a
     });
     await page.goto(url);
     await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
-    await expect(page.locator("#activityList .request-card-open")).toContainText(/no result recorded/i);
+    await expect(page.locator("#activityList .card-glance-outcome")).toContainText(/no result recorded/i);
     await navigateMain(page, "reports");
     await page.locator("#reportCustomSetup").click();
     await page.getByRole("radio", { name: /Leave out prompts and replies/ }).check();
@@ -177,10 +177,10 @@ for (const statusFailure of [false, true]) test(`Copilot-only explicit Refresh a
         assert.equal(Object.hasOwn(currentStatus, "microsoft"), false);
     }
     await navigateMain(page, "analyze");
-    const card = page.locator("#activityList .request-card-open");
-    await expect(card).toContainText(/failed/i);
-    await expect(card).not.toContainText(/no result recorded/i);
-    await card.click();
+    const card = page.locator("#activityList .card-glance");
+    await expect(card.locator(".card-glance-outcome")).toContainText(/failed/i);
+    await expect(card.locator(".card-glance-outcome")).not.toContainText(/no result recorded/i);
+    await card.locator(".card-glance-open").press("Enter");
     const call = page.locator('[data-tool-call-id="late-call"]');
     if (await call.locator(".reader-call-toggle").getAttribute("aria-expanded") !== "true") {
         await call.locator(".reader-call-toggle").click();
@@ -547,7 +547,7 @@ for (const repliesEnabled of [false, true]) test(`Copilot-only ordinary app pres
         await expect(page.locator("#sourceFilter-control")).toBeHidden();
         await capture("filters");
         await closeAnalyzeFilters(page);
-        await page.locator("#activityList .request-card-open").click();
+        await page.locator("#activityList .card-glance-open").press("Enter");
         await expect(page.locator("#requestContent")).toContainText("Ordinary seed request.");
         await capture("reader");
         await page.locator("#closeContextSidebar").click();

@@ -54,10 +54,10 @@ test("retained timeout cause stays with its tool across reader, new files, saved
     });
     await page.goto(runtime.url + "#analyze");
     await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
-    const card = page.locator("#activityList article").filter({ hasText: "invented timeout request" }).locator(".request-card-open");
-    await expect(card).toHaveText("1 tool call failed");
-    await expect(card).not.toContainText("The tool did not respond in time");
-    await card.click();
+    const row = page.locator("#activityList article").filter({ hasText: "invented timeout request" });
+    await expect(row.locator(".card-glance-outcome .card-outcome")).toHaveText("1 tool call failed");
+    await expect(row).not.toContainText("The tool did not respond in time");
+    await row.locator(".card-glance-open").press("Enter");
     const call = page.locator('[data-tool-call-id="timeout-call"]');
     await expect(call).toContainText("workiq-retrieve");
     await expect(call.locator(".call-duration")).toHaveAttribute("value", "180024");
@@ -67,9 +67,9 @@ test("retained timeout cause stays with its tool across reader, new files, saved
     await expect(call).toContainText("allowed waiting interval");
     await page.locator("#closeContextSidebar").click();
     for (const [name, outcome] of [["slow-completed", "success"], ["missing-completion", "unknown"]]) {
-        const control = page.locator("#activityList article").filter({ hasText: `invented ${name} request` }).locator(".request-card-open");
-        if (outcome === "success") await expect(control).toContainText("1 tool call completed");
-        else await expect(control.locator("xpath=ancestor::article[1]")).toContainText(/no result recorded/i);
+        const control = page.locator("#activityList article").filter({ hasText: `invented ${name} request` });
+        if (outcome === "success") await expect(control.locator(".card-glance-outcome")).toHaveText("1 tool call completed");
+        else await expect(control.locator(".card-glance-outcome")).toContainText(/no result recorded/i);
         await expect(control).not.toContainText(/timed out|did not respond in time|MCP -32001/);
     }
     await navigateMain(page, "reports");

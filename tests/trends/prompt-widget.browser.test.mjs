@@ -119,7 +119,7 @@ test("a disputed canonical origin is a WIRE problem through filters and the actu
         const card = await revealCard(page, index);
         await expect(card.locator(".request-card-author")).toHaveText("Prompt");
         await expect(card.locator(".problem-message")).toContainText("WIRE couldn't read who sent this prompt.");
-        await card.locator(".request-card-open").click();
+        await card.locator(".card-glance-open").press("Enter");
         await expect(page.locator("#contextSidebar")).toBeVisible();
         await expect(page.locator("#contextSidebar [data-prompt-actor=unknown]:not(.visually-hidden)")).toHaveText("Prompt");
         await page.locator("#closeContextSidebar").click();
@@ -148,7 +148,7 @@ test("retained origin causes reach the reader without changing author shares or 
         await page.setViewportSize({ width, height: 1100 });
         const card = await revealCard(page, index);
         await expect(card.getByText(reason, { exact: true })).toBeVisible();
-        await card.locator(".request-card-open").click();
+        await card.locator(".card-glance-open").press("Enter");
         await expect(page.locator("#contextSidebar")).toBeVisible();
         await expect(page.locator("#contextSidebar .reader-sender-problem .problem-message-detail")).toContainText(reason);
         const firstCall = page.locator("#contextSidebar .reader-call-toggle").first();
@@ -165,7 +165,7 @@ test("retained origin causes reach the reader without changing author shares or 
 
 test("a direct link for one call does not verify the sender or the other calls in the group", async t => {
     const { page } = await setup(t, { mixedLinks: true });
-    await (await revealCard(page, 2)).locator(".request-card-open").click();
+    await (await revealCard(page, 2)).locator(".card-glance-open").press("Enter");
     const reader = page.locator("#contextSidebar");
     await reader.locator(".reader-section-jumps").getByRole("button", { name: "Source", exact: true }).click();
     await expect(reader.locator(".reader-record-limits").first()).toContainText("Copilot linked 1 of 3 tool calls directly to the prompt.");
@@ -178,12 +178,12 @@ test("ordinary Analyze shows complete prompt origins through filters, paging, gu
     const { page, widget } = await setup(t), evidence = [];
     await expect(widget).toHaveAccessibleName("Prompt authors");
     evidence.push({ state: "all", rows: await exact(page, widget, [6, 6, 6], 36) });
-    await expect(page.locator("#activityList .request-card-open")).toHaveCount(8);
+    await expect(page.locator("#activityList .card-glance-open")).toHaveCount(8);
     await page.locator('#activityView [data-page-direction="1"]').click();
-    await expect(page.locator("#activityList .request-card-open")).toHaveCount(8);
+    await expect(page.locator("#activityList .card-glance-open")).toHaveCount(8);
     await exact(page, widget, [6, 6, 6], 36);
     await page.locator('#activityView [data-page-direction="1"]').click();
-    await expect(page.locator("#activityList .request-card-open")).toHaveCount(2);
+    await expect(page.locator("#activityList .card-glance-open")).toHaveCount(2);
     await exact(page, widget, [6, 6, 6], 36);
     await selectActivityOption(page, "dateFilter", "day");
     await exact(page, widget, [1, 1, 1], 6);
@@ -263,7 +263,7 @@ test("ordinary Analyze shows complete prompt origins through filters, paging, gu
     await page.setViewportSize({ width: 1440, height: 1100 });
     await page.evaluate(() => { document.documentElement.style.fontSize = ""; });
     await chooseTheme(page, "light");
-    await page.locator("#activityList .request-card-open").first().click();
+    await page.locator("#activityList .card-glance-open").first().press("Enter");
     await expect(page.locator("#contextSidebar")).toBeVisible();
     await capture(page, "reader-light");
     await page.locator("#closeContextSidebar").click();

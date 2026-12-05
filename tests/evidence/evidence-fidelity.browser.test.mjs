@@ -43,15 +43,16 @@ test("cards, reader and author filters explain fresh and retained failures witho
     for (const [index, actor] of ["user", "agent", "unknown"].entries()) {
         // Copilot recorded no agent marker for the sourceless message, so a person sent it.
         await expect(card(records[index].scenarioId)).toContainText({ user: "Human prompt", agent: "Agent prompt", unknown: "Human prompt" }[actor]);
-        await expect(card(records[index].scenarioId)).toContainText(reason);
+        // The row states the outcome; its reason is read in the reader below, for every record.
+        await expect(card(records[index].scenarioId).locator(".card-glance-outcome .card-outcome")).toHaveText("1 tool call failed");
     }
-    await expect(card("invented-legacy")).toContainText("The tool reported HTTP 503 (Service unavailable). No further error details are retained.");
+    await expect(card("invented-legacy").locator(".card-glance-outcome .card-outcome")).toHaveText("1 tool call failed");
     await expect(card("invented-legacy").locator(".request-card-author")).toHaveText("Prompt");
     await expect(card("invented-legacy")).toContainText("WIRE couldn't read who sent this prompt.");
     await expect(page.locator("#activityList")).not.toContainText("Sender unclear");
     for (const theme of ["light", "dark"]) {
         await chooseTheme(page, theme);
-        await card(records[0].scenarioId).locator(".request-card-open").click();
+        await card(records[0].scenarioId).locator(".card-glance-open").press("Enter");
         await page.waitForFunction(() => !document.querySelector("#contextSidebar").getAnimations().length);
         const reader = page.locator("#requestContent");
         await expect(reader).toContainText("Human prompt");
@@ -71,7 +72,7 @@ test("cards, reader and author filters explain fresh and retained failures witho
         [records[1].scenarioId, "Agent prompt", reason],
         [records[2].scenarioId, "Human prompt", reason],
     ]) {
-        await card(id).locator(".request-card-open").click();
+        await card(id).locator(".card-glance-open").press("Enter");
         await page.waitForFunction(() => !document.querySelector("#contextSidebar").getAnimations().length);
         await expect(page.locator("#requestContent")).toContainText(label);
         await expect(page.locator("#requestContent")).toContainText(expectedReason);
@@ -81,11 +82,11 @@ test("cards, reader and author filters explain fresh and retained failures witho
     }
     await selectActivityOption(page, "promptAuthorFilter", ["user"]);
     await closeAnalyzeFilters(page);
-    await expect(page.locator(".request-card-open")).toHaveCount(2);
+    await expect(page.locator("#activityList .card-glance-open")).toHaveCount(2);
     await expect(card(records[0].scenarioId)).toBeVisible();
     await expect(card(records[2].scenarioId)).toBeVisible();
     await page.setViewportSize({ width: 390, height: 900 });
-    await card(records[0].scenarioId).locator(".request-card-open").click();
+    await card(records[0].scenarioId).locator(".card-glance-open").press("Enter");
     await page.waitForFunction(() => !document.querySelector("#contextSidebar").getAnimations().length);
     await expect(page.locator("#requestContent")).toContainText(reason);
     assert.ok(await page.locator("#contextSidebarBody").evaluate(node => node.scrollWidth <= node.clientWidth + 1));

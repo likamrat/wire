@@ -123,7 +123,9 @@ test("one minimal card opens the full log with private input owned by its exact 
 test("filtered homepage failure entry is gesture-only and does not override explicit targets or Back", async t => {
     const { page, runtime } = await setup(t);
     await page.goto(runtime.url + "#analyze?tool=workiq-fetch&result=failure"); await ready(page);
-    const card = page.getByRole("link", { name: "1 tool call failed", exact: true });
+    const row = page.locator("#activityList .card-glance");
+    await expect(row.locator(".card-glance-outcome .card-outcome")).toHaveText("1 tool call failed");
+    const card = row.getByRole("link", { name: /^Open interaction: .*\. Opens on its failed call$/ });
     await card.focus();
     const origin = (await card.boundingBox()).y;
     await page.keyboard.press("Enter"); await settled(page);
@@ -141,7 +143,7 @@ test("filtered homepage failure entry is gesture-only and does not override expl
     await expect(page.locator("#selectedCall")).toBeFocused();
     await expect(page.locator("#selectedCall")).toContainText("PRIVATE_CALL_ARGUMENT_1");
     await page.goto(runtime.url); await ready(page);
-    await page.locator(".request-card-open").click(); await settled(page);
+    await page.locator(".card-glance-open").press("Enter"); await settled(page);
     await page.reload(); await ready(page); await settled(page);
     await expect(page.locator("#message")).toContainText("This page was reloaded, so WIRE didn't bring back your Search, chat filter");
     await expect(page.locator("#contextSidebar")).not.toBeVisible();
@@ -172,8 +174,10 @@ test("Back returns to the panel link and Forward restores manual reading in the 
 
 test("the failure link opens the new failed call after the same interaction changes", async t => {
     const record = activityRecord(26), app = await setup(t, record), { page, context } = app;
-    const card = page.getByRole("link", { name: "1 tool call failed", exact: true }), body = page.locator("#contextSidebarBody");
-    await card.click(); await settled(page);
+    const row = page.locator("#activityList .card-glance");
+    const card = row.getByRole("link", { name: /^Open interaction: .*\. Opens on its failed call$/ }), body = page.locator("#contextSidebarBody");
+    await expect(row.locator(".card-glance-outcome .card-outcome")).toHaveText("1 of 26 tool calls failed");
+    await card.press("Enter"); await settled(page);
     await expect(page.locator('[data-tool-call-id="activity-26"]')).toBeFocused();
     const initial = await body.evaluate(node => node.scrollTop);
     await body.hover(); await page.mouse.wheel(0, -320);
@@ -189,7 +193,8 @@ test("the failure link opens the new failed call after the same interaction chan
     await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
     await expect.poll(() => app.snapshot()?.revision).toBeGreaterThan(original.revision);
     await ready(page);
-    await card.click(); await settled(page);
+    await expect(row.locator(".card-glance-outcome .card-outcome")).toHaveText("1 of 26 tool calls failed");
+    await card.press("Enter"); await settled(page);
     const target = page.locator('[data-tool-call-id="activity-1"]');
     await expect(target).toBeFocused(); await expect(target).toBeInViewport();
     await expect(target).toContainText("Access was denied");
@@ -199,23 +204,23 @@ test("the failure link opens the new failed call after the same interaction chan
 
 test("changing the applied outcome dismisses private detail and preserves reading without a new outside-failure target", async t => {
     const { page } = await setup(t);
-    await page.locator(".request-card-open").click(); await settled(page);
+    await page.locator(".card-glance-open").press("Enter"); await settled(page);
     await page.locator('[data-tool-call-id="activity-3"] .reader-call-toggle').click();
     await selectActivityOption(page, "outcomeFilter", "success"); await ready(page); await settled(page);
     await expect(page.locator("#contextSidebar")).not.toBeVisible();
     await expect(page.locator("#requestContent")).not.toContainText("PRIVATE_CALL_ARGUMENT");
-    await expect(page.locator(".request-card-count")).toHaveText("4 of 6 Work IQ tool calls match this view");
-    await expect(page.getByRole("link", { name: "4 tool calls completed", exact: true })).toBeVisible();
-    await expect(page.locator(".activity-card [data-outcome=failure]")).toHaveCount(0);
+    // The row states the matching outcome; the reader's scope line below gives the "4 of 6" match.
+    await expect(page.locator("#activityList .card-glance-outcome .card-outcome")).toHaveText("4 tool calls completed");
+    await expect(page.locator(".activity-card .card-failure")).toHaveCount(0);
     await closeAnalyzeFilters(page);
-    await page.locator(".request-card-open").click(); await settled(page);
-    await expect(page.locator('[data-tool-call-id="activity-3"]')).toHaveCount(0);
+    await page.locator(".card-glance-open").press("Enter"); await settled(page);
+    // A clean row opens the whole interaction; the failed call outside this view is not the entry target.
     await expect(page.locator('[data-reader-section="activity"] .reader-section-heading')).toBeFocused();
-    await expect(page.locator("#requestContent .reader-call-row")).toHaveCount(4);
-    await page.getByRole("link", { name: "Show full activity" }).click();
+    await expect(page.locator("#requestContent .reader-call-row")).toHaveCount(6);
+    await expect(page.getByRole("link", { name: "Show full activity" })).toHaveCount(0);
     await expect(page.locator('[data-tool-call-id="activity-3"] .reader-call-toggle')).toHaveAttribute("aria-expanded", "false");
     await expect(page.locator("#requestContent")).not.toContainText("PRIVATE_CALL_ARGUMENT_3");
-    await expect(page.locator(".reader-scope")).toContainText("4 of 6");
+    await expect(page.locator(".reader-scope:not(.reader-failure-run)")).toContainText("4 of 6 Work IQ tool calls match the current view");
     await expect(page.locator('[data-tool-call-id="activity-3"]>.action-context')).toHaveText("Outside current view");
     await capture(page, "filtered-success-full-context");
 });
@@ -357,7 +362,7 @@ test("late entry retains labelled per-call timing, identity and exact target wit
         await chooseTheme(page, theme);
         await page.setViewportSize({ width, height: 1000 });
         await page.evaluate(scale => document.documentElement.style.fontSize = `${scale * 100}%`, scale);
-        await page.getByRole("link", { name: "1 tool call failed", exact: true }).click(); await settled(page);
+        await page.locator("#activityList .card-glance").getByRole("link", { name: /^Open interaction: .*\. Opens on its failed call$/ }).press("Enter"); await settled(page);
         const target = page.locator('[data-tool-call-id="activity-26"]');
         await expect(target).toBeFocused();
         await expect(page.locator("#contextSidebar")).toHaveAccessibleName("Interaction");
@@ -417,9 +422,9 @@ test("a success with missing service evidence, partial result and missing prompt
             if (outcome === "unknown") record.userPrompt = { text: null, status: "unavailable",
                 authorship: { actor: "unknown", basis: "missing-source" } };
             const { page } = await setup(t, record);
-            await expect(page.locator(".activity-card .card-orientation")).toHaveText(cardLabel);
+            await expect(page.locator(".activity-card .card-glance-outcome")).toHaveText(cardLabel);
             if (outcome === "unknown") await expect(page.locator(".request-card-prompt")).toContainText("Prompt text unavailable");
-            await page.locator(".request-card-open").click(); await settled(page);
+            await page.locator(".card-glance-open").press("Enter"); await settled(page);
             await expect(page.locator('[data-reader-section="activity"] .reader-section-heading')).toBeFocused();
             await expect(page.locator(".reader-call-services")).toContainText("Asked Copilot");
             await expect(page.locator(".call-heading [data-outcome=failure]")).toHaveCount(0);
@@ -434,13 +439,16 @@ test("the whole interaction continues through report reading and returns with sc
     const { page, runtime } = await setup(t, activityRecord(), { namedDraft: true });
     await chooseTheme(page, "dark");
     await page.goto(runtime.url + "#analyze?tool=workiq-fetch&result=failure"); await ready(page);
-    await expect(page.locator(".activity-card .card-problem-area")).toContainText("Access was denied");
-    const origin = page.getByRole("link", { name: "1 tool call failed", exact: true });
-    await expect(page.locator(".request-card-count")).toContainText("1 of 6");
+    const originRow = page.locator("#activityList .card-glance");
+    await expect(originRow.locator(".card-glance-outcome .card-outcome")).toHaveText("1 tool call failed");
+    const origin = originRow.getByRole("link", { name: /^Open interaction: .*\. Opens on its failed call$/ });
     const originURL = page.url();
     await origin.focus();
     const originY = (await origin.boundingBox()).y;
     await page.keyboard.press("Enter"); await settled(page);
+    // The problem and the matching count moved from the card to the reader.
+    await expect(page.locator('[data-tool-call-id="activity-4"]')).toContainText("Access was denied");
+    await expect(page.locator("#requestContent .reader-scope:not(.reader-failure-run)")).toContainText("1 of 6 Work IQ tool calls match the current view");
     await page.locator('[data-tool-call-id="activity-3"] .reader-call-toggle').click();
     await page.locator("#contextSidebarBody").hover();
     const beforeWheel = await page.locator("#contextSidebarBody").evaluate(node => node.scrollTop);

@@ -386,7 +386,7 @@ test("Search preserves Analyze records through live results, dismissal and recor
         await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
         await page.evaluate(() => document.fonts.ready);
         await revealAnalyzeRecords(page);
-        await page.locator("#activityList .request-card-open").nth(6).scrollIntoViewIfNeeded();
+        await page.locator("#activityList .card-glance-open").nth(6).scrollIntoViewIfNeeded();
         const before = await position();
         assert.ok(before.y > 600, "Exercise deep reading, not the old fixed 420px case");
         await clickVisible(page, input);
@@ -554,7 +554,7 @@ test("native compact Search keeps deep typing stationary and restores the readin
         await expect(page.locator(".workspace-utilities > *")).toHaveCount(1);
         await screenshot(page, `native-${theme}-${width}-idle`);
         await revealAnalyzeRecords(page);
-        await page.locator("#activityList .request-card-open").nth(6).scrollIntoViewIfNeeded();
+        await page.locator("#activityList .card-glance-open").nth(6).scrollIntoViewIfNeeded();
         const reading = await page.evaluate(() => scrollY);
         assert.ok(reading > 600);
         await input.evaluate(node => { window.originalSearchInput = node; });
@@ -618,7 +618,7 @@ test("compact Search keeps actual Analyze membership, local grouping and Setting
     const ids = () => page.locator("#activityList article").evaluateAll(nodes => nodes.map(node => node.dataset.viewKey.slice(8)).sort());
     const allIds = await ids();
     assert.deepEqual(allIds, records.map(row => row.scenarioId).sort());
-    await page.locator("#activityList .request-card-open").first().click();
+    await page.locator("#activityList .card-glance-open").first().press("Enter");
     await page.locator("#requestReportToggle").click();
     await page.locator("#closeContextSidebar").click();
     await setLegacyTimeBucket(page, "day");

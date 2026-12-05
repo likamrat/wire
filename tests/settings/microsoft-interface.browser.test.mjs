@@ -108,10 +108,10 @@ test("Microsoft records use the existing source, widget, reader, Search and acco
     assert.equal(nativeSnapshot.status, 200);
     const native = nativeSnapshot.body.scenarios.find(record => record.sourceId === "microsoft-365-cowork");
     const call = nativeSnapshot.body.analytics.rows.find(row => row.nativeToolNames.includes("mcp__graph__CallGraph"));
-    const card = page.locator("#activityList .request-card-open");
+    const card = page.locator("#activityList .card-glance-open");
     await card.scrollIntoViewIfNeeded();
     const cardTop = (await card.boundingBox()).y;
-    await card.click();
+    await card.press("Enter");
     await expect(page.locator("#contextSidebar")).toBeVisible();
     await expect(page.locator("#requestContent")).toContainText("Read the invented records.");
     await expect(page.locator("#contextSidebarFooter")).toContainText("Reports for Microsoft activity are not available");
@@ -176,7 +176,7 @@ test("Microsoft records use the existing source, widget, reader, Search and acco
     await chooseTheme(page, "light");
     await capture(page, "source-narrow-200-light");
     await closeAnalyzeFilters(page);
-    await page.locator("#activityList .request-card-open").filter({ hasText: "An invented question." }).click();
+    await page.locator("#activityList .card-glance").filter({ hasText: "An invented question." }).locator(".card-glance-open").press("Enter");
     await expect(page.locator("#contextSidebar")).toBeVisible();
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true);
     await capture(page, "native-reader-narrow-200-light");
@@ -189,7 +189,7 @@ test("Microsoft records use the existing source, widget, reader, Search and acco
     await ready(idle);
     const canary = idle.locator(".request-card-prompt").filter({ hasText: "An invented question." });
     const textHandle = await canary.evaluateHandle(node => node.firstChild);
-    const anchorHandle = await canary.evaluateHandle(node => node.closest("a").getAttributeNode("href"));
+    const anchorHandle = await canary.evaluateHandle(node => node.closest(".card-glance").querySelector(".card-glance-open").getAttributeNode("href"));
     await canary.click();
     await expect(idle.locator("#requestContent")).toContainText("An invented question.");
     const messageHandle = await idle.locator(".reader-native-message").first().evaluateHandle(node => ({

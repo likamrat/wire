@@ -56,7 +56,7 @@ async function setup(t, { touch = false, formatted = false } = {}) {
 
 async function openInteraction(page, exactCall = false) {
     if (!exactCall) {
-        await page.locator("#activityList .request-card-open").first().click();
+        await page.locator("#activityList .card-glance-open").first().press("Enter");
         return;
     }
     const call = 'call:["test-session","test-call-search-0"]';
@@ -300,7 +300,7 @@ test("late literal queries and opens cannot replace new typing or cleared result
 test("Search results and category controls stay operable above an open docked sidebar", { timeout: 30000 }, async t => {
     const { page } = await setup(t);
     await page.setViewportSize({ width: 1280, height: 900 });
-    await page.locator("#activityList .request-card-open").first().click();
+    await page.locator("#activityList .card-glance-open").first().press("Enter");
     await expect(page.locator("#contextSidebar")).toHaveAttribute("data-mode", "docked");
     await page.locator("#wireSearch").fill("POWER");
     await selectActivityOption(page, "wireSearchType", "report");

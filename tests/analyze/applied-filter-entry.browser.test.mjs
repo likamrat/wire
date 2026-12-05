@@ -52,7 +52,7 @@ for (const [width, scale, theme] of [[1440, 1, "light"], [390, 2, "dark"]]) {
         await expect(trigger).toHaveAttribute("aria-expanded", "false");
         assert.deepEqual(await geometry(), defaultBoxes);
         // A nested reader and Back return to the same accepted membership.
-        await page.locator("#activityList .request-card-open").first().click();
+        await page.locator("#activityList .card-glance-open").first().press("Enter");
         await page.goBack(); await ready(page);
         await expect(trigger).toHaveText("2 filters applied");
         await openAnalyzeFilters(page); await page.locator("#resetView").click(); await ready(page);

@@ -692,10 +692,11 @@ test("the normal Reports picker preserves the exact known tool identity when ope
     const row = page.locator("#report-select-search-0").locator("xpath=ancestor::article[1]");
     await capturePicker(page, "picker-known-tool");
     await expect(row.locator(".card-identities")).toContainText("workiq-retrieve");
-    // b2a03e3b6: the outcome chip names the exact call its arrow opens.
+    // b2a03e3b6: the outcome chip names the exact call its arrow opens; 9756a4e5f: the Problem rows below name its tool.
     const outcome = row.locator(".request-card-exception").first();
     await expect(outcome.locator(".card-outcome-label")).toHaveText("1 tool call failed");
-    await expect(outcome.locator(".card-outcome-action")).toHaveText("Open Call #1 · workiq-retrieve");
+    await expect(outcome.locator(".card-outcome-action")).toHaveText("Open Call #1");
+    await expect(row.locator(".card-problem-tool")).toHaveText(["workiq-retrieve"]);
     await expect(row.locator(".request-card-exception").last()).toHaveText("Returned entry 1 · HTTP 403 · Mail");
     await expect(row).toContainText("Access was denied");
     await expect(row).not.toContainText("WIRE interpretation");
@@ -760,7 +761,9 @@ test("the normal Reports picker keeps long plural evidence readable in both them
         const exceptions = row.locator(".request-card-exception");
         await expect(exceptions).toHaveText([/^1 tool call failed/, /Returned entry \d+ · HTTP 403/]);
         await expect(exceptions.first().locator(".card-outcome-label")).toHaveText("1 tool call failed");
-        await expect(exceptions.first().locator(".card-outcome-action")).toHaveText(/^Open Call #\d+ · workiq-retrieve$/);
+        await expect(exceptions.first().locator(".card-outcome-action")).toHaveText(/^Open Call #\d+$/);
+        // The failed call's own Problem row leads and names its tool; the returned-entry row follows with its tool.
+        await expect(row.locator(".card-problem-tool")).toHaveText(["workiq-retrieve", "workiq-fetch"]);
         await row.scrollIntoViewIfNeeded();
         await capturePicker(page, `picker-${theme}-${width}-${size}-plural`);
         const layout = await body.evaluate(node => ({

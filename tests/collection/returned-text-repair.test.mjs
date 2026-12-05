@@ -139,7 +139,7 @@ test("byte-size correction refuses changed inputs and reconciles exactly six fie
         runtime=await startServer(f.context,createExportController(f.context),{port:0,collector:{timers:false},access});
         browser=await chromium.launch();const page=await browser.newPage({viewport:{width:1480,height:960}});
         await page.goto(runtime.url);
-        await page.locator("#activityList article").filter({hasText:"Invented byte-size review"}).locator(".request-card-open").first().click();
+        await page.locator("#activityList article").filter({hasText:"Invented byte-size review"}).locator(".card-glance-open").first().press("Enter");
         const usage=page.locator("[data-reader-section=usage]");
         await expect(usage).toContainText(`${record.toolCalls.slice(0,3).reduce((n,c)=>n+c.returnedTextBytes,0).toLocaleString("en-US")} bytes`);
         await expect(usage).toContainText("Measured for 3 of 4 calls.");await expect(usage).toContainText("GPT-6.2 Sol");

@@ -114,7 +114,7 @@ test("the desktop sidebar resizes at each built WIRE destination", { timeout: 36
             await page.locator("#openChartReference").click();
             await drag("in-page Analyze Guide", "#meaning");
             await page.locator("#analyzeResultsSection").click();
-            await page.locator("#activityList .request-card-open").first().click();
+            await page.locator("#activityList .card-glance-open").first().press("Enter");
             const reader = seen("#contextSidebar"); await expect(reader).toBeVisible();
             if (await reader.evaluate(n => n.matches(":modal"))) await blockedByModal(page, reader);
             else {

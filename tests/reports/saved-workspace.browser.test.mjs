@@ -92,7 +92,7 @@ test("saved close interruption releases the old owner and respects newer focus a
 test("Back through a closing saved inspector releases inert ownership before restoring an interaction", { timeout: 20000 }, async t => {
     const { page, bundles } = await setup(t, { count: 1, motion: "no-preference" });
     await navigateMain(page, "analyze");
-    await page.locator("#activityList .request-card-open").first().click();
+    await page.locator("#activityList .card-glance-open").first().press("Enter");
     await settle(page);
     const origin = page.url();
     await navigateMain(page, "reports");

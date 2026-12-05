@@ -196,7 +196,7 @@ test("Search from the saved library opens the exact interaction and Continue pre
 test("responsive adaptation preserves the main card anchor through narrow doubled text and back", { timeout: 20000 }, async t => {
     const { page } = await setup(t, { width: 1200 });
     await revealAnalyzeRecords(page);
-    const card = page.locator(".request-card-open").first();
+    const card = page.locator("#activityList .card-glance-open").first();
     await card.scrollIntoViewIfNeeded();
     const entry = await card.boundingBox();
     await page.mouse.click(entry.x + entry.width / 2, entry.y + entry.height / 2);

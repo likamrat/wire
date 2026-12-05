@@ -703,15 +703,15 @@ test("Help returns to unified Activity without losing scope, private query or se
     const { page } = await setup(t, { nonmatchingRecord: true });
     await page.evaluate(() => { location.hash = "#analyze?project=test-project&layer=tool"; });
     await expect(page.locator("#activityTitle")).toHaveText("Activity");
-    await expect(page.locator("#activityList .request-card-open")).toHaveCount(2);
+    await expect(page.locator("#activityList .card-glance-open")).toHaveCount(2);
     const query = "SYNTHETIC_PRIVATE_PROMPT";
     await page.locator("#activitySearch").evaluate((field, query) => {
         field.value = query;
         field.dispatchEvent(new Event("input", { bubbles: true }));
     }, query);
-    const selected = page.locator("#activityList .request-card-open");
+    const selected = page.locator("#activityList .card-glance-open");
     await expect(selected).toHaveCount(1);
-    await selected.click();
+    await selected.press("Enter");
     await page.locator("#requestReportToggle").click();
     await page.locator("#closeContextSidebar").click();
     await page.waitForFunction(() => !document.querySelector("#contextSidebar").open);

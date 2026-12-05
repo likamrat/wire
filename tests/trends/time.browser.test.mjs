@@ -113,7 +113,7 @@ test("browser zone beats UTC server; local buckets, tooltips, inputs, activity t
         if (zone === "America/Los_Angeles") {
             const parent = page.locator('#activityList [data-view-key="request:timezone-4"]');
             await expect(parent).toBeVisible();
-            await parent.locator(".request-card-open").click();
+            await parent.locator(".card-glance-open").press("Enter");
             await ready(page);
             assert.match(await page.locator("#displayTimeZone option:checked").textContent(), /America\/Los_Angeles/);
             const call = page.locator('[data-tool-call-id="test-call-timezone-4"]');

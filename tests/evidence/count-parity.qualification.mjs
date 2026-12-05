@@ -130,8 +130,8 @@ async function qualify(checkout, store, home, corpus, networkGuard, browser, con
         await rows("empty", { tools: ["workiq-delete_entity"] }, []);
         await rows("UTC day", { from: corpus.day, to: corpus.day }, all);
         await rows("Los Angeles day", { from: corpus.day, to: corpus.day }, all.slice(3), "America/Los_Angeles");
-        const cards = page.locator("#activityList .request-card-open");
-        const cardIds = () => cards.evaluateAll(links => links.map(link => new URLSearchParams(new URL(link.href).hash.split("?")[1]).get("request")));
+        const cards = page.locator("#activityList .card-glance");
+        const cardIds = () => cards.evaluateAll(rows => rows.map(row => row.dataset.viewKey.replace(/^request:/, "")));
         const caption = async (interactions, calls) => {
             await expect(page.locator("#activityListSummary")).toHaveText(new RegExp(`^${interactions} interactions?\\b.*?\\b${calls} matching .*calls?`, "i"));
         };
@@ -147,7 +147,7 @@ async function qualify(checkout, store, home, corpus, networkGuard, browser, con
         await caption(1, 1); matches(await cardIds(), [parent.scenario]);
         await page.goto(app.url + "#analyze?tool=workiq-retrieve&result=failure&source=github-copilot");
         await caption(1, 1); matches(await cardIds(), [parent.scenario]);
-        await cards.click();
+        await cards.locator(".card-glance-open").press("Enter");
         await expect(page.locator("[data-reader-section=activity] [data-tool-call-id]")).toHaveCount(3);
         await page.locator("#closeContextSidebar").click();
         await page.goto(app.url + "#analyze?scope=history&range=capture");

@@ -116,7 +116,7 @@ async function outcome(page, kind) {
             name: reportTitle, exact: true })).toBeVisible();
         return "exact";
     }
-    await expect(page.locator("#activityList .request-card-open:visible")).toHaveCount(0);
+    await expect(page.locator("#activityList .card-glance-open:visible")).toHaveCount(0);
     return "explicit refusal";
 }
 
@@ -139,8 +139,8 @@ async function copyAndReload({ context, page }, kind) {
 test("ordinary interaction card URL opens the exact retained request on copy and reload; Back restores Analyze", async t => {
     const fixture = await readingFixture(t, "record"), { page } = fixture;
     const analyze = page.url();
-    const card = page.locator("#activityList article").filter({ hasText: prompt }).getByRole("link", { name: /: open call$/ }).first();
-    await card.click(); await expect(recordOpen(page)).toBeVisible();
+    const card = page.locator("#activityList article").filter({ hasText: prompt }).getByRole("link", { name: /^Open interaction: / }).first();
+    await card.press("Enter"); await expect(recordOpen(page)).toBeVisible();
     const copied = new URL(page.url());
     assert.equal(copied.pathname, "/request"); assert.equal(copied.hash, "");
     assert.ok(![recordId, "zephyr", "test-session"].some(text => decodeURIComponent(copied.href).toLowerCase().includes(text)));
@@ -153,7 +153,7 @@ test("ordinary interaction card URL opens the exact retained request on copy and
     await other.page.goto(other.origin + copied.pathname + copied.search);
     await expect(other.page.getByText(/unavailable|no longer available|can't open|without the private selection/i).filter({ visible: true }).first()).toBeVisible();
     await expect(other.page.locator("#requestContent:visible").getByText(decoyPrompt, { exact: true })).toHaveCount(0);
-    await expect(other.page.locator("#activityList .request-card-open:visible")).toHaveCount(0);
+    await expect(other.page.locator("#activityList .card-glance-open:visible")).toHaveCount(0);
 });
 
 test("saved report library URLs reopen exactly; Search-owned copy and reload refuse without an implicit library open", async t => {

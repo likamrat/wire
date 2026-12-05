@@ -167,13 +167,13 @@ test("Back restores the filtered record page and its exact reader target; reset 
     const pager = page.getByRole("navigation",{name:"Analyze result pages"});
     await pager.getByRole("button",{name:"Next",exact:true}).click();
     await expect(pager).toContainText("9-16 of 21 interactions");
-    const pageRoute = page.url(), links = page.locator("#activityList .request-card-open");
-    const prompts = await links.allTextContents(), first = links.first();
-    await first.click(); await expect(page.locator("#contextSidebar")).toBeVisible();
+    const pageRoute = page.url(), links = page.locator("#activityList .card-glance-open"), previews = page.locator("#activityList .request-card-prompt");
+    const prompts = await previews.allTextContents(), first = links.first();
+    await first.press("Enter"); await expect(page.locator("#contextSidebar")).toBeVisible();
     await page.goBack(); await expect(first).toBeFocused(); await expect(pager).toContainText("9-16");
     assert.equal(page.url(),pageRoute);
     await expect(pager).toContainText("9-16 of 21");
-    await expect(links).toHaveText(prompts);
+    await expect(previews).toHaveText(prompts);
     await reset(page); await expect(pager).toContainText("1-8 of 26");
 });
 

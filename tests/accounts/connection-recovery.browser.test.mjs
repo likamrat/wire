@@ -17,9 +17,10 @@ async function expectSavedMetrics(page, { completionRecorded = false } = {}) {
     if (!await page.locator("#activityView").isVisible()) await navigateMain(page, "analyze");
     const summary = page.locator("#activityListSummary");
     await expect(summary).toHaveText("1 interaction · 1 matching tool call");
-    const outcome = page.locator("#activityList .request-card-open");
-    await expect(outcome).toHaveText("1 tool call completed");
-    await outcome.click();
+    const row = page.locator("#activityList .card-glance");
+    await expect(row.locator(".card-glance-outcome .card-outcome-face")).toHaveText("1 tool call completed");
+    const outcome = row.locator(".card-glance-open");
+    await outcome.press("Enter");
     const call = page.locator('#requestContent [data-tool-call-id="test-call-connection-recovery"]');
     await expect(call).toContainText("Returned entry 1: Tool-reported HTTP 200");
     await call.locator(".reader-call-toggle").click();

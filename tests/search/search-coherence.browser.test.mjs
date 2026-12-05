@@ -231,7 +231,7 @@ test("Search retires current review navigation without suppressing authorized fr
     await rows.click();
     await expect(page.locator("#outcomeFilter")).toHaveValues(["failure"]);
     await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
-    await expect(page.locator("#activityList .request-card-open")).toHaveCount(1);
+    await expect(page.locator("#activityList .card-glance-open")).toHaveCount(1);
     const destination = new URL(page.url()).searchParams;
     assert.equal(destination.has("mode") || destination.has("result"), false);
     await expect(page.locator("#layerFilter")).toHaveValue("tool");
@@ -243,6 +243,6 @@ test("Search retires current review navigation without suppressing authorized fr
     await rows.click();
     await expect(page.locator("#outcomeFilter")).toHaveValues(["failure"]);
     await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
-    await page.locator("#activityList .request-card-open").click();
+    await page.locator("#activityList .card-glance-open").press("Enter");
     await expect(page.locator(`[data-action-id='${call}']`).first()).toBeVisible();
 });

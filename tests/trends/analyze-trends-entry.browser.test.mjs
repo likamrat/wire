@@ -182,7 +182,7 @@ for (const frontend of ["react", "bundled"]) {
         await ready(page);
         const tool = page.locator('[data-percentage-card="tools"] a').filter({ hasText: "fetch" }).first();
         await tool.click(); await ready(page);
-        await page.locator("#activityList .request-card-open,#activityList .request-link").first().click(); await ready(page);
+        await page.locator("#activityList .card-glance-open").first().press("Enter"); await ready(page);
         await page.locator("#requestReportToggle").click();
         await expect(page.locator("#requestReportToggle")).toHaveText("Remove from report");
         await page.goBack(); await ready(page);
