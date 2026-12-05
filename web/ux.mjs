@@ -723,7 +723,9 @@ export function createEvidenceUX(icons, operations) {
             if (event.target === opener || event.target.closest("a,button,summary,input,label,.card-glance-tail")) return;
             const selection = window.getSelection();
             if (selection && !selection.isCollapsed && line.contains(selection.anchorNode)) return;
-            opener.click();
+            // Keep modifier keys, so Ctrl or Cmd on the row's text opens a new tab like the link itself.
+            opener.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, view: window, button: 0,
+                ctrlKey: event.ctrlKey, metaKey: event.metaKey, shiftKey: event.shiftKey, altKey: event.altKey }));
         }, { signal });
         return line;
     }

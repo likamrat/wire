@@ -636,7 +636,7 @@ ${reportJourneyStyles}
 .report-draft-confirmation button:is(:hover,:focus-visible){color:inherit;background:color-mix(in srgb,currentColor 12%,transparent)}
 .report-draft-confirmation button:focus-visible{outline:2px solid currentColor;outline-offset:-2px}
 @media(forced-colors:active){#activityList .card-reading-actions>.report-draft-trigger::before{background:ButtonFace;border-color:ButtonText}.report-draft-confirmation[data-membership]{background:Canvas;color:CanvasText;border-color:CanvasText}}
-@media(max-width:430px){.wire-section-nav.reader-section-jumps:has(.report-draft-trigger){column-gap:2px}}
+@media(max-width:430px){.wire-section-nav.reader-section-jumps:has(.report-draft-trigger){column-gap:2px}.wire-section-nav.reader-section-jumps>.report-draft-trigger:has(+button){margin-inline-end:6px}}
 ${settingsStyles}
 ${periodFlowStyles}
 ${textAccessStyles}
