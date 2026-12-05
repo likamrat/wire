@@ -88,7 +88,7 @@ test("one minimal card opens the full log with private input owned by its exact 
     await chooseTheme(page, "dark");
     await expect(page.locator("#activityTitle")).toHaveText("Activity");
     await expect(page.locator("[data-analyze-mode],#callSort")).toHaveCount(0);
-    const card = page.locator(".request-card-open");
+    const card = page.locator(".card-glance-open");
     const excerpt = page.locator(".request-card-prompt");
     await expect(excerpt).toHaveText("Find the workshop checklist.");
     const metadataType = await excerpt.evaluate(node => {
@@ -99,7 +99,7 @@ test("one minimal card opens the full log with private input owned by its exact 
     assert.ok(metadataType.size > metadataType.timeSize);
     assert.equal(metadataType.weight, "400");
     await capture(page, "analyze-dark", true);
-    await card.click();
+    await card.press("Enter");
     await settled(page);
     await page.getByRole("link", { name: "Show full activity" }).click();
     await expect(page.locator("#requestContent .reader-call-row")).toHaveCount(6);
@@ -150,8 +150,8 @@ test("filtered homepage failure entry is gesture-only and does not override expl
 
 test("Back returns to the panel link and Forward restores manual reading in the same interaction", async t => {
     const { page } = await setup(t, activityRecord(26));
-    const card = page.locator(".request-card-open"), body = page.locator("#contextSidebarBody");
-    await card.click(); await settled(page);
+    const card = page.locator(".card-glance-open"), body = page.locator("#contextSidebarBody");
+    await card.press("Enter"); await settled(page);
     await expect(page.locator('[data-tool-call-id="activity-26"]')).toBeFocused();
     const reading = page.locator('[data-tool-call-id="activity-20"] .reader-call-toggle');
     await reading.click();
@@ -222,7 +222,7 @@ test("changing the applied outcome dismisses private detail and preserves readin
 
 test("hidden and closed readers scrub private bodies and invalidate detached Copy controls", async t => {
     const { page } = await setup(t);
-    await page.locator(".request-card-open").click(); await settled(page);
+    await page.locator(".card-glance-open").press("Enter"); await settled(page);
     const call = page.locator('[data-tool-call-id="activity-3"]');
     await call.locator(".reader-call-toggle").click();
     const oldCopy = await call.getByRole("button", { name: "Copy recorded arguments", exact: true }).elementHandle();
@@ -249,7 +249,7 @@ test("hidden and closed readers scrub private bodies and invalidate detached Cop
 
 test("a failed current read after visibility loss cannot repopulate private argument bodies", async t => {
     const { page } = await setup(t);
-    await page.locator(".request-card-open").click(); await settled(page);
+    await page.locator(".card-glance-open").press("Enter"); await settled(page);
     await page.locator('[data-tool-call-id="activity-3"] .reader-call-toggle').click();
     await page.evaluate(() => {
         Object.defineProperty(document, "hidden", { configurable: true, value: true });
@@ -269,7 +269,7 @@ test("a failed current read after visibility loss cannot repopulate private argu
 
 test("changed retained evidence forgets the old private disclosure state", async t => {
     const record = activityRecord(), app = await setup(t, record), { page, context } = app;
-    await page.locator(".request-card-open").click(); await settled(page);
+    await page.locator(".card-glance-open").press("Enter"); await settled(page);
     await page.locator('[data-tool-call-id="activity-3"] .reader-call-toggle').click();
     await expect(page.locator("#requestContent")).toContainText("PRIVATE_CALL_ARGUMENT_3");
     record.toolCalls[2].requestArgs.query = "PRIVATE_CHANGED_ARGUMENT";
@@ -284,10 +284,12 @@ test("changed retained evidence forgets the old private disclosure state", async
 });
 
 test("completed calls stay open across a collection cycle and a changed call says what changed", async t => {
+    // The Analyze row opens counted calls only for failures ("3 failed calls"); the same per-call state is kept across a cycle.
     const record = activityRecord(3);
-    for (const call of record.toolCalls) Object.assign(call, { toolSucceeded: true, reportedOutcome: "succeeded", failureEvidence: undefined });
+    for (const call of record.toolCalls) Object.assign(call, { toolSucceeded: false, reportedOutcome: "failed", failureEvidence: undefined });
     const app = await setup(t, record), { page, context } = app, original = app.snapshot();
-    await page.getByRole("link", { name: /^3 tool calls completed/ }).click(); await settled(page);
+    await page.getByRole("link", { name: /^Open interaction: .*\. Opens on its failed calls$/ }).press("Enter"); await settled(page);
+    await expect(page.locator('[data-reader-section="activity"] .reader-section-heading')).toContainText("3 failed calls");
     await expect(page.locator("#requestContent .reader-call-row")).toHaveCount(3);
     const cycle = async change => {
         const before = app.snapshot().revision;
@@ -302,18 +304,21 @@ test("completed calls stay open across a collection cycle and a changed call say
     assert.ok(app.snapshot().revision > original.revision);
     await expect(page.locator("#unavailableCall")).toHaveCount(0);
     await expect(page.locator("#requestContent .reader-call-row")).toHaveCount(3);
-    Object.assign(record.toolCalls[1], { toolSucceeded: false, reportedOutcome: "failed" });
+    Object.assign(record.toolCalls[1], { toolSucceeded: true, reportedOutcome: "succeeded" });
     await cycle(() => ({ records: [record, later] }));
     const notice = page.locator("#unavailableCall");
-    await expect(notice).toContainText("These completed calls are unavailable");
-    await expect(notice).toContainText("1 workiq-fetch call is now recorded as failed.");
-    await expect(notice).toContainText("Return to the card to open its current calls.");
+    await expect(notice).toContainText("These failed calls are unavailable");
+    await expect(notice).toContainText("1 workiq-fetch call is now recorded as completed.");
+    await expect(notice).toContainText("Open the interaction again from Analyze to see its current calls.");
 });
 
 test("forced colors retain keyboard focus and readable failure text without a second list mode", async t => {
-    const { page } = await setup(t);
+    // One failed call, so its row opens the reader on that call.
+    const record = activityRecord();
+    Object.assign(record.toolCalls[3], { toolSucceeded: true, reportedOutcome: "succeeded", failureEvidence: undefined });
+    const { page } = await setup(t, record);
     await page.emulateMedia({ forcedColors: "active" });
-    await page.getByRole("link", { name: "workiq-retrieve: open call", exact: true }).focus();
+    await page.getByRole("link", { name: /^Open interaction: .*\. Opens on its failed call$/ }).focus();
     await page.keyboard.press("Enter"); await settled(page);
     const target = page.locator('[data-tool-call-id="activity-3"]');
     await expect(target).toBeFocused();

@@ -88,11 +88,11 @@ test("compact cards retain prompt authorship, selectable text and native reader 
         const row = card(page, id), label = id === "missing" ? "Activity" : actor === "user" ? "Human prompt" : actor === "agent" ? "Agent prompt" : "Prompt";
         await expect(row.locator(".request-card-author")).toHaveText(label);
         await expect(row.locator(".request-card-author")).toHaveAttribute("data-prompt-actor", actor);
-        await expect(row.locator(".request-card-open")).toHaveCount(1);
-        await expect(row.locator(".request-card-open")).toHaveAttribute("href", /\/request\?/);
+        await expect(row.locator(".card-glance-open")).toHaveCount(1);
+        await expect(row.locator(".card-glance-open")).toHaveAttribute("href", /\/request\?/);
     }
     await expect(card(page, "missing").locator(".request-card-prompt")).toContainText("Prompt text unavailable");
-    const link = card(page, "mine").locator(".request-card-open");
+    const link = card(page, "mine").locator(".card-glance-open");
     const passage = card(page, "mine").locator(".card-excerpt");
     await passage.evaluate(node => {
         const range = document.createRange(); range.selectNodeContents(node);
@@ -104,7 +104,8 @@ test("compact cards retain prompt authorship, selectable text and native reader 
     assert.equal(await page.evaluate(() => getSelection().toString()), selected);
     await page.evaluate(() => getSelection().removeAllRanges());
     const opened = browserContext.waitForEvent("page");
-    await link.click({ modifiers: ["Control"] });
+    // The row opener lies under its selectable text, so the modified activation comes from the keyboard.
+    await link.press("Control+Enter");
     const popup = await opened;
     await expect(popup.locator("#requestContent")).toHaveAttribute("data-view-key", await card(page, "mine").getAttribute("data-view-key"));
     await expect(popup.locator(".request-original .full-text-content")).toHaveText(await passage.textContent());

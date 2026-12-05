@@ -326,18 +326,18 @@ test("a reload explains why a chat filter is gone and widens only on request, wh
     });
     const app = await setup(t, { signedIn: true, records }), { page } = app;
     await page.goto(app.url);
-    await expect(page.locator("#activityList .request-card-open")).toHaveCount(2);
+    await expect(page.locator("#activityList .card-glance-open")).toHaveCount(2);
     await selectActivityOption(page, "chatFilter", "chat-one");
-    await expect(page.locator("#activityList .request-card-open")).toHaveCount(1);
+    await expect(page.locator("#activityList .card-glance-open")).toHaveCount(1);
     await page.reload();
     const message = page.locator("#message");
     await expect(message).toContainText("This page was reloaded, so WIRE didn't bring back your Search, chat filter");
     await expect(message).not.toContainText(/authorized|original records/);
     assert.doesNotMatch(await page.evaluate(() => JSON.stringify(history.state) + location.href), /chat-one|Invented chat/);
-    await expect(page.locator("#activityList .request-card-open")).toHaveCount(0);
+    await expect(page.locator("#activityList .card-glance-open")).toHaveCount(0);
     const reads = app.requests.filter(path => path === "/api/snapshot").length;
     await page.getByRole("button", { name: "Open this view without the private selection", exact: true }).click();
-    await expect(page.locator("#activityList .request-card-open")).toHaveCount(2);
+    await expect(page.locator("#activityList .card-glance-open")).toHaveCount(2);
     await expect(page.locator("#chatFilter")).toHaveValue("all");
     assert.ok(app.requests.filter(path => path === "/api/snapshot").length > reads, "Only the explicit choice reads the wider view.");
     await selectActivityOption(page, "chatFilter", "chat-one");
@@ -358,7 +358,7 @@ test("access revocation retires a maximized reader and active resize without ret
     const plotLink = page.locator("#chart a[href]").first();
     await expect(plotLink).toBeAttached();
     const heldPlotLink = await plotLink.elementHandle();
-    await page.locator(".request-card-open").first().click();
+    await page.locator(".card-glance-open").first().press("Enter");
     await expect(page.locator("#contextSidebar")).toBeVisible();
     await page.getByRole("button", { name: "Source", exact: true }).click();
     const heldSourceLink = await page.getByRole("link", { name: /^Filter to chat:/ }).elementHandle();
@@ -386,10 +386,13 @@ test("access revocation retires a maximized reader and active resize without ret
     assert.equal(await page.locator("#main").evaluate(node => node.inert), false);
     assert.equal(await page.evaluate(() => document.body.hasAttribute("data-reader-expanded")), false);
     await app.command("wire-sign-in");
-    // The outcome link was private to the old grant. Sign-in does not replay it.
-    await page.getByRole("button", { name: "Open this view without the private selection" }).click();
+    // The row's record reference belonged to the old grant. Sign-in does not replay it: the reader says so and closes back to Analyze.
+    await expect(page.locator("#requestContent")).toContainText("This interaction is unavailable");
+    await expect(page.locator("#requestContent")).toContainText("Open a current interaction from Analyze.");
+    await expect(page.locator("#requestContent")).not.toContainText("invented release notes");
+    await page.keyboard.press("Escape");
     await expect(page.locator("#contextSidebar")).toBeHidden();
-    await page.locator(".request-card-open").first().click();
+    await page.locator(".card-glance-open").first().press("Enter");
     await expect(page.locator("#contextSidebar[open]")).toHaveAttribute("data-mode", "docked");
     await expect(page.locator("#readerResize")).toHaveAttribute("aria-valuenow", initialWidth);
     await page.waitForFunction(() => !document.querySelector("#contextSidebar").getAnimations().length);
@@ -557,7 +560,7 @@ test("a real private cross-tab handoff waits for recipient authority and cannot 
     await gate(controller, "Sign in to WIRE");
     await expect(source.locator("#workspace")).toHaveAttribute("aria-busy", "false");
     await restoreLegacySearch(source, "SYNTHETIC_PRIVATE_PROMPT");
-    await expect(source.locator("#activityList .request-card-open")).toHaveCount(1);
+    await expect(source.locator("#activityList .card-glance-open")).toHaveCount(1);
     await source.locator("#openChartReference").click();
     await source.locator("#chartReferenceShowData").click();
     const target = source.locator('#chartReferenceData a[aria-label^="Tool completed:"]');
@@ -609,7 +612,7 @@ test("actual lifecycle Pause changes control state without clearing retained rea
     const app = await setup(t, { signedIn: true });
     await app.page.goto(app.url + "#analyze?scope=all");
     await expect(app.page.locator("#activityList")).toContainText("SYNTHETIC_PRIVATE_PROMPT");
-    const original = await app.page.locator(".request-card-open").first().elementHandle();
+    const original = await app.page.locator(".card-glance-open").first().elementHandle();
     const snapshots = app.requests.filter(path => path === "/api/snapshot").length;
     for (const paused of [false, true]) {
         const state = app.page.waitForResponse(async response => response.url().endsWith("/api/access/watch")

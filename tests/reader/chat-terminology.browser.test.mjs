@@ -86,7 +86,7 @@ test("chat scope preserves recorded text through outcome drilldown, report previ
         await expect(page.locator("#activityCount")).toHaveText("1");
     }
     await closeAnalyzeFilters(page);
-    const card = page.locator("#activityList .request-card-open");
+    const card = page.locator("#activityList .card-glance-open");
     await expect(card).toHaveCount(1);
     await card.press("Enter");
     const reader = page.locator("#contextSidebar");
@@ -204,7 +204,7 @@ test("keyboard selection distinguishes duplicate chat names at narrow and enlarg
     await closeAnalyzeFilters(page);
     await expect(page.locator("#activityCount")).toHaveText("1");
     await expect(page.locator("#pageProject")).toContainText(name);
-    const card = page.locator("#activityList .request-card-open");
+    const card = page.locator("#activityList .card-glance-open");
     await card.press("Enter");
     await expect(page.locator("#contextSidebar")).toBeVisible();
     await expect(page.locator('#contextSidebar [data-tool-call-id="test-call-two"]').first()).toBeVisible();
@@ -216,7 +216,10 @@ test("keyboard selection distinguishes duplicate chat names at narrow and enlarg
 test("Close restores the outcome link directly and after visiting the chat from Source", async t => {
     const { page, url } = await setup(t);
     await page.goto(url);
-    const panel = page.getByRole("link", { name: "1 tool call failed", exact: true });
+    // The outcome is a plain status on the row; the row's one opener opens the reader on its failed call.
+    const row = page.locator("#activityList .request-row").filter({ has: page.locator(".card-glance-outcome .card-outcome", { hasText: /^1 of 2 tool calls failed$/ }) });
+    await expect(row).toHaveCount(1);
+    const panel = row.getByRole("link", { name: /^Open interaction: .+\. Opens on its failed call$/ });
     const reader = page.locator("#contextSidebar");
     for (const visitChat of [false, true]) {
         await panel.press("Enter");
@@ -247,7 +250,7 @@ test("an unnamed chat can be selected; an interaction without a chat cannot supp
     await page.getByRole("button", { name: "Apply dates", exact: true }).click();
     await closeAnalyzeFilters(page);
     await expect(page.locator("#activityCount")).toHaveText("0");
-    await expect(page.locator("#activityList .request-card-open")).toHaveCount(0);
+    await expect(page.locator("#activityList .card-glance-open")).toHaveCount(0);
     await page.goto(url + "#request?request=unlinked");
     const reader = page.locator("#contextSidebar");
     await expect(reader).toContainText("Chat identity was not retained; surrounding groups cannot be linked.");

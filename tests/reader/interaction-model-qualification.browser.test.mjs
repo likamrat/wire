@@ -62,7 +62,7 @@ test("explicit guarded model qualification updates the exact interaction, call a
     await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
     const card = page.locator(`.request-row[data-view-key="request:${records[0].scenarioId}"]`);
     const model = page.locator('#requestContent .interaction-model-fact dd');
-    await card.locator(".request-card-open").click();
+    await card.locator(".card-glance-open").press("Enter");
     await page.getByRole("button", { name: "Source details" }).click();
     await expect(model).toContainText("tool metadata only");
     await page.locator("#closeContextSidebar").click();
@@ -111,8 +111,10 @@ test("explicit guarded model qualification updates the exact interaction, call a
     assert.equal((await searchPanel.api("/api/search/status")).body.indexId, fresh.matches.receipt.indexId);
     assert.equal(commits.length, 1, "Only applied model metadata emits a commit signal.");
     await page.reload(); await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
-    await card.getByRole("link", { name: /workiq-fetch: open call/ }).click();
-    await expect(page.locator('[data-tool-call-id="call"]')).toBeFocused();
+    // The row no longer lists each tool's call link; the reader it opens shows the same exact call.
+    await card.locator(".card-glance-open").press("Enter");
+    await expect(page.locator('#requestContent [data-tool-call-id="call"]')).toBeVisible();
+    await expect(page.locator('#requestContent [data-tool-call-id="call"]')).toContainText("workiq-fetch");
     await page.getByRole("button", { name: "Source details" }).click();
     await expect(model).toContainText("original-model");
     await expect(page.locator("#requestContent .response-timing data")).toHaveAttribute("value", "99");

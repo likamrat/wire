@@ -77,7 +77,7 @@ test("Results pages independent interactions from the same chat and restores the
     assert.deepEqual(sorted([...first, ...second]), Array.from({ length: 10 }, (_, i) => `parity-request-${i}`));
     await page.setViewportSize({ width: 375, height: 900 });
     await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
-    const open = page.locator("#activityList .request-card-open").first();
+    const open = page.locator("#activityList .card-glance-open").first();
     await open.scrollIntoViewIfNeeded(); await open.focus(); await frames(page);
     const before = await open.boundingBox(), address = page.url();
     await open.press("Enter"); await expect(page.locator("#requestContent")).toHaveAttribute("data-view-key", "request:" + second[0]);
@@ -100,11 +100,15 @@ test("legacy entries preserve their filter scope; the exact call and report reta
     await page.locator("#resetView").click(); await ready(page); await closeAnalyzeFilters(page);
     await selectActivityOption(page, "toolFilter", "workiq-ask"); await ready(page); await closeAnalyzeFilters(page);
     await expect(page.locator("#activityListSummary")).toHaveText("1 interaction · 1 matching tool call");
-    const link = page.getByRole("link", { name: "workiq-ask: open call", exact: true });
+    // The row has no per-call link; its one failed call, explained by a returned entry, opens on that failing entry.
+    const link = page.locator("#activityList .card-glance-open");
+    await expect(link).toHaveCount(1);
+    await expect(link).toHaveAttribute("aria-label", /\. Opens on its failed call$/);
     await link.press("Enter");
-    await expect(page.locator('[data-tool-call-id="parity-call-0-1"]')).toBeFocused();
+    await expect(page.locator('[data-tool-call-id="parity-call-0-1"] .api-result-entry').first()).toBeFocused();
     await expect(page.locator(".reader-call-row")).toHaveCount(3);
     await expect(page.locator(".action-context").filter({ hasText: "Outside current view" })).toHaveCount(2);
+    await expect(page.locator('[data-tool-call-id="parity-call-0-1"]')).not.toContainText("Outside current view");
     await page.goBack(); await expect(link).toBeFocused();
     await navigateMain(page, "reports"); await page.locator("#reportDeskActivity").click();
     const picker = page.getByRole("dialog", { name: "Choose activity" });

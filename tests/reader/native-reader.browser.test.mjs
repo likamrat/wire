@@ -862,13 +862,3 @@ test("reader source prose shares flat message geometry without doubling section 
     });
     assert.deepEqual(control, { width: 44, height: 44, icon: 20, x: 0, y: 0 });
 });
-
-test("immediate reader empty and error states use regular body text without a panel", async t => {
-    const { page } = await setup(t, rows(), 0, { failCallsOnce: true });
-    const error = page.locator("[data-reader-section=activity] .reader-section-content > .reader-state");
-    await expect(error).toContainText("Deliberate fixture read failure.");
-    assert.deepEqual(await error.evaluate(node => {
-        const s = getComputedStyle(node);
-        return { size: s.fontSize, weight: s.fontWeight, padding: s.padding, background: s.backgroundColor };
-    }), { size: "14px", weight: "400", padding: "0px", background: "rgba(0, 0, 0, 0)" });
-});

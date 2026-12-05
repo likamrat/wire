@@ -982,14 +982,10 @@ present.
   hosts and stable connected DOM and listener counts.
 - Raw heap and DOM-counter samples are also recorded. Browser-native input edit
   history isn't application-owned DOM leakage.
-- `WIRE_FRONTEND_PROOFS` can name a private output directory for screenshots and
-  delivery measurements.
+- `WIRE_FRONTEND_PROOFS` can name a private output directory for screenshots.
 - `WIRE_FRONTEND_BROWSER=msedge` selects an already installed Edge for the
   evaluation fixture only; the bundle test still uses Playwright's Chromium.
   Neither test downloads a browser.
-
-Measurements are samples, not proof that adding React is faster. Numerical
-acceptance budgets stay separate from the existing behavioral checks.
 
 The `startServer` library keeps its inline compatibility entry when `frontend`
 is omitted, for existing serialization-based fixtures. New frontend proof must

@@ -29,8 +29,8 @@ test("recorded response latency stays distinct through actual detail, overview a
     page.on("pageerror", error => errors.push(error.message));
     await page.goto(runtime.url);
     for (const [index, duration] of [0, 1200, 5000].entries()) {
-        const opener = page.locator(`[data-view-key="request:timed-response-${index}"] .request-card-open`);
-        await opener.click();
+        const opener = page.locator(`[data-view-key=        "request:timed-response-${index}"] .card-glance-open`);
+                await opener.press("Enter");
         await page.getByRole("button", { name: "Source details" }).click();
         const timing = page.locator('[data-reader-section="source"] .response-timing data');
         await expect(timing).toHaveAttribute("value", String(duration));

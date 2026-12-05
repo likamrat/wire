@@ -83,14 +83,14 @@ test("partially overlapping request aliases do not double-count matching timelin
     await page.goto(url + "#activity?scope=all"); await ready(page);
     assert.match(await page.locator("#viewingContext").innerText(), /2 Work IQ tool calls/);
     const card = page.locator("#activityList .request-row").filter({ hasText: "Synthetic overlapping request" });
-    assert.match(await card.innerText(), /1 of 2 Work IQ tool calls matches this view/);
-    await card.locator(".request-card-open").click(); await ready(page);
+    // The row opens the whole interaction; the reader says how many of its calls this view counts and marks the other.
+    await card.locator(".card-glance-open").press("Enter"); await ready(page);
+    await expect(page.locator("#requestContent .reader-scope")).toContainText("1 of 2 Work IQ tool calls match the current view.");
     const included = page.locator('[data-reader-section="activity"] [data-tool-call-id]');
-    await expect(included).toHaveCount(1);
-    await expect(included).toHaveAttribute("data-tool-call-id", second.toolCalls[1].toolCallId);
-    await page.getByRole("link", { name: "Show full activity" }).click();
     assert.deepEqual((await included.evaluateAll(nodes => nodes.map(node => node.dataset.toolCallId))).sort(),
         second.toolCalls.map(call => call.toolCallId).sort());
+    await expect(page.locator(`[data-reader-section="activity"] [data-tool-call-id="${second.toolCalls[1].toolCallId}"]`)).not.toContainText("Outside current view");
+    await expect(page.locator(`[data-reader-section="activity"] [data-tool-call-id="${second.toolCalls[0].toolCallId}"]`)).toContainText("Outside current view");
 });
 
 test("late filters and inconsistent revisions cannot relabel accepted counts", async t => {

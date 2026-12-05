@@ -194,7 +194,7 @@ async function readerTheme(page, theme, width, scale) {
 test("normal-entry Copy feedback never moves the prompt or adds a status row", { timeout: 30000 }, async t => {
     const { page } = await setup(t, { actor: "user", text: exact, entry: "card" });
     await revealAnalyzeRecords(page);
-    await page.locator("#activityList .request-card-open").click();
+    await page.locator("#activityList .card-glance-open").press("Enter");
     await ready(page);
     await page.locator(".interaction-response .reader-empty").waitFor();
     const copy = page.getByRole("button", { name: "Copy prompt", exact: true });
@@ -245,7 +245,7 @@ test("reader exposes exact operations and useful evidence without identifier but
         parentInvocationEvidence: "source-field-absent", parallelGroupEvidence: "adapter-not-supported",
     }] });
     await revealAnalyzeRecords(page);
-    await page.locator("#activityList .request-card-open").click();
+    await page.locator("#activityList .card-glance-open").press("Enter");
     await ready(page);
     await page.locator(".interaction-response .reader-empty").waitFor();
     const reader = page.locator("#requestContent"), call = reader.locator("[data-tool-call-id]");
@@ -321,7 +321,7 @@ test("reader distillation keeps a legible story without repeated empty fields or
     assert.match(visible, /No failure reason was saved/);
     assert.doesNotMatch(visible, /Historical call evidence only/);
     assert.match(await page.locator("#requestContent > .reader-response-availability").innerText(), /No assistant reply was saved.*Saving is off by default/s);
-    assert.match(await page.locator(".reader-scope").innerText(), /1 of 7.*match/);
+    assert.match(await page.locator(".reader-scope:not(.reader-failure-run)").innerText(), /1 of 7.*match/);
     assert.equal(await timeline.locator(".context-selected-label").count(), 0, "A direct interaction entry needs no Selected prompt badge");
     const action = timeline.locator("[data-tool-call-id=synthetic-reading-call-0]");
     await openCall(action);
@@ -484,7 +484,7 @@ test("normal-page Copy writes only the full exact retained prompt and reports re
     await page.evaluate(() => window.finishClipboardProof());
     await page.waitForFunction(() => window.clipboardProof.writes.length === 3);
     assert.equal(await owner.locator(".full-text-content,.ux-copy,.ux-copy-status").count(), 0, "Late clipboard completion does not reopen hidden text or restore external stale feedback");
-    await page.locator(".request-card-open").click();
+    await page.locator("#activityList .card-glance-open").press("Enter");
     assert.equal(await prompt.locator(".full-text-content").textContent(), body);
     assert.equal(await page.evaluate(() => window.clipboardProof.reads), 0);
     await capture(page, "clipboard-success");
@@ -612,7 +612,7 @@ test("normal response reader opens retained text immediately with explicit Retry
         await page.setViewportSize({ width, height: 1000 });
         await page.evaluate(scale => document.documentElement.style.fontSize = `${scale * 100}%`, scale);
         await chooseTheme(page, theme);
-        await page.locator(".request-card-open").first().click();
+        await page.locator("#activityList .card-glance-open").first().press("Enter");
         await host.locator(".full-text-content").waitFor();
         assert.equal(await host.locator(".full-text-content").evaluate(node => node.scrollWidth <= node.clientWidth + 1), true);
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false);
@@ -621,7 +621,7 @@ test("normal response reader opens retained text immediately with explicit Retry
     const readsBeforeNeighbor = evidenceReads();
     await page.locator("#closeContextSidebar").click();
     await expect(page.locator("#contextSidebar")).not.toBeVisible();
-    await page.locator('[data-view-key="request:detail-neighbor"] .request-card-open').click();
+    await page.locator('[data-view-key="request:detail-neighbor"] .card-glance-open').press("Enter");
     await expect(page.locator('.interaction-response[data-context-group="detail-neighbor"] .reader-empty')).toBeVisible();
     await expect(page.locator("#requestContent")).not.toContainText(responseText);
     assert.equal(evidenceReads(), readsBeforeNeighbor, "A neighboring interaction cannot read or inherit the selected interaction's reply");

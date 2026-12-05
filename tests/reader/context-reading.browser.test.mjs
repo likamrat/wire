@@ -111,7 +111,7 @@ test("normal isolated source opens retained context and reads its reply on reque
     await restoreLegacySearch(page, "synthetic");
     await page.locator("#activityPager").getByRole("button", { name: "Next", exact: true }).click();
     const row = page.locator(`.request-row[data-view-key="request:${records[0].scenarioId}"]`);
-    const open = row.locator(".request-card-open");
+    const open = row.locator(".card-glance-open");
     await open.focus(); await frames(page);
     const origin = page.url(), position = await open.boundingBox();
     await page.keyboard.press("Enter"); await ready(page);
@@ -168,7 +168,7 @@ test("normal isolated source opens retained context and reads its reply on reque
     await expect(open).toBeFocused();
     assert.ok(Math.abs((await open.boundingBox()).y - position.y) < 3);
     await expect(reader.locator(".full-text-content")).toHaveCount(0);
-    await open.click(); await ready(page);
+    await open.press("Enter"); await ready(page);
     await linked.locator(":scope > summary").click();
     await readLinked.click();
     await expect(linked.locator(".interaction-response .full-text-content")).toHaveText(bodyText);
@@ -206,9 +206,9 @@ test("deep retained-reply reading returns after authorized payloads settle witho
     ] });
     await page.goto(runtime.url + "#analyze"); await ready(page);
     await page.locator("#activityPager").getByRole("button", { name: "Next", exact: true }).click();
-    const a = page.locator(`.request-row[data-view-key="request:${records[1].scenarioId}"] .request-card-open`);
-    const b = page.locator("#activityList article").filter({ hasText: "UNRELATED_RECORD" }).locator(".request-card-open").first();
-    await a.click();
+    const a = page.locator(`.request-row[data-view-key="request:${records[1].scenarioId}"] .card-glance-open`);
+    const b = page.locator("#activityList article").filter({ hasText: "UNRELATED_RECORD" }).locator(".card-glance-open").first();
+    await a.press("Enter");
     const reply = page.locator(".interaction-response .full-text-content").filter({ hasText: "LONG_RETAINED_LINE_0:" });
     await expect(reply).toHaveText(longText);
     const technical = page.locator('#requestContent [data-tool-call-id="retry-lookup"] .reader-call-toggle');
@@ -217,7 +217,7 @@ test("deep retained-reply reading returns after authorized payloads settle witho
     await page.locator("#contextSidebarBody").evaluate(node => node.scrollTop += 3500);
     const original = await page.locator("#contextSidebarBody").evaluate(node => node.scrollTop);
     assert.ok(original > 3000, "The reading position requires the retained reply's actual height");
-    await b.click();
+    await b.press("Enter");
     assert.doesNotMatch(await page.locator("body").textContent(), /LONG_RETAINED_LINE_0:/);
     let release, arrived;
     const held = new Promise(resolve => { release = resolve; }), pending = new Promise(resolve => { arrived = resolve; });
@@ -232,7 +232,7 @@ test("deep retained-reply reading returns after authorized payloads settle witho
         return delivery;
     });
     try {
-        await a.click(); await pending;
+        await a.press("Enter"); await pending;
         assert.equal(await reply.count(), 0, "Returning rereads current authorization; it does not keep a hidden response pane");
         release(); await Promise.all(deliveries);
         await expect(reply).toHaveText(longText);
@@ -255,7 +255,7 @@ for (const ending of ["complete", "replacement", "revocation", "visibility"]) te
     const app = await setup(t), { page, runtime, records, context } = app;
     await page.goto(runtime.url); await ready(page);
     await page.locator("#activityPager").getByRole("button", { name: "Next" }).click();
-    await page.locator(`.request-row[data-view-key="request:${records[1].scenarioId}"] .request-card-open`).click();
+    await page.locator(`.request-row[data-view-key="request:${records[1].scenarioId}"] .card-glance-open`).press("Enter");
     const reply = page.locator(".interaction-response .full-text-content").filter({ hasText: "Here are three synthetic documents:" });
     await expect(reply).toHaveText(bodyText);
     await expect(page.locator("#requestContent .interaction-insights[aria-busy=true]")).toHaveCount(0);
@@ -282,7 +282,7 @@ for (const ending of ["complete", "replacement", "revocation", "visibility"]) te
         samples.push({ time, ...sample });
     }
     if (ending === "replacement") {
-        await page.locator("#activityList article").filter({ hasText: "UNRELATED_RECORD" }).locator(".request-card-open").first().click();
+        await page.locator("#activityList article").filter({ hasText: "UNRELATED_RECORD" }).locator(".card-glance-open").first().press("Enter");
         await expect(page.locator(".request-original .full-text-content")).toContainText("UNRELATED_RECORD");
         await page.waitForFunction(() => document.querySelector("#contextSidebar").getAnimations().length === 0);
         await frames(page);
@@ -348,15 +348,15 @@ for (const interruption of ["reading", "switch", "revocation"]) test(`pending re
     const { page, runtime, records, context } = app;
     await page.goto(runtime.url + "#analyze"); await ready(page);
     await page.locator("#activityPager").getByRole("button", { name: "Next", exact: true }).click();
-    const a = page.locator(`.request-row[data-view-key="request:${records[1].scenarioId}"] .request-card-open`);
-    const b = page.locator("#activityList article").filter({ hasText: "UNRELATED_RECORD" }).locator(".request-card-open").first();
-    await a.click();
+    const a = page.locator(`.request-row[data-view-key="request:${records[1].scenarioId}"] .card-glance-open`);
+    const b = page.locator("#activityList article").filter({ hasText: "UNRELATED_RECORD" }).locator(".card-glance-open").first();
+    await a.press("Enter");
     const reply = page.locator(".interaction-response .full-text-content").filter({ hasText: "DEFERRED_READING_REPLY" });
     await expect(reply).toHaveText(text);
     await reply.focus();
     await page.locator("#contextSidebarBody").evaluate(node => node.scrollTop += 3000);
     const original = await page.locator("#contextSidebarBody").evaluate(node => node.scrollTop);
-    await b.click();
+    await b.press("Enter");
     let release, arrived;
     const held = new Promise(resolve => { release = resolve; }), pending = new Promise(resolve => { arrived = resolve; });
     const deliveries = [];
@@ -368,12 +368,12 @@ for (const interruption of ["reading", "switch", "revocation"]) test(`pending re
         deliveries.push(delivery); return delivery;
     });
     try {
-        await a.click(); await pending;
+        await a.press("Enter"); await pending;
         if (interruption === "reading") {
             await page.locator(".reader-section-jumps").getByRole("button", { name: "Prompt", exact: true }).focus();
             await page.keyboard.press("Control+Home");
             await expect.poll(() => page.locator("#contextSidebarBody").evaluate(node => node.scrollTop)).toBe(0);
-        } else if (interruption === "switch") await b.click();
+        } else if (interruption === "switch") await b.press("Enter");
         else {
             await updateBoardState(context, state => {
                 state.personalEvaluation.consent = { ...state.personalEvaluation.consent, state: "revoked", revision: 2,
@@ -396,7 +396,7 @@ for (const interruption of ["reading", "switch", "revocation"]) test(`pending re
         } else {
             assert.doesNotMatch(await page.locator("body").textContent(), /DEFERRED_READING_REPLY/);
             if (interruption === "switch") {
-                await a.click();
+                await a.press("Enter");
                 await expect(reply).toHaveText(text);
                 await expect.poll(async () => Math.abs(await page.locator("#contextSidebarBody").evaluate(node => node.scrollTop) - original)).toBeLessThan(3);
             }

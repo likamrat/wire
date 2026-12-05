@@ -123,15 +123,15 @@ test("the reader and drawer glide without changing saved reports", { timeout: 45
         await navigateMain(page, "analyze");
         for (const direction of ["collapse", "expand"]) await glide("#sidebar",
             () => page.locator("#navigationCollapse").click(), undefined, `${theme}/left/${direction}`);
-        const link = page.locator(".request-card-open").first();
+        const link = page.locator(".card-glance-open").first();
         await link.scrollIntoViewIfNeeded();
         const before = await link.boundingBox(), width = await page.locator("#main").evaluate(node => node.clientWidth);
-        await glide("#contextSidebar", () => link.click(), true, `${theme}/interaction/open`);
+        await glide("#contextSidebar", () => link.press("Enter"), true, `${theme}/interaction/open`);
         assert.ok(Math.abs((await link.boundingBox()).y - before.y) < 3, "Entrance retains its current card anchor");
         assert.ok(await page.locator("#main").evaluate(node => node.clientWidth) < width - 250);
-        await page.locator(".request-card-open").nth(1).click();
+        await page.locator(".card-glance-open").nth(1).press("Enter");
         assert.equal(await page.locator("#contextSidebar").evaluate(node => node.getAnimations().length), 0, "Replacement does not replay entrance");
-        await link.click();
+        await link.press("Enter");
         // Clicking an off-screen replacement can scroll; Close must keep that newer reading position.
         const returnAnchor = await link.boundingBox();
         await glide("#contextSidebar", () => page.locator("#closeContextSidebar").click(), false, `${theme}/interaction/close`);
@@ -225,21 +225,23 @@ test("built-in motion never accesses the retired preference even when storage re
 
 for (const replace of [false, true]) test(`sidebar close preserves the current anchor ${replace ? "after an off-screen replacement scroll" : "without a replacement scroll"}`, async t => {
     const { page, records } = await setup(t);
-    const a = page.locator(".request-card-open").first(), b = page.locator(".request-card-open").nth(1);
+    const a = page.locator(".card-glance-open").first();
+    // A pointer press on a row's visible text opens it without the keyboard's focus scroll.
+    const openA = page.locator(".card-glance-when").first(), openB = page.locator(".card-glance-when").nth(1);
     await a.evaluate(node => {
         const box = node.getBoundingClientRect();
         window.scrollBy(0, box.bottom - innerHeight);
     });
     const before = await a.boundingBox();
-    await a.click();
+    await openA.click();
     await page.waitForFunction(() => !document.querySelector("#contextSidebar").getAnimations().length);
     const opened = await a.boundingBox(), beforeReplaceScroll = await page.evaluate(() => scrollY);
     assert.ok(Math.abs(opened.y - before.y) < 3, "Opening preserves the entry anchor");
     if (replace) {
-        await b.click();
+        await openB.click();
         await expect(page.locator('[data-reader-section="prompt"] .full-text-content')).toHaveText(records[1].userPrompt.text);
     }
-    await a.click();
+    await openA.click();
     const beforeClose = await a.boundingBox(), afterReplaceScroll = await page.evaluate(() => scrollY);
     assert.ok(Math.abs(opened.y - beforeClose.y - (afterReplaceScroll - beforeReplaceScroll)) < 3,
         "Any moved card position comes from the actual replacement scroll, not sidebar drift");
@@ -369,7 +371,7 @@ for (const theme of ["light", "dark"]) test(`sidebar and drawer controls keep th
             await expect(page.locator("#navigationToggle")).toBeFocused();
         }
         {
-            await navigateMain(page, "analyze"); await page.locator(".request-card-open").first().click();
+            await navigateMain(page, "analyze"); await page.locator(".card-glance-open").first().press("Enter");
             await control("#closeContextSidebar", `${label}/interaction/close`);
             const header = await page.locator(".context-sidebar-header").evaluate(node => {
                 const title = node.querySelector("h2"), actions = [...node.querySelectorAll("button")].filter(item => item.checkVisibility()), css = getComputedStyle(node);
@@ -409,15 +411,19 @@ test("the outcome opens an anchored reader without replacing the Analyze list", 
     const { page } = await setup(t);
     await revealAnalyzeRecords(page);
     const card = page.locator("#activityList .request-row").first();
-    await expect(card.getByRole("button", { name: "Add to report", exact: true })).toBeVisible();
-    await expect(card.locator(".card-orientation .request-card-open")).toHaveCount(1);
+    // The outcome is a plain status in the row; the row's one opener lies under it, and Add to report moved to the reader.
+    const outcome = card.locator(".card-glance-outcome .card-outcome");
+    await expect(outcome).toHaveText("1 tool call completed");
+    await expect(card.locator(".card-glance-outcome a")).toHaveCount(0);
+    await expect(card.locator(".card-glance-open")).toHaveCount(1);
     await page.evaluate(() => { window.originalActivityList = document.querySelector("#activityList").firstElementChild; });
-    const link = card.locator(".request-card-open");
+    const link = card.locator(".card-glance-open");
     await link.scrollIntoViewIfNeeded();
     const before = await card.boundingBox();
     const mainWidth = await page.locator("#main").evaluate(node => node.clientWidth);
-    await link.click();
+    await outcome.click();
     await page.locator("#contextSidebar[open]").waitFor();
+    await expect(page.locator("#contextSidebar .reader-section-jumps").getByRole("button", { name: "Add to report", exact: true })).toBeVisible();
     await page.waitForFunction(sidebarMotionSettled, { selector: "#contextSidebar" });
     assert.equal(await page.locator("#homeView").isVisible(), true);
     assert.equal(await page.evaluate(() => window.originalActivityList === document.querySelector("#activityList").firstElementChild), true);
@@ -453,9 +459,9 @@ test("sidebar adapts the actual columns and remains readable with fixed actions 
         if (await page.locator("#navigationCollapse").isVisible()
             && await page.locator("html").getAttribute("data-navigation") !== navigation) await page.locator("#navigationCollapse").click();
         await revealAnalyzeRecords(page);
-        const link = page.locator(".request-card-open").first();
+        const link = page.locator(".card-glance-open").first();
         await link.scrollIntoViewIfNeeded();
-        await link.click();
+        await link.press("Enter");
         await page.locator("#contextSidebar[open]").waitFor();
         await page.waitForFunction(sidebarMotionSettled, { selector: "#contextSidebar" });
         const copy = page.locator('[data-reader-section="prompt"] .ux-copy');
@@ -522,18 +528,18 @@ test("sidebar adapts the actual columns and remains readable with fixed actions 
 test("switching prompts keeps each disclosure with its interaction and does not refetch the list", async t => {
     const { page, requests } = await setup(t);
     await revealAnalyzeRecords(page);
-    const a = page.locator(".request-card-open").first(), b = page.locator(".request-card-open").nth(1);
-    await a.click();
+    const a = page.locator(".card-glance-open").first(), b = page.locator(".card-glance-open").nth(1);
+    await a.press("Enter");
     const reader = page.locator("#requestContent");
     await expect(reader).toHaveAttribute("data-view-key", "request:sidebar-0");
     const disclosure = page.getByRole("button", { name: "Source details", exact: true });
     await disclosure.click();
     await page.locator("#contextSidebarBody").evaluate(node => node.scrollTop = 220);
     const reads = requests.filter(url => url.pathname === "/api/snapshot").length;
-    await b.click();
+    await b.press("Enter");
     await expect(reader).toHaveAttribute("data-view-key", "request:sidebar-1");
     await expect(disclosure).toHaveAttribute("aria-expanded", "false");
-    await a.click();
+    await a.press("Enter");
     await expect(reader).toHaveAttribute("data-view-key", "request:sidebar-0");
     await expect(disclosure).toHaveAttribute("aria-expanded", "true");
     await expect(disclosure).toBeFocused();
@@ -548,7 +554,7 @@ test("switching prompts keeps each disclosure with its interaction and does not 
 test("touch Copy activates once, uses a 44px target and reports clipboard denial inline", { timeout: 30000 }, async t => {
     const { page, records } = await setup(t, { touch: true });
     await revealAnalyzeRecords(page);
-    await page.locator(".request-card-open").first().tap();
+    await page.locator(".card-glance-prompt").first().tap();
     const copy = page.locator('[data-reader-section="prompt"] .ux-copy');
     await page.waitForFunction(sidebarMotionSettled, { selector: "#contextSidebar" });
     await copy.scrollIntoViewIfNeeded();
@@ -569,11 +575,11 @@ test("motion glides only the sidebar and interrupted close settles to the newest
     const { page } = await setup(t);
     await page.emulateMedia({ reducedMotion: "no-preference" });
     await revealAnalyzeRecords(page);
-    const a = page.locator(".request-card-open").first(), b = page.locator(".request-card-open").nth(1);
+    const a = page.locator(".card-glance-open").first(), b = page.locator(".card-glance-open").nth(1);
     await a.scrollIntoViewIfNeeded();
     await page.evaluate(() => {
         window.sidebarMotion = [];
-        const card = document.querySelector(".request-card-open"), panel = document.querySelector("#contextSidebar");
+        const card = document.querySelector(".card-glance-open"), panel = document.querySelector("#contextSidebar");
         let count = 0;
         function sample() {
             if (panel.open) window.sidebarMotion.push({ cardY: card.getBoundingClientRect().top,
@@ -602,7 +608,7 @@ test("motion glides only the sidebar and interrupted close settles to the newest
         await new Promise(resolve => requestAnimationFrame(resolve));
         return getComputedStyle(node).transform;
     });
-    await b.click();
+    await b.press("Enter");
     assert.equal(await page.locator("#contextSidebar").evaluate(node => node.getAnimations()[0].effect.getKeyframes()[0].transform),
         reversingFrom, "A new card reverses from the presented edge instead of snapping closed first");
     await page.waitForFunction(() => document.querySelector("#contextSidebar").getAnimations().length === 0);
@@ -625,7 +631,7 @@ test("forced colors keep the reader edge, navigation focus and Search usable", a
     });
     assert.equal(active.icon, active.ink); assert.ok(contrast(active.ink, active.fill) >= 4.5);
     assert.notEqual(active.outline, "none"); assert.ok(active.width >= 2);
-    await page.locator(".request-card-open").first().press("Enter");
+    await page.locator(".card-glance-open").first().press("Enter");
     const pane = page.locator("#contextSidebar");
     await expect(pane).toBeVisible();
     const paint = await pane.evaluate(node => {
@@ -649,11 +655,11 @@ test("four-state panel motion keeps anchors, fixed regions and content replaceme
         if (await page.locator("html").getAttribute("data-navigation") !== navigation) await page.locator("#navigationCollapse").click();
         await page.emulateMedia({ reducedMotion: "no-preference" });
         await revealAnalyzeRecords(page);
-        const a = page.locator(".request-card-open").first(), b = page.locator(".request-card-open").nth(1);
+        const a = page.locator(".card-glance-open").first(), b = page.locator(".card-glance-open").nth(1);
         await a.scrollIntoViewIfNeeded();
         const entry = await a.boundingBox(), width = await page.locator("#main").evaluate(node => node.clientWidth);
         await page.evaluate(() => {
-            const panel = document.querySelector("#contextSidebar"), card = document.querySelector(".request-card-open");
+            const panel = document.querySelector("#contextSidebar"), card = document.querySelector(".card-glance-open");
             window.surfaceMotion = { phase: "open", frames: [], running: true };
             const state = window.surfaceMotion;
             function frame(at) {
@@ -734,7 +740,7 @@ test("four-state panel motion keeps anchors, fixed regions and content replaceme
         traces.push({ theme, navigation, entryY: entry.y, width, reflow, frames });
     }
     await page.emulateMedia({ reducedMotion: "reduce" });
-    await page.locator(".request-card-open").first().press("Enter");
+    await page.locator(".card-glance-open").first().press("Enter");
     await expect(page.locator("#contextSidebar[open]")).toBeVisible();
     await settled();
     await page.locator("#closeContextSidebar").press("Enter");
@@ -766,7 +772,7 @@ test("a host reduced-motion change does not cancel built-in contextual glide", {
     const { page } = await setup(t);
     await page.emulateMedia({ reducedMotion: "no-preference" });
     await revealAnalyzeRecords(page);
-    const link = page.locator(".request-card-open").first();
+    const link = page.locator(".card-glance-open").first();
     await link.scrollIntoViewIfNeeded();
     const box = await link.boundingBox();
     await holdReaderGlide(page, "open");
@@ -807,7 +813,7 @@ test("owned sidebar history keeps Close, Escape, Back and Forward anchored and r
     for (const mode of ["auto", "manual"]) for (const action of ["Close", "Escape", "Back"]) {
         await page.evaluate(mode => history.scrollRestoration = mode, mode);
         await revealAnalyzeRecords(page);
-        const link = page.locator(".request-card-open").first();
+        const link = page.locator(".card-glance-open").first();
         await link.scrollIntoViewIfNeeded();
         const entry = await link.boundingBox();
         await page.mouse.click(entry.x + entry.width / 2, entry.y + 20);
@@ -819,7 +825,7 @@ test("owned sidebar history keeps Close, Escape, Back and Forward anchored and r
             function sample() {
                 const panel = document.querySelector("#contextSidebar");
                 trace.frames.push({ open: panel.open, moving: panel.getAnimations().length > 0,
-                    cardY: document.querySelector(".request-card-open").getBoundingClientRect().y });
+                    cardY: document.querySelector(".card-glance-open").getBoundingClientRect().y });
             }
             const layout = new ResizeObserver(() => { if (trace.running) sample(); });
             layout.observe(document.querySelector("#main"));
@@ -861,7 +867,7 @@ test("owned sidebar history keeps Close, Escape, Back and Forward anchored and r
     assert.ok(page.url().startsWith(runtime.url), "Direct entry closes locally rather than navigating out of WIRE");
     assert.equal(await page.evaluate(() => history.scrollRestoration), "auto");
     await revealAnalyzeRecords(page);
-    await page.locator(".request-card-open").first().click();
+    await page.locator(".card-glance-open").first().press("Enter");
     await page.waitForFunction(() => document.querySelector("#contextSidebar").getAnimations().length === 0);
     await navigateMain(page, "settings");
     await expect(page.locator("#contextSidebar[open]")).toHaveCount(0);
@@ -880,8 +886,8 @@ test("host media change and newer keyboard intent preserve the current exit owne
     const { page } = await setup(t);
     await page.emulateMedia({ reducedMotion: "no-preference" });
     await revealAnalyzeRecords(page);
-    const link = page.locator(".request-card-open").first();
-    await link.click();
+    const link = page.locator(".card-glance-open").first();
+    await link.press("Enter");
     await page.waitForFunction(() => document.querySelector("#contextSidebar").getAnimations().length === 0);
     await page.locator("#closeContextSidebar").click();
     await page.waitForFunction(() => document.querySelector("#contextSidebar").getAnimations().length === 1);
@@ -892,7 +898,7 @@ test("host media change and newer keyboard intent preserve the current exit owne
     assert.equal(await page.locator("body").getAttribute("data-context-docked"), null);
     assert.equal(await page.evaluate(() => history.scrollRestoration), "auto");
     await page.emulateMedia({ reducedMotion: "no-preference" });
-    await link.click();
+    await link.press("Enter");
     await page.waitForFunction(() => document.querySelector("#contextSidebar").getAnimations().length === 0);
     await page.locator("#closeContextSidebar").click();
     await page.locator("#wireSearch").focus();
@@ -907,7 +913,7 @@ test("resizing during entry or exit settles the latest layout without a stale ov
     const { page } = await setup(t);
     await page.emulateMedia({ reducedMotion: "no-preference" });
     await revealAnalyzeRecords(page);
-    const origin = page.locator(".request-card-open").first();
+    const origin = page.locator(".card-glance-open").first();
     const inTransit = () => page.waitForFunction(() => {
         const panel = document.querySelector("#contextSidebar");
         if (window.ongoingGlide?.playState !== "paused") return false;
@@ -915,7 +921,7 @@ test("resizing during entry or exit settles the latest layout without a stale ov
         return dx > 0 && dx < panel.getBoundingClientRect().width;
     });
     await holdReaderGlide(page, "open");
-    await origin.click();
+    await origin.press("Enter");
     await inTransit();
     await page.setViewportSize({ width: 375, height: 820 });
     await expect.poll(() => page.locator("#contextSidebar").evaluate(node => node.matches(":modal") && node.getAnimations().length === 0)).toBe(true);
@@ -933,13 +939,15 @@ test("resizing during entry or exit settles the latest layout without a stale ov
 test("removing retained activity clears the open reader and its detached Copy action", async t => {
     const { page, context, records } = await setup(t);
     await revealAnalyzeRecords(page);
-    await page.locator(".request-card-open").first().click();
+    await page.locator(".card-glance-open").first().press("Enter");
     const copy = await page.locator('[data-reader-section="prompt"] .ux-copy').elementHandle();
     await expect(page.locator(".request-original pre")).toHaveText(records[0].userPrompt.text);
     const prior = await loadBoardState(context);
     await replaceEvidence(context, () => ({ records: [], importCoverage: prior.importCoverage }));
     await page.evaluate(() => dispatchEvent(new Event("online")));
-    await expect(page.locator("#unavailableCall")).toContainText("These completed calls are unavailable");
+    // The row opens the whole interaction, so its removal reads as an unavailable interaction rather than unavailable calls.
+    await expect(page.locator("#requestContent").getByRole("heading", { name: "This interaction is unavailable", exact: true })).toBeVisible();
+    await expect(page.locator("#requestContent")).toContainText("Open a current interaction from Analyze.");
     await expect(page.locator("#contextSidebarGuard")).toBeHidden();
     assert.equal(await page.locator("#requestContent .assessment-feedback-dialog").count(), 0);
     assert.equal(await page.locator("body").evaluate((node, prompt) => node.textContent.includes(prompt), records[0].userPrompt.text), false);
@@ -965,14 +973,14 @@ for (const exit of ["close", "replace"]) test(`a delayed detail response cannot 
     });
     try {
         await revealAnalyzeRecords(page);
-        await page.locator(".request-card-open").first().click();
+        await page.locator(".card-glance-open").first().press("Enter");
         await pending;
-        const first = page.locator('[data-view-key="request:sidebar-0"] .request-card-open');
-        const second = page.locator('[data-view-key="request:sidebar-1"] .request-card-open');
+        const first = page.locator('[data-view-key="request:sidebar-0"] .card-glance-open');
+        const second = page.locator('[data-view-key="request:sidebar-1"] .card-glance-open');
         if (exit === "close") {
             await page.locator("#closeContextSidebar").click(); await expect(first).toBeFocused();
         } else {
-            await second.click();
+            await second.press("Enter");
             await expect(page.locator(".request-original pre")).toHaveText(records[1].userPrompt.text);
             await expect(page.locator('[data-reader-section="activity"] .reader-section-heading')).toBeFocused();
         }

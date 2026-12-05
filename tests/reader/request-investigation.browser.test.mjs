@@ -60,8 +60,8 @@ test("a failed call opens its exact prompt, with every glyph reachable in docked
         await page.setViewportSize({ width, height: 1000 });
         await chooseTheme(page, theme);
         await page.evaluate(scale => { document.documentElement.style.fontSize = `${16 * scale}px`; }, scale);
-        const opener = page.locator('[data-view-key="request:investigation"] .request-card-open');
-        await opener.click();
+        const opener = page.locator('[data-view-key="request:investigation"] .card-glance-open');
+        await opener.press("Enter");
         await expect(page.locator(`[data-tool-call-id="${record.toolCalls[0].toolCallId}"]`)).toBeFocused();
         const reader = page.locator('[data-reader-section="prompt"] .prompt-preview-toggle');
         await expect(reader).toHaveAttribute("aria-expanded", "false");
@@ -134,10 +134,12 @@ test("a filtered failure opens the exact call among its chronological siblings w
         return [record];
     });
     await page.goto(url + "?result=failure"); await ready(page);
-    const opener = page.locator('[data-view-key="request:investigation"] .request-card-open');
-    await opener.click();
+    const opener = page.locator('[data-view-key="request:investigation"] .card-glance-open');
+    await opener.press("Enter");
+    // The failed call opens on its failing returned entry, the record that says why.
     const selected = page.locator('[data-tool-call-id="mixed-5"]');
-    await expect(selected).toBeFocused();
+    await expect(selected.locator(".api-result-entry")).toBeFocused();
+    await expect(selected.locator(".api-result-entry")).toContainText("Tool-reported HTTP 403");
     await expect(selected).toContainText("Original_<not-markup>_日本語");
     await expect(selected.locator("not-markup")).toHaveCount(0);
     const calls = page.locator('[data-reader-section="activity"] [data-tool-call-id]');

@@ -280,7 +280,7 @@ test("Filters consume nested outside clicks and Escape backs out of Guide exact 
     await page.keyboard.press("Escape");
     await expect(guide).not.toBeVisible();
     assert.equal(reads.length, count);
-    await page.locator(".request-card-open").first().click();
+    await page.locator("#activityList .card-glance").first().locator(".card-glance-when").click();
     const reader = page.locator("#contextSidebar");
     await expect(reader).toBeVisible();
     assert.equal(await reader.evaluate(node => node.matches(":modal")), true);
@@ -293,7 +293,7 @@ test("Filters consume nested outside clicks and Escape backs out of Guide exact 
     await ready(page);
     assert.equal(page.url(), url);
     await page.setViewportSize({ width: 768, height: 844 });
-    await page.locator(".request-card-open").first().click();
+    await page.locator("#activityList .card-glance").first().locator(".card-glance-when").click();
     await expect(reader).toBeVisible();
     assert.equal(await reader.evaluate(node => node.matches(":modal")), true);
     await reader.evaluate(node => Promise.all(node.getAnimations().map(animation => animation.finished)));

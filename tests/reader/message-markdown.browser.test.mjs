@@ -91,7 +91,7 @@ async function setup(t, text, promptText = "Find the invented meeting links.", f
     await page.goto(runtime.url);
     await page.locator('#workspace[aria-busy="false"]').waitFor();
     await revealAnalyzeRecords(page);
-    await page.locator(".request-card-open").first().click();
+    await page.locator("#activityList .card-glance-open").first().press("Enter");
     await expect(page.locator("#contextSidebar[open]")).toBeVisible();
     return page;
 }
@@ -243,7 +243,7 @@ test("resizing the interaction reader gives the reply and its table more room", 
     await expect(panel).toHaveAttribute("data-mode", "docked");
     assert.deepEqual(await measure(), wide);
     await page.getByRole("button", { name: "Close interaction" }).press("Enter");
-    await expect(page.locator(".request-card-open").first()).toBeFocused();
+    await expect(page.locator("#activityList .card-glance-open").first()).toBeFocused();
 });
 
 test("structured prompts format in the reader and read as plain words on the card", async t => {

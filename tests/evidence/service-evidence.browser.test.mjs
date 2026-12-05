@@ -34,7 +34,7 @@ test("Guide separates an undisclosed service from an unclassified path and leads
     await page.locator("#chartReferenceData").getByText("/{id}/{id}", { exact: true }).click();
     assert.deepEqual((await (await drilldown).json()).analytics.rows.map(row => row.toolCallId), ["service-evidence-call-3"]);
     await expect(page.locator("#activityListSummary")).toContainText("1 matching tool call");
-    await page.locator(".request-card-open").first().click();
+    await page.locator("#activityList .card-glance-when").first().click();
     const call = page.locator('[data-tool-call-id="service-evidence-call-3"]');
     await expect(call).toContainText(/completed/i);
     await expect(call).toContainText("Recorded path not recognized");
@@ -62,7 +62,7 @@ test("profile relationship calls show People for the complete service denominato
     await expect(services).not.toContainText("Recorded path not recognized");
     await services.getByRole("link", { name: "People: 2 of 2 Work IQ tool calls (100%). View matching records.", exact: true }).click(); await ready(page);
     await expect(page.locator("#activityList .request-row")).toHaveCount(1);
-    await page.locator("#activityList .request-card-open").click(); await ready(page);
+    await page.locator("#activityList .card-glance-when").click(); await ready(page);
     for (const sourceCall of source.toolCalls) {
         const call = page.locator(`[data-tool-call-id="${sourceCall.toolCallId}"]`);
         const toggle = call.locator(".reader-call-toggle");

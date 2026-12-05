@@ -55,7 +55,7 @@ test(`Filters glide like the sidebars while the Analyze Guide stays in-page (${w
         await page.locator("#navigationToggle").click(); await settle();
         await page.locator("#closeNavigation").click(); await expect(page.locator("#navigationDrawer")).toBeHidden(); await settle();
     }
-    await page.locator("#activityList .request-card-open").first().click();
+    await page.locator("#activityList .card-glance-open").first().press("Enter");
     await expect(page.locator("#contextSidebar")).toBeVisible(); await settle();
     await page.locator("#closeContextSidebar").click();
     await expect(page.locator("#contextSidebar")).toBeHidden(); await settle();

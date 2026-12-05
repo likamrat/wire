@@ -69,10 +69,10 @@ test("legacy Calls opens Analyze with its scope but without the old call sort or
     await expect(page.locator("#pageTitle")).toHaveText("Analyze");
     await expect(page.locator("#activityListSummary")).toHaveText("1 interaction · 4 matching tool calls");
     await expect(page.locator("[data-analyze-mode],#callSort")).toHaveCount(0);
-    await expect(page.locator(".request-card-open")).toHaveCount(1);
+    await expect(page.locator(".card-glance-open")).toHaveCount(1);
     for (const theme of ["light", "dark"]) {
         await chooseTheme(page, theme);
-        await page.locator(".request-card-open").click(); await settled(page);
+        await page.locator(".card-glance-open").press("Enter"); await settled(page);
         const elapsed = page.locator("#requestContent [data-reader-section=activity] .reader-call-duration");
         assert.deepEqual(await elapsed.locator(".call-duration").evaluateAll(nodes => nodes.map(node => node.getAttribute("value"))),
             ["0", "7", "900", null]);
@@ -157,7 +157,7 @@ test("other evidence layers retain their own units and do not receive a tool fai
     ]) {
         await page.goto(runtime.url + "#analyze?layer=" + layer); await ready(page);
         await expect(page.locator("#activityUnit")).toHaveText(unit);
-        const opener = page.locator(".request-card-open");
+        const opener = page.locator(".card-glance-open");
         await opener.press("Enter"); await settled(page);
         await expect(page.locator("#requestContent")).toHaveAttribute("data-view-key", `request:${records[0].scenarioId}`);
         await expect(page.locator('[data-reader-section="activity"] .reader-section-heading')).toBeFocused();
@@ -183,7 +183,9 @@ test("other evidence layers retain their own units and do not receive a tool fai
 test("a modified failure link opens its exact failed call without exposing its identity in the address", async t => {
     const { page, browserContext } = await setup(t, [callInvestigationRecords()[1]]);
     const opened = browserContext.waitForEvent("page");
-    await page.locator(".request-card-open").click({ modifiers: [process.platform === "darwin" ? "Meta" : "Control"] });
+    // The row's opener is the failure link: it opens on the one failed call. Its edge is the part a pointer reaches directly.
+    const opener = page.locator("#activityList").getByRole("link", { name: /^Open interaction: .*\. Opens on its failed call$/ });
+    await opener.click({ modifiers: [process.platform === "darwin" ? "Meta" : "Control"], position: { x: 2, y: 6 } });
     const other = await opened; await other.waitForLoadState(); await ready(other); await settled(other);
     assert.equal(new URL(other.url()).searchParams.has("call"), false);
     await expect(other.locator("#selectedCall")).toHaveAttribute("data-tool-call-id", "investigate-08");

@@ -257,11 +257,11 @@ for (const lostSaveResponse of [false, true]) test(lostSaveResponse
         await expect(page.locator("#reportJourneyError")).toContainText("Saved history is unavailable");
         await expect(page.locator("#reportsView")).toHaveAttribute("data-report-phase", "blocked");
         assert.equal(requests.filter(route => route === "/api/export").length, 1);
-        const acceptedActivity = await page.locator("#activityList .request-card-open").first().elementHandle();
+        const acceptedActivity = await page.locator("#activityList .card-glance-open").first().elementHandle();
         assert.ok(acceptedActivity, "The accepted activity frame exists before receipt recovery.");
         await page.getByRole("button", { name: "Check save status", exact: true }).click();
         await expect(page.locator("#reportsView")).toHaveAttribute("data-report-phase", "saved");
-        assert.equal(await page.locator("#activityList .request-card-open").first()
+        assert.equal(await page.locator("#activityList .card-glance-open").first()
             .evaluate((node, original) => node === original, acceptedActivity), true,
         "Receipt recovery publishes the file inventory without replacing the accepted activity frame.");
     } else saved = await (await savedResponse).json();

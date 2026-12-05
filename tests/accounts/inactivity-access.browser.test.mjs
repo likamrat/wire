@@ -59,7 +59,7 @@ async function capture(page, name) {
 
 for (const view of ["analyze", "reports"]) test(`still-authorized background return keeps ${view} painted without a replacement snapshot`, { timeout: 20000 }, async t => {
     const { page, requests } = await setup(t, view);
-    const content = view === "analyze" ? page.locator(".request-card-open").first()
+    const content = view === "analyze" ? page.locator(".card-glance-open").first()
         : page.locator("#reportsView").getByRole("button", { name: /^Activity source:/ });
     const owner = await content.elementHandle();
     const snapshots = requests.filter(value => value === "/api/snapshot").length;
@@ -190,7 +190,7 @@ test("a stale background watch still hides activity until fresh access is confir
 
 test("page departure still retires private content and cached-page return needs fresh authority", { timeout: 15000 }, async t => {
     const { page, requests } = await setup(t);
-    const card = await page.locator(".request-card-open").first().elementHandle();
+    const card = await page.locator(".card-glance-open").first().elementHandle();
     const snapshots = requests.filter(value => value === "/api/snapshot").length;
     await page.evaluate(() => dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true })));
     await expect(page.locator("#workspace")).toBeHidden();

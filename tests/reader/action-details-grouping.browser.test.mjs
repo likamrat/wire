@@ -64,6 +64,9 @@ async function setup(t, record = source(), otherRecords = [], { enforced = false
     return { page, card, context, record };
 }
 const actions = page => page.locator('[data-reader-section="activity"] .reader-call-row');
+const outcome = card => card.locator(".card-glance-outcome .card-outcome-face");
+// A row with one failure opens the whole interaction on that failed call.
+const openFailed = card => card.getByRole("link", { name: /^Open interaction: .*\. Opens on its failed call$/ });
 const details = item => item.locator(":scope > .technical-detail");
 const toggle = item => item.locator(".reader-call-toggle");
 
@@ -108,7 +111,8 @@ async function screenshot(page, name) {
 
 test("action details stay inside their record before the divider at every supported width and text size", { timeout: 90000 }, async t => {
     const { page, card } = await setup(t), metrics = [];
-    await card.getByRole("link", { name: /^1 of \d+ tool calls failed/ }).click();
+    await expect(outcome(card)).toHaveText(/^1 of \d+ tool calls failed/);
+    await openFailed(card).press("Enter");
     await expect(actions(page)).toHaveCount(2);
     for (const theme of ["light", "dark"]) for (const width of [375, 820, 1200, 2560]) for (const scale of [1, 2]) {
         await chooseTheme(page, theme); await page.setViewportSize({ width, height: 1000 });
@@ -140,10 +144,13 @@ test("repeated tools keep exact owning details, keyboard focus and expansion thr
     const pager = page.getByRole("navigation", { name: "Analyze result pages" });
     await pager.getByRole("button", { name: "Next", exact: true }).press("Enter");
     await expect(pager).toContainText("9-9 of 9");
-    const failed = card.getByRole("link", { name: /^1 of \d+ tool calls failed/ });
+    await expect(outcome(card)).toHaveText(/^1 of \d+ tool calls failed/);
+    const failed = openFailed(card);
     await failed.press("Enter");
     const first = actions(page).nth(0), second = actions(page).nth(1), summary = toggle(first);
-    await expect(second).toBeFocused();
+    // The failed call's returned entry says why it failed, so the row opens on that entry.
+    const entry = second.locator(".api-result-entry");
+    await expect(entry).toBeFocused();
     await expect(second).toHaveAttribute("data-tool-call-id", "grouping-call-1");
     await expect(actions(page)).toHaveCount(8);
     const url = page.url();
@@ -169,7 +176,7 @@ test("repeated tools keep exact owning details, keyboard focus and expansion thr
     await expect(pager).toContainText("1-8 of 9");
     await pager.getByRole("button", { name: "Next", exact: true }).press("Enter");
     await expect(pager).toContainText("9-9 of 9");
-    await failed.press("Enter"); await expect(second).toBeFocused();
+    await failed.press("Enter"); await expect(entry).toBeFocused();
     await expect(toggle(first)).toHaveAttribute("aria-expanded", "true");
     await expect(toggle(second)).toHaveAttribute("aria-expanded", "true");
     await summary.focus();
@@ -190,11 +197,11 @@ test("repeated tools keep exact owning details, keyboard focus and expansion thr
     assert.equal(await page.locator("#requestContent [id]").evaluateAll(nodes => nodes.length === new Set(nodes.map(node => node.id)).size), true);
     assert.deepEqual(await loadBoardState(context), stateAfterAppend);
     await page.goBack(); await expect(failed).toBeFocused();
-    const entry = card.getByRole("link", { name: /Returned entry 1.*HTTP 403/i });
-    await entry.press("Enter");
-    await expect(second.locator(".api-result-entry")).toBeFocused();
-    await expect(second.locator(".api-result-entry")).toContainText("Only_action_1_<not-markup>");
-    await page.goBack(); await expect(entry).toBeFocused();
+    await failed.press("Enter");
+    await expect(entry).toBeFocused();
+    await expect(entry.locator(".recorded-result-label")).toContainText(/Returned entry 1.*HTTP 403/i);
+    await expect(entry).toContainText("Only_action_1_<not-markup>");
+    await page.goBack(); await expect(failed).toBeFocused();
 });
 
 test("only action and missing details retain explicit absence and independent request support boundaries", { timeout: 30000 }, async t => {
@@ -205,7 +212,8 @@ test("only action and missing details retain explicit absence and independent re
     record.toolCalls[0].reportedOutcome = "failed";
     record.toolCalls[0].tool = "workiq-fetch";
     const { page, card } = await setup(t, record);
-    await card.getByRole("link", { name: "1 tool call failed" }).click();
+    await expect(outcome(card)).toHaveText("1 tool call failed");
+    await openFailed(card).press("Enter");
     await expect(actions(page).first()).toContainText("No failure reason was saved");
     await toggle(actions(page).first()).click();
     assert.equal(await actions(page).first().locator("pre").textContent(), "[Arguments unavailable]");
@@ -242,8 +250,9 @@ test("Graph and HTTP action records share the same attached support pattern with
         responsePath: { path: "/$metadata", query: [] },
     }];
     const { page, card } = await setup(t, record);
-    await card.getByRole("link", { name: "API discovery: open call", exact: true }).click();
+    await card.getByRole("link", { name: /^Open interaction: / }).press("Enter");
     assert.equal(await actions(page).count(), 4);
+    await expect(actions(page).first().locator(".reader-call-services")).toContainText("API discovery");
     for (const item of await actions(page).all()) await toggle(item).click();
     const evidence = [record.graphActivities[0], record.graphActivities[1], record.httpRecords[0]];
     for (let index = 0; index < evidence.length; index++) {

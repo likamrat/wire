@@ -60,7 +60,7 @@ test("a failed call keeps a readable outcome, its partial returned error and sta
         const prompt = await card.locator(".request-card-prompt").evaluate(measureControlSurface);
         assert.ok(contrast(status.ink, status.face) >= 4.5 && contrast(prompt.ink, prompt.face) >= 4.5);
         assert.notEqual(status.ink, prompt.ink);
-        const open = card.locator(".request-card-open"); await open.press("Enter");
+        const open = card.locator(".card-glance-open"); await open.press("Enter");
         const call = page.locator('[data-tool-call-id="failed"]'), returned = call.locator(".api-result-entry");
         await expect(returned).toHaveCount(1);
         await expect(returned).toContainText("UnsupportedItem"); await expect(returned).toContainText("403");

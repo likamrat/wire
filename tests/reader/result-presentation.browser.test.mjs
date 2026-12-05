@@ -155,7 +155,7 @@ test("matching result navigation keeps exact paths, selected scope and native fo
     record.toolCalls[0].apiResults = [{ index: 0, statusCode: 403 }];
     const { page, url } = await setup(t, [record]);
     await page.goto(url + "#activity?session=test-session&result=failure"); await ready(page);
-    const link = page.locator("#activityList").getByRole("link", { name: /Returned entry 1.*HTTP 403/ });
+    const link = page.locator('#activityList article[data-view-key="request:matching"]').getByRole("link", { name: /^Open interaction: .*\. Opens on its failed call$/ });
     await link.press("Enter"); await ready(page);
     const call = page.locator(`[data-tool-call-id="${record.toolCalls[0].toolCallId}"]`);
     await expect(call.locator(".api-result-entry:focus")).toContainText("Tool-reported HTTP 403");
@@ -220,7 +220,7 @@ test("successful returned entries can be paged without losing their unique paths
     }));
     const { page, url } = await setup(t, [record]);
     await page.goto(url); await ready(page);
-    await page.locator("#activityList .request-card-open").click();
+    await page.locator("#activityList .card-glance-open").press("Enter");
     const summary = page.locator(`[data-tool-call-id="${record.toolCalls[0].toolCallId}"]`);
     const toggle = summary.locator(".reader-call-toggle");
     if (await toggle.getAttribute("aria-expanded") !== "true") await toggle.click();

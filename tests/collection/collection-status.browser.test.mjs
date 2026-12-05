@@ -12,7 +12,7 @@ import { createCollector, collectionSummary } from "../../lib/collector.mjs";
 import { createCopilotRuntimeAccess } from "../../lib/runtime-access.mjs";
 import { loadBoardState } from "../../lib/store.mjs";
 import { privateFixture, fixture, chooseTheme, navigateMain } from "../support/helpers.mjs";
-import { prepareLandingReport, selectAnalyzeRequest } from "../reports/report-journey-helpers.mjs";
+import { prepareLandingReport } from "../reports/report-journey-helpers.mjs";
 
 async function statusSource(cleanup) {
     const sourceSessionId = randomUUID(), retained = fixture(), timestamp = new Date(Date.now() - 1000).toISOString();
@@ -244,7 +244,10 @@ for (const late of ["failure", "success", "transport-error", "composite-failure"
     await page.goto(runtime.url + "#analyze");
     await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
     await expect(page.locator("#activityList")).toContainText("SYNTHETIC_PRIVATE_PROMPT");
-    await selectAnalyzeRequest(page, page.locator(".activity-card").first());
+    await page.locator(".activity-card").first().locator(".card-glance-open").press("Enter");
+    await page.getByRole("button", { name: "Add to report", exact: true }).click();
+    await page.locator("#closeContextSidebar").click();
+    await page.locator("#contextSidebar[open]").waitFor({ state: "hidden" });
     if (late === "failure") {
         await navigateMain(page, "reports");
         const prepared = page.waitForResponse(response => response.url().endsWith("/api/preview"));
@@ -254,7 +257,7 @@ for (const late of ["failure", "success", "transport-error", "composite-failure"
         await navigateMain(page, "analyze");
     }
     const selection = await page.locator("#previewSelectionSummary").textContent();
-    const card = await page.locator(".request-card-open").first().elementHandle();
+    const card = await page.locator(".card-glance-open").first().elementHandle();
     await card.focus();
     const visibility = hidden => page.evaluate(hidden => {
         Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });

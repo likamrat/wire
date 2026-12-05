@@ -91,7 +91,9 @@ for (const kind of ["off-page", "zero-matches"]) for (const [width, scale] of [[
     await page.locator("#contextSidebar:visible").waitFor();
     await settled(page);
     assert.equal(await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize)), 16 * scale);
-    await expect(page.locator('[data-view-key="request:reader-fallback-0"] .request-card-open')).toHaveCount(0);
+    await expect(page.locator('[data-view-key="request:reader-fallback-0"] .card-glance-open')).toHaveCount(0);
+    // The list behind the reader is the one Close returns to: its own rows are there, the opened interaction's row is not.
+    await expect(page.locator("#activityList .card-glance-open")).toHaveCount(kind === "off-page" ? 2 : 0);
     await expect(page.locator('[data-reader-section="prompt"]')).toContainText("Review the retained workshop note 0.");
     await page.locator("#closeContextSidebar").click();
     await page.locator("#contextSidebar").waitFor({ state: "hidden" });
@@ -131,7 +133,7 @@ test("an originating native card remains the first reader return target", async 
     await page.goto(runtime.url + "#analyze?page=1");
     await ready(page);
     await revealAnalyzeRecords(page);
-    const card = page.locator(".request-card-open").first();
+    const card = page.locator("#activityList .card-glance-open").first();
     await card.focus();
     const before = await card.boundingBox(), url = page.url();
     await page.keyboard.press("Enter");

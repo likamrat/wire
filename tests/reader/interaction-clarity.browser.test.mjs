@@ -70,10 +70,10 @@ async function setup(t, record = clarityRecord()) {
 
 test("a recorded failure explains its cause with the outcome from card to reader", async t => {
     const { page } = await setup(t);
-    const card = page.locator(".request-card-open");
-    await expect(card).toHaveText("1 tool call failed");
+    const card = page.locator("#activityList .request-row");
+    await expect(card.locator(".card-glance-outcome .card-outcome")).toHaveText("1 tool call failed");
     await expect(card).not.toContainText("Work IQ required sign-in at the time");
-    await card.click();
+    await card.locator(".card-glance-open").press("Enter");
     const call = page.locator('.journey-item[data-tool-call-id="clarity-call"]');
     await expect(call.locator(".call-heading")).toContainText("Work IQ required sign-in at the time");
     await expect(call.locator(".card-outcome-label")).toHaveText("1 tool call failed");
@@ -108,7 +108,7 @@ test("model recording reasons compose one qualified statement without losing any
     const { page } = await setup(t, records), proof = process.env.WIRE_MODEL_NOTE_PROOFS, observations = [];
     if (proof) await mkdir(proof, { recursive: true });
     for (const { name, expected, reasons } of cases) {
-        await page.locator(`.request-row[data-view-key="request:model-note-${name}"] .request-card-open`).click();
+        await page.locator(`.request-row[data-view-key="request:model-note-${name}"] .card-glance-open`).press("Enter");
         const note = page.locator("#requestContent .model-recording-note");
         await expect(note).toHaveCount(1);
         await expect(note).toHaveText(expected);

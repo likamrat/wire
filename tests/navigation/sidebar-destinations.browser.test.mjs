@@ -121,7 +121,7 @@ for (const width of [1840, 390]) test(`review, saved inspection and scoped reade
     await expect(page.locator(".saved-report-inspection")).not.toBeVisible();
 
     await page.evaluate(() => { location.hash = "#analyze?tool=workiq-fetch"; }); await ready(page);
-    await page.locator(".request-card-open").first().click();
+    await page.locator(".card-glance-open").first().press("Enter");
     await expect(page.locator("#requestView")).toBeVisible();
     await revealNavigation(page);
     await revealAnalyzeRecords(page); await ready(page);
@@ -134,7 +134,7 @@ for (const reducedMotion of ["reduce", "no-preference"]) test(`Analyze closes th
     const { page, url } = await setup(t, 1840);
     await page.emulateMedia({ reducedMotion });
     await page.goto(url + "#analyze"); await ready(page);
-    await page.locator(".request-card-open").first().click();
+    await page.locator(".card-glance-open").first().press("Enter");
     await page.waitForFunction(() => document.querySelector("#contextSidebar").open
         && !document.querySelector("#contextSidebar").getAnimations().length);
     await page.locator('nav [data-nav="analyze"]').click();

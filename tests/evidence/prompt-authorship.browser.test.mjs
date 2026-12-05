@@ -68,14 +68,14 @@ test("collecting the original event repairs an unverified human prompt without r
     const row = card(page, human.scenarioId);
     await expect(row.locator(".request-card-author")).toHaveText("Prompt");
     await expectProblem(row.locator(".request-card-origin-reason"), "When this was saved, WIRE's sender check didn't support the form Copilot saved this message in, and it didn't note which part.", recheck);
-    await row.locator(".request-card-open").press("Enter");
+    await row.locator(".card-glance-open").press("Enter");
     await inspectOriginal(page, human, "Prompt");
     await expectProblem(page.locator(".request-original .reader-sender-problem"), "When this was saved, WIRE's sender check didn't support the form Copilot saved this message in, and it didn't note which part.", recheck);
     await app.runtime().collector.collectNow();
     await page.goto(app.runtime().url); await ready(page);
     if (!await row.count()) await nextPage(page);
     await expect(row.locator(".request-card-author")).toHaveText("Human prompt");
-    await row.locator(".request-card-open").press("Enter");
+    await row.locator(".card-glance-open").press("Enter");
     await inspectOriginal(page, human, "Human prompt");
     await expect(page.locator(".request-original .reader-sender-problem")).toHaveCount(0);
     await page.locator("#closeContextSidebar").click();
@@ -102,7 +102,7 @@ test("Analyze, the reader and a saved report preserve the recorded author and ex
         for (const key of keys) {
             const item = app.cases.find(i => key === `request:${i.scenarioId}`);
             assert.ok(item); assert.ok(!seen.has(key)); seen.add(key);
-            const row = card(page, item.scenarioId), link = row.locator(".request-card-open");
+            const row = card(page, item.scenarioId), link = row.locator(".card-glance-open");
             await expect(row.locator(".request-card-author")).toHaveText(label(item));
             await expect(row.locator(".request-card-author")).toHaveAttribute("data-prompt-actor", item.actor);
             await link.press("Enter"); await inspectOriginal(page, item, label(item));
@@ -221,7 +221,7 @@ test("a system-delivered prompt keeps its delivery separate from a verified send
         [unclear, "user", "host-unmarked-input", "Human prompt", null]].reverse()) {
         const record = state.evidence.find(r => r.sourceSessionId === app.child && r.userPrompt.sourceEventId === e.id);
         assert.deepEqual(record.userPrompt.authorship, { actor, basis, ...(issue ? { issue } : {}) });
-        const row = card(page, record.scenarioId), link = row.locator(".request-card-open");
+        const row = card(page, record.scenarioId), link = row.locator(".card-glance-open");
         if (!await row.count()) await nextPage(page);
         await expect(row.locator(".request-card-author")).toHaveText(name);
         if (why) await expectProblem(row.locator(".request-card-origin-reason"), why, nothingToDo);
@@ -295,7 +295,7 @@ test("host blocks appended after a prompt keep its verified sender, and an unrec
     for (const [e, actor, basis, name, why, issue] of [...cases].reverse()) {
         const record = state.evidence.find(r => r.sourceSessionId === app.child && r.userPrompt.sourceEventId === e.id);
         assert.deepEqual(record.userPrompt.authorship, { actor, basis, ...(issue ? { issue } : {}) });
-        const row = card(page, record.scenarioId), link = row.locator(".request-card-open");
+        const row = card(page, record.scenarioId), link = row.locator(".card-glance-open");
         if (!await row.count()) await nextPage(page);
         await expect(row.locator(".request-card-author")).toHaveText(name);
         if (why) await expectProblem(row.locator(".request-card-origin-reason"), why, nothingToDo);
@@ -379,7 +379,7 @@ test("a message sent without typed text shows no typed words, and the context th
         for (let n = 0; !await row.count() && n < 4; n++) await nextPage(page);
         await expect(row.locator(".request-card-author")).toHaveText("Human prompt");
         await expect(row.locator(".request-card-prompt")).toHaveText(expected);
-        await expect(row.locator(".prompt-size-value")).toHaveText("No typed text");
+        // Prompt size moved off the row; the reader states it below.
         assert.doesNotMatch(await row.innerText(), /canvas-context|system_notification|Invented host notice/);
         await page.goto(app.runtime().url + "#request?request=" + encodeURIComponent(record.scenarioId)); await ready(page);
         const original = page.locator('[data-reader-section="prompt"] .request-original');
@@ -426,7 +426,7 @@ test("a reply naming hidden skill context opens the run's own prompt, or no orig
     for (const r of [control, proven]) {
         const record = records.find(x => x.userPrompt.sourceEventId === r.human.id);
         assert.deepEqual(record.userPrompt.authorship, { actor: "user", basis: "host-direct-input" });
-        const row = card(page, record.scenarioId), link = row.locator(".request-card-open");
+        const row = card(page, record.scenarioId), link = row.locator(".card-glance-open");
         if (!await row.count()) await nextPage(page);
         await expect(row.locator(".request-card-author")).toHaveText("Human prompt");
         await link.press("Enter");
@@ -524,7 +524,7 @@ test("a sub-agent's Work IQ call stays with the prompt whose request spawned it,
     for (const [record, name, note] of [
         [owner(after, delegatedCall), "Human prompt", "Copilot linked 1 of 2 tool calls directly to the prompt. Copilot recorded that this prompt's request started the sub-agent that made the others."],
         [owner(after, agentCall), "Agent prompt", "Copilot recorded that this prompt's request started the sub-agent that made this tool call."]]) {
-        const row = card(page, record.scenarioId), link = row.locator(".request-card-open");
+        const row = card(page, record.scenarioId), link = row.locator(".card-glance-open");
         if (!await row.count()) await nextPage(page);
         await expect(row.locator(".request-card-author")).toHaveText(name);
         await link.press("Enter");
@@ -542,7 +542,7 @@ test("a sub-agent's Work IQ call stays with the prompt whose request spawned it,
         const fresh = page.waitForResponse(r => r.url().endsWith("/api/snapshot") && r.ok());
         await page.goto(app.runtime().url); const snap = await (await fresh).json(); await ready(page);
         const shown = snap.scenarios.find(s => s.scenarioId === record.scenarioId);
-        const row = card(page, record.scenarioId), link = row.locator(".request-card-open");
+        const row = card(page, record.scenarioId), link = row.locator(".card-glance-open");
         for (let n = 0; !await row.count() && n < 4; n++) await nextPage(page);
         const author = await row.locator(".request-card-author").innerText();
         await link.press("Enter");
@@ -758,7 +758,7 @@ test("a sender-less Copilot delivery joins an agent's request only while a recor
         [owner(closedCalls), "agent", "Agent prompt", closed.delivered.data.content, null],
         [request, "agent", "Agent prompt", open.agent.data.content, null],
         [interleaved, "agent", "Agent prompt", mixed.agent.data.content, null]]) {
-        const row = card(page, record.scenarioId), link = row.locator(".request-card-open");
+        const row = card(page, record.scenarioId), link = row.locator(".card-glance-open");
         if (!await row.count()) await nextPage(page);
         await expect(row.locator(".request-card-author")).toHaveText(name);
         if (why) await expectProblem(row.locator(".request-card-origin-reason"), why, nothingToDo);
@@ -816,7 +816,7 @@ test("marked agent kickoffs and incremental shell inputs survive the compact che
         assert.ok(!Object.hasOwn(compact, "transformedContent") && !Object.hasOwn(compact, "agentAuthored"));
         assert.ok(record.toolCalls.every(c => c.promptLink?.promptEventId === e.id && c.reportedOutcome === "succeeded"));
         if (e === agent) assert.deepEqual(record.toolCalls.map(c => c.promptLink.requestEventId), [first[0].id, late[0].id]);
-        const row = card(page, record.scenarioId), link = row.locator(".request-card-open");
+        const row = card(page, record.scenarioId), link = row.locator(".card-glance-open");
         await expect(row.locator(".request-card-author")).toHaveText(label); await link.press("Enter");
         const selected = page.locator('[data-reader-section="prompt"] .request-original');
         await expect(selected.locator("[data-prompt-actor]")).toHaveAttribute("data-prompt-actor", actor);
@@ -899,7 +899,7 @@ test("Copilot's sub-agent marker is kept per call, so a missing spawn chain is t
         [plain, null],
         [malformed, "Copilot saved a sub-agent marker WIRE can't read for this tool call."],
         [chained, "The saved copies don't agree on whether a sub-agent made this tool call."]]) {
-        const record = owner(after, call), row = card(page, record.scenarioId), link = row.locator(".request-card-open");
+        const record = owner(after, call), row = card(page, record.scenarioId), link = row.locator(".card-glance-open");
         for (let n = 0; !await row.count() && n < 4; n++) await nextPage(page);
         await link.press("Enter");
         const note = page.locator(`.reader-source-record[data-context-group="${record.scenarioId}"] .reader-record-limits p`).first();
@@ -936,7 +936,7 @@ test("Copilot's sub-agent marker is kept per call, so a missing spawn chain is t
         await ready(page);
         const owned = (await loadBoardState(app.context)).evidence.find(r => r.toolCalls.some(x => x.toolCallId === direct.toolCallId));
         const row = card(page, owned.scenarioId); for (let n = 0; !await row.count() && n < 4; n++) await nextPage(page);
-        await row.locator(".request-card-open").press("Enter");
+        await row.locator(".card-glance-open").press("Enter");
         const callRow = page.locator(`[data-tool-call-id="${direct.toolCallId}"]`), toggle = callRow.locator(".reader-call-toggle");
         if (await toggle.getAttribute("aria-expanded") !== "true") await toggle.click();
         return callRow.locator(".technical-detail").innerText();
@@ -953,7 +953,7 @@ test("Copilot's sub-agent marker is kept per call, so a missing spawn chain is t
     const reopened=await observe();
     const savedState=await loadBoardState(app.context),savedOwner=owner(savedState,second),raw=await page.locator("#activityList").innerText();
     const target=card(page,savedOwner.scenarioId);for(let n=0;!await target.count()&&n<4;n++)await nextPage(page);
-    await target.locator(".request-card-open").press("Enter");
+    await target.locator(".card-glance-open").press("Enter");
     const callRow=page.locator(`[data-tool-call-id="${second.toolCallId}"]`),toggle=callRow.locator(".reader-call-toggle");
     if(await toggle.getAttribute("aria-expanded")!=="true")await toggle.click();
     const detail=await callRow.locator(".technical-detail").innerText();
@@ -972,7 +972,7 @@ test("Copilot's sub-agent marker is kept per call, so a missing spawn chain is t
     assert.equal(await totals(), 98);
     await ready(page);
     const rootCard = card(page, savedOwner.scenarioId); for (let n = 0; !await rootCard.count() && n < 4; n++) await nextPage(page);
-    await rootCard.locator(".request-card-open").press("Enter");
+    await rootCard.locator(".card-glance-open").press("Enter");
     const siblingRow = page.locator(`[data-tool-call-id="${direct.toolCallId}"]`), siblingToggle = siblingRow.locator(".reader-call-toggle");
     if (await siblingToggle.getAttribute("aria-expanded") !== "true") await siblingToggle.click();
     assert.match(await siblingRow.locator(".technical-detail").innerText(), /80 tokens \(included in the interaction total\)/,

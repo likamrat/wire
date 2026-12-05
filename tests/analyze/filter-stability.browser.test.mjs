@@ -160,7 +160,7 @@ for (const width of [1440, 760, 390]) test(`built shared filter: ${width}px pend
             await entered.promise; await phase(page, `${label}-pending`); await frames(page);
         } finally { hold.resolve(); }
         await ready(page); await phase(page, label); await frames(page);
-        await expect(page.locator("#activityList .request-card-open")).toHaveCount(choice === "day" ? 0 : 8);
+        await expect(page.locator("#activityList .card-glance-open")).toHaveCount(choice === "day" ? 0 : 8);
         await expect(page.locator("#dateFilter-control")).toBeFocused();
     }
     await phase(page, "close"); await closeAnalyzeFilters(page); await frames(page);
@@ -312,7 +312,7 @@ test("refreshing saved activity keeps the accepted project, date range and reade
     await selectActivityOption(page, "projectFilter", "project-a"); await ready(page);
     await closeAnalyzeFilters(page);
     const prior = page.url(), held = await holdRead(page);
-    const readerLink = page.locator('[data-view-key="request:stability-4"] .request-card-open');
+    const readerLink = page.locator('[data-view-key="request:stability-4"] .card-glance-open');
     try {
         await page.getByRole("button", { name: "Refresh", exact: true }).click();
         await held.entered;
@@ -332,13 +332,24 @@ test("refreshing saved activity keeps the accepted project, date range and reade
 test("Reset and private-link reload preserve theme and named report membership without widening silently", async t => {
     const { page } = await setup(t, { draft: true });
     await chooseTheme(page, "dark");
-    const saved = page.locator('[data-view-key="request:stability-1"]');
-    await saved.getByRole("button", { name: "Add to report", exact: true }).click();
+    const saved = page.locator('#activityList [data-view-key="request:stability-1"]');
+    // Add to report lives in the reader, so the row's draft membership is read from the reader it opens.
+    const readerAction = page.locator("#contextSidebar .reader-section-jumps .report-draft-trigger");
+    const inDraft = async () => {
+        await saved.locator(".card-glance-open").press("Enter");
+        await expect(readerAction).toHaveText("In draft: Filter reading");
+        await page.locator("#closeContextSidebar").click();
+        await expect(page.locator("#contextSidebar")).toBeHidden();
+    };
+    await saved.locator(".card-glance-open").press("Enter");
+    await readerAction.click();
     const picker = page.getByRole("dialog", { name: "Report drafts", exact: true });
     await picker.getByRole("button", { name: "New draft", exact: true }).click();
     await picker.getByLabel("Draft name").fill("Filter reading");
     await picker.getByRole("button", { name: "Create draft and add" }).click();
-    await expect(saved).toContainText("In draft: Filter reading");
+    await expect(readerAction).toHaveText("In draft: Filter reading");
+    await page.locator("#closeContextSidebar").click();
+    await expect(page.locator("#contextSidebar")).toBeHidden();
     await selectActivityOption(page, "projectFilter", "project-a"); await ready(page);
     await closeAnalyzeFilters(page);
     await expect(saved).toHaveCount(0);
@@ -347,13 +358,14 @@ test("Reset and private-link reload preserve theme and named report membership w
     await page.reload();
     await expect(page.locator("#message")).toContainText("This page was reloaded, so WIRE didn't bring back your Search, chat filter");
     await page.getByRole("button", { name: "Open this view without the private selection", exact: true }).click();
-    await ready(page); await expect(saved).toContainText("In draft: Filter reading");
+    await ready(page); await inDraft();
     await selectActivityOption(page, "projectFilter", "project-a"); await ready(page);
     await page.locator("#resetView").click(); await ready(page);
     await expect(page.locator("#dateFilter")).toHaveValue("capture");
     await expect(page.locator("#projectFilter")).toHaveValue("all");
     await expect(page.locator("#message")).toBeHidden();
     await expect.poll(() => rowKeys(page)).toEqual(allRows);
-    await expect(saved).toContainText("In draft: Filter reading");
+    await closeAnalyzeFilters(page);
+    await inDraft();
     await expect(page.locator("html")).toHaveAttribute("data-evidence-theme", "dark");
 });

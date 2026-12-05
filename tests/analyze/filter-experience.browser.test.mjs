@@ -280,7 +280,7 @@ test("whole Analyze and Settings context stays readable in light/dark, narrow, t
     for (const theme of ["light", "dark"]) {
         await chooseTheme(page, theme);
         await page.locator("#navigationCollapse").click();
-        await page.locator(".request-card-open").first().click(); await ready(page);
+        await page.locator(".card-glance-open").first().press("Enter"); await ready(page);
         await page.evaluate(() => scrollTo(0, 0));
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
         if (proofDir) await page.screenshot({ path: path.join(proofDir, `sidebar-${theme}.png`) });
