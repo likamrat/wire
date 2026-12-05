@@ -22,7 +22,7 @@ Definitions follow WIRE's own chart guide. Quote the unit with every number.
 
 ## Split trends (`splitBy`)
 
-- `series[]`: one per value, with `label`, total `calls`, and `points` (`bucket`, `calls`, `failed`, `interactions`).
+- `series[]`: one per value, with `label`, total `calls`, and `points` (`bucket`, `calls`, `succeeded`, `failed`, `interactions`). Calls neither succeeded nor failed have no recorded result or another outcome; `splitBy: "outcome"` names them.
 - `bucket` is a day, or a week starting Monday (the date of that Monday).
 - Counted from WIRE's call rows for the period: calls and failed calls are Work IQ tool calls; `interactions` counts interactions with a call in that series and bucket, so one interaction can count in several series.
 - A bucket missing from a series had no calls of that kind.

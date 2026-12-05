@@ -247,8 +247,8 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             for (const row of rows) {
                 const name = kept.has(key(row)) ? key(row) : "Other", at = bucketOf(row.startedAt);
                 const points = series.get(name) ?? new Map();
-                const point = points.get(at) ?? { bucket: at, calls: 0, failed: 0, interactions: new Set() };
-                point.calls++; if (row.outcome === "failure") point.failed++; point.interactions.add(row.scenarioId);
+                const point = points.get(at) ?? { bucket: at, calls: 0, succeeded: 0, failed: 0, interactions: new Set() };
+                point.calls++; if (row.outcome === "success") point.succeeded++; if (row.outcome === "failure") point.failed++; point.interactions.add(row.scenarioId);
                 points.set(at, point); series.set(name, points);
             }
             const view = views.trends(undefined, period);
@@ -257,7 +257,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 countUnit: "Work IQ tool calls", ...(bucket === "week" && { weekStarts: "Monday" }),
                 series: [...series].map(([name, points]) => ({ label: name, calls: [...points.values()].reduce((sum, point) => sum + point.calls, 0),
                     points: [...points.values()].sort((x, y) => x.bucket.localeCompare(y.bucket))
-                        .map(point => ({ bucket: point.bucket, calls: point.calls, failed: point.failed, interactions: point.interactions.size })) }))
+                        .map(point => ({ bucket: point.bucket, calls: point.calls, succeeded: point.succeeded, failed: point.failed, interactions: point.interactions.size })) }))
                     .sort((x, y) => (x.label === "Other") - (y.label === "Other") || y.calls - x.calls),
                 note: "A bucket missing from a series had no calls of that kind. One interaction can appear in several series.",
                 ...withheld(anyHidden()),
@@ -645,7 +645,8 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             const context = timeContext();
             const hiding = anyHidden();
             const field = { tool: row => row.tool, workload: row => row.workload, endpoint: row => row.endpoint?.path ?? null }[groupBy];
-            const percentile = (values, share) => values.length ? values[Math.min(values.length - 1, Math.floor(share * values.length))] : null;
+            // Nearest rank over the available samples, as WIRE computes durations.
+            const percentile = (values, share) => values.length ? values[Math.max(0, Math.ceil(share * values.length) - 1)] : null;
             return withSession(async session => {
                 const side = async input => {
                     const period = periodFilters(input, { now: now(), timeZone: context.timeZone });
@@ -662,7 +663,8 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                         label: input.label ?? null, period: { ...period, timeZone: context.timeZone }, filters: input.filters ?? {},
                         totals: hiding ? visibleTotals(rows) : totals(snapshot.analytics?.totals),
                         interactions: new Set(rows.map(row => row.scenarioId)).size,
-                        durationMs: { median: percentile(durations, 0.5), p95: percentile(durations, 0.95) },
+                        durationMs: hiding || !snapshot.analytics?.totals?.duration ? { median: percentile(durations, 0.5), p95: percentile(durations, 0.95) }
+                            : { median: snapshot.analytics.totals.duration.p50Ms ?? null, p95: snapshot.analytics.totals.duration.p95Ms ?? null },
                         topGroups: groups.slice(0, 10),
                         wireView: views.analyze(filters), wireUrl: `${session.origin}${views.analyze(filters)}`,
                     };
