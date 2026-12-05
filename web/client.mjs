@@ -8081,6 +8081,20 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             }
             // A recorded failure says what it means, unless WIRE's interpretation already does, and what the person can do.
             const guide = row?.outcome === "failure" && !apiRows?.length ? results.failureGuide(tool) : null;
+            // The same sentences the WIRE agent reads, once per failure group, on its first call in this reader,
+            // whether the call's own failure or its returned entries explain it.
+            const group = row?.outcome === "failure" ? factsGroup(tool) : null;
+            const facts = group && factsOwners.get(group) === tool ? results.failureFacts(scenario.failureFacts, group.toolCallIds,
+                { day: value => new Intl.DateTimeFormat(timeContext.locale,
+                    { timeZone: timeContext.timeZone, month: "short", day: "numeric" }).format(new Date(value)) }) : null;
+            const factsLine = () => {
+                const line = el("p", "reader-failure-facts");
+                const members = (scenario.toolCalls || []).filter(call => group.toolCallIds.includes(call.toolCallId)).map(call => ordinals.get(call));
+                if (group.toolCallIds.length > 1 && members.length === group.toolCallIds.length && members.every(Number.isSafeInteger))
+                    line.append(el("strong", "", `${results.callGroupLabel(members)}:`), " ");
+                line.append(el("span", "reader-failure-sentences", facts.join(" ")));
+                return line;
+            };
             if (guide) {
                 const note = el("div", "reader-call-evidence reader-failure-guide");
                 // The card's row names what happened; the reader leads with the same words before the full explanation.
@@ -8090,22 +8104,14 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                     meaning.append(el("strong", "", "What this means:"), " ", guide.meaning);
                     note.append(meaning);
                 }
-                // The same sentences the WIRE agent reads, once per failure group, on its first call in this reader.
-                const group = factsGroup(tool);
-                const facts = group && factsOwners.get(group) === tool ? results.failureFacts(scenario.failureFacts, group.toolCallIds,
-                    { day: value => new Intl.DateTimeFormat(timeContext.locale,
-                        { timeZone: timeContext.timeZone, month: "short", day: "numeric" }).format(new Date(value)) }) : null;
-                if (facts) {
-                    const line = el("p", "reader-failure-facts");
-                    const members = (scenario.toolCalls || []).filter(call => group.toolCallIds.includes(call.toolCallId)).map(call => ordinals.get(call));
-                    if (group.toolCallIds.length > 1 && members.length === group.toolCallIds.length && members.every(Number.isSafeInteger))
-                        line.append(el("strong", "", `${results.callGroupLabel(members)}:`), " ");
-                    line.append(el("span", "reader-failure-sentences", facts.join(" ")));
-                    note.append(line);
-                }
+                if (facts) note.append(factsLine());
                 const next = el("p", "reader-next-step");
                 next.append(el("strong", "", "What you can do:"), " ", guide.next);
                 note.append(next);
+                item.append(note);
+            } else if (facts) {
+                const note = el("div", "reader-call-evidence reader-failure-guide");
+                note.append(factsLine());
                 item.append(note);
             }
             if (row?.outcome === "unknown" && results.missingResultAction(tool)) {
