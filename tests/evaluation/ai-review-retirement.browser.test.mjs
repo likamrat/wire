@@ -15,11 +15,9 @@ import { prepareReportPreview } from "../reports/report-journey-helpers.mjs";
 test("normal Analyze, reader, Settings and Search retain replies and reporting without any rating functionality", { timeout: 45000 }, async t => {
     const cleanups = [], f = await retirementFixture({ after: action => cleanups.push(action) });
     const unexpected = [], errors = [], requests = [];
-    const forbidden = () => { unexpected.push("evaluation"); throw new Error("No evaluation work permitted."); };
     const access = await createCopilotRuntimeAccess(f.context);
     const runtime = await startServer(f.context, createExportController(f.context), {
         port: 0, access, collector: { timers: false },
-        evaluation: { evaluatorFactory: forbidden, readSource: forbidden, discover: forbidden },
     });
     const browser = await chromium.launch(), page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, reducedMotion: "reduce" });
     page.setDefaultTimeout(8000);
@@ -43,10 +41,6 @@ test("normal Analyze, reader, Settings and Search retain replies and reporting w
             readText() { throw new Error("Real clipboard access is forbidden."); },
         } });
     });
-    const legacyPending = JSON.stringify({ schemaVersion: 1, kind: "approve", mutationRef: f.mutationRef, receiptToken: f.receiptToken });
-    await page.addInitScript(value => sessionStorage.setItem("wire.automaticScore.pending", value), legacyPending);
-    const legacyPersonal = JSON.stringify({ mutationRef: f.personalMutationRef, receiptToken: f.receiptToken, action: "set_personal_assessment" });
-    await page.addInitScript(value => sessionStorage.setItem("wire.assessment.pending", value), legacyPersonal);
     const api = await retirementClient(runtime);
     const settings = (await api("/api/assessment/consent", { schemaVersion: 1 })).body;
     const enabled = await api("/api/assessment/consent/set", {
@@ -145,9 +139,6 @@ test("normal Analyze, reader, Settings and Search retain replies and reporting w
     await expect(page.locator("#wireSearchResults")).toContainText("saved reply");
     assert.equal(requests.some(route => route.startsWith("/api/evaluation/")), false);
     assert.equal(requests.includes("/api/assessment/feedback"), false);
-    assert.equal(await page.evaluate(() => sessionStorage.getItem("wire.automaticScore.pending")), legacyPending,
-        "A stale local receipt is neither replayed nor silently erased.");
-    assert.equal(await page.evaluate(() => sessionStorage.getItem("wire.assessment.pending")), legacyPersonal);
     assert.equal(JSON.stringify((await loadBoardState(f.context)).personalEvaluation.modelEvaluation), historical);
     assert.equal(JSON.stringify((await loadBoardState(f.context)).personalEvaluation.feedback), personal);
     assert.deepEqual(unexpected, []);

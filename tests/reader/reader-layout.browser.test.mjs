@@ -712,22 +712,6 @@ test("correction: same-evidence persisted pageshow restores live owners only aft
     await expect(page.locator("#activityList .card-glance-open")).toBeFocused();
 });
 
-test("retirement: a pending historical personal receipt is preserved without blocking reading or replaying writes", { timeout: 20000 }, async t => {
-    const receipt = JSON.stringify({ action: "set_personal_assessment", mutationRef: "mutation-" + "b".repeat(32), receiptToken: "c".repeat(64) });
-    const { page, context, records } = await setup(t, [readerRecord()], {
-        initialStorage: { "wire.assessment.pending": receipt },
-    });
-    const before = (await loadBoardState(context)).personalEvaluation;
-    await sourceToggle(page).click();
-    await expect(sourceToggle(page)).toHaveAttribute("aria-expanded", "true");
-    await expect(page.locator("#contextSidebarGuard")).toBeHidden();
-    await sourceToggle(page).click();
-    await page.getByRole("button", { name: "Copy prompt", exact: true }).click();
-    assert.deepEqual(await page.evaluate(() => window.readerCopies), [records[0].userPrompt.text]);
-    assert.equal(await page.evaluate(() => sessionStorage.getItem("wire.assessment.pending")), receipt);
-    assert.deepEqual((await loadBoardState(context)).personalEvaluation, before);
-});
-
 test("correction: missing and unsupported prompt completeness remain qualified exactly once", { timeout: 20000 }, async t => {
     for (const status of [undefined, "unsupported-future-status", "full", "partial", "unavailable"]) {
         const record = readerRecord();

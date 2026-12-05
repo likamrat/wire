@@ -173,7 +173,3 @@ export function mountConsentSetup(root, { control, sourceLabel, currentSource = 
             } };
     } };
 }
-
-export function mountPersonalFeedback() {
-    throw Object.assign(new Error("Personal feedback is no longer supported."), { code: "PERSONAL_FEEDBACK_RETIRED" });
-}

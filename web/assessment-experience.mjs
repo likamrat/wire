@@ -16,7 +16,7 @@ export function createAssessmentExperience({ api, createPresentation, createCont
         set_assessment_consent: "/api/assessment/consent/set",
         get_mutation_status: "/api/assessment/mutation/status",
     };
-    const receiptKey = "wire.responseCapture.pending", legacyReceiptKey = "wire.assessment.pending";
+    const receiptKey = "wire.responseCapture.pending";
     let recoveries = [], recoveryInvalid = false, recovering = false, pendingRequest = null;
     function el(tag, text, cls) {
         const node = document.createElement(tag);
@@ -74,31 +74,28 @@ export function createAssessmentExperience({ api, createPresentation, createCont
     document.getElementById("message")?.after(recoveryHome);
     recoveryHome.after(recoveryHost);
     function readReceipts() {
-        const found = [];
+        const found = [], key = receiptKey;
         recoveryInvalid = false;
-        for (const key of [receiptKey, legacyReceiptKey]) {
-            try {
-                const raw = sessionStorage.getItem(key);
-                if (raw === null) continue;
+        try {
+            const raw = sessionStorage.getItem(key);
+            if (raw !== null) {
                 const value = JSON.parse(raw);
                 if (!value || Object.getPrototypeOf(value) !== Object.prototype
                     || Object.keys(value).some(name => !["mutationRef", "action", "receiptToken"].includes(name))
                     || typeof value.mutationRef !== "string" || !/^mutation-[a-f0-9]{32}$/.test(value.mutationRef)
                     || value.receiptToken !== undefined && (typeof value.receiptToken !== "string" || !/^[a-f0-9]{64}$/.test(value.receiptToken))
-                    || !["set_personal_assessment", "set_assessment_consent"].includes(value.action)) {
+                    || value.action !== "set_assessment_consent") {
                     throw new Error("Unrecognized response-saving receipt.");
                 }
-                if (key === legacyReceiptKey && value.action === "set_personal_assessment") continue;
-                if (value.action !== "set_assessment_consent") throw new Error("Unexpected response-saving receipt.");
                 found.push({ ...value, key, raw });
-            } catch { recoveryInvalid = true; }
-        }
+            }
+        } catch { recoveryInvalid = true; }
         recoveries = found;
     }
     const recoveryBlocked = () => recoveryInvalid || recoveries.length > 0;
     function owningRecovery() {
         const recovery = recoveries[0], view = consentView?.recoveryPresentation();
-        if (recoveryInvalid || recoveries.length !== 1 || recovery.key !== receiptKey
+        if (recoveryInvalid || recoveries.length !== 1
             || !consentControl?.matchesRecovery(recovery) || !view?.offered) return null;
         return { recovery, view, control: consentControl };
     }
@@ -115,8 +112,7 @@ export function createAssessmentExperience({ api, createPresentation, createCont
         let currentSlot = false;
         if (owner) {
             try {
-                currentSlot = sessionStorage.getItem(receiptKey) === owner.recovery.raw
-                    && sessionStorage.getItem(legacyReceiptKey) === null;
+                currentSlot = sessionStorage.getItem(receiptKey) === owner.recovery.raw;
             } catch { currentSlot = false; } // Keep unresolved recovery global when storage cannot be verified.
         }
         const inline = Boolean(owner?.view.presented && currentSlot && recoveryHome.isConnected && !recoveryHost.hidden && recoveryHost.firstChild);
@@ -145,8 +141,7 @@ export function createAssessmentExperience({ api, createPresentation, createCont
     }
     function showRecovery(message = recoveryInvalid
         ? "An earlier response-saving receipt could not be read. New changes are blocked. Reload this panel when its receipt storage is readable."
-        : recoveries.length > 1 ? "Two response-saving updates need checking. Both receipts are kept; no new change will be sent."
-            : "An earlier response-saving update needs checking. It will not be repeated.") {
+        : "An earlier response-saving update needs checking. It will not be repeated.") {
         const publication = api.publicationToken();
         if (!canPublish(publication)) return;
         const finishPresentation = prepareRecoveryPresentation();
@@ -156,7 +151,7 @@ export function createAssessmentExperience({ api, createPresentation, createCont
         notice.tabIndex = -1;
         replaceContents(recoveryHost, notice);
         for (const recovery of recoveries) {
-            const label = recovery.key === legacyReceiptKey ? "Check earlier response-saving result" : "Check response-saving result";
+            const label = "Check response-saving result";
             const check = button(pendingRequest?.kind === "saving" ? "Saving update..." : recovering || pendingRequest?.kind === "checking" ? "Checking update..." : label, async () => {
                 if (recovering || pendingRequest || !canPublish(publication)) return;
                 const restoreRecoveryFocus = document.activeElement === check;

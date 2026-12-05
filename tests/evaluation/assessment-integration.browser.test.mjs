@@ -46,7 +46,7 @@ async function browserFor(runtime, extraReads = [], beforeSnapshot) {
     return { context, page: await context.newPage(), calls, close };
 }
 
-test("an uncertain reply-saving change recovers after reload without replaying it or consuming historical personal feedback", async t => {
+test("an uncertain reply-saving change recovers after reload without replaying it or changing historical personal feedback", async t => {
     const cleanups = [], f = await retirementFixture({ after: action => cleanups.push(action) });
     const runtime = await startServer(f.context, createExportController(f.context), { port: 0, collector: { timers: false } });
     const { page, calls, close } = await browserFor(runtime);
@@ -54,10 +54,7 @@ test("an uncertain reply-saving change recovers after reload without replaying i
         try { await close(); } finally { try { await runtime.close(); } finally { for (const action of cleanups.reverse()) await action(); } }
     });
     const before = (await loadBoardState(f.context)).personalEvaluation;
-    const legacy = JSON.stringify({ mutationRef: f.personalMutationRef, receiptToken: f.receiptToken, action: "set_personal_assessment" });
     await page.goto(runtime.url + "settings?section=privacy"); await settled(page);
-    await page.evaluate(raw => sessionStorage.setItem("wire.assessment.pending", raw), legacy);
-    await page.reload(); await settled(page);
     let committed, writes = 0, sent;
     await page.route("**/api/assessment/consent/set", async route => {
         writes++; sent = route.request().postDataJSON();
@@ -81,7 +78,6 @@ test("an uncertain reply-saving change recovers after reload without replaying i
     await expect(page.getByRole("switch", { name: "Save Copilot replies locally" })).toBeChecked();
     assert.equal(writes, 1);
     assert.equal(calls.filter(p => p.endsWith("/mutation/status")).length, 1);
-    assert.equal(await page.evaluate(() => sessionStorage.getItem("wire.assessment.pending")), legacy);
     assert.ok(!(await page.locator("body").textContent()).includes(sent.receiptToken));
     assert.deepEqual((await loadBoardState(f.context)).personalEvaluation, accepted);
     assert.deepEqual(accepted.feedback, before.feedback);

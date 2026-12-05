@@ -206,7 +206,7 @@ test("response saving keeps pending and uncertain writes explicit without offeri
 });
 
 test("matching reply recovery follows its rendered owner, preserves focus and keeps the latest original-receipt read", { timeout: 30000 }, async t => {
-    const currentKey = "wire.responseCapture.pending", legacyKey = "wire.assessment.pending";
+    const currentKey = "wire.responseCapture.pending";
     const { page, calls } = await setup(t, { available: true, sourceConfigRef: samples.id("config"), sourceConfigRevision: 1 },
         prior(), () => { throw new Error("Synthetic unknown response-saving result."); }, {
             status: input => ({ schemaVersion: 1, mutationRef: input.mutationRef, phase: "pending" }),
@@ -248,16 +248,12 @@ test("matching reply recovery follows its rendered owner, preserves focus and ke
         assert.equal(await notice.isVisible(), true);
         assert.deepEqual(await page.evaluate(key => JSON.parse(sessionStorage.getItem(key)), currentKey), JSON.parse(JSON.stringify(value)));
     }
-    await page.evaluate(async ({ currentKey, legacyKey, raw }) => {
-        sessionStorage.setItem(currentKey, raw); sessionStorage.setItem(legacyKey, raw);
+    await page.evaluate(async ({ currentKey, raw }) => {
+        sessionStorage.setItem(currentKey, raw);
         await window.experience.setup(document.getElementById("setup"));
-    }, { currentKey, legacyKey, raw });
-    assert.equal(await page.locator("#setup .assessment-recovery").count(), 0);
-    await page.evaluate(async ({ legacyKey }) => {
-        sessionStorage.removeItem(legacyKey);
         const finish = window.experience.prepareRecoveryPresentation();
         document.getElementById("setup").hidden = true; finish();
-    }, { legacyKey });
+    }, { currentKey, raw });
     await action.focus();
     await page.keyboard.press("Enter");
     await page.waitForFunction(() => document.querySelector(".assessment-recovery p").textContent.includes("still pending"));
@@ -281,12 +277,9 @@ test("matching reply recovery follows its rendered owner, preserves focus and ke
     assert.equal(await page.evaluate(key => sessionStorage.getItem(key), currentKey), raw);
 });
 
-for (const kind of ["legacy", "multiple", "missing-token", "malformed"]) test(`${kind} receipts stay global without automatic reads or writes`, async t => {
+for (const kind of ["missing-token", "malformed"]) test(`${kind} receipts stay global without automatic reads or writes`, async t => {
     const value = { action: "set_assessment_consent", mutationRef: samples.id("mutation", 97), receiptToken: "c".repeat(64) };
-    const raw = JSON.stringify(value);
-    const stored = kind === "legacy" ? { "wire.assessment.pending": raw }
-        : kind === "multiple" ? { "wire.responseCapture.pending": raw, "wire.assessment.pending": raw }
-            : { "wire.responseCapture.pending": kind === "malformed" ? "not-json" : JSON.stringify({ ...value, receiptToken: undefined }) };
+    const stored = { "wire.responseCapture.pending": kind === "malformed" ? "not-json" : JSON.stringify({ ...value, receiptToken: undefined }) };
     const { page, calls } = await setup(t, { available: true, sourceConfigRef: samples.id("config"), sourceConfigRevision: 1 }, prior(), undefined, { stored });
     assert.equal(await page.locator(".assessment-recovery").isVisible(), true);
     assert.equal(await page.locator("#setup .assessment-recovery").count(), 0);

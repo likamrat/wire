@@ -17,7 +17,7 @@ test("historical personal feedback remains durable and owner-bound without a cur
     const result = await executeAssessmentAction(context, "original-panel", "get_mutation_status", input);
     assert.deepEqual(result, before.personalEvaluation.mutations[personalMutationRef].receipt);
     await assert.rejects(executeAssessmentAction(context, "original-panel", "set_personal_assessment", {}),
-        error => error.code === "PERSONAL_FEEDBACK_RETIRED");
+        error => error.code === "unknown-action");
     const after = await loadBoardState(context);
     assert.deepEqual(after.evidence, before.evidence);
     assert.equal(after.personalEvaluation.feedback.records.length, 1);

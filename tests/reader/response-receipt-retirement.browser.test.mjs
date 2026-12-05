@@ -7,7 +7,7 @@ import { startServer } from "../../lib/server.mjs";
 import { createExportController } from "../../lib/export.mjs";
 import { loadBoardState } from "../../lib/store.mjs";
 
-const currentKey = "wire.responseCapture.pending", legacyKey = "wire.assessment.pending";
+const currentKey = "wire.responseCapture.pending";
 const identity = () => ({ mutationRef: "mutation-" + randomBytes(16).toString("hex"), receiptToken: randomBytes(32).toString("hex") });
 const receipt = (id, action = "set_assessment_consent") => JSON.stringify({ ...id, action });
 
@@ -38,62 +38,21 @@ async function setup(t) {
         return id;
     }
     async function open(entries, unreadable = false) {
-        await page.addInitScript(({ entries, unreadable, legacyKey }) => {
+        await page.addInitScript(({ entries, unreadable, currentKey }) => {
             for (const [key, value] of Object.entries(entries)) sessionStorage.setItem(key, value);
             window.removedReceiptKeys = [];
             const remove = Storage.prototype.removeItem, get = Storage.prototype.getItem;
             Storage.prototype.removeItem = function (key) { window.removedReceiptKeys.push(key); return remove.call(this, key); };
             if (unreadable) Storage.prototype.getItem = function (key) {
-                if (this === sessionStorage && key === legacyKey) throw new Error("Invented unreadable receipt storage");
+                if (this === sessionStorage && key === currentKey) throw new Error("Invented unreadable receipt storage");
                 return get.call(this, key);
             };
-        }, { entries, unreadable, legacyKey });
+        }, { entries, unreadable, currentKey });
         await page.goto(runtime.url + "#settings?section=privacy");
         await expect(page.getByRole("switch", { name: "Save Copilot replies locally", exact: true })).toBeVisible();
     }
     return { ...fixture, page, writes, statusReads, consent, open };
 }
-
-test("retired personal receipt stays untouched while new response-saving consent uses its own key", async t => {
-    const f = await setup(t), old = receipt({ mutationRef: f.personalMutationRef, receiptToken: f.receiptToken }, "set_personal_assessment");
-    const before = await loadBoardState(f.context);
-    await f.open({ [legacyKey]: old });
-    const choice = f.page.getByRole("switch", { name: "Save Copilot replies locally", exact: true });
-    await expect(choice).toBeEnabled();
-    await expect(f.page.locator(".assessment-recovery")).toBeHidden();
-    await choice.check();
-    await f.page.getByRole("button", { name: "Turn on response saving", exact: true }).click();
-    await expect(choice).toBeEnabled();
-    await expect(choice).toBeChecked();
-    assert.equal(await f.page.evaluate(key => sessionStorage.getItem(key), legacyKey), old);
-    assert.equal(await f.page.evaluate(key => sessionStorage.getItem(key), currentKey), null);
-    assert.deepEqual(f.writes, ["/api/assessment/consent/set"]);
-    assert.deepEqual(f.statusReads, []);
-    const after = await loadBoardState(f.context);
-    assert.deepEqual(after.personalEvaluation.feedback, before.personalEvaluation.feedback);
-    assert.deepEqual(after.personalEvaluation.mutations[f.personalMutationRef], before.personalEvaluation.mutations[f.personalMutationRef]);
-    assert.equal(await f.page.getByText(/Personal feedback|Your feedback/).count(), 0);
-});
-
-test("coexisting current and legacy consent receipts block changes and resolve only their exact owning slots", async t => {
-    const f = await setup(t), oldId = await f.consent(false), newId = await f.consent(true);
-    const old = receipt(oldId), current = receipt(newId), before = await loadBoardState(f.context);
-    await f.open({ [legacyKey]: old, [currentKey]: current });
-    const choice = f.page.getByRole("switch", { name: "Save Copilot replies locally", exact: true });
-    await expect(choice).toBeDisabled();
-    await expect(f.page.locator(".assessment-recovery")).toContainText("Two response-saving updates");
-    await f.page.getByRole("button", { name: "Check response-saving result", exact: true }).click();
-    await expect(f.page.getByRole("button", { name: "Check earlier response-saving result", exact: true })).toBeEnabled();
-    assert.equal(await f.page.evaluate(key => sessionStorage.getItem(key), currentKey), null);
-    assert.equal(await f.page.evaluate(key => sessionStorage.getItem(key), legacyKey), old);
-    await expect(choice).toBeDisabled();
-    await f.page.getByRole("button", { name: "Check earlier response-saving result", exact: true }).click();
-    await expect(choice).toBeEnabled(); await expect(choice).toBeChecked();
-    assert.equal(await f.page.evaluate(key => sessionStorage.getItem(key), legacyKey), null);
-    assert.deepEqual(f.writes, []);
-    assert.deepEqual(f.statusReads.map(input => input.mutationRef), [newId.mutationRef, oldId.mutationRef]);
-    assert.deepEqual(await loadBoardState(f.context), before, "Status reads cannot restore an older consent or rewrite receipts.");
-});
 
 test("a newer receipt cannot be cleared by a late read of an older terminal result", async t => {
     const f = await setup(t), oldId = await f.consent(false), replacement = receipt(identity());
@@ -113,25 +72,25 @@ test("a newer receipt cannot be cleared by a late read of an older terminal resu
     assert.deepEqual(await loadBoardState(f.context), before);
 });
 
-for (const kind of ["malformed", "unclassifiable-personal", "unreadable"]) test(`${kind} legacy receipt is preserved and blocks new consent without guessing`, async t => {
+for (const kind of ["malformed", "personal-action", "unreadable"]) test(`${kind} receipt is preserved and blocks new consent without guessing`, async t => {
     const f = await setup(t), before = await loadBoardState(f.context);
-    const raw = kind === "malformed" ? "not-json" : kind === "unclassifiable-personal"
-        ? receipt({ mutationRef: "not-an-identity", receiptToken: f.receiptToken }, "set_personal_assessment")
+    const raw = kind === "malformed" ? "not-json" : kind === "personal-action"
+        ? receipt(identity(), "set_personal_assessment")
         : receipt(identity());
-    await f.open({ [legacyKey]: raw }, kind === "unreadable");
+    await f.open({ [currentKey]: raw }, kind === "unreadable");
     await expect(f.page.getByRole("switch", { name: "Save Copilot replies locally", exact: true })).toBeDisabled();
     await expect(f.page.locator(".assessment-recovery")).toContainText("could not be read");
     assert.deepEqual(await f.page.evaluate(() => window.removedReceiptKeys), []);
-    if (kind !== "unreadable") assert.equal(await f.page.evaluate(key => sessionStorage.getItem(key), legacyKey), raw);
+    if (kind !== "unreadable") assert.equal(await f.page.evaluate(key => sessionStorage.getItem(key), currentKey), raw);
     assert.deepEqual(f.writes, []); assert.deepEqual(f.statusReads, []);
     assert.deepEqual(await loadBoardState(f.context), before);
 });
 
-for (const field of ["mutationRef", "receiptToken"]) test(`array-valued ${field} cannot exempt a malformed personal receipt or permit consent`, async t => {
+for (const field of ["mutationRef", "receiptToken"]) test(`array-valued ${field} cannot permit consent`, async t => {
     const f = await setup(t), before = await loadBoardState(f.context);
     const id = { mutationRef: f.personalMutationRef, receiptToken: f.receiptToken };
-    const raw = receipt({ ...id, [field]: [id[field]] }, "set_personal_assessment");
-    await f.open({ [legacyKey]: raw });
+    const raw = receipt({ ...id, [field]: [id[field]] });
+    await f.open({ [currentKey]: raw });
     const choice = f.page.getByRole("switch", { name: "Save Copilot replies locally", exact: true });
     if (await choice.isEnabled()) {
         await choice.check();
@@ -141,8 +100,7 @@ for (const field of ["mutationRef", "receiptToken"]) test(`array-valued ${field}
     }
     assert.deepEqual(f.writes, [], "Malformed receipt storage must prevent a consent mutation, not merely display a warning.");
     assert.deepEqual(f.statusReads, []);
-    assert.equal(await f.page.evaluate(key => sessionStorage.getItem(key), legacyKey), raw);
-    assert.equal(await f.page.evaluate(key => sessionStorage.getItem(key), currentKey), null);
+    assert.equal(await f.page.evaluate(key => sessionStorage.getItem(key), currentKey), raw);
     assert.deepEqual(await f.page.evaluate(() => window.removedReceiptKeys), []);
     assert.deepEqual(await loadBoardState(f.context), before);
     await expect(choice).toBeDisabled();

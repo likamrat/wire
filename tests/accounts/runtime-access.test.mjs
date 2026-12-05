@@ -245,7 +245,7 @@ test("opt-in gate protects real state, analytics, reader, Search and report rout
         ["/api/preview", {}], ["/api/privacy-review", {}], ["/api/report-original", {}],
         ["/api/report-comparison/open", {}],
         ["/api/record/status", {}], ["/api/deletion/status", { operationId: randomUUID() }],
-        ["/api/recollection/status", {}], ["/api/evaluation/status", {}],
+        ["/api/recollection/status", {}],
     ];
     for (const [route, input] of denied) {
         const result = await app.api(a, route, input);

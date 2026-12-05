@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createAssessmentControls } from "../../web/assessment-controls.mjs";
-import { mountPersonalFeedback } from "../../web/assessment-control-views.mjs";
 import { contract, samples } from "./assessment-ui-fixtures.mjs";
 
 const controls = createAssessmentControls(contract);
@@ -168,17 +167,6 @@ test("revoke keeps enabled as last applied until exact revised result is confirm
     const revoked = { ...answerConsent(), revision: 2, state: "revoked", categories: [], revokedAt: samples.at };
     edit.accept(packet.token, revoked);
     assert.equal(edit.snapshot().applied.state, "revoked");
-});
-test("retired personal control and view factories reject before constructing any editor or packet", () => {
-    const original = samples.makeAssessment(true), before = structuredClone(original);
-    for (const input of [undefined, {}, { interactionRef: original.interactionRef, basis: original.basis, checkId: original.checkId, latestPersonal: original }]) {
-        assert.throws(() => controls.feedback(input), error => error.code === "PERSONAL_FEEDBACK_RETIRED");
-    }
-    let accessed = false;
-    assert.throws(() => mountPersonalFeedback({ get ownerDocument() { accessed = true; return null; } }, {}),
-        error => error.code === "PERSONAL_FEEDBACK_RETIRED");
-    assert.equal(accessed, false);
-    assert.deepEqual(original, before);
 });
 test("old async result cannot repopulate consent after deletion/source/consent invalidation", () => {
     for (const reason of ["Collected activity was deleted.", "Evidence permission changed.", "The source changed."]) {

@@ -136,8 +136,5 @@ export function createAssessmentControls(contract) {
             return next;
         });
     }
-    function feedback() {
-        throw Object.assign(new Error("Personal feedback is no longer supported."), { code: "PERSONAL_FEEDBACK_RETIRED" });
-    }
-    return { consent, feedback };
+    return { consent };
 }

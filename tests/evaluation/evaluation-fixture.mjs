@@ -2,7 +2,6 @@ import { randomBytes, randomUUID } from "node:crypto";
 import path from "node:path";
 import { mkdir, writeFile } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
-import { createEvaluationController } from "../../lib/evaluation-controller.mjs";
 import { createCollector } from "../../lib/collector.mjs";
 import { loadBoardState } from "../../lib/store.mjs";
 import { fixture, privateFixture } from "../support/helpers.mjs";
@@ -61,12 +60,10 @@ export async function evaluationFixture(t, evaluate, overrides = {}) {
         },
         ...overrides,
     };
-    const controller = createEvaluationController(context, options);
-    t.after(() => controller.close());
     const state = await loadBoardState(context);
     const input = { schemaVersion: 1, mutationRef: "mutation-" + randomBytes(16).toString("hex"), receiptToken: randomBytes(32).toString("hex"),
         scenarioIds: inputs.map(input => input.record.scenarioId), expectedSourceRevision: state.evidenceRevision, maxAiCredits: 60, confirmed: true };
-    return { context, controller, calls, input, inputs, config, options, workDirs };
+    return { context, calls, input, inputs, config, options, workDirs };
 }
 
 export async function materializeEvaluationSource({ context, config, inputs }) {

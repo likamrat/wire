@@ -144,7 +144,7 @@ test("synthetic: collector, consent, historical annotations, frozen reports and 
     assert.deepEqual(await Promise.all(frozenFiles.map(async file => assessmentHash(await readFile(file)))), frozenHashes);
     assert.deepEqual(await readFile(file), sourceBytes);
     await assert.rejects(executeAssessmentAction(context, "owner", "set_personal_assessment", feedbackInputs[0]),
-        error => error.code === "PERSONAL_FEEDBACK_RETIRED");
+        error => error.code === "unknown-action");
     assert.equal((await executeAssessmentAction(context, "owner", "get_mutation_status", {
         schemaVersion: 1, mutationRef: feedbackInputs[0].mutationRef,
     })).phase, "purged");
@@ -184,7 +184,7 @@ test("synthetic: collector, consent, historical annotations, frozen reports and 
     };
     await seedHistoricalFeedback(context, historicalInput);
     const feedbackResponse = await post("/api/assessment/feedback", historicalInput, capability);
-    assert.equal(feedbackResponse.status, 410, await feedbackResponse.clone().text());
+    assert.equal(feedbackResponse.status, 404, await feedbackResponse.clone().text());
     const beforeAllSource = await readFile(file);
     const deletionPreview = await (await post("/api/deletion/preview", { scope: "all", timeContext: { timeZone: "UTC", locale: "en-US" } }, capability)).json();
     const committed = await post("/api/deletion/confirm", { operationId: deletionPreview.operationId, confirmed: true }, capability);
@@ -212,7 +212,7 @@ test("synthetic: collector, consent, historical annotations, frozen reports and 
     assert.equal((await post("/api/assessment/feedback", {
         schemaVersion: 1, mutationRef: `mutation-${randomBytes(16).toString("hex")}`, interactionRef: freshModel.overview.interactionRefs[0],
         expectedBasis: freshModel.basis, checkId: "semantic-answer-correctness", verdict: "pass", withdraw: false,
-    }, capability)).status, 410);
+    }, capability)).status, 404);
     const beforeObject = await loadBoardState(context), sourceBeforeObject = await readFile(file);
     const survivorFiles = [later, comparison].flatMap(bundle => Object.values(bundle.files));
     const survivorHashes = await Promise.all(survivorFiles.map(async file => assessmentHash(await readFile(file))));
