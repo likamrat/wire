@@ -87,11 +87,7 @@ export async function promptInstallation(t) {
         sourceFiles.push(file);
     }
     const context = { dataDir: path.join(root, "private") };
-    const denied = { provider: 0, scoringRead: 0 };
-    const options = { port: 0, collector: { timers: false }, evaluation: {
-        evaluatorFactory: async () => { denied.provider++; throw new Error("No provider allowed in author proof"); },
-        readSource: async () => { denied.scoringRead++; throw new Error("No extra scoring evidence read allowed"); },
-    } };
+    const options = { port: 0, collector: { timers: false }};
     let runtime, running = false, approvalBefore, registered = false;
     async function stop() {
         if (!running) return;
@@ -102,7 +98,6 @@ export async function promptInstallation(t) {
     t.after(async () => {
         try {
             if (registered) {
-                assert.deepEqual(denied, { provider: 0, scoringRead: 0 });
                 assert.deepEqual((await loadBoardState(context)).personalEvaluation?.modelEvaluation?.automatic?.approval, approvalBefore);
             }
         } finally { await stop(); await rm(root, { recursive: true, force: true }); }

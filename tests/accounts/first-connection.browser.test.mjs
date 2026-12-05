@@ -69,10 +69,6 @@ async function setup(t, { activity = true, records = [], storageBlocked = false,
         access = await createCopilotRuntimeAccess(context);
         runtime = await startServer(context, createExportController(context), {
             port, access, frontend, collector: { timers: false, ...(cliDetection ? { cliDetection } : {}) },
-            evaluation: {
-                evaluatorFactory: async () => { blocked.push("provider"); throw new Error("Providers are excluded from onboarding proof."); },
-                readSource: async () => { blocked.push("evaluation source"); throw new Error("Evaluation source reads are excluded."); },
-            },
             githubProfile: { fetch: async () => { if (profile) return new Response(profilePNG, { headers: { "content-type": "image/png" } });
                 blocked.push("profile network"); throw new Error("Profile network is excluded."); } },
         });

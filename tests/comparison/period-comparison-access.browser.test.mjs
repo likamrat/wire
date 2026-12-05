@@ -97,7 +97,6 @@ async function setup(t, { privateSearch = false, holdImport } = {}) {
     });
     server = await startServer(context, createExportController(context), {
         port: 0, collector: { timers: false },
-        evaluation: { evaluatorFactory() { throw Error("Provider denied."); }, readSource() { throw Error("Source read denied."); } },
     });
     browser = await chromium.launch();
     registered = true;

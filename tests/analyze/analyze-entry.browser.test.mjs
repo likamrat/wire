@@ -16,14 +16,14 @@ const sorted = values => [...values].sort();
 async function setup(t, records = scopeRecords()) {
     const cleanup = [], errors = [], denied = [], requests = [], urls = [];
     let context, before, runtime, browser, page, registered = false;
-    let providerCalls = 0, snapshot;
+    let snapshot;
     // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
     t.after(async () => {
         try {
             const storage = registered && await page.evaluate(() => JSON.stringify([Object.entries(localStorage), Object.entries(sessionStorage)]));
             await browser?.close(); await runtime?.close();
             if (registered) {
-                assert.deepEqual(errors, []); assert.deepEqual(denied, []); assert.equal(providerCalls, 0);
+                assert.deepEqual(errors, []); assert.deepEqual(denied, []);
                 assert.doesNotMatch(JSON.stringify(requests) + JSON.stringify(urls) + storage, /INVENTED_PARITY_NEEDLE|NO_ANALYZE_MATCH/);
                 const after = await loadBoardState(context);
                 for (const key of ["evidence", "cards", "exports", "personalEvaluation"]) assert.deepEqual(after[key], before[key], key);
@@ -32,9 +32,7 @@ async function setup(t, records = scopeRecords()) {
     });
     ({ context } = await privateFixture({ after: action => cleanup.push(action) }, records));
     before = await loadBoardState(context);
-    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false },
-        evaluation: { evaluatorFactory: async () => { providerCalls++; throw new Error("No provider work in Analyze proof"); },
-            readSource: async () => { providerCalls++; throw new Error("No scoring source reads in Analyze proof"); } } });
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
     browser = await chromium.launch(); page = await browser.newPage({ viewport: { width: 1280, height: 900 }, timezoneId: "UTC", reducedMotion: "reduce" });
     page.setDefaultTimeout(6000);
     const reads = ["/api/snapshot", "/api/collection/status", "/api/assessment/overview", "/api/assessment/detail",

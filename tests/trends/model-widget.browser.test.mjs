@@ -31,7 +31,6 @@ test("normal Analyze entry keeps Model counts, coverage and layout within the sh
     before = await loadBoardState(context);
     runtime = await startServer(context, createExportController(context), {
         port: 0, collector: { timers: false }, search: { modelDirectory: path.join(root, "not-provisioned"), heartbeatMs: 60000 },
-        evaluation: { evaluatorFactory: () => { throw Error("No evaluator in Model visualization proof"); } },
     });
     browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1600, height: 1000 }, timezoneId: "UTC", reducedMotion: "reduce" });

@@ -44,11 +44,7 @@ async function setup(t) {
     });
     ({ context } = await privateFixture({ after: fn => cleanups.push(fn) }, records));
     before = await loadBoardState(context);
-    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false },
-        evaluation: {
-            evaluatorFactory() { throw Error("Providers denied in reader fallback proof."); },
-            readSource() { throw Error("Source reads denied in reader fallback proof."); },
-        } });
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
     browser = await chromium.launch();
     registered = true;
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, reducedMotion: "reduce", timezoneId: "UTC" });

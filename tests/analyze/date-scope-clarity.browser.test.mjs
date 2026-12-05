@@ -42,8 +42,7 @@ async function setup(t, pickerJourney = false) {
             }
         } finally { await cleanup(); }
     });
-    runtime = await startServer(context, createExportController(context), { port: 0, ...(pickerJourney ? { frontend: "react" } : {}), collector: { timers: false },
-        evaluation: { evaluatorFactory: () => { throw Error("Provider use forbidden in date clarity proof."); } } });
+    runtime = await startServer(context, createExportController(context), { port: 0, ...(pickerJourney ? { frontend: "react" } : {}), collector: { timers: false } });
     browser = await chromium.launch();
     registered = true;
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, timezoneId: "America/Los_Angeles", reducedMotion: "reduce" });

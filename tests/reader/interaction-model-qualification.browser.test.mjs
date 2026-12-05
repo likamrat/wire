@@ -38,17 +38,15 @@ test("explicit guarded model qualification updates the exact interaction, call a
         CREATE TABLE projects(id TEXT PRIMARY KEY,name TEXT);
         CREATE TABLE workspaces(id TEXT PRIMARY KEY,session_id TEXT,project_id TEXT,name TEXT,archived_at TEXT,host_id TEXT,workspace_type TEXT);`);
     db.prepare("INSERT INTO sessions VALUES(?,?,?,?,?)").run(id, "Invented original model history", "chat", null, "local");
-    let providers = 0, runtime, browser, searchPanel;
+    let runtime, browser, searchPanel;
     const commits = [];
     t.after(async () => {
         await searchPanel?.close(); await browser?.close(); await runtime?.close(); db.close();
         for (const fn of cleanup) await fn();
-        assert.equal(providers, 0);
     });
     runtime = await startServer(context, createExportController(context), {
         port: 0, collector: { timers: false, onCommitted: (check, change) => commits.push({ check, change }) },
         search: { modelDirectory: path.join(root, "not-provisioned"), heartbeatMs: 60000 },
-        evaluation: { evaluatorFactory: () => { providers++; throw Error("No provider in model metadata proof"); } },
     });
     await runtime.collector.configure({ appDbPath, sessionRoot, approved: true, enabled: false, windowDays: 30, pollSeconds: 5 });
     await runtime.collector.setEnabled(true);

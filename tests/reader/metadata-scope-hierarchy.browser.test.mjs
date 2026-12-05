@@ -26,9 +26,7 @@ async function setup(t) {
     });
     ({ context } = await privateFixture({ after: action => cleanup.push(action) }, records));
     before = await loadBoardState(context);
-    server = await startServer(context, createExportController(context), { port: 0, collector: { timers: false },
-        evaluation: { evaluatorFactory() { throw Error("No provider in hierarchy proof."); },
-            readSource() { throw Error("No source reads in hierarchy proof."); } } });
+    server = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
     browser = await chromium.launch();
     const page = await browser.newPage({
         viewport: { width: 1440, height: 1000 }, reducedMotion: "reduce", timezoneId: "America/New_York" });

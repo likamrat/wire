@@ -33,11 +33,7 @@ async function setup(t, { longNames = false, analyzeSearch } = {}) {
             }
         } finally { for (const action of cleanup) await action(); }
     });
-    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false },
-        evaluation: {
-            evaluatorFactory() { throw Error("Providers are forbidden in shared-filter proof."); },
-            readSource() { throw Error("Source reads are forbidden in shared-filter proof."); },
-        } });
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
     browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, timezoneId: "America/New_York", reducedMotion: "reduce" });
     page.setDefaultTimeout(8000);

@@ -26,7 +26,6 @@ async function setup(t, { enforced = false, frontend = "bundled" } = {}) {
     access = enforced ? await createCopilotRuntimeAccess(context) : undefined;
     runtime = await startServer(context, createExportController(context), {
         port: 0, frontend, access, collector: { timers: false },
-        evaluation: { evaluatorFactory() { throw new Error("No providers in browser delivery proof."); } },
     });
     browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });

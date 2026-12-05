@@ -23,7 +23,6 @@ async function capture(page, name) {
 async function setup(t, options = {}, records = scopeRecords(), browserOptions = {}) {
     const cleanup = [], errors = [], requests = [];
     let context, before, runtime, browser, registered = false;
-    let providerCalls = 0;
     // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
     t.after(async () => {
         await browser?.close();
@@ -31,7 +30,6 @@ async function setup(t, options = {}, records = scopeRecords(), browserOptions =
         try {
             if (registered) {
                 assert.deepEqual(errors, []);
-                assert.equal(providerCalls, 0);
                 assert.ok(requests.every(url => ["/api/session", "/api/snapshot", "/api/collection/status", "/api/assessment/detail", "/api/assessment/consent",
                     "/api/assessment/overview", "/api/evaluation/automatic/summary", "/api/report-artifacts/list",
                     "/api/search/events"].includes(url)), `Unexpected mutation or provider request: ${requests}`);
@@ -42,11 +40,7 @@ async function setup(t, options = {}, records = scopeRecords(), browserOptions =
     });
     ({ context } = await privateFixture({ after: action => cleanup.push(action) }, records));
     before = await loadBoardState(context);
-    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false },
-        evaluation: {
-            evaluatorFactory: async () => { providerCalls++; throw new Error("No providers in sidebar proof"); },
-            readSource: async () => { providerCalls++; throw new Error("No source reads in sidebar proof"); },
-        } });
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
     browser = await chromium.launch(browserOptions);
     if (proofs) await mkdir(proofs, { recursive: true });
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, reducedMotion: "no-preference",

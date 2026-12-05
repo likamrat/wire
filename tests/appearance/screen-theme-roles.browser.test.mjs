@@ -20,8 +20,7 @@ test("Petrol and coral screen roles keep service identity and authorship separat
     let runtime, browser;
     // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
     t.after(async () => { await browser?.close(); await runtime?.close(); });
-    runtime = await startServer(context, createExportController(context), { port: 0, frontend: "react", collector: { timers: false },
-        evaluation: { evaluatorFactory: refuse, readSource: refuse } });
+    runtime = await startServer(context, createExportController(context), { port: 0, frontend: "react", collector: { timers: false } });
     const before = await loadBoardState(context);
     browser = await chromium.launch();
     const evidence = [], errors = [], requests = [], proofs = process.env.WIRE_THEME_ROLE_PROOFS;
@@ -167,8 +166,7 @@ test("changing screen roles leaves original saved HTML paint and every saved for
     let runtime, browser;
     // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
     t.after(async () => { await browser?.close(); await runtime?.close(); });
-    runtime = await startServer(context, exports, { port: 0, frontend: "react", collector: { timers: false },
-        evaluation: { evaluatorFactory: refuse, readSource: refuse } });
+    runtime = await startServer(context, exports, { port: 0, frontend: "react", collector: { timers: false } });
     browser = await chromium.launch();
     const profile = await browser.newContext({ colorScheme: "light", viewport: { width: 1440, height: 1100 } });
     const page = await profile.newPage();

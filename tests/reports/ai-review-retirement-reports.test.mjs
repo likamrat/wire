@@ -132,11 +132,8 @@ test("new reports and both comparison orientations exclude retired reviews while
     const definitions = old.map(item => JSON.stringify(item.facts));
     assert.match(await pdfText(old[0].entry.files["product-report.pdf"]), /synthetic-quality-fixture/);
     assert.match(await pdfText(old[2].entry.files["product-report.pdf"]), /Personal feedback/);
-    const failures = [];
-    const forbidden = () => { failures.push("provider"); throw new Error("No provider for report preparation."); };
     const reports = createExportController(f.context);
-    runtime = await startServer(f.context, reports, { port: 0, collector: { timers: false },
-        evaluation: { evaluatorFactory: forbidden, readSource: forbidden } });
+    runtime = await startServer(f.context, reports, { port: 0, collector: { timers: false } });
     const state = await loadBoardState(f.context);
     const preview = await reports.preview("report-owner", undefined, { promptMode: "none", formats: ["html", "pdf", "json", "markdown"] },
         { kind: "selected", revision: state.revision, scenarioIds: f.input.scenarioIds });
@@ -184,13 +181,11 @@ test("new reports and both comparison orientations exclude retired reviews while
         assert.deepEqual(savedComparison.comparison, oldComparison.comparison);
     }
     await runtime.close();
-    runtime = await startServer(f.context, createExportController(f.context), { port: 0, collector: { timers: false },
-        evaluation: { evaluatorFactory: forbidden, readSource: forbidden } });
+    runtime = await startServer(f.context, createExportController(f.context), { port: 0, collector: { timers: false } });
     const afterBytes = await Promise.all(historicalFiles.map(file => readFile(file)));
     assert.deepEqual(afterBytes, beforeBytes);
     assert.deepEqual(old.map(item => JSON.stringify(item.facts)), definitions);
     assert.deepEqual((await loadBoardState(f.context)).personalEvaluation, original.personalEvaluation);
-    assert.deepEqual(failures, []);
     if (process.env.WIRE_AI_REMOVAL_PROOFS) {
         await mkdir(process.env.WIRE_AI_REMOVAL_PROOFS, { recursive: true });
         await writeFile(path.join(process.env.WIRE_AI_REMOVAL_PROOFS, "historical-byte-preservation.json"), JSON.stringify({
@@ -198,7 +193,7 @@ test("new reports and both comparison orientations exclude retired reviews while
                 name: path.basename(file), beforeSha256: assessmentHash(beforeBytes[index]), afterSha256: assessmentHash(afterBytes[index]),
             })),
             frozenDefinitionHashes: definitions.map(assessmentHash), comparisonDefinitionHashes: oldComparisons.map(item => assessmentHash(JSON.stringify(item.comparison))),
-            restartVerified: true, unknownBillingUnchanged: true, providerCalls: failures.length,
+            restartVerified: true, unknownBillingUnchanged: true,
         }, null, 2));
     }
 });

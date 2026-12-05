@@ -37,13 +37,13 @@ function records() {
 }
 async function setup(t) {
     const cleanup = [], evidence = records(), denied = [], errors = [];
-    let context, before, forbiddenProviders = 0, runtime, browser, registered = false;
+    let context, before, runtime, browser, registered = false;
     // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
     t.after(async () => {
         try {
             await browser?.close(); await runtime?.close();
             if (registered) {
-                assert.deepEqual(denied, []); assert.deepEqual(errors, []); assert.equal(forbiddenProviders, 0);
+                assert.deepEqual(denied, []); assert.deepEqual(errors, []);
                 const after = await loadBoardState(context);
                 for (const key of ["evidence", "cards", "exports", "personalEvaluation"]) assert.deepEqual(after[key], before[key], key);
             }
@@ -51,9 +51,7 @@ async function setup(t) {
     });
     ({ context } = await privateFixture({ after: action => cleanup.push(action) }, evidence));
     before = await loadBoardState(context);
-    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false },
-        evaluation: { evaluatorFactory: async () => { forbiddenProviders++; throw Error("No provider work in author presentation proof."); },
-            readSource: async () => { forbiddenProviders++; throw Error("No source recovery in author presentation proof."); } } });
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
     browser = await chromium.launch();
     const browserContext = await browser.newContext({
         viewport: { width: 1440, height: 1000 }, reducedMotion: "reduce", locale: "en-US", timezoneId: "UTC" });

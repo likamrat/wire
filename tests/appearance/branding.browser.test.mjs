@@ -47,10 +47,6 @@ async function brandFixture(t, options = {}) {
     });
     runtime = await startServer(context, createExportController(context), {
         port: 0, access, collector: { timers: false },
-        evaluation: {
-            evaluatorFactory: async () => { throw new Error("Providers are blocked in brand proof"); },
-            readSource: async () => { throw new Error("Source reads are blocked in brand proof"); },
-        },
         githubProfile: { readAppProfile: async () => ({ adapter: SOURCE_PROFILE_ADAPTER, state: "available", reason: null, selection: "default",
             account: { id: "cedar-profile", login: "synthetic-riley", host: "github.com", name: "Riley Chen", avatarUrl: "https://avatars.githubusercontent.com/u/70001" },
             revision: createHash("sha256").update("cedar-profile").digest("hex") }),

@@ -114,7 +114,6 @@ async function setup(t, { enforced = true, sessionTtlMs, nativeConnection = fals
     runtime = await startServer(context, createExportController(context), {
         port: 0, collector: { timers: false }, access, sessionTtlMs,
         githubProfile: { fetch: async () => { deniedServices.push("profile-provider"); throw new Error("No profile provider in gate proof."); } },
-        evaluation: { evaluatorFactory: async () => { deniedServices.push("model"); throw new Error("No model in gate proof."); } },
     });
     browser = await chromium.launch({ channel: process.platform === "win32" ? "msedge" : undefined });
     const origin = new URL(runtime.url).origin;

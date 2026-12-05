@@ -37,10 +37,6 @@ async function setup(t, route = "/", { owner = false, preview = false, records =
     });
     server = await startServer(context, createExportController(context), {
         port: 0, collector: { timers: false },
-        evaluation: {
-            evaluatorFactory() { throw new Error("Provider denied in comparison experience proof."); },
-            readSource() { throw new Error("Source reads denied in comparison experience proof."); },
-        },
     });
     browser = await chromium.launch();
     registered = true;

@@ -23,10 +23,6 @@ async function setup(t, { reducedMotion = "reduce" } = {}) {
     before = await loadBoardState(context);
     runtime = await startServer(context, createExportController(context), {
         port: 0, collector: { timers: false },
-        evaluation: {
-            evaluatorFactory() { throw Error("Providers are forbidden in guide access proof."); },
-            readSource() { throw Error("Source reads are forbidden in guide access proof."); },
-        },
     });
     browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, reducedMotion });

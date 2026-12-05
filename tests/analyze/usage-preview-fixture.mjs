@@ -113,8 +113,7 @@ export async function usagePreview(t, frontend = "react", {offline = false, pagi
     if (offline) { await access.close(); return {context,root,config}; }
     t.after(()=>access.close());
     const runtime=await startServer(context,createExportController(context),{port:0,frontend,access,collector:{timers:false},
-        githubProfile:{fetch(){throw Error("No network profile requests in the usage fixture.");}},
-        evaluation:{evaluatorFactory(){throw Error("No providers in the usage fixture.");}}});
+        githubProfile:{fetch(){throw Error("No network profile requests in the usage fixture.");}}});
     t.after(()=>runtime.close());
     return {context,runtime,config};
 }

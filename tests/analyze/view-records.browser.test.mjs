@@ -49,9 +49,7 @@ async function setup(t, { navigate = true } = {}) {
     });
     ({ context } = await privateFixture({ after: action => cleanup.push(action) }, records));
     before = await loadBoardState(context);
-    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false },
-        evaluation: { evaluatorFactory: async () => { throw Error("No provider calls in View records proof."); },
-            readSource: async () => { throw Error("No source-history reads in View records proof."); } } });
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
     browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, timezoneId: "UTC", reducedMotion: "reduce" });
     await page.context().route("**/*", route => {

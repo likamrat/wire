@@ -24,11 +24,10 @@ export async function collectedResultFixture(t, completion) {
         event("start", "tool.execution_start", { toolName: "workiq-fetch", toolCallId: "result-call",
             arguments: { entityUrls: ["/planner/tasks/invented-task"] } }, 2),
     ].map(value => JSON.stringify(value) + "\n").join(""));
-    let collector = await createCollector(context, { timers: false }), runtime, providerCalls = 0;
+    let collector = await createCollector(context, { timers: false }), runtime;
     t.after(async () => {
         if (runtime) await runtime.close(); else await collector.close();
         db.close(); for (const fn of cleanup) await fn();
-        assert.equal(providerCalls, 0);
     });
     await collector.configure({ appDbPath, sessionRoot, approved: true, enabled: false, windowDays: 30, pollSeconds: 5 });
     await collector.collectNow();
@@ -47,9 +46,7 @@ export async function collectedResultFixture(t, completion) {
     const checkpoint = await readFile(path.join(context.dataDir, "collector", index.fingerprint, sourceId + ".json"), "utf8");
     assert.doesNotMatch(checkpoint, /EXCLUDED_/);
     await collector.close();
-    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false },
-        evaluation: { evaluatorFactory: async () => { providerCalls++; throw Error("Provider work is not permitted in retained-result proof."); },
-            readSource: async () => { providerCalls++; throw Error("No evaluator source reads."); } } });
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
     return { root, context, runtime, record, checkpoint, unchanged: async () => {
         assert.deepEqual(await readFile(file), sourceBefore);
         assert.deepEqual((await loadBoardState(context)).evidence, state.evidence);

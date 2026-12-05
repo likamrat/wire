@@ -44,7 +44,7 @@ async function setup(t, touch = false, { records = callsFixture(), now = "2026-1
     t.after(async () => { try { await browser?.close(); await server?.close(); if (registered) { assert.deepEqual(errors, []); assert.deepEqual(await loadBoardState(context), original); } } finally { await cleanup?.(); } });
     ({ context } = await privateFixture({ after(fn) { cleanup = fn; } }, records)); original = await loadBoardState(context);
     server = await startServer(context, createExportController(context), { port: 0, frontend: "react",
-        collector: { timers: false }, evaluation: { evaluatorFactory() { throw Error("No evaluator in chart test"); }, readSource() { throw Error("No source in chart test"); } } });
+        collector: { timers: false }});
     browser = await chromium.launch({ channel: process.env.WIRE_FRONTEND_BROWSER });
     registered = true;
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: "no-preference", timezoneId: "UTC", hasTouch: touch });

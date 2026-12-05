@@ -46,10 +46,6 @@ async function setup(t, records, { reducedMotion = "reduce", hash = "", nativeZo
     before = await loadBoardState(context);
     server = await startServer(context, createExportController(context), {
         port: 0, collector: { timers: false },
-        evaluation: {
-            evaluatorFactory() { throw new Error("Provider access forbidden in chart guide proof."); },
-            readSource() { throw new Error("Source access forbidden in chart guide proof."); },
-        },
     });
     profile = nativeZoom ? await mkdtemp(path.join(os.tmpdir(), "wire-chart-zoom-")) : null;
     browser = nativeZoom ? await chromium.launchPersistentContext(profile, {

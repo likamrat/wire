@@ -54,9 +54,7 @@ async function setup(t, total, frontend) {
         finally { for (const action of cleanup.reverse()) await action(); }
     });
     const { context } = await privateFixture({ after: action => cleanup.push(action) }, records(total));
-    runtime = await startServer(context, createExportController(context), { port: 0, frontend, collector: { timers: false },
-        evaluation: { evaluatorFactory: async () => { throw new Error("No provider calls in outcome sizing proof"); },
-            readSource: async () => { throw new Error("No source reads in outcome sizing proof"); } } });
+    runtime = await startServer(context, createExportController(context), { port: 0, frontend, collector: { timers: false } });
     browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, locale: "en-US", timezoneId: "UTC" });
     page.on("pageerror", error => errors.push(error.message));

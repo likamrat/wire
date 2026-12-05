@@ -26,9 +26,7 @@ test("non-tool records with unrecognized targets do not inherit the tool call’
     });
     ({ context } = await privateFixture({ after: action => cleanup.push(action) }, [record]));
     before = await loadBoardState(context);
-    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false },
-        evaluation: { evaluatorFactory() { throw Error("No providers in label-owner proof."); },
-            readSource() { throw Error("No source reads in label-owner proof."); } } });
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
     browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, timezoneId: "UTC" });
     registered = true;

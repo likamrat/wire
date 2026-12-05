@@ -57,14 +57,13 @@ function readerRecord() {
 
 async function setup(t, records = [readerRecord()], { responseText, assessmentFixture, responseCompleteness = "bounded-fragment", motion = "reduce", sidebarMotion, saveFrozen = false, initialStorage = {}, touch = false } = {}) {
     const cleanups = [], errors = [], requests = [];
-    let runtime, browser, providerCalls = 0, registered = false;
+    let runtime, browser, registered = false;
     // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
     t.after(async () => {
         try {
             await browser?.close();
             await runtime?.close();
             if (registered) {
-                assert.equal(providerCalls, 0);
                 assert.deepEqual(errors, []);
                 assert.ok(requests.every(request => request.origin === new URL(runtime.url).origin), "No external requests");
                 assert.ok(!requests.some(request => /\/(?:approve|run|recollect|replay|refresh|save)$/.test(request.path)), "Reading does not dispatch consequential work");
@@ -84,10 +83,7 @@ async function setup(t, records = [readerRecord()], { responseText, assessmentFi
         frozen = { files: saved.bundle.files, exports: (await loadBoardState(context)).exports, bytes: new Map() };
         for (const file of Object.values(frozen.files)) frozen.bytes.set(file, await readFile(file));
     }
-    runtime = await startServer(context, reports, { port: 0, collector: { timers: false }, evaluation: {
-        evaluatorFactory: async () => { providerCalls++; throw Error("No provider work in reader proof."); },
-        readSource: async () => { providerCalls++; throw Error("No source reads in reader proof."); },
-    } });
+    runtime = await startServer(context, reports, { port: 0, collector: { timers: false } });
     browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, reducedMotion: motion, hasTouch: touch });
     page.setDefaultTimeout(6000);

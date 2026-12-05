@@ -45,10 +45,6 @@ async function setup(t) {
     });
     runtime = await startServer(context, createExportController(context), {
         port: 0, collector: { timers: false },
-        evaluation: {
-            evaluatorFactory: async () => { denied.push("provider"); throw Error("No provider in metadata proof."); },
-            readSource: async () => { denied.push("evaluation-source"); throw Error("No evaluation source in metadata proof."); },
-        },
     });
     browser = await chromium.launch({ channel: process.platform === "win32" ? "msedge" : undefined });
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, reducedMotion: "reduce", timezoneId: "UTC" });

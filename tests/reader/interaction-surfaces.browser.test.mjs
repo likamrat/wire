@@ -87,9 +87,7 @@ async function native(t) {
     });
     ({ context } = await privateFixture({ after: action => cleanup.push(action) }, records));
     before = await loadBoardState(context);
-    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false },
-        evaluation: { evaluatorFactory: async () => { throw new Error("No providers in contrast proof"); },
-            readSource: async () => { throw new Error("No source reads in contrast proof"); } } });
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
     browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, locale: "en-US", timezoneId: "UTC" });
     page.on("pageerror", error => errors.push(error.message));

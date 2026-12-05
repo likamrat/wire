@@ -60,11 +60,7 @@ async function setup(t) {
         } finally { for (const action of cleanup) await action(); }
     });
     const { context } = await privateFixture({ after: action => cleanup.push(action) }, source);
-    server = await startServer(context, createExportController(context), { port: 0, collector: { timers: false },
-        evaluation: {
-            evaluatorFactory: async () => { denied.push("provider"); throw Error("No provider work in timing proof."); },
-            readSource: async () => { denied.push("source"); throw Error("No source reads in timing proof."); },
-        } });
+    server = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
     browser = await chromium.launch();
     const page = await browser.newPage({
         viewport: { width: 1200, height: 1000 }, reducedMotion: "reduce", timezoneId: "UTC", locale: "en-US",

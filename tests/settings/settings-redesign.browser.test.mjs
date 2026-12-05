@@ -34,10 +34,6 @@ async function setup(t, { unknownBilling = false, preferenceSave = false, announ
     runtime = await startServer(f.context, createExportController(f.context), {
         port: 0, collector: { timers: false },
         search: { modelDirectory: path.join(f.context.dataDir, "absent-settings-test-model") },
-        evaluation: {
-            evaluatorFactory: async () => { denied.push("provider"); throw new Error("Provider forbidden in Settings proof."); },
-            readSource: async () => { denied.push("evaluation source"); throw new Error("Evaluation source forbidden in Settings proof."); },
-        },
     });
     browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, reducedMotion: "reduce" });

@@ -22,7 +22,7 @@ async function capture(page, name) {
 
 async function setup(t, records = callInvestigationRecords()) {
     const cleanup = [], errors = [], denied = [];
-    let context, expected, providerCalls = 0, runtime, browser, registered = false;
+    let context, expected, runtime, browser, registered = false;
     // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
     t.after(async () => {
         try {
@@ -30,15 +30,13 @@ async function setup(t, records = callInvestigationRecords()) {
             if (registered) {
                 const after = await loadBoardState(context);
                 for (const key of ["evidence", "cards", "exports", "personalEvaluation"]) assert.deepEqual(after[key], expected[key], key);
-                assert.deepEqual(errors, []); assert.deepEqual(denied, []); assert.equal(providerCalls, 0);
+                assert.deepEqual(errors, []); assert.deepEqual(denied, []);
             }
         } finally { for (const fn of cleanup) await fn(); }
     });
     ({ context } = await privateFixture({ after: fn => cleanup.push(fn) }, records));
     expected = await loadBoardState(context);
-    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false },
-        evaluation: { evaluatorFactory: async () => { providerCalls++; throw Error("No provider work in call investigation."); },
-            readSource: async () => { providerCalls++; throw Error("No source reads in call investigation."); } } });
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
     browser = await chromium.launch();
     const browserContext = await browser.newContext({
         viewport: { width: 1440, height: 1000 }, reducedMotion: "reduce", timezoneId: "UTC",

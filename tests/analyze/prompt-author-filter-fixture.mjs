@@ -71,7 +71,6 @@ export async function authorFilterFixture(t, { serviceCases = false, longNames =
         sourceFiles.push(file);
     }
     const context = { dataDir: path.join(root, "private") }, exports = createExportController(context);
-    const denied = { provider: 0, scoringRead: 0 };
     const clients = [];
     let runtime, approvalBefore, registered = false;
     // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
@@ -79,16 +78,12 @@ export async function authorFilterFixture(t, { serviceCases = false, longNames =
         try {
             for (const close of clients) await close();
             if (registered) {
-                assert.deepEqual(denied, { provider: 0, scoringRead: 0 });
                 assert.deepEqual((await loadBoardState(context)).personalEvaluation?.modelEvaluation?.automatic?.approval, approvalBefore);
             }
         }
         finally { await runtime?.close(); db.close(); await rm(root, { recursive: true, force: true }); }
     });
-    runtime = await startServer(context, exports, { port: 0, collector: { timers: false }, evaluation: {
-        evaluatorFactory: async () => { denied.provider++; throw new Error("No provider allowed in author proof"); },
-        readSource: async () => { denied.scoringRead++; throw new Error("No extra scoring evidence read allowed"); },
-    } });
+    runtime = await startServer(context, exports, { port: 0, collector: { timers: false }});
     approvalBefore = structuredClone((await loadBoardState(context)).personalEvaluation?.modelEvaluation?.automatic?.approval);
     registered = true;
     await runtime.collector.configure(config);

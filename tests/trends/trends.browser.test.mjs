@@ -104,7 +104,6 @@ async function setupIndex(t, withBoundary = false, options = {}) {
             account: { id: "cedar-profile", login: "synthetic-riley", host: "github.com", name: "Riley Chen", avatarUrl: "https://avatars.githubusercontent.com/u/70001" },
             revision: createHash("sha256").update("cedar-profile").digest("hex") }),
             fetch: async () => new Response(profilePNG, { headers: { "content-type": "image/png" } }) } } : {}),
-        evaluation: { evaluatorFactory() { throw new Error("No providers in Trends proof."); }, readSource() { throw new Error("No history reads in Trends proof."); } },
     });
     browser = await chromium.launch({ channel: process.env.WIRE_FRONTEND_BROWSER });
     page = await browser.newPage({ viewport: options.viewport ?? { width: 1440, height: 1000 }, timezoneId: "UTC",

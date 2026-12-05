@@ -81,13 +81,12 @@ function records() {
 async function setup(t, data = records(), { hasTouch = false } = {}) {
     const cleanup = [], denied = [], errors = [];
     let context, root, before, runtime, browser, registered = false;
-    let providers = 0;
     // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
     t.after(async () => {
         try {
             await browser?.close(); await runtime?.close();
             if (registered) {
-                assert.deepEqual(denied, []); assert.deepEqual(errors, []); assert.equal(providers, 0);
+                assert.deepEqual(denied, []); assert.deepEqual(errors, []);
                 const after = await loadBoardState(context);
                 for (const key of ["evidence", "cards", "exports", "personalEvaluation"]) assert.deepEqual(after[key], before[key], key);
             }
@@ -97,8 +96,6 @@ async function setup(t, data = records(), { hasTouch = false } = {}) {
     before = await loadBoardState(context);
     runtime = await startServer(context, createExportController(context), {
         port: 0, collector: { timers: false }, search: { modelDirectory: path.join(root, "not-provisioned") },
-        evaluation: { evaluatorFactory: async () => { providers++; throw Error("No model work in card hierarchy proof."); },
-            readSource: async () => { providers++; throw Error("No source reads in card hierarchy proof."); } },
     });
     browser = await chromium.launch({ ignoreDefaultArgs: ["--hide-scrollbars"] });
     const contextBrowser = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: "reduce", locale: "en-US", timezoneId: "UTC", hasTouch });

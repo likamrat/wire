@@ -18,10 +18,6 @@ async function setup(t) {
     runtime = await startServer(context, createExportController(context), {
         port: 0, collector: { timers: false },
         search: { modelDirectory: path.join(root, "model-not-provisioned") },
-        evaluation: {
-            evaluatorFactory: async () => { throw new Error("Interface proof cannot run a model."); },
-            readSource: async () => { throw new Error("Interface proof cannot read external sources."); },
-        },
     });
     browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, hasTouch: true });

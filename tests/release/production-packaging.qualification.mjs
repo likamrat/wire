@@ -106,7 +106,6 @@ import { createExportController } from "./lib/export.mjs";
 const context = ${JSON.stringify(context)};
 const runtime = await startServer(context, createExportController(context), {
     port: 0, frontend: "react", collector: { timers: false },
-    evaluation: { evaluatorFactory() { throw new Error("No providers in packaging proof."); } },
 });
 process.on("message", async value => {
     if (value !== "stop") return;

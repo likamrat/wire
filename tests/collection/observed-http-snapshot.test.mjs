@@ -56,13 +56,10 @@ test("ordinary export-catalog construction visits observed HTTP even for a tool-
 test("normal tool-view snapshot includes owned evidence with source readers and providers denied", { timeout: 15000 }, async t => {
     const cleanups = [], record = recordedFixture();
     const { context } = await privateFixture({ after: cleanup => cleanups.push(cleanup) }, [record]);
-    const invoked = [];
-    const denied = name => () => { invoked.push(name); throw Error(`Forbidden test seam: ${name}`); };
     const runtime = await startServer(context, createExportController(context), {
         port: 0, collector: { timers: false },
-        evaluation: { readSource: denied("source-reader"), discover: denied("source-discovery"), evaluatorFactory: denied("model-provider") },
     });
-    t.after(async () => { await runtime.close(); for (const cleanup of cleanups.reverse()) await cleanup(); assert.deepEqual(invoked, []); });
+    t.after(async () => { await runtime.close(); for (const cleanup of cleanups.reverse()) await cleanup(); });
     const origin = new URL(runtime.url).origin;
     const headers = { Origin: origin, "Content-Type": "application/json", "X-Wire-Session-Protocol": "1" };
     const nativeFetch = globalThis.fetch;
@@ -91,5 +88,4 @@ test("normal tool-view snapshot includes owned evidence with source readers and 
     assert.deepEqual(snapshot.scenarios[0].httpRecords.map(row => [row.recordId, row.status, row.startedAt, row.durationMs]),
         record.httpRecords.map(row => [row.recordId, row.status, row.startedAt, row.durationMs]));
     assert.deepEqual(snapshot.exports, []);
-    assert.deepEqual(invoked, []);
 });

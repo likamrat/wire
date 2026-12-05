@@ -41,24 +41,20 @@ function records() {
 async function setup(t, source = records(), now = "2026-03-09T06:00:00Z") {
     let cleanup, context, before, runtime, browser, registered = false;
     const errors = [], denied = [], inputs = [];
-    let snapshot, providers = 0;
+    let snapshot;
     // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
     t.after(async () => {
         try {
             await browser?.close(); await runtime?.close();
             if (registered) {
-                assert.deepEqual(errors, []); assert.deepEqual(denied, []); assert.equal(providers, 0);
+                assert.deepEqual(errors, []); assert.deepEqual(denied, []);
                 assert.deepEqual(await loadBoardState(context), before);
             }
         } finally { await cleanup?.(); }
     });
     ({ context } = await privateFixture({ after: fn => { cleanup = fn; } }, source));
     before = await loadBoardState(context);
-    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false },
-        evaluation: {
-            evaluatorFactory: async () => { providers++; throw new Error("Provider use forbidden in time-scope proof."); },
-            readSource: async () => { providers++; throw new Error("Source reads forbidden in time-scope proof."); },
-        } });
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
     browser = await chromium.launch();
     registered = true;
     const page = await browser.newPage({ timezoneId: "America/Los_Angeles", reducedMotion: "reduce",

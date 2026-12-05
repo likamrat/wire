@@ -34,10 +34,6 @@ async function setup(t, { running = false, historyCoverage } = {}) {
     runtime = await startServer(f.context, createExportController(f.context), {
         port: 0, collector: { timers: false },
         search: { modelDirectory: path.join(f.context.dataDir, "absent-test-model") },
-        evaluation: {
-            evaluatorFactory: async () => { denied.push("provider"); throw new Error("No provider allowed."); },
-            readSource: async () => { denied.push("evaluation source"); throw new Error("No evaluation source read allowed."); },
-        },
     });
     if (running) { await collectorFor(f.context).setEnabled(true, (await collectorFor(f.context).status()).configVersion); await collectorFor(f.context).collectNow(); }
     browser = await chromium.launch();

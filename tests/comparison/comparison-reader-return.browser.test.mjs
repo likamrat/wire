@@ -64,11 +64,7 @@ for (const qualified of [false, true]) for (const motion of ["reduce", "no-prefe
             }
         } finally { for (const cleanup of cleanups) await cleanup(); }
     });
-    server = await startServer(context, createExportController(context), { port: 0, collector: { timers: false },
-        evaluation: {
-            evaluatorFactory() { throw Error("Provider work is forbidden in comparison return proof."); },
-            readSource() { throw Error("Source reads are forbidden in comparison return proof."); },
-        } });
+    server = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
     browser = await chromium.launch();
     registered = true;
     const page = await browser.newPage({ viewport: { width: 1408, height: 895 }, reducedMotion: motion });

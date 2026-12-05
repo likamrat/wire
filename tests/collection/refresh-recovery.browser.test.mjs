@@ -22,8 +22,7 @@ async function fixture(t, problem, { clock = false, decodeResponse = response =>
             assert.deepEqual(denied, []); assert.deepEqual(errors, []);
         } finally { for (const cleanup of cleanups.reverse()) await cleanup(); }
     });
-    const deny = name => () => { denied.push(name); throw new Error(`Denied synthetic recovery operation: ${name}`); };
-    const app = await evaluationFixture({ after: cleanup => cleanups.push(cleanup) }, deny("provider"));
+    const app = await evaluationFixture({ after: cleanup => cleanups.push(cleanup) });
     if (problem !== "unapproved") {
         await materializeEvaluationSource(app);
         for (const file of [app.config.appDbPath, ...app.inputs.map(input => path.join(app.config.sessionRoot, input.record.sourceSessionId, "events.jsonl"))]) {
@@ -49,8 +48,7 @@ async function fixture(t, problem, { clock = false, decodeResponse = response =>
     const savedBytes = await Promise.all(before.exports.flatMap(bundle => Object.entries(bundle.files))
         .map(async ([name, file]) => ({ name, file, bytes: await readFile(file) })));
     const savedHashes = Object.fromEntries(savedBytes.map(({ name, bytes }) => [name, createHash("sha256").update(bytes).digest("hex")]));
-    const options = { port: 0, collector: { timers: false },
-        evaluation: { discover: deny("evaluation discovery"), readSource: deny("evaluation source"), evaluatorFactory: deny("evaluator") } };
+    const options = { port: 0, collector: { timers: false } };
     runtime = await startServer(app.context, createExportController(app.context), options);
     const collectorDocuments = async () => {
         const directory = path.join(app.context.dataDir, "collector");

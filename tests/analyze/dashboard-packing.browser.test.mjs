@@ -53,9 +53,7 @@ async function setup(t, kind) {
     });
     ({ context } = await privateFixture({ after: action => cleanup.push(action) }, records(kind)));
     stored = await loadBoardState(context);
-    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false },
-        evaluation: { evaluatorFactory: async () => { throw new Error("No providers in dashboard layout proof"); },
-            readSource: async () => { throw new Error("No source reads in dashboard layout proof"); } } });
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
     browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1440, height: 1100 }, locale: "en-US", timezoneId: "UTC" });
     page.on("pageerror", error => errors.push(error.message));

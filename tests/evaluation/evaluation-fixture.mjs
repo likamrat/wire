@@ -25,45 +25,14 @@ function evidence() {
         return { record, events };
     });
 }
-const anchor = value => ({ ref: value.ref, start: 0, end: value.text.length });
-export function assessed(request, fail) {
-    const p = request.input.packet, verdict = fail ? "not-met" : "met", reason = fail ? "contradicted" : "supported";
-    return {
-        packetHash: request.packetHash, model: request.model,
-        rawResult: { schemaVersion: 1, rubricId: request.rubricId, rubricVersion: request.rubricVersion, packetHash: request.packetHash,
-            requirements: [{ id: "requirement-1", promptEvidence: [anchor(p.prompt)], answerEvidence: [anchor(p.answer)],
-                referenceEvidence: [anchor(p.references[0])], verdict, reason }],
-            answerSegments: [{ start: 0, end: p.answer.text.length, kind: "factual", verdict, referenceEvidence: [anchor(p.references[0])], reason }],
-            actions: p.actions.map(action => ({ actionRef: action.ref, promptEvidence: [anchor(p.prompt)], verdict: "met", reason: "requested" })),
-        },
-        evaluatorCost: { aiCredits: 0.1, modelCalls: 1, attribution: "evaluation-overhead-only", status: "recorded" },
-    };
-}
-export async function evaluationFixture(t, evaluate, overrides = {}) {
+export async function evaluationFixture(t) {
     const inputs = evidence(), { context } = await privateFixture(t, inputs.map(input => input.record));
     const config = { approved: true, enabled: false, windowDays: 30, sourceAdapter: "copilot-app-sqlite-v156",
         appDbPath: path.join(context.dataDir, "data.db"), sessionRoot: path.join(context.dataDir, "session-state") };
-    const calls = [], workDirs = [];
-    const options = {
-        getSourceConfig: () => config,
-        discover: () => ({ roster: inputs.map(input => ({ sessionId: input.record.sourceSessionId, eligible: true })) }),
-        readSource: async file => {
-            const value = inputs.find(input => file.includes(input.record.sourceSessionId));
-            return { events: value.events, startup: value.events[0], malformedLines: 0 };
-        },
-        evaluatorFactory: async workDir => {
-            workDirs.push(workDir);
-            return { evaluate: async (request, reservation, controls) => {
-                calls.push(request);
-                return evaluate ? evaluate(request, reservation, calls.length, controls) : assessed(request, calls.length === 2);
-            } };
-        },
-        ...overrides,
-    };
     const state = await loadBoardState(context);
     const input = { schemaVersion: 1, mutationRef: "mutation-" + randomBytes(16).toString("hex"), receiptToken: randomBytes(32).toString("hex"),
         scenarioIds: inputs.map(input => input.record.scenarioId), expectedSourceRevision: state.evidenceRevision, maxAiCredits: 60, confirmed: true };
-    return { context, calls, input, inputs, config, options, workDirs };
+    return { context, input, inputs, config };
 }
 
 export async function materializeEvaluationSource({ context, config, inputs }) {

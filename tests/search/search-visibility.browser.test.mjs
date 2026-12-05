@@ -464,7 +464,6 @@ test("a replaced local runtime gets a new capability and current results, never 
     await runtime.close();
     const restarted = await startServer(context, createExportController(context), {
         port: Number(new URL(runtime.url).port), collector: { timers: false }, search: { heartbeatMs: 50 },
-        evaluation: { evaluatorFactory: async () => { throw new Error("Provider forbidden."); } },
     });
     cleanup.unshift(() => restarted.close());
     const renewed = [];

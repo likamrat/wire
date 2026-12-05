@@ -14,10 +14,6 @@ test("freshness groups source help with the action and explains check-wide gaps"
     // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
     t.after(async () => { await browser?.close(); await runtime?.close(); });
     runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false },
-        evaluation: {
-            evaluatorFactory: async () => { denied.push("provider"); throw new Error("Freshness proof cannot run a model."); },
-            readSource: async () => { denied.push("source"); throw new Error("Freshness proof cannot read evaluation sources."); },
-        },
     });
     browser = await chromium.launch({ channel: process.platform === "win32" ? "msedge" : undefined,
         ignoreDefaultArgs: ["--hide-scrollbars"] });

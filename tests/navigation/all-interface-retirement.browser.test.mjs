@@ -34,8 +34,7 @@ test("every current interface excludes retired reviews, including menus, dialogs
     const f = await retirementFixture({ after: action => cleanup.push(action) });
     const reports = createExportController(f.context);
     const deny = () => { forbidden.push("provider"); throw new Error("No evaluator or private source read may start."); };
-    runtime = await startServer(f.context, reports, { port: 0, collector: { timers: false },
-        evaluation: { evaluatorFactory: deny, readSource: deny, discover: deny } });
+    runtime = await startServer(f.context, reports, { port: 0, collector: { timers: false } });
     browser = await chromium.launch();
     const page = await browser.newPage({
         viewport: { width: 1440, height: 1000 }, reducedMotion: "reduce", timezoneId: "UTC",

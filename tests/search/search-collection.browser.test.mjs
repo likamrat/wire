@@ -96,8 +96,7 @@ test("literal Search follows real collection advances while the saved report sta
         },
     });
     runtime = await startServer(context, createExportController(context), { port: 0, access,
-        collector: { timers: true, onCommitted(_check, change) { if (change.stateChanged) changed++; } },
-        evaluation: { evaluatorFactory() { throw new Error("No model providers in this Search fixture."); } } });
+        collector: { timers: true, onCommitted(_check, change) { if (change.stateChanged) changed++; } } });
     const origin = new URL(runtime.url).origin;
     async function post(route, input = {}, capability) {
         const response = await fetch(origin + route, { method: "POST", headers: {

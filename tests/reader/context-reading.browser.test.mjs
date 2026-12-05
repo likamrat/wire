@@ -60,10 +60,7 @@ async function setup(t, { responses = true, missing = false, extraReplies = [] }
     }
     let expected = await loadBoardState(context);
     const configBefore = await readFile(path.join(context.dataDir, "collector", "config.json"));
-    let forbiddenSourceReads = 0;
-    const runtime = await startServer(context, createExportController(context), { port: 0, frontend: "react", collector: { timers: false },
-        evaluation: { evaluatorFactory: async () => { forbiddenSourceReads++; throw Error("No provider work in context proof."); },
-            readSource: async () => { forbiddenSourceReads++; throw Error("No source reads in context proof."); } } });
+    const runtime = await startServer(context, createExportController(context), { port: 0, frontend: "react", collector: { timers: false } });
     closeResources = () => runtime.close();
     const browser = await chromium.launch();
     closeResources = async () => { await browser.close(); await runtime.close(); };
@@ -95,7 +92,7 @@ async function setup(t, { responses = true, missing = false, extraReplies = [] }
     });
     closeResources = async () => {
             await browser.close(); await runtime.close();
-            assert.deepEqual(errors, []); assert.deepEqual(denied, []); assert.equal(forbiddenSourceReads, 0);
+            assert.deepEqual(errors, []); assert.deepEqual(denied, []);
             const after = await loadBoardState(context);
             for (const key of ["evidence", "cards", "exports", "personalEvaluation"]) assert.deepEqual(after[key], expected[key], key);
             assert.deepEqual(await readFile(path.join(context.dataDir, "collector", "config.json")), configBefore);

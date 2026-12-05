@@ -55,7 +55,7 @@ async function setup(t) {
         await mkdir(directory);
         await writeFile(path.join(directory, "events.jsonl"), events.map(value => JSON.stringify(value) + "\n").join(""));
     }
-    const context = { dataDir: path.join(root, "private") }, denied = { provider: 0, scoringRead: 0 };
+    const context = { dataDir: path.join(root, "private") };
     let runtime, beforeApproval, registered = false;
     let browser, releasePending = () => {};
     const errors = [], forbidden = [];
@@ -67,15 +67,11 @@ async function setup(t) {
             if (registered) {
                 assert.deepEqual(errors, []);
                 assert.deepEqual(forbidden, []);
-                assert.deepEqual(denied, { provider: 0, scoringRead: 0 });
                 assert.deepEqual((await loadBoardState(context)).personalEvaluation?.modelEvaluation?.automatic?.approval, beforeApproval);
             }
         } finally { await runtime?.close(); db.close(); await rm(root, { recursive: true, force: true }); }
     });
-    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false }, evaluation: {
-        evaluatorFactory: async () => { denied.provider++; throw new Error("No provider allowed in author roster proof"); },
-        readSource: async () => { denied.scoringRead++; throw new Error("No scoring source read allowed in author roster proof"); },
-    } });
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false }});
     beforeApproval = structuredClone((await loadBoardState(context)).personalEvaluation?.modelEvaluation?.automatic?.approval);
     registered = true;
     await runtime.collector.configure(config);

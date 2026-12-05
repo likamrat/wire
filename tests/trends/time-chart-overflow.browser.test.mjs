@@ -53,9 +53,7 @@ async function setup(t, records = chartRecords(), options = {}) {
     ({ context } = await privateFixture({ after: fn => cleanup.push(fn) }, records));
     stored = await loadBoardState(context);
     access = options.enforced ? await createCopilotRuntimeAccess(context) : undefined;
-    runtime = await startServer(context, createExportController(context), { port: 0, access, frontend: options.frontend, collector: { timers: false },
-        evaluation: { evaluatorFactory() { throw new Error("No providers in daily timeline proof."); },
-            readSource() { throw new Error("No source reads in daily timeline proof."); } } });
+    runtime = await startServer(context, createExportController(context), { port: 0, access, frontend: options.frontend, collector: { timers: false } });
     const origin = new URL(runtime.url).origin;
     browser = await chromium.launch({ channel: process.env.WIRE_FRONTEND_BROWSER, ignoreDefaultArgs: ["--hide-scrollbars"] });
     const page = await browser.newPage({ viewport: { width: 1920, height: 1080 }, timezoneId: options.timeZone ?? "UTC",

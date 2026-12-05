@@ -44,10 +44,6 @@ async function setup(t) {
     runtime = await startServer(f.context, createExportController(f.context), {
         port: 0, collector: { timers: false },
         search: { modelDirectory: path.join(f.context.dataDir, "model-not-provisioned") },
-        evaluation: {
-            evaluatorFactory: async () => { denied.push("provider"); throw new Error("Settings proof cannot run a model."); },
-            readSource: async () => { denied.push("source"); throw new Error("Settings proof cannot read evaluation sources."); },
-        },
     });
     browser = await chromium.launch({ channel: process.platform === "win32" ? "msedge" : undefined,
         ignoreDefaultArgs: ["--hide-scrollbars"] });

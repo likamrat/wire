@@ -23,9 +23,7 @@ async function setup(t, hash = "#analyze?tool=workiq-ask", { enforced = false, r
     });
     const { context } = await privateFixture({ after: cleanup => { removeFixture = cleanup; } }, records);
     access = enforced ? await createCopilotRuntimeAccess(context) : undefined;
-    server = await startServer(context, createExportController(context), { port: 0, frontend, collector: { timers: false }, ...(access ? { access } : {}),
-        evaluation: { evaluatorFactory() { throw new Error("No provider in comparison proof."); },
-            readSource() { throw new Error("No source access in comparison proof."); } } });
+    server = await startServer(context, createExportController(context), { port: 0, frontend, collector: { timers: false }, ...(access ? { access } : {}) });
     browser = await chromium.launch();
     const profile = await browser.newContext({ viewport: { width: 1440, height: 1000 }, timezoneId: "America/New_York" });
     const page = await profile.newPage();

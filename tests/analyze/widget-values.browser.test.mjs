@@ -52,9 +52,7 @@ test("normal grouped widgets and live comparisons use complete accepted populati
     });
     ({ context } = await privateFixture({ after: cleanup => cleanups.push(cleanup) }, source));
     before = await loadBoardState(context);
-    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false },
-        evaluation: { evaluatorFactory() { throw Error("No provider in widget proof"); },
-            readSource() { throw Error("No source reads in widget proof"); } } });
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
     browser = await chromium.launch();
     registered = true;
     const page = await browser.newPage({ viewport: { width: 1600, height: 1000 }, timezoneId: "UTC", locale: "en-US" });

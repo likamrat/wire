@@ -398,8 +398,7 @@ async function metadataListSetup(t, options) {
         return record;
     });
     const cleanups = [], { context } = await privateFixture({ after: cleanup => cleanups.push(cleanup) }, records);
-    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false },
-        evaluation: { evaluatorFactory: async () => { throw Error("Providers forbidden in filter list proof"); } } });
+    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
     let closeClient;
     t.after(async () => { try { await closeClient?.(); } finally { await runtime.close(); for (const cleanup of cleanups) await cleanup(); } });
     return setup(t, options, {
