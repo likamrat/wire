@@ -3,7 +3,7 @@ import { chromium, expect } from "@playwright/test";
 import { extractScenarios } from "../../lib/history.mjs";
 import { startServer } from "../../lib/server.mjs";
 import { createExportController } from "../../lib/export.mjs";
-import { privateFixture } from "../support/helpers.mjs";
+import { fixture, privateFixture } from "../support/helpers.mjs";
 
 const timeout = { code: "failure", message: "MCP server 'workiq': McpError: MCP error 1004: Work IQ took too long to respond" };
 function chat(id, day, calls) {
@@ -68,4 +68,29 @@ test("a failure group's counted facts appear once in the reader, on its first ca
     await expect(page.locator('[data-tool-call-id="pair-call-0"] .reader-failure-facts')).toHaveCount(1);
     await expect(facts.locator(".reader-failure-sentences")).toHaveText("They ran for 8 and 8 seconds. The other workiq-ask call in this request completed. "
         + "Of the workiq-ask calls WIRE kept since Nov 9, 75% (3 of 4) timed out, in 2 requests from Nov 9 to Nov 20.");
+});
+
+test("a failure its returned entries explain keeps WIRE's counted facts in the reader", async t => {
+    const refused = (id, day, outcomes) => {
+        const record = fixture(id), at = seconds => new Date(Date.UTC(2026, 10, day, 17, 0, seconds)).toISOString();
+        Object.assign(record, { sourceSessionId: `${id}-session`, capturedAt: at(0) });
+        Object.assign(record.userPrompt, { text: `Invented request ${id}.`, sourceEventId: `${id}-prompt`, sourceTimestamp: at(0),
+            authorship: { actor: "user", basis: "source-user" } });
+        record.toolCalls = outcomes.map((ok, index) => ({ ...structuredClone(record.toolCalls[0]), toolCallId: `${id}-call-${index}`,
+            startEventId: `${id}-start-${index}`, startedAt: at(10 * index + 1), completedAt: at(10 * index + 3),
+            toolSucceeded: ok, reportedOutcome: ok ? "succeeded" : "failed",
+            apiResults: [{ index: 0, statusCode: ok ? 200 : 403, evidenceLevel: "intermediary-reported" }] }));
+        return record;
+    };
+    const { context } = await privateFixture(t, [refused("earlier", 9, [false]), refused("run", 20, [false, true])]);
+    const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
+    const browser = await chromium.launch();
+    t.after(async () => { await browser.close(); await runtime.close(); });
+    const page = await browser.newPage({ timezoneId: "UTC", reducedMotion: "reduce" });
+    await page.goto(runtime.url);
+    await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
+    await page.locator("#activityList article", { hasText: "Invented request run." }).getByRole("link", { name: /Opens on its failed call$/ }).press("Enter");
+    const call = page.locator('[data-tool-call-id="run-call-0"]');
+    await expect(call).toContainText("Returned entry 1: Tool-reported HTTP 403");
+    await expect(call.locator(".reader-failure-facts .reader-failure-sentences")).toHaveText(/^The other workiq-fetch call in this request completed\. Of the workiq-fetch calls WIRE kept since Nov 9, .+ \(2 of 3\) .+, in 2 requests from Nov 9 to Nov 20\.$/);
 });
