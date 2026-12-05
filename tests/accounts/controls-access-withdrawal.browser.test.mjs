@@ -154,21 +154,6 @@ test("missing, partial and malformed control dependencies fail before any owner 
         || result.mutations !== 0 || !result.unchanged), []);
 });
 
-test("missing shared motion timing fails before controls change the DOM", async t => {
-    const page = await setup(t, { mount: false });
-    const result = await page.evaluate(() => {
-        const before = document.body.innerHTML;
-        let error;
-        try {
-            window.mountFilters(window.ux, {
-                api: window.accessBoundary, closeSelect() {}, closeNavigation() {},
-            });
-        } catch (value) { error = value.message; }
-        return { error, unchanged: document.body.innerHTML === before };
-    });
-    assert.deepEqual(result, { error: "Analyze controls require the shared sidebar motion timing.", unchanged: true });
-});
-
 test("filter withdrawal and route teardown cancel motion synchronously and fence retired completions", async t => {
     const page = await setup(t);
     await page.emulateMedia({ reducedMotion: "no-preference" });

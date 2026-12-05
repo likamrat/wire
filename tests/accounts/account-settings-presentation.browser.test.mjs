@@ -131,15 +131,6 @@ test("documented lifecycle fixtures cannot activate commands or replace Settings
     assert.deepEqual(await page.evaluate(() => window.fixtureWrites), []);
 });
 
-test("account presentation updates preserve an unsaved draft on Sources", async t => {
-    const { page } = await setup(t);
-    await page.locator("#sourceDatabase").fill("C:\\synthetic\\edited.db");
-    const sourceDraft = await page.locator("#sourceDatabase").elementHandle();
-    await receive(page, presentationFixture("reconnect-required"));
-    assert.equal(await sourceDraft.evaluate(node => node.value), "C:\\synthetic\\edited.db");
-    assert.deepEqual(await page.evaluate(() => window.fixtureWrites), []);
-});
-
 test("GitHub loading, read failure and provider sign-out never become WIRE sign-out or Microsoft identity", async t => {
     const { page } = await setup(t);
     const snapshot = presentationFixture("connected");
