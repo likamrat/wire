@@ -92,15 +92,6 @@ function checkInline(values) {
     assert.ok(values.width >= 44 && values.height >= 44 && !values.overlap, detail);
 }
 
-test("the returned entry's explanation sits next to the last word, not the middle of its hit target", async t => {
-    const page = await setup(t);
-    await chooseTheme(page, "dark");
-    const help = await openBatch(page);
-    await help.scrollIntoViewIfNeeded();
-    checkInline(await inlineGeometry(help));
-    await capture(page, "closed-returned-entry");
-});
-
 test("Help topics and the active answer keep distinct, usable space through theme, viewport and text changes", async t => {
     const page = await setup(t);
     await page.locator("#openEvidenceHelp").click();

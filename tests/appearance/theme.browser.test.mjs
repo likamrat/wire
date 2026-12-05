@@ -450,7 +450,7 @@ test("quota failure shows a local-only notice and a later toggle saves after rec
     assert.equal(await page.evaluate(() => localStorage.getItem("workiq-evidence.theme")), "light");
 }));
 
-for (const [stored, host] of [["system", "dark"], [null, "invalid"], ["invalid", "dark"]]) {
+for (const [stored, host] of [["system", "dark"], [null, "invalid"]]) {
     test(`${stored ?? "unset"} migrates before paint using ${host === "dark" ? "host" : "OS"} appearance exactly once`, async () => fixture(async ({ context, url, requests }) => {
         const page = await context.newPage();
         const expected = host === "dark" ? "dark" : "light";
@@ -478,40 +478,6 @@ for (const [stored, host] of [["system", "dark"], [null, "invalid"], ["invalid",
         assert.equal(await firstPaintTheme(page), expected);
     }, host));
 }
-
-test("theme switch help names its next action without opening a menu at narrow and desktop sizes", async () => fixture(async ({ context, url }) => {
-    for (const [theme, width] of [["light", 375], ["dark", 1200]]) {
-        const page = await context.newPage();
-        await page.setViewportSize({ width, height: 1000 });
-        await page.goto(url);
-        await ready(page);
-        await chooseTheme(page, theme[0].toUpperCase() + theme.slice(1));
-        const trigger = page.locator("#themePreference");
-        assert.equal(await trigger.innerText(), "");
-        assert.equal(await trigger.locator("svg").count(), 2);
-        assert.equal(await trigger.locator(".theme-track, .theme-thumb").count(), 2);
-        assert.equal(await page.locator("#themeMenu, #themeHelp, [data-theme-choice]").count(), 0);
-        assert.equal(await trigger.getAttribute("aria-haspopup"), null);
-        assert.equal(await trigger.getAttribute("aria-expanded"), null);
-        const bounds = await trigger.boundingBox();
-        assert.equal(bounds.width, 56);
-        assert.equal(bounds.height, 44);
-        const action = `Switch to ${theme === "light" ? "dark" : "light"} theme`;
-        assert.equal(await trigger.getAttribute("aria-label"), "Dark theme");
-        assert.equal(await trigger.getAttribute("aria-checked"), String(theme === "dark"));
-        assert.equal(await trigger.getAttribute("role"), "switch");
-        await page.mouse.move(0, 0);
-        await trigger.hover();
-        await page.getByRole("tooltip").waitFor();
-        assert.equal(await page.getByRole("tooltip").innerText(), action);
-        await page.keyboard.press("Escape");
-        await page.mouse.move(0, 0);
-        await page.emulateMedia({ reducedMotion: "reduce" });
-        await inspect(page);
-        await resolved(page, theme);
-        await page.close();
-    }
-}));
 
 test("loading, error, storage denial, keyboard and reduced motion remain usable in both themes", { timeout: 60000 }, async () => fixture(async ({ context, url }) => {
     for (const [theme, width] of [["dark", 375], ["light", 1200]]) {

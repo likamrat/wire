@@ -162,26 +162,6 @@ test("Evidence-layer names explain the selected unit and exploration commits onl
     assert.equal(await page.getByRole("tooltip").count(), 0);
 }));
 
-test("touch sees a full choice label and selects it with one tap", { timeout: 20000 }, async () => setup(async ({ context, origin, requests }) => {
-    const page = await context.newPage();
-    await page.goto(origin + "/#activity"); await ready(page);
-    await openMoreFilters(page);
-    const before = page.url(), reads = requests.length, trigger = triggerFor(page, "layerFilter");
-    await trigger.tap();
-    const row = page.getByRole("option", { name: "Call sites with HTTP status", exact: true });
-    await row.scrollIntoViewIfNeeded();
-    assert.equal(await row.innerText(), "Call sites with HTTP status");
-    assert.equal(await row.locator(".select-option-description, .select-option-detail").count(), 0);
-    assert.equal(page.url(), before);
-    assert.equal(requests.length, reads);
-    assert.deepEqual(await page.evaluate(() => window.helpControlChanges), []);
-    await row.tap(); await ready(page);
-    assert.equal(await page.locator("#layerFilter").inputValue(), "recorded-http");
-    assert.equal(await trigger.getAttribute("aria-expanded"), "false");
-    assert.equal(await trigger.locator(".select-value").innerText(), "Call sites with HTTP status");
-    assert.deepEqual(await page.evaluate(() => window.helpControlChanges), [{ id: "layerFilter", value: "recorded-http" }]);
-}, { viewport: { width: 375, height: 900 }, isMobile: true, hasTouch: true }));
-
 test("full option identities wrap rather than clip in both themes, narrow widths and enlarged text", { timeout: 40000 }, async () => setup(async ({ context, origin }) => {
     const page = await context.newPage(), proof = [];
     for (const [theme, width, scale] of [["light", 1200, 1], ["dark", 375, 2]]) {

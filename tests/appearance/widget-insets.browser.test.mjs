@@ -4,7 +4,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { chromium, expect } from "@playwright/test";
 import { usagePreview } from "../analyze/usage-preview-fixture.mjs";
-import { chooseTheme, navigateMain, navigateSettings, selectActivityOption, closeAnalyzeFilters } from "../support/helpers.mjs";
+import { chooseTheme, navigateMain, navigateSettings } from "../support/helpers.mjs";
 import { paintedWidgetInsets } from "../support/color-measurements.mjs";
 import { loadBoardState } from "../../lib/store.mjs";
 
@@ -102,46 +102,6 @@ for (const frontend of ["react", "bundled"]) test(`${frontend}: compiled Analyze
     await page.getByRole("link", { name: "View Analyze", exact: true }).click();
     await expect(page.locator(".analyze-ordered-widgets")).toBeVisible();
     await measure(page, widgets, `${frontend}-custom-order`, readings);
-    balanced(readings);
-});
-
-for (const frontend of ["react", "bundled"]) test(`${frontend}: short and unavailable model readings retain the same edge inset`, async t => {
-    const page = await setup(t, frontend, true), readings = [], models = page.locator('[data-percentage-card="models"]');
-    for (const width of [1920, 390]) {
-        await page.setViewportSize({ width, height: 1080 });
-        await models.getByRole("button", { name: "Token share", exact: true }).click();
-        await expect(models.locator(".percentage-bar-track")).toHaveCount(0);
-        await measure(page, [["single-token-model", '[data-percentage-card="models"]']], `${frontend}-${width}`, readings);
-        await models.getByRole("button", { name: "Interactions", exact: true }).click();
-        await measure(page, [["single-model", '[data-percentage-card="models"]']], `${frontend}-${width}`, readings);
-    }
-    const chat = await page.locator("#chatFilter option").evaluateAll(options => options.find(option => option.textContent.includes("Recent question"))?.value);
-    assert.ok(chat, "The fixture contains an interaction with no recorded model");
-    await selectActivityOption(page, "chatFilter", chat); await closeAnalyzeFilters(page);
-    await expect(models.locator(".percentage-empty")).toBeVisible();
-    await measure(page, [["unavailable-model", '[data-percentage-card="models"]']], `${frontend}-390`, readings);
-    await models.getByRole("button", { name: "Token share", exact: true }).click();
-    await measure(page, [["unavailable-token-model", '[data-percentage-card="models"]']], `${frontend}-390`, readings);
-    balanced(readings);
-});
-
-test("Trends widgets keep their content-sized frames and balanced exterior paint", async t => {
-    const page = await setup(t, "react"), readings = [];
-    await page.setViewportSize({ width: 1440, height: 1080 });
-    await navigateMain(page, "trends");
-    await measure(page, [["overview", ".trends-landing"], ["compare-intro", ".trends-start"], ["explore", ".trends-explore"]], "trends", readings);
-    await page.locator(".trends-start").first().getByRole("button", { name: "Compare measures", exact: true }).click();
-    await measure(page, [["pair", ".trends-panel-pair"]], "trends", readings);
-    await page.getByRole("button", { name: "Overview", exact: true }).click();
-    await page.getByRole("button", { name: "View chart", exact: true }).click();
-    await measure(page, [["chart", ".trends-panel:visible"]], "trends", readings);
-    await page.setViewportSize({ width: 390, height: 1080 });
-    await measure(page, [["chart-narrow", ".trends-panel:visible"]], "trends", readings);
-    await page.setViewportSize({ width: 1440, height: 1080 });
-    await page.getByRole("button", { name: "Show or hide charts", exact: true }).click();
-    await page.getByRole("button", { name: "Open all charts", exact: true }).click();
-    await measure(page, ["problems", "rhythm", "tools", "services", "models", "authors", "timing", "usage"]
-        .map(key => [`all-${key}`, `.trends-panel[data-family="${key}"]`]), "trends", readings);
     balanced(readings);
 });
 

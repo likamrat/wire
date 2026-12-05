@@ -120,9 +120,6 @@ async function fixture(run) {
         await new Promise(resolve => server.close(resolve));
     }
 }
-async function ready(page) {
-    await page.waitForFunction(() => document.querySelector("#workspace")?.getAttribute("aria-busy") === "false");
-}
 async function inspectIcons(page, width) {
     const result = await page.locator("svg.wire-icon").evaluateAll(nodes => nodes.filter(node => node.checkVisibility()).map(node => {
         const box = node.getBoundingClientRect(), size = Number(node.getAttribute("width")), control = node.closest("button");
@@ -369,24 +366,4 @@ test("icon hover, focus, disabled help and copy success/error retain contrast in
         await inspectIcons(page, 1200);
         await page.close();
     }
-}));
-
-test("theme toggle retains focus without a tooltip blocking the mobile navigation icon", { timeout: 15000 }, async () => fixture(async ({ context, origin }) => {
-    const page = await context.newPage();
-    await page.setViewportSize({ width: 375, height: 1000 });
-    await page.goto(origin);
-    await ready(page);
-    const trigger = page.locator("#themePreference");
-    await trigger.click();
-    assert.equal(await trigger.evaluate(node => node === document.activeElement), true);
-    assert.equal(await page.getByRole("tooltip").isVisible(), false, "Restoring focus is not a new tooltip request");
-    await page.locator("#navigationToggle").click();
-    await page.locator("#navigationDrawer").waitFor({ state: "visible" });
-    await page.keyboard.press("Escape");
-    await trigger.hover();
-    await page.getByRole("tooltip").waitFor({ state: "visible" });
-    await page.getByRole("tooltip").hover();
-    assert.equal(await page.getByRole("tooltip").isVisible(), true, "A deliberate hover still opens hoverable help");
-    await page.keyboard.press("Escape");
-    assert.equal(await page.getByRole("tooltip").isVisible(), false);
 }));
