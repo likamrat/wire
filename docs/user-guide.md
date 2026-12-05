@@ -508,7 +508,7 @@ the picker again to add it to another draft or remove it. See
 
 ### Hide and restore cards
 
-Choose **Hide this card**, the eye icon at the end of a row. To bring it back, choose **Undo hide**, **Restore**
+Choose **Hide this interaction**, the eye icon at the end of a row. To bring it back, choose **Undo hide**, **Restore**
 in **Hidden cards**, or **Restore all**.
 
 <img src="images/hidden-cards.png" alt="Hidden cards lists each card by number and the time you hid it, without showing its prompt." width="481">

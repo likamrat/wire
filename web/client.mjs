@@ -7038,7 +7038,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             if (hiddenCards.available(scenario.scenarioId)) {
                 hide = el("button", "quiet");
                 hide.type = "button";
-                ux.utility(hide, "hide", "Hide this card");
+                ux.utility(hide, "hide", "Hide this interaction");
                 hide.addEventListener("click", () => { if (hide.isConnected && api.isCurrent(authority)) setCardVisibility(scenario.scenarioId); }, { signal });
             }
             const failedFirst = outcome?.key === "failure" && statusTarget;
