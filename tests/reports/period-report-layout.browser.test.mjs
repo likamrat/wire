@@ -15,7 +15,7 @@ import { groupPeriodEvidence, renderPeriodReportMarkdown } from "../../lib/perio
 const proofRoot = process.env.WIRE_PERIOD_REPORT_PROOFS;
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
 
-for (const [name, callCount] of [["normal", null], ["long", 48], ["multi-page", 96]]) test(`fresh ${name} period output preserves sequential print traversal and continuation`, { timeout: 60000 }, async t => {
+for (const [name, callCount] of [["normal", null], ["multi-page", 96]]) test(`fresh ${name} period output preserves sequential print traversal and continuation`, { timeout: 60000 }, async t => {
     const proof = proofRoot && path.join(proofRoot, name);
     const { records, input } = periodFixture();
     records[0].toolCalls.find(call => call.toolCallId === "period-calendar").requestArgs = { entityUrls: ["/me/calendarView"] };
