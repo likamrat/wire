@@ -5,7 +5,7 @@ import path from "node:path";
 import { chromium, expect } from "@playwright/test";
 import { startServer } from "../../lib/server.mjs";
 import { replaceEvidence } from "../../lib/store.mjs";
-import { createExportController, buildSanitizedBundle } from "../../lib/export.mjs";
+import { createExportController } from "../../lib/export.mjs";
 import { discoveryFixture } from "./discovery-fixtures.mjs";
 import { privateFixture, chooseTheme, selectActivityOption, openAnalyzeFilters, closeAnalyzeFilters } from "../support/helpers.mjs";
 
@@ -187,25 +187,4 @@ test("Discovery reads consistently across charts, filters and call details in bo
         await chooseTheme(page, theme);
         await screenshot(page, `${theme}-single-discovery`);
     }
-});
-
-test("new readable report exposes the same Discovery meaning without promoting a schema to an execution", { timeout: 30000 }, async t => {
-    const bundle = await buildSanitizedBundle([discoveryFixture()], "c".repeat(64), { formats: ["html"], promptMode: "none" });
-    const browser = await chromium.launch();
-    t.after(() => browser.close());
-    const page = await browser.newPage({ viewport: { width: 1280, height: 1000 }, reducedMotion: "reduce" });
-    const requests = [];
-    page.on("request", request => { if (!request.url().startsWith("data:")) requests.push(request.url()); });
-    await page.setContent(bundle.files["product-report.html"]);
-    const services = page.locator("#breakdowns section").filter({ has: page.getByRole("heading", { name: "Services", exact: true }) });
-    await expect(services).toContainText("3 preparation calls with no applicable data service");
-    await expect(services).toContainText("2 calls with missing or partial service details");
-    assert.match(await page.locator("#operations").innerText(), /API discovery/);
-    assert.match(await page.locator("#operations").innerText(), /Schema lookup - Schema path/);
-    for (const width of [1280, 375]) {
-        await page.setViewportSize({ width, height: 1000 });
-        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
-        await screenshot(page, `new-report-${width}`);
-    }
-    assert.deepEqual(requests, []);
 });

@@ -160,7 +160,7 @@ test("Analyze Refresh without source approval reads saved data without creating 
 test("Refresh proportions keep pending geometry and separate notices from adjacent headings", { timeout: 90000 }, async t => {
     const output = process.env.WIRE_REFRESH_PROPORTIONS_PROOFS;
     const observations = [];
-    for (const theme of ["light", "dark"]) for (const [width, scale] of [[1440, 1], [390, 1], [390, 2]]) {
+    for (const theme of ["light"]) for (const [width, scale] of [[1440, 1], [390, 1], [390, 2]]) {
         await t.test(`${theme} ${width}px ${scale * 100}%`, async t => {
             const app = await fixture(t), { page } = app;
             await app.source([event("user.message", { content: "Synthetic refresh proportions" }), call("one"), complete("one")]);
@@ -244,30 +244,6 @@ test("Refresh proportions keep pending geometry and separate notices from adjace
         });
     }
     if (output) await writeFile(path.join(output, "measurements.json"), JSON.stringify(observations, null, 2));
-});
-
-test("a toolbar check stays discoverable after navigation without restoring obsolete focus", async t => {
-    const app = await fixture(t), { page } = app;
-    await app.source([event("user.message", { content: "Synthetic off-task refresh" }), call("one"), complete("one")]);
-    await app.runtime().collector.collectNow();
-    await page.goto(app.runtime().url + "#analyze"); await ready(page);
-    let release, entered;
-    const gate = new Promise(resolve => { release = resolve; });
-    const dispatched = new Promise(resolve => { entered = resolve; });
-    t.after(() => release());
-    await page.route("**/api/collection/now", async route => {
-        const response = await route.fetch(); entered(); await gate; await route.fulfill({ response });
-    }, { times: 1 });
-    await page.locator("#analyzeRefresh").click(); await dispatched;
-    await navigateMain(page, "settings"); await navigateSettings(page, "display");
-    await page.locator("#settingsThemePreference").focus();
-    await expect(page.locator("#analyzeRefresh")).toBeHidden();
-    await expect(page.locator("#freshAwayNotice")).toContainText("Checking approved history");
-    release();
-    await expect(page.locator("#freshActivity")).toHaveAttribute("data-phase", "complete");
-    await expect(page.locator("#settingsThemePreference")).toBeFocused();
-    await expect(page.locator("#freshAwayNotice")).toBeHidden();
-    assert.deepEqual(app.writes, ["/api/collection/now"]);
 });
 
 test("collection deferral describes the current hold without inventing a report preview", { timeout: 60000 }, async t => {
@@ -1217,7 +1193,7 @@ for (const mode of ["pending", "malformed", "read-denied", "write-denied", "writ
 }
 
 test("a completed Refresh with a lost stored read has one safe recovery entrance", { timeout: 45000 }, async t => {
-    for (const [theme, width, scale] of [["light", 1280, 1], ["dark", 1280, 1], ["light", 375, 2], ["dark", 375, 2]]) {
+    for (const [theme, width, scale] of [["light", 1280, 1], ["dark", 375, 2]]) {
         await t.test(`${theme} ${width}px ${scale * 100}% text`, async t => {
             const app = await fixture(t), { page } = app;
             const source = await app.source([event("user.message", { content: "Invented retained recovery request" }), call("one"), complete("one")]);

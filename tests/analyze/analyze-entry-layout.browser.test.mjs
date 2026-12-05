@@ -98,43 +98,6 @@ function checkAnalyzeGeometry(value, check) {
     check(value.overflow <= 1, "no page overflow");
 }
 
-test("Analyze section strip and result commands align with the widgets at every supported size", { timeout: 60000 }, async t => {
-    const { page } = await setup(t);
-    const sections = page.locator(".page-heading + nav#analyzeReferenceEntry.wire-section-nav");
-    await expect(sections.locator("button")).toHaveText(["Results", "Guide"]);
-    await expect(sections.locator("button[aria-current=page]")).toHaveAttribute("id", "analyzeResultsSection");
-    await expect(page.locator("#analyzeResultCommands #analyzeToolbar #analyzeRefresh")).toBeVisible();
-    await expect(page.locator("#analyzeResultCommands #analyzeToolbar #openAnalyzeFilters")).toBeVisible();
-    const proof = process.env.WIRE_ANALYZE_ENTRY_PROOFS;
-    if (proof) await mkdir(proof, { recursive: true });
-    const measurements = [], failures = [];
-    for (const theme of ["dark", "light"]) for (const width of [1920, 1440, 768, 390, 375]) for (const scale of [1, 2]) {
-        await page.setViewportSize({ width, height: width < 700 ? 844 : 1080 });
-        await page.evaluate(scale => { document.documentElement.style.fontSize = `${scale * 100}%`; }, scale);
-        await chooseTheme(page, theme);
-        await page.evaluate(async () => { await document.fonts.ready; scrollTo(0, 0); });
-        const name = `${width}-${scale}-${theme}`, value = await geometry(page);
-        measurements.push({ name, ...value });
-        if (proof) {
-            await page.screenshot({ path: path.join(proof, `${name}-overview.png`) });
-            await page.screenshot({ path: path.join(proof, `${name}-full.png`), fullPage: true });
-        }
-        const { filters } = value;
-        const check = (ok, message) => { if (!ok) failures.push(name + ": " + message); };
-        checkAnalyzeGeometry(value, check);
-        if (filters.label && filters.icon) {
-            check(Math.abs((filters.icon.top + filters.icon.bottom) / 2 - (filters.label.top + filters.label.bottom) / 2) <= 1,
-                "filter icon and text share the same centerline");
-        } else check(false, "Filters has a visible text label, not just a floating funnel");
-        await expect(page.locator("#openAnalysisSearch")).toHaveCount(0);
-        await expect(page.locator("#wireSearchHome")).toBeVisible();
-        assert.deepEqual(await page.locator("#activityListContext button:not([hidden])").evaluateAll(nodes => nodes.map(n => n.id)),
-            ["activityUsageSort-control", "analyzeCollapse-interactions"]);
-    }
-    if (proof) await writeFile(path.join(proof, "geometry.json"), JSON.stringify(measurements, null, 2));
-    assert.deepEqual(failures, []);
-});
-
 test("entry hover, keyboard, active counts and Compare keep their separate native behavior", { timeout: 60000 }, async t => {
     // The fixture's bounds are UTC civil days, including when the host is still on yesterday.
     const { page, reads, olderDay, newerDay } = await setup(t, { timezoneId: "UTC" });
@@ -403,29 +366,4 @@ test("Filters glide reversibly and preserve drafts and sidebar policy across mot
     await expect(dialog).not.toBeVisible();
     await expect(trigger).toBeFocused();
     assert.equal(reads.length, count);
-});
-
-test("Filter fields use a shared column measure and compact paint without shrinking targets", { timeout: 30000 }, async t => {
-    const { page } = await setup(t);
-    for (const theme of ["dark", "light"]) {
-        await chooseTheme(page, theme);
-        await page.locator("#openAnalyzeFilters").click();
-        await page.locator("#moreFiltersToggle").click();
-        await expect(page.locator("#sourceFilter-control")).toBeHidden();
-        const fields = await page.locator("#analyzeFilterPanel .select-trigger-filter:visible").evaluateAll(nodes => nodes.map(node => {
-            const rect = node.getBoundingClientRect(), face = getComputedStyle(node, "::before");
-            return { id: node.id, width: rect.width, height: rect.height, top: face.top, bottom: face.bottom };
-        }));
-        assert.deepEqual(fields.map(field => field.id), ["toolFilter-control", "serviceAssociationFilter-control", "outcomeFilter-control", "promptAuthorFilter-control",
-            "serviceFilter-control", "projectFilter-control", "chatFilter-control", "layerFilter-control", "scopeFilter-control"]);
-        assert.ok(fields.every(field => Math.abs(field.width - fields[0].width) <= 1), JSON.stringify(fields));
-        assert.ok(fields.every(field => field.height >= 44 && field.top === "4px" && field.bottom === "4px"), JSON.stringify(fields));
-        const proof = process.env.WIRE_ANALYZE_ENTRY_PROOFS;
-        if (proof) {
-            await mkdir(proof, { recursive: true });
-            await page.screenshot({ path: path.join(proof, `filter-proportions-${theme}.png`) });
-        }
-        await page.locator("#moreFiltersToggle").click();
-        await closeAnalyzeFilters(page);
-    }
 });

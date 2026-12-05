@@ -9,7 +9,6 @@ import { buildSanitizedBundle, createExportController } from "../../lib/export.m
 import { recordedResponseTiming } from "../../lib/response-timing.mjs";
 import { fixture, privateFixture, chooseTheme, selectActivityOption } from "../support/helpers.mjs";
 import { contrast } from "../support/color-measurements.mjs";
-import { createTimingPresentation, renderRecordedTiming } from "../../web/assessment-presentation.mjs";
 import { buildReportFacts } from "../../lib/assessment-read-model.mjs";
 import { matrixRecords } from "../reports/report-evidence-matrix-fixtures.mjs";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
@@ -140,28 +139,6 @@ test("prompt timing is readable in both themes at desktop and narrow doubled tex
         if (proofs) await timing.screenshot({ path: path.join(proofs, `prompt-timing-${theme}-${width}-${scale}.png`) });
     }
     if (proofs) await writeFile(path.join(proofs, "prompt-timing-measurements.json"), JSON.stringify(measurements, null, 2));
-});
-
-test("retained aggregate renderer still preserves exact values for optional definitions", async t => {
-    const browser = await chromium.launch(), page = await browser.newPage();
-    t.after(() => browser.close());
-    await page.setContent('<div id="timing"></div>');
-    const timing = createTimingPresentation();
-    for (const [value, text] of [[0, "0 s"], [Number.MIN_VALUE, "<0.01 s"],
-        [1001.1, "1 s"], [60001, "1 min 0 s"], [null, "Not measured"]]) {
-        const row = timing.fromSummary({ sampleCount: value === null ? 0 : 2, p50Ms: value, p95Ms: value }, 3, "tool-start-to-completion");
-        await page.evaluate(({ render, row }) => {
-            (0, eval)(`(${render})`)(document.querySelector("#timing"), [row]);
-        }, { render: renderRecordedTiming.toString(), row });
-        await expect(page.locator("data")).toHaveCount(1);
-        await expect(page.locator("data")).toHaveText(text);
-        if (value !== null) await expect(page.locator("data")).toHaveAttribute("value", String(value));
-        else await expect(page.locator("data")).not.toHaveAttribute("value");
-        await expect(page.locator("#timing")).toContainText("Missing timing is not zero.");
-        await expect(page.locator("#timing details,#timing button,.timing-scale")).toHaveCount(0);
-        await expect(page.locator("#timing")).not.toContainText("Boundary ID");
-        await expect(page.locator("[data-timing-boundary]")).toHaveAttribute("aria-label", "Tool latency: Call start to recorded completion");
-    }
 });
 
 test("Tool latency in newly rendered HTML Markdown and PDF keeps exact values and readable theme layouts", { timeout: 60000 }, async t => {

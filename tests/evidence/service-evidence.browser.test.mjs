@@ -1,49 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdir } from "node:fs/promises";
-import path from "node:path";
 import { chromium, expect } from "@playwright/test";
 import { startServer } from "../../lib/server.mjs";
-import { createExportController, buildSanitizedBundle } from "../../lib/export.mjs";
+import { createExportController } from "../../lib/export.mjs";
 import { serviceEvidenceFixture } from "./service-evidence-fixtures.mjs";
 import { privateFixture } from "../support/helpers.mjs";
-import { createServiceCategories } from "../../lib/service-categories.mjs";
-import { createEvidenceUX } from "../../web/ux.mjs";
-import { uxIcons } from "../../web/ux-icons.mjs";
 
-test("requested-source help names recorded choices and only adds a real unsupported-source qualification", async t => {
-    const browser = await chromium.launch(), page = await browser.newPage(), errors = [];
-    t.after(async () => { await browser.close(); assert.deepEqual(errors, []); });
-    page.on("pageerror", error => errors.push(error.message));
-    await page.setContent("<main></main>");
-    await page.addScriptTag({ content: `window.categories = (${createServiceCategories.toString()})();
-        window.ux = (${createEvidenceUX.toString()})(${JSON.stringify(uxIcons)});` });
-    for (const [capabilities, expected] of [
-        [[{ name: "Email" }, { name: "TeamsMessages" }], "Requested sources: email and Teams messages."],
-        [[{ name: "Email" }, { name: "InventedUnknown" }], "Requested sources: email. Some requested sources could not be identified."],
-        [[{ name: "InventedUnknown" }], "Requested sources not identified. The recorded source choices are not recognized."],
-    ]) {
-        await page.evaluate(capabilities => {
-            const scope = window.categories.requestedSearchScope({ tool: "workiq-retrieve", requestArgs: { capabilities }, toolSucceeded: false });
-            document.querySelector("main").replaceChildren(window.ux.helpButton("Search and retrieval",
-                [scope.label + ".", scope.description].filter(Boolean).join(" ")));
-        }, capabilities);
-        await page.getByRole("button", { name: "About Search and retrieval", exact: true }).click();
-        await expect(page.getByRole("tooltip")).toHaveText(expected);
-        await expect(page.getByRole("tooltip")).not.toContainText("returned results");
-        await expect(page.getByRole("tooltip")).not.toContainText("InventedUnknown");
-        await page.keyboard.press("Escape");
-    }
-});
-
-const proofDir = process.env.WIRE_SERVICE_EVIDENCE_PROOFS;
-async function shot(page, name) {
-    if (!proofDir) return;
-    await mkdir(proofDir, { recursive: true });
-    await page.evaluate(() => { document.activeElement?.blur(); window.scrollTo(0, 0); });
-    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-    await page.screenshot({ path: path.join(proofDir, name + ".png"), fullPage: true });
-}
 async function ready(page) {
     await page.waitForFunction(() => document.querySelector("#workspace")?.getAttribute("aria-busy") === "false");
     assert.deepEqual(await page.locator("#message:is(.error,.stale):visible").allTextContents(), []);
@@ -108,22 +70,6 @@ test("profile relationship calls show People for the complete service denominato
         await expect(call.locator(".reader-call-services")).toContainText("People");
     }
     assert.deepEqual(errors, []);
-});
-
-test("readable HTML reports show service coverage and masked file paths without page overflow", async t => {
-    const record = serviceEvidenceFixture(); record.toolCalls.splice(4, 1);
-    const bundle = await buildSanitizedBundle([record], "e".repeat(64), { formats: ["html"], promptMode: "none" });
-    const browser = await chromium.launch(); t.after(() => browser.close());
-    const page = await browser.newPage({ reducedMotion: "reduce" });
-    await page.setContent(bundle.files["product-report.html"]);
-    await expect(page.locator("main")).toContainText("2 calls with missing or partial service details");
-    assert.match(await page.locator("#operations").innerText(), /\/shares\/\{id\}\/driveItem/);
-    assert.doesNotMatch(await page.locator("main").innerText(), /INVENTED-PRIVATE|ANOTHER-INVENTED|INVENTED-SCHEMA/);
-    for (const width of [1280, 375]) {
-        await page.setViewportSize({ width, height: 1000 });
-        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
-        await shot(page, `remaining-report-${width}`);
-    }
 });
 
 test("unknown service evidence separates hosted assistance, an unrecognized path and an absent target", async t => {

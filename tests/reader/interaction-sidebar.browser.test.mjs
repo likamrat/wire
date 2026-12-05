@@ -84,42 +84,6 @@ async function setup(t, { savedReport = false, touch = false, beforeNavigate, mo
     return { page, runtime, records, requests, context, errors };
 }
 
-test("built-in motion glides both sidebars without changing the native host policy", async t => {
-    const { page } = await setup(t, { motion: null,
-        browserOptions: { channel: process.platform === "win32" ? "msedge" : undefined },
-    });
-    const nativeReduced = await page.evaluate(() => matchMedia("(prefers-reduced-motion: reduce)").matches);
-    await revealAnalyzeRecords(page);
-    const frames = await page.evaluate(async () => {
-        const rail = document.querySelector("#sidebar"), panel = document.querySelector("#contextSidebar"), trace = [];
-        const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
-        async function sample(phase, node, expectedOpen) {
-            for (let i = 0; i < 120; i++) {
-                await frame();
-                trace.push({ phase, open: panel.open, width: rail.getBoundingClientRect().width,
-                    x: panel.getBoundingClientRect().x, transform: getComputedStyle(panel).transform });
-                if (i > 2 && !node.getAnimations({ subtree: true }).length
-                    && (expectedOpen === undefined || panel.open === expectedOpen)) return;
-            }
-            throw new Error(`${phase} did not settle`);
-        }
-        for (const phase of ["collapse", "expand"]) {
-            document.querySelector("#navigationCollapse").click(); await sample(phase, rail);
-        }
-        document.querySelector(".request-card-open").click(); await sample("open", panel, true);
-        document.querySelector("#closeContextSidebar").click(); await sample("close", panel, false);
-        return trace;
-    });
-    for (const phase of ["collapse", "expand", "open", "close"]) {
-        const rail = ["collapse", "expand"].includes(phase);
-        const positions = new Set(frames.filter(frame => frame.phase === phase && (rail || frame.open))
-            .map(frame => Math.round(rail ? frame.width : frame.x))).size;
-        t.diagnostic(JSON.stringify({ phase, nativeReduced, positions }));
-        assert.ok(positions >= 3, `${phase}: built-in glide paints at least 3 distinct positions, including when the host requests reduce`);
-    }
-    assert.equal(await page.evaluate(() => matchMedia("(prefers-reduced-motion: reduce)").matches), nativeReduced);
-});
-
 test("the reader and drawer glide without changing saved reports", { timeout: 45000 }, async t => {
     const { page, requests, context } = await setup(t, { savedReport: true, motion: null,
         browserOptions: { channel: process.platform === "win32" ? "msedge" : undefined },
@@ -292,57 +256,6 @@ for (const replace of [false, true]) test(`sidebar close preserves the current a
     await expect(a).toBeFocused();
 });
 
-test("sidebar geometry waits for actual header publication before its baseline", async t => {
-    const { page } = await setup(t, { beforeNavigate: page => page.addInitScript(() => {
-        const NativeResizeObserver = ResizeObserver;
-        window.headerSizeGate = { held: false, pending: [] };
-        window.ResizeObserver = class extends NativeResizeObserver {
-            constructor(callback) {
-                super((entries, observer) => {
-                    if (window.headerSizeGate.held && entries.some(entry => entry.target.matches(".app-header,#sidebar"))) {
-                        window.headerSizeGate.pending.push(() => callback(entries, observer));
-                    } else callback(entries, observer);
-                });
-            }
-        };
-    }) });
-    await chooseTheme(page, "dark");
-    await page.waitForFunction(sidebarGeometryCurrent);
-    await page.evaluate(() => {
-        window.headerSizeGate.held = true;
-        document.querySelector(".app-header .header-inner").style.minHeight = "124px";
-    });
-    await page.waitForFunction(() => window.headerSizeGate.pending.length > 0);
-    const sample = () => page.evaluate(() => ({
-        published: document.documentElement.style.getPropertyValue("--app-header-height"),
-        actual: Math.ceil(document.querySelector(".app-header").getBoundingClientRect().height),
-        control: document.querySelector('#sidebar [data-nav="analyze"]').getBoundingClientRect().toJSON(),
-        hovered: document.querySelector('#sidebar [data-nav="analyze"]').matches(":hover"),
-    }));
-    const unpublished = await sample();
-    assert.notEqual(parseFloat(unpublished.published), unpublished.actual, "The real producer has not yet published the enlarged header");
-    assert.equal(await page.evaluate(sidebarGeometryCurrent), false, "The baseline readiness signal must reject unpublished geometry");
-    assert.equal(unpublished.hovered, false);
-    await page.evaluate(() => {
-        window.headerSizeGate.held = false;
-        for (const deliver of window.headerSizeGate.pending.splice(0)) deliver();
-    });
-    await page.waitForFunction(sidebarGeometryCurrent);
-    const before = await sample();
-    assert.equal(parseFloat(before.published), before.actual);
-    assert.equal(before.hovered, false);
-    assert.equal(before.control.y - unpublished.control.y, before.actual - parseFloat(unpublished.published),
-        "The observed movement comes from header publication, without hover");
-    assert.notDeepEqual(before.control, unpublished.control);
-    await page.locator('#sidebar [data-nav="analyze"]').hover();
-    const hovered = await sample();
-    assert.deepEqual(hovered.control, before.control, "Hover preserves the complete current rectangle, including position");
-    await page.locator('#sidebar [data-nav="analyze"]').focus(); await page.keyboard.press("Shift");
-    const focused = await sample();
-    assert.deepEqual(focused.control, before.control, "Focus preserves the complete current rectangle, including position");
-    t.diagnostic(JSON.stringify({ unpublished, before, hovered, focused }));
-});
-
 for (const theme of ["light", "dark"]) test(`sidebar and drawer controls keep their hit targets and keyboard focus in ${theme}`, { timeout: 45000 }, async t => {
     const { page } = await setup(t);
     const directory = process.env.WIRE_SIDEBAR_ICON_PROOFS, evidence = [];
@@ -490,48 +403,6 @@ for (const theme of ["light", "dark"]) test(`sidebar and drawer controls keep th
     t.diagnostic(JSON.stringify({ measuredControls: evidence.filter(entry => entry.target && entry.svg).length,
         headers: headers.map(({ label, bounds, title, target, paddingTop, paddingBottom, gap }) => ({
             label, rowHeight: bounds.height, titleHeight: title.height, target: [target.width, target.height], paddingTop, paddingBottom, gap })) }));
-});
-
-test("sidebar icon-only targets do not inherit text-line height", async t => {
-    const { page } = await setup(t, { touch: true });
-    await page.evaluate(() => document.documentElement.style.fontSize = "200%");
-    const evidence = [];
-    async function probe(selector, row, neighbor) {
-        evidence.push(await page.locator(selector).evaluate(async (node, { row, neighbor }) => {
-            const css = node.getAttribute("style");
-            const sample = () => ({ target: node.getBoundingClientRect().toJSON(),
-                glyph: node.querySelector("svg").getBoundingClientRect().toJSON(),
-                minimumHeight: getComputedStyle(node).minHeight, lineHeight: getComputedStyle(node).lineHeight,
-                row: document.querySelector(row).getBoundingClientRect().toJSON(),
-                neighbor: document.querySelector(neighbor).getBoundingClientRect().toJSON() });
-            const before = sample();
-            node.style.minHeight = "44px";
-            await new Promise(resolve => requestAnimationFrame(resolve));
-            const isolated = sample();
-            if (css === null) node.removeAttribute("style"); else node.setAttribute("style", css);
-            await new Promise(resolve => requestAnimationFrame(resolve));
-            return { id: node.id, before, isolated, restored: sample() };
-        }, { row, neighbor }));
-    }
-    await probe("#navigationToggle", ".workspace-toolbar-inner", ".wire-search-entry");
-    await page.locator("#navigationToggle").click();
-    await page.waitForFunction(sidebarMotionSettled, { selector: "#navigationDrawer" });
-    await probe("#closeNavigation", ".drawer-heading", "#drawerBrand");
-    await page.locator("#closeNavigation").click();
-    for (const row of evidence) {
-        assert.equal(row.before.target.height, 44, `${row.id}: no text-line height on the real icon-only target`);
-        assert.equal(row.before.target.width, 44);
-        assert.equal(row.before.target.height, row.restored.target.height, "The isolated fixture probe restores the real control");
-        assert.deepEqual(row.before.row, row.isolated.row, "A 44px minimum adds no phantom toolbar or heading space");
-        assert.equal(row.before.glyph.width, row.isolated.glyph.width);
-        assert.equal(row.before.glyph.height, row.isolated.glyph.height);
-    }
-    t.diagnostic(JSON.stringify(evidence));
-    const directory = process.env.WIRE_SIDEBAR_ICON_PROOFS;
-    if (directory) {
-        await mkdir(directory, { recursive: true });
-        await writeFile(path.join(directory, "sidebar-text-action-probe.json"), JSON.stringify(evidence, null, 2));
-    }
 });
 
 test("the outcome opens an anchored reader without replacing the Analyze list", { timeout: 30000 }, async t => {

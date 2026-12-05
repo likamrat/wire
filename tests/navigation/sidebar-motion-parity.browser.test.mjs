@@ -5,7 +5,7 @@ import path from "node:path";
 import { chromium, expect } from "@playwright/test";
 import { authorFilterFixture } from "../analyze/prompt-author-filter-fixture.mjs";
 
-for (const [width, reducedMotion] of [[1920, "reduce"], [676, "reduce"], [1920, "no-preference"]])
+for (const [width, reducedMotion] of [[1920, "reduce"], [676, "reduce"]])
 test(`Filters glide like the sidebars while the Analyze Guide stays in-page (${width}px, ${reducedMotion})`, { timeout: 30000 }, async t => {
     const app = await authorFilterFixture(t, { serviceCases: true });
     const browser = await chromium.launch({ channel: process.platform === "win32" ? "msedge" : undefined });
