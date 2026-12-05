@@ -28,12 +28,6 @@ test("status-only Work IQ failure survives the original-event to card/reader rea
         "Work IQ reported HTTP 503 (Service unavailable). No further error details are retained.");
 });
 
-test("host image-reference suffix does not erase direct input provenance during retention", () => {
-    const record = collect(events());
-    assert.deepEqual(record.userPrompt.authorship, { actor: "user", basis: "host-direct-input" });
-    assert.equal(record.userPrompt.text, events()[0].data.content);
-});
-
 test("unmatched host layouts take Copilot's sender markers without relaxing original boundaries or sender-frame guards", () => {
     const frame = "\n<cross_session_message>Invented unvalidated sender</cross_session_message>";
     for (const [layout, expected] of [

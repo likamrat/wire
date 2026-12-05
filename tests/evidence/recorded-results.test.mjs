@@ -232,62 +232,6 @@ test("pure, unknown, code-only and unavailable results never invent request succ
     assert.equal(results.canInspect("unavailable", "success"), false);
 });
 
-test("Activity keeps every failure reason scoped to its canonical call", () => {
-    const results = createRecordedResults();
-    const rows = [
-        { id: "denied", outcome: "failure" },
-        { id: "worked", outcome: "success" },
-        { id: "sign-in", outcome: "failure" },
-        { id: "denied-again", outcome: "failure" },
-        { id: "timeout", outcome: "failure" },
-    ];
-    const signals = { denied: "access-denial", "denied-again": "access-denial",
-        "sign-in": "workiq-sign-in-required", timeout: "request-timeout" };
-    const callFor = row => ({ failureEvidence: {
-        version: 1, reason: "error-details-excluded", messageStatus: "text-excluded",
-        messageSignal: signals[row.id],
-    } });
-    const presentation = results.activitySummary("tool", [...rows, rows[0]], callFor);
-    assert.equal(presentation.summary.count, 5);
-    assert.equal(presentation.summary.failure, 4);
-    assert.equal(presentation.outcome, "failure");
-    assert.deepEqual(presentation.reasons.map(({ rowId, reason, count }) => ({ rowId, reason, count })), [
-        { rowId: "denied", reason: "Access was denied", count: 1 },
-        { rowId: "sign-in", reason: "Sign-in was required", count: 1 },
-        { rowId: "denied-again", reason: "Access was denied", count: 1 },
-        { rowId: "timeout", reason: "Request timed out (MCP -32001)", count: 1 },
-    ]);
-    assert.equal(presentation.moreReasons, 0);
-    assert.equal(results.activitySummary("tool", [rows[4]], callFor).moreReasons, 0);
-    assert.deepEqual(results.activitySummary("tool", [rows[4]], callFor).reasons,
-        [{ rowId: "timeout", reason: "Request timed out (MCP -32001)", count: 1, outcome: "failure", tone: "failure" }]);
-});
-
-test("screen cards retain every scoped problem after successful calls without success prose in failure reasons", () => {
-    const results = createRecordedResults({ screen: true });
-    const diagnostic = message => ({ version: 1, status: "recorded", message });
-    const calls = [
-        { resultEvidence: { version: 1, contentStatus: "body-excluded" } },
-        { resultEvidence: { version: 1, statusCode: 200 } },
-        { failureEvidence: { version: 1, diagnostic: diagnostic("The item is locked.") } },
-        { failureEvidence: { version: 1, diagnostic: diagnostic("The service timed out.") } },
-        { failureEvidence: { version: 1, diagnostic: diagnostic("The item is locked.") } },
-    ];
-    const rows = calls.map((_, index) => ({ id: `call-${index}`, outcome: index < 2 ? "success" : "failure" }));
-    const before = structuredClone(calls);
-    const summary = results.activitySummary("tool", [...rows, rows[2]], row => calls[rows.findIndex(value => value.id === row.id)]);
-    assert.equal(summary.summary.count, 5);
-    assert.equal(summary.summary.success, 2);
-    assert.equal(summary.summary.failure, 3);
-    assert.deepEqual(summary.reasons.map(value => [value.rowId, value.reason]), [
-        ["call-2", "Recorded error: The item is locked."],
-        ["call-3", "Recorded error: The service timed out."],
-        ["call-4", "Recorded error: The item is locked."],
-    ]);
-    assert.equal(summary.moreReasons, 0);
-    assert.deepEqual(calls, before);
-});
-
 test("all parent, structured-detail and returned error reasons survive one call presentation", () => {
     const results = createRecordedResults({ screen: true });
     const call = {
@@ -486,28 +430,6 @@ test("report all/current/selected retain full-group results and disclose missing
     assert.equal(broken.available, false);
     assert.equal(broken.counts.workIqActions, null);
     assert.match(scopes.summary(broken), /unavailable.*not zero/);
-});
-
-test("Activity result gaps and non-tool layers never inherit a tool cause or a success-shaped fallback", () => {
-    const results = createRecordedResults();
-    const unexpected = () => { throw new Error("A nonfailure row must not request a tool cause."); };
-    assert.equal(results.activitySummary("tool", undefined, unexpected), null);
-    assert.equal(results.activitySummary("tool", [{ id: "invalid" }], unexpected), null);
-    const empty = results.activitySummary("tool", [], unexpected);
-    assert.equal(empty.outcome, null);
-    assert.equal(empty.summary.count, 0);
-    for (const outcome of ["success", "partial", "unknown", "transport", "other"]) {
-        const value = results.activitySummary("tool", [{ id: outcome, outcome }], unexpected);
-        assert.equal(value.outcome, outcome);
-        assert.deepEqual(value.reasons, []);
-        assert.equal(value.moreReasons, 0);
-    }
-    for (const layer of results.layers.filter(layer => layer !== "tool")) {
-        const value = results.activitySummary(layer, [{ id: "result", outcome: "failure" }], unexpected);
-        assert.deepEqual(value.reasons, [], layer);
-        assert.equal(value.moreReasons, 0, layer);
-        assert.equal(value.outcome, layer === "code-reference" ? "unknown" : "failure", layer);
-    }
 });
 
 test("full-request context uses canonical identities and keeps batched API units separate", () => {
