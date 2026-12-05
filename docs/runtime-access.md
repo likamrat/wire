@@ -99,15 +99,13 @@ existing rejection, and the destination never comes from forwarded headers.
 Every client must match this protocol and its runtime client. A successful
 server start does not make an incompatible adapter safe to use.
 
-The registered canvas targets only the selected canonical loopback port.
+The WIRE plugin's canvas opens only WIRE on the loopback port it was given
+(4000 by default).
 
-- It checks the health identity against the enforced handshake and pins that
-  runtime for its action owner. A restricted unbound preview or a replacement
-  process isn't a continuation.
-- Its embedded browser obtains a different panel from the same server.
-- Agent report previews aren't browser disclosure approval.
-- Source checks stay in the normal browser flow. The canvas doesn't advertise
-  the unsupported legacy history import or network diagnostic writes.
+- It checks `/health` for WIRE's service name, protocol 1 and a runtime ID
+  before showing WIRE; anything else counts as no WIRE running.
+- WIRE runs in a frame inside the panel, with the same sign-in and source checks
+  as in a browser.
 
 ## One latest-state watch
 

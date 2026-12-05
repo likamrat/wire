@@ -66,7 +66,7 @@ Sources**.
    collection**.
 5. Choose **View activity**. The first read can take a few minutes.
 
-<img src="images/sources-new-connection.png" alt="Sources for a new connection. GitHub Copilot app: suggested paths with Browse beside each, Token records on, and Include archived chats and Include deleted chats off. Windows CLI: Not connected, with a Connect button. WSL CLI: Not found on this device. Claude Code and Codex: Coming soon. Below them, the schedule and What approving allows." width="744">
+<img src="images/sources-new-connection.png" alt="Sources for a new connection. GitHub Copilot app: suggested paths with Browse beside each, Token records on, and Include archived chats and Include deleted chats off. Windows CLI: Not connected, with a Connect button. WSL CLI: Not found on this device. Claude Code and Codex: Coming soon. All five sources share one list. Below it, Schedule sets History to include and Check frequency on one row, then What approving allows." width="744">
 
 Approval covers this instance and these local files. WIRE doesn't rerun
 prompts, make Work IQ requests or connect to Microsoft 365 Chat or Cowork.
@@ -747,7 +747,7 @@ about five seconds, then shows **WIRE v… is ready**.
 - If an earlier version saved permission to install automatically, General
   says **Automatic installation is on**. Turning checks off stops both.
 - An update applies only to this instance. An older installation may need a
-  [one-time change](development.md#when-wire-offers-an-update) first.
+  [one-time change](development.md#updating-wire) first.
 
 #### If an update stops
 

@@ -353,9 +353,7 @@ While it runs:
 - It verifies the fetched `main` revision and checks out the exact commit you
   chose.
 - On restart, every open browser view reloads at the same address, including
-  views that were asleep or offline when they next run. A canvas tool
-  connection pinned to the old runtime must be reopened before you use its
-  tools.
+  views that were asleep or offline when they next run.
 
 What it never does:
 
