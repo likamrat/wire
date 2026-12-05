@@ -425,8 +425,10 @@ in the chat", and only Confirm saves it.
   reads that end exactly where the completion starts. After a completion
   that one cycle read whole, it reads back as far as that completion's size
   plus 4 MiB, up to 68 MiB. It then adds the
-  completion it already verified, if the source is unchanged. Ordinary
-  entries keep the 4 MiB bound.
+  completion it already verified, if the source is unchanged. A window that
+  begins inside an entry first checks up to 1 MiB before it for that entry's
+  start, unless WIRE has read the chat from its first byte and met no entry over
+  1 MiB. Ordinary entries keep the 4 MiB bound.
 - A saved start isn't authority. If the cycle lacks room, the cursor stops
   before that completion and retries later.
 - An original start outside the bounded span stays unavailable.
