@@ -2,68 +2,42 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile, writeFile, readdir, mkdir } from "node:fs/promises";
 import path from "node:path";
-import { createCopilotProfileIdentity } from "../../lib/github-profile-identity.mjs";
+import { createHash } from "node:crypto";
 import { createGitHubProfile } from "../../lib/github-profile.mjs";
-import { createProfileCache, fetchPublicAvatar, fetchPublicProfile, AVATAR_MAX_BYTES, PROFILE_MAX_BYTES, validateAvatar } from "../../lib/github-profile-public.mjs";
+import { createProfileCache, fetchPublicAvatar, AVATAR_MAX_BYTES, validateAvatar } from "../../lib/github-profile-public.mjs";
+import { SOURCE_PROFILE_ADAPTER, unavailableSourceProfile } from "../../lib/source-profile.mjs";
 import { privateFixture } from "../support/helpers.mjs";
 
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a7X8AAAAASUVORK5CYII=", "base64");
-const auth = (login = "synthetic-alice") => ({ isAuthenticated: true, authType: "user", host: "https://github.com", login });
-const identity = { state: "verified", reason: null, host: "github.com", login: "synthetic-alice" };
-const publicUser = (login = identity.login, id = 12345) => ({ id, login, name: "Synthetic Example", type: "User", avatar_url: `https://avatars.githubusercontent.com/u/${id}?v=4`, email: "NEVER_RETAIN@example.invalid" });
-const json = value => new Response(JSON.stringify(value), { headers: { "content-type": "application/json" } });
+const identity = { state: "verified", reason: null, host: "github.com", login: "synthetic-alice", source: "copilot-app-profile", generation: "0".repeat(64) };
+// The selected account as the Copilot app's metadata projection reports it.
+const auth = (login = "synthetic-alice", { name = "Synthetic Example", id = 12345 } = {}) => {
+    const account = { id: "account-" + login, login, host: "github.com", name,
+        avatarUrl: id === null ? null : `https://avatars.githubusercontent.com/u/${id}?v=4` };
+    return { adapter: SOURCE_PROFILE_ADAPTER, state: "available", reason: null, selection: "default", account,
+        revision: createHash("sha256").update(JSON.stringify(account)).digest("hex") };
+};
 const photo = () => new Response(png, { headers: { "content-type": "image/png" } });
-const copilot = getAuthStatus => ({ binding: "copilot-app", getAuthStatus });
+const app = readAppProfile => ({ readAppProfile });
 const cacheFile = context => path.join(context.dataDir, "github-profile", "profile.json");
 function fakeFetch(calls = []) {
-    return async (url, options) => {
-        calls.push({ url, options });
-        return url.startsWith("https://api.github.com/") ? json(publicUser(decodeURIComponent(url.split("/").at(-1)))) : photo();
-    };
+    return async (url, options) => { calls.push({ url, options }); return photo(); };
 }
 
-test("default identity never imports/starts a CLI, selects environment credentials, or calls an unbound provider", async t => {
+test("without an app profile reader the identity stays unavailable and nothing is fetched", async t => {
     const { context } = await privateFixture(t);
-    let calls = 0;
-    const profile = createGitHubProfile(context, { copilot: { getAuthStatus: () => { calls++; return auth(); } }, fetch: () => { throw new Error("Must not fetch"); } });
+    const profile = createGitHubProfile(context, { fetch: () => { throw new Error("Must not fetch"); } });
     t.after(() => profile.close());
     const result = await profile.read();
-    assert.equal(calls, 0);
     assert.equal(result.identity.reason, "account-match-unavailable");
     assert.equal(result.displayName.value, null);
     assert.deepEqual(result.fallback, { kind: "neutral", text: null, source: "unavailable" });
     await assert.rejects(readFile(cacheFile(context)), { code: "ENOENT" });
 });
 
-test("auth metadata projection rejects unverified sources, missing fields and non-public hosts without exposing raw messages", async () => {
-    for (const authType of ["env", "gh-cli", "token", "hmac", "api-key", undefined]) {
-        const source = createCopilotProfileIdentity(copilot(() => ({ ...auth(), authType, statusMessage: "SECRET" })));
-        assert.equal((await source.read()).reason, "auth-source-unverified");
-        assert.doesNotMatch(JSON.stringify(await source.read()), /SECRET/);
-    }
-    for (const status of [null, {}, { ...auth(), login: "../someone" }, { ...auth(), login: "a--b" }, { ...auth(), host: "https://github.com.attacker.invalid" }]) {
-        assert.equal((await createCopilotProfileIdentity(copilot(() => status)).read()).state, "unavailable");
-    }
-    assert.equal((await createCopilotProfileIdentity(copilot(() => ({ isAuthenticated: false }))).read()).state, "signed-out");
-    assert.deepEqual(await createCopilotProfileIdentity(copilot(() => auth())).read(), identity);
-});
-
-test("hung auth is bounded and shares one outstanding metadata request rather than leaking repeated work", async () => {
-    let calls = 0, complete;
-    const source = createCopilotProfileIdentity({ ...copilot(() => { calls++; return new Promise(resolve => { complete = resolve; }); }), timeoutMs: 5 });
-    const values = await Promise.all(Array.from({ length: 10 }, () => source.read()));
-    assert.ok(values.every(value => value.reason === "auth-status-timeout"));
-    assert.equal((await source.read()).reason, "auth-status-timeout");
-    assert.equal(calls, 1);
-    complete(auth());
-    await new Promise(resolve => setImmediate(resolve));
-    assert.equal((await source.read()).reason, "auth-status-timeout");
-    complete(auth());
-});
-
-test("qualified metadata fetches only bounded public fields and same-provider image without any credential", async t => {
+test("the app profile supplies the name and only the same-account image is fetched, without any credential", async t => {
     const { context } = await privateFixture(t), calls = [];
-    const profile = createGitHubProfile(context, { copilot: copilot(() => auth()), fetch: fakeFetch(calls) });
+    const profile = createGitHubProfile(context, { ...app(() => auth()), fetch: fakeFetch(calls) });
     t.after(() => profile.close());
     const results = await Promise.all([profile.read(), profile.read()]);
     const result = results[0];
@@ -71,25 +45,24 @@ test("qualified metadata fetches only bounded public fields and same-provider im
     assert.equal(result.identity.state, "verified");
     assert.equal(result.displayName.value, "Synthetic Example");
     assert.equal(result.avatar.state, "current");
-    assert.equal(calls.length, 2);
-    assert.equal(calls[0].url, "https://api.github.com/users/synthetic-alice");
-    assert.equal(calls[1].url, "https://avatars.githubusercontent.com/u/12345?v=4&s=96");
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, "https://avatars.githubusercontent.com/u/12345?v=4&s=96");
     for (const { options } of calls) {
         assert.equal(options.method, "GET"); assert.equal(options.redirect, "manual"); assert.equal(options.credentials, "omit");
         assert.equal(options.headers.Authorization, undefined); assert.equal(options.headers.Cookie, undefined);
     }
     assert.deepEqual((await profile.image(result.avatar.revision)).bytes, png);
     for (let i = 0; i < 2; i++) await profile.read();
-    assert.equal(calls.length, 2, "No repeated public lookup on reads or collection ticks");
+    assert.equal(calls.length, 1, "No repeated image lookup on reads or collection ticks");
     const persisted = await readFile(cacheFile(context), "utf8");
-    assert.doesNotMatch(persisted, /NEVER_RETAIN|avatar_url|https:|statusMessage/);
+    assert.doesNotMatch(persisted, /avatarUrl|https:/);
     assert.deepEqual(await readdir(path.dirname(cacheFile(context))), ["profile.json"]);
 });
 
 test("restart cache requires newly verified matching identity, expires, and never invents a display name", async t => {
     const { context } = await privateFixture(t);
     let clock = 1000000000000;
-    const options = { copilot: copilot(() => auth()), now: () => clock };
+    const options = { ...app(() => auth()), now: () => clock };
     const first = createGitHubProfile(context, { ...options, fetch: fakeFetch() });
     const initial = await first.read(); await first.close();
     let calls = 0;
@@ -100,7 +73,7 @@ test("restart cache requires newly verified matching identity, expires, and neve
     assert.equal(calls, 0);
     clock += 7 * 60 * 60 * 1000;
     const stale = await restarted.read();
-    assert.equal(stale.avatar.state, "cached"); assert.deepEqual(stale.issues, ["profile-offline"]);
+    assert.equal(stale.avatar.state, "cached"); assert.deepEqual(stale.issues, ["avatar-offline"]);
     assert.doesNotMatch(JSON.stringify(stale), /PRIVATE NETWORK/);
     clock += 8 * 24 * 60 * 60 * 1000;
     assert.equal((await restarted.read()).avatar.state, "unavailable");
@@ -112,7 +85,7 @@ test("restart cache requires newly verified matching identity, expires, and neve
 test("account changes, sign-out and unavailable auth invalidate previous images and account-keyed cache", async t => {
     const { context } = await privateFixture(t);
     let status = auth();
-    const profile = createGitHubProfile(context, { copilot: copilot(() => status), fetch: fakeFetch() });
+    const profile = createGitHubProfile(context, { ...app(() => status), fetch: fakeFetch() });
     t.after(() => profile.close());
     const alice = await profile.read();
     status = auth("synthetic-bob");
@@ -120,27 +93,19 @@ test("account changes, sign-out and unavailable auth invalidate previous images 
     assert.equal(bob.identity.login, "synthetic-bob"); assert.notEqual(bob.generation, alice.generation);
     await assert.rejects(profile.image(alice.avatar.revision), { status: 404 });
     assert.doesNotMatch(await readFile(cacheFile(context), "utf8"), /synthetic-alice/);
-    status = { isAuthenticated: false };
+    status = unavailableSourceProfile("app-profile-signed-out");
     const signedOut = await profile.read();
-    assert.equal(signedOut.identity.state, "signed-out"); assert.equal(signedOut.displayName.value, null);
+    assert.equal(signedOut.identity.reason, "app-profile-signed-out"); assert.equal(signedOut.displayName.value, null);
     await assert.rejects(profile.image(bob.avatar.revision), { status: 404 });
-    await assert.rejects(readFile(cacheFile(context)), { code: "ENOENT" });
-    status = auth();
-    await profile.read();
-    status = { ...auth(), authType: "env" };
-    assert.equal((await profile.read()).identity.reason, "auth-source-unverified");
     await assert.rejects(readFile(cacheFile(context)), { code: "ENOENT" });
 });
 
-test("account swap during public fetch cannot publish or persist previous-account data", async t => {
+test("account swap during the image fetch cannot publish or persist previous-account data", async t => {
     const { context } = await privateFixture(t);
     let status = auth(), resume, entered;
     const started = new Promise(resolve => { entered = resolve; });
-    const profile = createGitHubProfile(context, { copilot: copilot(() => status), fetch: async url => {
-        if (url.startsWith("https://api.github.com/")) {
-            entered(); await new Promise(resolve => { resume = resolve; }); return json(publicUser());
-        }
-        return photo();
+    const profile = createGitHubProfile(context, { ...app(() => status), fetch: async () => {
+        entered(); await new Promise(resolve => { resume = resolve; }); return photo();
     } });
     t.after(() => profile.close());
     const operation = profile.read(); await started; status = auth("synthetic-bob"); resume();
@@ -149,11 +114,11 @@ test("account swap during public fetch cannot publish or persist previous-accoun
     await assert.rejects(readFile(cacheFile(context)), { code: "ENOENT" });
 });
 
-test("explicit invalidation fences late metadata and late public reads", async t => {
+test("explicit invalidation fences a late app profile read", async t => {
     const { context } = await privateFixture(t);
     let resume, entered;
     const started = new Promise(resolve => { entered = resolve; });
-    const profile = createGitHubProfile(context, { copilot: copilot(() => new Promise(resolve => { resume = resolve; entered(); })), fetch: fakeFetch() });
+    const profile = createGitHubProfile(context, { ...app(() => new Promise(resolve => { resume = resolve; entered(); })), fetch: fakeFetch() });
     const operation = profile.read(); await started; profile.invalidate(); resume(auth());
     assert.equal((await operation).identity.state, "unavailable");
     await profile.close();
@@ -162,21 +127,12 @@ test("explicit invalidation fences late metadata and late public reads", async t
 
 test("missing photo/name leaves verified handle and initials, not a fabricated profile", async t => {
     const { context } = await privateFixture(t);
-    const profile = createGitHubProfile(context, { copilot: copilot(() => auth()), fetch: async () => json({ ...publicUser(), name: null, avatar_url: null }) });
+    const profile = createGitHubProfile(context, { ...app(() => auth(undefined, { name: null, id: null })), fetch: () => assert.fail("No image source") });
     t.after(() => profile.close());
     const result = await profile.read();
     assert.equal(result.identity.login, "synthetic-alice");
     assert.deepEqual(result.displayName, { value: null, source: "unavailable", freshness: "current" });
     assert.equal(result.avatar.reason, "avatar-missing"); assert.equal(result.fallback.source, "verified-login");
-});
-
-test("public profile cannot redirect or substitute another account and has a strict body bound", async () => {
-    const signal = AbortSignal.timeout(1000);
-    for (const user of [{ ...publicUser(), login: "wrong-account" }, { ...publicUser(), type: "Organization" }, { ...publicUser(), id: -1 }]) {
-        await assert.rejects(fetchPublicProfile(identity, { signal, fetch: async () => json(user) }), { code: "profile-account-mismatch" });
-    }
-    await assert.rejects(fetchPublicProfile(identity, { signal, fetch: async () => new Response(null, { status: 302, headers: { location: "http://127.0.0.1" } }) }), { code: "profile-redirect-denied" });
-    await assert.rejects(fetchPublicProfile(identity, { signal, fetch: async () => new Response("x".repeat(PROFILE_MAX_BYTES + 1), { headers: { "content-type": "application/json" } }) }), { code: "profile-too-large" });
 });
 
 test("avatar trust rejects arbitrary hosts, ports, account IDs, userinfo and paths before making a request", async () => {
@@ -225,45 +181,29 @@ test("cache rejects corruption, oversize files and account mismatch; storage err
     await assert.rejects(cache.read(identity, Date.now(), 1000), { code: "cache-read-failed" });
     await writeFile(cacheFile(context), "x".repeat(AVATAR_MAX_BYTES * 2 + 1));
     await assert.rejects(cache.read(identity, Date.now(), 1000), { code: "cache-read-failed" });
-    const profile = createGitHubProfile(context, { copilot: copilot(() => auth()), fetch: async () => { throw new Error("offline"); } });
+    const profile = createGitHubProfile(context, { ...app(() => auth()), fetch: async () => { throw new Error("offline"); } });
     t.after(() => profile.close());
     const result = await profile.read();
-    assert.deepEqual(result.issues, ["cache-read-failed", "profile-offline"]);
+    assert.deepEqual(result.issues, ["avatar-offline"]);
     assert.equal(result.identity.state, "verified");
+    assert.equal(result.displayName.value, "Synthetic Example");
 });
 
 test("rate limits and offline errors are backed off without disabling verified identity", async t => {
     const { context } = await privateFixture(t);
     let calls = 0, clock = 1000000000000;
     const profile = createGitHubProfile(context, {
-        copilot: copilot(() => auth()), now: () => clock,
+        ...app(() => auth()), now: () => clock,
         fetch: async () => { calls++; return new Response(null, { status: 429 }); },
     });
     t.after(() => profile.close());
     const first = await profile.read();
-    assert.equal(first.identity.state, "verified"); assert.deepEqual(first.issues, ["profile-rate-limited"]);
+    assert.equal(first.identity.state, "verified"); assert.deepEqual(first.issues, ["avatar-rate-limited"]);
     for (let n = 0; n < 2; n++) await profile.read();
     assert.equal(calls, 1);
     clock += 15 * 60 * 1000;
-    assert.deepEqual((await profile.read()).issues, ["profile-rate-limited"]);
+    assert.deepEqual((await profile.read()).issues, ["avatar-rate-limited"]);
     assert.equal(calls, 2);
-});
-
-test("invalid provider identity discards formerly cached data instead of presenting it as an offline success", async t => {
-    const { context } = await privateFixture(t);
-    let clock = 1000000000000, mismatch = false;
-    const profile = createGitHubProfile(context, {
-        copilot: copilot(() => auth()), now: () => clock,
-        fetch: (url, options) => mismatch ? Promise.resolve(json(publicUser("wrong-account"))) : fakeFetch()(url, options),
-    });
-    t.after(() => profile.close());
-    const first = await profile.read();
-    mismatch = true; clock += 7 * 60 * 60 * 1000;
-    const result = await profile.read();
-    assert.equal(result.displayName.value, null); assert.equal(result.avatar.state, "unavailable");
-    assert.deepEqual(result.issues, ["profile-account-mismatch"]);
-    await assert.rejects(profile.image(first.avatar.revision), { status: 404 });
-    await assert.rejects(readFile(cacheFile(context)), { code: "ENOENT" });
 });
 
 test("stalled network/header and body reads time out, cancel streams, and leave no retry loop", async t => {
@@ -273,19 +213,19 @@ test("stalled network/header and body reads time out, cancel streams, and leave 
     const keepAlive = setInterval(() => {}, 1000);
     t.after(() => clearInterval(keepAlive));
     const stalled = createGitHubProfile(context, {
-        copilot: copilot(() => auth()), requestTimeoutMs: 10,
+        ...app(() => auth()), requestTimeoutMs: 10,
         fetch: () => { calls++; return new Promise(() => {}); },
     });
     t.after(() => stalled.close());
-    assert.deepEqual((await stalled.read()).issues, ["profile-timeout"]);
+    assert.deepEqual((await stalled.read()).issues, ["avatar-timeout"]);
     await stalled.read(); assert.equal(calls, 1);
     const stream = new ReadableStream({ cancel() { cancelled++; } });
     const body = createGitHubProfile(context, {
-        copilot: copilot(() => auth()), requestTimeoutMs: 10,
-        fetch: async () => new Response(stream, { headers: { "content-type": "application/json" } }),
+        ...app(() => auth()), requestTimeoutMs: 10,
+        fetch: async () => new Response(stream, { headers: { "content-type": "image/png" } }),
     });
     t.after(() => body.close());
-    assert.deepEqual((await body.read()).issues, ["profile-timeout"]);
+    assert.deepEqual((await body.read()).issues, ["avatar-timeout"]);
     assert.equal(cancelled, 1);
 });
 
@@ -294,10 +234,10 @@ test("close aborts outstanding profile work without creating a cache or leaking 
     let started, cancelled = 0;
     const entered = new Promise(resolve => { started = resolve; });
     const profile = createGitHubProfile(context, {
-        copilot: copilot(() => auth()),
+        ...app(() => auth()),
         fetch: async () => {
             started();
-            return new Response(new ReadableStream({ cancel() { cancelled++; } }), { headers: { "content-type": "application/json" } });
+            return new Response(new ReadableStream({ cancel() { cancelled++; } }), { headers: { "content-type": "image/png" } });
         },
     });
     const pending = profile.read();
@@ -308,10 +248,10 @@ test("close aborts outstanding profile work without creating a cache or leaking 
     await assert.rejects(readFile(cacheFile(context)), { code: "ENOENT" });
 });
 
-test("cache writes fail visibly but a verified in-memory public photo remains usable", async t => {
+test("cache writes fail visibly but a verified in-memory photo remains usable", async t => {
     const { context } = await privateFixture(t);
     await writeFile(path.join(context.dataDir, "github-profile"), "SYNTHETIC PATH OBSTRUCTION");
-    const profile = createGitHubProfile(context, { copilot: copilot(() => auth()), fetch: fakeFetch() });
+    const profile = createGitHubProfile(context, { ...app(() => auth()), fetch: fakeFetch() });
     t.after(() => profile.close());
     const result = await profile.read();
     assert.equal(result.avatar.state, "current"); assert.deepEqual(result.issues, ["cache-write-failed"]);
@@ -322,14 +262,13 @@ test("failed photo lookup never persists a false missing-photo success across re
     const { context } = await privateFixture(t);
     let clock = 1000000000000, failPhoto = false;
     const profile = createGitHubProfile(context, {
-        copilot: copilot(() => auth()), now: () => clock,
-        fetch: async url => url.startsWith("https://api.github.com/") ? json(publicUser())
-            : failPhoto ? new Response(null, { status: 503 }) : photo(),
+        ...app(() => auth()), now: () => clock,
+        fetch: async () => failPhoto ? new Response(null, { status: 503 }) : photo(),
     });
     t.after(() => profile.close());
     await profile.read(); failPhoto = true; clock += 7 * 60 * 60 * 1000;
     const result = await profile.read();
     assert.equal(result.displayName.value, "Synthetic Example");
-    assert.equal(result.avatar.reason, "avatar-http-error");
-    await assert.rejects(readFile(cacheFile(context)), { code: "ENOENT" });
+    assert.equal(result.avatar.state, "cached"); assert.deepEqual(result.issues, ["avatar-http-error"]);
+    assert.notEqual(JSON.parse(await readFile(cacheFile(context), "utf8")).avatar, null, "The cached photo is kept, never replaced by a missing-photo record.");
 });

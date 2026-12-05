@@ -1,4 +1,5 @@
 import test from "node:test";
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -9,7 +10,7 @@ import { loadBoardState } from "../../lib/store.mjs";
 import { FAVICON_PATH, logoSvg } from "../../lib/branding.mjs";
 import { fixture, privateFixture, chooseTheme } from "../support/helpers.mjs";
 import { createCopilotRuntimeAccess } from "../../lib/runtime-access.mjs";
-import { createCopilotAccountBridge } from "../../lib/copilot-account-snapshot.mjs";
+import { SOURCE_PROFILE_ADAPTER } from "../../lib/source-profile.mjs";
 import { scopeRecords } from "../analyze/analysis-scope-fixture.mjs";
 import { profilePNG } from "../collection/source-profile-fixture.mjs";
 import { contrast } from "../support/color-measurements.mjs";
@@ -34,18 +35,11 @@ async function brandFixture(t, options = {}) {
     }
     const cleanup = [], { context } = await privateFixture({ after: work => cleanup.push(work) }, records);
     const access = await createCopilotRuntimeAccess(context);
-    const host = { sessionId: "invented-brand-host", rpc: {
-        accounts: { get: async () => ({ kind: "activeAccount",
-            account: { active: true, kind: "githubDotCom", host: "github.com", login: "synthetic-riley", selectionId: "cedar-profile" },
-            authInfo: { type: "user", host: "github.com", login: "synthetic-riley" } }) },
-        gitHubAuth: { getStatus: async () => ({ isAuthenticated: true, authType: "user", host: "github.com", login: "synthetic-riley" }) },
-    } };
-    const bridge = createCopilotAccountBridge(() => host, { expectedSessionId: host.sessionId, binding: "copilot-app" });
     const before = await loadBoardState(context), errors = [], denied = [];
     let runtime, browser;
     t.after(async () => {
         try {
-            await browser?.close(); await runtime?.close(); bridge.close(); await access.close();
+            await browser?.close(); await runtime?.close(); await access.close();
             const after = await loadBoardState(context);
             for (const key of ["cards", "evidence", "exports", "personalEvaluation"]) assert.deepEqual(after[key], before[key], key);
             assert.deepEqual(errors, []); assert.deepEqual(denied, []);
@@ -57,10 +51,10 @@ async function brandFixture(t, options = {}) {
             evaluatorFactory: async () => { throw new Error("Providers are blocked in brand proof"); },
             readSource: async () => { throw new Error("Source reads are blocked in brand proof"); },
         },
-        githubProfile: { copilot: bridge.copilot, fetch: async url => url.startsWith("https://api.github.com/")
-            ? Response.json({ type: "User", id: 70001, login: "synthetic-riley", name: "Riley Chen",
-                avatar_url: "https://avatars.githubusercontent.com/u/70001" })
-            : new Response(profilePNG, { headers: { "content-type": "image/png" } }) },
+        githubProfile: { readAppProfile: async () => ({ adapter: SOURCE_PROFILE_ADAPTER, state: "available", reason: null, selection: "default",
+            account: { id: "cedar-profile", login: "synthetic-riley", host: "github.com", name: "Riley Chen", avatarUrl: "https://avatars.githubusercontent.com/u/70001" },
+            revision: createHash("sha256").update("cedar-profile").digest("hex") }),
+            fetch: async () => new Response(profilePNG, { headers: { "content-type": "image/png" } }) },
     });
     browser = await chromium.launch({ channel: process.platform === "win32" ? "msedge" : undefined });
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, colorScheme: "light", ...options });

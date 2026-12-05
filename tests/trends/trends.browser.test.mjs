@@ -10,7 +10,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { contrast, measureControlSurface } from "../support/color-measurements.mjs";
 import { createCopilotRuntimeAccess } from "../../lib/runtime-access.mjs";
-import { createCopilotAccountBridge } from "../../lib/copilot-account-snapshot.mjs";
+import { SOURCE_PROFILE_ADAPTER } from "../../lib/source-profile.mjs";
 import { profilePNG } from "../collection/source-profile-fixture.mjs";
 import { randomUUID, createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
@@ -74,13 +74,6 @@ async function setupIndex(t, withBoundary = false, options = {}) {
     if (options.roster) await replaceEvidence(context, () => ({ records: fixtures,
         importCoverage: { counts: { includedSessions: 1, includedProjects: 1 }, roster: options.roster } }));
     const access = options.profile || options.enforced ? await createCopilotRuntimeAccess(context) : undefined;
-    const host = { sessionId: "invented-trends-host", rpc: {
-        accounts: { get: async () => ({ kind: "activeAccount",
-            account: { active: true, kind: "githubDotCom", host: "github.com", login: "synthetic-riley", selectionId: "cedar-profile" },
-            authInfo: { type: "user", host: "github.com", login: "synthetic-riley" } }) },
-        gitHubAuth: { getStatus: async () => ({ isAuthenticated: true, authType: "user", host: "github.com", login: "synthetic-riley" }) },
-    } };
-    const bridge = options.profile ? createCopilotAccountBridge(() => host, { expectedSessionId: host.sessionId, binding: "copilot-app" }) : null;
     const before = await loadBoardState(context), errors = [], denied = [], reads = [];
     // Only the inline fixture can interpose on the controller publication boundary.
     const frontend = withBoundary ? undefined : process.env.WIRE_TEST_FRONTEND;
@@ -103,14 +96,14 @@ async function setupIndex(t, withBoundary = false, options = {}) {
             assert.deepEqual(errors, []); assert.deepEqual(denied, []);
             assert.ok(isDeepStrictEqual(after, before), "Browsing Trends must not mutate the fixture board");
         }
-        finally { bridge?.close(); await access?.close(); await cleanup(); }
+        finally { await access?.close(); await cleanup(); }
     });
     server = await startServer(context, createExportController(context), {
         port: 0, access, frontend, collector: { timers: false },
-        ...(bridge ? { githubProfile: { copilot: bridge.copilot, fetch: async url => url.startsWith("https://api.github.com/")
-            ? Response.json({ type: "User", id: 70001, login: "synthetic-riley", name: "Riley Chen",
-                avatar_url: "https://avatars.githubusercontent.com/u/70001" })
-            : new Response(profilePNG, { headers: { "content-type": "image/png" } }) } } : {}),
+        ...(options.profile ? { githubProfile: { readAppProfile: async () => ({ adapter: SOURCE_PROFILE_ADAPTER, state: "available", reason: null, selection: "default",
+            account: { id: "cedar-profile", login: "synthetic-riley", host: "github.com", name: "Riley Chen", avatarUrl: "https://avatars.githubusercontent.com/u/70001" },
+            revision: createHash("sha256").update("cedar-profile").digest("hex") }),
+            fetch: async () => new Response(profilePNG, { headers: { "content-type": "image/png" } }) } } : {}),
         evaluation: { evaluatorFactory() { throw new Error("No providers in Trends proof."); }, readSource() { throw new Error("No history reads in Trends proof."); } },
     });
     browser = await chromium.launch({ channel: process.env.WIRE_FRONTEND_BROWSER });

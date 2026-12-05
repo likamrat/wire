@@ -5,6 +5,7 @@ import { createExportController } from "../../lib/export.mjs";
 import { loadBoardState } from "../../lib/store.mjs";
 import { createGitHubProfileRoutes } from "../../lib/github-profile-http.mjs";
 import { createBoardTransport } from "../../lib/client-transport.mjs";
+import { SOURCE_PROFILE_ADAPTER } from "../../lib/source-profile.mjs";
 import { privateFixture } from "../support/helpers.mjs";
 
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a7X8AAAAASUVORK5CYII=", "base64");
@@ -58,12 +59,10 @@ test("profile read renews an expired panel capability once through the existing 
 test("controlled images keep CSP same-origin and revoke on panel release, account change and runtime invalidation", async t => {
     let login = "synthetic-alice", calls = 0;
     const { get, image, post, capability, origin, runtime } = await fixture(t, {
-        copilot: { binding: "copilot-app", getAuthStatus: async () => ({ isAuthenticated: true, authType: "user", host: "github.com", login }) },
-        fetch: async url => {
-            calls++;
-            return url.startsWith("https://api.github.com/") ? Response.json({ id: 12345, login, name: "Synthetic Example", type: "User", avatar_url: "https://avatars.githubusercontent.com/u/12345?v=4" })
-                : new Response(png, { headers: { "content-type": "image/png" } });
-        },
+        readAppProfile: async () => ({ adapter: SOURCE_PROFILE_ADAPTER, state: "available", reason: null, selection: "default",
+            account: { id: "account-" + login, login, host: "github.com", name: "Synthetic Example", avatarUrl: "https://avatars.githubusercontent.com/u/12345?v=4" },
+            revision: (login === "synthetic-alice" ? "a" : "b").repeat(64) }),
+        fetch: async () => { calls++; return new Response(png, { headers: { "content-type": "image/png" } }); },
     });
     const first = await (await get("/api/profile/github")).json();
     assert.match(first.avatar.url, /^\/api\/profile\/github\/avatar\/[a-f0-9]{64}$/);
@@ -79,7 +78,7 @@ test("controlled images keep CSP same-origin and revoke on panel release, accoun
     assert.equal(response.headers.get("cache-control"), "no-store");
     assert.match(response.headers.get("content-security-policy"), /img-src 'self';/);
     assert.deepEqual(Buffer.from(await response.arrayBuffer()), png);
-    assert.equal(calls, 2);
+    assert.equal(calls, 1);
     login = "synthetic-bob";
     assert.equal((await image(first.avatar.url)).status, 404);
     const second = await (await get("/api/profile/github")).json();

@@ -1,11 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { crc32, deflateSync } from "node:zlib";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { chromium, expect } from "@playwright/test";
-import { createCopilotAccountBridge } from "../../lib/copilot-account-snapshot.mjs";
+import { SOURCE_PROFILE_ADAPTER } from "../../lib/source-profile.mjs";
 import { createMicrosoftSession, MicrosoftSessionError } from "../../lib/microsoft-session.mjs";
 import { createFixtureRuntimeAccess, createNativeRuntimeAccess, createCopilotRuntimeAccess } from "../../lib/runtime-access.mjs";
 import { createNativePersistence } from "../../lib/native-persistence.mjs";
@@ -35,10 +35,10 @@ function syntheticImage() {
 const png = syntheticImage();
 async function setup(t, { qualified = true, sourceAware = false, copilotOnly = false, connect, observedUPN } = {}) {
     const cleanup = [], { context } = await privateFixture({ after: work => cleanup.push(work) });
-    let lifecycle, persistence, access, bridge, runtime, browser;
+    let lifecycle, persistence, access, runtime, browser;
     const errors = [], external = [], calls = [];
     t.after(async () => {
-        await browser?.close(); await runtime?.close(); bridge?.close(); await access?.close(); persistence?.close(); await lifecycle?.close();
+        await browser?.close(); await runtime?.close(); await access?.close(); persistence?.close(); await lifecycle?.close();
         for (const work of cleanup.reverse()) await work();
         assert.deepEqual(errors, []); assert.deepEqual(external, []);
     });
@@ -63,20 +63,13 @@ async function setup(t, { qualified = true, sourceAware = false, copilotOnly = f
         async acquireNative() { assert.fail("Enrollment proof must not collect activity."); },
     }) : await createFixtureRuntimeAccess(context, { lifecycle });
     const host = { login: "synthetic-riley", name: "Riley Chen", selected: "selection-one", calls: 0, publicCalls: [] };
-    const existing = { sessionId: "synthetic-qualified-host", rpc: {
-        accounts: { get: async () => {
-            host.calls++;
-            return { kind: "activeAccount",
-                account: { active: true, kind: "githubDotCom", host: "github.com", login: host.login, selectionId: host.selected },
-                authInfo: { type: "user", host: "github.com", login: host.login } };
-        } },
-        gitHubAuth: { getStatus: async () => ({ isAuthenticated: true, authType: "user", host: "github.com", login: host.login }) },
-    } };
-    bridge = createCopilotAccountBridge(() => existing, qualified
-        ? { expectedSessionId: existing.sessionId, binding: "copilot-app" } : {});
+    // The selected Copilot app account; unqualified setups have no app profile source at all.
+    const readAppProfile = qualified ? async () => { host.calls++; return ({ adapter: SOURCE_PROFILE_ADAPTER, state: "available", reason: null, selection: "default",
+        account: { id: host.selected, login: host.login, host: "github.com", name: host.name, avatarUrl: "https://avatars.githubusercontent.com/u/70001?v=4" },
+        revision: createHash("sha256").update(JSON.stringify([host.selected, host.login, host.name])).digest("hex") }); } : undefined;
     runtime = await startServer(context, createExportController(context), {
         port: 0, collector: { timers: false }, access,
-        githubProfile: { copilot: bridge.copilot, fetch: async url => {
+        githubProfile: { readAppProfile, fetch: async url => {
             host.publicCalls.push(url);
             return url.startsWith("https://api.github.com/") ? Response.json({
                 type: "User", id: 70001, login: host.login, name: host.name,
@@ -452,7 +445,7 @@ test("a failed Microsoft profile read clears only Settings identity and retries 
     assert.equal(await heldEmail.evaluate(node => node.data), "");
     assert.equal(app.calls.filter(call => call.path === "/api/access/command").length, 1);
     assert.equal(app.calls.filter(call => call.path === "/api/profile/github").length, githubReads);
-    assert.equal(app.host.publicCalls.length, 2, "Only the synthetic GitHub name and image were requested.");
+    assert.equal(app.host.publicCalls.length, 1, "Only the synthetic GitHub image was requested.");
 });
 
 test("lost enrollment response reads current setup without replay or claiming the original result", { timeout: 30000 }, async t => {
@@ -519,7 +512,7 @@ test("the GitHub footer and Microsoft Settings identity stay distinct through Co
     await expect(second.locator("#wireAccountTrigger")).not.toContainText("Microsoft 365");
     await expect(second.locator("#saveMicrosoftCollection")).toBeEnabled();
     assert.equal(app.calls.some(call => call.path === "/api/profile/github"), true);
-    assert.equal(app.host.publicCalls.length, 2);
+    assert.equal(app.host.publicCalls.length, 1);
     assert.doesNotMatch(JSON.stringify(await loadBoardState(app.context)), /expected@example\.invalid/i);
     await second.locator("#saveMicrosoftCollection").click();
     await expect(second.locator("#pauseMicrosoftCollection")).toBeEnabled();

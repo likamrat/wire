@@ -336,7 +336,7 @@ export async function runHistoryInvestigation({ expectedAccount, authorizationRe
             await release();
             release = null;
             runtime = await startServer(context, createExportController(context), {
-                port: 0, access: host.access, collector: { timers: false }, githubProfile: { copilot: {} },
+                port: 0, access: host.access, collector: { timers: false },
             });
             await new Promise((resolve, reject) => {
                 rejectNormalEntry = reject;
