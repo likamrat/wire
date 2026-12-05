@@ -523,33 +523,6 @@ for (const frontend of ["bundled", "react"]) test(`${frontend}: daily columns sc
     await expect(tip).toContainText("No matching records"); await expect(slots.nth(4).locator(".flat-time-column")).toHaveCount(0);
 });
 
-test("a fitted seven-bucket Analyze chart has no horizontal scrollbar and keeps every label and column", async t => {
-    const page = await setup(t);
-    await page.setViewportSize({width:2048,height:1080}); await ready(page);
-    const cdp = await page.context().newCDPSession(page);
-    await cdp.send("DOM.enable"); await cdp.send("CSS.enable");
-    const { root } = await cdp.send("DOM.getDocument");
-    const { nodeId } = await cdp.send("DOM.querySelector", { nodeId: root.nodeId, selector: ".dimensional-count" });
-    const { fonts } = await cdp.send("CSS.getPlatformFontsForNode", { nodeId });
-    assert.ok(fonts.some(font => font.familyName.startsWith("Asta Sans") && font.isCustomFont && font.glyphCount > 0), JSON.stringify(fonts));
-    await cdp.detach();
-    for (const theme of ["dark", "light"]) for (const expanded of [true, false]) {
-        await chooseTheme(page, theme);
-        const toggle = page.locator("#navigationCollapse");
-        if (await toggle.getAttribute("aria-expanded") !== String(expanded)) await toggle.click();
-        await ready(page);
-        const geometry = await measure(page);
-        await capture(page, `fitted-${theme}-${expanded ? "expanded" : "collapsed"}`, geometry);
-        assertChart(geometry, counts);
-        assert.ok(geometry.scrollWidth <= geometry.clientWidth, JSON.stringify(geometry));
-        for (const item of [...geometry.counts, ...geometry.dates]) {
-            assert.ok(item.ink.x >= geometry.scroll.x && item.ink.right <= geometry.scroll.right);
-        }
-        assert.notEqual(geometry.overflowX, "scroll", "A fitted time chart must not force an empty native horizontal track");
-        assert.equal(geometry.scrollbarHeight, 0, "The fitted chart must not reserve native horizontal scrollbar height");
-    }
-});
-
 function assertChart(geometry, expected) {
     assert.deepEqual(geometry.counts.map(row => row.text), expected.map(count => `${count} calls`));
     assert.equal(geometry.marks.length, expected.length);

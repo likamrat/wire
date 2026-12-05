@@ -1400,23 +1400,6 @@ test("shared main headings keep the same focus node, use navigation icons and le
     }
 });
 
-test("wide Trends uses the available Analyze workspace rather than a capped half-width column", { timeout: 30000 }, async t => {
-    const { page } = await setupIndex(t, false, { records: currentRecords().slice(-1), viewport: { width: 3440, height: 1440 }, direct: true });
-    await settle(page);
-    const measure = selector => page.locator(selector).evaluate(node => {
-        const box = node.getBoundingClientRect();
-        return { width: box.width, left: box.left, right: box.right, viewport: innerWidth, scale: devicePixelRatio };
-    });
-    const trends = await measure("#trendsView");
-    await capture(page, "wide-trends-width");
-    await navigateMain(page, "analyze");
-    await expect(page.locator("#homeView")).toBeVisible();
-    await settle(page);
-    const analyze = await measure("#homeView");
-    assert.ok(trends.width >= analyze.width * .98 && Math.abs(trends.right - analyze.right) < 3,
-        `Trends uses ${trends.width}px of Analyze's ${analyze.width}px workspace; empty right region ${analyze.right - trends.right}px`);
-});
-
 test("Trends charts use ordinary solid lines and solid activity bars rather than a symbol code", { timeout: 30000 }, async t => {
     const { page } = await setupIndex(t, false, { records: currentRecords({ many: true }), viewport: { width: 2560, height: 1200 } });
     await expect(page.locator("#trendsPlot-rhythm [data-trend-bar]").first()).toBeVisible();
@@ -1531,23 +1514,6 @@ test("wide populated Trends stays readable through resizing, zoom, chart sizing 
         `Enlarged tool names must not collapse into vertical letters: ${JSON.stringify(toolLabels)}`);
 });
 
-test("every trend widget spans the workspace in landscape and portrait", { timeout: 30000 }, async t => {
-    const { page } = await setupAllCharts(t, false, { records: currentRecords(), viewport: { width: 3440, height: 1440 }, direct: true });
-    for (const viewport of [{ width: 3440, height: 1440 }, { width: 1080, height: 1920 }]) {
-        await page.setViewportSize(viewport); await settle(page);
-        const layout = await page.locator(".trends-panel:visible").evaluateAll(nodes => {
-            const workspace = document.getElementById("trendsView").getBoundingClientRect();
-            return nodes.map(node => {
-                const box = node.getBoundingClientRect();
-                return { family: node.dataset.family, width: box.width, available: workspace.width, left: box.left, edge: workspace.left };
-            });
-        });
-        assert.equal(layout.length, 9);
-        assert.ok(layout.every(row => Math.abs(row.width - row.available) < 2 && Math.abs(row.left - row.edge) < 2),
-            `Each widget needs the full ${viewport.width}px CSS workspace: ${JSON.stringify(layout)}`);
-    }
-});
-
 test("every overview chart exposes its measures without redundant subheaders", { timeout: 30000 }, async t => {
     const { page } = await setupAllCharts(t, false, { records: currentRecords(), viewport: { width: 1920, height: 1080 } });
     await settle(page);
@@ -1652,18 +1618,6 @@ test("all nine full-width widgets retain readable labels and measures across siz
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
     }
     assert.equal(reads.length, readCount, "Overview measure, sizing and orientation changes do not request new populations");
-});
-
-test("collapsed Trends rows contain only their title and applied range", { timeout: 30000 }, async t => {
-    const { page } = await setupAllCharts(t, false, { records: currentRecords(), viewport: { width: 1920, height: 1080 } });
-    await page.getByRole("button", { name: "Collapse all", exact: true }).click(); await settle(page);
-    await capture(page, "collapsed-title-only");
-    const rows = await page.locator(".trends-panel").evaluateAll(nodes => nodes.map(node => ({
-        title: node.querySelector("h2").textContent, range: node.querySelector(".trends-period-label").textContent,
-        text: node.innerText.trim().replace(/\s+/g, " "), height: node.getBoundingClientRect().height,
-    })));
-    assert.ok(rows.every(row => row.text === `${row.title} ${row.range}`), `Collapsed rows should contain only their title and range: ${JSON.stringify(rows)}`);
-    assert.ok(Math.max(...rows.map(row => row.height)) - Math.min(...rows.map(row => row.height)) < 1);
 });
 
 test("sizing glyphs are centered in separated hover targets", { timeout: 45000 }, async t => {

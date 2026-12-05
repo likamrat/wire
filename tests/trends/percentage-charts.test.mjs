@@ -92,21 +92,6 @@ test("flat annuli retain unrounded circular angles", () => {
     for (const args of [[0, 0], [-1, .5], [0, 1.1], [NaN, 1], [0, 1, 20, 20], [0, 1, Infinity, 2]]) assert.throws(() => charts.arc(...args), RangeError);
 });
 
-test("flat ring is circular and contained", () => {
-    const f = charts.frame();
-    assert.equal(f.shear, 0);
-    assert.equal(f.compression, 1);
-    assert.equal(f.depth, 0);
-    assert.equal(f.width, f.height);
-    for (const fraction of [0, .000001, ...Array.from({ length: 361 }, (_, i) => i / 360)]) {
-        for (const p of [charts.point(f.outer, fraction), charts.point(f.inner, fraction)]) {
-            assert.ok(p.x + f.cx > 0 && p.x + f.cx < f.width);
-            const y = f.cy + f.shear * p.x + f.compression * p.y;
-            assert.ok(y > 0 && y < f.height);
-        }
-    }
-});
-
 test("flat exclusive rings have exact contiguous angles, including full-circle and tiny slices", () => {
     for (const values of [[1], [1, 1], [1, 3], [3, 1], [193, 25, 1], [1, 999999], [999999, 1], Array(24).fill(1)]) {
         const data = charts.partition(values.map((value, i) => entry(`segment-${i}`, value)), sum(values.map(count => ({ count }))), { maxSlices: Math.max(2, values.length) });

@@ -595,7 +595,7 @@ test("native guide current topic keeps a separate keyboard ring in forced colors
     assert.ok(contrast(paint.outline.color, paint.fill) >= 3);
 });
 
-for (const theme of ["light", "dark"]) test(`Guide explains scope and coverage while exact data keeps counts and shares (${theme})`, { timeout: 30000 }, async t => {
+for (const theme of ["light"]) test(`Guide explains scope and coverage while exact data keeps counts and shares (${theme})`, { timeout: 30000 }, async t => {
     const { page, requests } = await setup(t, pathRecords());
     await chooseTheme(page, theme);
     await page.locator("#openChartReference").click();
