@@ -141,7 +141,7 @@ and how the calls went. Everything else is one click away in the reader.
 | When, who and source | Time and date, then the Human or Agent prompt label with its icon, then the source with its icon (for example **GitHub Copilot app**). Each item stays on one line. |
 | Prompt | The prompt's first two lines, clamped with an ellipsis. |
 | Outcome | The recorded outcome badge. Inside GitHub Copilot, **Ask the WIRE agent** sits under it at the same width. |
-| Hide | One icon-only **Hide this card** utility. |
+| Hide | One icon-only **Hide this interaction** utility. |
 
 Author and date:
 

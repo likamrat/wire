@@ -581,9 +581,9 @@ The selected subject and current measure stay visible above the date breakdown.
 
 On Analyze each interaction is one glance row: time, author and source; the
 prompt's first two lines; the outcome badge with **Ask the WIRE agent** under
-it inside GitHub Copilot; and a **Hide this card** icon. The row is one link to
-the reader, so a fine pointer tints the whole row and keyboard focus rings it.
-Ask and Hide sit above that link with their own focus and hover cues.
+it inside GitHub Copilot; and a **Hide this interaction** icon. The row is one
+link to the reader, so a fine pointer tints the whole row and keyboard focus
+rings it. Ask and Hide sit above that link with their own focus and hover cues.
 
 - Tab reaches the row, then Ask, then Hide, then the next row.
 - The prompt excerpt is selectable text: a plain click opens the reader,
@@ -591,8 +591,8 @@ Ask and Hide sit above that link with their own focus and hover cues.
   and Copy.
 - On a row with failures the reader opens on its failed calls, with **Show full
   activity**. Other rows open the whole interaction.
-- **Hide this card** hides the row at once; **Undo hide** above the list brings
-  it back.
+- **Hide this interaction** hides the row at once; **Undo hide** above the list
+  brings it back.
 - **Ask the WIRE agent** sends references only: on a row with failures, the
   interaction, its record reference and every failed call's number, tool and
   call ID; on a clean row, the interaction and its record reference with no
