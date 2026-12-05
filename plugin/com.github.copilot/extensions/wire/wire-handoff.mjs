@@ -25,11 +25,11 @@ export function validateAsk(request) {
 
 // `recorded` is the time the card itself shows, read from WIRE; without it the label falls back to the first call's time.
 export function askPrompts(ask, { recorded = null } = {}) {
-    // A card without problems: an ordinary question about that interaction, answered with wire-analyze.
+    // A card without problems: an ordinary question about that interaction, answered with wire-interaction.
     if (!ask.calls.length) return {
         displayPrompt: `Analyze this WIRE card${recorded ? `: ${recorded}` : ""}`,
         prompt: [
-            "Analyze this WIRE card: what this interaction did, which Work IQ tools and services it used, how its calls went and how long they took. I'm looking at it in the WIRE panel. It has no failed calls, so use the wire-analyze skill.",
+            "Analyze this WIRE card: what this interaction did, which Work IQ tools and services it used, how its calls went and how long they took. I'm looking at it in the WIRE panel. It has no failed calls, so use the wire-interaction skill.",
             `interactionId: ${ask.interactionId}`,
             ...(ask.record ? [`WIRE view: /request?record=${ask.record}`] : []),
             "It's already open beside this chat, so don't open the WIRE canvas again.",

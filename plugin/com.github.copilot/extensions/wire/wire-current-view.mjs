@@ -3,7 +3,7 @@
 import { reportedView, views } from "./wire-views.mjs";
 
 // Which skill fits, in every answer, since this tool is often called before any skill loads.
-const ROUTE = "For an issue, problem or error, load the wire-debug-failure skill; for activity questions, load wire-analyze.";
+const ROUTE = "For a card with problems, or an issue or error, load the wire-diagnostic skill; for one card without problems, wire-interaction; for activity across many cards, wire-analyze.";
 const PAGE_NAMES = { analyze: "Analyze", trends: "Trends", compare: "Compare", reports: "Reports", request: "an interaction's calls", "collection-status": "Collection status" };
 
 export function createCurrentView({ evidence, findWire, hiddenCards = null, now = () => new Date() }) {

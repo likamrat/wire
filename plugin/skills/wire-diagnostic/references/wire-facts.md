@@ -19,12 +19,13 @@
 
 - Restate them before anything else, in the same numbers. Percentages first, counts in parentheses: "73% (8 of 11) of the calls completed".
 - They are counts, not causes. A recurrence shows the failure isn't a one-off; it doesn't show why.
-- Recurrence uses all kept activity, not the user's current Analyze filters. Say so if you also count a narrower period.
-- If `failureFacts` is missing (older WIRE), count the same things yourself: `wire_get_interaction` for the request's calls, `wire_compare_call` for the same tool, and `wire_find_failures` over a wide period for recurrence.
+- Recurrence uses all kept activity, not the user's Analyze filters. Say so if you also count a narrower period.
+- While some activity is hidden, `recurrence` is `null` and `historyWithheld` says so. Use only the request's own counts; don't rebuild the history from other tools.
+- If `failureFacts` is `null`, the interaction has no failed call. Use `wire-interaction`.
 
-## Go beyond them
+## Go beyond them, when the question needs it
 
-Things WIRE doesn't count yet, and you can check:
+Things WIRE doesn't count, which you can check with one targeted call each:
 
 - Time clustering: did several failures happen within minutes, across tools?
 - The request itself: date ranges, item counts, capabilities or sources asked for, compared with calls of the same tool that succeeded.

@@ -1,9 +1,11 @@
 ---
 name: wire-trends
-description: Use when the user asks how Work IQ activity, failures, tools, services, timing, prompt authors, prompt size, models or token usage changed over days or weeks in WIRE.
+description: WIRE Trends. Use when the user asks how Work IQ activity, failures, tools, services, timing, prompt authors, prompt size, models or token usage changed over days or weeks in WIRE.
 ---
 
-# Read WIRE Trends
+# WIRE Trends
+
+Change over days or weeks, as WIRE's Trends page measures it. One `wire_trends` call answers most questions.
 
 Use `wire_trends` for change over time. Don't rebuild a trend by splitting a period into halves with `wire_compare_periods`; that's a different question, so use it only when the user names two periods.
 
@@ -27,8 +29,10 @@ Request only the measures the question needs; several are fine. Measures don't a
 
 - Default: the last 30 days. "This week" is the last 7 days, including today.
 - Today is incomplete (`complete: false`). Say so and don't compare a partial day with full ones.
-- An empty period is a valid answer. If the user expected activity, check `wire_collection_status`.
+- An empty period is a valid answer. If the user expected activity, `wire-collection` explains whether WIRE has it.
 
 ## Show it
 
 Use the `wire-visualize` skill. The matching Trends view for each measure is in `wireViews`. In the app, open the one that answers the question. Trends views carry the measure and the dates, not your filters, so say which filters you applied.
+
+**Hidden activity:** when a result carries `hidden`, WIRE's measures are withheld and `visibleOnly.daily` gives calls, failed calls and interactions per day over visible activity. Use those, say they cover visible activity and that some activity is hidden, without saying how much or when, and never suggest restoring it.

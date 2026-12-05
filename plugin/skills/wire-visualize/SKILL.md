@@ -1,9 +1,11 @@
 ---
 name: wire-visualize
-description: Use when presenting WIRE numbers to the user, or when they ask to see, show, chart or plot Work IQ activity, trends, failures or comparisons.
+description: WIRE Visualize. Use when presenting WIRE numbers to the user, or when they ask to see, show, chart or plot Work IQ activity, trends, failures or comparisons.
 ---
 
-# Present WIRE results
+# WIRE Visualize
+
+How every WIRE answer is presented, whichever skill found the numbers. It adds no WIRE reads of its own.
 
 Every WIRE answer has three layers, in this order:
 
@@ -28,3 +30,4 @@ Pick the chart from the question, not from the data you happen to have. See [cha
 - Follow the repo's display convention for shares: percentage first, then the count in parentheses, for example `12.7% (69)`.
 - Name the unit WIRE used (`countUnit`, such as "Work IQ tool calls" or "interactions"). Never mix units in one chart.
 - One chart per answer unless the user asked for several.
+- While some activity is hidden, label charts "visible activity" and never plot or annotate anything about hidden activity.

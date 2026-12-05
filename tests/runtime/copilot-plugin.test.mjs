@@ -107,10 +107,10 @@ test("the WIRE agent receives references, not recorded text, and is selected fir
     await createAgentHandoff({ session: () => labelled, cardTime: async () => { throw new Error("WIRE busy"); } })
         .ask({ interactionId: "history-a-b", record: BOOKMARK });
     assert.deepEqual(sent, ["Analyze the failed Work IQ call on this WIRE card: workiq-ask, Dec 3, 2:54 PM", "Analyze this WIRE card: Dec 3, 2:54 PM", "Analyze this WIRE card"]);
-    // A clean card asks about the interaction itself and routes to wire-analyze; the problem wording above stays.
+    // A clean card asks about the interaction itself and routes to wire-interaction; the problem wording above stays.
     const clean = askPrompts(validateAsk({ interactionId: "history-a-b", record: BOOKMARK, calls: [] }));
     assert.equal(clean.displayPrompt, "Analyze this WIRE card");
-    assert.match(clean.prompt, /^Analyze this WIRE card: .*use the wire-analyze skill\.\ninteractionId: history-a-b\nWIRE view: \/request\?record=/);
+    assert.match(clean.prompt, /^Analyze this WIRE card: .*use the wire-interaction skill\.\ninteractionId: history-a-b\nWIRE view: \/request\?record=/);
     assert.doesNotMatch(clean.prompt, /problems on|all \d+ problems/);
 });
 test("the plugin's update mark is WIRE's own", async () => {

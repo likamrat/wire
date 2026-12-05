@@ -1,0 +1,34 @@
+---
+name: wire-collection
+description: WIRE Collection. Use when the user asks whether WIRE's data is current or complete: why recent activity, a chat or a day is missing, whether WIRE is still collecting or up to date, when it last checked, why chats were left out or unreadable, or whether WIRE is running at all.
+---
+
+# WIRE Collection
+
+Whether WIRE has the activity the user expects, and if not, why. WIRE reports its own collection state; read it, don't infer it from empty results.
+
+## 1. Ask WIRE once
+
+- `wire_collection_status` (one call) answers almost every question here: whether collection runs, when it last checked, when it last found new activity, the window it checked, coverage and each source's state. See [collection-status.md](references/collection-status.md).
+- `wire_status` only when the question is whether WIRE is running, or which build it is.
+- If a tool reports `wire_unavailable`, WIRE isn't running: tell the user to start WIRE. Don't answer from memory.
+
+## 2. Match the question to the answer
+
+| The user asks… | Read |
+|---|---|
+| "Is WIRE up to date?", "when did it last check?" | `state`, `lastCheckedAt`, `lastNewDataAt` |
+| "Why don't I see today / yesterday?" | `lastNewDataAt` against the date asked, `checkedWindow`, `state` |
+| "Why is this chat missing?" | `lastCheck.coverage.excluded` (archived, unmapped) and `unavailable` or `limited` counts |
+| "Is the CLI or WSL being collected?" | `sources.<origin>`: `approved`, `paused`, `state` |
+| "Did something go wrong?" | `lastFailure`, `lastCheckWarning`, `error` |
+
+Give WIRE's own values and its time zone. Say what each state means for the user's question, for example "paused: WIRE isn't checking for new activity until collection is turned back on in WIRE".
+
+## 3. What the user can do
+
+You can't start, pause, resume or change collection, sources or settings. Point to WIRE's **Collection status** page (`wireUrl`) and say which control there answers their need. Archived chats are left out unless **Include archived chats** is on in WIRE.
+
+Present with `wire-visualize`; a short list is usually enough.
+
+**Hidden activity:** cards the user hid aren't a collection problem. If an answer elsewhere says some activity is hidden, don't explain it as missing data, and never suggest restoring it.

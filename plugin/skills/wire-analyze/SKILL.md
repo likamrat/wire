@@ -1,38 +1,37 @@
 ---
 name: wire-analyze
-description: Load first, before any wire_ tool, when the user asks about the activity, chart or numbers they see on the canvas or in the WIRE panel ("analyze what I'm seeing on the canvas", "what does this chart show"), even without saying "WIRE". Also for how much, which, where, how often or how well recorded Work IQ or Copilot tool activity went, by any mix of dates, source, surface, tool, service, operation, result, prompt author, project or chat. For an issue, problem, error or failure, use wire-debug-failure instead.
+description: WIRE Analyze. Load first, before any other wire_ tool, when the user asks how much, which, where, how often or how well recorded Work IQ or Copilot tool activity went across many interactions, by any mix of dates, source, surface, tool, service, operation, result, prompt author, project or chat, or about the numbers or chart they see on WIRE's Analyze page ("what does this chart show"), even without saying "WIRE". For one card, use wire-interaction; for an issue or failure, wire-diagnostic.
 ---
 
-# Analyze recorded activity with WIRE
+# WIRE Analyze
 
-WIRE counts what was recorded. Start from its counts, then add your own analysis.
+Counts across many interactions, as WIRE's Analyze page computes them. WIRE does the counting; you read and explain.
 
-## 1. Find what the user is looking at
+## 1. Find the scope
 
-"This", "here", "on the canvas" or "this chart", with nothing named: call `wire_current_view` first and use its filters and period. If it shows a request with failed calls, or the user asks why something went wrong, switch to `wire-debug-failure`.
+"This chart", "what I'm seeing", with nothing named: `wire_current_view` and use its page's filters and period. If it shows one card, switch to `wire-interaction`, or to `wire-diagnostic` for a card with problems.
 
-## 2. Ask WIRE for its counts
+## 2. Ask WIRE once
 
-Translate the request into **one** `wire_query` call with WIRE's own filters. Don't call once per value and add the results yourself: WIRE de-duplicates calls, and your sum can be wrong.
+Translate the question into **one** `wire_query` with WIRE's own filters. Don't call once per value and add results yourself: WIRE de-duplicates calls, and a sum of groups can be wrong.
 
-1. Pick the period: `days`, or `from` and `to`. Default: the last 7 days, or the period on screen.
-2. Add only the filters the user implied. Vocabulary: [filters.md](references/filters.md).
-3. Pick `groupBy` for "which…" or "by…" questions, and `bucket` for "over time" or "per day".
-4. Keep `layer` as `tool` unless the user asks about API paths or HTTP. See filters.md.
+1. Period: `days`, or `from` and `to`. Default: the last 7 days, or the period on screen.
+2. Only the filters the user implied. Vocabulary: [filters.md](references/filters.md).
+3. `groupBy` for "which…" or "by…"; `bucket` for "per day" inside one period.
+4. Keep `layer` as `tool` unless the user asks about API paths or HTTP.
 
-If the user compares values inside one period ("Mail vs Calendar"), group by `workload` in one call. If they compare **periods**, use `wire-compare`. For change over time, use `wire-trends`.
+Comparing values inside one period ("Mail vs Calendar"): group by `workload` in the same call. Two periods: `wire-compare`. Change over time: `wire-trends`.
 
 ## 3. Read WIRE's answer exactly
 
-- `totals` are WIRE's counts for the whole filtered population; `groups` can overlap. Never add groups up to make a total.
-- Pass on every `notes` entry that changes the meaning, for example "Tool success is a runtime outcome, not Graph HTTP or task correctness."
-- Use WIRE's numbers as they are. If you count differently, say what you counted and why the numbers differ.
-- Empty results: say which filters produced nothing. If that's surprising, check `wire_collection_status`.
+- `totals` count the whole filtered population; `groups` can overlap. Never add groups up to make a total.
+- Pass on every `notes` entry that changes the meaning.
+- Empty results: say which filters produced nothing. If that's surprising, `wire-collection` explains whether WIRE has the data.
 
-## 4. Then analyze freely
+## 4. Analyze when the question asks for it
 
-WIRE's counts are a starting point, not a box. Look for what matters to the user: concentrations, outliers, changes, tools or services that behave differently, failures that cluster in time, and what the user could do differently. Use more queries (another grouping, a narrower period, `wire_find_failures`, `wire_compare_call`) to test an idea before you state it. Label your interpretation as yours ("This suggests…") and keep it separate from what WIRE recorded.
+If the user wants an explanation, not just numbers, look for what matters: concentrations, outliers, tools or services that behave differently. Test an idea with one more targeted query before stating it, and label your interpretation as yours. Don't run exploratory queries the question didn't call for.
 
-If you find a pattern WIRE could count itself, mention it plainly.
+Present with `wire-visualize`: percentage first, then the count in parentheses. `wireView` is the same filtered Analyze page.
 
-Present with the `wire-visualize` skill: percentage first, then the count in parentheses. `wireView` is the same filtered Analyze page in WIRE.
+**Hidden activity:** when a result carries `hidden`, WIRE's aggregate is replaced by `visibleOnly`, counted over visible activity. Say the numbers cover visible activity and that some activity is hidden, without saying how much or when, and never suggest restoring it.

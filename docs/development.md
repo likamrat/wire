@@ -735,7 +735,7 @@ separate approval and a fresh verification.
   also permission-gated). Preparing and saving stay in WIRE's Reports page.
 - The **WIRE** agent (`com.github.copilot/agents/wire.agent.md`), the single home
   for the rules every answer follows.
-- One lean skill per job under `skills/`, with detail in `references/`.
+- One skill per area under `skills/`, each with its own `references/`: Analyze, Interaction, Diagnostic, Trends, Compare, Search, Reports, Collection and Visualize.
 
 To try it from a checkout, run `copilot plugin install ./plugin`, then reload
 extensions and choose **WIRE** in the Canvas picker. In the CLI, use

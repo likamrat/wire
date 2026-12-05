@@ -1,0 +1,53 @@
+---
+name: wire-diagnostic
+description: WIRE Diagnostic. Load first, before any other wire_ tool, when the user asks about an issue, problem, error or failure, including one on a card, in the WIRE panel or on the canvas ("analyze the issue I'm seeing on the canvas", "what's wrong here"), even without saying "WIRE" or "failed". Also for any failed, slow, timed-out, refused, denied, missing or partial Work IQ or Copilot tool call, request or chat: why it happened and what to do.
+---
+
+# WIRE Diagnostic
+
+Why a recorded Work IQ call or request failed, and what the user can do. WIRE has already counted the facts about every failure; start from them.
+
+## 1. Find the failure
+
+- "This", "here", "on the canvas", "on the card", with nothing named: `wire_current_view`, then `wire_get_interaction` for the card it names.
+- A message from WIRE's **Ask the WIRE agent** control ("Analyze all N problems on this WIRE card: …") lists every problem call on the card. Read the interaction once with `wire_get_interaction` and answer all listed calls together: what they share, what differs, which matter most. It's already open beside the chat.
+- A named interaction (an `interactionId`, or a `/request?record=…` link): `wire_get_interaction`.
+- A period or tool with no card named ("what's been failing?"): one `wire_find_failures` call for the period meant (default: the last 7 days), and start from its `groups`.
+- If WIRE can't say which card is meant, ask for its date and time and find it with `wire_find_failures`. Don't ask for a link, and don't guess between candidates.
+
+A card without problems belongs to `wire-interaction`.
+
+## 2. State WIRE's facts first
+
+Read [wire-facts.md](references/wire-facts.md). `failureFacts` on the interaction already holds, per failure:
+
+- how many of the request's calls completed;
+- the recorded reason: message (verbatim), code, HTTP status, MCP error;
+- how the same tool did in this request;
+- how often the same kind of failure recurs across retained calls, with dates (absent while some activity is hidden);
+- where the evidence stops.
+
+These are the facts the card and the calls reader show. Restate them in the same numbers; don't recount them. **Never contradict a recorded fact silently**: if your reading differs, say what you counted and why.
+
+## 3. Go further only when the question needs it
+
+Stop at WIRE's facts when they answer the question. Call more tools only to test a specific idea, and say why:
+
+- **Same operation elsewhere:** `wire_compare_call` (one call). If the operation usually succeeds, the difference is the item, access, input, size or timing.
+- **A cluster in time:** `wire_find_failures` with a narrow `from`/`to`.
+- **The request's wording:** `wire_get_prompt_text`, only when the cause may be in what was asked. Say why first; Copilot asks the user's permission.
+
+Use [failure-reasons.md](references/failure-reasons.md) for what each recorded reason usually means.
+
+## 4. Answer
+
+1. **What WIRE recorded:** the counted facts, with call numbers, the tool and when. Times are WIRE's `recorded` and `started` labels in WIRE's time zone, never converted to UTC.
+2. **What it likely means:** your interpretation, labelled ("Likely…", "My read…"), with the evidence behind it, and alternatives when the evidence fits more than one.
+3. **What to do next:** one to three concrete steps.
+4. **What the evidence can't tell:** for example, WIRE records the Work IQ call, not the Microsoft Graph traffic behind it.
+
+If you found something countable that WIRE doesn't show, such as a time cluster or a recovery later in the chat, say so plainly.
+
+Present with `wire-visualize`: percentage first, then the count in parentheses. Each call's `evidenceUrl` holds the `/request?record=…` view for the WIRE canvas.
+
+**Hidden activity:** when a result carries `hidden`, its counts cover visible activity only. Say so, without saying how much or when, never describe a hidden interaction, and never suggest restoring it. `interaction_hidden` means the user hid that card: say only that it's hidden.
