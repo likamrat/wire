@@ -128,8 +128,8 @@ The draft keeps those interactions. Turn the switch on in
 [Settings](user-guide.md#archived-and-deleted-chats) to prepare it.
 
 To delete a draft, open its name in **Drafts**, choose **Delete draft**,
-check the name and confirm. In Analyze, a card that belonged only to that
-draft returns to **Add to report**. Other memberships, the activity itself
+check the name and confirm. An interaction that belonged only to that
+draft shows **Add to report** again in the reader. Other memberships, the activity itself
 and saved files stay intact. If the response is lost, WIRE checks the draft
 list. If it can't read the list either, reload Reports to see whether the
 draft is still there before taking another action.
@@ -255,8 +255,8 @@ overview, in the preview and the saved output.
   nothing estimates unrecorded tokens or billed spend.
 - Report totals add input and output across model requests. Each request's
   input includes the conversation, instructions and tool results it re-read,
-  so the totals show the work behind the response. Analyze cards show only the
-  input each prompt added.
+  so the totals show the work behind the response.   Analyze shows only the input
+    each prompt added.
 - A JSON-only token overview needs a WIRE reader that supports it. To read the
   full result with older software, include HTML or PDF in **Formats** and open
   that file.

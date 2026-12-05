@@ -303,7 +303,7 @@ usage.
   evidence in Trends; **View by day** shows the whole period.
 - **Most tokens** in **Sort** puts the largest totals first; interactions without a count come last.
 - In **Response models**, **Token share** compares models by recorded tokens.
-  Selecting a model filters the cards; the chart keeps showing every model.
+  Selecting a model filters the interactions; the chart keeps showing every model.
 
 #### Check a missing count
 
@@ -349,7 +349,7 @@ failed calls opens on them. In this example the first mail fetch timed out and
 the second completed. The reader shows the recorded reason, what it means and
 what you can do.
 
-![An interaction card with a 747-character prompt, model tokens of 5,980 input and 800 output, and the explained timeout for call 1 under Open Call #1 · workiq-fetch. The reader shows the recorded reason, WIRE's interpretation, what you can do and call 2.](images/interaction.png)
+![Analyze lists interactions as rows, such as one where 1 of 2 tool calls failed. Opened beside them, the reader shows that row's 747-character prompt, the timed-out workiq-fetch call with its recorded reason, WIRE's interpretation and what you can do.](images/interaction.png)
 
 **Collection status** above the list shows the contributing chats and source
 coverage.
@@ -406,7 +406,7 @@ Choose **Tokens** in the reader. **Token usage** starts with the prompt's
 It also shows where the input came from, what isn't counted and how the output
 splits into the final answer and working steps.
 
-![The card's Model tokens shows Input 5,980 · Output 800. Beside it, the reader's Token usage lists the input by source, what isn't counted, the output split into final answer and working steps, and a link to How to read token numbers.](images/interaction-tokens.png)
+![The reader's Token usage shows an input of 5,980 tokens split by source, what isn't counted, an output of 800 tokens split into final answer and working steps, and a link to How to read token numbers.](images/interaction-tokens.png)
 
 WIRE fills in counts on its own over the next collection checks, including in
 very long chats. Until a count is ready, **Token usage** says when WIRE last saw
@@ -679,7 +679,7 @@ Type in **Search**. Results appear as you type.
 
 - Matching is literal and ignores case: `POWER` and `owerp` both find
   `PowerPoint`. A phrase matches that exact sequence.
-- Text matches as its card shows it: `incident record evaluator` finds a prompt
+- Text matches as WIRE shows it: `incident record evaluator` finds a prompt
   saved as `**incident record** evaluator`. Searching for `**` still finds the
   marks.
 

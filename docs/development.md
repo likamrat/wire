@@ -715,11 +715,12 @@ separate approval and a fresh verification.
   aren't a WIRE installation are never overwritten.
   Tools can pass a `view`, a WIRE page address, to open that exact page.
 - Inside the panel, WIRE runs in a frame served by the plugin. The frame tells
-  WIRE it's inside Copilot (`web/copilot-host.mjs`), so each Analyze row, and the reader's failed-calls heading, offer one **Ask the
-  WIRE agent** control. Browser WIRE never gets that message and never shows the
-  control. One click sends only references to the plugin: the interaction, its
-  record reference and each problem call's number, tool and call ID, or no calls
-  for a row without problems. The plugin selects the WIRE agent in the current
+  WIRE it's inside Copilot (`web/copilot-host.mjs`), so each Analyze row, and
+  the reader's failed-calls heading, offer one **Ask the WIRE agent** control.
+  Browser WIRE never gets that message and never shows the control. One click
+  sends only references to the plugin: the interaction, its record reference
+  and each problem call's number, tool and call ID, or no calls for a row
+  without problems. The plugin selects the WIRE agent in the current
   conversation and asks it to analyze all the problems in one answer, or the
   interaction itself. WIRE
   also reports which page is open, so `wire_current_view` can resolve "this" or
@@ -1093,7 +1094,7 @@ To capture a subset, set `WIRE_DOC_CAPTURE`:
 | --- | --- |
 | `widgets` | Count/share widgets and the prompt reader only: Analyze, the README overview, the reader with its token breakdown and its maximized view, Search over Analyze and live period comparison with its prompt sizes, without unrelated report journeys or screen captures. One synthetic saved report supplies the Search example. |
 | `reports` | Report choices, reading, prompt sizes, copy inspection, file views and Save/Open, without recapturing Analyze, comparisons or Settings. |
-| `analyze` | Analyze, the outcome link and reader, the token breakdown and the README overview, without creating saved-report fixtures or visiting unrelated destinations. |
+| `analyze` | Analyze, an interaction row and its reader, the token breakdown and the README overview, without creating saved-report fixtures or visiting unrelated destinations. |
 | `cards` | The `analyze` views plus the maximized reader, the draft picker, Search, and the **Hidden** tab with its restore actions. |
 
 The capture uses the feature checkout's compiled React renderer and needs
