@@ -19,3 +19,10 @@ Definitions follow WIRE's own chart guide. Quote the unit with every number.
 - `measures.<id>.overall`: one entry per series with `count`, `eligible`, `percent`, and where relevant `calls` and `interactions`.
 - `measures.<id>.daily`: `{ date, complete, values }`, where `values` has the same entries per day.
 - `coverage`: history completeness. If `history` is `partial`, say that some chats couldn't be fully read and the numbers may undercount.
+
+## Split trends (`splitBy`)
+
+- `series[]`: one per value, with `label`, total `calls`, and `points` (`bucket`, `calls`, `failed`, `interactions`).
+- `bucket` is a day, or a week starting Monday (the date of that Monday).
+- Counted from WIRE's call rows for the period: calls and failed calls are Work IQ tool calls; `interactions` counts interactions with a call in that series and bucket, so one interaction can count in several series.
+- A bucket missing from a series had no calls of that kind.

@@ -213,6 +213,52 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
     function refuseHidden(data, id) {
         if (hiddenIds(data).has(id)) throw new WireToolError("interaction_hidden", HIDDEN_ONE);
     }
+    // A trend split into one series per value of a dimension, counted from WIRE's own call rows in one read:
+    // calls, failed calls and interactions per day or week, for the busiest values plus "Other".
+    const SPLITS = { tool: row => row.tool, service: row => row.workload, outcome: row => row.outcome,
+        operation: row => row.endpoint?.path ?? null, source: row => row.sourceOrigin ?? row.sourceId ?? null };
+    async function splitTrends({ period, filters, splitBy, bucket }) {
+        if (!SPLITS[splitBy]) throw new WireToolError("invalid_split", `Split by ${Object.keys(SPLITS).join(", ")}. For prompt authors or models, use the authors or models measure.`);
+        if (!["day", "week"].includes(bucket)) throw new WireToolError("invalid_split", "Use a day or week bucket.");
+        const scope = { from: period.from, to: period.to, ...(filters.tool && { tools: [filters.tool] }), ...(filters.service && { workloads: [filters.service] }),
+            ...(filters.origins && { origins: filters.origins }), ...(filters.chatStates && { chatStates: filters.chatStates }) };
+        return withSession(async session => {
+            const snapshot = await snapshotOf(session, { filters: scope });
+            const hidden = hiddenIds(snapshot);
+            const rows = (snapshot.analytics?.calls ?? []).filter(row => !hidden.has(row.scenarioId) && row.startedAt);
+            const civil = new Intl.DateTimeFormat("en-CA", { timeZone: session.context.timeZone, year: "numeric", month: "2-digit", day: "2-digit" });
+            const bucketOf = iso => {
+                const day = civil.format(new Date(iso));
+                if (bucket === "day") return day;
+                const weekday = new Date(`${day}T00:00:00Z`).getUTCDay();
+                return shiftDay(day, -((weekday + 6) % 7));
+            };
+            const key = row => SPLITS[splitBy](row) ?? "Unknown";
+            const totalsByKey = rows.reduce((all, row) => all.set(key(row), (all.get(key(row)) ?? 0) + 1), new Map());
+            const ranked = [...totalsByKey].sort((x, y) => y[1] - x[1]);
+            const kept = new Set(ranked.slice(0, 8).map(([value]) => value));
+            const series = new Map();
+            for (const row of rows) {
+                const name = kept.has(key(row)) ? key(row) : "Other", at = bucketOf(row.startedAt);
+                const points = series.get(name) ?? new Map();
+                const point = points.get(at) ?? { bucket: at, calls: 0, failed: 0, interactions: new Set() };
+                point.calls++; if (row.outcome === "failure") point.failed++; point.interactions.add(row.scenarioId);
+                points.set(at, point); series.set(name, points);
+            }
+            const view = views.trends(undefined, period);
+            return {
+                period: { ...period, timeZone: session.context.timeZone }, filters, splitBy, bucket,
+                countUnit: "Work IQ tool calls", ...(bucket === "week" && { weekStarts: "Monday" }),
+                series: [...series].map(([name, points]) => ({ label: name, calls: [...points.values()].reduce((sum, point) => sum + point.calls, 0),
+                    points: [...points.values()].sort((x, y) => x.bucket.localeCompare(y.bucket))
+                        .map(point => ({ bucket: point.bucket, calls: point.calls, failed: point.failed, interactions: point.interactions.size })) }))
+                    .sort((x, y) => (x.label === "Other") - (y.label === "Other") || y.calls - x.calls),
+                note: "A bucket missing from a series had no calls of that kind. One interaction can appear in several series.",
+                ...withheld(anyHidden()),
+                wireUrl: `${session.origin}${view}`,
+            };
+        });
+    }
     async function post(origin, path, body, capability) {
         const response = await fetchImpl(origin + path, {
             method: "POST", redirect: "error",
@@ -480,9 +526,10 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         },
 
         // Trends: WIRE's measures over a period, as totals and a daily series.
-        async trends({ days = 30, from, to, measures, filters = {} } = {}) {
+        async trends({ days = 30, from, to, measures, filters = {}, splitBy, bucket = "day" } = {}) {
             const period = periodFilters({ days, from, to }, { now: now(), timeZone: timeContext().timeZone });
             if (!period.from || !period.to) throw new WireToolError("invalid_period", "Trends needs both a start and an end date.");
+            if (splitBy) return splitTrends({ period, filters, splitBy, bucket });
             const chosen = measures?.length ? measures : TREND_MEASURES;
             if (chosen.some(measure => !TREND_MEASURES.includes(measure))) {
                 throw new WireToolError("invalid_measure", `Use these trend measures: ${TREND_MEASURES.join(", ")}.`);

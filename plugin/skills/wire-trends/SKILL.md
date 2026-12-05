@@ -1,6 +1,6 @@
 ---
 name: wire-trends
-description: WIRE Trends. Use when the user asks how Work IQ activity, failures, tools, services, timing, prompt authors, prompt size, models or token usage changed over days or weeks in WIRE.
+description: WIRE Trends. Use when the user asks how Work IQ activity, failures, tools, services, timing, prompt authors, prompt size, models or token usage changed over days or weeks in WIRE, including several series side by side ("failures by tool over the weeks", "each service per day").
 ---
 
 # WIRE Trends
@@ -24,6 +24,21 @@ Use `wire_trends` for change over time. Don't rebuild a trend by splitting a per
 | tokens, cost, usage | `usage` |
 
 Request only the measures the question needs; several are fine. Measures don't all share a unit. Read [measures.md](references/measures.md) before you state a number from one, because `problems` counts **interactions**, not calls.
+
+## Several series instead of one line
+
+When the user wants a trend broken down ("failures by tool over the weeks", "each service by day", "outcomes per week", "how each surface changed"), use one `wire_trends` call with `splitBy` and `bucket`:
+
+| The user says… | `splitBy` | Add |
+|---|---|---|
+| by tool, per tool | `tool` | |
+| by service, Mail vs Calendar… | `service` | |
+| succeeded vs failed vs no result | `outcome` | |
+| by operation or API path | `operation` | `filters.tool` to keep it readable |
+| app vs CLI, by surface or source | `source` | |
+| two dimensions (services × outcome) | the one to compare across | `filters` for the other, or `splitBy: "outcome"` with `filters.service` |
+
+`bucket: "week"` for periods over about a month. Each series has calls, failed calls and interactions per bucket; the busiest eight values come first, then Other. Don't merge series or add them up. Prompt authors and models are measures (`authors`, `models`), not splits.
 
 ## Period
 

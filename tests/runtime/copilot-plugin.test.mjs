@@ -344,6 +344,21 @@ test("WIRE compares any two scopes, each counted by WIRE with its own filters", 
     }
 });
 
+test("WIRE trends split into one series per tool, service or outcome, per day or week", async () => {
+    const wire = await fakeWire();
+    try {
+        const byOutcome = await wire.evidence.trends({ from: "2026-11-30", to: "2026-12-03", splitBy: "outcome", bucket: "week" });
+        assert.deepEqual(byOutcome.series.map(series => [series.label, series.points.map(point => [point.bucket, point.calls, point.failed])]), [
+            ["failure", [["2026-11-30", 2, 2]]], ["success", [["2026-11-30", 1, 0]]],
+        ], "weeks start on Monday");
+        const byDay = await wire.evidence.trends({ from: "2026-12-01", to: "2026-12-03", splitBy: "tool" });
+        assert.deepEqual(byDay.series[0].points.map(point => point.bucket), ["2026-12-01", "2026-12-02", "2026-12-03"]);
+        await assert.rejects(wire.evidence.trends({ splitBy: "models" }), { code: "invalid_split" });
+    } finally {
+        await wire.close();
+    }
+});
+
 test("WIRE agent tools retry a read refused while collection updates", async () => {
     const wire = await fakeWire({ conflicts: 1 });
     try {

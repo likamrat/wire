@@ -60,6 +60,21 @@ const guides = {
 
     wire_trends(input, result) {
         const period = result.period;
+        if (result.series) {
+            const busiest = result.series.find(series => series.label !== "Other");
+            const failing = [...result.series].filter(series => series.label !== "Other")
+                .sort((x, y) => y.points.reduce((s, p) => s + p.failed, 0) - x.points.reduce((s, p) => s + p.failed, 0))[0];
+            const failed = failing?.points.reduce((s, p) => s + p.failed, 0) ?? 0;
+            return {
+                reading: { interpretation: `Work IQ tool calls by ${result.splitBy}, per ${result.bucket}${result.bucket === "week" ? " (weeks start Monday)" : ""}, ${range(period)}, ${period.timeZone}: one series per ${result.splitBy}, the busiest eight plus Other.`,
+                    alternatives: [result.bucket === "day" ? "week" : "day"].map(other => ({ reading: `per ${other}`, prompt: `Show my Work IQ calls by ${result.splitBy} per ${other} from ${label(period.from)} to ${label(period.to)}.` })) },
+                suggestions: take([
+                    failed > 0 && result.splitBy === "tool" && `What failed in ${failing.label} from ${label(period.from)} to ${label(period.to)}?`,
+                    busiest && result.series.length > 1 && result.splitBy === "tool" && `Compare ${busiest.label} with ${result.series.find(series => series !== busiest && series.label !== "Other")?.label} from ${label(period.from)} to ${label(period.to)}.`,
+                    result.splitBy !== "outcome" && `Show my Work IQ calls by outcome per ${result.bucket} from ${label(period.from)} to ${label(period.to)}.`,
+                ]).filter(prompt => !/undefined/.test(prompt)),
+            };
+        }
         const problemDays = result.visibleOnly?.daily?.map(day => ({ date: day.date, count: day.failedCalls }))
             ?? (result.measures?.problems?.daily ?? []).map(day => ({ date: day.date, count: day.values?.[0]?.count ?? 0 }));
         const worst = [...problemDays].sort((a, b) => (b.count ?? 0) - (a.count ?? 0))[0];

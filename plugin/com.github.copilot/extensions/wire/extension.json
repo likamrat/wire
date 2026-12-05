@@ -353,7 +353,7 @@
         {
             "name": "wire_trends",
             "title": "Read WIRE Trends",
-            "description": "Load the wire-trends skill first. Read WIRE Trends for a period: per measure, the overall values and a daily series. Measures: rhythm, problems (errors and failures), tools, services, timing, authors, prompt-size, models, usage. Returns the matching WIRE Trends views. Defaults to the last 30 days and all measures. Read-only.",
+            "description": "Load the wire-trends skill first. Read WIRE Trends for a period: per measure, the overall values and a daily series. Measures: rhythm, problems (errors and failures), tools, services, timing, authors, prompt-size, models, usage. Returns the matching WIRE Trends views. Defaults to the last 30 days and all measures. With splitBy, returns several series side by side instead of one combined trend. Read-only.",
             "parameters": {
                 "type": "object",
                 "additionalProperties": false,
@@ -437,6 +437,23 @@
                                 }
                             }
                         }
+                    },
+                    "splitBy": {
+                        "enum": [
+                            "tool",
+                            "service",
+                            "outcome",
+                            "operation",
+                            "source"
+                        ],
+                        "description": "Split the trend into one series per value (the 8 busiest plus Other): calls, failed calls and interactions per bucket. For example failures by tool, or services by outcome (combine with filters). Without splitBy, WIRE's built-in measures are returned. Prompt authors and models are measures, not splits."
+                    },
+                    "bucket": {
+                        "enum": [
+                            "day",
+                            "week"
+                        ],
+                        "description": "With splitBy: points per day (default) or per week starting Monday."
                     }
                 }
             },
