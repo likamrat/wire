@@ -64,7 +64,7 @@ function unrecordedReason(scenario, formatTime) {
     const saved = Number.isFinite(Date.parse(scenario.capturedAt)) ? ` on ${formatTime(scenario.capturedAt)}` : "";
     return `WIRE saved this interaction${saved} with no model token records and no reason. Either WIRE read it before it counted tokens, or the chat log had no per-request token records for it, as in older Copilot versions.`;
 }
-function usageReading(el, host, scenario, formatTime, callLabel, resolveName = modelName, problem = null, helpLink = null) {
+function usageReading(el, host, scenario, formatTime, callLabel, resolveName = modelName, problem = null, helpLink = null, explain = null) {
     // The reader passes the shared problem-message shape; other callers get the same parts as plain text.
     const limit = (parts, tone = "neutral") => problem ? problem({ ...parts, tone })
         : el("p", "usage-context", [parts.what, parts.why, parts.next].filter(Boolean).join(" "));
@@ -132,11 +132,17 @@ function usageReading(el, host, scenario, formatTime, callLabel, resolveName = m
                 const item = el("li"); item.append(el("span", "", label + ": "), el("span", "token-pair-value", number(value))); parts.append(item);
             }
             lead.append(parts);
-        } else if (p) lead.append(el("p", "usage-lead", (p.reason === "call-before-unmetered"
-                ? `Input: unavailable. After its last counted request${p.lastCountedAt ? ` at ${formatTime(p.lastCountedAt)}` : ""}, Copilot started another one that has no token count before this prompt, for example because it was cut off when the chat stopped. WIRE measures a prompt's input from the request just before it, so it can't tell this prompt's part from what that request added. Copilot also couldn't reuse its cache, so its first call sent its setup and the conversation in full (${tokens(p.resent)}).`
-                : `Input: unavailable. WIRE has no record of the model call before this prompt, and Copilot couldn't reuse its cache, so its first call sent Copilot's setup and the conversation in full (${tokens(p.resent)}) and the prompt's own part can't be separated.`)
-                + (p.work ? ` While Copilot worked, ${tokens(p.work)} more came in.` : "")));
-        else lead.append(el("p", "usage-lead", `Input: unavailable. Only sub-agents' model calls were recorded for this prompt: ${tokens(u.total - out)} in total.`));
+        } else {
+            // The label stays short; why it's unavailable is one hover or focus away, and the amounts stay visible.
+            const why = !p ? "Only sub-agents' model calls were recorded for this prompt, so WIRE can't tell what the prompt itself brought in."
+                : p.reason === "call-before-unmetered"
+                ? `WIRE measures a prompt's input from the model request just before it. That request has no token count, for example because it was cut off when the chat stopped, so WIRE can't tell this prompt's part from what that request added.${p.lastCountedAt ? ` The last counted request was at ${formatTime(p.lastCountedAt)}.` : ""}`
+                : "WIRE measures a prompt's input from the model call just before it, and it has no record of that call. So it can't tell this prompt's part from Copilot's setup and the earlier conversation.";
+            const line = el("p", "usage-lead usage-input-unavailable", "Input unavailable");
+            if (explain) line.append(explain("input unavailable", why)); else line.append(". " + why);
+            lead.append(line, el("p", "", !p ? `Sub-agents' model calls took in ${tokens(u.total - out)}.`
+                : `Copilot couldn't reuse its cache, so its first call sent its setup and the conversation in full: ${tokens(p.resent)}.${p.work ? ` While Copilot worked, ${tokens(p.work)} more came in.` : ""}`));
+        }
         if (p) {
             const notCounted = [];
             if (p.input != null && p.resent) notCounted.push(`Copilot couldn't reuse its cache, so its first call sent its setup and the conversation again: ${tokens(p.resent)}. They were already in the conversation, so they aren't counted.`);

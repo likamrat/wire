@@ -794,9 +794,10 @@ ${textAction}.quiet:disabled::before {border-color:transparent}
 .card-glance-when {display:grid;justify-items:start;gap:2px;min-width:0;padding-block-start:var(--space-sm);color:var(--muted);font:var(--type-small)/1.5 var(--font)}
 .card-glance-when>* {white-space:nowrap}
 .card-glance-when .request-card-time {color:var(--ink);font-weight:var(--weight-medium)}
-.card-glance-when :is(.request-card-author,.request-card-source) {display:inline-flex;align-items:center;gap:6px}
+.card-glance-when :is(.request-card-author,.request-card-source) {display:inline-flex;align-items:flex-start;gap:6px}
 .card-glance-when .request-card-author {color:var(--ink)}
-.card-glance-when :is(.request-card-author,.request-card-source)>.wire-icon {flex:none;width:var(--icon-size-small);height:var(--icon-size-small)}
+/* The glyph sits on the label's first line, so a wrapped label keeps its icon beside its first words. */
+.card-glance-when :is(.request-card-author,.request-card-source)>.wire-icon {flex:none;width:var(--icon-size-small);height:var(--icon-size-small);margin-block-start:calc((1lh - var(--icon-size-small)) / 2)}
 .card-glance-when [data-prompt-actor]>.wire-icon {color:var(--prompt-author-ink)}
 .card-glance-prompt {display:grid;align-content:start;gap:var(--space-xs);min-width:0;padding-block-start:var(--space-sm)}
 #activityList .card-glance :is(.card-excerpt,.recognition-row>.request-card-prompt) {-webkit-line-clamp:2;line-clamp:2}
@@ -821,6 +822,8 @@ ${textAction}.quiet:disabled::before {border-color:transparent}
  .card-glance-row {grid-template-columns:minmax(0,1fr) 44px}
  /* Enlarged text on a narrow row: who and when wrap instead of running under Hide. */
  .card-glance-when>* {white-space:normal;min-width:0;overflow-wrap:anywhere}
+ /* A narrow row with enlarged text holds few words per line; a third line keeps short prompts whole. */
+ #activityList .card-glance :is(.card-excerpt,.recognition-row>.request-card-prompt) {-webkit-line-clamp:3;line-clamp:3}
  .card-glance-outcome {grid-area:3/1/4/3;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),max-content));column-gap:var(--space-sm)}
  .card-glance-tail {grid-area:1/2}
 }

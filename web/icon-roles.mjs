@@ -2,7 +2,7 @@ import { createOperationIcons } from "./operation-icons.mjs";
 
 export const uxIconSources = Object.freeze({
     ...createOperationIcons().sources,
-    copy: "copy", check: "check", warning: "triangle-alert", unobserved: "circle-question-mark", info: "info", account: "user-round",
+    copy: "copy", check: "check", warning: "triangle-alert", unobserved: "circle-question-mark", info: "info", "reason-help": "circle-question-mark", account: "user-round",
     "result-success": "circle-check", "result-failure": "circle-x", "result-partial": "circle-dashed", "result-other": "info", "result-transport": "unplug",
     "result-success-compact": "circle-check", "result-failure-compact": "circle-x", "unobserved-compact": "circle-question-mark",
     "result-partial-compact": "circle-dashed", "result-other-compact": "info", "result-transport-compact": "unplug",
@@ -60,7 +60,7 @@ export const serviceIconRole = service => "service:" + service.toLowerCase().rep
 
 export function iconSize(role) {
     return role.startsWith("navigation-") || role.startsWith("settings-") || role === "search-analysis" ? 24
-        : role.startsWith("doc-") || role.startsWith("search-") || role.startsWith("chat-state-") || role.endsWith("-compact") || ["info", "chevron", "disclosure", "select-check", "pending-small", "sun", "moon", "ask-agent"].includes(role) ? 16 : 20;
+        : role.startsWith("doc-") || role.startsWith("search-") || role.startsWith("chat-state-") || role.endsWith("-compact") || ["info", "reason-help", "chevron", "disclosure", "select-check", "pending-small", "sun", "moon", "ask-agent"].includes(role) ? 16 : 20;
 }
 
 // Lucide's canonical names have changed since the family shipped in React Icons.

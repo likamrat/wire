@@ -388,8 +388,8 @@ Choose **Tokens** in the reader. **Token usage** starts with the prompt's
   while Copilot worked.
 - **Output** is everything Copilot wrote, including working steps and
   sub-agents.
-- **Input: unavailable** means WIRE can't separate this prompt's part, and the
-  reader says why.
+- **Input unavailable** means WIRE can't separate this prompt's part. Hover over
+  or tab to the **?** beside it to see why.
 
 It also shows where the input came from, what isn't counted and how the output
 splits into the final answer and working steps.

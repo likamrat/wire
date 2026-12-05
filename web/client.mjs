@@ -7443,7 +7443,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 link.href = "/help?topic=tokens"; link.append(ux.icon("forward"));
                 link.addEventListener("click", event => openHelpTopic("tokens", event));
                 return link;
-            });
+            }, (label, text) => ux.helpButton(label, text, { glyph: "reason-help" }));
         if (sourceCollection.copilotOnly && collectionSettings) {
             const help = el("p", "usage-context");
             help.id = "readerChatCountHelp";
