@@ -24,11 +24,11 @@ export const settingsStyles = `
 :is(.release-reader,.app-version-card,#appUpdateNotice) .navigation-action .wire-icon{flex:none;width:var(--icon-size-small);height:var(--icon-size-small)}
 @media(forced-colors:active){:is(.release-reader,.app-version-card,#appUpdateNotice) .navigation-action:focus-visible::before{outline-color:Highlight}}
 #appUpdateNotice {position:relative;box-sizing:border-box;max-width:100%;padding:var(--space-lg);margin-bottom:var(--space-lg);
- border:1px solid var(--rule);border-radius:var(--radius);background:var(--paper);box-shadow:var(--surface-shadow);
+ border:1px solid var(--rule);border-radius:var(--radius);background:var(--paper);box-shadow:var(--toast-shadow);
  transition:transform 300ms cubic-bezier(.2,0,0,1),opacity 200ms ease-out,visibility 300ms}
 #appUpdateNotice>.wire-icon,#appUpdateDismiss>.wire-icon {display:none}
 #appUpdateNotice[data-updated] {display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;column-gap:var(--space-xs);padding:var(--space-xs);padding-inline-start:var(--space-md);
- color:var(--ink);box-shadow:none}
+ color:var(--ink)}
 #appUpdateNotice[data-updated]>.wire-icon,#appUpdateNotice[data-updated] #appUpdateDismiss>.wire-icon {display:block;flex:none}
 #appUpdateNotice[data-updated]>.wire-icon {grid-area:1/1}
 #appUpdateNotice[data-updated] .app-update-copy {grid-area:1/2}
@@ -69,7 +69,7 @@ body:has(#appUpdateFence[open]) #appUpdateNotice,body:has(#workspace:not([hidden
    notes scrolling inside a bounded area so they never squeeze the heading. */
 #appUpdateNotice[data-updated] {position:fixed;z-index:var(--layer-header);margin:0;grid-template-rows:auto minmax(0,auto) auto;
  inset:calc(var(--app-header-height,76px) + var(--space-md)) var(--space-md) auto auto;width:min(26rem,calc(100% - 2 * var(--space-md)));
- max-height:calc(100dvh - var(--app-header-height,76px) - 2 * var(--space-md));background:var(--floating-paper);box-shadow:var(--surface-shadow)}
+ max-height:calc(100dvh - var(--app-header-height,76px) - 2 * var(--space-md));background:var(--floating-paper);box-shadow:var(--toast-shadow)}
 @media(min-width:64rem) {#appUpdateNotice[data-updated] {inset-inline-end:var(--space-xl)}}
 #appUpdateNotice[data-updated][data-fading][inert] {height:auto;overflow:visible;padding-block:var(--space-xs);margin:0;border-block-width:1px;
  transition:opacity 400ms ease-out,visibility 0s linear 400ms,display 0s linear 400ms allow-discrete}

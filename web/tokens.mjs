@@ -75,6 +75,7 @@ export const screenLight = `
  --outcome-tint:21%;--track-base:var(--paper);
  --panel-shadow:none;
  --surface-shadow:0 3px 8px #26344d14,0 16px 36px #26344d1c;
+ --toast-shadow:0 1px 3px #26344d1a,0 8px 24px #26344d24,0 24px 56px #26344d2e;
  --control-shadow:none;
  --navigation-sidebar-shadow:inset -1px 0 var(--surface-edge);
  --context-sidebar-shadow:inset 1px 0 #20202008,-3px 0 10px #0000000d,-14px 0 32px #0000001a;
@@ -111,6 +112,7 @@ export const screenDark = `
  --outcome-tint:15%;--track-base:var(--page);
  --panel-shadow:none;
  --surface-shadow:0 8px 24px #03081133;
+ --toast-shadow:0 2px 4px #03081180,0 12px 28px #030811b3,0 28px 64px #030811cc;
  --control-shadow:none;
  --navigation-sidebar-shadow:inset -1px 0 var(--surface-edge);
  --context-sidebar-shadow:inset 1px 0 #b5cbe50d,-8px 0 24px #03081126;

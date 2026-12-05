@@ -248,7 +248,8 @@ Use one restrained screen hierarchy throughout the application.
   heights content-sized and avoid nested card frames around individual rows.
 - Individual interactions stay distinct, and contextual readers and open menus
   carry the stronger surface.
-- Resting panels have no drop shadow.
+- Resting panels have no drop shadow. Update notices float above the page with
+  a soft, wide toast shadow, deeper in Dark where shadows read less.
 - Navigation uses neutral selection without an outlined card or redundant
   Workspace caption.
 - Settings follows the shared page and section type scale.
