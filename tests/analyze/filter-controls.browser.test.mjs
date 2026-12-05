@@ -105,8 +105,14 @@ test("shared filters preserve exact service cohorts, drafts, history, report mem
         assert.equal(await trigger.getAttribute("aria-expanded"), "false");
         assert.equal(requests.length, before, "Opening, ticking, typeahead, Cancel/Escape/outside never apply");
     }
+    await choose("promptAuthorFilter", ["agent"]);
+    assert.deepEqual(requests.at(-1).filters.promptAuthors, ["agent"]);
+    exact("AND agent author", ["otherAgent", "failedFiles"]);
+    const beforeBoth = requests.length;
     await choose("promptAuthorFilter", ["user", "agent"]);
-    assert.deepEqual(requests.at(-1).filters.promptAuthors, ["user", "agent"], "User plus agent is not All");
+    assert.equal(requests.length, beforeBoth + 1);
+    assert.equal(requests.at(-1).filters.promptAuthors, undefined, "Human plus Agent is All prompts");
+    exact("Human plus Agent restores All prompts", ["otherAgent", "multiFiles", "failedFiles", "partialFiles", "missingUser"]);
     const authorTrigger = page.locator("#promptAuthorFilter-control"), beforeAuthor = requests.length;
     await authorTrigger.click(); await authorTrigger.press("Home"); await authorTrigger.press("ArrowDown"); await authorTrigger.press("Space");
     assert.equal(requests.length, beforeAuthor);
@@ -184,9 +190,12 @@ test("shared filters preserve exact service cohorts, drafts, history, report mem
     await page.getByRole("button", { name: "Prepare preview", exact: true }).click();
     const response = await preparing; assert.equal(response.status(), 200);
     const preview = await response.json();
-    assert.equal(preview.snapshot.records.length, 1);
-    assert.ok(preview.snapshot.records[0].prompts.some(p => p.text === app.cases.ownMail.content));
-    assert.equal(preview.snapshot.records[0].toolCalls.length, 2);
+    // Under the two-sender rule the fixture's "unverified" prompt has no agent, automation or system marker, so it is a Human prompt.
+    const recordFor = content => preview.snapshot.records.filter(record => record.prompts.some(p => p.text === content));
+    assert.equal(preview.snapshot.records.length, 2);
+    assert.equal(recordFor(app.cases.ownMail.content).length, 1);
+    assert.equal(recordFor(app.cases.unverified.content).length, 1);
+    assert.equal(recordFor(app.cases.ownMail.content)[0].toolCalls.length, 2);
 
     for (const alias of ["home", "overview", "activity", "calls"]) {
         await page.goto(app.runtime.url + `#${alias}?services=Files&tool=workiq-fetch`); await ready(page);

@@ -27,11 +27,17 @@ async function pdfText(value) {
 }
 
 test("all four report formats freeze identical author-filtered interactions and denominators", { timeout: 120000 }, async t => {
-    const app = await authorFilterFixture(t), original = structuredClone(app.state.evidence);
+    const app = await authorFilterFixture(t);
+    // Under sender rule v24 the fixture's "unverified" prompt reads as Human. Save it as a collector saves a sender value
+    // WIRE doesn't recognize, so the Sender unclear filter still freezes a real unread interaction.
+    await replaceEvidence(app.context, () => ({ records: app.state.evidence.map(record => record.scenarioId === app.cases.unverified.scenarioId
+        ? { ...record, userPrompt: { ...record.userPrompt, authorship: { actor: "unknown", basis: "unsupported-source", issue: "source-value-v1" } } } : record),
+    importCoverage: app.state.importCoverage }));
+    const original = structuredClone((await loadBoardState(app.context)).evidence);
     let originalBundle, originalFiles;
     for (const [authors, groups, calls, success, failure] of [
-        [undefined, 7, 8, 6, 2], [["user"], 2, 3, 2, 1], [["agent"], 3, 3, 2, 1],
-        [["user", "agent"], 5, 6, 4, 2], [["unknown"], 2, 2, 2, 0],
+        [undefined, 7, 8, 6, 2], [["user"], 2, 3, 2, 1], [["agent"], 4, 4, 3, 1],
+        [["user", "agent"], 6, 7, 5, 2], [["unknown"], 1, 1, 1, 0],
     ]) {
         const state = await loadBoardState(app.context);
         const preview = await app.exports.preview("author-proof", undefined,
@@ -105,14 +111,14 @@ test("author-filtered collected preparation keeps its frozen origin through a la
         selection: { kind: "all", revision: app.state.revision, promptAuthors: ["user"] },
     });
     assert.equal(preview.collectedSourceFrozen, true);
-    assert.equal(preview.snapshot.selectionScope.requestGroups, 2);
-    assert.equal(preview.snapshot.selectionScope.workIqActions, 3);
+    assert.equal(preview.snapshot.selectionScope.requestGroups, 3);
+    assert.equal(preview.snapshot.selectionScope.workIqActions, 4);
     assert.ok(preview.records.every(record => record.prompts.find(prompt => prompt.kind === "origin").authorship.actor === "user"));
     const changed = structuredClone(app.state.evidence);
     changed.find(record => record.scenarioId === app.cases.ownMail.scenarioId).userPrompt.authorship = { actor: "agent", basis: "source-agent" };
     await replaceEvidence(app.context, () => ({ records: changed, importCoverage: app.state.importCoverage }));
     const current = await loadBoardState(app.context);
-    assert.equal(buildActivityAnalytics(current.evidence, { filters: { scope: "all", promptAuthors: ["user"] } }).rows.length, 1);
+    assert.equal(buildActivityAnalytics(current.evidence, { filters: { scope: "all", promptAuthors: ["user"] } }).rows.length, 2);
     await post("/api/export", { previewId: preview.previewId, confirmed: true,
         localSave: { ...preview.localSaveRequest, keepChatDetailsConfirmed: false } }, 428);
     assert.equal((await loadBoardState(app.context)).exports.length, 0);
@@ -133,8 +139,8 @@ test("author-filtered collected preparation keeps its frozen origin through a la
         options: { promptMode: "none", formats: ["json"], saveMode: "local" },
         selection: { kind: "all", revision: after.revision, promptAuthors: ["user"] },
     });
-    assert.equal(next.snapshot.selectionScope.requestGroups, 1);
-    assert.equal(next.snapshot.selectionScope.workIqActions, 1);
+    assert.equal(next.snapshot.selectionScope.requestGroups, 2);
+    assert.equal(next.snapshot.selectionScope.workIqActions, 2);
 });
 
 test("an unpinned author-filtered preparation still refuses changed originating-author evidence", async t => {

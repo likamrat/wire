@@ -4,24 +4,35 @@ import { chromium, expect } from "@playwright/test";
 import { selectActivityOption } from "../support/helpers.mjs";
 import { searchFixture, searchRecords } from "../search/live-search-fixture.mjs";
 import { authorFilterFixture } from "../analyze/prompt-author-filter-fixture.mjs";
+import { replaceEvidence } from "../../lib/store.mjs";
 
 const ready = page => expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
 test("missing and conflicting host senders remain distinct without hiding either record", async t => {
     const app = await authorFilterFixture(t);
+    // Under sender rule v24 the fixture's "unverified" prompt reads as Human and "conflicting" as Agent. Save them as a collector
+    // saves a prompt with no recorded sender and one whose sender fields disagree, so both stay WIRE problems with distinct reasons.
+    const unread = {
+        [app.cases.unverified.scenarioId]: { actor: "unknown", basis: "missing-source" },
+        [app.cases.conflicting.scenarioId]: { actor: "unknown", basis: "conflicting-source", issue: "sender-fields-v1" },
+    };
+    await replaceEvidence(app.context, () => ({ records: app.state.evidence.map(record => unread[record.scenarioId]
+        ? { ...record, userPrompt: { ...record.userPrompt, authorship: unread[record.scenarioId] } } : record), importCoverage: app.state.importCoverage }));
     const browser = await chromium.launch();
     app.closeClient(() => browser.close());
     const page = await browser.newPage({ viewport: { width: 375, height: 1000 }, reducedMotion: "reduce" });
     await page.goto(app.runtime.url + "#analyze"); await ready(page);
     await page.evaluate(() => document.documentElement.style.fontSize = "200%");
-    for (const [name, gap] of [["unverified", "Copilot didn't record whether a person or an agent sent this."], ["conflicting", "WIRE can't tell from this record whether a person or an agent sent this prompt."]]) {
+    for (const [name, gap] of [["unverified", "Copilot didn't record whether a person or an agent sent this."],
+        ["conflicting", "Copilot recorded this as sent by a person and also marked it as written or continued by an agent."]]) {
         const record = app.cases[name];
         const row = page.locator(`#activityList [data-view-key="request:${record.scenarioId}"]`);
         await expect(row.locator("[data-prompt-actor]")).toHaveAttribute("data-prompt-actor", "unknown");
-        await row.locator(".request-card-open").click(); await ready(page);
+        await row.locator(".card-glance-open").press("Enter"); await ready(page);
         await expect(page.locator(".request-original")).toContainText(gap);
         await expect(page.locator(".request-original .full-text-content")).toHaveText(record.content);
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true);
         await page.locator("#closeContextSidebar").click(); await ready(page);
+        await expect(row.locator(".card-glance-open")).toBeFocused();
         await expect(row).toBeVisible();
     }
     for (const name of ["unverified", "conflicting"]) await expect(page.locator(`#activityList [data-view-key="request:${app.cases[name].scenarioId}"]`)).toBeVisible();

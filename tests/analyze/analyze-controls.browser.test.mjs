@@ -115,9 +115,13 @@ test("Filters and view discloses the same controls without querying, resetting o
     await page.locator("#openAnalyzeFilters").click();
     await expect(page.locator("#analyzeFilterDialog")).toBeVisible();
     await expect(page.locator("#dateFilter-control")).toBeVisible();
-    assert.equal(await page.locator("#filters select").count(), 11);
+    assert.deepEqual(await page.locator("#filters select").evaluateAll(nodes => nodes.map(node => node.id)),
+        ["dateFilter", "sourceFilter", "toolFilter", "serviceAssociationFilter", "outcomeFilter", "promptAuthorFilter", "originFilter",
+            "chatStateFilter", "serviceFilter", "projectFilter", "chatFilter", "layerFilter", "scopeFilter"]);
     await expect(page.locator("#filters #sourceFilter")).toHaveCount(1);
-    assert.equal(await page.locator("#analyzeViewControls [data-chart]").count(), 3);
+    // By source is offered only for mixed sources; this fixture has one source.
+    assert.deepEqual(await page.locator("#analyzeViewControls [data-chart]").evaluateAll(nodes => nodes.map(node => [node.dataset.chart, node.hidden])),
+        [["time", false], ["workload", false], ["endpoint", false], ["origin", true]]);
     await page.locator("#closeAnalyzeFilters").click();
     await expect(page.locator("#openAnalyzeFilters")).toBeFocused();
     assert.equal(snapshots.length, reads, "Disclosure cannot load or collect activity");
@@ -345,7 +349,7 @@ test("rapid filter reads keep the accepted wheel stable and ignore an older comp
 
 test("nested draft dismissal and custom dates preserve the native commit and reset boundaries", { timeout: 30000 }, async t => {
     const { page, snapshots, olderDay, newerDay } = await setup(t);
-    await page.locator(".request-card-open").first().click();
+    await page.locator(".card-glance-open").first().click();
     await page.locator("#requestReportToggle").click();
     await page.locator("#closeContextSidebar").click();
     await expect(page.locator("#contextSidebar")).not.toHaveAttribute("open", "");
@@ -360,7 +364,7 @@ test("nested draft dismissal and custom dates preserve the native commit and res
     await page.locator("#main h1:visible").first().click({position:{x:2,y:2}});
     await expect(dialog).toBeHidden();
     assert.equal(snapshots.length,before);
-    assert.deepEqual(await page.locator("#promptAuthorFilter").evaluate(n=>[...n.selectedOptions].map(o=>o.value)),["user","agent","unknown"]);
+    assert.deepEqual(await page.locator("#promptAuthorFilter").evaluate(n=>[...n.selectedOptions].map(o=>o.value)),["user","agent"]);
     await openAnalyzeFilters(page);
     await authors.click();
     await page.locator('.select-popup [data-value="agent"]').click();
@@ -374,7 +378,7 @@ test("nested draft dismissal and custom dates preserve the native commit and res
     await expect(authors).toHaveAttribute("aria-expanded", "false");
     assert.equal(snapshots.length, before);
     assert.deepEqual(await page.locator("#promptAuthorFilter").evaluate(node => [...node.selectedOptions].map(option => option.value)),
-        ["user", "agent", "unknown"]);
+        ["user", "agent"]);
     await page.keyboard.press("Escape");
     await expect(page.locator("#analyzeFilterDialog")).not.toBeVisible();
     await expect(page.locator("#openAnalyzeFilters")).toBeFocused();
