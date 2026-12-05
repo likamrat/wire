@@ -160,6 +160,12 @@ function strip(value) {
     return Object.fromEntries(Object.entries(value).filter(([key]) => !HIDDEN.has(key)).map(([key, item]) => [key, strip(item)]));
 }
 
+// One Trends entry, without zero counters and with percentages to one decimal.
+function compactValue(value) {
+    return Object.fromEntries(Object.entries(strip(value)).filter(([key, item]) => !(["missing", "also"].includes(key) && item === 0))
+        .map(([key, item]) => [key, key === "percent" && typeof item === "number" ? Math.round(item * 10) / 10 : item]));
+}
+
 function groupSummary(group) {
     return {
         label: group.label, ...totals(group),
@@ -530,7 +536,8 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             const period = periodFilters({ days, from, to }, { now: now(), timeZone: timeContext().timeZone });
             if (!period.from || !period.to) throw new WireToolError("invalid_period", "Trends needs both a start and an end date.");
             if (splitBy) return splitTrends({ period, filters, splitBy, bucket });
-            const chosen = measures?.length ? measures : TREND_MEASURES;
+            // Without named measures, the two that answer most questions; each other measure is one request away.
+            const chosen = measures?.length ? measures : ["rhythm", "problems"];
             if (chosen.some(measure => !TREND_MEASURES.includes(measure))) {
                 throw new WireToolError("invalid_measure", `Use these trend measures: ${TREND_MEASURES.join(", ")}.`);
             }
@@ -567,11 +574,16 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                     period: { ...period, timeZone: session.context.timeZone },
                     filters,
                     totals: { calls: value.totals?.calls ?? null, interactions: value.totals?.interactions ?? null },
-                    measures: Object.fromEntries(chosen.map(measure => [measure, {
-                        overall: (value.totals?.values?.[measure] ?? []).map(strip),
-                        daily: (value.days ?? []).map(day => ({ date: day.date, complete: day.complete,
-                            values: (day.values?.[measure] ?? []).map(strip) })),
-                    }])),
+                    measures: Object.fromEntries(chosen.map(measure => {
+                        const overall = (value.totals?.values?.[measure] ?? []).map(compactValue);
+                        // Days list only the entries that occurred, so a long period stays readable in one result.
+                        const daily = (value.days ?? []).map(day => ({ date: day.date, complete: day.complete,
+                            values: (day.values?.[measure] ?? []).map(compactValue).filter(entry => entry.count !== 0 || entry.calls) }));
+                        return [measure, JSON.stringify(daily).length > 12000
+                            ? { overall, daily: null, dailyOmitted: "Too many daily entries to list for this period. Give the overall values, or ask for a shorter period." }
+                            : { overall, daily }];
+                    })),
+                    ...(chosen.length > 1 || (value.days ?? []).length > 31 ? { note: "Each day lists only entries that occurred; a missing entry was 0 that day." } : {}),
                     coverage: strip(value.coverage ?? {}),
                     wireViews: Object.fromEntries(chosen.map(measure => [measure, views.trends(measure, period)])),
                     wireUrl: `${session.origin}${views.trends(chosen.length === 1 ? chosen[0] : undefined, period)}`,

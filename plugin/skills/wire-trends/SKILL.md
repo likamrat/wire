@@ -23,7 +23,7 @@ Use `wire_trends` for change over time. Don't rebuild a trend by splitting a per
 | models | `models` |
 | tokens, cost, usage | `usage` |
 
-Request only the measures the question needs; several are fine. Measures don't all share a unit. Read [measures.md](references/measures.md) before you state a number from one, because `problems` counts **interactions**, not calls.
+Request only the measures the question needs; several are fine. Without `measures`, WIRE returns `rhythm` and `problems`. A measure with too many daily entries returns its overall values and `dailyOmitted`: answer from those, or ask for a shorter period. Measures don't all share a unit. Read [measures.md](references/measures.md) before you state a number from one, because `problems` counts **interactions**, not calls.
 
 ## Several series instead of one line
 

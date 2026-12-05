@@ -353,7 +353,7 @@
         {
             "name": "wire_trends",
             "title": "Read WIRE Trends",
-            "description": "Load the wire-trends skill first. Read WIRE Trends for a period: per measure, the overall values and a daily series. Measures: rhythm, problems (errors and failures), tools, services, timing, authors, prompt-size, models, usage. Returns the matching WIRE Trends views. Defaults to the last 30 days and all measures. With splitBy, returns several series side by side instead of one combined trend. Read-only.",
+            "description": "Load the wire-trends skill first. Read WIRE Trends for a period: per measure, the overall values and a daily series. Measures: rhythm, problems (errors and failures), tools, services, timing, authors, prompt-size, models, usage. Returns the matching WIRE Trends views. Defaults to the last 30 days and the rhythm and problems measures; name other measures to get them. With splitBy, returns several series side by side instead of one combined trend. Read-only.",
             "parameters": {
                 "type": "object",
                 "additionalProperties": false,
