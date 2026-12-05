@@ -127,7 +127,8 @@ test("deliberate setup, existing approval, paused preference save and cancelled/
     assert.equal(await page.locator("#collectionCadence").inputValue(), "15");
     assert.equal(posts.filter(row => row.path === "/api/collection/configure").length, 0);
     await page.locator("#connectCollection").evaluate(node => { node.click(); node.click(); });
-    await saved(page, "Source approved.");
+    // a7a93e0e8: first approval keeps token records on, but this synthetic source has no identifiable Copilot account.
+    await saved(page, "Source connected. Token records are off because WIRE couldn't identify the Copilot account.");
     assert.equal(posts.filter(row => row.path === "/api/collection/configure").length, 1, "Duplicate click cannot repeat approval");
     let status = await runtime.collector.status();
     assert.equal(status.config.approved, true);

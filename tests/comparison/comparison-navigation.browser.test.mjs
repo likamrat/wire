@@ -676,7 +676,10 @@ for (const reloadAt of ["analyze", "call"]) test(`analytical Search restores exa
         assert.equal(await page.evaluate(() => JSON.stringify(history.state).includes("physician")), false);
     }
     await page.reload();
-    await expect(page.locator("#message")).toContainText(/private (Search selection is unavailable|view|selection could not be restored)/i);
+    // c29a87614: a history entry from an earlier page load says the page was reloaded.
+    await expect(page.locator("#message")).toContainText(reloadAt === "call"
+        ? "This page was reloaded, so WIRE didn't bring back your Search, chat filter"
+        : /private (Search selection is unavailable|view|selection could not be restored)/i);
     await expect(page.locator("#workspace")).toBeHidden();
 });
 test("incomplete public comparison dates require an explicit choice without dispatch or fallback", { timeout: 30000 }, async t => {

@@ -58,7 +58,7 @@ export async function authorFilterFixture(t, { serviceCases = false, longNames =
             successes.forEach((success, index) => {
                 const toolCallId = `invented-${key}-${index + 1}`; callIds.push(toolCallId);
                 events.push(event("tool.execution_start", { toolName: `workiq-${operation}`, mcpServerName: "workiq", mcpToolName: operation,
-                    toolCallId, parentToolCallId: "invented-agent-executor", arguments: operation === "get_schema" ? { path: endpoint, operationType: "fetch" }
+                    toolCallId, arguments: operation === "get_schema" ? { path: endpoint, operationType: "fetch" }
                         : operation === "ask" ? { question: content } : { entityUrls: Array.isArray(endpoint) ? endpoint : [endpoint] } }, at + 100 + index * 100),
                 event("tool.execution_complete", { toolCallId, success, result: { structuredContent: { results: [{ statusCode: success ? 200 : 503 }] } } }, at + 150 + index * 100));
             });

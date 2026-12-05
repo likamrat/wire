@@ -5,7 +5,7 @@ import { startServer } from "../../lib/server.mjs";
 import { createExportController } from "../../lib/export.mjs";
 import { loadBoardState, replaceEvidence, updateBoardState } from "../../lib/store.mjs";
 import { fixture, privateFixture, chooseTheme, selectActivityOption, navigateMain } from "../support/helpers.mjs";
-import { selectReportFocus, prepareReportPreview, prepareLandingReport, chooseLandingReportDates, viewAllSavedReports, openReportSettings, clickReportOption } from "./report-journey-helpers.mjs";
+import { selectReportFocus, prepareReportPreview, prepareLandingReport, chooseLandingReportDates, viewAllSavedReports, openReportSettings, closeReportSettings, clickReportOption } from "./report-journey-helpers.mjs";
 import { openDatePicker } from "../analyze/analytics-date-picker.mjs";
 import { reviewRecords } from "../support/frontend-fixture.mjs";
 import { reportContextFixture } from "./report-context-fixture.mjs";
@@ -692,7 +692,10 @@ test("the normal Reports picker preserves the exact known tool identity when ope
     const row = page.locator("#report-select-search-0").locator("xpath=ancestor::article[1]");
     await capturePicker(page, "picker-known-tool");
     await expect(row.locator(".card-identities")).toContainText("workiq-retrieve");
-    await expect(row.locator(".request-card-exception").first()).toHaveText("1 tool call failed");
+    // b2a03e3b6: the outcome chip names the exact call its arrow opens.
+    const outcome = row.locator(".request-card-exception").first();
+    await expect(outcome.locator(".card-outcome-label")).toHaveText("1 tool call failed");
+    await expect(outcome.locator(".card-outcome-action")).toHaveText("Open Call #1 · workiq-retrieve");
     await expect(row.locator(".request-card-exception").last()).toHaveText("Returned entry 1 · HTTP 403 · Mail");
     await expect(row).toContainText("Access was denied");
     await expect(row).not.toContainText("WIRE interpretation");
@@ -716,7 +719,8 @@ test("the normal Reports picker preserves the exact known tool identity when ope
     await expect.poll(() => body.evaluate(node => node.scrollTop)).toBe(top);
     const successRow = picker.locator(".request-row").filter({has:page.locator("a.card-outcome.result-tone-success")}).first();
     const completed = successRow.locator("a.card-outcome"), choice = successRow.locator("input[type=checkbox]");
-    await expect(completed).toHaveText("1 tool call completed");
+    await expect(completed.locator(".card-outcome-label")).toHaveText("1 tool call completed");
+    await expect(completed.locator(".card-outcome-action")).toHaveText("Open call");
     const selectedBefore = await choice.isChecked();
     await completed.focus(); await page.keyboard.press("Enter");
     const calls = reader.locator('[data-reader-section="activity"]');
@@ -739,6 +743,8 @@ test("the normal Reports picker keeps long plural evidence readable in both them
         ["light", 1440, 1000, 100], ["light", 1024, 1000, 200], ["dark", 1024, 1000, 200],
     ]) {
         await picker.getByRole("button", { name: "Close", exact: true }).click();
+        // 5e7dc97f5: narrow prepared previews open Settings as a modal drawer; close it to reach the header.
+        await closeReportSettings(page);
         await chooseTheme(page, theme);
         await page.setViewportSize({ width, height });
         await page.evaluate(size => { document.documentElement.style.fontSize = size + "%"; }, size);
@@ -751,7 +757,10 @@ test("the normal Reports picker keeps long plural evidence readable in both them
         const row = picker.locator(".request-row");
         await expect(row).toHaveCount(1);
         await expect(row.locator(".card-identities")).toContainText("workiq-retrieve");
-        await expect(row.locator(".request-card-exception")).toHaveText(["1 tool call failed", /Returned entry \d+ · HTTP 403/]);
+        const exceptions = row.locator(".request-card-exception");
+        await expect(exceptions).toHaveText([/^1 tool call failed/, /Returned entry \d+ · HTTP 403/]);
+        await expect(exceptions.first().locator(".card-outcome-label")).toHaveText("1 tool call failed");
+        await expect(exceptions.first().locator(".card-outcome-action")).toHaveText(/^Open Call #\d+ · workiq-retrieve$/);
         await row.scrollIntoViewIfNeeded();
         await capturePicker(page, `picker-${theme}-${width}-${size}-plural`);
         const layout = await body.evaluate(node => ({
@@ -1910,10 +1919,11 @@ test("Custom report keeps aligned controls and explanations at compact and wide 
         await capture(`report-${theme}-${width}-${size}`);
     }
     await page.evaluate(() => { document.documentElement.style.fontSize = "100%"; });
-    await page.locator("#reportPrivacyChoice").click();
+    await clickReportOption(page, /^Report text:/);
     const ready = page.waitForResponse(response => response.url().endsWith("/api/preview"));
     await page.locator('[name=promptMode][value=original]').check(); await ready;
     await page.locator("#reportPrivacyOptions").getByRole("button", { name: "Done", exact: true }).click();
+    await closeReportSettings(page);
     await page.getByRole("button", { name: "Save report", exact: true }).click();
     const buttons = await page.locator(".report-warning-actions>button:not(.report-warning-back)").evaluateAll(nodes =>
         nodes.map(node => ({ width: node.getBoundingClientRect().width, height: node.getBoundingClientRect().height })));

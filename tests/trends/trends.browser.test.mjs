@@ -598,7 +598,7 @@ test("reach, call-share and count bars use their chart scale while selected tool
     const { page } = await setupAllCharts(t, false, { records: measureRecords() });
     const data = await dates(page, "2026-08-01", "2026-08-01");
     assert.equal(data.totals.calls, 5); assert.equal(data.totals.interactions, 3);
-    await page.locator('.trends-panel[data-family="tools"] .trends-sizing button:first-child').click();
+    await page.locator('.trends-panel[data-family="tools"] .trends-sizing button[aria-label^="Maximize "]').click();
     const check = async (texts, widths) => {
         const rows = await inspectionBars(page);
         assert.deepEqual(rows.map(row => row.text), texts);
@@ -693,7 +693,7 @@ test("maximized prompt-size coverage follows the same originals as View evidence
 test("author, overlapping service/model, error, timing and calendar marks open only their supporting calls", { timeout: 60000 }, async t => {
     const { page } = await setupAllCharts(t, false, { records: measureRecords() });
     await dates(page, "2026-08-01", "2026-08-01");
-    await page.locator('.trends-panel[data-family="authors"] .trends-sizing button:first-child').click();
+    await page.locator('.trends-panel[data-family="authors"] .trends-sizing button[aria-label^="Maximize "]').click();
     const cases = [
         ["authors", "share", "Human prompts", [0, 1, 2], "33.3% (1)", 100 / 3],
         ["authors", "count", "Human prompts", [0, 1, 2], "1", 100],
@@ -736,13 +736,13 @@ test("author, overlapping service/model, error, timing and calendar marks open o
 test("Trends opens normally, keeps 30 daily points and connects exact selected evidence to the existing reader", { timeout: 45000 }, async t => {
     const { page, reads } = await setupAllCharts(t);
     await expect(page.locator(".trends-panel")).toHaveCount(9);
-    await expect(page.locator(".trends-panel .trends-plot svg:visible")).toHaveCount(6);
+    await expect(page.locator(".trends-panel .trends-plot svg:visible")).toHaveCount(7);
     await expect(page.locator('[data-family=models] .trends-no-activity')).toContainText("No recorded response models");
     await expect(page.locator('[data-family=usage] .trends-no-activity')).toContainText("No token counts available");
     const data = await dates(page);
     assert.equal(data.days.length, 30);
     assert.equal(data.totals.calls, 60);
-    await page.locator('.trends-panel[data-family="tools"] .trends-sizing button:first-child').click();
+    await page.locator('.trends-panel[data-family="tools"] .trends-sizing button[aria-label^="Maximize "]').click();
     await expect(page.locator(".trends-panel[data-maximized=true] .trends-heading h2")).toHaveText("Tool usage");
     const marks = page.locator(".trends-panel[data-maximized=true] .trends-plot [data-trend-mark]");
     await expect(marks).toHaveCount(60);
@@ -768,7 +768,7 @@ test("Trends opens normally, keeps 30 daily points and connects exact selected e
 test("series visibility does not rebase percentages, recreate controls or shift the chart at the page bottom", { timeout: 45000 }, async t => {
     const { page, reads } = await setupAllCharts(t);
     const value = await dates(page);
-    await page.locator('.trends-panel[data-family="services"] .trends-sizing button:first-child').click();
+    await page.locator('.trends-panel[data-family="services"] .trends-sizing button[aria-label^="Maximize "]').click();
     await selectMode(page, "share");
     await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
     const checkbox = page.getByRole("checkbox", { name: "Show Files", exact: true });
@@ -797,7 +797,7 @@ test("series visibility does not rebase percentages, recreate controls or shift 
 test("the eight simultaneous charts, daily activity and population filters work through ordinary controls", { timeout: 45000 }, async t => {
     const { page, reads } = await setupAllCharts(t);
     await dates(page);
-    await page.locator('.trends-panel[data-family=rhythm] .trends-sizing button:first-child').click();
+    await page.locator('.trends-panel[data-family=rhythm] .trends-sizing button[aria-label^="Maximize "]').click();
     await expect(page.locator(".trends-panel[data-family=rhythm] [data-trend-mark]")).toHaveCount(30);
     await page.locator(".trends-panel[data-family=rhythm] [data-trend-mark]").first().focus();
     await expect(page.locator("#trendsTooltip")).toContainText("calls");
@@ -843,7 +843,7 @@ test("the eight simultaneous charts, daily activity and population filters work 
 test("withdrawal clears held chart content and refuses late Trends publication", { timeout: 45000 }, async t => {
     const { page } = await setupAllCharts(t, true);
     await dates(page);
-    await page.locator('.trends-panel[data-family="tools"] .trends-sizing button:first-child').click();
+    await page.locator('.trends-panel[data-family="tools"] .trends-sizing button[aria-label^="Maximize "]').click();
     await page.locator(".trends-panel[data-maximized=true] .trends-plot [data-trend-mark]").first().focus();
     await expect(page.locator("#trendsTooltip")).toBeVisible();
     await page.evaluate(() => {
@@ -864,7 +864,7 @@ test("withdrawal clears held chart content and refuses late Trends publication",
 test("leaving a pending range read returns to the last accepted trend without a stuck loading state", { timeout: 45000 }, async t => {
     const { page } = await setupAllCharts(t, true);
     await dates(page);
-    await page.locator('.trends-panel[data-family="tools"] .trends-sizing button:first-child').click();
+    await page.locator('.trends-panel[data-family="tools"] .trends-sizing button[aria-label^="Maximize "]').click();
     await page.evaluate(() => window.trendsBoundary.hold());
     await openDatePicker(page, "trends", "Last 14 days");
     await page.waitForFunction(() => typeof window.trendsBoundary.release === "function");
@@ -935,7 +935,7 @@ async function pointerMark(page, index = 0) {
 test("real pointer inspection supplies specific values for every chart and never activates blank plot space", { timeout: 60000 }, async t => {
     const { page } = await setupAllCharts(t, false, { records: journeyRecords(), motion: "no-preference" });
     await dates(page);
-    await page.locator('.trends-panel[data-family="authors"] .trends-sizing button:first-child').click();
+    await page.locator('.trends-panel[data-family="authors"] .trends-sizing button[aria-label^="Maximize "]').click();
     const cases = [
         ["authors", /Calls in these interactions/], ["tools", /Additional calls/], ["services", /another service/],
         ["problems", /Failed tool calls/], ["timing", /calls? timed/], ["models", /Interactions without a verified model/], ["rhythm", /Interactions/],
@@ -975,7 +975,7 @@ test("real pointer inspection supplies specific values for every chart and never
 test("the left sidebar opens every peer and preserves Trends through collapse, expansion, drawer and reader transitions", { timeout: 90000 }, async t => {
     const { page } = await setupAllCharts(t, false, { records: journeyRecords(), motion: "no-preference" });
     await dates(page);
-    await page.locator('.trends-panel[data-family="tools"] .trends-sizing button:first-child').click();
+    await page.locator('.trends-panel[data-family="tools"] .trends-sizing button[aria-label^="Maximize "]').click();
     for (const mode of ["expanded", "collapsed", "drawer"]) {
         if (mode === "collapsed") { await page.locator("#navigationCollapse").click(); await settle(page); }
         if (mode === "drawer") { await page.setViewportSize({ width: 440, height: 900 }); await settle(page); }
@@ -1019,7 +1019,7 @@ test("the left sidebar opens every peer and preserves Trends through collapse, e
 test("series and measure changes stay stable in both themes and enlarged narrow text remains readable", { timeout: 60000 }, async t => {
     const { page } = await setupAllCharts(t, false, { records: journeyRecords() });
     await dates(page);
-    await page.locator('.trends-panel[data-family="services"] .trends-sizing button:first-child').click();
+    await page.locator('.trends-panel[data-family="services"] .trends-sizing button[aria-label^="Maximize "]').click();
     for (const theme of ["light", "dark"]) {
         await chooseTheme(page, theme);
         for (const width of [1440, 776, 440]) {
@@ -1060,7 +1060,7 @@ test("series and measure changes stay stable in both themes and enlarged narrow 
 test("enlarged chart text and long recorded model labels fit the working view", { timeout: 45000 }, async t => {
     const { page } = await setupAllCharts(t, false, { records: journeyRecords() });
     await dates(page);
-    await page.locator('.trends-panel[data-family="models"] .trends-sizing button:first-child').click();
+    await page.locator('.trends-panel[data-family="models"] .trends-sizing button[aria-label^="Maximize "]').click();
     await page.setViewportSize({ width: 440, height: 1000 });
     await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; }); await settle(page);
     await page.locator(".trends-panel[data-maximized=true] .trends-plot [data-trend-mark]").first().focus();
@@ -1087,7 +1087,7 @@ test("enlarged chart text and long recorded model labels fit the working view", 
 test("daily activity bars retain contrast and gap dates have no invented bars in either theme", { timeout: 45000 }, async t => {
     const { page } = await setupAllCharts(t, false, { records: journeyRecords() });
     await dates(page);
-    await page.locator('.trends-panel[data-family=rhythm] .trends-sizing button:first-child').click();
+    await page.locator('.trends-panel[data-family=rhythm] .trends-sizing button[aria-label^="Maximize "]').click();
     await selectMode(page, "count");
     for (const theme of ["light", "dark"]) {
         await chooseTheme(page, theme);
@@ -1110,7 +1110,7 @@ test("daily activity bars retain contrast and gap dates have no invented bars in
 test("sidebar glide keeps the Trends plot and legend vertically steady through collapse and expansion", { timeout: 45000 }, async t => {
     const { page } = await setupAllCharts(t, false, { records: journeyRecords(), motion: "no-preference" });
     await dates(page);
-    await page.locator('.trends-panel[data-family="tools"] .trends-sizing button:first-child').click();
+    await page.locator('.trends-panel[data-family="tools"] .trends-sizing button[aria-label^="Maximize "]').click();
     await page.evaluate(() => scrollTo(0, 0)); await settle(page);
     for (const phase of ["collapse", "expand"]) {
         await page.evaluate(() => {
@@ -1147,7 +1147,7 @@ test("touch selects exact line and calendar dates without depending on hover", {
     await page.getByRole("navigation", { name: "Trend measures" }).getByRole("button", { name: "Tool usage" }).tap();
     await page.getByRole("button", { name: "Lines", exact: true }).tap();
     await openAllCharts(page);
-    await page.locator('.trends-panel[data-family="tools"] .trends-sizing button:first-child').tap();
+    await page.locator('.trends-panel[data-family="tools"] .trends-sizing button[aria-label^="Maximize "]').tap();
     const mark = page.locator(".trends-panel[data-maximized=true] .trends-plot [data-trend-mark]").first();
     await expect(page.locator("#trendsPlot-tools svg")).toHaveAttribute("data-chart-type", "lines");
     await mark.scrollIntoViewIfNeeded(); await settle(page);
@@ -1165,7 +1165,7 @@ test("touch selects exact line and calendar dates without depending on hover", {
 test("unchanged parent renders do not remount a chart or dismiss its inspected value", { timeout: 45000 }, async t => {
     const { page, reads } = await setupAllCharts(t, true);
     await dates(page);
-    await page.locator('.trends-panel[data-family="tools"] .trends-sizing button:first-child').click();
+    await page.locator('.trends-panel[data-family="tools"] .trends-sizing button[aria-label^="Maximize "]').click();
     await settle(page);
     await page.locator(".trends-panel[data-maximized=true] .trends-plot [data-trend-mark]").first().focus();
     await expect(page.locator("#trendsTooltip")).toBeVisible();
@@ -1305,7 +1305,7 @@ test("chart-first entry retains period facts with empty Today and All charts pre
     await expect(page.locator(".trends-content:visible")).toHaveCount(9);
     assert.equal(reads.length, calls, "Sizing, measure and visibility changes are display-only");
     for (const id of ["authors", "rhythm", "services", "problems", "models", "timing"]) {
-        await page.locator(`[data-family="${id}"] .trends-sizing button:first-child`).click(); await settle(page);
+        await page.locator(`[data-family="${id}"] .trends-sizing button[aria-label^="Maximize "]`).click(); await settle(page);
         await assertDailyAxes(page, 30);
         await page.getByRole("button", { name: "Back to all charts", exact: true }).click();
     }
@@ -1379,8 +1379,10 @@ test("series identities scale beyond four tools and stay fixed across visibility
     await expect(page.locator(".trends-restrictions")).toContainText("Discovery / preparation");
     await page.getByRole("button", { name: "Clear filters", exact: true }).click();
     await expect(page.locator("#trendsView")).toHaveAttribute("aria-busy", "false");
-    for (const [from, to, count] of [["2026-10-29", "2026-11-04", 7], ["2026-11-11", "2026-11-12", 2], ["2026-11-12", "2026-11-12", 1]]) {
-        await dates(page, from, to); await settle(page); await assertDailyAxes(page, count);
+    // currentRecords() is anchored to today, so the custom ranges must be too.
+    const day = offset => new Date(Date.now() - offset * 86400000).toISOString().slice(0, 10);
+    for (const [from, to, count] of [[14, 8, 7], [1, 0, 2], [0, 0, 1]]) {
+        await dates(page, day(from), day(to)); await settle(page); await assertDailyAxes(page, count);
     }
 });
 
@@ -1517,7 +1519,7 @@ test("wide populated Trends stays readable through resizing, zoom, chart sizing 
 test("every overview chart exposes its measures without redundant subheaders", { timeout: 30000 }, async t => {
     const { page } = await setupAllCharts(t, false, { records: currentRecords(), viewport: { width: 1920, height: 1080 } });
     await settle(page);
-    await expect(page.locator(".trends-modes:visible")).toHaveCount(7);
+    await expect(page.locator(".trends-modes:visible")).toHaveCount(8);
     await expect(page.locator('[data-family=usage] .trends-modes')).toBeHidden();
     await expect(page.locator(".trends-unit:visible")).toHaveCount(0);
     await expect(page.locator('[data-family=rhythm] h2')).toHaveText("Tool calls");
@@ -1602,7 +1604,7 @@ test("all nine full-width widgets retain readable labels and measures across siz
             await panel.locator(`[data-trend-mode="${selected}"]`).click();
             await expect(panel.locator(`[data-trend-mode="${selected}"]`)).toHaveAttribute("aria-pressed", "true");
             await captureWidget(panel, `${orientation}-${id}-overview`);
-            await panel.locator(".trends-sizing button").first().click();
+            await panel.locator('.trends-sizing button[aria-label^="Maximize "]').click();
             await measure(panel, `${orientation}/maximized`);
             await captureWidget(panel, `${orientation}-${id}-maximized`);
             await panel.locator(`[data-trend-mode="${modes[0]}"]`).click();
@@ -1631,7 +1633,7 @@ test("sizing glyphs are centered in separated hover targets", { timeout: 45000 }
         assert.ok(Math.max(...heights) - Math.min(...heights) < 1, `${theme}/${width}: collapsed rows keep the same height`);
         for (const id of ["tools", "authors", "rhythm", "services", "problems", "models", "timing"]) {
             const panel = page.locator(`[data-family="${id}"]`);
-            const controls = panel.locator(".trends-sizing button");
+            const controls = panel.locator(".trends-sizing button:not(.chart-download)");
             for (const [index, control] of (await controls.all()).entries()) {
                 await control.hover();
                 const box = await control.evaluate(node => {
@@ -1725,7 +1727,7 @@ test("Trends controls open each chart's selected calls across preset and custom 
                 await expect(row.locator(".trends-legend-value")).toHaveText(value);
                 await control.check(); await expect(control).toBeChecked();
             }
-            const controls = panel.locator(".trends-sizing button");
+            const controls = panel.locator(".trends-sizing button:not(.chart-download)");
             const overviewPlot = panel.locator(".trends-plot");
             await overviewPlot.scrollIntoViewIfNeeded(); await settle(page);
             const overviewMarks = overviewPlot.locator("[data-trend-mark]");
@@ -1948,7 +1950,7 @@ test("touch and keyboard select every chart in place and preserve its point thro
         const selectedLabel = await mark.getAttribute("aria-label");
         await page.mouse.move(8, 8);
         await expect(plot.locator(".trends-mark-selection > *")).toHaveCount(1);
-        await panel.locator(".trends-sizing button").first().click();
+        await panel.locator('.trends-sizing button[aria-label^="Maximize "]').click();
         await expect(panel).toHaveAttribute("data-maximized", "true");
         await expect(plot.locator('[data-trend-mark][aria-pressed=true]')).toHaveAttribute("aria-label", selectedLabel);
         await page.getByRole("button", { name: "Back to all charts", exact: true }).click();
