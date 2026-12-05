@@ -348,9 +348,11 @@ body[data-reader-expanded]>main {visibility:hidden}
 #requestContent .reader-diagnostic summary {width:fit-content;min-height:44px;align-content:center;cursor:pointer;color:var(--accent);font:var(--type-small)/1.5 var(--font)}
 #requestContent .reader-diagnostic[open]>.reader-error-details {margin:2px 0 8px;padding-inline-start:12px;border-inline-start:1px solid var(--rule)}
 #requestContent .api-result-entry+.api-result-entry {margin-top:16px;padding-top:16px;border-top:1px solid var(--surface-divider)}
-#requestContent .api-result-entry {padding:10px 12px;min-width:0;border-radius:4px}
+#requestContent .api-result-entry {position:relative;padding:10px 12px;min-width:0;border-radius:4px}
 #requestContent .api-result-entry:focus-visible {outline:2px solid var(--focus);outline-offset:-2px}
 #requestContent .api-result-entry>.returned-call-parent {margin:0 0 6px}
+/* Focus inside an unselected entry names its call on the entry's top edge, so tabbing through entries never moves them. */
+#requestContent .api-result-entry:not([aria-current=true])>.returned-call-parent {position:absolute;inset-block-start:0;inset-inline-start:12px;max-width:calc(100% - 24px);margin:0;padding:0;translate:0 -50%;background:var(--paper);box-shadow:-4px 0 0 var(--paper),4px 0 0 var(--paper);line-height:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
 #requestContent .api-result-entry .action-service>.metadata-item {line-height:1.5}
 #requestContent .api-result-entry .action-service .metadata-tail {vertical-align:baseline}
 #requestContent .api-result-entry .recorded-result {padding:0;border:0;border-radius:0;background:none;box-shadow:none;font:var(--weight-regular) var(--type-body)/1.5 var(--font)}

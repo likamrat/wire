@@ -14,7 +14,7 @@ async function capture(page, name) {
     await page.screenshot({ path: path.join(proofs, `${name}.png`) });
 }
 
-async function setup(t) {
+async function setup(t, { laterBatch = false } = {}) {
     const record = fixture("geometry-batch");
     record.userPrompt.text = "Find the Cedar room and its review notes.";
     // The call failed and its returned entry 2 says why, so its row opens the reader on that entry (c3915d9fa).
@@ -23,6 +23,11 @@ async function setup(t) {
         toolSucceeded: false, reportedOutcome: "failed",
         apiResults: [{ index: 0, path: "/me/events", statusCode: 200 }, { index: 1, statusCode: 403 }],
     });
+    // A later call whose batch entry also lacks a path; the reader doesn't open on it.
+    if (laterBatch) record.toolCalls.push({ ...record.toolCalls[0], toolCallId: "test-call-geometry-later", startEventId: "test-start-geometry-later",
+        startedAt: "2026-11-12T14:01:00Z", requestArgs: { entityUrls: ["/me/drive/root", "/me/drive/recent"] },
+        toolSucceeded: true, reportedOutcome: "succeeded",
+        apiResults: [{ index: 0, path: "/me/drive/root", statusCode: 200 }, { index: 1, statusCode: 200 }] });
     let removeFixture;
     const { context } = await privateFixture({ after: fn => { removeFixture = fn; } }, [record]);
     const runtime = await startServer(context, createExportController(context), { port: 0, frontend: "react", collector: { timers: false } });
@@ -248,5 +253,49 @@ test("hover, held press, keyboard and touch leave the info hit area unpainted an
         }
         await entry.getByText("Returned target", { exact: true }).tap(); await expect(page.getByRole("tooltip")).toBeHidden();
         assert.equal(await entry.innerText(), content);
+    }
+});
+
+test("focusing help in an entry the reader didn't open on names its call without moving the entry", async t => {
+    const page = await setup(t, { laterBatch: true });
+    const later = page.locator('#requestContent [data-tool-call-id="test-call-geometry-later"]');
+    async function openLater() {
+        await page.locator("#activityList .card-glance-open").press("Enter");
+        await expect(later).toHaveCount(1);
+        const toggle = later.locator(".reader-call-toggle");
+        if (await toggle.count() && await toggle.getAttribute("aria-expanded") !== "true") await toggle.click();
+        const facts = later.locator(".reader-returned-facts:not([open]) > summary");
+        if (await facts.count()) await facts.click();
+    }
+    const entry = later.locator(".api-result-entry").filter({ has: page.getByRole("button", { name: "About batch target", exact: true }) });
+    const help = entry.getByRole("button", { name: "About batch target", exact: true });
+    const parent = entry.locator(".returned-call-parent");
+    const layout = () => entry.evaluate(node => {
+        const box = node.getBoundingClientRect(), offset = child => Math.round(child.getBoundingClientRect().top - box.top);
+        return { height: Math.round(box.height), content: [...node.children].filter(child => !child.matches(".returned-call-parent")).map(offset),
+            help: offset(node.querySelector("button")), next: node.nextElementSibling ? offset(node.nextElementSibling) : null };
+    });
+    for (const theme of ["light", "dark"]) for (const [width, scale] of [[1200, 1], [375, 1], [375, 2]]) {
+        // Set the theme before re-entering the modal reader on small screens.
+        if (await page.locator("#closeContextSidebar").isVisible()) await page.locator("#closeContextSidebar").click();
+        await resize(page, width, scale); await chooseTheme(page, theme); await openLater();
+        await expect(entry).not.toHaveAttribute("aria-current", "true");
+        await page.locator("#contextSidebarTitle").evaluate(node => { node.tabIndex = -1; node.focus(); });
+        await help.scrollIntoViewIfNeeded();
+        await expect(parent).toBeHidden();
+        const before = await layout();
+        await help.focus(); await page.keyboard.press("Shift+Tab"); await page.keyboard.press("Tab");
+        await expect(help).toBeFocused();
+        await expect(parent).toBeVisible();
+        await expect(parent).toHaveText("Call #2 · workiq-fetch · Tool completed");
+        assert.deepEqual(await layout(), before, `${theme} ${width}px x${scale}: focus must not move the entry or its content`);
+        const cue = await parent.evaluate(node => {
+            const owner = node.closest(".api-result-entry").getBoundingClientRect(), box = node.getBoundingClientRect();
+            const first = [...node.parentElement.children].find(child => child !== node).getBoundingClientRect();
+            return { inside: box.left >= owner.left && box.right <= owner.right, clear: box.bottom <= first.top, inset: box.left - owner.left };
+        });
+        assert.ok(cue.inside && cue.clear && cue.inset >= 10, JSON.stringify(cue));
+        assert.equal(await help.evaluate(node => getComputedStyle(node).outlineStyle), "solid", "Keyboard focus stays visible");
+        await capture(page, `later-entry-focus-${theme}-${width}-${scale}`);
     }
 });
