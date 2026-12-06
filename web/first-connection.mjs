@@ -45,9 +45,13 @@ export function mountFirstConnection({ api, ux, reviewSource, collectionStatus }
     const $ = id => document.getElementById(id);
     const dialog = $("firstConnectionWelcome"), panel = $("firstConnection");
     const preferenceKey = "workiq-evidence.connection-welcome.v1";
-    let dismissed = false, presented = false, storageWarning = "", canReview = false;
+    let dismissed = false, presented = false, storageWarning = "", canReview = false, userStarted = false;
     let publication = null, lastTitle = "", lastMessage = "";
     $("closeFirstConnection").append(ux.icon("close"));
+    // On a slow start the welcome can become ready after the user has begun; it must not take their focus then.
+    for (const type of ["pointerdown", "keydown", "wheel", "touchstart"]) window.addEventListener(type, event => {
+        if (event.isTrusted && !dialog.contains(event.target)) userStarted = true;
+    }, { capture: true, passive: true });
     function current() {
         return publication !== null && api.isCurrent(publication) === true;
     }
@@ -179,7 +183,7 @@ export function mountFirstConnection({ api, ux, reviewSource, collectionStatus }
             $("firstConnectionStorageNotice").textContent = storageWarning;
             $("firstConnectionStorageNotice").hidden = !storageWarning;
             if (approved || !canReview || !allowWelcome) close();
-            else if (!dismissed && !presented && !document.querySelector("dialog[open]")) {
+            else if (!dismissed && !presented && !userStarted && !document.querySelector("dialog[open]")) {
                 presented = true;
                 ux.hideTooltip();
                 if (current()) dialog.showModal();

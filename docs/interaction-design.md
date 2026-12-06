@@ -1138,6 +1138,9 @@ report.
 
 A fresh Copilot-only instance offers a short welcome after access, source status
 and retained activity are known. Initial focus goes to the welcome heading.
+If the person has already started pressing, typing or scrolling before then, the
+welcome stays closed for that visit so it doesn't take their focus; the **Not
+connected** prompt offers the same action.
 Tabbing to an action outlines the visible button, not its larger hit area.
 
 - **Review and connect** opens **Settings > Sources** with the suggested source

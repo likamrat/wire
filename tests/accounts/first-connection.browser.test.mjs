@@ -1423,6 +1423,31 @@ test("fresh enforced entry dismisses once and reaches real retained activity thr
     await expect(page.locator("#firstConnection")).toBeHidden();
 });
 
+test("a welcome that becomes ready after the user has started doesn't take their focus", { timeout: 30000 }, async t => {
+    const { page, runtime, mutations } = await setup(t);
+    const release = Promise.withResolvers(), held = Promise.withResolvers();
+    t.after(() => release.resolve());
+    // A slow machine is still reading the first snapshot while the user starts using the page.
+    await page.route("**/api/snapshot", async route => { held.resolve(); await release.promise; await route.continue(); }, { times: 1 });
+    await page.goto(runtime.url);
+    await held.promise;
+    await expect(page.locator("#firstConnectionWelcome")).toBeHidden();
+    await page.keyboard.press("Tab");
+    const focused = await page.evaluate(() => { document.activeElement.dataset.userFocus = ""; return document.activeElement !== document.body; });
+    assert.ok(focused, "The user reached a control");
+    release.resolve();
+    await ready(page);
+    await expect(page.locator("#firstConnectionTitle")).toHaveText("Not connected");
+    await expect(page.locator("#firstConnectionReview")).toBeEnabled();
+    await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 300)));
+    await expect(page.locator("#firstConnectionWelcome")).toBeHidden();
+    await expect(page.locator("[data-user-focus]")).toBeFocused();
+    // Not a dismissal: a later visit still offers the welcome.
+    await page.reload(); await ready(page);
+    await expect(page.locator("#firstConnectionWelcome")).toHaveAttribute("open", "");
+    assert.equal(mutations.length, 0);
+});
+
 test("footer Help opens the one help destination without collecting and returns focus on Back", async t => {
     const { page, runtime, mutations } = await setup(t);
     await page.goto(runtime.url); await ready(page);
