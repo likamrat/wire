@@ -84,7 +84,7 @@ test("partially overlapping request aliases do not double-count matching timelin
     second.toolCalls.unshift(structuredClone(first.toolCalls[0]));
     second.userPrompt.text = "Synthetic overlapping request";
     const { context, url } = await setup(t, [first, second]), page = await context.newPage();
-    await page.goto(url + "#activity?scope=all"); await ready(page);
+    await page.goto(url + "?scope=all"); await ready(page);
     assert.match(await page.locator("#viewingContext").innerText(), /2 Work IQ tool calls/);
     const card = page.locator("#activityList .request-row").filter({ hasText: "Synthetic overlapping request" });
     // The row opens the whole interaction; the reader says how many of its calls this view counts and marks the other.
@@ -99,7 +99,7 @@ test("partially overlapping request aliases do not double-count matching timelin
 
 test("late filters and inconsistent revisions cannot relabel accepted counts", async t => {
     const { context, url } = await setup(t), page = await context.newPage();
-    await page.goto(url + "#activity"); await ready(page);
+    await page.goto(url); await ready(page);
     let release, intercepted;
     const pending = new Promise(resolve => { intercepted = resolve; });
     await page.route("**/api/snapshot", async route => {
@@ -130,7 +130,7 @@ test("late filters and inconsistent revisions cannot relabel accepted counts", a
 
 test("refreshing with a malformed retained row cannot publish a broken or empty view", async t => {
     const { context, url } = await setup(t), page = await context.newPage();
-    await page.goto(url + "#activity?result=failure"); await ready(page);
+    await page.goto(url + "?result=failure"); await ready(page);
     const summary = page.locator("#activityListSummary"), before = await summary.innerText();
     await page.route("**/api/snapshot", async route => {
         const response = await route.fetch(), snapshot = await response.json();

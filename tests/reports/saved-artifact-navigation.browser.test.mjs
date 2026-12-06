@@ -30,7 +30,7 @@ for (const exit of ["route", "pagehide"]) test(`saved-artifact receipt read rele
     await reading;
     assert.equal(await page.locator(":modal").count(), 1);
     if (exit === "route") {
-        await page.evaluate(() => { location.hash = "#activity"; });
+        await page.evaluate(() => { location.hash = "#analyze"; });
         await page.locator("#activityView").waitFor({ state: "visible" });
     } else await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true })));
     assert.equal(await page.locator(":modal").count(), 0, "Navigation must release the pending-read modal");

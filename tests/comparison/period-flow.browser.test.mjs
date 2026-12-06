@@ -67,7 +67,7 @@ test("all retained dates labels the actual evidence, not the last collector wind
 
 test("a restored date route without a range label is custom, never all retained dates", async t => {
     const { page, runtime } = await setup(t);
-    await page.goto(runtime.url + "#home?from=2026-09-01&to=2026-10-05"); await ready(page);
+    await page.goto(runtime.url + "?from=2026-09-01&to=2026-10-05"); await ready(page);
     assert.equal(await page.locator("#activityCount").innerText(), "2");
     assert.equal(await page.locator("#dateFilter").inputValue(), "custom");
     await selectActivityOption(page,"dateFilter","custom");

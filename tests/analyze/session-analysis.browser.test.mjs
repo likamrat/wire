@@ -47,7 +47,7 @@ async function setup(t) {
     page.on("pageerror", e => errors.push(e.message));
     page.on("request", r => { if (r.method() === "POST") posts.push(new URL(r.url()).pathname); });
     registered = true;
-    await page.goto(runtime.url + "#activity"); await ready(page);
+    await page.goto(runtime.url); await ready(page);
     assert.equal(await page.locator("#collectionForm").isVisible(), false);
     return { page, context, runtime, source, posts };
 }
@@ -88,18 +88,18 @@ test("scope, history gaps, code-only and unavailable summaries never manufacture
         { sessionId: "code-session", name: "Code-only notes", eligible: true, scanned: true },
     ];
     await replaceEvidence(context, () => ({ records: [...source, code], importCoverage: { dynamic: {}, counts: {}, roster } }));
-    await page.goto(runtime.url + "#activity"); await ready(page);
+    await page.goto(runtime.url); await ready(page);
     await page.goto(runtime.url + "#analyze?session=missing-session"); await ready(page);
     await openAnalyzeFilters(page);
     await expect(page.locator(".session-coverage")).toHaveText(/Saved history is unavailable/);
     assert.equal(await page.locator("#sessionAnalysis a.result-link").count(), 0);
     assert.equal(await page.locator("#sessionAnalysis").getByRole("link", { name: "Review collection status", exact: true }).count(), 1);
-    await page.goto(runtime.url + "#activity?session=code-session"); await ready(page);
+    await page.goto(runtime.url + "?session=code-session"); await ready(page);
     await openAnalyzeFilters(page);
     await page.getByRole("link", { name: "Inspect Graph code references", exact: true }).click(); await ready(page);
     assert.match(await page.locator("#sessionAnalysis").innerText(), /Execution not observed/);
     assert.equal(await page.locator("#sessionAnalysis a.result-link").count(), 0);
-    await page.goto(runtime.url + "#activity?session=session-a"); await ready(page);
+    await page.goto(runtime.url + "?session=session-a"); await ready(page);
     await openAnalyzeFilters(page);
     await expect(page.locator(".session-coverage")).toHaveText(/Partial history/);
     await closeAnalyzeFilters(page);

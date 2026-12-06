@@ -109,7 +109,7 @@ test("actual source renewal is explicit, cleans prior optional evidence and leav
         assert.deepEqual((await loadBoardState(context)).personalEvaluation.consent, originalGrant, label);
         assert.equal(calls.filter(call => call.path.endsWith("/consent/set")).length, 1, label);
     }
-    await page.goto(runtime.url + "#home?range=7&service=Mail&result=success"); await ready(page);
+    await page.goto(runtime.url + "?range=7&service=Mail&result=success"); await ready(page);
     await unchangedGrant("Ordinary view filters are not capture scope.");
     await navigateSettings(page, "regional");
     await selectActivityOption(page, "displayTimeZone", "UTC"); await ready(page);

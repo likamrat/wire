@@ -38,7 +38,7 @@ test("Human prompt uses a distinctive shared accent on real light/dark list and 
     const ownId = app.cases.ownMail.scenarioId;
     for (const theme of ["light", "dark"]) for (const width of [1200, 375]) {
         await page.setViewportSize({ width, height: 1100 });
-        await page.goto(app.runtime.url + "#activity"); await ready(page); await chooseTheme(page, theme); await openActivitySessions(page);
+        await page.goto(app.runtime.url); await ready(page); await chooseTheme(page, theme); await openActivitySessions(page);
         const group = page.locator("#activityList");
         const ownRow = group.locator(`.request-row[data-view-key="request:${ownId}"]`);
         for (const state of ["default", "hover", "focus"]) {

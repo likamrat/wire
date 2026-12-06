@@ -86,7 +86,7 @@ test("normal route focus must not paint a full-width black box around the page h
 
 test("pointer, keyboard and Skip to content keep an intentional current-page destination", async t => {
     const { page, url } = await setup(t);
-    await page.goto(url + "#home");
+    await page.goto(url);
     await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
     await navigateMain(page, "collection-status");
     await expect(page.locator("#pageTitle")).toBeFocused();
@@ -138,7 +138,7 @@ test("pointer, keyboard and Skip to content keep an intentional current-page des
 test("shared page and section headings retain readable keyboard focus across routes and enlarged layouts", { timeout: 60000 }, async t => {
     const { page, url } = await setup(t), measured = [];
     const routes = ["", "reports", "reports?task=library", "settings?section=connection", "settings?section=themes", "settings?section=regional", "settings?section=privacy", "collection-status"];
-    await page.goto(url + "#home");
+    await page.goto(url);
     await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
     for (const [theme, width, size] of [["light", 1614, 100], ["dark", 375, 200]]) {
         await chooseTheme(page, theme);

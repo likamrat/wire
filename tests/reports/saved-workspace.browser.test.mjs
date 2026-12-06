@@ -275,7 +275,7 @@ test("pending downloads belong to their inspector, failed HTML offers verified a
     await page.locator("#savedReportReader").getByRole("button", { name: "Download", exact: true }).click();
     assert.equal((await download).suggestedFilename(), "product-report.json");
     await writeFile(a.files["product-report.html"], bytes);
-    await page.goto(runtime.url + "#report?bundle=" + a.bundleId);
+    await page.goto(runtime.url + "reports?task=create&bundle=" + a.bundleId);
     await expect(page.locator("#savedReportReader iframe")).toBeVisible();
     assert.equal(await page.locator("#reportCreatePanel").isVisible(), false);
     await updateBoardState(context, state => { state.exports = state.exports.filter(item => item.bundleId !== a.bundleId); });

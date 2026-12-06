@@ -201,11 +201,9 @@ test("shared filters preserve exact service cohorts, drafts, history, report mem
     assert.equal(recordFor(app.cases.unverified.content).length, 1);
     assert.equal(recordFor(app.cases.ownMail.content)[0].toolCalls.length, 2);
 
-    for (const alias of ["home", "overview", "activity", "calls"]) {
-        await page.goto(app.runtime.url + `#${alias}?services=Files&tool=workiq-fetch`); await ready(page);
-        exact(`${alias} direct link is strict by default`, ["otherAgent", "multiFiles", "failedFiles", "partialFiles"]);
-    }
-    await page.goto(app.runtime.url + "#home?service=Files"); await ready(page);
+    await page.goto(app.runtime.url + "?services=Files&tool=workiq-fetch"); await ready(page);
+    exact("A direct link is strict by default", ["otherAgent", "multiFiles", "failedFiles", "partialFiles"]);
+    await page.goto(app.runtime.url + "?service=Files"); await ready(page);
     assert.equal(snapshot.analytics.rows.some(row => row.toolCallId === app.cases.multiFiles.callIds[0]), false, "Legacy service parameter stays exclusive category-v3");
     assert.ok(snapshot.analytics.rows.every(row => row.workload === "Files"));
     assert.equal(requests.at(-1).filters.services, undefined);
@@ -213,7 +211,7 @@ test("shared filters preserve exact service cohorts, drafts, history, report mem
     exact("Existing Discovery category remains preparation", ["schema"]);
     await choose("layerFilter", "reported-api");
     assert.equal(requests.at(-1).filters.workloads, undefined, "Existing layer invalidation removes tool-only Discovery");
-    await page.goto(app.runtime.url + "#home?services=Files&layer=reported-api"); await ready(page);
+    await page.goto(app.runtime.url + "?services=Files&layer=reported-api"); await ready(page);
     assert.equal(snapshot.analytics.rows.some(row => row.toolCallId === app.cases.multiFiles.callIds[0]), false, "Unattributed returned results never inherit multi-target parent services");
     await choose("layerFilter", "code-reference");
     assert.equal(await page.locator("#outcomeFilter-control").isDisabled(), true);

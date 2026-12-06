@@ -341,7 +341,7 @@ test("Refresh checks grounded metadata174 and retains its view on genuinely inco
     const app = await fixture(t, true, false, {}, true), { page } = app;
     const source = await app.source([event("user.message", { content: "Invented metadata174 request" }), call("compatible"), complete("compatible")]);
     const configFile = path.join(app.context.dataDir, "collector", "config.json"), configBefore = await readFile(configFile);
-    await page.goto(app.runtime().url + "#activity"); await ready(page);
+    await page.goto(app.runtime().url); await ready(page);
     assert.match(await page.locator("#activityView").innerText(), /No collected activity yet/);
     await app.check();
     assert.equal(await page.locator("#freshActivity").getAttribute("data-phase"), "complete");

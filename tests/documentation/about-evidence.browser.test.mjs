@@ -88,7 +88,7 @@ test("Analyze shows current counts without a scope accordion or an empty warning
 
 test("Collection status holds distinct scope/check/scan meanings, canonical counts and unchanged source notes", { timeout: 30000 }, async t => {
     const { page, url, current } = await setup(t);
-    await page.goto(url + "#home?range=custom&from=2026-09-30&to=2026-09-30"); await ready(page);
+    await page.goto(url + "#analyze?range=custom&from=2026-09-30&to=2026-09-30"); await ready(page);
     const c = current().coverage;
     assert.match(await page.locator("#coverageBody").innerText(), new RegExp(`${c.scenarioCount} interaction.*${c.sessionCount} Copilot chat.*${c.projectCount} project`));
     assert.equal(c.sessionCount, 1, "Metadata-only and date-excluded chats are not evidence-bearing counts");
@@ -138,11 +138,11 @@ test("unknown, empty and code-only evidence stay distinct, including a pending t
         { id: "about-code-start", type: "tool.execution_start", timestamp: "2026-09-30T00:01:00Z", data: { toolName: "powershell", toolCallId: "about-code-call", arguments: { command: "git diff # https://graph.microsoft.com/v1.0/me/messages" } } },
     ], { sessionId: "about-code-chat" }).scenarios;
     const { page, url, current, holdUtc } = await setup(t, code, { ...coverage, graphHistory: null });
-    await page.goto(url + "#home?layer=code-reference"); await ready(page);
+    await page.goto(url + "#analyze?layer=code-reference"); await ready(page);
     assert.equal(current().totals.count, 1);
     assert.equal(current().coverage.sessionCount, 1);
     assert.match(await page.locator("#activityCoverageGap").innerText(), /coverage is unknown/i);
-    await page.goto(url + "#home?layer=direct-request"); await ready(page);
+    await page.goto(url + "#analyze?layer=direct-request"); await ready(page);
     assert.equal(current().totals.count, 0);
     assert.match(await page.locator("#coverageBody").innerText(), /0 interactions from 0 Copilot chats/);
     const release = holdUtc();

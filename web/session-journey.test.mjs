@@ -17,13 +17,11 @@ test("Analyze aliases keep the exact filter, private query and paging state", ()
     const journey = createSessionJourney();
     const scope = { services: "Files", includeMissingService: false, authors: "user", result: "failure",
         session: "invented-chat", page: "2", search: "private phrase", localSearch: { settingsSearch: "display" } };
-    for (const view of ["analyze", "home", "overview", "activity"]) {
+    for (const view of ["analyze", "home", "activity"]) {
         assert.deepEqual(journey.canonical({ ...scope, view }), { ...scope, view: "analyze" });
     }
     const { page, ...withoutCallPage } = scope;
-    for (const legacy of [{ view: "calls" }, { view: "analyze", mode: "calls", callSort: "fastest" }]) {
-        assert.deepEqual(journey.canonical({ ...scope, ...legacy }), { ...withoutCallPage, view: "analyze" });
-    }
+    assert.deepEqual(journey.canonical({ ...scope, view: "analyze", mode: "calls", callSort: "fastest" }), { ...withoutCallPage, view: "analyze" });
     assert.deepEqual(journey.canonical({ ...scope, view: "request", request: "invented-request" }),
         { ...scope, view: "request", request: "invented-request" });
 });

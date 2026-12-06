@@ -90,14 +90,12 @@ test("Results pages independent interactions from the same chat and restores the
     await page.locator("#closeContextSidebar").click(); await expect(open).toBeFocused();
 });
 
-test("legacy entries preserve their filter scope; the exact call and report retain different populations", async t => {
+test("a direct link preserves its filter scope; the exact call and report retain different populations", async t => {
     const app = await setup(t), { page, runtime } = app;
-    for (const alias of ["home", "overview", "activity", "calls"]) {
-        await page.goto(runtime.url + `#${alias}?services=Files&includeMissingService=false&authors=user`); await ready(page);
-        assert.equal(new URL(page.url()).pathname, "/"); assert.equal(new URL(page.url()).hash, "");
-        await expect(page.locator("#activityCount")).toHaveText("5");
-        await expect(page.locator("#serviceFocusScope")).toContainText("Files only");
-    }
+    await page.goto(runtime.url + "?services=Files&includeMissingService=false&authors=user"); await ready(page);
+    assert.equal(new URL(page.url()).pathname, "/"); assert.equal(new URL(page.url()).hash, "");
+    await expect(page.locator("#activityCount")).toHaveText("5");
+    await expect(page.locator("#serviceFocusScope")).toContainText("Files only");
     await openAnalyzeFilters(page);
     await page.locator("#resetView").click(); await ready(page); await closeAnalyzeFilters(page);
     await selectActivityOption(page, "toolFilter", "workiq-ask"); await ready(page); await closeAnalyzeFilters(page);

@@ -159,7 +159,7 @@ test("matching result navigation keeps exact paths, selected scope and native fo
     record.toolCalls[0].toolSucceeded = false;
     record.toolCalls[0].apiResults = [{ index: 0, statusCode: 403 }];
     const { page, url } = await setup(t, [record]);
-    await page.goto(url + "#activity?session=test-session&result=failure"); await ready(page);
+    await page.goto(url + "?session=test-session&result=failure"); await ready(page);
     const link = page.locator('#activityList article[data-view-key="request:matching"]').getByRole("link", { name: /^Open interaction: .*\. Opens on its failed call$/ });
     await link.press("Enter"); await ready(page);
     const call = page.locator(`[data-tool-call-id="${record.toolCalls[0].toolCallId}"]`);

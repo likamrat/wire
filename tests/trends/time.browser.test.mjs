@@ -93,7 +93,7 @@ test("browser zone beats UTC server; local buckets, tooltips, inputs, activity t
     for (const zone of ["UTC", "America/Los_Angeles", "Asia/Kathmandu"]) {
         const page = await browser.newPage({ timezoneId: zone, locale: "en-GB", viewport: { width: 1200, height: 950 }, reducedMotion: "reduce" });
         const { requests, errors } = observe(page);
-        await page.goto(runtime.url + "#home?bucket=day"); await ready(page);
+        await page.goto(runtime.url + "?bucket=day"); await ready(page);
         const input = requests.find(r => r.path === "/api/snapshot").input;
         assert.equal(input.timeContext.timeZone, time.zone(zone));
         assert.equal(input.timeContext.locale, "en-GB");
@@ -243,7 +243,7 @@ test("local time bucket drilldown preserves the source-session slice and its exa
     const { browser, runtime } = await setup(t, undefined, source);
     const page = await browser.newPage({ timezoneId: "America/Los_Angeles", locale: "en-US" });
     const { requests, errors } = observe(page);
-    await page.goto(runtime.url + "#home?bucket=day&session=first-session&range=custom&from=2026-03-08&to=2026-03-08");
+    await page.goto(runtime.url + "?bucket=day&session=first-session&range=custom&from=2026-03-08&to=2026-03-08");
     await ready(page);
     assert.equal(await page.locator("#activityCount").innerText(), "2");
     await page.locator(".time-column").press("Enter"); await ready(page);

@@ -138,7 +138,7 @@ test("filter menus contain exact choices, not explanatory paragraphs or hover po
 
 test("Evidence-layer names explain the selected unit and exploration commits only on Enter", { timeout: 25000 }, async () => setup(async ({ context, origin, requests }) => {
     const page = await context.newPage();
-    await page.goto(origin + "/#activity"); await ready(page);
+    await page.goto(origin + "/"); await ready(page);
     await openMoreFilters(page);
     assert.equal(await page.locator('label[for="layerFilter-control"]').innerText(), "Evidence layer");
     assert.equal(await page.locator("#filters .ux-help").count(), 0);
@@ -168,7 +168,7 @@ test("full option identities wrap rather than clip in both themes, narrow widths
     for (const [theme, width, scale] of [["light", 1200, 1], ["dark", 375, 2]]) {
         await page.setViewportSize({ width, height: 1000 });
         await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
-        await page.goto(origin + "/#activity"); await ready(page);
+        await page.goto(origin + "/"); await ready(page);
         await chooseTheme(page, theme);
         await page.evaluate(scale => document.documentElement.style.fontSize = `${scale * 100}%`, scale);
         await openMoreFilters(page);

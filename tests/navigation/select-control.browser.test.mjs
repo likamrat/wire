@@ -390,7 +390,7 @@ test("Activity uses an actual rounded popup and proportionate closed control in 
     for (const theme of ["light", "dark"]) for (const width of [375, 820, 1200]) {
         const page = await context.newPage();
         await page.setViewportSize({ width, height: 1000 });
-        await page.goto(origin + "/#activity");
+        await page.goto(origin + "/");
         await ready(page);
         await chooseTheme(page, theme);
         await openFields(page);
@@ -472,7 +472,7 @@ test("open popup flips and repositions on window/visual viewport changes without
 
 test("touch choices omit legacy explanatory paragraphs and preserve native form state", { timeout: 30000 }, async () => setup(async ({ context, origin }) => {
     const page = await context.newPage();
-    await page.goto(origin + "/#activity"); await ready(page);
+    await page.goto(origin + "/"); await ready(page);
     const description = "Recorded Work IQ tool attempts; a successful tool result does not prove the whole task was correct.";
     await openFields(page);
     await page.locator('#layerFilter option[value=tool]').evaluate((node, text) => node.dataset.description = text, description);
@@ -526,7 +526,7 @@ test("single-choice filters retain their native values and dispatch each actual 
 
 test("keyboard exploration, typeahead, Escape, Tab, labels and outside dismissal do not replay changes", { timeout: 30000 }, async () => setup(async ({ context, origin, requests }) => {
     const page = await context.newPage();
-    await page.goto(origin + "/#activity"); await ready(page);
+    await page.goto(origin + "/"); await ready(page);
     await openFields(page);
     const trigger = page.getByRole("combobox", { name: "Evidence layer", exact: true });
     const count = requests.length;

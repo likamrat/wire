@@ -16,7 +16,7 @@ function deferred() {
     const promise = new Promise(done => { resolve = done; });
     return { promise, resolve };
 }
-async function setup(t, { width = 1200, scale = 1, route = "#activity?page=2", savedReports = 0 } = {}) {
+async function setup(t, { width = 1200, scale = 1, route = "?page=2", savedReports = 0 } = {}) {
     const records = Array.from({ length: 26 }, (_, chat) => Array.from({ length: chat === 0 ? 13 : 1 }, (_, request) => {
         const row = fixture(`navigation-${chat}-${request}`);
         row.sourceSessionId = `navigation-chat-${chat}`;
@@ -179,7 +179,7 @@ for (const failed of [false, true]) test(`paging during a held ${failed ? "faile
 });
 
 for (const scale of [1, 2]) test(`narrow outer pagination keeps its section and first-page keyboard action at ${scale * 100}% text`, async t => {
-    const { page } = await setup(t, { width: 375, scale, route: "#activity?page=1" });
+    const { page } = await setup(t, { width: 375, scale, route: "?page=1" });
     const pager = page.locator("#activityPager");
     await positionSection(page, "#activityPager");
     await startTrace(page, "#activityPager");

@@ -58,14 +58,14 @@ export function createSessionJourney() {
             const { trendEntry, trendSection, trendMeasure, trendPeriod, trendFrom, trendTo, trendUnavailable, ...rest } = route;
             route = rest;
         }
-        const overview = ["analyze", "home", "overview", "activity", "calls"].includes(route.view);
+        const overview = ["analyze", "home", "activity"].includes(route.view);
         if (!overview && route.view !== "request") {
             const { compare, aFrom, aTo, bFrom, bTo, comparisonView, comparisonFocus, ...peer } = route;
             return peer;
         }
         const { mode, callSort, ...next } = route;
         // A legacy call-page offset is not an interaction-page offset.
-        if (route.view === "calls" || mode === "calls" || callSort !== undefined) delete next.page;
+        if (mode === "calls" || callSort !== undefined) delete next.page;
         return overview ? { ...next, view: "analyze" } : next;
     }
     function open(route, sessionId, result) {

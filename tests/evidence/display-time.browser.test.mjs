@@ -48,7 +48,7 @@ async function setup(t, init, sourceRecords = records) {
     page.on("request", r => { if (r.url().includes("/api/")) requests.push({ path: new URL(r.url()).pathname, input: r.postDataJSON() }); });
     page.on("pageerror", e => errors.push(e.message));
     registered = true;
-    await page.goto(runtime.url + "#home?bucket=day");
+    await page.goto(runtime.url + "?bucket=day");
     await ready(page);
     return { page, profile, runtime, context, requests, before };
 }
@@ -102,7 +102,7 @@ test("display preference governs calendar data, reset, reload, navigation and ne
     await selectZone(page, "");
     assert.equal(lastSnapshot(requests).timeContext.timeZone, "America/Los_Angeles");
     assert.equal(await page.evaluate(key => localStorage.getItem(key), key), null, "Reset removes override");
-    await page.goto(runtime.url + "#home?bucket=day&range=custom&from=2026-03-07&to=2026-03-07"); await ready(page);
+    await page.goto(runtime.url + "?bucket=day&range=custom&from=2026-03-07&to=2026-03-07"); await ready(page);
     assert.equal(await page.locator("#activityCount").innerText(), "1");
     await selectZone(page, "UTC");
     await navigateMain(page, "home"); await ready(page);
@@ -123,7 +123,7 @@ test("explicit zones govern day, week and month totals across the repeated fall-
     for (const zone of ["UTC", "America/Los_Angeles", time.zone("Asia/Kolkata")]) {
         await selectZone(page, zone);
         for (const bucket of ["day", "week", "month"]) {
-            await page.goto(runtime.url + `#home?bucket=${bucket}&range=custom&from=2026-11-01&to=2026-11-01`);
+            await page.goto(runtime.url + `?bucket=${bucket}&range=custom&from=2026-11-01&to=2026-11-01`);
             await ready(page);
             const config = lastSnapshot(requests), expected = buildActivityAnalytics(fall, config);
             assert.equal(config.timeContext.timeZone, zone);

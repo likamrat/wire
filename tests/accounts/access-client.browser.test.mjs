@@ -263,7 +263,7 @@ test("actual enforced bootstrap watches a false seed without any private request
 
 test("idle revocation erases private activity and fresh access resolves the canonical route with a new request", async t => {
     const { page, requests, command, url } = await setup(t, { signedIn: true });
-    await page.goto(url + "#activity?scope=all");
+    await page.goto(url + "?scope=all");
     await expect(page.locator("#workspace")).toBeVisible();
     await expect(page.locator("#activityList")).toContainText("SYNTHETIC_PRIVATE_PROMPT");
     const before = requests.filter(path => path === "/api/snapshot").length;

@@ -47,7 +47,7 @@ async function setup(t) {
     page.on("pageerror", error => errors.push(error.message));
     page.on("request", request => requests.push({ url: request.url(), method: request.method() }));
     registered = true;
-    await page.goto(runtime.url + "#home?" + slice);
+    await page.goto(runtime.url + "?" + slice);
     await ready(page);
     return { page, runtime };
 }

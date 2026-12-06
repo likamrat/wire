@@ -64,7 +64,7 @@ test("legacy Calls opens Analyze with its scope but without the old call sort or
     record.toolCalls[1].durationMs = 7;
     record.graphActivities = []; record.httpRecords = [];
     const { page, runtime } = await setup(t, [record]);
-    await page.goto(runtime.url + "#calls?layer=tool&callSort=fastest&page=4&scope=all"); await ready(page);
+    await page.goto(runtime.url + "?layer=tool&callSort=fastest&page=4&scope=all"); await ready(page);
     const address = new URL(page.url()), params = address.searchParams;
     assert.equal(address.pathname, "/"); assert.equal(address.hash, "");
     assert.equal(params.has("scope"), false);

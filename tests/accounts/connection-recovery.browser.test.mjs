@@ -86,7 +86,7 @@ test("renewed polling capability revalidates the accepted snapshot even at the s
 
 test("stopped runtime keeps only the accepted view and returns through read-only retry", { timeout: 25000 }, async t => {
     const { page, url, stop, restart } = await setup(t);
-    await page.goto(url + "#activity");
+    await page.goto(url);
     await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
     const initial = await page.locator("#periodResult").innerText();
     await stop();

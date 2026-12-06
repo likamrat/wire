@@ -49,7 +49,7 @@ async function setup(t, { empty = false, additionalReads = [], ...options } = {}
     page.setDefaultTimeout(8000);
     if (proofs) await mkdir(proofs, { recursive: true });
     registered = true;
-    await page.goto(runtime.url + "#home?chart=workload"); await ready(page);
+    await page.goto(runtime.url + "?chart=workload"); await ready(page);
     await page.evaluate(() => document.fonts.ready);
     return { page, runtime, requests };
 }
