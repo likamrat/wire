@@ -49,7 +49,10 @@ export function mountDeletion({ api, flow, createCalendar, time, timeContext, ux
         current:()=>current(publication()),existingFields:{from:$("deleteFrom"),to:$("deleteTo")},inputIds:{from:"deleteFrom",to:"deleteTo"},
         onEdit:()=>{ edited(); update(); }});
     const key = "workiq-evidence.deletion-operation";
-    const records = count => `${count} record${count === 1 ? "" : "s"}`;
+    const numbers = new Intl.NumberFormat();
+    // Every count in this panel: grouped digits and the noun that agrees with it.
+    const counted = (count, one, many = one + "s") => `${numbers.format(count)} ${count === 1 ? one : many}`;
+    const records = count => counted(count, "record");
     const setStatus = (message, error = false) => {
         $("deleteStatus").textContent = message;
         $("deleteStatus").classList.toggle("error", error);
@@ -202,31 +205,33 @@ export function mountDeletion({ api, flow, createCalendar, time, timeContext, ux
             const dates = result.scope.scope === "range" ? `${result.scope.from} through ${result.scope.to}, inclusive (${result.scope.timeContext.timeZone})` : "";
             const scopeLabel = result.scope.scope === "all" ? "All collected activity"
                 : result.scope.origins ? `${sourceLabel(result.scope.origins)}${dates ? ", " + dates : ", all dates"}` : dates;
-            $("deleteSummary").textContent = `${scopeLabel}: ${records(c.records)} across ${c.requestGroups} current request group${c.requestGroups === 1 ? "" : "s"}.`;
+            $("deleteSummary").textContent = `${scopeLabel}: ${records(c.records)} across ${counted(c.requestGroups, "current request group")}.`;
             $("deleteZone").textContent = `Time zone: ${result.scope.timeContext.timeZone}. Dates use each record's start time, not completion. Calls without a start use their recorded group capture time; Graph sites never borrow it. ${result.scope.bounds ? `UTC bounds: ${result.scope.bounds.from} up to (not including) ${result.scope.bounds.to}.` : "Includes unknown-time records and retained recovery copies."}`;
             const units = [[c.toolCalls - (c.anonymousToolCalls ?? 0), "tool call"],
                 [c.graphRecords - (c.anonymousGraphRecords ?? 0), "Graph record"],
                 [c.diagnostics - (c.anonymousDiagnostics ?? 0), "HTTP diagnostic"], [c.other, "other record"],
-                [c.anonymousRecords ?? 0, "local record without a source identifier"]]
-                .filter(([count]) => count).map(([count, label]) => `${count} ${label}${count === 1 ? "" : "s"}`).join("; ");
+                [c.anonymousRecords ?? 0, "local record without a source identifier", "local records without a source identifier"]]
+                .filter(([count]) => count).map(([count, one, many]) => counted(count, one, many)).join("; ");
             $("deleteBreakdown").textContent = (units ? units + "." : "Only supporting local copies remain.")
                 + `${c.anonymousRecords ? " Unidentified local copies are matched by their retained start/request fingerprint, not verified distinct invocations. Ambiguous repeated occurrences cannot be deleted by this flow." : ""}`
-                + `${c.partialGroups ? ` ${c.partialGroups} request groups keep their out-of-range records.` : ""}${c.retainedOnly ? ` ${c.retainedOnly} records exist only in retained local copies.` : ""}${c.undatedPreserved ? ` ${c.undatedPreserved} unknown-time records are preserved.` : ""}`;
-            $("deleteCopies").textContent = `${c.localCopies} supporting local file${c.localCopies === 1 ? "" : "s"} will be cleaned. ${c.savedReports} saved report${c.savedReports === 1 ? " stays" : "s stay"} available and retain${c.savedReports === 1 ? "s its" : " their"} previous copies.`;
-            if (c.savedComparisons) $("deleteCopies").textContent += ` ${c.savedComparisons} saved comparison${c.savedComparisons === 1 ? " also keeps its" : "s also keep their"} frozen copies.`;
+                + `${c.partialGroups ? ` ${counted(c.partialGroups, "request group keeps its", "request groups keep their")} out-of-range records.` : ""}`
+                + `${c.retainedOnly ? ` ${counted(c.retainedOnly, "record exists", "records exist")} only in retained local copies.` : ""}`
+                + `${c.undatedPreserved ? ` ${counted(c.undatedPreserved, "unknown-time record is", "unknown-time records are")} preserved.` : ""}`;
+            $("deleteCopies").textContent = `${counted(c.localCopies, "supporting local file")} will be cleaned. ${counted(c.savedReports, "saved report stays", "saved reports stay")} available and retain${c.savedReports === 1 ? "s its" : " their"} previous copies.`;
+            if (c.savedComparisons) $("deleteCopies").textContent += ` ${counted(c.savedComparisons, "saved comparison also keeps its", "saved comparisons also keep their")} frozen copies.`;
             const linked = result.linkedInsights;
             if (linked?.interactions && (!$("deleteLinkedInsights") || !$("deleteLinkedDetails"))) throw new Error("Linked insight effects cannot be shown. Reload this panel before confirming.");
             if ($("deleteLinkedInsights")) {
                 $("deleteLinkedInsights").hidden = !linked?.interactions;
                 $("deleteLinkedInsights").textContent = linked?.interactions
-                    ? `Dependent local data for ${linked.interactions} interaction${linked.interactions === 1 ? "" : "s"} will be cleared or recomputed.` : "";
+                    ? `Dependent local data for ${counted(linked.interactions, "interaction")} will be cleared or recomputed.` : "";
             }
             if ($("deleteLinkedDetails")) {
                 $("deleteLinkedDetails").hidden = !linked?.interactions;
                 $("deleteLinkedDetails").textContent = linked?.interactions
-                    ? `Linked cleanup: ${linked.capturedItems} captured items and ${linked.feedbackRevisions} historical annotation revisions. These are not additional source records.` : "";
+                    ? `Linked cleanup: ${counted(linked.capturedItems, "captured item")} and ${counted(linked.feedbackRevisions, "historical annotation revision")}. These are not additional source records.` : "";
             }
-            $("deleteConfirm").textContent = c.records ? `Delete ${c.records} record${c.records === 1 ? "" : "s"}` : "Delete supporting copies";
+            $("deleteConfirm").textContent = c.records ? `Delete ${records(c.records)}` : "Delete supporting copies";
             $("deleteConfirmation").hidden = !c.records && !c.localCopies;
             if (!c.records && !c.localCopies) setStatus("No collected records match this scope. Nothing to delete.");
             else {

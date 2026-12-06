@@ -30,6 +30,43 @@ test("anonymous local records are qualified in deletion preview, not presented a
     assert.equal((await loadBoardState(context)).deletion, undefined);
 });
 
+test("deletion preview groups digits and makes every counted noun agree with its count", { timeout: 15000 }, async t => {
+    const { context } = await privateFixture(t, [fixture("counted-preview")]);
+    let runtime, browser;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => { await browser?.close(); await runtime?.close(); });
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
+    browser = await chromium.launch();
+    const page = await browser.newPage({ viewport: { width: 1200, height: 1000 }, locale: "en-US", reducedMotion: "reduce" });
+    // Counts the real store showed, on top of this preview's own receipt.
+    const counts = { records: 1137, requestGroups: 359, toolCalls: 837, graphRecords: 295, diagnostics: 2, other: 0,
+        anonymousRecords: 3, anonymousToolCalls: 3, anonymousGraphRecords: 0, anonymousDiagnostics: 0,
+        partialGroups: 1, retainedOnly: 1, undatedPreserved: 2, localCopies: 2913, savedReports: 1, savedComparisons: 2 };
+    await page.route("**/api/deletion/preview", async route => {
+        const response = await route.fetch(), body = await response.json();
+        await route.fulfill({ response, json: { ...body, counts: { ...body.counts, ...counts },
+            linkedInsights: { interactions: 1, capturedItems: 1, feedbackRevisions: 1200 } } });
+    });
+    await page.goto(runtime.url);
+    await page.locator("#workspace[aria-busy=false]").waitFor();
+    await openSettings(page);
+    await previewAll(page);
+    const text = id => page.locator(id).innerText();
+    assert.equal(await text("#deleteSummary"), "All collected activity: 1,137 records across 359 current request groups.");
+    assert.equal(await text("#deleteBreakdown"), "834 tool calls; 295 Graph records; 2 HTTP diagnostics; 3 local records without a source identifier."
+        + " Unidentified local copies are matched by their retained start/request fingerprint, not verified distinct invocations."
+        + " Ambiguous repeated occurrences cannot be deleted by this flow. 1 request group keeps its out-of-range records."
+        + " 1 record exists only in retained local copies. 2 unknown-time records are preserved.");
+    assert.equal(await text("#deleteCopies"), "2,913 supporting local files will be cleaned. 1 saved report stays available and retains its previous copies."
+        + " 2 saved comparisons also keep their frozen copies.");
+    assert.equal(await text("#deleteLinkedInsights"), "Dependent local data for 1 interaction will be cleared or recomputed.");
+    assert.equal(await page.locator("#deleteLinkedDetails").textContent(),
+        "Linked cleanup: 1 captured item and 1,200 historical annotation revisions. These are not additional source records.");
+    assert.equal(await text("#deleteConfirm"), "Delete 1,137 records");
+    await page.keyboard.press("Escape");
+    assert.equal((await loadBoardState(context)).evidence.length, 1);
+});
+
 async function setup(t, { frontend, savedReport = false } = {}) {
     const first = fixture("earlier"), second = fixture("later");
     first.toolCalls[0].startedAt = "2026-09-29T12:00:00Z";
