@@ -51,12 +51,7 @@ hover or keyboard focus, including the compact mark and narrow drawer.
 
 Keep existing route, reading-position and focus owners. A return restores the
 actual origin only while its authority and reading intent stay current.
-A stored refresh keeps an unchanged Cowork card under an in-progress press.
-If the conversation or its authorized revision changes, release does not open it.
 
-- A press on a Microsoft activity card can finish through a refresh if the same
-  authorized row stays in place. Replacing its target or withdrawing access
-  retires the press; it must not open another conversation.
 - Activating Close from the keyboard during reader entry keeps the origin's place
   through the reversal. Scrolling the results cancels that compensation.
 - Later user input wins over delayed navigation, reads and motion callbacks.
@@ -169,8 +164,6 @@ across the complete accepted slice, before paging.
   under the rows as one WIRE problem message with their count, never as a row.
 - The chart's accessible description names the total matching interactions, not
   calls, without repeating it on a separate visible line.
-- For mixed sources, keep the GitHub denominator visible. Incompatible
-  Microsoft 365 conversations stay separately unavailable.
 - Exact counts and provenance definitions live in Guide.
 - A row opens its matching interactions.
   The row label, bar and count share one link and one keyboard stop.
@@ -243,9 +236,8 @@ well. A date range extending past the last check isn't a source failure.
 Analyze's time chart defaults to individual calendar days, including All dates
 and long ranges; it does not silently combine them into weeks or months.
 Every day between the first and last qualifying dated records remains reachable.
-The shared and bounded-native producers materialize at most 90 intervals per
-source/window before serialization; native accumulation also retains only that
-window's date groups. Earlier/Later and First/Latest navigate calendar windows,
+The shared producer materializes at most 90 intervals per window before
+serialization. Earlier/Later and First/Latest navigate calendar windows,
 not evidence filters. Window dates are visibly separate from full-period counts,
 coverage and report membership. Exact data uses the same window and names its
 full selected-period dated total. Scope changes reset the window; ordinary
@@ -613,14 +605,11 @@ rings it. Ask and Hide sit above that link with their own focus and hover cues.
 - Problems, calls, tokens, prompt size, source details and **Add to report**
   are in the reader.
 
-Native conversation reads use the same row. They have no record reference, so
-they offer neither Ask nor Hide. Quotes,
-URLs and paragraphs share the same visual bound. Do not truncate the source,
+Quotes, URLs and paragraphs share the same visual bound. Do not truncate the source,
 Copy, Search or report text. In the report picker, ordinary prompt text remains
 whole; a single explicitly marked quotation between two ordinary passages may
 fold in place. Missing text has an availability label, not a
-title inferred from the arguments. A bounded source preview is not a full
-conversation; opening it uses its own authorized reader.
+title inferred from the arguments.
 
 Message text that uses Markdown shows its words on rows, titles and labels,
 not its syntax: emphasis and link markup drop away, and a table contributes its

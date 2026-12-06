@@ -79,9 +79,7 @@
                                 "uniqueItems": true,
                                 "items": {
                                     "enum": [
-                                        "github-copilot",
-                                        "microsoft-365-chat",
-                                        "microsoft-365-cowork"
+                                        "github-copilot"
                                     ]
                                 },
                                 "description": "Where the activity was recorded."
@@ -514,9 +512,7 @@
                                 "uniqueItems": true,
                                 "items": {
                                     "enum": [
-                                        "github-copilot",
-                                        "microsoft-365-chat",
-                                        "microsoft-365-cowork"
+                                        "github-copilot"
                                     ]
                                 },
                                 "description": "Where the activity was recorded."
@@ -711,9 +707,7 @@
                                         "uniqueItems": true,
                                         "items": {
                                             "enum": [
-                                                "github-copilot",
-                                                "microsoft-365-chat",
-                                                "microsoft-365-cowork"
+                                                "github-copilot"
                                             ]
                                         },
                                         "description": "Where the activity was recorded."
@@ -890,9 +884,7 @@
                                         "uniqueItems": true,
                                         "items": {
                                             "enum": [
-                                                "github-copilot",
-                                                "microsoft-365-chat",
-                                                "microsoft-365-cowork"
+                                                "github-copilot"
                                             ]
                                         },
                                         "description": "Where the activity was recorded."

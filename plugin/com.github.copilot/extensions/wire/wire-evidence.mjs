@@ -633,9 +633,6 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             const { from: _from, to: _to, ...scope } = filters;
             return withSession(async session => {
                 const snapshot = await snapshotOf(session, { filters: scope });
-                if (snapshot.nativeRead?.status === "bounded" && (!scope.sources?.length || scope.sources.some(source => source.startsWith("microsoft-")))) {
-                    throw new WireToolError("compare_needs_wire", "Comparing Microsoft 365 activity needs WIRE's own source view. Open Compare in WIRE, or limit the comparison to GitHub Copilot.");
-                }
                 // WIRE compares exactly the interactions it's given; leaving hidden ones out makes every number visible-only.
                 const hidden = hiddenIds(snapshot);
                 const value = await session.call("/api/period-comparison", {

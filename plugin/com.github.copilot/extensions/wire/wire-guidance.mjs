@@ -140,7 +140,6 @@ const guides = {
 const REJECTED = "Say plainly what WIRE can't do and offer the alternatives as prompts. Stop there: don't estimate or rebuild it from other WIRE results (for example days, periods or filters where one value happened to dominate), because those numbers would be your estimate, not WIRE's count.";
 const REJECTIONS = {
     interaction_hidden: [],
-    compare_needs_wire: ["Compare only GitHub Copilot activity", "Open Compare in WIRE"],
     compare_unsupported_dimension: ["See how each response model's interactions changed over time with WIRE Trends' models measure (wire_trends, measures [\"models\"])",
         "Compare the tools or services those requests used with wire_compare"],
     interaction_not_found: ["Find it by its date with wire_find_failures, or by words from it with wire_search"],

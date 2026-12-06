@@ -4,7 +4,7 @@ All filters combine with AND; values inside one filter combine with OR.
 
 | User says | Filter | Values |
 |---|---|---|
-| Copilot vs Microsoft 365 Copilot Chat vs Cowork | `sources` | `github-copilot`, `microsoft-365-chat`, `microsoft-365-cowork` |
+| GitHub Copilot | `sources` | `github-copilot` |
 | app, desktop, CLI, terminal, Windows, WSL | `origins` | `app`, `cli-windows`, `cli-wsl` (GitHub Copilot only) |
 | archived or deleted chats | `chatStates` | `active`, `archived`, `deleted` |
 | a Work IQ tool | `tools` | for example `workiq-fetch`, `workiq-retrieve`, `workiq-ask`, `workiq-get_schema`, `workiq-search_paths` |

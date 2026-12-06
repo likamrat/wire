@@ -80,8 +80,7 @@ random capabilities, TTL and the 128-panel limit still apply.
   or renew data access.
 - Each tab saves its unsaved Settings and report choices to its own session
   storage as you edit them. The record is bound to the store, the approved
-  source locations, the current WIRE sign-in and the connected Microsoft
-  account. The tab restores it after any reload, including an update, and
+  source locations and the current WIRE sign-in. The tab restores it after any reload, including an update, and
   clears it on Save or Cancel. Signing out, signing in again or changing
   account discards it, even if you sign back in to the same account. Prepared
   report copies and dialog editors stay in page memory only.

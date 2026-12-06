@@ -41,8 +41,6 @@ See [reading-comparisons.md](references/reading-comparisons.md). Key rules:
 
 Every comparison answer includes a chart, with the two sides next to each other in one unit. Draw the result's `chart` exactly as given (or pick one with `wire-visualize` when there's none), in the chat, before any canvas or link. Bullets alone or the WIRE canvas alone isn't an answer. Each `wire_compare` side has its own `wireView`; `wire_compare_periods` has one Compare view, which you may open after the chart.
 
-`compare_needs_wire` (Microsoft 365 Copilot sources): offer to open Compare in WIRE.
-
 **Hidden activity:** when a result carries `hidden`, each side counts visible activity only. Say so and that some activity is hidden, without saying how much or when, and never suggest restoring it.
 
 **Every answer** (details in [answer-patterns.md](../wire-visualize/references/answer-patterns.md)):
