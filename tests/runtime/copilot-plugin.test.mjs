@@ -188,8 +188,10 @@ async function fakeWire({ conflicts = 0, timeZone = "UTC", hidden = () => ({ ref
     const seen = [];
     const a = failedCall("s-1", "c-1", "2026-12-02T10:00:00Z", "No permission to access it.");
     const b = failedCall("s-2", "c-2", "2026-12-03T10:00:00Z", "No permission to access it.");
+    // One call carries WIRE's service reading; the others are as an older WIRE sends them.
     const ok = { scenarioId: "s-3", toolCallId: "c-3", startedAt: "2026-12-01T10:00:00Z", tool: "workiq-fetch",
-        endpoint: { path: "/shares/{id}/driveItem" }, outcome: "success", status: 200 };
+        endpoint: { path: "/shares/{id}/driveItem" }, outcome: "success", status: 200, workload: "Copilot",
+        serviceReading: { category: "Copilot", label: "Asked Copilot", nextStep: "Open the call to read the question Copilot was asked." } };
     const scenario = (id, call) => ({ scenarioId: id, interactionBookmark: BOOKMARK, toolCalls: [call], cardVisibilityRef: cardRef(id),
         userPrompt: { text: "secret prompt", provenance: "human-authored" }, ...(id === "s-2" && { failureFacts: FACTS }) });
     const server = await listen(async (req, res) => {
@@ -205,7 +207,8 @@ async function fakeWire({ conflicts = 0, timeZone = "UTC", hidden = () => ({ ref
             chatVisibility: { archived: true, deleted: false },
             scenarios: [scenario("s-1", a.call), scenario("s-2", b.call), scenario("s-3", { toolCallId: "c-3" })],
             analytics: { unit: "Work IQ tool calls", totals: { total: 3, success: 1, failure: 2, unknown: 0, successRate: { percent: 33.333 } },
-                calls: [a.row, b.row, ok] },
+                calls: [a.row, b.row, ok], serviceReadings: { Copilot: { category: "Copilot", label: "Asked Copilot", description: "Calls that asked Copilot a question." } },
+                outcomeReadings: { success: { label: "Succeeded" }, failure: { label: "Failed" } } },
         }));
     });
     const evidence = createWireEvidence({ findWire: async () => ({ origin: server.origin }), now: () => new Date("2026-12-03T12:00:00Z"),
@@ -337,6 +340,22 @@ test("WIRE's tool results say how WIRE read the question and offer next prompts 
     assert.equal(rejectionOf({ code: "wire_unavailable", message: "down" }), null);
 });
 
+test("WIRE agent results name services and outcomes as WIRE does, and keep the IDs WIRE filters by", async () => {
+    const wire = await fakeWire();
+    try {
+        const byService = await wire.evidence.trends({ from: "2026-12-01", to: "2026-12-03", splitBy: "service" });
+        assert.deepEqual(byService.series.map(series => [series.label, series.category ?? null]), [["Files", null], ["Asked Copilot", "Copilot"]],
+            "WIRE's label is shown, its category kept for filters, and an older call without a reading keeps its raw name");
+        const byOutcome = await wire.evidence.trends({ from: "2026-12-01", to: "2026-12-03", splitBy: "outcome" });
+        assert.deepEqual(byOutcome.series.map(series => series.label).sort(), ["Failed", "Succeeded"]);
+        const failures = await wire.evidence.findFailures({ days: 7 });
+        assert.equal(failures.failures[0].service, "Files", "a call without a reading keeps its category ID");
+        assert.equal(failures.failures[0].serviceReading, undefined);
+    } finally {
+        await wire.close();
+    }
+});
+
 test("WIRE compares any two scopes, each counted by WIRE with its own filters", async () => {
     const wire = await fakeWire();
     try {
@@ -360,7 +379,7 @@ test("WIRE trends split into one series per tool, service or outcome, per day or
     const wire = await fakeWire();
     try {
         const byOutcome = await wire.evidence.trends({ from: "2026-11-30", to: "2026-12-03", splitBy: "outcome", bucket: "week" });
-        assert.deepEqual(byOutcome.series.map(series => [series.label, series.points.map(point => [point.bucket, point.calls, point.failed])]), [
+        assert.deepEqual(byOutcome.series.map(series => [series.outcome, series.points.map(point => [point.bucket, point.calls, point.failed])]), [
             ["failure", [["2026-11-30", 2, 2]]], ["success", [["2026-11-30", 1, 0]]],
         ], "weeks start on Monday");
         const byDay = await wire.evidence.trends({ from: "2026-12-01", to: "2026-12-03", splitBy: "tool" });

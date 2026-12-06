@@ -77,6 +77,21 @@ function failureDetail(call) {
     };
 }
 
+// WIRE's service category for a call (the ID its filters take) and how WIRE explains it to the user. A WIRE host
+// that doesn't serve readings yet falls back to the raw category ID.
+const serviceOf = row => row.serviceReading?.category ?? row.workload ?? null;
+function serviceReadingOf(reading) {
+    if (!reading?.label) return null;
+    return { label: reading.label, ...(reading.description && { description: reading.description }), ...(reading.nextStep && { nextStep: reading.nextStep }),
+        ...(reading.services?.length && { services: reading.services }), ...(reading.reason && { reason: reading.reason }) };
+}
+// A group keyed by a service category shows WIRE's label and keeps the category ID for filters.
+function namedService(group, readings) {
+    const reading = readings?.[group.label];
+    return reading?.label ? { ...group, label: reading.label, category: group.label, ...(reading.description && { description: reading.description }),
+        ...(reading.nextStep && { nextStep: reading.nextStep }) } : group;
+}
+
 // One tool call as WIRE counted it, joined to the failure evidence WIRE recorded for it.
 // `started` is the call's start in WIRE's time zone, so answers use the same clock as the card.
 function projectCall(row, evidence, origin, local = () => null) {
@@ -93,7 +108,8 @@ function projectCall(row, evidence, origin, local = () => null) {
         operation: row.endpoint?.path ?? null,
         method: row.endpoint?.method ?? null,
         queryFields: row.endpoint?.queryShape ?? [],
-        service: row.workload ?? null,
+        service: serviceOf(row),
+        ...(serviceReadingOf(row.serviceReading) && { serviceReading: serviceReadingOf(row.serviceReading) }),
         source: row.sourceOrigin ?? row.sourceId ?? null,
         outcome: row.outcome ?? null,
         httpStatus: row.status ?? result?.statusCode ?? null,
@@ -145,13 +161,14 @@ function visibleTotals(rows) {
 }
 
 // A small summary of visible calls, used instead of WIRE's aggregate when hidden activity is in scope.
-function visibleSummary(rows, { tool = row => row.tool, service = row => row.service, interaction = row => row.interactionId } = {}) {
+function visibleSummary(rows, { tool = row => row.tool, service = row => row.service, interaction = row => row.interactionId, readings = null } = {}) {
     const by = key => [...rows.reduce((groups, row) => {
         const label = key(row) ?? "Unknown";
         groups.set(label, [...(groups.get(label) ?? []), row]);
         return groups;
     }, new Map())].map(([label, group]) => ({ label, ...visibleTotals(group) })).sort((a, b) => b.calls - a.calls);
-    return { basis: "visible activity only", interactions: new Set(rows.map(interaction)).size, totals: visibleTotals(rows), byTool: by(tool), byService: by(service) };
+    return { basis: "visible activity only", interactions: new Set(rows.map(interaction)).size, totals: visibleTotals(rows), byTool: by(tool),
+        byService: by(service).map(group => namedService(group, readings)) };
 }
 
 // WIRE's card facts count every retained call of a tool, which can include hidden interactions. While any card
@@ -241,8 +258,14 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
     }
     // A trend split into one series per value of a dimension, counted from WIRE's own call rows in one read:
     // calls, failed calls and interactions per day or week, for the busiest values plus "Other".
-    const SPLITS = { tool: row => row.tool, service: row => row.workload, outcome: row => row.outcome,
+    const SPLITS = { tool: row => row.tool, service: serviceOf, outcome: row => row.outcome,
         operation: row => row.endpoint?.path ?? null, source: row => row.sourceOrigin ?? row.sourceId ?? null };
+    // A series named the way WIRE names it to the user; the ID stays for filters.
+    function seriesName(name, splitBy, analytics) {
+        const reading = splitBy === "service" ? analytics?.serviceReadings?.[name] : splitBy === "outcome" ? analytics?.outcomeReadings?.[name] : null;
+        return reading?.label && name !== "Other" ? { label: reading.label, [splitBy === "service" ? "category" : "outcome"]: name,
+            ...(reading.description && { description: reading.description }) } : { label: name };
+    }
     async function splitTrends({ period, filters, splitBy, bucket }) {
         if (!SPLITS[splitBy]) throw new WireToolError("invalid_split", `Split by ${Object.keys(SPLITS).join(", ")}. For prompt authors or models, use the authors or models measure.`);
         if (!["day", "week"].includes(bucket)) throw new WireToolError("invalid_split", "Use a day or week bucket.");
@@ -284,7 +307,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 period: { ...period, timeZone: session.context.timeZone }, filters, splitBy, bucket,
                 countUnit: "Work IQ tool calls", ...(bucket === "week" && { weekStarts: "Monday" }),
                 buckets: [...buckets.values()],
-                series: [...series].map(([name, points]) => ({ label: name, calls: [...points.values()].reduce((sum, point) => sum + point.calls, 0),
+                series: [...series].map(([name, points]) => ({ ...seriesName(name, splitBy, snapshot.analytics), calls: [...points.values()].reduce((sum, point) => sum + point.calls, 0),
                     points: [...points.values()].sort((x, y) => x.bucket.localeCompare(y.bucket))
                         .map(point => ({ bucket: point.bucket, ...buckets.get(point.bucket), calls: point.calls, succeeded: point.succeeded, failed: point.failed, interactions: point.interactions.size })) }))
                     .sort((x, y) => (x.label === "Other") - (y.label === "Other") || y.calls - x.calls),
@@ -549,13 +572,14 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 // WIRE's aggregate can include hidden activity; while any card is hidden, only a visible-only summary is shared.
                 if (anyHidden()) {
                     const rows = (analytics.calls ?? []).filter(row => !hidden.has(row.scenarioId));
-                    return { ...base, visibleOnly: visibleSummary(rows, { service: row => row.workload, interaction: row => row.scenarioId }),
+                    return { ...base, visibleOnly: visibleSummary(rows, { service: serviceOf, interaction: row => row.scenarioId, readings: analytics.serviceReadings }),
                         ...withheld(true) };
                 }
                 return {
                     ...base,
                     totals: totals(analytics.totals),
-                    groups: (analytics.visibleGroups ?? analytics.groups ?? []).map(groupSummary),
+                    groups: (analytics.visibleGroups ?? analytics.groups ?? []).map(groupSummary)
+                        .map(group => (analytics.groupBy ?? groupBy) === "workload" ? namedService(group, analytics.serviceReadings) : group),
                     otherGroup: analytics.otherGroup ? groupSummary(analytics.otherGroup) : null,
                     timeSeries: analytics.timeSeries ? {
                         bucket: analytics.timeSeries.bucket,
@@ -685,7 +709,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             if (!["tool", "workload", "endpoint"].includes(groupBy)) throw new WireToolError("invalid_selection", "Group by tool, workload or endpoint.");
             const context = timeContext();
             const hiding = anyHidden();
-            const field = { tool: row => row.tool, workload: row => row.workload, endpoint: row => row.endpoint?.path ?? null }[groupBy];
+            const field = { tool: row => row.tool, workload: serviceOf, endpoint: row => row.endpoint?.path ?? null }[groupBy];
             // Nearest rank over the available samples, as WIRE computes durations.
             const percentile = (values, share) => values.length ? values[Math.max(0, Math.ceil(share * values.length) - 1)] : null;
             return withSession(async session => {
@@ -700,13 +724,14 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                         ? [...rows.reduce((all, row) => all.set(field(row) ?? "Unknown", [...(all.get(field(row) ?? "Unknown") ?? []), row]), new Map())]
                             .map(([label, list]) => ({ label, ...visibleTotals(list) })).sort((x, y) => y.calls - x.calls)
                         : (snapshot.analytics?.visibleGroups ?? snapshot.analytics?.groups ?? []).map(groupSummary);
+                    const named = groupBy === "workload" ? groups.map(group => namedService(group, snapshot.analytics?.serviceReadings)) : groups;
                     return {
                         label: input.label ?? null, period: { ...period, timeZone: context.timeZone }, filters: input.filters ?? {},
                         totals: hiding ? visibleTotals(rows) : totals(snapshot.analytics?.totals),
                         interactions: new Set(rows.map(row => row.scenarioId)).size,
                         durationMs: hiding || !snapshot.analytics?.totals?.duration ? { median: percentile(durations, 0.5), p95: percentile(durations, 0.95) }
                             : { median: snapshot.analytics.totals.duration.p50Ms ?? null, p95: snapshot.analytics.totals.duration.p95Ms ?? null },
-                        topGroups: groups.slice(0, 10),
+                        topGroups: named.slice(0, 10),
                         wireView: views.analyze(filters), wireUrl: `${session.origin}${views.analyze(filters)}`,
                     };
                 };
