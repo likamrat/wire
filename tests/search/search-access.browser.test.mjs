@@ -1,16 +1,142 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { appendFile } from "node:fs/promises";
 import { chromium, expect } from "@playwright/test";
-import { searchFixture } from "./live-search-fixture.mjs";
+import { searchFixture, searchRecords } from "./live-search-fixture.mjs";
 import { createBoardTransport } from "../../lib/client-transport.mjs";
-import { searchWireContract } from "../../lib/search-wire-contract.mjs";
+import { loadBoardState } from "../../lib/store.mjs";
+import { createSearchWireContract, searchWireContract } from "../../lib/search-wire-contract.mjs";
 import { createLiveSearchState } from "../../web/live-search-state.mjs";
-import { mountLiveSearch, liveSearchMarkup, liveSearchStyles, searchHitPresentation } from "../../web/live-search.mjs";
+import { mountLiveSearch, liveSearchMarkup, liveSearchStyles, searchHitPresentation, createFrozenReportFrame } from "../../web/live-search.mjs";
 import { createSearchFields, searchFieldStyles } from "../../web/search-field.mjs";
 import { createEvidenceUX } from "../../web/ux.mjs";
 import { createRecordedResults } from "../../web/recorded-results.mjs";
 import { uxIcons } from "../../web/ux-icons.mjs";
 import { styles } from "../../web/styles.mjs";
+
+async function setup(t, { initialAccess = true, initialMode = "enforced", partial = false } = {}) {
+    const cleanup = [], app = await searchFixture({ after: action => cleanup.push(action) }, {
+        formats: ["html"], reply: false, ...(partial ? { records: searchRecords(24) } : {}),
+    });
+    if (partial) await appendFile(app.bundles[0].files["product-report.html"], "\nSynthetic changed report.");
+    const revision = (await loadBoardState(app.context)).revision;
+    const browser = await chromium.launch(), page = await browser.newPage();
+    page.setDefaultTimeout(5000);
+    const errors = [], requests = [];
+    page.on("pageerror", error => errors.push(error.message));
+    page.on("request", request => { if (new URL(request.url()).pathname.startsWith("/api/search/")) requests.push(new URL(request.url()).pathname); });
+    t.after(async () => {
+        await browser.close(); for (const close of cleanup) await close();
+        assert.deepEqual(errors, []);
+    });
+    await page.route("**/*", route => {
+        const url = new URL(route.request().url());
+        if (url.origin !== new URL(app.runtime.url).origin) return route.abort();
+        if (url.pathname !== "/") return route.continue();
+        return route.fulfill({ contentType: "text/html", body: `<!doctype html><html><head>
+<style>${styles}${searchFieldStyles}${liveSearchStyles}</style></head><body>
+${liveSearchMarkup}<button id="outside">Outside Search</button><div id="document"></div>
+<script>
+(async () => {
+    const session = await (await fetch("/api/session", {method:"POST",headers:{"Content-Type":"application/json","X-Wire-Session-Protocol":"1"},body:"{}"})).json();
+    const base = (${createBoardTransport})(session.capability, undefined, session.accessBootstrap);
+    const contract = (${createSearchWireContract})(${JSON.stringify({ matchPolicyId: searchWireContract.matchPolicyId, types: searchWireContract.allTypes })});
+    const ux = (${createEvidenceUX})(${JSON.stringify(uxIcons).replaceAll("<", "\\u003c")});
+    const model = (${createLiveSearchState})(contract);
+    let ready = ${initialAccess}, accessMode = ${JSON.stringify(initialMode)}, token = {}, ui, holdEvents = false, held = [], holdNavigation = false, holdDocument = false;
+    let releaseNavigation, releaseDocument, rejectQuery, holdQuery = false, pendingQuery = false, expireOnPresentation = false;
+    let navigations = 0, documents = 0, withdrawals = 0, analysis = [], retainedDocument = null;
+    const api = async (...args) => {
+        const result = await base(...args);
+        if (holdQuery && args[0] === "/api/search/query") {
+            pendingQuery = true;
+            await new Promise((resolve, reject) => { rejectQuery = reject; });
+        }
+        return result;
+    };
+    api.publicationToken = () => ready ? token : null;
+    api.isCurrent = value => ready && value !== null && value === token;
+    api.accessState = () => Object.freeze({ mode: accessMode, readable: ready });
+    api.searchEvents = (receive, options) => base.searchEvents(event => {
+        if (holdEvents && ["results","opened"].includes(event.event)) held.push(() => receive(event));
+        else receive(event);
+    }, options);
+    ui = (${mountLiveSearch})({
+        api, contract, ux, searchFields: (${createSearchFields})(ux), createState: () => model,
+        results: (${createRecordedResults})(), presentHit(hit, options) {
+            if (expireOnPresentation) { expireOnPresentation = false; ready = false; }
+            return (${searchHitPresentation})(hit, options);
+        },
+        serviceIcon: () => ux.icon("search-service"),
+        getAnalysis: () => ({revision:${revision},key:"synthetic-scope",active:true,pending:false}),
+        onAnalysis: update => analysis.push(update),
+        async navigate(value, {isCurrent}) {
+            if (holdNavigation) await new Promise(resolve => { releaseNavigation = resolve; });
+            if (!isCurrent()) return false;
+            navigations++; history.pushState({destination:value.href}, "", value.href);
+            document.getElementById("outside").focus();
+            return true;
+        },
+        async presentDocument(value, {isCurrent}) {
+            if (holdDocument) await new Promise(resolve => { releaseDocument = resolve; });
+            if (!isCurrent()) return false;
+            retainedDocument = {value,isCurrent}; documents++;
+            const frame = (${createFrozenReportFrame})(value.text);
+            document.getElementById("document").replaceChildren(frame);
+            document.getElementById("outside").focus();
+            return true;
+        },
+        onInvalidateOpen(options) {
+            if (options?.accessWithdrawn) withdrawals++;
+            retainedDocument = null;
+            document.getElementById("document").replaceChildren();
+            if (options?.accessWithdrawn) analysis = [];
+        },
+    });
+    window.proof = {
+        ui, model, api,
+        revoke() { ready = false; token = {}; ui.withdrawAccess(); },
+        grant() { ready = true; token = {}; return ui.resumeAccess(); },
+        replaceConnection(mode) {
+            if (accessMode !== "unbound" || mode !== "unbound") token = {};
+            accessMode = mode; ui.sessionChanged();
+        },
+        expire() { ready = false; },
+        expireOnPresentation() { expireOnPresentation = true; },
+        holdEvents() { holdEvents = true; },
+        releaseEvents() { holdEvents = false; const events = held; held = []; events.forEach(deliver => deliver()); },
+        holdNavigation() { holdNavigation = true; },
+        releaseNavigation() { holdNavigation = false; releaseNavigation?.(); },
+        holdDocument() { holdDocument = true; },
+        releaseDocument() { holdDocument = false; releaseDocument?.(); },
+        holdQuery() { holdQuery = true; },
+        rejectQuery() { holdQuery = false; rejectQuery?.(new Error("PRIVATE retired failure")); },
+        status() { return {held:held.length,navigations,documents,withdrawals,analysis:analysis.length,
+            pendingNavigation:Boolean(releaseNavigation),pendingDocument:Boolean(releaseDocument),pendingQuery,
+            retainedDocument:Boolean(retainedDocument),validDocument:retainedDocument?.isCurrent() ?? false}; },
+    };
+})();
+</script></body></html>` });
+    });
+    await page.goto(app.runtime.url);
+    await page.waitForFunction(() => window.proof);
+    return { page, requests, runtime: app.runtime };
+}
+
+async function empty(page) {
+    await expect(page.locator("#wireSearch")).toHaveValue("");
+    await expect(page.locator("#wireSearchPanel")).toBeHidden();
+    await expect(page.locator("#wireSearchResults")).toBeEmpty();
+    await expect(page.locator("#wireSearchPaging")).toBeEmpty();
+    await expect(page.locator("#wireSearchCount")).toBeEmpty();
+    await expect(page.locator("#wireSearchCoverage")).toBeEmpty();
+    await expect(page.locator("#wireSearchStatus")).toBeEmpty();
+    await expect(page.locator("#document")).toBeEmpty();
+    assert.deepEqual(await page.evaluate(() => ({
+        hits: proof.model.snapshot().matches.hits.length, receipt: proof.model.snapshot().matches.receipt,
+        analysis: proof.ui.analysisPreparation(), returnKey: proof.ui.returnKey(), document: proof.status().retainedDocument,
+    })), { hits: 0, receipt: null, analysis: null, returnKey: null, document: false });
+}
 
 test("known collection fences coalesce read refreshes and respect hidden, analytical and withdrawn Search", async t => {
     const { page, requests, runtime } = await setup(t);
