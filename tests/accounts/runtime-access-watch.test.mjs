@@ -345,13 +345,19 @@ test("watch notification preserves committed mutation uncertainty and original s
         const result = await original(...args); entered.resolve(); await resume.promise; return result;
     });
     const seed = (await app.watch(a.capability)).body;
-    const { pending: watching } = await startWatch(app, a.capability, cursor(seed));
     const save = app.api(a.capability, "/api/export", { previewId: preview.body.previewId, confirmed: true });
-    await entered.promise;
-    assert.equal((await loadBoardState(app.context)).exports.length, 1);
-    await app.command(b.capability, "wire-sign-out");
-    assert.equal((await watching).body.retained, false);
-    resume.resolve();
+    try {
+        await entered.promise;
+        assert.equal((await loadBoardState(app.context)).exports.length, 1);
+        // Wait only once the committed export is held: a watch answers unchanged after its 1 s maximum wait,
+        // so it must span the sign-out alone, not the export's own preparation.
+        const { pending: watching } = await startWatch(app, a.capability, cursor(seed));
+        await app.command(b.capability, "wire-sign-out");
+        assert.equal((await watching).body.retained, false);
+    } finally {
+        // A failure above must not leave the export held; runtime close would wait on it for minutes.
+        resume.resolve();
+    }
     const result = await save;
     assert.equal(result.code, 409);
     assert.equal(result.body.code, "wire_access_outcome_unknown");
