@@ -476,7 +476,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     const presentation = createDisclosureState();
     const sidebarPositions = new Map();
     let sidebarIdentity = null, sidebarOrigin = null, sidebarAnimation = null, sidebarAnimationFinish = null, sidebarExit = null, requestRenderKey = null, requestInvalidated = false, contextOwner = null;
-    let sidebarColumnAnimation = null, sidebarColumnAnchor = null, sidebarColumnFrame = null;
+    let sidebarColumnAnimation = null, sidebarColumnAnchor = null, sidebarColumnFrame = null, sidebarColumnRelease = 0;
     let sidebarReadingFocus = null, cancelSidebarReading = null;
     const invalidatedReaderFocus = new WeakMap();
     let readerWidth = null, readerExpanded = false, readerResize = null, sidebarTextAnchor = null, readerLayoutSize = null;
@@ -852,7 +852,11 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         sidebarColumnAnimation?.cancel();
         sidebarColumnAnimation = null;
         retainSidebarColumnAnchor();
-        sidebarColumnAnchor = null;
+        // A slow machine can reflow the origin column once more after the glide. Keep the origin
+        // pinned through that for a moment; any later input already releases it by reading intent.
+        const pinned = sidebarColumnAnchor;
+        clearTimeout(sidebarColumnRelease);
+        if (pinned) sidebarColumnRelease = setTimeout(() => { if (sidebarColumnAnchor === pinned) sidebarColumnAnchor = null; }, 1000);
         finish?.();
     }
     function moveSidebar(entering, finish = () => {}, preserveAnchor = true) {

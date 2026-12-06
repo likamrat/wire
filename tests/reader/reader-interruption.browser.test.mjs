@@ -197,6 +197,16 @@ for (const action of view === "chart" ? ["history"] : ["history", "close", "newe
         });
     }
     await page.locator("#contextSidebar").waitFor({ state: "hidden" });
+    if (action === "close" && view === "activity") {
+        // A slow machine can still be reflowing the dashboard above the origin after the glide ends.
+        const dashboard = page.locator("#homeView .analyze-dashboard");
+        for (const padding of ["53px", ""]) {
+            const before = (await originLink.boundingBox()).y;
+            await dashboard.evaluate((node, padding) => { node.style.paddingBlockStart = padding; }, padding);
+            await frames(page);
+            assert.ok(Math.abs((await originLink.boundingBox()).y - before) < 2, `A late reflow (${padding || "settled"}) kept the origin in place`);
+        }
+    }
     if (reread) { await reread; await expect(page.locator("#periodComparisonStatus")).toHaveText("Comparison ready."); }
     await frames(page);
     assert.equal(await page.evaluate(() => window.readerInterruption.moved), true, "The reader and its origin column actually reflowed");
