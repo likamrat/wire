@@ -387,9 +387,12 @@ test("WIRE's tool results put the chart in the reply, name a donut's Other slice
     assert.match(query.chart, /title and subtitle follow percentage first/, "chart titles carry the percentage-first rule");
     const byService = guide("wire_query", {}, { period: { from: "2026-11-23", to: "2026-11-29", timeZone: "America/Los_Angeles" }, groupBy: "workload", totals: { calls: 30 },
         groups: [group("Unknown", 3), group("Calendar", 20), group("Multiple workloads", 7)] });
-    assert.match(byService.chart, /Bars in exactly this order, the title's leader first: Calendar, Multiple workloads, Unknown\./, "category bars follow the ranking, not WIRE's list order");
-    assert.match(byService.chart, /labels are long, so draw horizontal bars/, "long labels are never cut off");
-    assert.match(byService.chart, /"Service" for the categories, "Work IQ tool calls" for the values and "Result"/, "fields read as words, not internal keys");
+    assert.ok(byService.chart.includes(`"sortBy": ${JSON.stringify(JSON.stringify(["Calendar", "Multiple workloads", "Unknown"]))}`),
+        "the ranking is set on the category encoding as an exact order, the leader first");
+    assert.match(byService.chart, /labels are long, so draw horizontal bars: that category encoding on y/, "long labels are never cut off");
+    assert.match(byService.chart, /field_display_names .*the category field as "Service", the value field as "Work IQ tool calls" and the result field as "Result"/, "axes and legends read as words");
+    assert.match(byService.chart, /chartProperties\.showValueLabels to true/, "few bars print their numbers");
+    assert.ok(byService.chart.includes('"colors":{"Succeeded":"#1a7f37","Failed":"#cf222e"'), "outcomes keep fixed colours: Succeeded green, Failed red");
     assert.match(byService.chart, /time zone as "Pacific Time", never "America\/Los_Angeles"/);
     assert.match(query.chart, /slices.*: workiq-retrieve 65% \(13\); workiq-fetch 20% \(4\); workiq-search_paths 10% \(2\); Other 5% \(1\), holding workiq-fetch_blob\./,
         "the smallest tool goes into Other, counted by the plugin rather than the model");

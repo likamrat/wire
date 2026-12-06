@@ -29,6 +29,7 @@ Choose by the shape of what WIRE returned, not by what's available. When a tool 
 
 - Check every chart against "Check every chart before you send it" in the wire-visualize skill: time left to right, buckets labelled by the days they cover, axes from zero, largest first, stack only parts of one bar, one unit.
 - At most 8 categories or series. Put the rest in one "Other" row, last, and say so.
+- Rank category bars with the category encoding's `sortBy`, label fields with `field_display_names`, colour outcomes with their fixed `colors`, and print values on up to 10 bars (`showValueLabels`); see chart-format.md.
 - More than 60 days: use weekly points (`bucket: "week"`), or a Calendar Heatmap for daily rhythm.
 - Percent and counts: plot one; give the other in the title or bullets.
 - In the Copilot CLI there's no chart block: use a Markdown table of at most 8 rows.

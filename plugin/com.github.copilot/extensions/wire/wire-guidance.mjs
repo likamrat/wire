@@ -220,7 +220,10 @@ const REQUIRED = "Required: include this chart in your reply to the user, the me
     + "(no other chart format; details in wire-visualize's chart-format reference). In a chat that can't draw charts, a Markdown table of the same rows. "
     + "Mention a chart only when that block is in your reply. The title and subtitle follow percentage first too: \"66.7% (4 of 6) …\", or no counts at all; "
     + "never \"4 of 6 …\", \"one of three …\" or a list of bare counts such as \"workiq-fetch 6, workiq-ask 5\".";
-const RESULT_COLORS = "color = result: Succeeded (succeeded), then Failed (failed), then each other outcome that isn't 0 (noResultRecorded as No result, partial, transport), so every bar adds up to its calls";
+// Outcome colours with a fixed meaning, each at least 3:1 against both the light and the dark chat background.
+const OUTCOME_COLORS = { Succeeded: "#1a7f37", Failed: "#cf222e", "No result": "#6e7781", Partial: "#9a6700", Transport: "#8250df" };
+const RESULT_COLORS = "color = a \"result\" field: Succeeded (succeeded), then Failed (failed), then each other outcome that isn't 0 (noResultRecorded as No result, partial, transport), so every bar adds up to its calls. "
+    + `Declare it in semantic_types as ${JSON.stringify({ result: { semanticType: "Status", sortOrder: Object.keys(OUTCOME_COLORS), colors: OUTCOME_COLORS } })}, so the colours keep their meaning`;
 const shareOf = (calls, total) => Math.round(calls / total * 1000) / 10;
 
 // What a chart shows the user, decided here so it reads like WIRE: field names and the time zone in plain words,
@@ -231,9 +234,12 @@ const plainZone = timeZone => {
 };
 function readable(result, { category, measure }) {
     const zone = result.period?.timeZone ?? result.timeZone ?? result.a?.period?.timeZone;
-    return `Name the data fields with the words the chart shows: "${category}" for the categories, "${measure}" for the values and "Result" for the outcome colors, never internal keys such as label, group, calls, failed or result. `
+    return `Keep short data fields and show words through field_display_names (a top-level field, beside chart_spec): the category field as "${category}", the value field as "${measure}" `
+        + `and the result field as "Result", so no axis or legend reads label, group, calls, failed or result; an encoding's title overrides one channel, null hides it. `
         + (zone ? `Name the time zone as "${plainZone(zone)}", never "${zone}". ` : "");
 }
+// Numbers printed on the bars while there are few enough to read.
+const valueLabels = bars => bars <= 10 ? "Set chartProperties.showValueLabels to true. " : "";
 const short = text => text.length <= 36 ? text : `${text.slice(0, 36).replace(/\s+\S*$/, "")}…`;
 // "tool · reason" bar labels; two groups that would read the same also name their operation, so their bars never merge.
 function failureLabels(groups) {
@@ -242,11 +248,13 @@ function failureLabels(groups) {
     return groups.map((group, index) => ({ ...group, label: base.indexOf(base[index]) !== base.lastIndexOf(base[index]) && group.operation ? `${group.tool} ${group.operation} · ${reason(group)}` : base[index] }));
 }
 // Category bars, largest first and Other last; labels longer than a short word go on horizontal bars so they're never cut off.
+// The ranking is set on the category encoding, as a JSON-encoded order that flint-chart keeps exactly, so Other stays last.
 function ordered(items, value, category) {
     const ranked = [...items].sort((a, b) => (a.label === "Other") - (b.label === "Other") || value(b) - value(a)).map(item => item.label);
     const long = ranked.some(label => String(label).length > 12);
-    return `Bars in exactly this order, the title's leader first: ${ranked.join(", ")}. `
-        + (long ? `Some labels are long, so draw horizontal bars: y = "${category}" with sortOrder none (that order top to bottom), x = the values; keep every label whole. ` : "");
+    return `Rank the bars on the category encoding, not by row order: { "field": <the ${category} field>, "sortBy": ${JSON.stringify(JSON.stringify(ranked))} }, which draws ${ranked.join(", ")}: the title's leader first, Other last. `
+        + (long ? "Some labels are long, so draw horizontal bars: that category encoding on y (first at the top) and the values on x; keep every label whole. " : "")
+        + valueLabels(ranked.length);
 }
 
 // A donut's slices, decided here so the model never adds groups up itself: the three largest groups and any other
@@ -270,13 +278,13 @@ const charts = {
             const exclusive = (result.groupBy ?? "tool") === "tool";
             const other = result.visibleOnly ? null : result.otherGroup;
             const category = { tool: "Tool", workload: "Service", endpoint: "Operation", service: "Service category" }[result.groupBy ?? "tool"] ?? "Group";
-            return `${REQUIRED} Stacked Bar Chart: x = each group's label; y = Work IQ tool calls from zero; ${RESULT_COLORS}. ${ordered(groups, group => group.calls, category)}${readable(result, { category, measure: "Work IQ tool calls" })}`
+            return `${REQUIRED} Stacked Bar Chart: category axis = each group's label; value axis = Work IQ tool calls from zero; ${RESULT_COLORS}. ${ordered(groups, group => group.calls, category)}${readable(result, { category, measure: "Work IQ tool calls" })}`
                 + (exclusive ? `If the user asked for each one's share of the whole, use a donut instead (Pie Chart, size = calls, color = label, innerRadius set) with exactly these slices, largest first and Other last: ${donutSlices(groups, other, calls)}. Name Other's tools in the subtitle or bullets. `
                     : "If the user asked for each one's share of the whole, keep bars: these groups can overlap, so they aren't parts of one whole. ")
                 + "If they asked how long calls take, use a Grouped Bar Chart of medianMs and p95Ms per group in milliseconds, slowest first. Success rates go in the title or bullets, percentage first.";
         }
         if (result.timeSeries?.points?.length > 1) {
-            return `${REQUIRED} Stacked Bar Chart: x = each timeSeries point's label, in the given order (oldest on the left, every point kept, zeros included); y = Work IQ tool calls from zero; ${RESULT_COLORS}. Keep the labels as given; they mark partial periods. ${readable(result, { category: "Period", measure: "Work IQ tool calls" })}`;
+            return `${REQUIRED} Stacked Bar Chart: x = each timeSeries point's label, in the given order (oldest on the left, every point kept, zeros included); y = Work IQ tool calls from zero; ${RESULT_COLORS}. Keep the labels as given; they mark partial periods. ${valueLabels(result.timeSeries.points.length)}${readable(result, { category: "Period", measure: "Work IQ tool calls" })}`;
         }
         return null;
     },
@@ -298,17 +306,17 @@ const charts = {
     wire_compare_periods(input, result) {
         if (!result.baseline?.totals || !result.later?.totals) return null;
         return `${REQUIRED} Stacked Bar Chart: x = the two periods labelled by their dates, the earlier one on the left; y = Work IQ tool calls from zero; ${RESULT_COLORS}. `
-            + "State both success rates and the change in percentage points in the title, percentage first. " + readable(result, { category: "Period", measure: "Work IQ tool calls" });
+            + "State both success rates and the change in percentage points in the title, percentage first. " + valueLabels(2) + readable(result, { category: "Period", measure: "Work IQ tool calls" });
     },
     wire_compare(input, result) {
         if (!result.a?.totals || !result.b?.totals) return null;
         return `${REQUIRED} Stacked Bar Chart: x = each side's label, side a on the left; y = Work IQ tool calls from zero; ${RESULT_COLORS}. `
             + "Give each side's success rate and the difference in percentage points in the title or bullets. When the question is about time, use a Grouped Bar Chart of durationMs median and p95 per side, in milliseconds, instead. "
-            + readable(result, { category: "Compared", measure: "Work IQ tool calls" });
+            + valueLabels(2) + readable(result, { category: "Compared", measure: "Work IQ tool calls" });
     },
     wire_find_failures(input, result) {
         if ((result.totals?.failed ?? 0) < 2 || (result.groups?.length ?? 0) < 2) return null;
-        return `When the answer covers failures across the period (not one request): ${REQUIRED} Bar Chart: x = each group's tool and recorded reason ("tool · reason"); y = failed Work IQ tool calls from zero. `
+        return `When the answer covers failures across the period (not one request): ${REQUIRED} Bar Chart: category axis = each group's tool and recorded reason ("tool · reason"); value axis = failed Work IQ tool calls from zero. `
             + ordered(failureLabels(result.groups), group => group.count, "Tool · reason")
             + readable(result, { category: "Tool · reason", measure: "Failed Work IQ tool calls" });
     },
