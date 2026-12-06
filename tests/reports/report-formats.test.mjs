@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFile, readdir, mkdir, writeFile } from "node:fs/promises";
+import { existsSync, openSync, closeSync } from "node:fs";
 import path from "node:path";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { buildSanitizedBundle, createExportController, writeBundle } from "../../lib/export.mjs";
@@ -237,6 +238,39 @@ test("format/mode/edit changes invalidate prior review; confirmation writes exac
     controller.cancel("synthetic", cancelled.previewId);
     await assert.rejects(controller.confirm("synthetic", cancelled.previewId, true), /not found/);
     assert.deepEqual(await Promise.all(Object.values(response.bundle.files).map(async (file) => createHash("sha256").update(await readFile(file)).digest("hex"))), hashes);
+});
+
+test("Save report waits out a brief Windows lock on a staged file, and a lasting lock fails with nothing saved", { skip: process.platform !== "win32" }, async (t) => {
+    const { context } = await privateFixture(t);
+    await moveCard(context, "test-scenario", "ready_to_export");
+    // A real open handle on a staged file makes the staging folder move fail with EPERM, as a scanner briefly holding it does.
+    let staged;
+    const lockedWriter = holdMs => (session, bundle, current, options) => {
+        let locked = false;
+        staged = { dir: path.join(context.dataDir, "exports", `.pending-${bundle.bundleId}`), id: bundle.bundleId };
+        return writeBundle(session, bundle, current, { assertCurrent: () => {
+            options.assertCurrent();
+            const file = path.join(staged.dir, "coverage-and-redaction-manifest.json");
+            if (locked || !existsSync(file)) return;
+            locked = true;
+            const handle = openSync(file, "r");
+            setTimeout(() => closeSync(handle), holdMs);
+        } });
+    };
+    const save = async controller => {
+        const preview = await controller.preview("synthetic", undefined, { formats: ["json"] });
+        await controller.review("synthetic", preview.previewId, true);
+        return controller.confirm("synthetic", preview.previewId, true);
+    };
+    const brief = await save(createExportController(context, lockedWriter(60)));
+    assert.equal((await loadBoardState(context)).exports.length, 1);
+    assert.match(await readFile(brief.bundle.files["product-report.json"], "utf8"), /"bundleId"/);
+
+    await assert.rejects(save(createExportController(context, lockedWriter(2000))), /could not be confirmed/);
+    await new Promise(resolve => setTimeout(resolve, 2100));
+    assert.equal((await loadBoardState(context)).exports.length, 1, "The failed save is not recorded");
+    assert.equal(existsSync(path.join(context.dataDir, "exports", staged.id, "files")), false, "No report folder was published");
+    assert.ok((await readdir(staged.dir)).includes("product-report.json"), "Its staged files are left for Check save status");
 });
 
 test("renderer failure, cancellation during rendering and tampered output cannot export", async (t) => {
