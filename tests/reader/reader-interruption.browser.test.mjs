@@ -164,6 +164,9 @@ for (const action of view === "chart" ? ["history"] : ["history", "close", "newe
     });
     if (action === "close") await page.locator("#closeContextSidebar").focus();
     await page.evaluate(action => { window.readerInterruption.armed = action === "close" ? "keydown" : "popstate"; }, action);
+    // Returning to Compare re-reads the stored view and then both periods; the origin link is painted again from that read.
+    const reread = view === "comparison" && !comparisonReturn
+        ? page.waitForResponse(response => response.url().endsWith("/api/period-comparison")) : null;
     if (action !== "close") await page.goBack();
     else await page.keyboard.press("Enter");
     let newer;
@@ -194,6 +197,7 @@ for (const action of view === "chart" ? ["history"] : ["history", "close", "newe
         });
     }
     await page.locator("#contextSidebar").waitFor({ state: "hidden" });
+    if (reread) { await reread; await expect(page.locator("#periodComparisonStatus")).toHaveText("Comparison ready."); }
     await frames(page);
     assert.equal(await page.evaluate(() => window.readerInterruption.moved), true, "The reader and its origin column actually reflowed");
     assert.equal(page.url(), origin.url);

@@ -376,11 +376,15 @@ test("the reader keeps eight recorded failure reasons distinct without inventing
         unexpected.push(url.pathname); return route.abort();
     });
     registered = true;
+    // The reader glides in (reduced motion keeps that glide); act on its controls once the glide has finished, not mid-flight.
+    const entered = () => page.locator("#contextSidebar").evaluate(pane => Promise.all([pane, document.getElementById("main")]
+        .flatMap(node => node.getAnimations()).map(animation => animation.finished.catch(() => {}))));
     for (const [id,,,label] of cases) {
         await page.goto(runtime.url + "#request?" + new URLSearchParams({request:`failure-${id}`}));
         await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
         const call = page.locator(`[data-tool-call-id="invented-${id}-${id === "unsaved" ? 5 : 1}"]`);
         const toggle = call.locator(".reader-call-toggle");
+        await toggle.waitFor({ state: "attached" }); await entered();
         if (await toggle.getAttribute("aria-expanded") !== "true") await toggle.click();
         await expect(call.locator(".reader-call-summary")).toContainText("1 tool call failed");
         await expect(call).toContainText(label);
@@ -392,6 +396,7 @@ test("the reader keeps eight recorded failure reasons distinct without inventing
         const row = page.locator(`[data-tool-call-id="invented-${id}-1"]`);
         await expect(row.locator(".reader-call-summary")).toContainText("1 tool call failed");
         const toggle = row.locator(".reader-call-toggle");
+        await toggle.waitFor({ state: "attached" }); await entered();
         if (await toggle.getAttribute("aria-expanded") !== "true") await toggle.click();
         await expect(row).not.toContainText(forbidden);
     }

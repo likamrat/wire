@@ -61,7 +61,8 @@ async function setup(t, { reports = false, rosterCount = 0, frontend, hasTouch =
     await page.route(url => url.origin !== origin, route => route.abort());
     t.after(() => assert.deepEqual(errors, []));
     await page.goto(runtime.url + entry);
-    await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
+    // The access check shell also reports aria-busy=false while the workspace is still hidden.
+    await expect(page.locator('#workspace[aria-busy="false"]')).toBeVisible();
     await expect(page.locator("#wireAccountTrigger img")).toBeVisible();
     await page.evaluate(() => document.fonts.ready);
     return { page, context, records, roster };
@@ -235,7 +236,10 @@ test("the navigation edge never paints parallel resize lines or leaves a grip af
         await page.mouse.move(900, 150);
         await record("expanded");
         const handle = await divider.boundingBox(), x = handle.x + handle.width / 2, y = handle.y + 90;
-        await page.mouse.move(x, y); await divider.hover(); await record("hover");
+        await page.mouse.move(x, y); await divider.hover();
+        // Pointer help opens 180 ms into the hover, beside the grip, and its shadow shades the grip. Dismiss it so the grip is read alone.
+        await expect(page.getByRole("tooltip")).toBeVisible(); await page.keyboard.press("Escape"); await expect(page.getByRole("tooltip")).toBeHidden();
+        await record("hover");
         await page.mouse.move(x,y); await page.mouse.down(); await page.mouse.move(x + 45,y,{steps:5}); await record("drag");
         await page.mouse.up(); await page.mouse.move(900,150);
         await record("released");
