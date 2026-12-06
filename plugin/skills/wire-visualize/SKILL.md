@@ -19,13 +19,13 @@ Every WIRE answer has these parts, in this order (wording in [answer-patterns.md
 
 Every answer built on WIRE's counts (activity, failures across a period, trends, comparisons) includes one chart. Bullets alone, a link or the WIRE canvas alone is not an answer. The only exceptions: the answer is a single number, the result is empty, or it's about one interaction or a search result.
 
-- **A result with `chart`:** draw that chart exactly: its type, axes, order, colors and labels. WIRE's plugin chose it from the result's shape.
+- **A result with `chartBlock` (or `shareBlock` for a share of the whole):** paste it as written; it already follows every rule below. Otherwise, **a result with `chart`:** draw that chart exactly as it says.
 - **No `chart`:** pick one from the shape of the data with [chart-recipes.md](references/chart-recipes.md).
 - **Where to draw it:** in your reply message, the one with the answer, before you end the turn. Never only in a completion summary (`task_complete` in autopilot): that summary points to the reply and doesn't repeat or replace it. In a chat that draws fenced `chart` blocks (the GitHub Copilot app), write one block in exactly the format in [chart-format.md](references/chart-format.md): `data.values`, `semantic_types` and `chart_spec`. No other chart format (no Vega-Lite, no `type`/`series` objects). In a chat that can't (the Copilot CLI), write a Markdown table of the same rows, at most 8.
 - **Claim only what you drew:** "the chart above", "I included a chart" or "with a donut" only when that block is in your reply. Check before you finish; if it's missing, draw it.
 - **The WIRE canvas comes second.** Draw the chart in the chat first. Then, in the app, you may open the matching view beside the chat with `open_canvas` (canvasId `wire`, input `{ "view": "<wireView>" }`); in the CLI, give the `wireUrl`. Open it once per answer, never in a loop. The canvas is never "the chart".
 
-## Check every chart before you send it
+## Check every chart you build yourself
 
 - **Time runs left to right, oldest first.** Sort rows by date ascending. Keep one position for every day or week in the period, empty ones at 0, so the timeline isn't squeezed.
 - **Label time by the days it covers.** Use the `label` WIRE's tools give each bucket, unchanged. A week cut off by the period, or one that runs through today, says "(partial)" or "(so far)"; never label it by a Monday outside the period.

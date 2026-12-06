@@ -261,7 +261,7 @@ const valueLabels = bars => bars <= 10 ? "Set chartProperties.showValueLabels to
 const short = text => text.length <= 36 ? text : `${text.slice(0, 36).replace(/\s+\S*$/, "")}…`;
 // "tool · reason" bar labels; two groups that would read the same also name their operation, so their bars never merge.
 function failureLabels(groups) {
-    const reason = group => group.code && group.code !== "failure" ? group.code : group.httpStatus ? `HTTP ${group.httpStatus}` : (/HTTP \d{3}[A-Za-z ]*/.exec(group.message ?? "")?.[0]?.trim() ?? short(group.message ?? "no message recorded"));
+    const reason = group => group.codes?.length ? group.codes.join(", ") : group.httpStatus ? `HTTP ${group.httpStatus}` : (/HTTP \d{3}[A-Za-z ]*/.exec(group.message ?? "")?.[0]?.trim() ?? short(group.message ?? "no message recorded"));
     const base = groups.map(group => `${group.tool} · ${reason(group)}`);
     return groups.map((group, index) => ({ ...group, label: base.indexOf(base[index]) !== base.lastIndexOf(base[index]) && group.operation ? `${group.tool} ${group.operation} · ${reason(group)}` : base[index] }));
 }
@@ -437,6 +437,15 @@ const chartBlocks = {
     },
 };
 
+// With a ready block, the chart instruction is just "paste it", plus the variants the question may call for.
+const PASTE = "Required: paste chartBlock into your reply exactly as written, before you end the turn or call any completion tool; it already follows every chart rule "
+    + "(order, colours, names, value labels, a percentage-first title). A completion summary, a status line or the WIRE panel never replaces it, and a chart is mentioned only when it's in your reply.";
+const VARIANTS = {
+    wire_query: result => (result.shareBlock ? " For each one's share of the whole, paste shareBlock instead." : (result.groupBy ?? "tool") !== "tool" ? " These groups can overlap, so never a donut." : "")
+        + " For how long calls take, draw instead a Grouped Bar Chart of each group's typical and slowest-5% time in seconds, slowest first, in chart-format's shape, and write times as `typical`/`slowest5Percent`.",
+    wire_compare: () => " For how long calls take, draw instead a Grouped Bar Chart of each side's median and p95 in seconds, in chart-format's shape, and write times as each side's `durations`.",
+};
+
 export function guide(tool, input, result) {
     if (!result || typeof result !== "object" || Array.isArray(result)) return result;
     const responseType = result.responseType ?? "value";
@@ -448,17 +457,18 @@ export function guide(tool, input, result) {
     let chartBlock = null, shareBlock = null;
     try { chartBlock = chart && responseType === "value" ? chartBlocks[tool]?.(input ?? {}, result) ?? null : null; } catch { chartBlock = null; }
     try { shareBlock = chart && responseType === "value" && tool === "wire_query" ? donutBlock(result) : null; } catch { shareBlock = null; }
+    const shown = chartBlock ? PASTE + (VARIANTS[tool]?.({ ...result, shareBlock }) ?? "") : chart;
     return { responseType, ...result, ...(groups && { groups }), ...(extra.reading && { reading: { ...extra.reading, rule: READING } }), ...(suggestions.length && { suggestions }), ...(extra.present && { present: extra.present }), ...(extra.listBlock && { listBlock: extra.listBlock, listMark: extra.listMark }),
-        ...(say && { say }), ...(chart && { chart }), ...(chartBlock && { chartBlock }), ...(shareBlock && { shareBlock }) };
+        ...(say && { say }), ...(shown && { chart: shown }), ...(chartBlock && { chartBlock }), ...(shareBlock && { shareBlock }) };
 }
 
 // What a failure group's recorded error is, in words an answer or a report can quote as is: the message word for
 // word, or the code with a plain note that no message was recorded, never a bare null.
 function recordedOf(group) {
-    const parts = [group.code && `code ${group.code}`, group.httpStatus && `HTTP ${group.httpStatus}`, group.signal && `signal ${group.signal}`].filter(Boolean);
+    const parts = [group.codes?.length && `code ${group.codes.join(", ")}`, group.mcpError && `MCP error ${group.mcpError}`, group.httpStatus && `HTTP ${group.httpStatus}`, group.signal && `signal ${group.signal}`].filter(Boolean);
     // A status found only inside the message text is labelled as read from it, never presented as WIRE's recorded httpStatus.
     const inMessage = group.httpStatus == null ? Number(/\bHTTP (\d{3})\b/.exec(group.message ?? "")?.[1]) || null : null;
-    return { ...group, recorded: group.message ?? `${parts.length ? `${parts.join(", ")}; ` : ""}no message recorded`, ...(inMessage && { statusInMessage: inMessage }) };
+    return { ...group, recorded: group.message ?? group.summary ?? `${parts.length ? `${parts.join(", ")}; ` : ""}no message recorded`, ...(inMessage && { statusInMessage: inMessage }) };
 }
 
 // Success rates written once, percentage first, so the answer quotes them instead of composing "13 of 19 (68.4%)".

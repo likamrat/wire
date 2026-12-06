@@ -65,16 +65,22 @@ function index(scenarios) {
     return { byId, calls };
 }
 
-function failureDetail(call) {
-    const failure = call?.failureEvidence;
-    if (!failure) return null;
-    const diagnostic = failure.diagnostic;
+// What WIRE recorded about a failed call. WIRE's failureReading names the service's own codes (Copilot's generic
+// "failure" marker is not one) and says it in plain words; an older WIRE without it falls back to the diagnostic code.
+export function failureDetail(call, row = {}) {
+    const reading = row.failureReading, failure = call?.failureEvidence;
+    if (!reading && !failure) return null;
+    const diagnostic = failure?.diagnostic;
+    const codes = reading ? [...(reading.codes ?? [])]
+        : [...new Set([failure?.code, diagnostic?.code].filter(code => code && code !== "failure"))];
     return {
-        reason: failure.reason ?? null,
-        code: failure.code ?? diagnostic?.code ?? null,
-        signal: failure.messageSignal ?? null,
-        message: diagnostic && SHOWN_MESSAGE.has(diagnostic.status) ? diagnostic.message : null,
-        messageStatus: diagnostic?.status ?? failure.messageStatus ?? null,
+        codes,
+        ...(reading?.summary && { summary: reading.summary }),
+        ...(reading?.mcpError && { mcpError: reading.mcpError }),
+        signal: reading ? reading.signalText ?? null : failure?.messageSignal ?? null,
+        message: reading ? reading.message ?? null : diagnostic && SHOWN_MESSAGE.has(diagnostic.status) ? diagnostic.message : null,
+        messageStatus: reading?.messageStatus ?? diagnostic?.status ?? failure?.messageStatus ?? null,
+        ...(reading && { codeRecorded: reading.codeRecorded === true }),
     };
 }
 
@@ -114,9 +120,9 @@ function projectCall(row, evidence, origin, local = () => null) {
         ...(serviceReadingOf(row.serviceReading) && { serviceReading: serviceReadingOf(row.serviceReading) }),
         source: row.sourceOrigin ?? row.sourceId ?? null,
         outcome: row.outcome ?? null,
-        httpStatus: row.status ?? result?.statusCode ?? null,
+        httpStatus: row.failureReading?.status ?? row.status ?? result?.statusCode ?? null,
         applicationError: result?.applicationError ?? null,
-        failure: row.outcome === "failure" ? failureDetail(call) : null,
+        failure: row.outcome === "failure" ? failureDetail(call, row) : null,
         evidenceUrl: evidenceUrl(origin, scenario),
     };
 }
@@ -220,7 +226,7 @@ function reasonKey(call) {
     if (failure.signal) return `signal:${failure.signal}`;
     if (call.httpStatus) return `http:${call.httpStatus}`;
     if (failure.message) return `message:${failure.message}`;
-    return failure.code ? `code:${failure.code}` : null;
+    return failure.codes?.length ? `code:${failure.codes.join(",")}` : null;
 }
 
 // WIRE's notes that change how a reader takes the numbers. Counting rules, the legacy collection and "a completed call
@@ -242,7 +248,8 @@ function groupFailures(calls, timeZone = "UTC") {
     for (const call of calls) {
         const key = [call.tool, call.operation, reasonKey(call) ?? "unrecorded"].join("\n");
         const group = groups.get(key) ?? { tool: call.tool, operation: call.operation, httpStatus: call.httpStatus,
-            signal: call.failure?.signal ?? null, code: call.failure?.code ?? null, message: call.failure?.message ?? null, count: 0, earliest: null, latest: null };
+            signal: call.failure?.signal ?? null, codes: call.failure?.codes ?? [], ...(call.failure?.summary && { summary: call.failure.summary }),
+            message: call.failure?.message ?? null, count: 0, earliest: null, latest: null };
         group.count += 1;
         if (call.startedAt && (!group.latest || call.startedAt > group.latest)) group.latest = call.startedAt;
         if (call.startedAt && (!group.earliest || call.startedAt < group.earliest)) group.earliest = call.startedAt;

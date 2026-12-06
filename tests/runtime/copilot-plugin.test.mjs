@@ -230,6 +230,12 @@ test("WIRE agent tools report WIRE's counts and recorded reasons without prompt 
         assert.equal(result.groups[0].count, 2);
         assert.equal(result.groups[0].message, "No permission to access it.");
         assert.equal(result.groups[0].when, "Dec 2–Dec 3", "each failure group carries its dates on WIRE's clock");
+        assert.deepEqual(result.failures[0].failure.codes, [], "Copilot's generic failure marker is never presented as an error code");
+        const { failureDetail } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
+        assert.deepEqual(failureDetail({}, { failureReading: { codes: ["InternalError"], mcpError: null, signalText: null, message: "The retrieval request could not be completed.",
+            messageStatus: "recorded", codeRecorded: true, summary: "Recorded error code InternalError." } }),
+            { codes: ["InternalError"], summary: "Recorded error code InternalError.", signal: null, message: "The retrieval request could not be completed.", messageStatus: "recorded", codeRecorded: true },
+            "WIRE's failure reading names the service's own code and says it plainly");
         assert.match(result.chats, /^Includes archived chats, because Include archived chats is on in WIRE's Settings/,
             "counts that include archived chats say so, as WIRE's own view does");
         assert.equal(result.failures[0].httpStatus, 403);
@@ -401,26 +407,29 @@ test("WIRE's tool results put the chart in the reply, name a donut's Other slice
     const group = (label, calls) => ({ label, calls, succeeded: calls, failed: 0 });
     const query = guide("wire_query", {}, { period: { from: "2026-12-01", to: "2026-12-06", timeZone: "UTC" }, groupBy: "tool", totals: { calls: 20 },
         groups: [group("workiq-retrieve", 13), group("workiq-fetch", 4), group("workiq-search_paths", 2), group("workiq-fetch_blob", 1)], otherGroup: null });
-    assert.match(query.chart, /in your reply to the user.*completion summary, a short status line or the WIRE panel never replaces it/, "a completion summary is never where the chart goes");
-    assert.match(query.chart, /Mention a chart only when that block is in your reply/);
-    assert.match(query.chart, /title and subtitle follow percentage first/, "chart titles carry the percentage-first rule");
+    assert.match(query.chart, /^Required: paste chartBlock into your reply exactly as written, before you end the turn.*completion summary, a status line or the WIRE panel never replaces it.*mentioned only when it's in your reply/,
+        "a ready block is the default; a completion summary is never where the chart goes");
+    const spec = result => JSON.parse(result.chartBlock.replace(/^```chart\n|\n```$/g, ""));
+    assert.match(spec(query).chart_spec.title, /^workiq-retrieve led: 65% \(13 of 20\)/, "chart titles are percentage first"); 
     const byService = guide("wire_query", {}, { period: { from: "2026-11-23", to: "2026-11-29", timeZone: "America/Los_Angeles" }, groupBy: "workload", totals: { calls: 30 },
         groups: [group("Unknown", 3), group("Calendar", 20), group("Multiple workloads", 7)] });
-    assert.ok(byService.chart.includes(`"sortBy": ${JSON.stringify(JSON.stringify(["Calendar", "Multiple workloads", "Unknown"]))}`),
-        "the ranking is set on the category encoding as an exact order, the leader first");
-    assert.match(byService.chart, /labels are long, so draw horizontal bars: that category encoding on y/, "long labels are never cut off");
-    assert.match(byService.chart, /field_display_names .*the category field as "Service", the value field as "Work IQ tool calls" and the result field as "Result"/, "axes and legends read as words");
-    assert.match(byService.chart, /chartProperties\.showValueLabels to true/, "few bars print their numbers");
-    assert.ok(byService.chart.includes('"colors":{"Succeeded":"#1a7f37","Failed":"#cf222e"'), "outcomes keep fixed colours: Succeeded green, Failed red");
-    assert.match(byService.chart, /time zone as "Los Angeles time", as WIRE's screens do: never "America\/Los_Angeles"/);
+    const served = spec(byService);
+    assert.equal(served.chart_spec.encodings.y.sortBy, JSON.stringify(["Calendar", "Multiple workloads", "Unknown"]), "the ranking is an exact order on the category encoding, the leader first");
+    assert.equal(served.chart_spec.encodings.y.field, "k", "long labels go on horizontal bars, never cut off");
+    assert.deepEqual(served.field_display_names, { k: "Service", n: "Work IQ tool calls", result: "Result" }, "axes and legends read as words");
+    assert.equal(served.chart_spec.chartProperties.showValueLabels, true, "few bars print their numbers");
+    assert.deepEqual([served.semantic_types.result.colors.Succeeded, served.semantic_types.result.colors.Failed], ["#1a7f37", "#cf222e"], "outcomes keep fixed colours: Succeeded green, Failed red");
+    assert.match(served.chart_spec.subtitle, /, Los Angeles time$/);
+    assert.doesNotMatch(byService.chartBlock + byService.chart, /America\/Los_Angeles/, "zones read as WIRE's screens name them");
     const { timeZoneName } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
     assert.deepEqual(["America/Los_Angeles", "America/Argentina/Buenos_Aires", "UTC", "Etc/GMT+5"].map(timeZoneName),
         ["Los Angeles time", "Buenos Aires time", "UTC", "Etc/GMT+5"], "time zones read as WIRE's screens name them");
-    assert.match(query.chart, /slices.*: workiq-retrieve 65% \(13\); workiq-fetch 20% \(4\); workiq-search_paths 10% \(2\); workiq-fetch_blob 5% \(1\)\. /,
-        "a single small tool keeps its name: Other only combines two or more");
+    assert.deepEqual(JSON.parse(query.shareBlock.replace(/^```chart\n|\n```$/g, "")).data.values, [{ k: "workiq-retrieve", n: 13 }, { k: "workiq-fetch", n: 4 },
+        { k: "workiq-search_paths", n: 2 }, { k: "workiq-fetch_blob", n: 1 }], "a single small tool keeps its name: Other only combines two or more");
     const services = guide("wire_query", {}, { period: { from: "2026-12-01", to: "2026-12-06", timeZone: "UTC" }, groupBy: "workload", totals: { calls: 20 },
         groups: [group("Search", 13), group("Files", 7)] });
-    assert.doesNotMatch(services.chart, /Pie Chart/, "overlapping groups never become a donut");
+    assert.equal(services.shareBlock, undefined, "overlapping groups never become a donut");
+    assert.match(services.chart, /never a donut/);
     const weekly = guide("wire_trends", { splitBy: "tool", bucket: "week" }, { period: { from: "2026-11-07", to: "2026-12-06", timeZone: "UTC" }, splitBy: "tool", bucket: "week",
         countUnit: "Work IQ tool calls", series: [{ label: "workiq-fetch", points: [{ failed: 3 }] }, { label: "workiq-update_entity", points: [{ failed: 0 }] }] });
     assert.match(weekly.chart, /Keep every series given, including one with 0 in every bucket/);
@@ -432,9 +441,9 @@ test("WIRE's tool results put the chart in the reply, name a donut's Other slice
         + "A check completed after it, which shows collection carried on, not that the check read everything or that nothing was missed.");
     assert.doesNotMatch(JSON.stringify(collection.reading), /COLLECTION_|source-read/, "collection answers say what happened, not its codes");
     const oneFailure = guide("wire_find_failures", { from: "2026-11-23", to: "2026-11-29" }, { period: { from: "2026-11-23", to: "2026-11-29", timeZone: "America/Los_Angeles" },
-        totals: { calls: 76, succeeded: 75, failed: 1 }, groups: [{ tool: "workiq-ask", code: "failure", message: "Work IQ took too long to respond", count: 1 }] });
-    assert.match(oneFailure.chart, /category axis = result .*"Result".*"Work IQ tool calls"/, "a period with one failure still gets a chart with WIRE's names");
-    assert.doesNotMatch(JSON.stringify([oneFailure.reading, oneFailure.chart]), /America\/Los_Angeles"?[,.)]/, "readings name the zone as WIRE's screens do");
+        totals: { calls: 76, succeeded: 75, failed: 1 }, groups: [{ tool: "workiq-ask", codes: [], message: "Work IQ took too long to respond", count: 1 }] });
+    assert.deepEqual(spec(oneFailure).field_display_names, { k: "Result", n: "Work IQ tool calls", result: "Result" }, "a period with one failure still gets a chart with WIRE's names");
+    assert.doesNotMatch(JSON.stringify([oneFailure.reading, oneFailure.chart, oneFailure.chartBlock]), /America\/Los_Angeles/, "readings name the zone as WIRE's screens do");
     assert.match(oneFailure.reading.interpretation, /Los Angeles time/);
     const search = guide("wire_search", { query: "took too long" }, { total: 3, matches: [{ category: "Recorded actions" }, { category: "Recorded actions" }, { category: "Recorded actions" }] });
     assert.match(search.present, /^Required: .*even when there's only one: Recorded actions \(3\)\./, "Search matches sit under their category name and count");
@@ -455,14 +464,14 @@ test("WIRE's tool results put the chart in the reply, name a donut's Other slice
     assert.equal(guide("wire_trends", {}, { period: { from: "2026-12-01", to: "2026-12-03", timeZone: "UTC" }, totals: { calls: 5, interactions: 2 } }).say, undefined,
         "no rate phrase without WIRE's success count");
     const failed = guide("wire_find_failures", { from: "2026-12-01", to: "2026-12-03" }, { period: { from: "2026-12-01", to: "2026-12-03", timeZone: "UTC" }, totals: { failed: 2 },
-        groups: [{ tool: "workiq-fetch", code: "accessDenied", httpStatus: null, signal: null, message: null, count: 1 }, { tool: "workiq-ask", code: "failure", message: "Work IQ took too long to respond", count: 1 }] });
+        groups: [{ tool: "workiq-fetch", codes: ["accessDenied"], httpStatus: null, signal: null, message: null, count: 1 }, { tool: "workiq-ask", codes: [], message: "Work IQ took too long to respond", count: 1 }] });
     assert.deepEqual(failed.groups.map(group => group.recorded), ["code accessDenied; no message recorded", "Work IQ took too long to respond"],
         "a failure without message text says so instead of null");
     assert.match(failed.present, /what the user can do next.*never left out/, "a diagnosis always ends with the user's next step");
     assert.match(failed.present, /one concrete step for every failure or failure group, even when the cause is unknown/, "no failure group goes without a next step");
     assert.match(failed.present, /never a cause WIRE didn't record/, "a diagnosis claims no cause beyond the evidence");
     const transport = guide("wire_find_failures", { days: 7 }, { period: { from: "2026-12-01", to: "2026-12-03", timeZone: "UTC" }, totals: { failed: 1 },
-        groups: [{ tool: "workiq-fetch", code: "failure", httpStatus: null, message: "MCP request failed: Transport send error: Client error: HTTP 404 Not Found", count: 1 }] });
+        groups: [{ tool: "workiq-fetch", codes: [], httpStatus: null, message: "MCP request failed: Transport send error: Client error: HTTP 404 Not Found", count: 1 }] });
     assert.deepEqual([transport.groups[0].httpStatus, transport.groups[0].statusInMessage], [null, 404], "a status read from the message is labelled as such, never as WIRE's httpStatus");
 });
 
