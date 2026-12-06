@@ -409,13 +409,15 @@ test("theme changes retain a filtered activity selection without touching source
     page.on("request", req => { if (req.method() === "POST" && /\/api\/(?:snapshot|preview|export|collection\/now)$/.test(req.url())) requests.push(req.url()); });
     await page.goto(new URL("/?result=success", runtime.url).href);
     await ready(page);
-    const card = page.locator("#activityList article").first();
-    await card.getByRole("button", { name: "Add to report", exact: true }).click();
+    // Add to report lives in the reader's section strip, opened from the filtered row.
+    await page.locator("#activityList article").first().locator(".card-glance-open").press("Enter");
+    const strip = page.locator("#contextSidebar .reader-section-jumps");
+    await strip.getByRole("button", { name: "Add to report", exact: true }).click();
     const picker = page.getByRole("dialog", { name: "Report drafts", exact: true });
     await picker.getByRole("button", { name: "New draft", exact: true }).click();
     await picker.getByLabel("Draft name").fill("Lantern review");
     await picker.getByRole("button", { name: "Create draft and add" }).click();
-    const membership = card.getByRole("button", { name: /In draft: Lantern review/ });
+    const membership = strip.getByRole("button", { name: /In draft: Lantern review/ });
     await membership.waitFor();
     await page.getByRole("switch", { name: "Dark theme", exact: true }).focus();
     const route = page.url(), count = requests.length;

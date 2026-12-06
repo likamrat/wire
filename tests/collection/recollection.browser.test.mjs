@@ -107,9 +107,10 @@ test("deleted source activity stays absent until an explicit source-backed recol
     assert.deepEqual(result.evidence.flatMap(row => row.toolCalls.map(call => call.toolCallId)), ["selected-A"]);
     assert.equal(result.evidence[0].userPrompt.text, "Synthetic request selected-A");
     await page.locator("#recollectClose").click();
-    await page.reload(); await page.locator("#workspace[aria-busy=false]").waitFor();
+    // The ordinary check publishes a new revision (coverage and the usage gap), so the page reads it before preparing a report.
     await f.collector.collectNow();
     assert.deepEqual((await loadBoardState(f.context)).evidence.flatMap(row => row.toolCalls.map(call => call.toolCallId)), ["selected-A"]);
+    await page.reload(); await page.locator("#workspace[aria-busy=false]").waitFor();
     await navigateMain(page, "reports");
     await page.getByRole("button", { name: /^Activity source:/ }).click();
     const picker = page.getByRole("dialog", { name: "Choose activity" });

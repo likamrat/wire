@@ -676,7 +676,7 @@ test("unmetered work remains visible and opens its own interaction across histor
     await open.click();const sheet=page.getByRole("dialog");
     await expect(sheet.locator(".trends-evidence-row a")).toHaveCount(1);
     await sheet.getByRole("link",{name:/wed-c/}).click();
-    await expect(page.locator("[data-reader-section=usage]:visible")).toContainText(/No token counts/);
+    await expect(page.locator("[data-reader-section=usage]:visible")).toContainText("WIRE has no verified token count for this prompt.");
     await page.goBack();await expect(open).toBeFocused();await expect(days.nth(6)).toHaveAttribute("aria-pressed","true");
     await days.nth(5).press("Enter");await expect(pinned).toContainText("Interaction counted on an earlier day");
     await open.click();await expect(sheet).toContainText("counted on an earlier date");await expect(sheet.locator(".trends-evidence-row a")).toHaveCount(1);

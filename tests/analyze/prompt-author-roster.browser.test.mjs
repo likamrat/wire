@@ -16,7 +16,7 @@ async function chooseAuthors(page, values, wait = true) {
     await openAnalyzeFilters(page);
     await page.locator('[data-select-id="promptAuthorFilter"]').click();
     const popup = page.locator(".select-popup:visible");
-    for (const actor of ["user", "agent", "unknown"]) {
+    for (const actor of ["user", "agent"]) {
         const option = popup.locator(`[data-value="${actor}"]`);
         if ((await option.getAttribute("aria-selected") === "true") !== values.includes(actor)) await option.click();
     }
@@ -39,6 +39,8 @@ async function setup(t) {
     const actors = new Map();
     const timestamp = Date.now() - 60000;
     const event = (type, data, offset = 0) => ({ id: randomUUID(), type, data, timestamp: new Date(timestamp + offset).toISOString() });
+    // Two senders on screens (sender rule v24): a prompt with no sender marker reads as Human. The three "unknown" prompts
+    // carry a sender value WIRE doesn't recognize, as Copilot can record it, so none of them is Human or Agent.
     for (const [index, actor] of [...Array(10).fill("agent"), ...Array(3).fill("unknown"), null].entries()) {
         const id = randomUUID();
         actors.set(id, actor);
@@ -46,7 +48,7 @@ async function setup(t) {
         const events = [event("session.start", { sessionId: id, version: 1 })];
         if (actor) {
             events.push(event("user.message", { content: `Invented request ${index + 1}`,
-                ...(actor === "agent" ? { source: `agent-${randomUUID()}` } : {}) }, 10),
+                ...(actor === "agent" ? { source: `agent-${randomUUID()}` } : { source: "invented-unrecognized-sender" }) }, 10),
             event("tool.execution_start", { toolName: "workiq-fetch", mcpServerName: "workiq", mcpToolName: "fetch",
                 toolCallId: `invented-roster-call-${index}`, arguments: { entityUrls: ["/me/messages"] } }, 20),
             event("tool.execution_complete", { toolCallId: `invented-roster-call-${index}`, success: true }, 30));
@@ -111,7 +113,7 @@ test("accepted author filters page actual collected interactions, never an empty
     assert.deepEqual(await app.displayedIds(), [], "Your-only must not resurrect agent/unknown chats as empty groups");
     assert.equal(await page.locator("#activityPager button:enabled").count(), 0);
 
-    await chooseAuthors(page, ["user", "agent"]);
+    await chooseAuthors(page, ["agent"]);
     assert.equal(await app.displayedCount(), 10);
     const first = await app.displayedIds();
     assert.equal(first.length, 8);
@@ -124,15 +126,8 @@ test("accepted author filters page actual collected interactions, never an empty
     assert.equal(new Set([...first, ...second]).size, 10);
     assert.match(await page.locator("#activityPager").textContent(), /9-10 of 10/);
 
-    await chooseAuthors(page, ["unknown"]);
-    const unknown = await app.displayedIds();
-    assert.equal(unknown.length, 3);
-    assert.ok(unknown.every(id => app.actors.get(id) === "unknown"));
-    assert.equal(await app.displayedCount(), 3);
-    assert.match(await page.locator("#activityPager").textContent(), /1-3 of 3/);
-    assert.equal(await page.locator("#activityPager button:enabled").count(), 0);
-
-    await chooseAuthors(page, ["user", "agent", "unknown"]);
+    // Unread senders are no longer a selectable author (a3205225c: screens offer Human and Agent only); they stay in All prompts below.
+    await chooseAuthors(page, ["user", "agent"]);
     const allFirst = await app.displayedIds();
     assert.match(await page.locator("#activityPager").textContent(), /1-8 of 13/);
     await page.locator("#activityPager").getByRole("button", { name: "Next", exact: true }).click(); await ready(page);
@@ -153,7 +148,7 @@ test("collected interactions follow accepted authors during pending and failed r
         await route.fulfill({ response });
     });
     await chooseAuthors(page, ["user"], false); await held;
-    assert.deepEqual(await page.locator("#promptAuthorFilter").evaluate(node => [...node.selectedOptions].map(option => option.value)), ["user", "agent", "unknown"]);
+    assert.deepEqual(await page.locator("#promptAuthorFilter").evaluate(node => [...node.selectedOptions].map(option => option.value)), ["user", "agent"]);
     assert.equal((await app.displayedIds()).length, 8, "Accepted All roster stays while Your-only is pending");
     assert.match(await page.locator("#activityPager").textContent(), /1-8 of 13/);
     release(); await ready(page);
@@ -169,12 +164,12 @@ test("collected interactions follow accepted authors during pending and failed r
         failingEntered(); await failGate;
         await route.fulfill({ status: 503, json: { error: "Invented All-author read failure." } });
     });
-    await chooseAuthors(page, ["user", "agent", "unknown"], false); await failingHeld;
+    await chooseAuthors(page, ["user", "agent"], false); await failingHeld;
     assert.deepEqual(await page.locator("#promptAuthorFilter").evaluate(node => [...node.selectedOptions].map(option => option.value)), ["user"]);
     assert.deepEqual(await app.displayedIds(), [], "Requested All cannot reinsert roster chats while accepted Your-only is pending");
     failRelease(); await ready(page);
     assert.deepEqual(await app.displayedIds(), []);
     assert.equal(await page.locator("#activityPager button:enabled").count(), 0);
     assert.doesNotMatch(page.url(), /[?&]authors=/);
-    assert.match(await page.locator("#message").textContent(), /could not update|last recorded snapshot/i);
+    assert.match(await page.locator("#message").textContent(), /This view couldn't update\. You're seeing the activity WIRE last loaded\./);
 });

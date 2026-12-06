@@ -34,7 +34,7 @@ function records() {
     });
 }
 
-test("one source needs no picker, card or reader badge, or source prefix on every chart point", async t => {
+test("one source needs no picker, reader badge, or source prefix on every chart point", async t => {
     const [record] = records().slice(2);
     const { runtime } = await searchFixture(t, { records: [record], frontend: "react", reply: false });
     const browser = await chromium.launch(); t.after(() => browser.close());
@@ -57,8 +57,10 @@ test("one source needs no picker, card or reader badge, or source prefix on ever
     await expect(page.locator("#chart .time-slot a").first()).toHaveAccessibleName(/Work IQ tool call/);
     await expect(page.locator("#chart .time-slot a").first()).not.toHaveAccessibleName(/GitHub Copilot/);
     const card = page.locator("#activityList .activity-card");
-    await expect(card).toContainText("Asked Copilot"); await expect(card).not.toContainText("GitHub Copilot");
-    await card.locator(".request-card-open").click();
+    // Every glance row names its source, even with one source (docs/design.md, 9756a4e5f); the operation is read in the reader.
+    await expect(card.locator(".request-card-source")).toHaveText("GitHub Copilot app");
+    await card.locator(".card-glance-open").press("Enter");
+    await expect(page.locator('[data-reader-section="activity"]')).toContainText("Asked Copilot");
     await page.locator('[data-reader-section="source"] .reader-section-toggle').click();
     await expect(page.locator(".reader-source")).toBeVisible();
     await expect(page.locator(".reader-source")).not.toContainText("GitHub Copilot");

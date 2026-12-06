@@ -145,9 +145,12 @@ test("a filtered card keeps its failed sibling in full activity, outside the mat
     await selectActivityOption(page, "outcomeFilter", "success"); await ready(page); await closeAnalyzeFilters(page);
     await expect(page.locator("#activityCount")).toHaveText("4");
     await expect(page.locator('#outcomeChart [data-category="failure"]')).toHaveCount(0);
-    const card = page.locator("#activityList article").filter({ hasText: "1 of 2 Work IQ tool calls matches this view" });
-    await card.getByRole("link", { name: "1 tool call completed", exact: true }).click();
-    await page.getByRole("link", { name: "Show full activity" }).click();
+    // The glance row counts only the matching call; the reader it opens states the matching-call count and shows the full interaction.
+    const card = page.locator("#activityList article").filter({ hasText: "Find the five latest Harbor launch planning documents." });
+    await expect(card.locator(".card-glance-outcome .card-outcome")).toHaveText("1 tool call completed");
+    await card.locator(".card-glance-open").click();
+    await expect(page.locator("#requestContent")).toContainText("1 of 2 Work IQ tool calls match the current view. The full recorded interaction follows.");
+    await expect(page.locator('[data-tool-call-id="retry-call"]')).toContainText("Matches current view");
     const sibling = page.locator('[data-tool-call-id="plan-call"]');
     await expect(sibling).toContainText("Outside current view");
     await expect(sibling).toContainText("Re-authentication required for MCP server 'workiq'. Run /mcp auth workiq.");

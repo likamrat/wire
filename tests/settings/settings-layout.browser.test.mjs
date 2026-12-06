@@ -62,6 +62,7 @@ async function geometry(page, selector) {
                 return {
                     id: control.id, field: box(field), control: box(control), label: label ? box(label) : null,
                     split: fieldStyle.gridTemplateColumns.split(" ").length === 2,
+                    inline: fieldStyle.display === "flex" && fieldStyle.flexDirection === "row",
                     columns: fieldStyle.gridTemplateColumns.split(" ").map(parseFloat), gap: parseFloat(fieldStyle.columnGap),
                     peerGap: parseFloat(getComputedStyle(field.parentElement).rowGap),
                     contentTop: fieldBox.y + parseFloat(fieldStyle.paddingTop) + parseFloat(fieldStyle.borderTopWidth),
@@ -93,22 +94,28 @@ function assertGeometry(data, scale) {
         assert.ok(field.value.height >= field.lineHeight - 1);
         assert.ok(field.control.width <= (field.split ? field.columns[1] : field.field.width) + 1,
             "Controls stay inside their own column and long values may use its available width");
+        assert.ok(field.control.right <= field.field.right + 1, "Controls stay inside their field");
         if (field.split) {
             assert.ok(Math.abs(field.control.x - field.field.x - field.columns[0] - field.gap) <= 1,
                 "Wide controls align at the leading control column, close to their labels");
             assert.ok(Math.abs(field.control.y - field.contentTop) <= 1, "Control aligns with its label rather than the height of its help");
+        } else if (field.inline) {
+            // dc0ad8e09: where the pane has room, each Schedule choice is one row of its label and then its control.
+            assert.ok(field.label && Math.abs(field.label.x - field.field.x) <= 1, "Inline choices start their label at the text edge");
+            assert.ok(Math.abs(field.label.y + field.label.height / 2 - field.control.y - field.control.height / 2) <= 1,
+                "Inline label and control share one centred row");
         } else assert.ok(Math.abs(field.control.x - field.field.x) <= 1, "Compact setting controls stack at the text edge");
         assert.ok(Math.abs(field.chevron.x - field.value.right - 8) <= 1, "Value and chevron keep the shared 8px icon gap");
         assert.ok(field.chevron.right <= field.control.right - 11);
         assert.equal(field.border, "1px");
         assert.ok(contrast(field.ink, field.fill) >= 4.5, "Selected value retains a readable tonal pair");
         if (field.label) {
-            if (field.split) assert.ok(field.label.right + field.gap - 1 <= field.control.x, "Wide label and action have a deliberate column gap");
+            if (field.split || field.inline) assert.ok(field.label.right + field.gap - 1 <= field.control.x, "Wide label and action have a deliberate column gap");
             else assert.ok(field.label.bottom <= field.control.y + 1, `${field.id}: stacked label overlaps its control`);
         }
         for (const help of field.help) {
             assert.equal(help.clipped, false);
-            if (field.split) {
+            if (field.split || field.inline) {
                 assert.ok(help.y >= field.control.bottom);
                 assert.ok(help.x >= field.field.x - 1 && help.right <= field.field.right + 1,
                     "Conditional feedback stays inside its field");

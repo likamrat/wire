@@ -115,8 +115,8 @@ test("Search finds a prompt by the words its card shows, across Markdown emphasi
     await expect(card, "the card shows the prompt with its Markdown rendered").toHaveCount(1);
     const input = page.getByRole("searchbox", { name: "Search", exact: true });
     for (const [query, marked] of [
-        ["Guardian T1 incident record evaluator", "Guardian T1 incident record** evaluator"],
-        ["workiq-fetch_blob on every item", "workiq-fetch_blob` on _every_ item"],
+        ["Guardian T1 incident record evaluator", "Guardian T1 incident record evaluator"],
+        ["workiq-fetch_blob on every item", "workiq-fetch_blob on every item"],
         ["**Guardian", "**Guardian"],
     ]) {
         await input.fill(query);
@@ -126,7 +126,7 @@ test("Search finds a prompt by the words its card shows, across Markdown emphasi
     }
     await input.fill("Guardian T1 incident record evaluator");
     const row = page.locator("#wireSearchResults button").first();
-    await expect(row.locator("mark")).toHaveText("Guardian T1 incident record** evaluator", { timeout: 15000 });
+    await expect(row.locator("mark")).toHaveText("Guardian T1 incident record evaluator", { timeout: 15000 });
     await input.focus(); await input.press("ArrowDown"); await expect(row).toBeFocused(); await page.keyboard.press("Enter");
     await expect(page).toHaveURL(/\/request\?/);
     await page.goBack();

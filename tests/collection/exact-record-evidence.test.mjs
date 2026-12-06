@@ -704,8 +704,13 @@ test("duplicate or contradictory original identities are checked before retentio
 });
 
 test("no inferred origin, order-only match, missing completion or unverified connector", async () => {
+    // A message with no source field is read as Human but marked unverified, never as a verified origin (a3205225c, f239ee5e5).
+    const unmarked = await scan([change(p, { source: undefined }), a, s, e]);
+    assert.deepEqual([unmarked.records.length, unmarked.excluded], [1, 0]);
+    assert.deepEqual([unmarked.records[0].userPrompt.provenance, unmarked.records[0].userPrompt.authorship],
+        ["recorded-user-message-origin-unverified", { actor: "user", basis: "host-unmarked-input" }]);
     for (const events of [
-        [change(p, { source: undefined }), a, s, e], [change(p, { source: "agent-peer" }), a, s, e],
+        [change(p, { source: "agent-peer" }), a, s, e],
         [change(p, { isAutopilotContinuation: true }), a, s, e], [p, { ...a, agentId: "nested" }, s, e],
         [change(p, { transformedContent: "unclassified non-user wrapper" }), a, s, e],
         [p, change(a, { messageId: p.data.messageId }), s, e],

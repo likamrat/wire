@@ -213,7 +213,7 @@ test("pending and failed zone reads keep Settings tied to the old applied snapsh
     assert.match(await page.locator("#displayTimeEffective").innerText(), /America\/Los_Angeles/);
     release(); await ready(page);
     assert.match(await page.locator("#displayTimeEffective").innerText(), /America\/Los_Angeles/);
-    await expect(page.locator("#message")).toContainText("last recorded snapshot");
+    await expect(page.locator("#message")).toContainText("You're seeing the activity WIRE last loaded.");
     await page.unroute("**/api/snapshot");
     await (await revealStoredRefresh(page)).click(); await ready(page);
     await expect(page.locator("#displayTimeZone")).toHaveValue("UTC");

@@ -592,7 +592,14 @@ test("Create report hands the accepted filtered cohorts to the read-only preview
         assert.ok(!last.includes("Interpretation") || last.includes("Timing method") || last.includes("Record "),
             "Do not strand Interpretation and its footer in the short-group PDF");
     } finally { await task.destroy(); }
-    await page.keyboard.press("Escape"); await page.goBack(); await ready(page);
+    // Escape closes the Formats menu; Settings owns its own history entry, so the first Back returns to the preview.
+    await page.keyboard.press("Escape");
+    const settings = page.getByRole("dialog", { name: "Report settings", exact: true });
+    await expect(settings).toBeVisible();
+    await page.goBack();
+    await expect(settings).toBeHidden();
+    await expect(page.locator("#reportStage3")).toBeVisible();
+    await page.goBack(); await ready(page);
     assert.equal(page.url(), address);
     await expect(page.locator("#comparisonAcceptedScope")).toContainText("Files");
     await expect(page.locator("#createPeriodReport")).toBeEnabled();

@@ -85,16 +85,22 @@ const prompt = page => page.locator('[data-reader-section="prompt"]');
 const content = page => prompt(page).locator(".full-text-content");
 const promptToggle = page => prompt(page).locator(".reader-section-heading .prompt-preview-toggle");
 const card = (page, id) => page.locator(`#activityList [data-view-key="request:${id}"] .card-glance-open`);
-// The card's time row and the reader name the same moment with the same qualifier; a recorded message needs none.
-const cardTime = (page, id) => page.locator(`#activityList [data-view-key="request:${id}"] .card-identity-field:has(.request-card-time)`).evaluate(field => {
-    const label = field.querySelector("dt").textContent, value = field.querySelector(".request-card-time").textContent;
-    return label === "Recorded" ? value : `${label}: ${value}`;
-});
+// The row's time and the reader name the same moment with the same qualifier; a recorded message needs none.
+const cardTime = (page, id) => page.locator(`#activityList [data-view-key="request:${id}"] .card-glance-when .request-card-time`).textContent();
+// The prompt size line shares the caption role beneath the prompt; the date is the line that is not the size.
+const readerTime = page => prompt(page).locator(".reader-interaction-time").filter({ hasNotText: /^Prompt size:/ });
 
 async function open(page, id) {
     if (await page.locator("#contextSidebar[open]").count()) await page.locator("#closeContextSidebar").click();
     await card(page, id).press("Enter");
     await expect(page.locator("#contextSidebar[open]")).toBeVisible();
+    await settled(page);
+}
+
+// A row without failures opens the reader on its Activity (9756a4e5f); scrolling the reader back to its start shows the prompt and its date.
+async function openPrompt(page, id) {
+    await open(page, id);
+    await page.locator("#contextSidebarBody").evaluate(node => { node.scrollTop = 0; });
     await settled(page);
 }
 
@@ -136,12 +142,12 @@ test("long prompt previews preserve exact text, author, Copy and accessible repe
         await chooseTheme(page, theme);
         for (const actor of ["user", "agent", "unknown"]) {
             const id = "long-" + actor;
-            await open(page, id);
+            await openPrompt(page, id);
             measurements.push({ theme, actor, ...await collapsed(page) });
             await expect(prompt(page).locator(".reader-section-heading > .reader-section-toggle")).toHaveText(
                 { user: "Human prompt", agent: "Agent prompt", unknown: "Prompt" }[actor]);
-            await expect(prompt(page).locator(".reader-interaction-time")).toHaveText(await cardTime(page, id));
-            await expect(prompt(page).locator(".reader-interaction-time")).toBeInViewport();
+            await expect(readerTime(page)).toHaveText(await cardTime(page, id));
+            await expect(readerTime(page)).toBeInViewport();
             assert.equal(await content(page).textContent(), exactPrompt);
             await expect(page.locator('[data-reader-section="activity"] .reader-section-heading')).toBeInViewport();
             if (actor === "agent") await capture(page, "prompt-" + theme + "-collapsed");
@@ -202,8 +208,8 @@ test("reader date matches its card in the chosen zone and keeps missing-message 
         ["fallback", "First timed action: Oct 2, 2026, 12:03 AM"],
         ["missing-time", "Request time: Not recorded"],
     ]) {
-        await open(page, id);
-        const date = prompt(page).locator(".reader-interaction-time");
+        await openPrompt(page, id);
+        const date = readerTime(page);
         await expect(date).toHaveText(expected);
         await expect(date).toHaveText(await cardTime(page, id));
         await expect(date).toBeInViewport();
@@ -214,12 +220,12 @@ test("reader date matches its card in the chosen zone and keeps missing-message 
         }));
         assert.deepEqual(placement, { belowPrompt: true, aboveActivity: true });
     }
-    await open(page, "dated");
+    await openPrompt(page, "dated");
     await chooseTheme(page, "dark");
     await page.setViewportSize({ width: 390, height: 1000 });
     await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
     await settled(page);
-    await expect(prompt(page).locator(".reader-interaction-time")).toBeInViewport();
+    await expect(readerTime(page)).toBeInViewport();
     assert.equal(await page.locator("#contextSidebarBody").evaluate(node => node.scrollWidth > node.clientWidth + 1), false);
     await capture(page, "reader-date-narrow");
     await page.locator("#closeContextSidebar").click();
@@ -228,7 +234,7 @@ test("reader date matches its card in the chosen zone and keeps missing-message 
     await page.reload();
     await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
     await open(page, "dated");
-    await expect(prompt(page).locator(".reader-interaction-time")).toHaveText("Oct 1, 2026, 6:59 AM");
+    await expect(readerTime(page)).toHaveText("Oct 1, 2026, 6:59 AM");
 });
 
 test("overflow is six actual lines, rechecks width and text size, and does not leak to another interaction", async t => {

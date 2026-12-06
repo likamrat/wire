@@ -233,7 +233,11 @@ for (const origin of ["cli-windows", "cli-wsl"]) test(`repair one already-consum
     assert.equal(measured.sourceOrigin, origin);
     // Saving model tokens did not repair the call. Only the separate saved-call review may do that.
     assert.equal(measured.toolCalls[0].reportedOutcome, "unknown");
-    const day = measured.toolCalls[0].startedAt.slice(0, 10);
+    // The date fields take the viewer's local day; the UTC day is tomorrow during a local evening.
+    const day = await page.evaluate(iso => {
+        const date = new Date(iso);
+        return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-");
+    }, measured.toolCalls[0].startedAt);
     await page.locator("#closeContextSidebar").click(); await navigateMain(page, "settings"); await navigateSettings(page, "data");
     await page.locator("#recollectActivity").click();
     await page.locator(`#recollectSources input[value="${measured.sourceSessionId}"]`).check();
@@ -820,7 +824,8 @@ for (const duplicateEnd of [false, true]) test(`Check the model receipts around 
             try { await collector.collectNow(); } finally { await collector.close(); }
             await replaceEvidence(ctx, records => ({ records: records.map(({ usageCalls, ...record }) => {
                 assert.deepEqual(usageCalls.map(c => [c.apiCallId, c.tokens.input, c.tokens.output]), [["request", 50, 2], ["answer", 21, 2]]);
-                assert.equal(record.toolCalls[0].reportedOutcome, "unknown");
+                // 9b6bd491b keeps one verified failure's outcome although its error is too large to save; two completions stay unknown.
+                assert.equal(record.toolCalls[0].reportedOutcome, duplicateEnd ? "unknown" : "failed");
                 return record;
             }) }));
         } });
@@ -1975,7 +1980,7 @@ test("Check this chat log reads Copilot's token records only once approved and s
     await expect(boundary).toHaveText(/If the log can't establish this prompt's total, it reads only this chat's rows in Copilot's approved token records file\.$/);
     await dialog.getByRole("button", { name: "Save count" }).click();
     await expect(dialog).toContainText("Token count saved"); await dialog.getByRole("button", { name: "Close", exact: true }).click();
-    assert.match(await tokens(/11,400/), /Counted from the Copilot app's own per-call usage records/);
+    assert.match(await tokens(11400), /Across 2 model requests, counted from the Copilot app's own usage records/);
 });
 
 test("Settings counts one original interaction when two saved copies share its accounting rows", async t => {
@@ -2305,10 +2310,13 @@ test("narrowing the history window in Settings continues from the saved read pos
     await expect(page.locator("#firstCollectionActivity")).toBeVisible();
     assert.equal((await runtime.collector.status()).config.windowDays, 30);
     assert.deepEqual(await totals(), { older: 40, recent: 11 });
-    // An older 30-day store left this exchange blank and no longer holds its receipts.
+    // An older 30-day store left this exchange without a total, for a reason it recorded, and no longer holds its receipts.
+    // (736348e52 deliberately counts, once, a saved interaction from before the window that has neither a total nor a
+    // reason; dynamic-collection.test.mjs "a saved interaction from before the window that WIRE never counted is counted once"
+    // proves that. This test proves narrowing itself rereads and acquires nothing.)
     const receipts = ["older-receipt-0", "older-receipt-1"], collector = path.join(context.dataDir, "collector");
     await replaceEvidence(context, records => ({ records: records.map(({ usageCalls, usageGap, ...record }) =>
-        record.userPrompt?.sourceEventId === "older-prompt" ? record : { ...record, usageCalls, ...(usageGap === undefined ? {} : { usageGap }) }) }));
+        record.userPrompt?.sourceEventId === "older-prompt" ? { ...record, usageGap: "history-gap" } : { ...record, usageCalls, ...(usageGap === undefined ? {} : { usageGap }) }) }));
     const [thirtyDays] = (await readdir(collector, { withFileTypes: true })).filter(entry => entry.isDirectory()).map(entry => entry.name);
     const checkpoint = path.join(collector, thirtyDays, `${sessionId}.json`), saved = JSON.parse(await readFile(checkpoint, "utf8"));
     await writeFile(checkpoint, JSON.stringify({ ...saved, events: saved.events.filter(event => !receipts.includes(event.id)) }));

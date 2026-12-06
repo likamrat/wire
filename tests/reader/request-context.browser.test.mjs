@@ -115,7 +115,8 @@ test("late filters and inconsistent revisions cannot relabel accepted counts", a
     const late = page.waitForResponse(r => r.url().endsWith("/api/snapshot") && r.request().postDataJSON().filters.outcomes?.[0] === "success");
     release(); await (await late).finished();
     assert.match(await page.locator("#viewingContext").innerText(), /2 Work IQ tool calls.*Tool failed/s);
-    await expect(mixedCard(page).getByRole("link", {name:"1 tool call failed",exact:true})).toBeVisible();
+    // The glance row's badge is not a link (9756a4e5f); with every failure on the row it counts them against all its calls.
+    await expect(mixedCard(page).locator(".card-glance-outcome .card-outcome")).toHaveText("1 of 3 tool calls failed");
     await page.unroute("**/api/snapshot");
     await page.route("**/api/snapshot", async route => {
         const response = await route.fetch(), snapshot = await response.json();
@@ -124,7 +125,7 @@ test("late filters and inconsistent revisions cannot relabel accepted counts", a
     });
     const inconsistent = page.waitForResponse(r => r.url().endsWith("/api/snapshot"));
     await page.evaluate(() => dispatchEvent(new Event("online"))); await inconsistent; await ready(page);
-    await expect(page.locator("#message")).toContainText(/last recorded snapshot.*changed during the read/s);
+    await expect(page.locator("#message")).toContainText(/You're seeing the activity WIRE last loaded\..*changed during the read/s);
     assert.match(await page.locator("#viewingContext").innerText(), /2 Work IQ tool calls.*Tool failed/s);
 });
 
@@ -139,7 +140,7 @@ test("refreshing with a malformed retained row cannot publish a broken or empty 
     });
     const read = page.waitForResponse(response => response.url().endsWith("/api/snapshot"));
     await page.evaluate(() => dispatchEvent(new Event("online"))); await read; await ready(page);
-    await expect(page.locator("#message")).toContainText(/last recorded snapshot|could not (?:read|refresh)|unavailable/i);
+    await expect(page.locator("#message")).toContainText("This view couldn't update. You're seeing the activity WIRE last loaded.");
     await expect(summary).toHaveText(before);
     await expect(mixedCard(page)).toBeVisible();
 });

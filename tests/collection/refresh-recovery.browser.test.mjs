@@ -212,12 +212,17 @@ test("a real rejected source path offers one source repair, not an uncertain che
     await pointer(page, "#checkActivity");
     await page.waitForFunction(() => document.querySelector("#freshActivity").dataset.phase === "error");
     const after = await page.locator("#checkActivity").boundingBox();
-    assert.equal(after.y, initial.y);
+    assert.equal(after.y, initial.y, "The action under the pointer does not move when its result appears");
     assert.equal(after.x + after.width, initial.x + initial.width,
         "Settings keeps its single action aligned when Refresh becomes read-only recovery");
     assert.equal(await page.evaluate(() => scrollY), 0);
-    const result = await page.locator("#freshResult").boundingBox();
-    assert.ok(result.y >= initial.y + initial.height, "Recovery stays below its contextual action");
+    // Since ec90ec8f3 the result sits beside the One-time check heading, and the heading and action center on it.
+    const result = await page.locator("#freshResult").boundingBox(), heading = await page.locator("#freshHeading").boundingBox();
+    const middle = box => box.y + box.height / 2;
+    assert.ok(result.x >= heading.x + heading.width && result.x + result.width <= after.x,
+        "Recovery sits between its heading and its contextual action");
+    assert.equal(middle(after), middle(heading), "The action stays on its heading's line");
+    assert.equal(middle(result), middle(heading), "Recovery is centered beside its heading");
     assert.equal(await page.locator('[data-settings-section="connection"] #checkActivity').count(), 1);
     const live = page.locator("#freshResult [role=status]");
     assert.equal(await live.getAttribute("aria-live"), "polite");

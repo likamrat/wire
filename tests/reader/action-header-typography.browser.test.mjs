@@ -10,7 +10,7 @@ const proofDir = process.env.WORKIQ_ACTION_TYPOGRAPHY_PROOFS;
 const exactPath = "/me/messages/{MessageId}?$select=subject&$filter=contains(subject,'\u65e5\u672c\u8a9e <not-markup>')";
 const longPath = "/me/messages/" + "LiteralCase{}Segment".repeat(35) + "?$select=Subject&x=\u65e5\u672c\u8a9e";
 
-async function setup(t, record, linkName) {
+async function setup(t, record) {
     const app = await searchFixture(t, { records: [record], frontend: "react", reply: false });
     const errors = [], denied = [], requests = [];
     let browser, registered = false;
@@ -30,8 +30,8 @@ async function setup(t, record, linkName) {
     });
     registered = true;
     await page.goto(app.runtime.url);
-    const entry = linkName ? page.locator("#activityList").getByRole("link", { name: linkName })
-        : page.locator("#activityList .card-orientation .card-outcome");
+    // Each Analyze interaction is one glance row; its opener leads to the reader, where calls and their paths are read.
+    const entry = page.locator("#activityList").getByRole("link", { name: /^Open interaction:/ });
     await entry.press("Enter");
     await expect(page.locator("#requestContent")).toHaveAttribute("data-view-key", `request:${record.scenarioId}`);
     return { page, entry, requests };
@@ -116,7 +116,7 @@ test("repeated and unbroken tool names wrap while each call keeps its own paths 
         startEventId: `multiple-start-${i}`, startedAt: `2026-09-30T12:00:0${i}Z`, requestedApiPath: p,
         requestArgs: p ? { entityUrls: [p] } : {}, apiResults: [],
     }));
-    const { page } = await setup(t, record, /^workiq-fetch: open/);
+    const { page } = await setup(t, record);
     const rows = page.locator('[data-reader-section="activity"] .reader-call-row');
     await expect(rows).toHaveCount(3);
     for (const row of await rows.all()) await row.locator(".reader-call-toggle").click();

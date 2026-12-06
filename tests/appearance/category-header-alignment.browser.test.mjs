@@ -79,9 +79,12 @@ test("a forced-color reader keeps the selected call, its ordinal and its disclos
     await page.setViewportSize({ width: 390, height: 960 });
     await page.emulateMedia({ forcedColors: "active" });
     await page.evaluate(() => document.documentElement.style.fontSize = "200%");
-    const origin = page.locator('#activityList [data-view-key="request:category-alignment-2"]').getByRole("link", {name:"1 tool call failed", exact:true});
+    // A row with one failed call opens the reader on that call.
+    const row = page.locator('#activityList [data-view-key="request:category-alignment-2"]'), origin = row.locator(".card-glance-open");
+    await expect(row.locator(".card-glance-outcome .card-outcome")).toHaveText("1 of 2 tool calls failed");
     await origin.press("Enter"); await settled(page);
     const call = page.locator('[data-tool-call-id="alignment-call-2-0"]');
+    await expect(call).toBeFocused();
     await expect(call.locator(".reader-entry-label")).toHaveText("Call #1");
     await expect(call.locator(".reader-tool-name")).toHaveText("workiq-fetch");
     const toggle = call.locator(".reader-call-toggle");

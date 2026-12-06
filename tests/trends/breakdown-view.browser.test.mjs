@@ -251,9 +251,14 @@ test("Files then Mail intersects call membership; Current Analyze report takes t
     await mail.press("Enter"); await ready(page); await parents(page, ["overlap"]);
     await expect(page.locator("#activityCount")).toHaveText("1");
     for (const service of ["Files", "Mail"]) await expect(label(page, "services", service)).toHaveAccessibleName(/1 of 1 Work IQ tool call \(100%\)/);
-    const call = page.getByRole("link", { name: "workiq-fetch: open call", exact: true });
+    // The glance row has no per-call link; a row without failures opens the whole interaction on its calls.
+    const call = page.locator("#activityList .card-glance-open");
+    await expect(call).toHaveCount(1);
     const refined = page.url();
-    await call.press("Enter"); await expect(page.locator('[data-tool-call-id="test-call-overlap"]')).toBeFocused();
+    await call.press("Enter");
+    await expect(page.locator("#requestContent [data-reader-section=activity] .reader-section-heading")).toBeFocused();
+    await expect(page.locator("#requestContent [data-reader-section=activity]")).toContainText("1 of 2 Work IQ tool calls match the current view.");
+    await expect(page.locator('[data-tool-call-id="test-call-overlap"]')).toContainText("Matches current view");
     await expect(page.locator('[data-tool-call-id="overlap-context"]')).toContainText("Outside current view");
     await backTo(page, call, refined);
     await backTo(page, mail, origin); await parents(page, ["overlap", "files-only"]);

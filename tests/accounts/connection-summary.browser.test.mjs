@@ -66,8 +66,11 @@ test("ordinary Connection shows source approval and history controls without exp
     await expect(page.locator("#collectionWindow-control")).toBeVisible();
     await expect(page.locator("#connectionStatus")).toHaveText("Paused");
     assert.equal(await page.locator(".permission-boundary").count(), 0);
-    const sourceActions = await page.locator("#approvedConnection .settings-actions :is(a,button):visible").allTextContents();
-    assert.deepEqual(sourceActions, ["Resume collection"]);
+    // 4a403aefa replaced the Pause/Resume collection button with the Collection switch; paused shows it off.
+    const sourceActions = await page.locator("#approvedConnection .settings-actions :is(a,button,input):visible").evaluateAll(nodes =>
+        nodes.map(node => node.getAttribute("role") === "switch" ? `${node.getAttribute("aria-label")} switch ${node.checked ? "on" : "off"}` : node.textContent));
+    assert.deepEqual(sourceActions, ["Collection switch off"]);
+    await expect(page.getByRole("switch", { name: "Collection" })).toBeEnabled();
     const reading = await page.locator(".settings-content").innerText();
     assert.ok(!reading.includes(config.appDbPath) && !reading.includes(config.sessionRoot));
     for (const theme of ["light", "dark"]) {
