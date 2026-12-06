@@ -76,7 +76,7 @@ test("GitHub page themes select one legible README logo and matching responsive 
                     }
                     const { name, ext, narrow } = file === "README.md"
                         ? { name: "wire-architecture", ext: "svg", narrow: false }
-                        : { name: "wire-runtime", ext: "png", narrow: true };
+                        : { name: "wire-runtime", ext: "svg", narrow: true };
                     const diagram = page.locator(`img[src*="${name}"]:visible`);
                     await expect(diagram).toHaveCount(1);
                     await expect.poll(() => diagram.evaluate(image => image.currentSrc && new URL(image.currentSrc).pathname))

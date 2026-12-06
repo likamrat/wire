@@ -1,0 +1,329 @@
+// Builds the README overview and the architecture runtime diagrams in one style: the Work IQ keynote look,
+// without textures, with one type scale.
+// Usage: node scripts/build-doc-diagrams.mjs [--out=<dir>]
+import { readFile, writeFile, mkdir } from "node:fs/promises";
+import { pathToFileURL } from "node:url";
+import { chromium } from "playwright";
+
+const root = new URL("../", import.meta.url);
+const args = process.argv.slice(2);
+if (args.some(value => !value.startsWith("--out="))) throw new TypeError("Usage: node scripts/build-doc-diagrams.mjs [--out=<dir>]");
+const outArg = args.at(-1)?.slice("--out=".length);
+const out = outArg ? pathToFileURL(outArg.replace(/[\\/]?$/, "/")) : new URL("docs/images/", root);
+
+const read = path => readFile(new URL(path, root), "utf8");
+const font = (await readFile(new URL("assets/fonts/asta-sans-latin-variable.woff2", root))).toString("base64");
+const ofl = (await read("assets/fonts/OFL.txt")).replace(/-{2,}/g, match => "=".repeat(match.length));
+const glyphs = JSON.parse(await read("assets/react-icons-lucide.json")).glyphs;
+const wireIcons = { light: await read("assets/wire-icon.svg"), dark: await read("assets/wire-icon-dark.svg") };
+
+// One type scale for every document diagram.
+const TYPE = `
+.name{font-size:17px;font-weight:600}
+.statement{font-size:17px;font-weight:400}
+.item{font-size:14.5px;font-weight:400}
+.body{font-size:14.5px;font-weight:400}
+.caps{font-size:12px;font-weight:600;letter-spacing:1.8px}`;
+
+const palettes = {
+    light: {
+        bg0: "#ffffff", bg1: "#eef0f4", ink: "#1b1d22", muted: "#5a6070", panel: "#ffffff",
+        row: ["#fafbfc", "#f1f3f6"], rowEdge: "#1b1d2233", rule: "#1b1d222e", arrow: "#3b404c", shadow: 0.06,
+    },
+    dark: {
+        bg0: "#25272d", bg1: "#111215", ink: "#f2f3f5", muted: "#a2a7b2", panel: "#16171b",
+        row: ["#24262c", "#1c1e23"], rowEdge: "#ffffff38", rule: "#ffffff2e", arrow: "#d9dce3", shadow: 0.35,
+    },
+};
+const rims = {
+    light: { workiq: ["#8b5cf6", "#3b82f6"], copilot: ["#1a7f37", "#afb8c1"], wire: ["#c45c9c", "#eaaed0"], band: ["#3b82f6", "#0ea5e9"] },
+    dark: { workiq: ["#c4b5fd", "#60a5fa"], copilot: ["#3fb950", "#e6edf3"], wire: ["#ea9fcd", "#f7cfe5"], band: ["#7aa8f8", "#56c8f5"] },
+};
+
+const esc = value => String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+const widths = new Map();
+const wanted = new Set();
+function measure(text, cls) {
+    const key = `${cls}\u0000${text}`;
+    wanted.add(key);
+    return widths.get(key) ?? text.length * 8.5;
+}
+
+function workiqMark(prefix) {
+    // Vector rebuild of the Work IQ mark: three ribbons around a rounded hexagon ring.
+    const cx = 50, cy = 55, R = 50, rc = 17, hole = 18;
+    const rad = d => d * Math.PI / 180, polar = (deg, r) => [cx + r * Math.cos(rad(deg)), cy + r * Math.sin(rad(deg))];
+    const verts = [-90, -30, 30, 90, 150, 210].map(a => polar(a, R));
+    const t = rc / R;
+    let outer = "";
+    verts.forEach((v, i) => {
+        const p = verts[(i + 5) % 6], n = verts[(i + 1) % 6];
+        const a = [v[0] + (p[0] - v[0]) * t, v[1] + (p[1] - v[1]) * t], b = [v[0] + (n[0] - v[0]) * t, v[1] + (n[1] - v[1]) * t];
+        outer += `${i ? "L" : "M"}${a[0].toFixed(2)} ${a[1].toFixed(2)}Q${v[0].toFixed(2)} ${v[1].toFixed(2)} ${b[0].toFixed(2)} ${b[1].toFixed(2)}`;
+    });
+    const ring = `${outer}Z M${cx + hole} ${cy}A${hole} ${hole} 0 1 0 ${cx - hole} ${cy}A${hole} ${hole} 0 1 0 ${cx + hole} ${cy}Z`;
+    const add = (p, d, k) => [p[0] + d[0] * k, p[1] + d[1] * k];
+    const unit = deg => [Math.cos(rad(deg)), Math.sin(rad(deg))];
+    const seams = [0, 120, 240].map(rot => ({ p: polar(180 + rot, hole), d: unit(-90 + rot), n: unit(rot) }));
+    const angle = p => Math.atan2(p[1] - cy, p[0] - cx) * 180 / Math.PI;
+    const region = (a, b) => {
+        const fa = add(a.p, a.d, 120), fb = add(b.p, b.d, 120);
+        const s = angle(fa);
+        let e = angle(fb);
+        while (e <= s) e += 360;
+        const arc = [];
+        for (let x = s + 15; x < e; x += 15) arc.push(polar(x, 160));
+        return `M${[a.p, fa, ...arc, fb, b.p, [cx, cy]].map(p => p.map(n => n.toFixed(2)).join(" ")).join("L")}Z`;
+    };
+    const ribbons = [
+        [[0, "#3e64be"], [0.45, "#478bd9"], [1, "#4fdcfb"]],
+        [[0, "#5f4294"], [0.45, "#8660b5"], [1, "#d99bfb"]],
+        [[0, "#1a72cf"], [0.5, "#5f7cdb"], [1, "#a983e6"]],
+    ];
+    const defs = [], body = [];
+    ribbons.forEach((stops, i) => {
+        const a = seams[i], b = seams[(i + 1) % 3];
+        const g0 = add(a.p, a.d, 24), g1 = add(b.p, b.d, 24), s0 = add(a.p, a.d, 20), s1 = add(s0, a.n, 16);
+        defs.push(`<clipPath id="${prefix}-w${i}"><path d="${region(a, b)}"/></clipPath>`,
+            `<linearGradient id="${prefix}-g${i}" gradientUnits="userSpaceOnUse" x1="${g0[0]}" y1="${g0[1]}" x2="${g1[0]}" y2="${g1[1]}">${stops.map(([o, c]) => `<stop offset="${o}" stop-color="${c}"/>`).join("")}</linearGradient>`,
+            `<linearGradient id="${prefix}-s${i}" gradientUnits="userSpaceOnUse" x1="${s0[0]}" y1="${s0[1]}" x2="${s1[0]}" y2="${s1[1]}"><stop offset="0" stop-color="#1b1f4d" stop-opacity=".5"/><stop offset="1" stop-color="#1b1f4d" stop-opacity="0"/></linearGradient>`);
+        body.push(`<g clip-path="url(#${prefix}-w${i})"><path d="${ring}" fill="url(#${prefix}-g${i})" fill-rule="evenodd"/><path d="${ring}" fill="url(#${prefix}-s${i})" fill-rule="evenodd"/></g>`);
+    });
+    return `<defs>${defs.join("")}</defs>${body.join("")}`;
+}
+
+function kit(theme, id) {
+    const c = palettes[theme], rim = rims[theme], dark = theme === "dark";
+    const defs = [];
+    for (const [name, [a, b]] of Object.entries(rim)) {
+        defs.push(`<linearGradient id="${id}-rim-${name}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient>`);
+    }
+    defs.push(`<radialGradient id="${id}-bg" cx=".55" cy=".35" r=".9"><stop offset="0" stop-color="${c.bg0}"/><stop offset="1" stop-color="${c.bg1}"/></radialGradient>`,
+        `<linearGradient id="${id}-row" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${c.row[0]}"/><stop offset="1" stop-color="${c.row[1]}"/></linearGradient>`,
+        `<filter id="${id}-blur" x="-25%" y="-80%" width="150%" height="260%"><feGaussianBlur stdDeviation="7"/></filter>`,
+        `<filter id="${id}-drop" x="-15%" y="-20%" width="135%" height="150%"><feDropShadow dx="0" dy="4" stdDeviation="10" flood-color="#000000" flood-opacity="${c.shadow}"/></filter>`,
+        `<marker id="${id}-head" viewBox="0 0 12 12" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto-start-reverse" markerUnits="userSpaceOnUse"><path d="M2 1.5 10 6 2 10.5 4.2 6Z" fill="${c.arrow}" stroke="${c.arrow}" stroke-width="1.2" stroke-linejoin="round"/></marker>`);
+    const I = 24, G = 12;
+    const fill = `url(#${id}-row)`;
+    const k = {
+        c, dark, I, G, defs, fill,
+        text: (x, y, value, cls, { anchor = "start", color = c.ink } = {}) =>
+            `<text x="${x}" y="${y}" class="${cls}" fill="${color}"${anchor === "start" ? "" : ` text-anchor="${anchor}"`}>${esc(value)}</text>`,
+        icon: (name, x, y, size = I, color = c.ink) => {
+            const svg = glyphs[name];
+            if (!svg) throw new Error(`Missing Lucide glyph ${name}`);
+            const inner = svg.replace(/^<svg[^>]*>/, "").replace(/<\/svg>$/, "");
+            return `<g transform="translate(${x} ${y}) scale(${size / 24})" fill="none" stroke="${color}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${inner}</g>`;
+        },
+        wire: (x, y, size) => {
+            const body = wireIcons[theme].replace(/^[\s\S]*?<svg[^>]*>/, "").replace(/<\/svg>\s*$/, "")
+                .replace(/<title[^>]*>.*?<\/title>|<desc[^>]*>.*?<\/desc>|<style>.*?<\/style>/gs, "")
+                .replace(/id="([^"]+)"/g, `id="${id}-$1"`).replace(/url\(#([^)]+)\)/g, `url(#${id}-$1)`);
+            return `<svg x="${x}" y="${y}" width="${size}" height="${size}" viewBox="0 0 82 82" aria-hidden="true">${body}</svg>`;
+        },
+        workiq: (x, y, size) => `<svg x="${x}" y="${y - size * 0.05}" width="${size}" height="${size * 1.1}" viewBox="0 0 100 110" aria-hidden="true">${workiqMark(`${id}-wq`)}</svg>`,
+        background: (w, h) => `<rect width="${w}" height="${h}" rx="18" fill="url(#${id}-bg)"/>`,
+        // A soft rim glow and shadow under each panel; no fill texture.
+        panel: (x, y, w, h, tone, r = 14) =>
+            `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="none" stroke="url(#${id}-rim-${tone})" stroke-width="4" opacity="${dark ? 0.17 : 0.09}" filter="url(#${id}-blur)"/>`
+            + `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${c.panel}" filter="url(#${id}-drop)"/>`
+            + `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="none" stroke="url(#${id}-rim-${tone})" stroke-width="1.5"/>`,
+        row: (x, y, w, h, tone) =>
+            `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="10" fill="${fill}" stroke="${tone ? `url(#${id}-rim-${tone})` : c.rowEdge}" stroke-width="1.25"/>`,
+        group: (x, y, w, h, caption) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="10" fill="none" stroke="${c.rule}" stroke-width="1"/>`
+            + k.text(x + w / 2, y + 26, caption.toUpperCase(), "caps", { anchor: "middle", color: c.muted }),
+        heading: (cx, y, mark, label) => {
+            const text = label.toUpperCase(), size = 20, gap = 10, x = cx - (size + gap + measure(text, "caps")) / 2;
+            const glyph = mark === "wire" ? k.wire(x, y - size / 2, size) : k.icon(mark, x, y - size / 2, size, rim.copilot[0]);
+            return glyph + k.text(x + size + gap, y + 4.5, text, "caps");
+        },
+        // An icon with a name, optionally followed by one secondary line.
+        item: (x, cy, glyph, label, sub) => {
+            const mark = glyph === "workiq" ? k.workiq(x, cy - I / 2, I) : k.icon(glyph, x, cy - I / 2, I);
+            if (!sub) return mark + k.text(x + I + G, cy + 6, label, "name");
+            return mark + k.text(x + I + G, cy - 3, label, "name") + k.text(x + I + G, cy + 17, sub, "body", { color: c.muted });
+        },
+        itemWidth: (label, sub) => I + G + Math.max(measure(label, "name"), sub ? measure(sub, "body") : 0),
+        line: (d, { both = false, width = 2 } = {}) => `<path d="${d}" fill="none" stroke="${c.arrow}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round"${both ? ` marker-start="url(#${id}-head)"` : ""} marker-end="url(#${id}-head)"/>`,
+        label: (x, y, value, anchor = "middle") => k.text(x, y, value.toUpperCase(), "caps", { anchor, color: c.muted }),
+    };
+    return k;
+}
+
+function shell(id, w, h, title, desc, k, body) {
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img" aria-labelledby="${id}-title ${id}-desc">
+<title id="${id}-title">${esc(title)}</title>
+<desc id="${id}-desc">${esc(desc)}</desc>
+<!-- Generated by scripts/build-doc-diagrams.mjs. Edit the script, not this file.
+Lucide icons (ISC), via React Icons (MIT), as bundled in assets/react-icons-lucide.json.
+Asta Sans, embedded below:
+${ofl} -->
+<style>
+@font-face{font-family:"Asta Sans";src:url("data:font/woff2;base64,${font}") format("woff2");font-weight:300 800;font-style:normal}
+text{font-family:"Asta Sans","Segoe UI",Arial,sans-serif}${TYPE}
+</style>
+<defs>
+${k.defs.join("\n")}
+</defs>
+${body.join("\n")}
+</svg>
+`;
+}
+
+const overviewDesc = "GitHub Copilot's app and CLI call Work IQ and record the calls and results; they are WIRE's data sources. Your WIRE instance reads that history read-only and keeps a copy of your Work IQ activity, which Analyze, Trends, Compare and Reports use. The WIRE plugin inside GitHub Copilot queries your WIRE instance. It's private to you: your WIRE instance keeps your Work IQ activity local.";
+const runtimeDesc = "In a WIRE instance, the browser accesses one local Node server. Its collection, analysis, Search and report modules read GitHub Copilot app and CLI history, each source approved separately, and manage the WIRE instance's own evidence, state and saved report files.";
+
+function overview(theme) {
+    const id = `wire-overview-${theme}`, k = kit(theme, id), { c } = k;
+    const W = 982, H = 632;
+    const top = 176, bottom = 532, headY = 206;
+    const cp = { x: 32, w: 384 }, cpcx = cp.x + cp.w / 2;
+    const grp = { x: cp.x + 24, y: 230, w: cp.w - 48, h: 196 };
+    const RH = 56, rows = [["panels-top-left", "Copilot app", 304], ["code-xml", "Copilot CLI", 372]];
+    const plug = { x: cp.x + 24, w: cp.w - 48, cy: 476 };
+    const unit = Math.max(...[...rows.map(r => r[1]), "WIRE plugin"].map(label => k.itemWidth(label))), ux = cpcx - unit / 2;
+    const wp = { x: 536, w: 414 }, wpcx = wp.x + wp.w / 2, axis = (headY + 24 + bottom - 20) / 2;
+    const db = { x: wp.x + 24, w: 172, h: 236 }, dbY = axis - db.h / 2, dbcx = db.x + db.w / 2, ry = 12, bodyCy = (dbY + ry + dbY + db.h) / 2;
+    const feats = [["chart-column", "Analyze"], ["chart-no-axes-combined", "Trends"], ["scale", "Compare"], ["clipboard-list", "Reports"]];
+    const FH = 50, FG = 12, fx = wp.x + 240, fw = 150, span = feats.length * FH + (feats.length - 1) * FG, bus = wp.x + 218;
+    const fcy = feats.map((_, i) => axis - span / 2 + i * (FH + FG) + FH / 2);
+    const fx0 = fx + (fw - Math.max(...feats.map(f => k.itemWidth(f[1])))) / 2;
+    const wq = { w: 200, y: 40, h: 64 };
+    const grpCy = grp.y + grp.h / 2 + 18, gap = (cp.x + cp.w + wp.x) / 2;
+    const lead = "Private to you.", rest = "Your WIRE instance keeps your Work IQ activity local.";
+    const band = { x: 48, y: 556, w: 886, h: 56 }, bandW = k.I + k.G + measure(lead, "name") + 6 + measure(rest, "statement"), bx = band.x + (band.w - bandW) / 2, bcy = band.y + band.h / 2;
+    const cyl = `M${db.x} ${dbY + ry} A${db.w / 2} ${ry} 0 0 1 ${db.x + db.w} ${dbY + ry} V${dbY + db.h - ry} A${db.w / 2} ${ry} 0 0 1 ${db.x} ${dbY + db.h - ry} Z`;
+    const body = [
+        k.background(W, H),
+        k.line(`M${cpcx - 44} ${top - 4} V${wq.y + wq.h + 6}`), k.label(cpcx - 58, (wq.y + wq.h + top) / 2 + 4.5, "Calls", "end"),
+        k.line(`M${cpcx + 44} ${wq.y + wq.h + 4} V${top - 6}`), k.label(cpcx + 58, (wq.y + wq.h + top) / 2 + 4.5, "Results", "start"),
+        k.panel(cpcx - wq.w / 2, wq.y, wq.w, wq.h, "workiq", 12),
+        k.item(cpcx - k.itemWidth("Work IQ") / 2, wq.y + wq.h / 2, "workiq", "Work IQ"),
+
+        k.panel(cp.x, top, cp.w, bottom - top, "copilot"),
+        k.heading(cpcx, headY, "github", "GitHub Copilot"),
+        k.group(grp.x, grp.y, grp.w, grp.h, "Data sources"),
+        ...rows.map(([glyph, label, cy]) => k.row(grp.x + 16, cy - RH / 2, grp.w - 32, RH) + k.item(ux, cy, glyph, label)),
+        k.row(plug.x, plug.cy - RH / 2, plug.w, RH, "wire") + k.item(ux, plug.cy, "wire-mark", "WIRE plugin"),
+
+        k.panel(wp.x, top, wp.w, bottom - top, "wire"),
+        k.heading(wpcx, headY, "wire", "WIRE instance"),
+        ...fcy.map(y => {
+            const s = Math.sign(y - axis), r = 10;
+            return k.line(`M${db.x + db.w} ${axis} H${bus - r} Q${bus} ${axis} ${bus} ${axis + s * r} V${y - s * r} Q${bus} ${y} ${bus + r} ${y} H${fx - 4}`, { width: 1.5 });
+        }),
+        `<path d="${cyl}" fill="${k.fill}" stroke="${c.rowEdge}" stroke-width="1.25"/>`,
+        `<ellipse cx="${dbcx}" cy="${dbY + ry}" rx="${db.w / 2}" ry="${ry}" fill="${c.row[0]}" stroke="${c.rowEdge}" stroke-width="1.25"/>`,
+        k.icon("database", dbcx - 18, bodyCy - 34, 36),
+        k.text(dbcx, bodyCy + 30, "Work IQ activity", "name", { anchor: "middle" }),
+        ...feats.map(([glyph, label], i) => k.row(fx, fcy[i] - FH / 2, fw, FH) + k.item(fx0, fcy[i], glyph, label)),
+
+        k.line(`M${grp.x + grp.w + 4} ${grpCy} H${db.x - 6}`), k.label(gap + 8, grpCy - 13, "Read-only"),
+        k.line(`M${plug.x + plug.w + 6} ${plug.cy} H${wp.x - 6}`, { both: true }), k.label(gap, plug.cy - 13, "Queries"),
+
+        k.panel(band.x, band.y, band.w, band.h, "band", 12),
+        k.icon("shield", bx, bcy - k.I / 2),
+        k.text(bx + k.I + k.G, bcy + 6, lead, "name"),
+        k.text(bx + k.I + k.G + measure(lead, "name") + 6, bcy + 6, rest, "statement", { color: c.muted }),
+    ];
+    return shell(id, W, H, "How WIRE fits", overviewDesc, k, body);
+}
+
+function runtime(theme, narrow) {
+    const id = `wire-runtime${narrow ? "-narrow" : ""}-${theme}`, k = kit(theme, id);
+    const RH = 56, RG = 12;
+    const sources = [["panels-top-left", "Copilot app"], ["code-xml", "Copilot CLI (Windows)"], ["code-xml", "Copilot CLI (WSL)"]];
+    const W = narrow ? 460 : 982;
+    const groupH = 44 + sources.length * RH + (sources.length - 1) * RG + 16, cpH = 56 + groupH + 56;
+    const cardH = 104, cardGap = 64, wpH = 188 + 152 + cardGap + cardH + (narrow ? cardGap + cardH : 0) + 24;
+    // Side by side when wide; stacked, with the read path in a left lane, when narrow.
+    const wp = narrow ? { x: 28, y: 16 + cpH + 56, w: W - 44, h: wpH } : { x: 416, y: 24, w: 534, h: wpH };
+    const inner = { x: wp.x + 24, w: wp.w - 48 };
+    const server = { x: inner.x, y: wp.y + 188, w: inner.w, h: 152 }, serverCy = server.y + 76;
+    const cp = narrow ? { x: 28, y: 16, w: W - 44, h: cpH } : { x: 32, y: serverCy - cpH / 2, w: 328, h: cpH };
+    const cpcx = cp.x + cp.w / 2, wpcx = wp.x + wp.w / 2;
+    const grp = { x: cp.x + 24, w: cp.w - 48, y: cp.y + 56, h: groupH };
+    const unit = Math.max(...sources.map(([, label]) => k.itemWidth(label))), ux = cpcx - unit / 2;
+    const browser = { w: 300, h: 64, y: wp.y + 60 }, bx = wpcx - browser.w / 2;
+    const cardTop = server.y + server.h + cardGap;
+    // Wide: two cards side by side. Narrow: stacked, with the second path in a lane on the right.
+    const cardW = narrow ? inner.w - 32 : (inner.w - 12) / 2;
+    const cards = [
+        { x: inner.x, y: cardTop, glyph: "database", name: "Evidence + state", lines: ["Snapshots, cursors", "Settings, consent"], label: "Read + commit" },
+        { x: narrow ? inner.x : inner.x + cardW + 12, y: narrow ? cardTop + cardH + cardGap : cardTop, glyph: "files", name: "Saved reports", lines: ["HTML, PDF, JSON", "Markdown, manifests"], label: "Save + open" },
+    ];
+    const lane = inner.x + inner.w - 12;
+    const modules = ["Collection + analysis", "Literal Search", "Report preparation", "Saved report reading"];
+    const colW = (server.w - 40) / 2;
+    const H = wp.y + wp.h + (narrow ? 16 : 24);
+    const path = (card, i) => {
+        if (!narrow) {
+            const ax = card.x + cardW / 2;
+            return k.line(`M${ax} ${server.y + server.h + 4} V${card.y - 6}`) + k.label(ax + 12, server.y + server.h + 36.5, card.label, "start");
+        }
+        if (!i) return k.line(`M${card.x + 40} ${server.y + server.h + 4} V${card.y - 6}`) + k.label(card.x + 52, server.y + server.h + 36.5, card.label, "start");
+        return k.line(`M${lane} ${server.y + server.h + 4} V${card.y + cardH / 2} H${card.x + cardW + 6}`) + k.label(lane - 14, card.y - cardGap / 2 + 4.5, card.label, "end");
+    };
+    const body = [
+        k.background(W, H),
+        k.panel(cp.x, cp.y, cp.w, cp.h, "copilot"),
+        k.heading(cpcx, cp.y + 30, "github", "GitHub Copilot"),
+        k.group(grp.x, grp.y, grp.w, grp.h, "Data sources"),
+        ...sources.map(([glyph, label], i) => {
+            const cy = grp.y + 44 + i * (RH + RG) + RH / 2;
+            return k.row(grp.x + 16, cy - RH / 2, grp.w - 32, RH) + k.item(ux, cy, glyph, label);
+        }),
+        k.text(cpcx, grp.y + grp.h + 30, "Each source approved separately", "body", { anchor: "middle", color: k.c.muted }),
+
+        k.panel(wp.x, wp.y, wp.w, wp.h, "wire"),
+        k.heading(wpcx, wp.y + 30, "wire", "WIRE instance"),
+        k.line(`M${wpcx} ${browser.y + browser.h + 4} V${server.y - 6}`), k.label(wpcx + 14, (browser.y + browser.h + server.y) / 2 + 4.5, "Local HTTP", "start"),
+        k.row(bx, browser.y, browser.w, browser.h),
+        k.item(wpcx - k.itemWidth("Browser UI", "Analyze, Search, Reports") / 2, browser.y + browser.h / 2, "monitor", "Browser UI", "Analyze, Search, Reports"),
+        k.row(server.x, server.y, server.w, server.h),
+        k.item(server.x + 20, server.y + 38, "layers", "Local Node server", "One server process"),
+        `<line x1="${server.x + 20}" y1="${server.y + 74}" x2="${server.x + server.w - 20}" y2="${server.y + 74}" stroke="${k.c.rule}"/>`,
+        ...modules.map((name, i) => k.text(server.x + 20 + (i % 2) * (colW + 10), server.y + 106 + Math.floor(i / 2) * 28, name, "item")),
+        ...cards.map((card, i) => path(card, i)
+            + k.row(card.x, card.y, cardW, cardH)
+            + k.item(card.x + 20, card.y + 30, card.glyph, card.name)
+            + card.lines.map((line, j) => k.text(card.x + 20 + k.I + k.G, card.y + 62 + j * 22, line, "body", { color: k.c.muted })).join("")),
+        narrow ? k.line(`M${server.x - 4} ${serverCy} H14 V${grp.y + grp.h / 2} H${grp.x - 6}`) : k.line(`M${server.x - 4} ${serverCy} H${grp.x + grp.w + 6}`),
+        narrow ? k.label(24, cp.y + cp.h + 33, "Read", "start") : k.label((cp.x + cp.w + wp.x) / 2, serverCy - 13, "Read"),
+    ];
+    return shell(id, W, H, "WIRE local runtime", runtimeDesc, k, body);
+}
+
+const render = () => ["light", "dark"].flatMap(theme => {
+    const suffix = theme === "dark" ? "-dark" : "";
+    return [
+        [`wire-architecture${suffix}.svg`, overview(theme)],
+        [`wire-runtime${suffix}.svg`, runtime(theme, false)],
+        [`wire-runtime-narrow${suffix}.svg`, runtime(theme, true)],
+    ];
+});
+
+// Measure every label with the embedded font, then lay out again with exact widths.
+render();
+const browser = await chromium.launch();
+try {
+    const page = await browser.newPage();
+    await page.setContent(`<style>@font-face{font-family:"Asta Sans";src:url("data:font/woff2;base64,${font}") format("woff2");font-weight:300 800}
+text{font-family:"Asta Sans"}${TYPE}</style><svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" id="m"></svg>`);
+    await page.evaluate(async () => { await document.fonts.load('600 17px "Asta Sans"'); await document.fonts.ready; });
+    const keys = [...wanted];
+    const measured = await page.evaluate(keys => keys.map(key => {
+        const [cls, value] = key.split("\u0000"), el = document.createElementNS("http://www.w3.org/2000/svg", "text");
+        el.setAttribute("class", cls);
+        el.textContent = value;
+        document.getElementById("m").appendChild(el);
+        return el.getBBox().width;
+    }), keys);
+    keys.forEach((key, i) => widths.set(key, measured[i]));
+} finally {
+    await browser.close();
+}
+await mkdir(out, { recursive: true });
+const files = render();
+for (const [file, svg] of files) await writeFile(new URL(file, out), svg);
+console.log(`Wrote ${files.length} diagrams to ${decodeURIComponent(out.pathname)}`);

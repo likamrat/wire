@@ -9,8 +9,8 @@
 
 # Work IQ Request Explorer
 
-**Contents:** [Getting started](#getting-started) ·
-[Use WIRE from GitHub Copilot](#use-wire-from-github-copilot) · [How WIRE fits](#how-wire-fits) ·
+**Contents:** [How WIRE fits](#how-wire-fits) · [Getting started](#getting-started) ·
+[Use WIRE from GitHub Copilot](#use-wire-from-github-copilot) ·
 [Trends](#trends) · [Reports](#reports) · [Compare](#compare) · [Guides](#guides) ·
 [Contributing](#contributing) · [Security](#security) · [License](#license)
 
@@ -27,6 +27,26 @@ to test that a synthetic evaluation might have missed.
 Search runs on-device without AI or provider calls. Reports save locally as
 HTML, PDF, JSON or Markdown, with detected personal details hidden by default.
 
+## How WIRE fits
+
+Your WIRE instance reads recorded Work IQ activity from the **GitHub Copilot
+app** and the **GitHub Copilot CLI** without rerunning their calls, then keeps
+a private copy on your computer for inspection and reports.
+
+<a href="docs/images/wire-architecture-dark.svg#gh-dark-mode-only"><img src="docs/images/wire-architecture-dark.svg" alt="The GitHub Copilot app and CLI call Work IQ and are WIRE's data sources. Your WIRE instance reads their history read-only and keeps your Work IQ activity for Analyze, Trends, Compare and Reports. The WIRE plugin in GitHub Copilot queries your WIRE instance, which keeps your Work IQ activity local." width="982"></a>
+<a href="docs/images/wire-architecture.svg#gh-light-mode-only"><img src="docs/images/wire-architecture.svg" alt="The GitHub Copilot app and CLI call Work IQ and are WIRE's data sources. Your WIRE instance reads their history read-only and keeps your Work IQ activity for Analyze, Trends, Compare and Reports. The WIRE plugin in GitHub Copilot queries your WIRE instance, which keeps your Work IQ activity local." width="982"></a>
+
+[Architecture](docs/architecture.md) shows what runs inside a WIRE instance and
+where it keeps its data.
+
+### Supported coding agent harnesses
+
+- GitHub Copilot app
+- GitHub Copilot CLI (Windows)
+- GitHub Copilot CLI (WSL)
+- Claude Code (coming soon)
+- Codex (coming soon)
+
 <a id="start"></a>
 
 ## Getting started
@@ -42,7 +62,7 @@ Run WIRE with Node.js 24 or newer on:
 
 Collection also needs accessible, supported GitHub Copilot app or CLI history.
 See [platform setup](docs/development.md#windows-wsl-and-linux) for source
-requirements and running separate instances.
+requirements and running more than one WIRE instance.
 
 ### Coding agent
 
@@ -93,53 +113,33 @@ or [Connect a Copilot CLI](docs/user-guide.md#connect-a-copilot-cli) to add the 
 
 - Activity and reports stay in a [per-user data folder](docs/collection.md#store-ownership)
   outside the repository.
-- Independent instances need separate data folders and ports, with their own
-  source approval, collection progress and reports.
+- Each WIRE instance needs its own data folder and port, with its own source
+  approval, collection progress and reports.
 - Saving Copilot replies needs separate approval. Review report copies before
   sharing; local masking can miss confidential information.
 
 ## Use WIRE from GitHub Copilot
 
-The WIRE plugin opens WIRE beside your conversation in the GitHub Copilot app
-and adds a **WIRE** agent that answers questions using WIRE's own numbers.
-Install it from a terminal:
+The WIRE plugin opens your WIRE instance beside your conversation in the GitHub
+Copilot app and adds a **WIRE** agent that answers questions using WIRE's own
+numbers. Install it from a terminal:
 
 ```sh
 copilot plugin marketplace add likamrat/wire
 copilot plugin install wire@wire
 ```
 
-To update it after a WIRE release, choose **Update** next to **wire** in the
-app's **Settings > Plugins**. See [Use WIRE in GitHub Copilot](docs/copilot-plugin.md)
-and [what you can ask the agent](docs/copilot-plugin.md#skills).
+The plugin includes:
 
-## How WIRE fits
-
-WIRE reads recorded Work IQ activity from the **GitHub Copilot app** and the
-**GitHub Copilot CLI** without rerunning their calls, then keeps a private copy
-on your computer for inspection and reports.
-
-### Supported coding agent harnesses
-
-- GitHub Copilot app
-- GitHub Copilot CLI (Windows)
-- GitHub Copilot CLI (WSL)
-- Claude Code (coming soon)
-- Codex (coming soon)
-
-<a href="docs/images/wire-architecture-dark.svg#gh-dark-mode-only"><img src="docs/images/wire-architecture-dark.svg" alt="The GitHub Copilot app and CLI call Work IQ and are WIRE's data sources. WIRE reads their history read-only and keeps your Work IQ activity for Analyze, Trends, Compare and Reports. The WIRE plugin in GitHub Copilot queries WIRE. WIRE keeps your Work IQ activity local." width="982"></a>
-<a href="docs/images/wire-architecture.svg#gh-light-mode-only"><img src="docs/images/wire-architecture.svg" alt="The GitHub Copilot app and CLI call Work IQ and are WIRE's data sources. WIRE reads their history read-only and keeps your Work IQ activity for Analyze, Trends, Compare and Reports. The WIRE plugin in GitHub Copilot queries WIRE. WIRE keeps your Work IQ activity local." width="982"></a>
-
-### What the plugin includes
-
-- **WIRE panel**: WIRE opens beside your chat in the GitHub Copilot app.
+- **WIRE panel**: your WIRE instance opens beside your chat in the GitHub Copilot app.
 - **WIRE agent**: answers questions with WIRE's own numbers, in the app or the CLI.
 - **Nine skills** for the agent: Analyze, Interaction, Diagnostic, Trends,
   Compare, Search, Reports, Collection and Visualize.
-- **WIRE tools**: the agent and skills read your running WIRE over local HTTP.
+- **WIRE tools**: the agent and skills read your WIRE instance over local HTTP.
 
-See [Use WIRE in GitHub Copilot](docs/copilot-plugin.md) for details, and
-[Architecture](docs/architecture.md) for the local runtime and storage boundaries.
+To update it after a WIRE release, choose **Update** next to **wire** in the
+app's **Settings > Plugins**. See [Use WIRE in GitHub Copilot](docs/copilot-plugin.md)
+and [what you can ask the agent](docs/copilot-plugin.md#skills).
 
 ## Trends
 

@@ -3,27 +3,27 @@
 WIRE reads recorded Work IQ activity from the **GitHub Copilot app** and the
 **GitHub Copilot CLI** on Windows and in WSL. It does not rerun those calls. Normal startup does not connect Microsoft 365 Chat
 or Cowork. The [README overview](../README.md#how-wire-fits) shows how that
-history reaches WIRE and where the WIRE plugin fits.
+history reaches your WIRE instance and where the WIRE plugin fits.
 
 **Contents:** [Local runtime](#local-runtime) · [Evidence boundaries](#evidence-boundaries) ·
 [Diagram sources](#diagram-sources)
 
 ## Local runtime
 
-The browser talks to one local Node server. Collection, analysis, literal
-Search and report preparation are modules in that server, not independently
-deployed services. Arrows point from each component to the resource it accesses.
+A WIRE instance is one local Node server that your browser talks to.
+Collection, analysis, literal Search and report preparation are modules in that
+server, not independently deployed services. Arrows point from each component to the resource it accesses.
 
-<a href="images/wire-runtime-dark.png#gh-dark-mode-only">
+<a href="images/wire-runtime-dark.svg#gh-dark-mode-only">
   <picture>
-    <source media="(max-width: 767px)" srcset="images/wire-runtime-narrow-dark.png">
-    <img src="images/wire-runtime-dark.png" alt="The browser accesses one local Node server. That server reads approved GitHub Copilot app and CLI history, commits instance-owned evidence and state, and saves or opens separate report files." width="800">
+    <source media="(max-width: 767px)" srcset="images/wire-runtime-narrow-dark.svg">
+    <img src="images/wire-runtime-dark.svg" alt="In a WIRE instance, the browser accesses one local Node server. That server reads approved GitHub Copilot app and CLI history, commits the WIRE instance's own evidence and state, and saves or opens separate report files." width="982">
   </picture>
 </a>
-<a href="images/wire-runtime.png#gh-light-mode-only">
+<a href="images/wire-runtime.svg#gh-light-mode-only">
   <picture>
-    <source media="(max-width: 767px)" srcset="images/wire-runtime-narrow.png">
-    <img src="images/wire-runtime.png" alt="The browser accesses one local Node server. That server reads approved GitHub Copilot app and CLI history, commits instance-owned evidence and state, and saves or opens separate report files." width="800">
+    <source media="(max-width: 767px)" srcset="images/wire-runtime-narrow.svg">
+    <img src="images/wire-runtime.svg" alt="In a WIRE instance, the browser accesses one local Node server. That server reads approved GitHub Copilot app and CLI history, commits the WIRE instance's own evidence and state, and saves or opens separate report files." width="982">
   </picture>
 </a>
 
@@ -33,10 +33,10 @@ has its own approval, and their chats are never merged. To fill gaps in
 historical token counts, WIRE can also
 read [Copilot's token records](collection.md#the-copilot-apps-usage-index)
 if you approve that file for the current account.
-WIRE's data directory holds its own content-addressed evidence snapshots,
+Each WIRE instance's data directory holds its own content-addressed evidence snapshots,
 state, collection cursors, settings, consent and saved report files. Each
-directory has one writer. Concurrent instances need distinct data directories
-and reachable ports; each instance's writable state and saved reports remain separate.
+directory has one writer. Concurrent WIRE instances need distinct data directories
+and reachable ports; each WIRE instance's writable state and saved reports remain separate.
 See [store ownership](collection.md#store-ownership).
 
 Trends and Compare, like Analyze, read WIRE's retained evidence without
@@ -44,7 +44,7 @@ starting collection or calling Work IQ.
 
 When WSL reads Windows-owned live metadata, a bounded, short-lived Windows
 Node process runs the same fixed read-only metadata projection. History files
-still use the bounded file reader. This helper is not a second WIRE server
+still use the bounded file reader. This helper is not a second WIRE instance
 or a persistent bridge; see [source reading](collection.md#source-mapping-and-bounded-reads).
 
 ## Evidence boundaries
@@ -69,13 +69,13 @@ Source approval, withdrawal and uncertain operations follow
 
 ## Diagram sources
 
-The README overview is a pair of self-contained SVGs,
-[light](images/wire-architecture.svg) and [dark](images/wire-architecture-dark.svg).
-Each embeds Asta Sans with its license and the Lucide icons it uses, so edit
-both files together. The runtime PNGs come from editable, self-contained HTML
-with inline SVG: [local runtime](diagrams/wire-runtime.html). That source
-includes light/dark and narrow layouts, bundled Asta Sans with its license,
-and capture instructions. Edit it and regenerate the PNGs together.
+Both diagrams come from one script, so they share panels, icons, arrows and
+one type scale. Edit `scripts/build-doc-diagrams.mjs`, not the SVGs, then run
+`node scripts/build-doc-diagrams.mjs` to regenerate the README overview
+([light](images/wire-architecture.svg), [dark](images/wire-architecture-dark.svg))
+and the local runtime, wide and narrow, in light and dark. Each SVG embeds
+Asta Sans with its license and the Lucide icons it uses. Any new document
+diagram should use the same script and style.
 
 GitHub's theme-specific links select light or dark artwork using the page's
 theme, including a manual override of the OS preference. The nested picture
