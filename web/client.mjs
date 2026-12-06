@@ -5393,7 +5393,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const distance = activityProjection.bucketDistance(first, last, bucket), unit = bucket === "day" ? "days" : bucket === "week" ? "weeks" : "months";
         const host = el("div", "list-pager timeline-window"); host.id = "timelineWindow"; host.setAttribute("role", "group"); host.setAttribute("aria-label", "Timeline dates");
         const summary = el("p", "muted", `${timeline.count
-            ? timeline.from === timeline.to ? date(timeline.from, true) : `${date(timeline.from, true)} â€“ ${date(timeline.to, true)}`
+            ? timeline.from === timeline.to ? date(timeline.from, true) : `${date(timeline.from, true)} – ${date(timeline.to, true)}`
             : "No dates in this window"} (${timeline.count} of ${count(timeline.total)} ${timeline.total === 1 ? bucket : unit})`
             + ". Totals and filters still cover the whole selected period.");
         const target = amount => activityProjection.advanceBucket(first, bucket,

@@ -159,6 +159,9 @@ test("daily Analyze keeps long-range empty days distinct from undated evidence",
     await expect(page.locator(".dimensional-time-labels > a")).toHaveCount(90);
     await expect(page.locator(".time-zero")).toHaveCount(89);
     await expect(page.locator("#timelineWindow")).toContainText("90 of 402 days");
+    // The visible range reads "first – last" with a real en dash, not mis-encoded bytes.
+    await expect(page.locator("#timelineWindow p").first()).toHaveText(/^\S.* \u2013 .*\(90 of 402 days\)/);
+    await expect(page.locator("#timelineWindow")).not.toContainText("\u00e2\u20ac");
     assert.ok(await page.locator(".flat-time-scroll *").count() < 500, "DOM work is bounded by the visible calendar window");
     await expect(page.locator("#chartFooter")).toContainText("1 undated record");
     await expect(page.locator(".time-zero").first()).toHaveAttribute("aria-label", /No qualifying records/);
