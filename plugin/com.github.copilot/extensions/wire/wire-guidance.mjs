@@ -22,7 +22,8 @@ function calendarWeek(input, period, ask) {
     return { reading: `the calendar week ${range({ from: monday, to: sunday })}`, prompt: ask({ from: monday, to: sunday }) };
 }
 const rolling = (input, period) => !input.from && !input.to ? ` ("last ${input.days ?? 7} days" counts today as one of them)` : "";
-const DIAGNOSIS = "Required, when explaining why something failed: what WIRE recorded (tool, when, the error word for word); what it likely means, labelled as your reading; "
+const DIAGNOSIS = "Required, when explaining why something failed: what WIRE recorded (tool, when, the error word for word); what it likely means, labelled as your reading "
+    + "and only as far as the recorded error and WIRE's counts support it (never a cause WIRE didn't record, such as \"temporary\", \"an outage\" or \"your prompt\"; when the evidence doesn't say why, say so); "
     + "what the user can do next, one to three concrete steps (for example follow the recorded message's advice, retry, or open the card in WIRE), never left out; and what the evidence can't tell.";
 const COMPARISON = "Required: give each side's success rate and the change in percentage points (say.phrases.change) in the bullets and the chart title. "
     + "Say what differs between the sides, not why: WIRE doesn't measure causes, so never attribute the gap to tools, prompts, authors or anything else; "

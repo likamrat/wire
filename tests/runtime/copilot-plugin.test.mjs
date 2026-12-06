@@ -412,6 +412,7 @@ test("WIRE's tool results put the chart in the reply, name a donut's Other slice
     assert.deepEqual(failed.groups.map(group => group.recorded), ["code accessDenied; no message recorded", "Work IQ took too long to respond"],
         "a failure without message text says so instead of null");
     assert.match(failed.present, /what the user can do next.*never left out/, "a diagnosis always ends with the user's next step");
+    assert.match(failed.present, /never a cause WIRE didn't record/, "a diagnosis claims no cause beyond the evidence");
 });
 
 test("every plugin skill loads: its frontmatter is plain YAML and its references exist", async () => {
