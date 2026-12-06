@@ -15,6 +15,8 @@ import { renderPeriodReportHtml, renderPeriodReportMarkdown } from "../../lib/pe
 import { readSavedReportView } from "../../lib/report-artifacts.mjs";
 
 const key = "a".repeat(64);
+// Since 09da05065 a report labels its 320,000-token total as input and output across model requests.
+const tokenTotal = /300,000 input \/ 20,000 output across model requests for 2 of 3 interactions/;
 test("token choices freeze across files and verified JSON-only reopening", async t => {
     const a = record(), unmetered = record("unmetered"), privateModel = record("private-model");
     for (const [n,r] of [a,unmetered,privateModel].entries()) {
@@ -25,7 +27,8 @@ test("token choices freeze across files and verified JSON-only reopening", async
     }
     const call = { receiptId:"private-receipt", apiCallId:"private-call", model:"gpt-4.1", at:a.capturedAt,
         tokens:{freshInput:50000,cacheRead:100000,cacheWrite:0,output:10000} };
-    a.usageCalls = [call]; privateModel.usageCalls = [{ ...call, model:"private-model-name" }];
+    // Each prompt owns its own model receipt; one receipt claimed by two prompts is a shared charge WIRE refuses to count (4a403aefa).
+    a.usageCalls = [call]; privateModel.usageCalls = [{ ...call, receiptId:"private-receipt-2", apiCallId:"private-call-2", model:"private-model-name" }];
     const {context} = await privateFixture(t,[a,unmetered,privateModel]), controller=createExportController(context);
     const options={tokens:true,rows:true,question:"model"}, bundle=await buildSanitizedBundle([a,unmetered,privateModel],key,{
         promptMode:"none", formats:["html","markdown","pdf","json"], usageOptions:options });
@@ -41,7 +44,7 @@ test("token choices freeze across files and verified JSON-only reopening", async
     try { const doc=await task.promise; for(let page=1;page<=doc.numPages;page++)
         text+=" "+(await (await doc.getPage(page)).getTextContent()).items.map(i=>i.str).join(" "); } finally { await task.destroy(); }
     for (const content of [text,bundle.previewHtml,bundle.files["product-report.html"],bundle.files["product-report.md"]]) {
-        assert.match(content,/320,000 tokens/);
+        assert.match(content,tokenTotal);
         assert.match(content,/Usage by model/);
         assert.doesNotMatch(content,/Est\. USD|retail cost|Unpriced|\$\d/i);
         assert.doesNotMatch(content,/private-model-name|private-receipt|private-call/);
@@ -51,7 +54,7 @@ test("token choices freeze across files and verified JSON-only reopening", async
     await controller.review("usage-proof",preview.previewId,true);
     const saved=(await controller.confirm("usage-proof",preview.previewId,true)).bundle;
     const opened=await readSavedReportView(context,await loadBoardState(context),saved.bundleId);
-    assert.match(opened.text,/320,000 tokens/); assert.match(opened.text,/Usage by model/);
+    assert.match(opened.text,tokenTotal); assert.match(opened.text,/Usage by model/);
     const off=await buildSanitizedBundle([a],key,{formats:["json"],usageOptions:{tokens:false,rows:true}});
     assert.equal(off.snapshot.usageFacts,undefined); assert.doesNotMatch(off.previewHtml,/Token &amp; cache breakdown/);
 });

@@ -369,7 +369,9 @@ test("large roster labels preserve every option, selected identity, source updat
     await read.click();
     await expect(page.locator(`#chatFilter option[value="${selectedId}"]`)).toHaveText("Renamed source");
     await expect(page.locator("#chatFilter")).toHaveValue(selectedId);
-    assert.equal(await old.evaluate(n => n.textContent), "");
+    // Options update in place since ba6e4061c: the same live option now carries only the new name, and no option keeps the old one.
+    assert.deepEqual(await old.evaluate(n => [n.isConnected, n.textContent]), [true, "Renamed source"]);
+    assert.equal((await catalog()).some(n => n.value === selectedId && n.label !== "Renamed source"), false);
     const held = await page.locator(`#chatFilter option[value="${selectedId}"]`).elementHandle();
     await page.locator("#wireAccountTrigger").click();
     await page.locator("#wireAccountGate").click();

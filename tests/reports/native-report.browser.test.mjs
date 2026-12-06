@@ -632,6 +632,8 @@ test("normal report navigation keeps every desktop target at least 44px with nar
         ["Activity", "#overview"], ["Timing", "#timing"], ["Recorded context", "#recorded-context"],
         ["Examples", "#examples"], ["Operations", "#operations"],
         ["Coverage", "#coverage"], ["Complete records (JSON)", "product-report.json"],
+        // Reports with original prompt sizes link their Prompt size section last (2832047ce).
+        ["Prompt size", "#prompt-size"],
     ];
     const bounds = () => page.locator(".report-nav a").evaluateAll(nodes => nodes.map(node => {
         const rect = node.getBoundingClientRect(), style = getComputedStyle(node);

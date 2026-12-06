@@ -39,6 +39,8 @@ async function saveHistoricalReport(context, includeFeedback) {
     }
     bundle.snapshot.evaluationFacts = freezeEvaluationFacts(facts);
     bundle.snapshot.presentation = reportPresentation;
+    // Reports saved with this presentation predate frozen prompt sizes (2832047ce), so they never carried them.
+    delete bundle.snapshot.promptSizeFacts;
     bundle.privacy = { ...bundle.privacy, reviewerConfirmed: true, confirmedAt: new Date().toISOString(), reviewChannel: "synthetic-legacy-fixture" };
     bundle.previewHtml = renderHtmlReport(bundle.records, { snapshot: bundle.snapshot });
     bundle.files["product-report.html"] = bundle.previewHtml;
