@@ -411,6 +411,13 @@ test("saved-item replacement keeps its entrance and reverses exit without stale 
         async function advance(count) {
             for (let i = 0; i < count; i++) { await frame(); frames.push(snapshot()); }
         }
+        // A new glide stays pending for a varying 1-4 frames before it moves the panel. Reverse only an exit that has
+        // actually left its open edge, then let it travel the intended three frames.
+        async function leave(edge) {
+            for (let i = 0; i < 120 && !panel.inert; i++) await advance(1);
+            for (let i = 0; i < 120 && Math.abs(panel.getBoundingClientRect().x - edge) < 1; i++) await advance(1);
+            await advance(2);
+        }
         async function settle(open) {
             for (let i = 0; i < 120; i++) {
                 await advance(1);
@@ -431,21 +438,20 @@ test("saved-item replacement keeps its entrance and reverses exit without stale 
         const replacement = snapshot(), removedFirst = !firstBody.isConnected;
         const secondBody = document.querySelector(".saved-report-inspection");
         phase = "close"; document.querySelector("#closeContextSidebar").click();
-        for (let i = 0; i < 120 && !panel.inert; i++) await advance(1);
-        await advance(3);
+        await leave(replacement.x);
         const beforeReverse = snapshot();
         phase = "reverse"; rows[0].click();
         const afterReverse = snapshot();
         await settle(true);
+        const reopened = snapshot();
         phase = "same-close"; document.querySelector("#closeContextSidebar").click();
-        for (let i = 0; i < 120 && !panel.inert; i++) await advance(1);
-        await advance(3);
+        await leave(reopened.x);
         const beforeSame = snapshot(), retiredExit = panel.getAnimations()[0];
         phase = "same-reverse"; rows[0].click();
         const afterSame = snapshot(), retiredExitState = retiredExit.playState;
         await settle(true);
         return { ids, titles, interactionCounts, beforeReplace, afterReplace, sameEntrance, replacement, removedFirst,
-            beforeReverse, afterReverse, beforeSame, afterSame, retiredExitState,
+            beforeReverse, afterReverse, reopened, beforeSame, afterSame, retiredExitState,
             final: snapshot(), removedSecond: !secondBody.isConnected, frames };
     });
     if (proofs) result.video = await page.video().path();
@@ -462,6 +468,8 @@ test("saved-item replacement keeps its entrance and reverses exit without stale 
     assert.equal(result.replacement.interactions, result.interactionCounts[1]);
     assert.ok(result.removedFirst && result.removedSecond, "Old saved bodies and their controls are released");
     assert.equal(result.beforeReverse.moving, true, "Reverse during actual unpaused exit");
+    assert.ok(result.beforeReverse.x - result.replacement.x >= 1, "The exit has visibly left the open edge before reversal");
+    assert.ok(result.beforeSame.x - result.reopened.x >= 1, "The second exit has visibly left the open edge before reversal");
     assert.ok(Math.abs(result.beforeReverse.x - result.afterReverse.x) < 1, "Saved exit reversal preserves the presented edge");
     assert.ok(Math.abs(result.beforeReverse.mainRight - result.afterReverse.mainRight) < 1,
         `Main edge jumps from ${result.beforeReverse.mainRight} to ${result.afterReverse.mainRight}px on reversal`);

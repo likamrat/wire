@@ -351,7 +351,11 @@ async function captureReport(page, name) {
 }
 
 // The frozen report's own nav hover must not paint a full-height slab or a second arrow box in WIRE.
+// The frame runs no scripts, so Playwright cannot pause between hover retries inside it. Hover only once the
+// drawer's slide-in, replayed whenever a resize crosses its modal breakpoint, has put the report in place.
 async function assertSectionHover(page, link) {
+    await page.waitForFunction(() => document.querySelector("#reportPreviewDrawer")
+        .getAnimations({ subtree: true }).every(animation => animation.playState !== "running"));
     const expected = await page.evaluate(() => {
         const probe = document.body.appendChild(document.createElement("i"));
         probe.style.color = "var(--hover)";
