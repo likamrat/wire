@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 982 632" width="982" height="632" role="img" aria-labelledby="wire-a9b-light-title wire-a9b-light-desc">
 <title id="wire-a9b-light-title">How WIRE fits</title>
-<desc id="wire-a9b-light-desc">GitHub Copilot's app and CLI call Work IQ and record the calls and results; they are WIRE's data sources. WIRE reads that history read-only and keeps a copy of your Work IQ activity, which Analyze, Trends, Compare and Reports use. The WIRE plugin inside GitHub Copilot queries WIRE. It's private to you: WIRE keeps everything local, and Search runs without AI.</desc>
+<desc id="wire-a9b-light-desc">GitHub Copilot's app and CLI call Work IQ and record the calls and results; they are WIRE's data sources. WIRE reads that history read-only and keeps a copy of your Work IQ activity, which Analyze, Trends, Compare and Reports use. The WIRE plugin inside GitHub Copilot queries WIRE. It's private to you: WIRE keeps your Work IQ activity local.</desc>
 <!-- Generated diagram. Lucide icons (ISC), via React Icons (MIT), as bundled in assets/react-icons-lucide.json.
 Asta Sans, embedded below:
 Copyright 2024 The Asta Sans Project Authors (https://github.com/42dot/Asta-Sans).
@@ -180,7 +180,7 @@ text{font-family:"Asta Sans","Segoe UI",Arial,sans-serif;fill:#202d32}
 <path d="M396 482 H532" fill="none" stroke="url(#wire-a9b-light-plug)" stroke-width="2.5" stroke-linecap="round" marker-start="url(#wire-a9b-light-h-1a7f37)" marker-end="url(#wire-a9b-light-h-b0347f)"/>
 <text x="476" y="469" class="kcaps" fill="#a3307a" text-anchor="middle">QUERIES</text>
 <rect x="32" y="556" width="918" height="56" rx="12" fill="none" stroke="url(#wire-a9b-light-rim-band)" stroke-width="8" opacity="0.196" filter="url(#wire-a9b-light-blur)"/><rect x="32" y="556" width="918" height="56" rx="12" fill="#ffffff"/><rect x="32" y="556" width="918" height="56" rx="12" fill="url(#wire-a9b-light-wash-band)"/><rect x="32" y="556" width="918" height="56" rx="12" fill="none" stroke="url(#wire-a9b-light-rim-band)" stroke-width="1.75"/>
-<g transform="translate(175.28125 570) scale(1.1666666666666667)" fill="none" stroke="#1b1d22" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"></path></g>
-<text x="217.28125" y="590.5" class="label">Private to you.</text>
-<text x="339.84375" y="590.5" class="lead">WIRE keeps everything local, and Search runs without AI.</text>
+<g transform="translate(247.6953125 570) scale(1.1666666666666667)" fill="none" stroke="#1b1d22" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"></path></g>
+<text x="289.6953125" y="590.5" class="label">Private to you.</text>
+<text x="412.2578125" y="590.5" class="lead">WIRE keeps your Work IQ activity local.</text>
 </svg>
