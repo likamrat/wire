@@ -303,12 +303,97 @@ function runtime(theme, narrow) {
     return shell(id, W, H, "WIRE local runtime", runtimeDesc, k, body);
 }
 
+// The plugin's parts as the plugin guide names them. Refresh these labels when the plugin changes.
+const PLUGIN = {
+    chat: ["message-square", "Your chat", ["Copilot app or CLI"]],
+    parts: [
+        ["bot", "WIRE agent", ["Answers with WIRE's numbers"]],
+        ["list-checks", "Skills", ["One for each kind of question"]],
+        ["wrench", "WIRE tools", ["Read your WIRE instance"]],
+    ],
+    panel: ["wire-mark", "WIRE panel", ["Your WIRE instance beside the chat"]],
+    pages: ["panels-top-left", "WIRE pages", ["Analyze, Trends, Compare, Reports"]],
+    activity: ["database", "Work IQ activity", ["Kept on your computer"]],
+    lead: "Copilot asks first",
+    rest: "before the agent reads prompt text, shows Search matches or edits a draft.",
+};
+const pluginDesc = "In GitHub Copilot, you ask in a chat in the Copilot app or CLI. The WIRE agent answers with WIRE's numbers, using one skill for each kind of question and WIRE tools that read your WIRE instance over local HTTP. The WIRE panel shows your WIRE instance beside the chat. Copilot asks your permission before the agent reads prompt text, shows Search matches or edits a report draft.";
+
+function plugin(theme, narrow) {
+    const id = `wire-plugin${narrow ? "-narrow" : ""}-${theme}`, k = kit(theme, id), { c } = k;
+    const RH = 64, AG = 32, W = narrow ? 460 : 982;
+    const cp = narrow ? { x: 28, y: 16, w: W - 44 } : { x: 32, y: 24, w: 420 };
+    const chat = { x: cp.x + 24, y: cp.y + 56, w: cp.w - 48 };
+    const grp = { x: cp.x + 24, y: chat.y + RH + 52, w: cp.w - 48 };
+    const rowX = grp.x + 16, rowW = grp.w - 32;
+    const rowY = [0, 1, 2].map(i => grp.y + 44 + i * (RH + AG));
+    const panelY = rowY[2] + RH + 16;
+    grp.h = panelY + RH + 20 - grp.y;
+    cp.h = grp.y + grp.h + 24 - cp.y;
+    const toolsCy = rowY[2] + RH / 2, panelCy = panelY + RH / 2;
+    // Wide: WIRE sits beside Copilot, its rows level with the tools and the panel. Narrow: below, pages first.
+    const wp = narrow ? { x: 28, y: cp.y + cp.h + 56, w: W - 44 } : { x: 572, w: 378 };
+    const wrX = wp.x + 24, wrW = wp.w - 48;
+    let pagesY, activityY;
+    if (narrow) {
+        pagesY = wp.y + 56; activityY = pagesY + RH + 28; wp.h = activityY + RH + 24 - wp.y;
+    } else {
+        activityY = rowY[2]; pagesY = panelY; wp.y = activityY - 76; wp.h = pagesY + RH + 24 - wp.y;
+    }
+    const band = { y: Math.max(cp.y + cp.h, wp.y + wp.h) + 24, h: narrow ? 76 : 56 };
+    band.x = narrow ? 28 : 48; band.w = narrow ? W - 44 : W - 96;
+    const H = band.y + band.h + (narrow ? 16 : 24);
+    const bcy = band.y + band.h / 2;
+    const leadW = measure(PLUGIN.lead + ",", "name"), restW = measure(PLUGIN.rest, "statement");
+    const body = [
+        k.background(W, H),
+        k.panel(cp.x, cp.y, cp.w, cp.h, "copilot"),
+        k.heading(cp.x + cp.w / 2, cp.y + 30, "github", "GitHub Copilot"),
+        k.row(chat.x, chat.y, chat.w, RH) + k.unit(chat.x, chat.y, chat.w, RH, ...PLUGIN.chat),
+        k.arrow([[cp.x + cp.w / 2, chat.y + RH + 4], [cp.x + cp.w / 2, grp.y - 6]]), k.label(cp.x + cp.w / 2 + 14, chat.y + RH + 30.5, "Asks", "start"),
+        k.group(grp.x, grp.y, grp.w, grp.h, "WIRE plugin"),
+        ...PLUGIN.parts.map((part, i) => k.row(rowX, rowY[i], rowW, RH) + k.unit(rowX, rowY[i], rowW, RH, ...part)),
+        ...[0, 1].map(i => k.arrow([[rowX + rowW / 2, rowY[i] + RH + 4], [rowX + rowW / 2, rowY[i + 1] - 6]])),
+        k.row(rowX, panelY, rowW, RH, "wire") + k.unit(rowX, panelY, rowW, RH, ...PLUGIN.panel),
+
+        k.panel(wp.x, wp.y, wp.w, wp.h, "wire"),
+        k.heading(wp.x + wp.w / 2, wp.y + 30, "wire", "WIRE instance"),
+        k.row(wrX, pagesY, wrW, RH) + k.unit(wrX, pagesY, wrW, RH, ...PLUGIN.pages),
+        k.row(wrX, activityY, wrW, RH) + k.unit(wrX, activityY, wrW, RH, ...PLUGIN.activity),
+        ...(narrow ? [
+            k.arrow([[rowX + rowW - 48, panelY + RH + 4], [rowX + rowW - 48, pagesY - 6]]), k.label(rowX + rowW - 60, (panelY + RH + pagesY) / 2 + 4.5, "Shows", "end"),
+            k.arrow([[rowX - 4, toolsCy], [14, toolsCy], [14, activityY + RH / 2], [wrX - 6, activityY + RH / 2]]),
+            k.label(24, (panelY + RH + pagesY) / 2 + 4.5, "Local HTTP", "start"),
+        ] : [
+            k.arrow([[rowX + rowW + 4, toolsCy], [wrX - 6, toolsCy]]), k.label((cp.x + cp.w + wp.x) / 2, toolsCy - 13, "Local HTTP"),
+            k.arrow([[rowX + rowW + 4, panelCy], [wrX - 6, panelCy]]), k.label((cp.x + cp.w + wp.x) / 2, panelCy - 13, "Shows"),
+        ]),
+
+        k.panel(band.x, band.y, band.w, band.h, "band", 12),
+        ...(narrow ? [
+            k.icon("shield", band.x + 20, band.y + 16),
+            k.text(band.x + 20 + k.I + k.G, band.y + 34, PLUGIN.lead + ".", "name"),
+            k.text(band.x + 20 + k.I + k.G, band.y + 56, "Before prompt text, Search matches or draft edits.", "body", { color: c.muted }),
+        ] : (() => {
+            const bx = band.x + (band.w - (k.I + k.G + leadW + 6 + restW)) / 2;
+            return [
+                k.icon("shield", bx, bcy - k.I / 2),
+                k.text(bx + k.I + k.G, bcy + 6, PLUGIN.lead + ",", "name"),
+                k.text(bx + k.I + k.G + leadW + 6, bcy + 6, PLUGIN.rest, "statement", { color: c.muted }),
+            ];
+        })()),
+    ];
+    return shell(id, W, H, "How the WIRE plugin fits", pluginDesc, k, body);
+}
+
 const render = () => ["light", "dark"].flatMap(theme => {
     const suffix = theme === "dark" ? "-dark" : "";
     return [
         [`wire-architecture${suffix}.svg`, overview(theme)],
         [`wire-runtime${suffix}.svg`, runtime(theme, false)],
         [`wire-runtime-narrow${suffix}.svg`, runtime(theme, true)],
+        [`wire-plugin${suffix}.svg`, plugin(theme, false)],
+        [`wire-plugin-narrow${suffix}.svg`, plugin(theme, true)],
     ];
 });
 
