@@ -321,6 +321,7 @@ test("WIRE's tool results say how WIRE read the question and offer next prompts 
         assert.deepEqual(failures.suggestions, ["Why did workiq-fetch fail on Dec 3?", "Compare my Work IQ reliability from Nov 20 to Nov 26 with Nov 27 to Dec 3."]);
         const dated = guide("wire_find_failures", { from: "2026-12-01", to: "2026-12-03" }, await wire.evidence.findFailures({ from: "2026-12-01", to: "2026-12-03" }));
         assert.equal(dated.reading.alternatives.length, 2, "explicit dates have no calendar-week alternative");
+        assert.match(dated.reading.rule, /names your choice, and one plain sentence names the other reading/, "a reading the agent chose itself is stated, with the other readings");
         assert.equal(guide("wire_report_drafts", {}, { drafts: [] }).suggestions, undefined, "no invented suggestions");
     } finally {
         await wire.close();
