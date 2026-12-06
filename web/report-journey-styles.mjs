@@ -504,6 +504,9 @@ body:has(#reportsView.report-file-stage:not([hidden]))>main{display:flex;flex-di
 .report-preview-layout .report-document:has(.report-contained-frame){display:flex;flex-direction:column}
 .report-preview-layout #reportReviewBody:has(.report-contained-frame),.report-preview-layout .report-document:has(.report-contained-frame){flex:1 0 auto}
 .report-preview-drawer .report-preview-layout .document-reading-pane{height:0;flex:1 0 14rem;min-height:14rem;max-height:none}
+/* The floor belongs to a previewed web page, not to the pane with its Viewing and file chrome above it. */
+.report-preview-drawer .report-preview-layout .prepared-file-reader.document-reading-pane:has(.prepared-file-preview:not([hidden])>.report-frame){min-height:min-content}
+.report-preview-drawer .report-preview-layout .prepared-file-reader .prepared-file-preview:has(>.report-frame){min-height:14rem}
 .report-settings-drawer{box-sizing:border-box;inset:0 0 0 auto;width:min(20rem,calc(100vw - 2.75rem));max-width:none;max-height:none;height:100%;margin:0;padding:1rem;overflow:auto;overscroll-behavior:contain;border:0;border-inline-start:1px solid var(--surface-edge);border-radius:0;background:var(--floating-paper);color:var(--ink);transform:translateX(100%)}
 .report-settings-drawer[open]{transform:none}
 .report-settings-drawer[open]:not(:modal){position:absolute;width:min(20rem,36%);z-index:3}
