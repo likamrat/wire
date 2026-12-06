@@ -1630,6 +1630,10 @@ export const trendsStyles = `
 #trendsView[data-layout=index] .trends-identity{flex:1 1 11rem}
 #trendsView[data-layout=index] .trends-index-modes{min-width:0;max-width:100%}
 @container trend-card (max-width:34rem){
+ /* Download keeps the title's top corner instead of taking a row of its own below the switches. */
+ #trendsView[data-layout=index] .trends-heading:has(>.trends-sizing .chart-download:not([hidden])){position:relative}
+ #trendsView[data-layout=index] .trends-heading:has(>.trends-sizing .chart-download:not([hidden])) .trends-title-group{min-height:calc(max(22px,1rem) + .35 * var(--type-section));padding-inline-end:max(44px,2rem);box-sizing:border-box}
+ #trendsView[data-layout=index] .trends-heading>.trends-sizing{position:absolute;inset-block-start:0;inset-inline-end:0;font-size:var(--type-section);translate:0 calc(.5cap - 50%)}
  #trendsView[data-layout=index] .trends-legend{flex:1 1 100%;max-height:min(28vh,12rem);overflow-y:auto}
  #trendsView[data-layout=index] .trends-chart-types{margin-inline-start:0}
  #trendsView[data-layout=index] .trends-index-modes{justify-content:flex-start;flex-basis:100%}
