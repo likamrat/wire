@@ -165,7 +165,9 @@ observation and entry.
 
 In **Saved library**, open a report by name. Supported focused reports open in
 **Brief** with the leading recorded pattern, its population and a saved error
-message when available.
+message when available. Other patterns name their operation, such as
+**workiq-fetch / /me/messages · Call failed**, and patterns that are the same
+appear once.
 
 1. Choose the matching interactions.
 2. Choose a Work IQ call to read its completion and returned API entries.

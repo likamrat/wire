@@ -720,16 +720,17 @@ private paths.
 
 ### Update WIRE
 
-When a release is available, WIRE shows a notice with its version.
+When a release is available, a notice at the lower right shows its version.
 
 1. To read what changed, choose **What's new** in the notice or **What's new
    in this update** in General.
 2. Choose **Update and restart** in the notice, the notes or **Settings >
    General**.
 3. WIRE installs the verified release and restarts. **WIRE updated** then
-   shows the new version at the lower right for about eight seconds, longer
-   while you point at it; its **What's new** opens the full notes. In General, the pill under **Check for updates**
-   reads **What's new in v…** until you open it, then **Release notes**.
+   shows the new version and **What's new** on one line at the lower right. It
+   stays while you point at it or tab to it, and leaves a few seconds after. In
+   General, the pill under **Check for updates** reads **What's new in v…**
+   until you open it, then **Release notes**.
 
 Your saved activity, reports and settings don't change. One click updates
 every open WIRE window, and each window puts back your unsaved Settings

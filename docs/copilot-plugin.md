@@ -21,16 +21,18 @@ copilot plugin install wire@wire
 ```
 
 The app and the CLI share installed plugins, so this installs it for both.
-**Settings > Plugins** in the Copilot app then lists **wire** with the same
-version as the latest WIRE release.
+**Settings > Plugins** in the Copilot app then lists **wire** with the version
+of the latest WIRE release, or of a later plugin-only update.
 
 ### Update the plugin
 
 After a WIRE release, update WIRE as usual, then choose **Update** next to
 **wire** in the app's **Settings > Plugins**, or run `copilot plugin update wire`.
 Copilot installs the plugin from that release, not from unreleased changes, so
-its version matches WIRE's again. After installing or updating, reload
-extensions in the Copilot app.
+its version matches WIRE's again. Between releases, a plugin-only update can
+arrive the same way, with a version such as `0.2.12-plugin.1`; it changes only
+the plugin, and your WIRE instance stays as it is. After installing or
+updating, reload extensions in the Copilot app.
 
 If you installed the plugin from a checkout, switch to the marketplace once:
 run `copilot plugin uninstall wire`, then the two install commands. If an older
@@ -92,10 +94,12 @@ Every answer:
 - Opens with one line on how it read your question. If your words could mean
   things with different answers, such as "errors", "last week" or "slow", it
   asks you once which you mean.
-- Gives a few highlights with WIRE's numbers, then the explanation. An answer
-  with counts across many requests (activity, failures over a period, trends,
-  comparisons) always includes a chart; only a single number goes without. In
-  the CLI, the chart is a table.
+- Gives a few highlights with WIRE's numbers, then the explanation. Rates read
+  percentage first, then the count, such as "68.4% (13 of 19 Work IQ tool
+  calls) succeeded". An answer with counts across many requests (activity,
+  failures over a period, trends, comparisons) always includes a chart in the
+  reply itself; only a single number goes without. In the CLI, the chart is a
+  table. The agent mentions a chart only when it drew one.
 - Links to the matching WIRE page. In the CLI, you open those links in your
   browser.
 - Ends with two or three prompts you can paste next, each one WIRE can answer.
