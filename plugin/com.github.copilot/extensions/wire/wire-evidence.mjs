@@ -1,3 +1,4 @@
+import { timeZoneName } from "./wire-guidance.mjs";
 // Read access to WIRE's recorded evidence for the WIRE agent's tools.
 // WIRE applies dates, access rules and counts; this module only reshapes its answer.
 import { TREND_MEASURES, safeView, views } from "./wire-views.mjs";
@@ -104,6 +105,7 @@ function projectCall(row, evidence, origin, local = () => null) {
         startedAt: row.startedAt ?? null,
         started: local(row.startedAt),
         durationMs: row.durationMs ?? null,
+        ...(Number.isFinite(row.durationMs) && { duration: readableDuration(row.durationMs) }),
         tool: row.tool ?? null,
         operation: row.endpoint?.path ?? null,
         method: row.endpoint?.method ?? null,
@@ -193,11 +195,21 @@ function compactValue(value) {
         .map(([key, item]) => [key, key === "percent" && typeof item === "number" ? Math.round(item * 10) / 10 : item]));
 }
 
+// A duration as a person reads it, always in seconds: "0.5 s" under a second, "11.6 s" under a minute, "1 min 16 s" beyond.
+export function readableDuration(ms) {
+    if (!Number.isFinite(ms)) return null;
+    if (ms < 1000) return `${(ms / 1000).toFixed(ms < 100 ? 2 : 1)} s`;
+    if (ms < 59950) return `${(Math.round(ms / 100) / 10).toLocaleString("en-US")} s`;
+    const seconds = Math.round(ms / 1000);
+    return `${Math.floor(seconds / 60)} min${seconds % 60 ? ` ${seconds % 60} s` : ""}`;
+}
+
 function groupSummary(group) {
     return {
         label: group.label, ...totals(group),
         sharePercent: group.sharePercent == null ? null : Math.round(group.sharePercent * 10) / 10,
         medianMs: group.duration?.p50Ms ?? null, p95Ms: group.duration?.p95Ms ?? null,
+        ...(Number.isFinite(group.duration?.p50Ms) && { typical: readableDuration(group.duration.p50Ms), slowest5Percent: readableDuration(group.duration.p95Ms) }),
     };
 }
 
@@ -210,6 +222,20 @@ function reasonKey(call) {
     if (failure.message) return `message:${failure.message}`;
     return failure.code ? `code:${failure.code}` : null;
 }
+
+// WIRE's notes that change how a reader takes the numbers. Counting rules, the legacy collection and "a completed call
+// isn't a correct answer" (already in every reading) are left out.
+const ROUTINE = /legacy scenario|toolCallId|owned HTTP|runtime outcome|deduplicat/i;
+const caveats = analytics => (analytics.warnings ?? []).map(warning => warning.message).filter(message => message && !ROUTINE.test(message));
+
+// What the user can do about text WIRE's Search couldn't read, by WIRE's reason code, in one plain sentence.
+const SEARCH_GAPS = {
+    unauthorized: "These saved replies belong to activity WIRE isn't showing now (for example chats its Include archived or deleted chats settings leave out), so Search skips them; nothing needs fixing, and turning those settings on in WIRE's Settings includes them.",
+    "not-authorized": "WIRE isn't keeping Copilot's replies, so Search can't read them; the user can turn keeping replies on in WIRE's Settings.",
+    revoked: "Keeping Copilot's replies was turned off in WIRE, so Search can't read them; the user can turn it back on in WIRE's Settings.",
+    "text-unavailable": "WIRE has no saved text for these, so there's nothing Search can read; nothing to fix.",
+    missing: "These saved files are gone; nothing to fix unless the user restores them.",
+};
 
 function groupFailures(calls, timeZone = "UTC") {
     const groups = new Map();
@@ -285,7 +311,8 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             const key = row => SPLITS[splitBy](row) ?? "Unknown";
             const totalsByKey = rows.reduce((all, row) => all.set(key(row), (all.get(key(row)) ?? 0) + 1), new Map());
             const ranked = [...totalsByKey].sort((x, y) => y[1] - x[1]);
-            const kept = new Set(ranked.slice(0, 8).map(([value]) => value));
+            // "Other" only combines two or more values; a single leftover keeps its own name.
+            const kept = new Set(ranked.slice(0, ranked.length === 9 ? 9 : 8).map(([value]) => value));
             const series = new Map();
             for (const row of rows) {
                 const name = kept.has(key(row)) ? key(row) : "Other", at = bucketOf(row.startedAt);
@@ -494,7 +521,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 capturedAt: scenario.capturedAt ?? null,
                 sourceHost: scenario.sourceHost ?? null,
                 evidenceLayer: scenario.evidenceLayer ?? null,
-                coverageNote: scenario.coverageNote ?? null,
+                ...(scenario.coverageNote && { limit: "WIRE recorded the Work IQ calls, not the Microsoft 365 traffic behind them, and doesn't keep what they returned." }),
                 promptAvailable: Boolean(scenario.userPrompt?.text),
                 failureFacts: visibleFacts(scenario.failureFacts, anyHidden()),
                 calls: own,
@@ -593,7 +620,8 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                             return { ...label, ...totals(point) };
                         }),
                     } : null,
-                    notes: [analytics.denominatorNote, ...(analytics.warnings ?? []).map(warning => warning.message)].filter(Boolean),
+                    // Only caveats that change how the numbers read; WIRE's counting notes and its legacy-collection note are for WIRE's own screens.
+                    ...(caveats(analytics).length && { caveats: caveats(analytics) }),
                     ...(!merged.chatStates && chatsCounted(snapshot) && { chats: chatsCounted(snapshot) }),
                 };
             });
@@ -724,14 +752,16 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                         ? [...rows.reduce((all, row) => all.set(field(row) ?? "Unknown", [...(all.get(field(row) ?? "Unknown") ?? []), row]), new Map())]
                             .map(([label, list]) => ({ label, ...visibleTotals(list) })).sort((x, y) => y.calls - x.calls)
                         : (snapshot.analytics?.visibleGroups ?? snapshot.analytics?.groups ?? []).map(groupSummary);
+                    const durationMs = hiding || !snapshot.analytics?.totals?.duration ? { median: percentile(durations, 0.5), p95: percentile(durations, 0.95) }
+                        : { median: snapshot.analytics.totals.duration.p50Ms ?? null, p95: snapshot.analytics.totals.duration.p95Ms ?? null };
                     const named = groupBy === "workload" ? groups.map(group => namedService(group, snapshot.analytics?.serviceReadings)) : groups;
                     return {
                         label: input.label ?? null, period: { ...period, timeZone: context.timeZone }, filters: input.filters ?? {},
                         totals: hiding ? visibleTotals(rows) : totals(snapshot.analytics?.totals),
                         interactions: new Set(rows.map(row => row.scenarioId)).size,
-                        durationMs: hiding || !snapshot.analytics?.totals?.duration ? { median: percentile(durations, 0.5), p95: percentile(durations, 0.95) }
-                            : { median: snapshot.analytics.totals.duration.p50Ms ?? null, p95: snapshot.analytics.totals.duration.p95Ms ?? null },
+                        durationMs,
                         topGroups: named.slice(0, 10),
+                        ...(Number.isFinite(durationMs.median) && { durations: { typical: readableDuration(durationMs.median), slowest5Percent: readableDuration(durationMs.p95) } }),
                         wireView: views.analyze(filters), wireUrl: `${session.origin}${views.analyze(filters)}`,
                     };
                 };
@@ -785,18 +815,37 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                     const hidden = hiddenIds(await snapshotOf(session, { filters: {} }));
                     visibleHits = hits.filter(hit => !["report", "comparison"].includes(hit.type) && !hidden.has(target(hit).interactionId));
                 }
+                // Each interaction's card time and evidence link, from one read; repeated matches of the same text in
+                // one interaction become one line with a count, so the user can tell the matches apart and open them.
+                const ids = new Set(visibleHits.map(hit => target(hit).interactionId).filter(Boolean));
+                const cards = new Map();
+                if (ids.size) {
+                    const data = await snapshotOf(session, { filters: {} });
+                    for (const scenario of data.scenarios ?? []) if (ids.has(scenario.scenarioId)) {
+                        cards.set(scenario.scenarioId, { ...cardTime({ context: session.context }, scenario, []), evidenceUrl: evidenceUrl(session.origin, scenario) });
+                    }
+                }
+                const merged = [];
+                for (const hit of visibleHits) {
+                    const { href, interactionId } = target(hit);
+                    const key = [interactionId ?? href, hit.type, hit.title, hit.excerpt].join("\n");
+                    const same = merged.find(item => item.key === key);
+                    if (same) { same.count++; continue; }
+                    const view = hit.target?.kind === "route" ? safeView(href.replace(/^#/, "/")) : null;
+                    const card = interactionId ? cards.get(interactionId) : null;
+                    merged.push({ key, count: 1, match: { type: hit.type, category: hit.category, title: hit.title, excerpt: hit.excerpt, field: hit.textMatch?.field ?? null,
+                        ...(interactionId && { interactionId }), ...(card?.recorded && { recorded: card.recorded }),
+                        ...(card?.evidenceUrl ? { evidenceUrl: card.evidenceUrl } : view && { wireView: view, wireUrl: `${session.origin}${view}` }) } });
+                }
+                const lines = merged.map(({ count, match }) => ({ ...match, ...(count > 1 && { count }) }));
                 return {
                     query, state: final?.state ?? "unknown", total: hiding ? visibleHits.length : results?.total ?? 0,
                     coverage: final?.state === "partial"
-                        ? { complete: false, unreadableSources: Object.entries(unreadable).map(([key, sources]) => ({ reason: key.split(":")[0], type: key.split(":")[1], sources })) }
+                        ? { complete: false, unreadableSources: Object.entries(unreadable).map(([key, sources]) => ({ reason: key.split(":")[0], type: key.split(":")[1], sources,
+                            ...(SEARCH_GAPS[key.split(":")[0]] && { userCan: SEARCH_GAPS[key.split(":")[0]] }) })) }
                         : { complete: final?.state === "complete" || final?.state === "ready" },
-                    matches: visibleHits.slice(0, shown).map(hit => {
-                        const { href, interactionId } = target(hit);
-                        const view = hit.target?.kind === "route" ? safeView(href.replace(/^#/, "/")) : null;
-                        return { type: hit.type, category: hit.category, title: hit.title, excerpt: hit.excerpt, field: hit.textMatch?.field ?? null,
-                            ...(interactionId && { interactionId }), ...(view && { wireView: view, wireUrl: `${session.origin}${view}` }) };
-                    }),
-                    omitted: Math.max(0, visibleHits.length - shown),
+                    matches: lines.slice(0, shown),
+                    omitted: Math.max(0, lines.length - shown),
                     ...(hiding && { hidden: { some: true, note: "Some activity is hidden in WIRE, and it and saved reports and comparisons aren't searched while any card is hidden. Say that some activity is hidden and wasn't searched; nothing about it, and don't suggest restoring it." } }),
                     ...(!visibleHits.length && { note: `WIRE's Search found no ${hiding ? "visible " : ""}match for this exact text. Say so plainly; don't look for it outside WIRE. For a card the user can see, use wire_current_view; otherwise offer wire_find_failures by date or tool.` }),
                 };
@@ -875,7 +924,14 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             return withSession(async session => {
                 const status = await session.call("/api/collection/status", {}, "WIRE couldn't read collection status.");
                 const keep = ["state", "connected", "lastCheckedAt", "lastNewDataAt", "checkedWindow", "lastCheck", "lastCheckWarning", "lastFailure", "error", "sources"];
-                return { status: strip(Object.fromEntries(keep.filter(key => status[key] !== undefined).map(key => [key, status[key]]))),
+                // The times a person reads, on WIRE's clock and named as WIRE's screens name its time zone.
+                const { timeZone, locale } = session.context;
+                const zone = timeZoneName(timeZone);
+                const at = iso => iso && !Number.isNaN(Date.parse(iso))
+                    ? `${new Intl.DateTimeFormat(locale, { timeZone, month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(iso))} ${zone}` : null;
+                const times = Object.fromEntries([["lastChecked", status.lastCheckedAt], ["lastNewActivity", status.lastNewDataAt], ["lastSavedCheck", status.lastCheck?.completedAt],
+                    ["lastFailure", status.lastFailure?.failedAt]].map(([key, iso]) => [key, at(iso)]).filter(([, value]) => value));
+                return { status: strip(Object.fromEntries(keep.filter(key => status[key] !== undefined).map(key => [key, status[key]]))), times,
                     wireUrl: `${session.origin}${views.collection()}` };
             });
         },

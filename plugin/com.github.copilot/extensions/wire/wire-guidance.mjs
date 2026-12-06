@@ -50,7 +50,7 @@ const guides = {
         const n = span(period);
         return {
             present: `${DIAGNOSIS} Give every failure group its date or date range (its \`when\`), and if the result has \`chats\`, say which chats were counted.`,
-            reading: { interpretation: `Failed Work IQ tool calls (recorded outcome "failure"), ${range(period)}, ${period.timeZone}${rolling(input, period)}.`, alternatives },
+            reading: { interpretation: `Failed Work IQ tool calls, ${range(period)}, ${timeZoneName(period.timeZone)}${rolling(input, period)}.`, alternatives },
             suggestions: take([
                 top && `Why did ${top.tool} fail on ${label(dayOf(top.latest, period.timeZone))}?`,
                 n && `Compare my Work IQ reliability ${n === 1 ? `on ${label(shift(period.from, -1))} with ${label(period.from)}` : `from ${label(shift(period.from, -n))} to ${label(shift(period.from, -1))} with ${label(period.from)} to ${label(period.to)}`}.`,
@@ -65,7 +65,7 @@ const guides = {
         const failing = groups.filter(group => group.failed > 0).sort((a, b) => b.failed - a.failed)[0];
         const top = groups[0];
         return {
-            reading: { interpretation: `${result.countUnit ?? "Work IQ tool calls"} (${result.layer ?? "tool"} layer), ${range(period)}, ${period.timeZone}${rolling(input, period)}. A completed call isn't necessarily a correct answer.`,
+            reading: { interpretation: `${result.countUnit ?? "Work IQ tool calls"}, ${range(period)}, ${timeZoneName(period.timeZone)}${rolling(input, period)}. A completed call isn't necessarily a correct answer.`,
                 alternatives: [calendarWeek(input, period, week => `Which Work IQ tools did I use most ${when(week.from, week.to)}?`)].filter(Boolean) },
             suggestions: take([
                 failing && (result.groupBy ?? "tool") === "tool" && `What failed in ${failing.label} ${when(period.from, period.to)}?`,
@@ -82,7 +82,7 @@ const guides = {
                 .sort((x, y) => y.points.reduce((s, p) => s + p.failed, 0) - x.points.reduce((s, p) => s + p.failed, 0))[0];
             const failed = failing?.points.reduce((s, p) => s + p.failed, 0) ?? 0;
             return {
-                reading: { interpretation: `Work IQ tool calls by ${result.splitBy}, per ${result.bucket}${result.bucket === "week" ? " (weeks start Monday)" : ""}, ${range(period)}, ${period.timeZone}: one series per ${result.splitBy}, the busiest eight plus Other.`,
+                reading: { interpretation: `Work IQ tool calls by ${result.splitBy}, per ${result.bucket}${result.bucket === "week" ? " (weeks start Monday)" : ""}, ${range(period)}, ${timeZoneName(period.timeZone)}: one series per ${result.splitBy}, the busiest eight plus Other.`,
                     alternatives: (period.from === period.to ? [] : [result.bucket === "day" ? "week" : "day"]).map(other => ({ reading: `per ${other}`, prompt: `Show my Work IQ calls by ${result.splitBy} per ${other} ${when(period.from, period.to)}.` })) },
                 suggestions: take([
                     failed > 0 && result.splitBy === "tool" && `What failed in ${failing.label} ${when(period.from, period.to)}?`,
@@ -99,7 +99,7 @@ const guides = {
         const partial = Object.values(result.measures ?? {}).some(measure => measure.daily?.at(-1)?.complete === false);
         return {
             ...(chosen.includes("models") && { present: MODELS }),
-            reading: { interpretation: `${chosen.length ? chosen.map(measure => units[measure] ? `${measure}: ${units[measure]}` : measure).join("; ") : "Calls, failed calls and interactions per day"}, ${range(period)}, ${period.timeZone}.${partial ? " The last day isn't complete yet." : ""}`,
+            reading: { interpretation: `${chosen.length ? chosen.map(measure => units[measure] ? `${measure}: ${units[measure]}` : measure).join("; ") : "Calls, failed calls and interactions per day"}, ${range(period)}, ${timeZoneName(period.timeZone)}.${partial ? " The last day isn't complete yet." : ""}`,
                 alternatives: chosen.includes("problems") ? [{ reading: "failed calls rather than interactions", prompt: `What failed in Work IQ ${when(period.from, period.to)}?` }] : [] },
             suggestions: take([
                 worst?.count > 0 && `What failed in Work IQ on ${label(worst.date)}?`,
@@ -113,7 +113,7 @@ const guides = {
         const lengths = [span(baseline), span(later)];
         return {
             present: COMPARISON,
-            reading: { interpretation: `${range(baseline)} against ${range(later)}, ${result.timeZone}. Rate changes are in percentage points.${lengths[0] !== lengths[1] ? ` The periods differ in length (${lengths[0]} and ${lengths[1]} days), so compare rates, not counts.` : ""}`, alternatives: [] },
+            reading: { interpretation: `${range(baseline)} against ${range(later)}, ${timeZoneName(result.timeZone)}. Rate changes are in percentage points.${lengths[0] !== lengths[1] ? ` The periods differ in length (${lengths[0]} and ${lengths[1]} days), so compare rates, not counts.` : ""}`, alternatives: [] },
             suggestions: take([
                 later?.totals?.failed > 0 && `What failed in Work IQ ${when(later.from, later.to)}?`,
                 `How did my Work IQ activity change day by day ${when(baseline.from, later.to)}?`,
@@ -128,7 +128,7 @@ const guides = {
         const tool = worse.filters?.tools?.[0];
         return {
             present: COMPARISON,
-            reading: { interpretation: `${name(a, "side A")} (${range(a.period)}) against ${name(b, "side B")} (${range(b.period)}), counted in Work IQ tool calls, ${a.period.timeZone}. Rate differences are in percentage points.`,
+            reading: { interpretation: `${name(a, "side A")} (${range(a.period)}) against ${name(b, "side B")} (${range(b.period)}), counted in Work IQ tool calls, ${timeZoneName(a.period.timeZone)}. Rate differences are in percentage points.`,
                 alternatives: [] },
             suggestions: take([
                 worse.totals?.failed > 0 && `What failed in ${tool ?? "Work IQ"} ${when(worse.period.from, worse.period.to)}?`,
@@ -158,12 +158,14 @@ const guides = {
         const parts = [
             check?.outcome === "partial" && `WIRE's last saved check result is partial${coverage ? `: of the ${n(coverage.eligible)} chats it checks, ${n(coverage.unavailable ?? 0)} couldn't be read and ${n(coverage.limited ?? 0)} were only partly read, so activity in them may be missing` : ""}.`,
             check?.outcome === "complete" && "WIRE's last saved check result is complete.",
-            failure?.code && `Its last failure was ${failure.code}${failure.stage ? ` (${failure.stage})` : ""}${failure.nextCompletedAt
-                ? "; a check completed after it, which shows collection carried on, not that the check read everything or that nothing was missed."
-                : "; no check has completed since."}`,
+            failure?.code && `${plainFailure(failure)}${failure.nextCompletedAt
+                ? " A check completed after it, which shows collection carried on, not that the check read everything or that nothing was missed."
+                : " No check has completed since."}`,
         ].filter(Boolean);
         return {
             ...(parts.length && { reading: { interpretation: parts.join(" "), alternatives: [] } }),
+            present: "Required: give times as the result's `times`, in WIRE's time zone as WIRE's screens name it, never UTC or ISO timestamps. Say what went wrong in plain words, as the reading does; "
+                + "leave error codes, stage names and field names out unless the user asks for them. Point to WIRE's Collection status page for the details.",
             suggestions: take([DAY.test(last ?? "") && `Which Work IQ tools did I use most from ${label(shift(last, -6))} to ${label(last)}, and how well did each work?`]),
         };
     },
@@ -174,9 +176,16 @@ const guides = {
         if (!counts.size) return {};
         const groups = [...counts].map(([category, count]) => `${category} (${count})`);
         return { present: `Required: list the matches under these category headings, with their counts, in this order, even when there's only one: ${groups.join("; ")}. `
-            + "Under each heading, one line per match: its title and where the text appears." };
+            + "Under each heading, one line per match: its title, when (its `recorded`), where the text appears, `count` when the same text matched several times in that interaction, and its evidence link. For text Search couldn't read, give the reason's `userCan` sentence." };
     },
 };
+
+// A recorded collection failure in plain words. Codes stay on WIRE's Collection status page.
+function plainFailure(failure) {
+    const changed = failure.code === "COLLECTION_SOURCE_CHANGED" || failure.causeCodes?.includes?.("COLLECTION_SOURCE_CHANGED") || failure.cause?.code === "COLLECTION_SOURCE_CHANGED";
+    return changed ? "Its last recorded failure: a chat's history changed while WIRE was reading it, so that check stopped."
+        : "Its last recorded failure: a check stopped with an error, which WIRE's Collection status page shows in full.";
+}
 
 // Rejections are WIRE correctly refusing something; errors are something that broke.
 const REJECTED = "Say plainly what WIRE can't do and offer the alternatives as prompts. Stop there: don't estimate or rebuild it from other WIRE results (for example days, periods or filters where one value happened to dominate), because those numbers would be your estimate, not WIRE's count.";
@@ -261,10 +270,12 @@ function ordered(items, value, category) {
 }
 
 // A donut's slices, decided here so the model never adds groups up itself: the three largest groups and any other
-// group of the five largest with at least 10% of calls keep their own slice; the rest share one Other slice, last.
+// group of the five largest with at least 10% of calls keep their own slice; two or more others share one Other slice, last.
 function donutSlices(groups, other, total) {
     const ranked = [...groups].sort((a, b) => b.calls - a.calls);
-    const kept = ranked.filter((group, index) => index < 3 || (index < 5 && shareOf(group.calls, total) >= 10));
+    const chosen = ranked.filter((group, index) => index < 3 || (index < 5 && shareOf(group.calls, total) >= 10));
+    // Other only combines two or more groups; a single small one keeps its own slice.
+    const kept = ranked.length - chosen.length === 1 && !other ? ranked : chosen;
     const rest = ranked.filter(group => !kept.includes(group));
     const restCalls = rest.reduce((sum, group) => sum + group.calls, 0) + (other?.calls ?? 0);
     const slice = (label, calls) => `${label} ${shareOf(calls, total)}% (${calls})`;
@@ -284,7 +295,7 @@ const charts = {
             return `${REQUIRED} Stacked Bar Chart: category axis = each group's label; value axis = Work IQ tool calls from zero; ${RESULT_COLORS}. ${ordered(groups, group => group.calls, category)}${readable(result, { category, measure: "Work IQ tool calls" })}`
                 + (exclusive ? `If the user asked for each one's share of the whole, use a donut instead (Pie Chart, size = calls, color = label, innerRadius set) with exactly these slices, largest first and Other last: ${donutSlices(groups, other, calls)}. Name Other's tools in the subtitle or bullets. `
                     : "If the user asked for each one's share of the whole, keep bars: these groups can overlap, so they aren't parts of one whole. ")
-                + "If they asked how long calls take, use a Grouped Bar Chart of medianMs and p95Ms per group in milliseconds, slowest first. Success rates go in the title or bullets, percentage first.";
+                + "If they asked how long calls take, use a Grouped Bar Chart of each group's typical and slowest-5% time in seconds (medianMs and p95Ms divided by 1,000, one decimal; value axis \"Seconds\"), slowest first, and write times as the result's `typical` and `slowest5Percent` (\"11.6 s\", \"1 min 16 s\"), never raw milliseconds. Success rates go in the title or bullets, percentage first.";
         }
         if (result.timeSeries?.points?.length > 1) {
             return `${REQUIRED} Stacked Bar Chart: x = each timeSeries point's label, in the given order (oldest on the left, every point kept, zeros included); y = Work IQ tool calls from zero; ${RESULT_COLORS}. Keep the labels as given; they mark partial periods. ${valueLabels(result.timeSeries.points.length)}${readable(result, { category: "Period", measure: "Work IQ tool calls" })}`;
@@ -314,11 +325,24 @@ const charts = {
     wire_compare(input, result) {
         if (!result.a?.totals || !result.b?.totals) return null;
         return `${REQUIRED} Stacked Bar Chart: x = each side's label, side a on the left; y = Work IQ tool calls from zero; ${RESULT_COLORS}. `
-            + "Give each side's success rate and the difference in percentage points in the title or bullets. When the question is about time, use a Grouped Bar Chart of durationMs median and p95 per side, in milliseconds, instead. "
+            + "Give each side's success rate and the difference in percentage points in the title or bullets. When the question is about time, use a Grouped Bar Chart of each side's durationMs median and p95 in seconds (divided by 1,000, one decimal; value axis \"Seconds\") instead, and write times as each side's `durations` (\"11.6 s\"), never raw milliseconds. "
             + valueLabels(2) + readable(result, { category: "Compared", measure: "Work IQ tool calls" });
     },
+    // Optional for a status answer; when drawn, it uses WIRE's words, not field names.
+    wire_collection_status(input, result) {
+        const coverage = result.status?.lastCheck?.coverage;
+        if (!coverage?.eligible || !(coverage.unavailable || coverage.limited)) return null;
+        const full = (coverage.readable ?? 0) - (coverage.limited ?? 0);
+        return "A short list is usually enough. If you draw a chart, it follows these rules. " + REQUIRED.replace(/^Required: include this chart/, "Include it")
+            + ` Bar Chart: category axis "Chats" with exactly these rows: Read in full ${full}, Partly read ${coverage.limited ?? 0}, Couldn't be read ${coverage.unavailable ?? 0}; `
+            + 'value axis "Chats" from zero. Keep data fields short and name them through field_display_names ("Coverage", "Chats"). ' + valueLabels(3);
+    },
     wire_find_failures(input, result) {
-        if ((result.totals?.failed ?? 0) < 2 || (result.groups?.length ?? 0) < 2) return null;
+        if (!result.totals?.failed) return null;
+        if (result.totals.failed < 2 || (result.groups?.length ?? 0) < 2) {
+            return `${REQUIRED} Bar Chart: category axis = result (Succeeded, then Failed, then each other outcome that isn't 0), value axis = Work IQ tool calls from zero; `
+                + `${RESULT_COLORS}; color = that result field too. ${valueLabels(2)}${readable(result, { category: "Result", measure: "Work IQ tool calls" })}`;
+        }
         return `When the answer covers failures across the period (not one request): ${REQUIRED} Bar Chart: category axis = each group's tool and recorded reason ("tool · reason"); value axis = failed Work IQ tool calls from zero. `
             + ordered(failureLabels(result.groups), group => group.count, "Tool · reason")
             + readable(result, { category: "Tool · reason", measure: "Failed Work IQ tool calls" });

@@ -20,7 +20,7 @@ Choose by the shape of what WIRE returned, not by what's available. When a tool 
 | **Share** | parts of one whole (≤ 6 parts) | Pie Chart with `innerRadius` (donut) | size = calls, color = label | `wire_query` groups |
 | Share | where failures concentrate | Stacked Bar Chart | x = label, y = calls, color = result | `wire_query` `groupBy` + outcome |
 | **Two dimensions** | one measure across two categories (services × outcome, tool × day) | Heatmap | x = one, y = other, color = value | `wire_trends` `splitBy`, `wire_query` |
-| **Distribution** | how values spread (durations) | Boxplot (per group) or Histogram (one set) | x = label, y = ms | groups' `medianMs`/`p95Ms`, call durations |
+| **Distribution** | how values spread (durations) | Boxplot (per group) or Histogram (one set) | x = label, y = seconds | groups' `medianMs`/`p95Ms` ÷ 1,000, call durations |
 | Distribution | two measures per item (calls vs failure rate) | Scatter Plot | x = one measure, y = the other | `wire_query` groups |
 | **Exact values** | the user asked for the numbers, or more than 8 rows | Table | `encodings: {}` | any |
 | **One interaction** | what one card did | No chart: a short call table, then open the reader | — | `wire_get_interaction` |
@@ -28,7 +28,7 @@ Choose by the shape of what WIRE returned, not by what's available. When a tool 
 ## Rules
 
 - Check every chart against "Check every chart before you send it" in the wire-visualize skill: time left to right, buckets labelled by the days they cover, axes from zero, largest first, stack only parts of one bar, one unit.
-- At most 8 categories or series. Put the rest in one "Other" row, last, and say so.
+- At most 8 categories or series. Put the rest in one "Other" row, last, and say so; a single leftover keeps its own name.
 - Rank category bars with the category encoding's `sortBy`, label fields with `field_display_names`, colour outcomes with their fixed `colors`, and print values on up to 10 bars (`showValueLabels`); see chart-format.md.
 - More than 60 days: use weekly points (`bucket: "week"`), or a Calendar Heatmap for daily rhythm.
 - Percent and counts: plot one; give the other in the title or bullets.

@@ -25,7 +25,7 @@ Comparing values inside one period ("Mail vs Calendar"): group by `workload` in 
 ## 3. Read WIRE's answer exactly
 
 - `totals` count the whole filtered population; `groups` can overlap. Never add groups up to make a total.
-- Pass on every `notes` entry that changes the meaning.
+- Pass on a `caveats` entry only when it changes how the numbers read, in plain words.
 - Empty results: say which filters produced nothing. If that's surprising, `wire-collection` explains whether WIRE has the data.
 
 ## 4. Analyze when the question asks for it

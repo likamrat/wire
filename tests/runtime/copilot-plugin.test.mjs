@@ -315,7 +315,7 @@ test("WIRE's tool results say how WIRE read the question and offer next prompts 
     try {
         const failures = guide("wire_find_failures", {}, await wire.evidence.findFailures({}));
         assert.equal(failures.responseType, "value");
-        assert.match(failures.reading.interpretation, /^Failed Work IQ tool calls .*Nov 27 to Dec 3, UTC \("last 7 days" counts today/);
+        assert.match(failures.reading.interpretation, /^Failed Work IQ tool calls, Nov 27 to Dec 3, UTC \("last 7 days" counts today/);
         assert.deepEqual(failures.reading.alternatives.map(item => item.prompt), [
             "How did my Work IQ problems trend from Nov 27 to Dec 3?",
             "Which Work IQ calls had no recorded result from Nov 27 to Dec 3?",
@@ -416,8 +416,8 @@ test("WIRE's tool results put the chart in the reply, name a donut's Other slice
     const { timeZoneName } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
     assert.deepEqual(["America/Los_Angeles", "America/Argentina/Buenos_Aires", "UTC", "Etc/GMT+5"].map(timeZoneName),
         ["Los Angeles time", "Buenos Aires time", "UTC", "Etc/GMT+5"], "time zones read as WIRE's screens name them");
-    assert.match(query.chart, /slices.*: workiq-retrieve 65% \(13\); workiq-fetch 20% \(4\); workiq-search_paths 10% \(2\); Other 5% \(1\), holding workiq-fetch_blob\./,
-        "the smallest tool goes into Other, counted by the plugin rather than the model");
+    assert.match(query.chart, /slices.*: workiq-retrieve 65% \(13\); workiq-fetch 20% \(4\); workiq-search_paths 10% \(2\); workiq-fetch_blob 5% \(1\)\. /,
+        "a single small tool keeps its name: Other only combines two or more");
     const services = guide("wire_query", {}, { period: { from: "2026-12-01", to: "2026-12-06", timeZone: "UTC" }, groupBy: "workload", totals: { calls: 20 },
         groups: [group("Search", 13), group("Files", 7)] });
     assert.doesNotMatch(services.chart, /Pie Chart/, "overlapping groups never become a donut");
@@ -428,8 +428,14 @@ test("WIRE's tool results put the chart in the reply, name a donut's Other slice
         lastCheck: { outcome: "partial", coverage: { eligible: 1062, unavailable: 18, limited: 105 } },
         lastFailure: { code: "COLLECTION_SOURCE_CHANGED", stage: "source-read", nextCompletedAt: "2026-12-06T15:41:11Z" } } });
     assert.equal(collection.reading.interpretation, "WIRE's last saved check result is partial: of the 1,062 chats it checks, 18 couldn't be read and 105 were only partly read, "
-        + "so activity in them may be missing. Its last failure was COLLECTION_SOURCE_CHANGED (source-read); a check completed after it, which shows collection carried on, "
-        + "not that the check read everything or that nothing was missed.");
+        + "so activity in them may be missing. Its last recorded failure: a chat's history changed while WIRE was reading it, so that check stopped. "
+        + "A check completed after it, which shows collection carried on, not that the check read everything or that nothing was missed.");
+    assert.doesNotMatch(JSON.stringify(collection.reading), /COLLECTION_|source-read/, "collection answers say what happened, not its codes");
+    const oneFailure = guide("wire_find_failures", { from: "2026-11-23", to: "2026-11-29" }, { period: { from: "2026-11-23", to: "2026-11-29", timeZone: "America/Los_Angeles" },
+        totals: { calls: 76, succeeded: 75, failed: 1 }, groups: [{ tool: "workiq-ask", code: "failure", message: "Work IQ took too long to respond", count: 1 }] });
+    assert.match(oneFailure.chart, /category axis = result .*"Result".*"Work IQ tool calls"/, "a period with one failure still gets a chart with WIRE's names");
+    assert.doesNotMatch(JSON.stringify([oneFailure.reading, oneFailure.chart]), /America\/Los_Angeles"?[,.)]/, "readings name the zone as WIRE's screens do");
+    assert.match(oneFailure.reading.interpretation, /Los Angeles time/);
     const search = guide("wire_search", { query: "took too long" }, { total: 3, matches: [{ category: "Recorded actions" }, { category: "Recorded actions" }, { category: "Recorded actions" }] });
     assert.match(search.present, /^Required: .*even when there's only one: Recorded actions \(3\)\./, "Search matches sit under their category name and count");
     const compared = guide("wire_compare", {}, { countUnit: "Work IQ tool calls", a: { label: "Your prompts", period: { from: "2026-11-30", to: "2026-12-06", timeZone: "UTC" },
@@ -481,6 +487,20 @@ test("a completion summary can't stand in for a chart the reply never drew", asy
     guard.toolResult(JSON.stringify({ responseType: "value", matches: [] }));
     assert.equal(complete("Answered above."), undefined);
     assert.equal(guard.preToolUse({ toolName: "wire_query", toolArgs: {} }), undefined, "other tools are never held");
+});
+
+test("WIRE agent results give times in seconds and leave out WIRE's routine counting notes", async () => {
+    const { readableDuration } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
+    assert.deepEqual([469, 11631, 75624].map(readableDuration), ["0.5 s", "11.6 s", "1 min 16 s"]);
+    const wire = await fakeWire();
+    try {
+        const failures = await wire.evidence.findFailures({ days: 7 });
+        assert.ok(failures.failures.every(call => call.duration === undefined || / s$/.test(call.duration)));
+        const query = await wire.evidence.query({});
+        assert.equal(query.notes, undefined, "WIRE's counting notes are for its own screens");
+    } finally {
+        await wire.close();
+    }
 });
 
 test("every plugin skill loads: its frontmatter is plain YAML and its references exist", async () => {
@@ -633,21 +653,27 @@ test("WIRE agent Search runs WIRE's own literal search and says what it couldn't
                 streamResponse.write(JSON.stringify({ event: "results", requestId, matches: { total: 0, hits: [] } }) + "\n");
                 return streamResponse.write(JSON.stringify({ event: "status", requestId, state: "complete" }) + "\n");
             }
-            streamResponse.write(JSON.stringify({ event: "results", requestId: 1, matches: { total: 2, hits: [
+            streamResponse.write(JSON.stringify({ event: "results", requestId: 1, matches: { total: 3, hits: [
+                { type: "interaction", category: "Interactions", title: "Plan the review", excerpt: "…the review…", target: { kind: "route", href: "#request?request=history-a-b" } },
                 { type: "interaction", category: "Interactions", title: "Plan the review", excerpt: "…the review…", target: { kind: "route", href: "#request?request=history-a-b" } },
                 { type: "service", category: "Services", title: "Calendar", excerpt: "Calendar", target: { kind: "route", href: "#analyze?layer=tool&scope=all&services=Calendar" } }] } }) + "\n");
             streamResponse.write(JSON.stringify({ event: "status", requestId: 1, state: "partial", status: { corpus: { issues: [{ code: "unauthorized", types: ["reply"] }] } } }) + "\n");
             return;
         }
         res.setHeader("Content-Type", "application/json");
+        if (req.url === "/api/snapshot") return res.end(JSON.stringify({ scenarios: [{ scenarioId: "history-a-b", interactionBookmark: BOOKMARK,
+            userPrompt: { sourceTimestamp: "2026-12-03T17:01:00Z" } }] }));
         res.end("{}");
     });
     try {
-        const evidence = createWireEvidence({ findWire: async () => ({ origin: server.origin }) });
+        const evidence = createWireEvidence({ findWire: async () => ({ origin: server.origin }), timeContext: () => ({ timeZone: "UTC", locale: "en-US" }) });
         const result = await evidence.search({ query: "review" });
         assert.deepEqual(seen.find(item => item.url === "/api/search/query").body, { schemaVersion: 3, purpose: "navigation", query: "review", requestId: 1 });
-        assert.equal(result.total, 2);
-        assert.deepEqual(result.coverage, { complete: false, unreadableSources: [{ reason: "unauthorized", type: "reply", sources: 1 }] });
+        assert.equal(result.total, 3);
+        assert.deepEqual(result.coverage.unreadableSources.map(({ userCan, ...rest }) => rest), [{ reason: "unauthorized", type: "reply", sources: 1 }]);
+        assert.match(result.coverage.unreadableSources[0].userCan, /nothing needs fixing/, "says plainly what the user can do about text Search skipped");
+        assert.deepEqual([result.matches.length, result.matches[0].count, result.matches[0].recorded, result.matches[0].evidenceUrl],
+            [2, 2, "Dec 3, 5:01 PM", `${server.origin}/request?record=${BOOKMARK}`], "the same text twice in one interaction is one line, with its time and link");
         assert.equal(result.matches[0].interactionId, "history-a-b");
         assert.equal(result.matches[0].wireView, undefined, "WIRE's private interaction routes aren't reopened by address");
         assert.equal(result.matches[1].wireView, "/analyze?layer=tool&scope=all&services=Calendar");

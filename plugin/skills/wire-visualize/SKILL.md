@@ -32,7 +32,7 @@ Every answer built on WIRE's counts (activity, failures across a period, trends,
 - **Counts, durations and rates start at zero and go up.** Never reverse an axis. Rates are percentages on 0–100 (semantic type `Percentage`). Only a Bump Chart's rank axis puts 1 at the top.
 - **Rankings put the largest first**, then descending, with Other last.
 - **Stack only parts of the same bar:** the outcomes of the same calls. Groups that can overlap (services, operations, models) go side by side, never stacked, and never in a donut.
-- **A donut only for parts of one whole that can't overlap**, at most 6 slices. The smallest parts share one Other slice, last, and the answer names the tools in it; when the result's `chart` lists the slices, use exactly those.
+- **A donut only for parts of one whole that can't overlap**, at most 6 slices. The smallest parts share one Other slice, last (only when it combines two or more; a single small part keeps its name), and the answer names the tools in it; when the result's `chart` lists the slices, use exactly those.
 - **Series over time keep every member:** a split by tool, service or outcome shows every series the result gave, including one with 0 in every bucket, and the answer says which had none.
 - **One unit per chart.** The subtitle names the unit (`countUnit`, such as "Work IQ tool calls" or "interactions"), the period and the time zone.
 - **The title states the finding**, percentage first (`66.7% (4 of 6) of failures were HTTP 404 on Dec 1`) or without counts (`HTTP 404s dominated Dec 1`); never `4 of 6 …`, `one of three …` or a list of bare counts.

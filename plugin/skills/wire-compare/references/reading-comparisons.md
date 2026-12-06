@@ -24,7 +24,7 @@ Wording:
 | Field | Use it for |
 |---|---|
 | `a`, `b` | Each side's `label`, `period`, `filters`, `totals` (calls, succeeded, failed, success percent), `interactions`, `durationMs` (median and p95) and `topGroups`. |
-| `difference` | `b` minus `a`: calls, failed, `successPoints` (percentage points) and `medianMs`. |
+| `difference` | `b` minus `a`: calls, failed, `successPoints` (percentage points) and `medianMs`. Each side's `durations` gives the times in seconds to quote. |
 | `groupBy` | How `topGroups` were broken down: tool, workload or endpoint. |
 | `a.wireView`, `b.wireView` | Each side as WIRE's Analyze page. |
 
