@@ -335,17 +335,19 @@ test("Overview keeps View chart beside its independent download action", async t
     async function bounds(head, first, last) {
         const [row, a, b] = await Promise.all([head.boundingBox(), first.boundingBox(), last.boundingBox()]);
         assert.ok(row && a && b);
-        return { gap: b.x - (a.x + a.width), edge: row.x + row.width - (b.x + b.width), dy: Math.abs(a.y - b.y) };
+        return { gap: b.x - (a.x + a.width), edge: row.x + row.width - (b.x + b.width), start: a.x - row.x, dy: Math.abs(a.y + a.height / 2 - (b.y + b.height / 2)) };
     }
     const sizes = [];
-    for (const width of [1440, 360]) {
+    // 320 px with 200% text wraps the actions below the title; they stay one row.
+    for (const [width, text] of [[320, "200%"], [1440, ""], [360, ""]]) {
         await page.setViewportSize({ width, height: 900 });
+        await page.evaluate(size => { document.documentElement.style.fontSize = size; }, text);
         await expect(download).toBeVisible();
         await screenshot(page, `overview-chart-actions-${width}`);
         sizes.push({ width, ...await bounds(header, view, download) });
     }
     for (const box of sizes) {
-        assert.ok(box.gap >= 0 && box.gap <= 8 && Math.abs(box.edge) <= 1 && box.dy <= 1, JSON.stringify(box));
+        assert.ok(box.gap >= 0 && box.gap <= 8 && Math.abs(box.edge) <= 1 && box.start >= 0 && box.dy <= 1, JSON.stringify(box));
     }
     await view.focus(); await page.keyboard.press("Tab"); await expect(download).toBeFocused();
     const plot = page.locator("#trendsOverviewPlot");
