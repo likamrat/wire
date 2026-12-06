@@ -108,6 +108,38 @@ test("changed retained content cannot reuse a text receipt even when the state r
     assert.equal(panel.events.some(event => event.event === "opened"), false);
 });
 
+test("a panel never runs two live Search streams; a new one attaches only after the old stream ended", { timeout: 15000 }, async t => {
+    const { runtime } = await searchFixture(t);
+    const first = await ownedPanel(runtime, "single-stream", "physician", ["interaction"]);
+    const stream = () => {
+        const events = [];
+        return { events, response: Object.assign(new EventEmitter(), { destroyed: false, writableLength: 0,
+            writeHead() {}, flushHeaders() {}, write(line) { events.push(JSON.parse(line)); }, end() { this.emit("close"); } }) };
+    };
+    const until = async (events, kind, from = 0) => {
+        const deadline = AbortSignal.timeout(10000);
+        while (!events.slice(from).some(event => event.event === kind)) { deadline.throwIfAborted(); await new Promise(resolve => setTimeout(resolve, 10)); }
+    };
+    const rival = stream();
+    await assert.rejects(runtime.search.attach("single-stream", rival.response, { schemaVersion: 3 }),
+        error => error.code === "panel-already-connected");
+    assert.deepEqual(rival.events, [], "A refused stream receives nothing");
+    assert.equal(runtime.search.status().panels, 1);
+    const before = first.events.length;
+    runtime.search.query("single-stream", { schemaVersion: 3, purpose: "navigation", query: "physician", requestId: 2, types: ["interaction"] });
+    await until(first.events, "results", before);
+    // The browser dropped the old stream, but its close event has not been handled yet.
+    first.response.destroyed = true;
+    const written = first.events.length, next = stream();
+    await runtime.search.attach("single-stream", next.response, { schemaVersion: 3 });
+    assert.equal(next.events[0].event, "connected");
+    assert.equal(runtime.search.status().panels, 1);
+    runtime.search.query("single-stream", { schemaVersion: 3, purpose: "navigation", query: "physician", requestId: 3, types: ["interaction"] });
+    await until(next.events, "results");
+    assert.equal(first.events.length, written, "Nothing more reaches the ended stream");
+    await runtime.search.release("single-stream");
+});
+
 test("one owned Open slot, Close waiting and backpressure prevent late or truncated disclosure", { timeout: 15000 }, async t => {
     const { runtime, context } = await searchFixture(t);
     const panel = await ownedPanel(runtime, "open-slot", "physician", ["interaction"]);
