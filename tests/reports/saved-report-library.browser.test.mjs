@@ -36,6 +36,8 @@ async function setup(t, count = 1001) {
     await updateBoardState(context, state => { state.exports.push(...entries); });
     const runtime = await startServer(context, controller, { port: 0, collector: { timers: false } });
     cleanup.defer(async () => { runtime.server.closeAllConnections(); await runtime.close(); });
+    // Startup evidence retention scans every saved bundle in the board queue; let it finish before timing the library.
+    await loadBoardState(context);
     const browser = await chromium.launch({ headless: true });
     cleanup.defer(() => browser.close());
     const page = await browser.newPage({ viewport: { width: 1440, height: 1100 }, reducedMotion: "reduce", timezoneId: "UTC" });

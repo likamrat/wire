@@ -235,8 +235,11 @@ activationTest("a development operator starts only the selected official main ti
             const ended = new Promise(resolve => gui.once("exit", resolve));
             const ps = path.join(process.env.SystemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
             try {
-                await run(ps, ["-NoProfile", "-NonInteractive", "-File", path.join(project, "tests", "release", "windows-host-readiness.ps1"),
-                    "-OwnerPid", String(gui.pid), "-HostDirectory", path.dirname(exe), "-DeadlineMs", String(Date.now() + 35000)]);
+                // With the fixture profile, Windows PowerShell saves its module analysis cache
+                // relative to its working directory; the observer must never dirty the checkout.
+                await promisify(execFile)(ps, ["-NoProfile", "-NonInteractive", "-File", path.join(project, "tests", "release", "windows-host-readiness.ps1"),
+                    "-OwnerPid", String(gui.pid), "-HostDirectory", path.dirname(exe), "-DeadlineMs", String(Date.now() + 35000)],
+                    { ...options, cwd: path.dirname(f.root) });
             } catch (error) {
                 // This PID is the fixture's own GUI, possibly showing a refusal dialog;
                 // releasing its pipe also requests a clean stop of its own bridge.

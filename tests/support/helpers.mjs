@@ -117,6 +117,8 @@ export async function navigateSettings(page, category) {
     }
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     const link = page.locator(`#settingsCategoryNav [data-category=${category}]`);
+    // Settings stays hidden while its read is busy; decide only once its navigation or the disclosure holding it shows.
+    await page.locator(`#settingsCategoryNav [data-category=${category}]:visible, #settingsCategorySummary:visible`).first().waitFor();
     if (!await link.isVisible()) await page.locator("#settingsCategorySummary").click();
     await link.click();
     await page.locator(`[data-settings-section=${category}]`).waitFor({ state: "visible" });

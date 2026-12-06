@@ -76,7 +76,9 @@ async function geometry(page) {
 }
 
 test("search control: capsule and page geometry stay fixed while live results appear in both themes and enlarged text", { timeout: 30000 }, async t => {
-    const { page } = await setup(t);
+    // Invented detection: this machine's real Copilot CLI would otherwise raise "found" notices mid-measurement.
+    const cliDetection = { "cli-windows": { sessionRoot: null, available: false, reason: "not-found" }, "cli-wsl": { sessionRoot: null, available: false, reason: "not-found" } };
+    const { page } = await setup(t, { cliDetection });
     const input = page.getByRole("searchbox", { name: "Search", exact: true });
     await expect(input).toHaveCount(1);
     await expect(page.locator('[for="wireSearch"]')).toHaveText("Search");
@@ -88,7 +90,9 @@ test("search control: capsule and page geometry stay fixed while live results ap
         await page.mouse.move(0, 0);
         for (const [width, percent] of [[1280, 100], [375, 100], [375, 200]]) {
             await page.setViewportSize({ width, height: 900 });
-            await page.evaluate(percent => { document.documentElement.style.fontSize = percent + "%"; window.scrollTo(0, 0); }, percent);
+            // Widgets re-pack on the next frame after a viewport or text-size change; measure the settled page.
+            await page.evaluate(percent => { document.documentElement.style.fontSize = percent + "%"; window.scrollTo(0, 0);
+                return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))); }, percent);
             await input.fill("");
             await input.focus();
             if (await page.locator("#evidence-tooltip").isVisible()) await page.keyboard.press("Escape");
