@@ -32,7 +32,8 @@ export function createTextAccess(ux, presentation, authorship, metadata, message
         if (authorship?.appContext?.(source)) return { hasText: false, automatic: false, appContext: true, label: caption(source), notice: availability.notice };
         const author = authorship?.read(source), empty = source?.status === "full"
             && typeof source.text === "string" && !source.text.trim();
-        if (empty && source.text.length && !authorship?.capture?.(source)?.reason && !source.capture?.conflict) {
+        // What the collector recorded as an automatic continuation stays one, whatever whitespace the host kept.
+        if (empty && source.text.length && availability?.state !== "automatic" && !authorship?.capture?.(source)?.reason && !source.capture?.conflict) {
             return { hasText: false, automatic: false, label: caption(source), notice: "The recorded prompt contains only whitespace." };
         }
         const automatic = availability ? availability.state === "automatic" : empty && author?.basis === "autopilot";
