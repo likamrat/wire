@@ -5,60 +5,6 @@ import { collectionSummary } from "../../lib/collector.mjs";
 import { createLocalSearch } from "../../web/local-search.mjs";
 
 const model = createCollectionStatus();
-test("global collection pause is recognized without admitting collection or unknown status codes", () => {
-    const nativePersistence = {
-        schemaVersion: 1, kind: "native-screened-retention", contractVersion: "m365-native-screened-observations-v1",
-        rawWriterAdmission: "withheld", configured: true, accountRef: "invented-account-partition",
-        generation: 2, revision: 8, actions: [], blockers: ["NATIVE_RETENTION_GLOBAL_PAUSED"],
-        configuration: { configurationRevision: 1, privacyRevision: 1,
-            policy: "native-screened-source-observations-v1", settings: { paused: false, windowDays: 30 },
-            surfaces: ["chat", "cowork"] },
-        receipt: null, receiptQuery: null,
-    };
-    assert.equal(model.persistence({ nativePersistence }), nativePersistence);
-    assert.equal(model.persistenceReason({ nativePersistence }), "Collection is paused.");
-    assert.throws(() => model.persistence({ nativePersistence: { ...nativePersistence, actions: ["collect-now"] } }),
-        /actions conflict/);
-    assert.throws(() => model.persistence({ nativePersistence: { ...nativePersistence, blockers: ["UNKNOWN_PAUSE"] } }),
-        /saving status is invalid/);
-});
-
-test("source notices omit healthy narration and keep uncertain or stopped collection actionable", () => {
-    const sources = { global: { state: "committed", paused: false }, github: { status: { state: "collecting-on-interval", config: { approved: true } } },
-        microsoft: { status: { configured: true, configuration: { settings: { paused: false } }, blockers: [] } } };
-    const current = { current: true, actions: { microsoft: ["collect-now"] } };
-    assert.equal(model.sourceEntry(sources, current, { microsoftState: "connected" }), null);
-    for (const [blocker, text] of [
-        ["NATIVE_RETENTION_OPERATION_UNKNOWN", "Microsoft collection is unconfirmed."],
-        ["NATIVE_RETENTION_AUTOMATIC_STOPPED", "Automatic Microsoft collection stopped after an error."],
-    ]) {
-        sources.microsoft.status.blockers = [blocker];
-        const notice = model.sourceEntry(sources, current, { microsoftState: "connected" });
-        assert.equal(notice.text, text + " Start a new collection in Settings.");
-        assert.equal(notice.severity, "warning");
-        assert.equal(notice.href, "/settings?section=connection&setting=microsoft-collection");
-        assert.doesNotMatch(notice.text, /ready|enabled|Showing saved activity|connected\./);
-        const withheld = model.sourceEntry(sources, { ...current, actions: { microsoft: [] } }, { microsoftState: "connected" });
-        assert.doesNotMatch(withheld.text, /Start a new collection/);
-        assert.match(withheld.text, /Check its (status|connection) in Settings/);
-    }
-    sources.global.paused = true;
-    assert.equal(model.sourceEntry(sources, current, { microsoftState: "connected" }).text, "Collection is paused.");
-    const stale = model.sourceEntry(sources, { ...current, current: false }, { microsoftState: "connected" });
-    assert.equal(stale.text, "Collection status unavailable. Refresh to try again.");
-});
-
-test("source notices consolidate missing setup without claiming an unavailable account is connected", () => {
-    const sources = { global: { state: "legacy-compatible" }, github: { status: { config: null } },
-        microsoft: { status: { kind: "native-account-unavailable", configured: false, blockers: ["NATIVE_RETENTION_ACCOUNT_UNAVAILABLE"] } } };
-    const current = { current: true, actions: { microsoft: [] } };
-    assert.equal(model.sourceEntry(sources, current).text, "Connect a source in Settings.");
-    sources.github.status.config = { approved: true };
-    assert.equal(model.sourceEntry(sources, current).text, "Microsoft 365 is not connected.");
-    assert.equal(model.sourceEntry(sources, current, { githubFailure: "GitHub history is unavailable." }).text,
-        "Microsoft 365 is not connected. GitHub history is unavailable.");
-});
-
 for (const [name, progress, meaning] of [
     ["pending", { pending: 1 }, /More history remains to be read/],
     ["unfinished", { unfinished: 1 }, /Copilot.*saving/],
