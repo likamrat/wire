@@ -20,7 +20,9 @@ const fields = [
     ["chatFilter", "Chat"], ["layerFilter", "Evidence layer"], ["scopeFilter", "Collection"],
 ];
 
-test("all filter menus use clean paper surfaces and self-explanatory controls without losing feedback", { timeout: 60000 }, async t => {
+// This cap bounds a serial sweep of 9 menus in 4 theme/width variants (about 22 s on a quiet machine), not a
+// product deadline; each step keeps its 8 s wait, and parallel suite runs slow the whole sweep 2-3 times.
+test("all filter menus use clean paper surfaces and self-explanatory controls without losing feedback", { timeout: 120000 }, async t => {
     const app = await authorFilterFixture(t, { serviceCases: true });
     const errors = [], denied = [], reads = [], observations = [], violations = [];
     let browser, registered = false;

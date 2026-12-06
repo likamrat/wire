@@ -332,7 +332,9 @@ function assertFieldGeometry(fields, scale) {
     }
 }
 
-test("select fields share label/value insets and baselines through themes, wrapping and text zoom", { timeout: 60000 }, async () => setup(async ({ context, origin, requests }) => {
+// This cap bounds a serial sweep of every field in 16 theme/width/zoom variants (about 28 s on a quiet machine),
+// not a product deadline; each step keeps its 5 s wait, and parallel suite runs slow the whole sweep 2-3 times.
+test("select fields share label/value insets and baselines through themes, wrapping and text zoom", { timeout: 120000 }, async () => setup(async ({ context, origin, requests }) => {
     const page = await context.newPage(), measurements = [];
     for (const theme of ["light", "dark"]) for (const width of [375, 820, 1200, 1466]) for (const scale of [1, 2]) {
         await page.setViewportSize({ width, height: 1200 });
