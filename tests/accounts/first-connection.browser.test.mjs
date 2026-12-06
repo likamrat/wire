@@ -1426,7 +1426,10 @@ test("fresh enforced entry dismisses once and reaches real retained activity thr
 test("footer Help opens the one help destination without collecting and returns focus on Back", async t => {
     const { page, runtime, mutations } = await setup(t);
     await page.goto(runtime.url); await ready(page);
+    // The welcome opens once the first collection status arrives, which can follow the workspace's ready state; dismiss it only once it is open.
+    await expect(page.locator("#firstConnectionWelcome")).toHaveAttribute("open", "");
     await page.keyboard.press("Escape");
+    await expect(page.locator("#firstConnectionWelcome")).not.toHaveAttribute("open", "");
     await page.locator("#openEvidenceHelp").focus();
     await page.keyboard.press("Enter");
     await expect(page.locator("#pageTitle")).toBeFocused();
