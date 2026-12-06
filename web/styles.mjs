@@ -622,7 +622,7 @@ ${reportJourneyStyles}
 @keyframes wire-restored{from{background:var(--accent-soft)}to{background:transparent}}
 .hidden-place-flash{animation:wire-place-flash 1.4s cubic-bezier(.2,0,0,1)}
 @keyframes wire-place-flash{0%,35%{--section-cue:var(--accent-soft)}100%{--section-cue:transparent}}
-::view-transition-group(wire-hidden-fold){animation-duration:220ms;animation-timing-function:cubic-bezier(.2,0,0,1)}
+::view-transition-group(*){animation-duration:260ms;animation-timing-function:cubic-bezier(.2,0,0,1)}
 ::view-transition-old(root),::view-transition-new(root){animation-duration:180ms}
 @media(prefers-reduced-motion:reduce){.card-restored .card-glance-row{animation:none;background:var(--accent-soft)}.hidden-place-flash{animation:none}}
 .hidden-report-card{display:flex;align-items:center;gap:var(--space-sm);padding:var(--space-lg);color:var(--muted)}
@@ -735,7 +735,7 @@ ${textAction}.quiet:disabled::before {border-color:transparent}
 .request-card-open:not(.card-evidence-link) {--request-card-inset:20px;display:block;min-height:44px;padding:var(--request-card-inset);color:var(--ink);border-inline-start:3px solid transparent;border-radius:inherit}
 .request-row[data-detail-active]>.request-card-open {border-inline-start-color:var(--accent);background:var(--accent-soft)}
 .request-card-origin {font:var(--weight-medium) var(--type-small)/var(--leading-ui) var(--font);max-width:none;margin-bottom:8px}
-.request-card-prompt {font:var(--type-reading)/1.5 var(--font);max-width:none;overflow-wrap:anywhere}
+.request-card-prompt {font:var(--type-reading)/var(--leading-reading) var(--font);max-width:none;overflow-wrap:anywhere}
 .request-card-prompt[data-card-preview] {white-space:pre-wrap;overflow-wrap:anywhere}
 .recorded-category {display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 20px;min-width:0;font:var(--type-small)/var(--leading-ui) var(--font)}
 .recorded-category-field {display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;min-width:0;max-width:100%}
@@ -768,7 +768,7 @@ ${textAction}.quiet:disabled::before {border-color:transparent}
 :is(.card-request-context .request-card-summary,.card-orientation):empty {display:none}
 .card-metadata {--author-icon-size:max(var(--icon-size-small),calc(1.05 * var(--type-small)));--author-gutter:calc(var(--author-icon-size) + 6px);display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 14px;padding-inline-start:var(--author-gutter);min-width:0;color:var(--muted);font:var(--type-caption)/var(--leading-ui) var(--font)}
 .card-orientation {display:flex;align-items:center;flex-wrap:wrap}
-.card-metadata .request-card-author,.card-outcome {display:inline-flex;align-items:center;gap:6px;max-inline-size:100%;font-size:var(--type-small);line-height:1.45}
+.card-metadata .request-card-author,.card-outcome {display:inline-flex;align-items:center;gap:6px;max-inline-size:100%;font-size:var(--type-small);line-height:var(--leading-body)}
 .card-metadata .request-card-author {align-items:baseline;margin-inline-start:calc(-1 * var(--author-gutter));font-weight:var(--weight-strong);color:var(--ink)}
 .author-option-value,.reader-prompt-origin {display:inline-flex;align-items:center;gap:6px;max-inline-size:100%}
 .card-metadata .wire-icon {width:var(--author-icon-size);height:var(--author-icon-size);align-self:center;flex:none}
@@ -799,11 +799,11 @@ ${textAction}.quiet:disabled::before {border-color:transparent}
 .reader-chat-state {margin:0;color:var(--muted);font-size:var(--type-small);line-height:1.5;max-width:62ch}
 @media(forced-colors:active) {.chat-state-tag {border-color:CanvasText}}
 /* The pill keeps its words on one line when it fits; the action moves below it instead of squeezing it. */
-.card-outcome {justify-self:start;flex-wrap:wrap;row-gap:var(--space-xs);font-weight:var(--weight-medium);overflow-wrap:anywhere}
+.card-outcome {justify-self:start;flex-wrap:wrap;row-gap:var(--space-xs);font-weight:var(--weight-regular);overflow-wrap:anywhere}
 .card-orientation .card-outcome {min-height:44px}
 .card-outcome-face {display:inline-flex;align-items:center;gap:6px;padding:3px 8px;border:1px solid currentColor;border-radius:6px;font:inherit}
 .card-outcome.result-tone-success {color:var(--tool-positive)}
-.card-outcome.card-failure {color:var(--tool-negative);font-weight:var(--weight-strong);text-underline-offset:3px}
+.card-outcome.card-failure {color:var(--tool-negative);text-underline-offset:3px}
 .card-outcome:is(.result-tone-success,.result-tone-failure) .card-outcome-face {
  background:color-mix(in srgb,currentColor var(--outcome-tint),var(--context-paper));
  border-color:color-mix(in srgb,currentColor 85%,var(--context-paper))
@@ -824,7 +824,7 @@ ${textAction}.quiet:disabled::before {border-color:transparent}
 .card-glance-when>* {white-space:nowrap}
 .card-glance-when>.request-card-time {white-space:normal}
 .card-glance-when .request-card-moment {white-space:nowrap}
-.card-glance-when .request-card-time {color:var(--ink);font-weight:var(--weight-medium)}
+.card-glance-when .request-card-time {color:var(--ink);font-weight:var(--weight-regular)}
 .card-glance-when :is(.request-card-author,.request-card-source) {display:inline-flex;align-items:flex-start;gap:6px}
 .card-glance-when .request-card-author {color:var(--ink)}
 /* The glyph sits on the label's first line, so a wrapped label keeps its icon beside its first words. */
@@ -858,7 +858,7 @@ ${textAction}.quiet:disabled::before {border-color:transparent}
  .card-glance-outcome {grid-area:3/1/4/3;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),max-content));column-gap:var(--space-sm)}
  .card-glance-tail {grid-area:1/2}
 }
-.card-request-context .request-card-open.recognition-row {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:start;width:100%;min-block-size:44px;padding:0;border:0;background:transparent;text-decoration:none;color:var(--ink);font:var(--weight-regular) var(--type-reading)/1.5 var(--font);white-space:pre-wrap}
+.card-request-context .request-card-open.recognition-row {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:start;width:100%;min-block-size:44px;padding:0;border:0;background:transparent;text-decoration:none;color:var(--ink);font:var(--weight-regular) var(--type-reading)/var(--leading-reading) var(--font);white-space:pre-wrap}
 .recognition-row>:is(.card-excerpt,.request-card-prompt) {min-width:0}
 .recognition-row>[data-icon-role=read] {width:1.5em;height:1.5em;padding:.2em;border-radius:4px;color:var(--muted)}
 .recognition-row:is(:hover,:focus-visible)>[data-icon-role=read] {background:var(--hover);color:var(--accent)}
@@ -866,7 +866,7 @@ ${textAction}.quiet:disabled::before {border-color:transparent}
 @media(forced-colors:active) {.recognition-row:is(:hover,:active)>[data-icon-role=read] {outline:1px solid LinkText}}
 #activityList :is(.card-excerpt,.recognition-row>.request-card-prompt) {
  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;
- white-space:normal;overflow-wrap:anywhere;line-height:1.5;
+ white-space:normal;overflow-wrap:anywhere;line-height:var(--leading-reading);
 }
 @container(max-width:36rem) {#activityList :is(.card-excerpt,.recognition-row>.request-card-prompt) {-webkit-line-clamp:4}}
 .card-quotation {margin:0;color:var(--muted)}.card-quotation summary,.card-more-targets summary {min-height:44px;align-content:center;width:fit-content;cursor:pointer;font-size:var(--type-small)}

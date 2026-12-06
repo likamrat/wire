@@ -524,8 +524,10 @@ the picker again to add it to another draft or remove it. See
 ### Hide and restore interactions
 
 Choose **Hide this interaction**, the crossed-out eye at the end of a row. The
-row folds into one line that says it moved to the **Hidden** tab. To bring it
-straight back, choose the eye at the end of that line.
+row leaves the list and a notice at the lower right says it moved to the
+**Hidden** tab. To bring it straight back, choose **Undo** there within a few
+seconds, or press Ctrl+Z (Command+Z on a Mac). The notice stays while you point
+at it or tab to it.
 
 Everything you've hidden is in the **Hidden** tab, next to **Results** and
 **Guide** at the top of Analyze. Each interaction shows when it was asked, who
@@ -725,8 +727,8 @@ When a release is available, WIRE shows a notice with its version.
 2. Choose **Update and restart** in the notice, the notes or **Settings >
    General**.
 3. WIRE installs the verified release and restarts. **WIRE updated** then
-   shows the new version and what changed for about five seconds; its **What's
-   new** opens the full notes. In General, the pill under **Check for updates**
+   shows the new version at the lower right for about eight seconds, longer
+   while you point at it; its **What's new** opens the full notes. In General, the pill under **Check for updates**
    reads **What's new in v…** until you open it, then **Release notes**.
 
 Your saved activity, reports and settings don't change. One click updates

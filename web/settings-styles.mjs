@@ -23,76 +23,19 @@ export const settingsStyles = `
 :is(.release-reader,.app-version-card,#appUpdateNotice) .navigation-action{display:inline-flex;align-items:center;gap:var(--pill-gap);min-height:44px;max-width:100%;color:var(--ink);font:var(--weight-medium) var(--type-control)/var(--leading-control) var(--font);overflow-wrap:anywhere}
 :is(.release-reader,.app-version-card,#appUpdateNotice) .navigation-action .wire-icon{flex:none;width:var(--icon-size-small);height:var(--icon-size-small)}
 @media(forced-colors:active){:is(.release-reader,.app-version-card,#appUpdateNotice) .navigation-action:focus-visible::before{outline-color:Highlight}}
-#appUpdateNotice {position:relative;box-sizing:border-box;max-width:100%;padding:var(--space-lg);margin-bottom:var(--space-lg);
- border:1px solid var(--rule);border-radius:var(--radius);background:var(--paper);box-shadow:var(--toast-shadow);
- transition:transform 300ms cubic-bezier(.2,0,0,1),opacity 200ms ease-out,visibility 300ms}
-#appUpdateNotice>.wire-icon,#appUpdateDismiss>.wire-icon {display:none}
-#appUpdateNotice[data-updated] {display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;column-gap:var(--space-xs);padding:var(--space-xs);padding-inline-start:var(--space-md);
- color:var(--ink)}
-#appUpdateNotice[data-updated]>.wire-icon,#appUpdateNotice[data-updated] #appUpdateDismiss>.wire-icon {display:block;flex:none}
-#appUpdateNotice[data-updated]>.wire-icon {grid-area:1/1}
-#appUpdateNotice[data-updated] .app-update-copy {grid-area:1/2}
-#appUpdateNotice[data-updated] .app-update-notes {grid-area:2/2/3/4}
-#appUpdateNotice[data-updated] #noticeReleaseNotes {grid-area:3/2;justify-self:start}
-#appUpdateNotice[data-updated] .app-update-actions {grid-area:1/3}
-#appUpdateNotice:not([data-updated]) .app-update-notes,.app-update-notes[hidden] {display:none}
-#appUpdateNotice[data-updated]>.wire-icon {width:var(--icon-size-small);height:var(--icon-size-small);color:var(--success)}
-#appUpdateNotice[data-updated] .app-update-copy {flex:1;min-width:0;overflow-wrap:anywhere}
-#appUpdateNotice[data-updated] strong {font-weight:var(--weight-medium)}
-#appUpdateNotice[data-updated] .app-update-actions {flex:none;margin:0}
-#appUpdateNotice[data-updated] #appUpdateDismiss {display:grid;place-items:center;width:44px;min-height:44px;padding:0;color:inherit;
- --pill-hover:color-mix(in srgb,currentColor 10%,transparent);--pill-pressed:color-mix(in srgb,currentColor 16%,transparent)}
-#appUpdateNotice[data-updated] #appUpdateDismiss>span {display:none}
-#appUpdateNotice[data-updated] #appUpdateDismiss:focus-visible {outline:2px solid currentColor;outline-offset:-2px}
-#appUpdateNotice[inert] {visibility:hidden;pointer-events:none;opacity:0;transform:translateY(1.25rem);transition-duration:180ms}
-/* "WIRE updated" leaving on its own fades in place instead of sliding away. */
-#appUpdateNotice[data-fading][inert] {transform:none;transition:opacity 400ms ease-out,visibility 0s linear 400ms}
+/* The update notice is a shared WIRE toast (ux-styles); its glyph says which notice it is. */
+#appUpdateNotice>.wire-icon {display:none}
+#appUpdateNotice:not([data-updated],[data-install-result])>[data-icon-role=update-available],
+#appUpdateNotice[data-updated]>[data-icon-role=result-success],
+#appUpdateNotice[data-install-result]:not([data-updated])>[data-icon-role=warning] {display:block}
+#appUpdateNotice>[data-icon-role=update-available] {color:var(--accent)}
+#appUpdateNotice>[data-icon-role=result-success] {color:var(--success)}
+#appUpdateNotice>[data-icon-role=warning] {color:var(--warning)}
+#appUpdateNotice .navigation-action {padding-inline:var(--space-md)}
 body:has(#appUpdateFence[open]) #appUpdateNotice,body:has(#workspace:not([hidden]) #settingsView:not([hidden]) [data-settings-section=general]:not([hidden])) #appUpdateNotice[data-install-result] {display:none;transition:none}
-@media(min-width:64rem) {
- #appUpdateNotice:not([data-updated]) {position:fixed;z-index:var(--layer-header);inset-inline-start:10px;inset-block-end:7.5rem;width:clamp(14rem,calc(var(--app-sidebar-width,216px) - 20px),19rem);padding:var(--space-md);margin:0}
- :root[data-navigation=collapsed] #appUpdateNotice:not([data-updated]) {inset-inline-start:calc(var(--app-sidebar-width,64px) + 8px);width:16rem}
-}
-@media(width < 64rem) {
- #appUpdateNotice {transition-property:transform,opacity,visibility,display;transition-behavior:allow-discrete}
- #appUpdateNotice[inert] {display:none}
- @starting-style {#appUpdateNotice:not([inert]) {opacity:0;transform:translateY(1.25rem)}}
- /* In the page flow, the space closes smoothly after the fade so content doesn't jump. */
- #appUpdateNotice[data-fading] {interpolate-size:allow-keywords}
- #appUpdateNotice[data-fading][inert] {overflow:hidden;height:0;padding-block:0;margin-block:0;border-block-width:0;
-  transition:opacity 400ms ease-out,height 300ms cubic-bezier(.2,0,0,1) 400ms,padding-block 300ms cubic-bezier(.2,0,0,1) 400ms,
-   margin-block 300ms cubic-bezier(.2,0,0,1) 400ms,border-block-width 300ms 400ms,visibility 0s linear 700ms,display 0s linear 700ms allow-discrete}
-}
-@media(prefers-reduced-motion:reduce) {
- #appUpdateNotice,#appUpdateNotice[inert] {transition:none;transform:none}
-}
-/* "WIRE updated" floats at the top right of the content at every width, with the installed
-   notes scrolling inside a bounded area so they never squeeze the heading. */
-#appUpdateNotice[data-updated] {position:fixed;z-index:var(--layer-header);margin:0;grid-template-rows:auto minmax(0,auto) auto;
- inset:calc(var(--app-header-height,76px) + var(--space-md)) var(--space-md) auto auto;width:min(26rem,calc(100% - 2 * var(--space-md)));
- max-height:calc(100dvh - var(--app-header-height,76px) - 2 * var(--space-md));background:var(--floating-paper);box-shadow:var(--toast-shadow)}
-@media(min-width:64rem) {#appUpdateNotice[data-updated] {inset-inline-end:var(--space-xl)}}
-#appUpdateNotice[data-updated][data-fading][inert] {height:auto;overflow:visible;padding-block:var(--space-xs);margin:0;border-block-width:1px;
- transition:opacity 400ms ease-out,visibility 0s linear 400ms,display 0s linear 400ms allow-discrete}
-@media(prefers-reduced-motion:reduce) {#appUpdateNotice[data-updated][data-fading][inert] {transition:none}}
-.app-update-notes {min-height:0;max-height:min(17rem,45vh);overflow:auto;overscroll-behavior:contain;margin-block-start:var(--space-xs);margin-inline-end:var(--space-sm);
- padding:var(--space-sm) var(--space-sm) var(--space-sm) 0;border-block:1px solid var(--surface-divider);
- font-size:var(--type-small);line-height:var(--leading-small,1.45);color:var(--ink);overflow-wrap:anywhere}
-.app-update-notes:focus-visible {outline:2px solid var(--focus);outline-offset:2px}
-.app-update-notes h3 {margin:var(--space-md) 0 var(--space-xs);font-size:var(--type-small);font-weight:var(--weight-medium)}
-.app-update-notes h3:first-child {margin-top:0}
-.app-update-notes :is(ul,ol) {margin:0;padding-inline-start:1.2em}
-.app-update-notes li+li {margin-top:var(--space-xs)}
-.app-update-notes p {margin:var(--space-xs) 0}
-.app-update-notes strong {font-weight:var(--weight-medium)}
-.app-update-notes code {font-family:var(--mono);font-size:.92em}
-.app-update-notes a {color:var(--accent);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}
-.app-update-copy p {margin:.25em 0 0;color:var(--muted)}
-.app-update-copy strong {display:block}
-#appUpdateDetail {text-wrap:balance}
-.app-update-actions {display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-xs);margin-top:var(--space-sm)}
-#appUpdateApply {padding-inline:var(--space-sm)}
+#appUpdateDetail {text-wrap:pretty}
+#appUpdateApply {padding-inline:var(--space-md)}
 :is(#appUpdateApply,#settingsAppUpdate,#releaseReaderApply)[aria-disabled=true] {cursor:progress}
-#appUpdateDismiss {padding-inline:var(--space-xs)}
 button.app-update-action {--pill-fill:var(--update-fill);--pill-ink:var(--update-ink);--pill-hover:color-mix(in srgb,var(--update-fill) 90%,var(--ink));--pill-pressed:color-mix(in srgb,var(--update-fill) 82%,var(--ink))}
 [data-settings-section=general] .settings-actions {margin-top:0}
 [data-settings-section=general] .settings-task-row.app-version-card {display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-md);padding:var(--space-md);border:1px solid var(--surface-edge);border-radius:var(--radius)}

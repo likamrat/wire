@@ -257,6 +257,9 @@ async function rememberReaderLine(page, offset = 2400) {
     }, offset);
 }
 
+// One reflowed line of the prompt, at its current text size: two characters on a line can wrap onto neighbouring lines.
+const promptLine = page => page.locator('[data-reader-section="prompt"] pre').evaluate(node => parseFloat(getComputedStyle(node).lineHeight));
+
 async function readerLineTop(page) {
     return page.evaluate(() => window.readerProofRange.getBoundingClientRect().top - document.querySelector("#contextSidebarBody").getBoundingClientRect().top);
 }
@@ -278,7 +281,7 @@ test("combined reader preserves a visible text line, identity, disclosure and ch
         await page.locator("#readerResize").focus();
         await page.keyboard.press("Home");
         assert.ok(Math.abs(await width() - 416) < 1);
-        assert.ok(Math.abs(await readerLineTop(page) - line) <= 24, "Narrowing retains the visible characters, not old scroll pixels");
+        assert.ok(Math.abs(await readerLineTop(page) - line) <= await promptLine(page), "Narrowing retains the visible characters, not old scroll pixels");
         await page.keyboard.press("ArrowLeft");
         assert.ok(Math.abs(await width() - 448) < 1);
         const handle = await page.locator("#readerResize").boundingBox();
@@ -289,20 +292,20 @@ test("combined reader preserves a visible text line, identity, disclosure and ch
         const chosen = await width();
         assert.ok(Math.abs(chosen - 592) < 2, `Pointer drag width ${chosen}`);
         const afterDrag = await readerLineTop(page);
-        assert.ok(Math.abs(afterDrag - line) <= 24, `Drag preserves a reflowed line (${afterDrag} vs ${line})`);
+        assert.ok(Math.abs(afterDrag - line) <= await promptLine(page), `Drag preserves a reflowed line (${afterDrag} vs ${line})`);
         await readerShot(page, `combined-${theme}-docked`);
         await page.locator("#expandInteraction").focus();
         await page.keyboard.press("Enter");
         await expect(panel).toHaveAttribute("data-mode", "expanded");
         await expect(page.getByRole("button", { name: "Restore reader width", exact: true })).toBeFocused();
         assert.ok(await width() > chosen + 300);
-        assert.ok(Math.abs(await readerLineTop(page) - afterDrag) <= 24);
+        assert.ok(Math.abs(await readerLineTop(page) - afterDrag) <= await promptLine(page));
         const currentLine = await rememberReaderLine(page, 4000);
         await readerShot(page, `combined-${theme}-expanded`);
         await page.keyboard.press("Enter");
         await expect(panel).toHaveAttribute("data-mode", "docked");
         assert.ok(Math.abs(await width() - chosen) < 1, "Restore uses the chosen width");
-        assert.ok(Math.abs(await readerLineTop(page) - currentLine) <= 24, "Restore keeps current reading, not the pre-maximize location");
+        assert.ok(Math.abs(await readerLineTop(page) - currentLine) <= await promptLine(page), "Restore keeps current reading, not the pre-maximize location");
         assert.equal(await page.evaluate(() => window.originalReader === document.querySelector("#requestContent")), true);
         await expect(page.locator('[data-reader-section="source"]')).toHaveAttribute("data-open", "true");
         assert.equal(page.url(), originalURL, "Geometry does not create history entries");
@@ -355,9 +358,9 @@ test("combined reader bounds, touch alternatives and responsive single-pane pres
     await expect(panel).toHaveAttribute("data-mode", "overlay");
     assert.equal(await panel.evaluate(node => node.matches(":modal")), true);
     for (const id of ["readerResize", "readerWidthControls", "expandInteraction"]) await expect(page.locator("#" + id)).toBeHidden();
-    assert.ok(Math.abs(await readerLineTop(page) - line) <= 24);
+    assert.ok(Math.abs(await readerLineTop(page) - line) <= await promptLine(page));
     await page.setViewportSize({ width: 390, height: 900 }); await readerSettled(page);
-    assert.ok(Math.abs(await readerLineTop(page) - line) <= 24, `Narrow viewport preserves the same text line: ${await readerLineTop(page)} vs ${line}`);
+    assert.ok(Math.abs(await readerLineTop(page) - line) <= await promptLine(page), `Narrow viewport preserves the same text line: ${await readerLineTop(page)} vs ${line}`);
     assert.ok(await page.locator("#contextSidebarBody").evaluate(node => node.scrollWidth <= node.clientWidth + 1));
     await readerShot(page, "combined-narrow");
     await page.setViewportSize({ width: 1440, height: 1000 }); await readerSettled(page);
@@ -366,7 +369,7 @@ test("combined reader bounds, touch alternatives and responsive single-pane pres
     const enlargedLine = await rememberReaderLine(page);
     await page.evaluate(() => document.documentElement.style.fontSize = "200%");
     await expect(panel).toHaveAttribute("data-mode", "overlay");
-    assert.ok(Math.abs(await readerLineTop(page) - enlargedLine) <= 46, `Enlarged text preserves the same reading: ${await readerLineTop(page)} vs ${enlargedLine}`);
+    assert.ok(Math.abs(await readerLineTop(page) - enlargedLine) <= await promptLine(page), `Enlarged text preserves the same reading: ${await readerLineTop(page)} vs ${enlargedLine}`);
     assert.ok(await page.locator("#contextSidebarBody").evaluate(node => node.scrollWidth <= node.clientWidth + 1));
     await expect(page.locator("#closeContextSidebar")).toBeInViewport();
     await readerShot(page, "combined-enlarged");

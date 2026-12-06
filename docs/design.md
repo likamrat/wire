@@ -88,6 +88,7 @@ use the same native modal.
 | Settings task headings | Peer tasks use the same strong reading-size heading (`--type-reading`), whether the control is a button or a gallery. |
 | Documentation navigation | Group titles use strong section type above the guide links. Indent the current guide's section links; the selection mark shows where the reader is, not a new group. |
 | Metadata label/value | Same regular weight and size; use placement and neutral label contrast for hierarchy |
+| Interaction reader | One scale: prose 16/26 for the prompt and Copilot's reply; body 14/21 for every label, value, time, count and explanation; section headings 16/24 semibold. Regular and semibold only; semibold marks a name or a lead-in, never a second size. Controls keep the shared control role. Cards use the same prose and body roles. |
 | Prompt | Regular, not bold italic |
 | Exact code and API path | Deliberate monospace |
 | Icon | [React Icons](https://react-icons.github.io/react-icons/), Lucide family, official 24-unit viewBox |
@@ -96,6 +97,30 @@ Keep the label with its value, the explanation with its evidence and the action
 with its task. Missing optional facts need no empty row. Missing or conflicting
 evidence that limits a conclusion must stay explicit. Don't repeat the same fact
 in a badge, paragraph, warning and disclosure.
+
+### Notices
+
+Undo after Hide, the update offer and **WIRE updated** are one toast
+(`.wire-toast` in [`web/ux-styles.mjs`](../web/ux-styles.mjs), timing in
+[`web/toast.mjs`](../web/toast.mjs)).
+
+- They stack at the lower right (24px in, 12px on narrow screens, where they
+  span the width). A notice never takes focus; Tab reaches it from the top of
+  the page.
+- A soft edge and a layered shadow lift it off the page. In Dark the surface
+  itself is lighter than the cards under it, with a lit top edge and a dark rim,
+  because a shadow alone barely reads there. Text and actions keep 4.5:1 on it
+  in every palette.
+- It fades in with an 8px rise over 220ms and fades out in place over 320ms.
+  Reduced motion shows and removes it without either.
+- Text wraps beside its actions and never runs under them. One-line notices
+  (Undo, **WIRE updated**) keep the action and Dismiss on the same line; a
+  notice with a sentence (the offer) puts Dismiss beside its heading and its
+  actions on their own line.
+- A timed notice counts only while the tab is visible and nobody is using it.
+  A moving pointer over it or focus inside it holds it; when they leave, at
+  least three seconds remain. A notice that appears under a resting pointer
+  isn't held until the pointer moves.
 
 ### Problem messages
 
@@ -248,8 +273,9 @@ Use one restrained screen hierarchy throughout the application.
   heights content-sized and avoid nested card frames around individual rows.
 - Individual interactions stay distinct, and contextual readers and open menus
   carry the stronger surface.
-- Resting panels have no drop shadow. Update notices float above the page with
-  a soft, wide toast shadow, deeper in Dark where shadows read less.
+- Resting panels have no drop shadow. Notices (Undo after Hide, the update
+  offer and **WIRE updated**) share one toast: see
+  [Notices](#notices).
 - Navigation uses neutral selection without an outlined card or redundant
   Workspace caption.
 - Settings follows the shared page and section type scale.

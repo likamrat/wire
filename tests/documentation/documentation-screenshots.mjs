@@ -330,7 +330,7 @@ test("capture documentation through the normal renderer with isolated light-them
         await page.locator("#wireSearchClear").click();
         await page.locator("#wireSearch").press("Escape");
         if (!widgetsOnly) {
-            const hide = page.locator("#activityList .card-glance:not(.hidden-slim)").getByRole("button", { name: "Hide this interaction", exact: true });
+            const hide = page.locator("#activityList .card-glance").getByRole("button", { name: "Hide this interaction", exact: true });
             await hide.first().click(); await hide.first().click();
             await page.locator("#analyzeHiddenSection").click();
             const hidden = page.locator("#activityList");

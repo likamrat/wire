@@ -9,6 +9,7 @@ import { renderHtmlShell } from "../../lib/render.mjs";
 import { createExportController } from "../../lib/export.mjs";
 import { startServer } from "../../lib/server.mjs";
 import { progressLineMs, receiptKey, sameStepMinimumMs, stageMinimumMs, updatedNoticeMs } from "../../web/app-update.mjs";
+import { toastLingerMs } from "../../web/toast.mjs";
 import { buildActivityAnalytics, buildRequestActivity } from "../../lib/activity-analytics.mjs";
 import { defaultConsent } from "../../lib/assessment-contract.mjs";
 import { fixture, privateFixture, exportCatalogFor, UNBOUND_FIXTURE_BOOTSTRAP, automaticScoreOffSummary, chooseTheme, selectActivityOption } from "../support/helpers.mjs";
@@ -543,18 +544,24 @@ test("Settings and the notice offer the same restart; dismissing leaves the Sett
                 return new Set([...range.getClientRects()].map(rect => rect.top)).size;
             });
             assert.equal(lines, 2, "All of the update copy fits on two lines");
-            const notice = await page.locator("#appUpdateNotice").boundingBox(), search = await page.locator("#settingsSearch").boundingBox();
-            assert.ok(notice.x + notice.width <= search.x);
-            const dismiss = await page.locator("#appUpdateDismiss").boundingBox();
-            assert.equal(dismiss.y, (await popup.boundingBox()).y);
-            await expect(page.locator("#appUpdateDismiss")).toHaveText("Dismiss");
+            // The offer is a lower-right toast: Dismiss sits beside its heading, Update and What's new on the line below.
+            const notice = await page.locator("#appUpdateNotice").boundingBox(), heading = await page.locator("#appUpdateHeading").boundingBox();
+            const edge = await page.evaluate(() => document.querySelector(".app-header").getBoundingClientRect().right);
+            assert.ok(Math.abs(edge - (notice.x + notice.width) - 24) <= 1 && Math.abs(900 - (notice.y + notice.height) - 24) <= 1, JSON.stringify({ edge, notice }));
+            const dismiss = await page.locator("#appUpdateDismiss").boundingBox(), update = await popup.boundingBox();
+            assert.ok(dismiss.y < update.y && dismiss.y <= heading.y && dismiss.x + dismiss.width <= notice.x + notice.width, JSON.stringify({ dismiss, update }));
+            assert.ok(dismiss.width >= 44 && dismiss.height >= 44);
+            await expect(page.locator("#appUpdateDismiss")).toHaveAccessibleName("Dismiss");
         } else {
             const search = page.locator("#settingsSearch");
             await search.scrollIntoViewIfNeeded();
             await search.click();
             await expect(search).toBeFocused();
-            const notice = await page.locator("#appUpdateNotice").boundingBox();
-            assert.ok(notice.y + notice.height <= (await search.boundingBox()).y);
+            // On a narrow screen the toast spans the bottom edge and never covers the field in use.
+            const notice = await page.locator("#appUpdateNotice").boundingBox(), field = await search.boundingBox();
+            const edge = await page.evaluate(() => document.querySelector(".app-header").getBoundingClientRect().right);
+            assert.ok(Math.abs(notice.x - 12) <= 1 && Math.abs(edge - (notice.x + notice.width) - 12) <= 1 && Math.abs(900 - (notice.y + notice.height) - 12) <= 1, JSON.stringify(notice));
+            assert.ok(field.y + field.height <= notice.y, "the focused field stays above the toast");
         }
         const paint = await page.locator("#appUpdateApply").evaluate(node => {
             const color = getComputedStyle(node, "::before").backgroundColor;
@@ -608,7 +615,7 @@ test("Settings and the notice offer the same restart; dismissing leaves the Sett
     assert.equal(actions.filter(a => a.action === "check").length, 4);
 });
 
-test("the offer glides above the account without moving General or taking focus; reduced motion stays still", async t => {
+test("the offer rises into the lower right without moving General or taking focus, fades out in place, and reduced motion stays still", async t => {
     const { page, state } = await workspace(t, { offer: null });
     const notice = page.locator("#appUpdateNotice"), card = page.locator(".app-version-card");
     for (const reduced of [false, true]) {
@@ -631,22 +638,26 @@ test("the offer glides above the account without moving General or taking focus;
         await page.waitForFunction(() => document.querySelector("#appUpdateNotice").getAnimations().length === 0);
         const corner = await notice.boundingBox(), beforeDismiss = await card.boundingBox();
         assert.equal(beforeDismiss.y, top);
-        const anchor = await notice.evaluate(n => ({ takesFocus: n.contains(document.activeElement),
-            accountGap: document.querySelector(".navigation-footer").getBoundingClientRect().top - n.getBoundingClientRect().bottom }));
-        assert.ok(!anchor.takesFocus && anchor.accountGap > 0 && corner.x === 10, JSON.stringify({anchor, corner}));
+        const [edge, bottom] = await page.evaluate(() => [document.querySelector(".app-header").getBoundingClientRect().right, innerHeight]);
+        const takesFocus = await notice.evaluate(n => n.contains(document.activeElement));
+        assert.ok(!takesFocus && Math.round(edge - corner.x - corner.width) === 24 && Math.round(bottom - corner.y - corner.height) === 24,
+            JSON.stringify({ takesFocus, corner }));
+        // The sidebar doesn't carry it: collapsing navigation leaves the toast where it is.
         await page.locator("#navigationCollapse").click();
-        await expect.poll(() => notice.evaluate(n => Math.round(n.getBoundingClientRect().left - document.querySelector("#sidebar").getBoundingClientRect().right))).toBe(8);
+        await expect.poll(() => notice.boundingBox()).toEqual(corner);
         await page.locator("#navigationCollapse").click();
         await expect.poll(() => card.boundingBox()).toEqual(beforeDismiss);
         await page.locator("#appUpdateDismiss").click();
         await expect(notice).toBeHidden();
         assert.deepEqual(await card.boundingBox(), beforeDismiss);
         await expect(page.locator("#settingsAppUpdate")).toBeVisible();
+        await page.waitForTimeout(500);
         const samples = await page.evaluate(() => { cancelAnimationFrame(window.offerFrame); return window.offerFrames; });
-        for (const inert of [false, true]) {
-            const movement = samples.filter(f => f.inert === inert && f.alpha > 0 && f.alpha < 1 && f.y > corner.y + .1);
-            assert.equal(new Set(movement.map(f => f.y)).size >= 2, !reduced, `inert=${inert}, reduced=${reduced}`);
-        }
+        // Entering, it rises as it fades in; leaving, it fades where it is. Reduced motion does neither.
+        const entering = samples.filter(f => !f.inert && f.alpha > 0 && f.alpha < 1), leaving = samples.filter(f => f.inert && f.alpha > 0 && f.alpha < 1);
+        assert.equal(new Set(entering.filter(f => f.y > corner.y + .1).map(f => f.y)).size >= 2, !reduced, `entering, reduced=${reduced}`);
+        assert.equal(leaving.length >= 2, !reduced, `leaving fades, reduced=${reduced}`);
+        assert.ok(leaving.every(f => Math.abs(f.y - corner.y) <= .1), `leaving stays in place: ${JSON.stringify(leaving)}`);
     }
 });
 
@@ -935,7 +946,7 @@ test("a preference change during a background check waits for it instead of bein
     await expect(auto).not.toBeChecked();
 });
 
-test("the lower-left offer stays put while WIRE is still checking the same release, and Update waits for the check", async t => {
+test("the offer stays put while WIRE is still checking the same release, and Update waits for the check", async t => {
     const { page, state, actions } = await workspace(t, { offer: null, automatic: true });
     const notice = page.locator("#appUpdateNotice"), apply = page.locator("#appUpdateApply");
     const held = Promise.withResolvers(), answer = Promise.withResolvers();
@@ -1202,7 +1213,7 @@ test("single activation stays fenced through transport loss until the authentica
     assert.equal(actions.filter(a => a.action === "preferences").length, 0);
 });
 
-test("WIRE updated leaves by itself after five seconds even while focused, links its notes, and X still closes it at once", { timeout: 90000 }, async t => {
+test("WIRE updated stays while it's in use, leaves a few seconds after, fades in place, links its notes, and X still closes it at once", { timeout: 90000 }, async t => {
     const notes = "### Fixed\n- Saved reports reopen.";
     const { page } = await workspace(t, { offer: null, prepare: async ({ page, setup, state }) => {
         Object.assign(state, { installed: next, clientEntry: setup.entry, installedRelease: { tag: "v1.2.0", commit: next, notes,
@@ -1213,9 +1224,11 @@ test("WIRE updated leaves by itself after five seconds even while focused, links
         await page.addInitScript(([key, value]) => sessionStorage.setItem(key, value),
             [receiptKey, JSON.stringify({ candidate: next, previous: old, runtimeId: originalRuntime, origin })]);
     } });
-    const notice = page.locator("#appUpdateNotice"), dismiss = page.locator("#appUpdateDismiss");
+    const notice = page.locator("#appUpdateNotice"), dismiss = page.locator("#appUpdateDismiss"), check = page.locator("#appUpdateCheck");
     await expect(notice.getByRole("status")).toHaveText("WIRE updated to v1.2.0", { useInnerText: true, timeout: 15000 });
     await expect(notice.locator("#noticeReleaseNotes")).toHaveAttribute("href", "/settings?section=release-notes&release=v1.2.0");
+    // It appears without taking focus.
+    assert.equal(await notice.evaluate(n => n.contains(document.activeElement)), false);
     await page.evaluate(() => {
         const box = document.getElementById("appUpdateNotice");
         window.fade = [];
@@ -1231,22 +1244,29 @@ test("WIRE updated leaves by itself after five seconds even while focused, links
             requestAnimationFrame(sample);
         }).observe(box, { attributes: true, attributeFilter: ["data-fading"] });
     });
-    // Keyboard focus inside doesn't hold it; focus moves to Check when it leaves.
-    const left = Date.now();
+    // Keyboard focus inside holds it past its time; after focus moves on, a few seconds remain to come back.
+    await page.waitForTimeout(updatedNoticeMs - 2000);
     await dismiss.focus();
-    await page.waitForTimeout(updatedNoticeMs - 1500);
+    await page.waitForTimeout(4000);
     await expect(notice).toBeVisible();
-    await expect(notice).toBeHidden({ timeout: 3500 });
-    const elapsed = Date.now() - left, fade = await page.evaluate(() => window.fade);
-    assert.ok(elapsed <= updatedNoticeMs + 1500, `faded after ${elapsed} ms`);
+    await check.focus();
+    const released = Date.now();
+    await page.waitForTimeout(toastLingerMs - 800);
+    await expect(notice).toBeVisible();
+    await expect(notice).toBeHidden({ timeout: 3000 });
+    const elapsed = Date.now() - released;
+    // Let the fade finish sampling before reading it.
+    await page.waitForTimeout(800);
+    const fade = await page.evaluate(() => window.fade);
+    assert.ok(elapsed >= toastLingerMs - 100 && elapsed <= toastLingerMs + 1800, `left ${elapsed} ms after focus moved on`);
     assert.ok(fade.some(s => s.opacity > 0.05 && s.opacity < 0.95), "the notice fades rather than vanishing: " + JSON.stringify(fade));
-    assert.ok(fade.every(s => !s.moved), "the notice fades in place");
-    await expect(page.locator("#appUpdateCheck")).toBeFocused();
+    assert.ok(fade.filter(s => s.opacity > 0).every(s => !s.moved), "the notice fades in place: " + JSON.stringify(fade));
+    await expect(check).toBeFocused();
     // After the update, the installed notes pill is highlighted until it's opened once.
     const pill = page.locator("#installedReleaseNotes");
     await expect(pill).toHaveText("What's new in v1.2.0");
     await expect(pill).toHaveAttribute("data-fresh", "");
-    const neutral = await page.locator("#appUpdateCheck").evaluate(n => getComputedStyle(n, "::before").backgroundColor);
+    const neutral = await check.evaluate(n => getComputedStyle(n, "::before").backgroundColor);
     assert.notEqual(await pill.evaluate(n => getComputedStyle(n, "::before").backgroundColor), neutral);
     await pill.click();
     await expect(page.locator("#releaseNotesBody li")).toHaveText("Saved reports reopen.");
@@ -1258,19 +1278,22 @@ test("WIRE updated leaves by itself after five seconds even while focused, links
     await expect(notice.getByRole("status")).toHaveText("WIRE updated to v1.2.0", { useInnerText: true, timeout: 15000 });
     await dismiss.click();
     await expect(notice).toBeHidden({ timeout: 1000 });
-    // Reduced motion removes it at the same time, without a fade or movement.
+    // Left alone, it leaves after its time. A pointer resting where it appears (after Update in the offer) doesn't hold it,
+    // and reduced motion removes it without a fade or movement.
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.reload();
     await expect(notice.getByRole("status")).toHaveText("WIRE updated to v1.2.0", { useInnerText: true, timeout: 15000 });
-    // After Update in the notice, the pointer rests where this one appears; that doesn't hold it.
-    const box = await notice.boundingBox();
+    const shown = Date.now(), box = await notice.boundingBox();
     await page.mouse.move(box.x + box.width / 3, box.y + box.height / 2);
-    await expect(notice).toHaveAttribute("data-fading", "", { timeout: updatedNoticeMs + 2000 });
+    await page.waitForTimeout(updatedNoticeMs - 1500);
+    await expect(notice).toBeVisible();
+    await expect(notice).toHaveAttribute("data-fading", "", { timeout: 3500 });
+    assert.ok(Date.now() - shown <= updatedNoticeMs + 2500, "left on time");
     assert.deepEqual(await notice.evaluate(box => [getComputedStyle(box).transform, getComputedStyle(box).opacity]), ["none", "0"]);
     await expect(notice).toBeHidden();
 });
 
-test("WIRE updated keeps its heading on one line and scrolls long notes inside a bounded area at narrow and wide widths", { timeout: 90000 }, async t => {
+test("WIRE updated is one readable line with What's new, never the notes themselves, at narrow, short and wide windows", { timeout: 90000 }, async t => {
     const notes = Array.from({ length: 8 }, (_, i) => `### Section ${i + 1}\n- ${"A long release note line that wraps across the notice. ".repeat(3)}\n- Another **bold** item.`).join("\n\n");
     const { page } = await workspace(t, { offer: null, prepare: async ({ page, setup, state }) => {
         Object.assign(state, { installed: next, clientEntry: setup.entry, installedRelease: { tag: "v1.2.0", commit: next, notes,
@@ -1282,22 +1305,26 @@ test("WIRE updated keeps its heading on one line and scrolls long notes inside a
         await page.setViewportSize({ width: 633, height: 1600 });
     } });
     const notice = page.locator("#appUpdateNotice");
-    for (const viewport of [{ width: 633, height: 1600 }, { width: 633, height: 560 }, { width: 1440, height: 900 }]) {
+    for (const [viewport, theme] of [[{ width: 633, height: 1600 }, "light"], [{ width: 633, height: 560 }, "dark"], [{ width: 1440, height: 900 }, "dark"], [{ width: 1440, height: 900 }, "light"]]) {
         if (viewport.width !== 633 || viewport.height !== 1600) { await page.setViewportSize(viewport); await page.reload(); }
         await expect(notice.getByRole("status")).toHaveText("WIRE updated to v1.2.0", { useInnerText: true, timeout: 15000 });
+        await chooseTheme(page, theme);
         const shape = await notice.evaluate(box => {
-            const r = n => n.getBoundingClientRect(), heading = document.getElementById("appUpdateHeading"), body = document.getElementById("appUpdateNotes");
-            const lines = parseFloat(getComputedStyle(heading).lineHeight);
-            return { box: r(box).toJSON(), headingHeight: r(heading).height, lines, link: r(document.getElementById("noticeReleaseNotes")).toJSON(),
-                body: { ...r(body).toJSON(), scroll: body.scrollHeight, client: body.clientHeight }, sections: body.querySelectorAll("h3").length,
-                plain: [...box.children].filter(n => n.tagName === "UL").length };
+            const r = n => n.getBoundingClientRect(), heading = document.getElementById("appUpdateHeading"), link = document.getElementById("noticeReleaseNotes");
+            const style = getComputedStyle(box);
+            return { box: r(box).toJSON(), headingHeight: r(heading).height, lines: parseFloat(getComputedStyle(heading).lineHeight), link: r(link).toJSON(),
+                close: r(document.getElementById("appUpdateDismiss")).toJSON(), lists: box.querySelectorAll("ul,ol,h3").length,
+                ink: getComputedStyle(heading).color, linkInk: getComputedStyle(link).color, paper: style.backgroundColor, shadow: style.boxShadow };
         });
-        const where = JSON.stringify({ viewport, ...shape });
+        const where = JSON.stringify({ viewport, theme, ...shape });
         assert.ok(shape.headingHeight < 2 * shape.lines, "heading stays on one line: " + where);
-        assert.ok(shape.link.height < 60 && shape.link.width > 60, "What's new stays on one line: " + where);
-        assert.ok(shape.body.scroll > shape.body.client && shape.body.client <= 17 * 16 + 1, "notes scroll inside a bounded area: " + where);
-        assert.equal(shape.sections, 8); assert.equal(shape.plain, 0);
+        assert.ok(shape.link.height < 60 && shape.link.width > 60 && shape.link.right <= shape.close.left + 1, "What's new sits on the heading's line, before X: " + where);
+        assert.ok(Math.abs(shape.link.top + shape.link.height / 2 - (shape.close.top + shape.close.height / 2)) <= 1, "What's new and X share one line: " + where);
+        assert.equal(shape.lists, 0, "the notes open from What's new instead of crowding the notice: " + where);
+        assert.ok(shape.box.height < 80, "one line: " + where);
         assert.ok(shape.box.left >= 0 && shape.box.right <= viewport.width && shape.box.top >= 0 && shape.box.bottom <= viewport.height, "notice stays in view: " + where);
+        assert.ok(contrast(shape.ink, shape.paper) >= 4.5 && contrast(shape.linkInk, shape.paper) >= 4.5, "text contrast on the notice: " + where);
+        assert.match(shape.shadow, /\d+px \d+px \d+px/, "the notice floats on a visible shadow: " + where);
     }
 });
 

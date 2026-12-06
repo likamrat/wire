@@ -186,4 +186,42 @@ legend>.ux-help,dt>.ux-help {margin-inline-start:var(--help-gap)}
  .service-chart-row {grid-template-columns:minmax(130px,25%) 44px minmax(0,1fr) 44px}
  .service-chart-row .chart-row {min-height:66px}
 }
+/* One floating notice for WIRE: Undo after Hide, the update offer and "WIRE updated". They stack at the lower right,
+   fade in with a short rise and fade out in place. Text wraps beside its actions and never runs under them. */
+.wire-toasts {position:fixed;z-index:var(--layer-header);inset-block-end:var(--space-xl);inset-inline-end:var(--space-xl);
+ display:flex;flex-direction:column;align-items:flex-end;gap:var(--space-sm);inline-size:min(26rem,calc(100vw - 2 * var(--space-xl)));
+ max-block-size:calc(100dvh - var(--app-header-height,76px) - 2 * var(--space-xl));pointer-events:none}
+.wire-toasts:not(:has(>.wire-toast:not([inert]))) {visibility:hidden}
+.wire-toast {box-sizing:border-box;display:flex;align-items:flex-start;column-gap:var(--space-md);max-inline-size:100%;min-block-size:52px;
+ margin:0;padding:var(--space-xs) var(--space-xs) var(--space-xs) var(--space-lg);border:1px solid var(--toast-edge);border-radius:var(--radius);
+ background:var(--toast-paper);color:var(--ink);box-shadow:var(--toast-shadow);pointer-events:auto;
+ font:var(--weight-regular) var(--type-body)/var(--leading-body) var(--font);
+ transition:opacity 220ms cubic-bezier(.2,0,0,1),transform 220ms cubic-bezier(.2,0,0,1),display 220ms allow-discrete}
+.wire-toast[inert] {display:none;opacity:0;transition:opacity 320ms ease-in,display 320ms allow-discrete}
+@starting-style {.wire-toast:not([inert]) {opacity:0;transform:translateY(8px)}}
+.wire-toast>.wire-icon {flex:none;order:1;width:20px;height:20px;margin-block-start:calc(var(--space-md) + (1lh - 20px) / 2)}
+.wire-toast-copy {flex:1 1 auto;order:2;min-inline-size:0;margin:0;padding-block:var(--space-md);overflow-wrap:anywhere}
+.wire-toast-copy>strong {display:block;font-weight:var(--weight-strong)}
+.wire-toast-copy>p {margin:0;color:var(--muted)}
+.wire-toast-copy>p:empty,.wire-toast-copy>p[hidden] {display:none}
+.wire-toast-actions {display:flex;flex-wrap:wrap;align-items:center;gap:0 var(--space-xs);order:3;margin-inline-start:auto}
+.wire-toast-actions>[hidden],.wire-toast-actions:not(:has(>:not([hidden]))) {display:none}
+.wire-toast-close {flex:none;order:4;display:grid;place-items:center;inline-size:44px;min-block-size:44px;padding:0;color:var(--muted);
+ --pill-hover:color-mix(in srgb,currentColor 10%,transparent);--pill-pressed:color-mix(in srgb,currentColor 16%,transparent)}
+.wire-toast-close:is(:hover,:active):not(:disabled) {color:var(--ink)}
+.wire-toast-close>.wire-icon {width:20px;height:20px}
+.wire-toast :is(button,a):focus-visible {outline:2px solid var(--focus);outline-offset:-2px}
+.wire-toast-action {--pill-ink:var(--accent);color:var(--accent);font-weight:var(--weight-strong);padding-inline:var(--space-md);
+ --pill-hover:color-mix(in srgb,var(--accent) 10%,transparent);--pill-pressed:color-mix(in srgb,var(--accent) 16%,transparent)}
+.wire-toast-action:is(:hover,:active):not(:disabled) {color:var(--accent)}
+/* A notice with a heading and a sentence puts Dismiss beside the heading and its actions on their own line. */
+.wire-toast[data-layout=stacked] {flex-wrap:wrap;inline-size:100%}
+.wire-toast[data-layout=stacked]>.wire-toast-close {order:3}
+.wire-toast[data-layout=stacked]>.wire-toast-actions {order:4;flex-basis:100%;margin-block:0 var(--space-xs);margin-inline:calc(20px + var(--space-md)) 0}
+.wire-toast[data-layout=stacked] .wire-toast-copy {flex-basis:0;padding-block-end:var(--space-sm)}
+@media(width < 40rem) {
+ .wire-toasts {inset-inline:var(--space-md);inset-block-end:var(--space-md);inline-size:auto;align-items:stretch}
+}
+@media(prefers-reduced-motion:reduce) {.wire-toast,.wire-toast[inert] {transition:none;transform:none}}
+@media(forced-colors:active) {.wire-toast {border-color:CanvasText}}
 `;

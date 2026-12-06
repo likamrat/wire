@@ -35,7 +35,7 @@ export const uxIconSources = Object.freeze({
     "settings-themes": "palette", "settings-regional": "globe", "settings-general": "settings", "settings-troubleshooting": "circle-question-mark",
     "settings-analyze": "chart-column", "settings-trends": "chart-no-axes-combined", "settings-reports": "clipboard-list", "settings-compare": "scale",
     "source-github": "github", "change-widen": "shield-alert", "change-narrow": "shield", "change-schedule": "clock", "change-info": "info",
-    close: "x", back: "arrow-left", refresh: "refresh-cw", reset: "rotate-ccw", download: "download", code: "file-code",
+    close: "x", back: "arrow-left", refresh: "refresh-cw", "update-available": "download", reset: "rotate-ccw", download: "download", code: "file-code",
     "zoom-in": "plus", "zoom-out": "minus",
     "reader-maximize": "maximize-2", "reader-restore": "minimize-2",
     "chart-collapse": "chevron-up",

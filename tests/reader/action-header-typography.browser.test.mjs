@@ -126,3 +126,53 @@ test("repeated and unbroken tool names wrap while each call keeps its own paths 
     await expect(rows.nth(2).locator(".reader-call-services")).toContainText(/not recorded/i);
     await checkMatrix(page, ["workiq-fetch",longName,"workiq-fetch"], [longPath,"/me/drive/root/children"], "multiple");
 });
+
+test("the reader uses one type scale: 16 px prose, 14 px body and 16 px semibold headings, in two weights", async t => {
+    const record = fixture("type-scale"), call = record.toolCalls[0];
+    record.toolCalls = [call, { ...call, toolCallId: "type-scale-failed", startEventId: "type-scale-failed-start", toolSucceeded: false, reportedOutcome: "failed",
+        apiResults: [], failureEvidence: { version: 1, reason: "error-code-recorded", code: "InternalError", messageStatus: "text-excluded",
+            diagnostic: { version: 1, source: "completion-error", status: "recorded", code: "InternalError", message: "Work IQ reported InternalError." } } }];
+    record.toolCalls.reverse();
+    const app = await searchFixture(t, { records: [record], frontend: "react", reply: true });
+    const browser = await chromium.launch(); t.after(() => browser.close());
+    const page = await browser.newPage({ reducedMotion: "reduce" });
+    await page.goto(app.runtime.url);
+    await page.locator("#activityList").getByRole("link", { name: /^Open interaction:/ }).press("Enter");
+    await expect(page.locator("#requestContent")).toHaveAttribute("data-view-key", `request:${record.scenarioId}`);
+    const show = page.getByRole("link", { name: "Show full activity" }).filter({ visible: true });
+    if (await show.count()) await show.click();
+    const read = page.locator("#requestContent").getByRole("button", { name: /Read response/i }).filter({ visible: true });
+    if (await read.count()) await read.first().click();
+    await expect(page.locator("#requestContent .call-reason-text")).toContainText("InternalError");
+    for (const [width, scale] of [[1200, 1], [390, 2]]) {
+        await page.setViewportSize({ width, height: 1000 });
+        await page.evaluate(s => document.documentElement.style.fontSize = `${s * 100}%`, scale);
+        await page.evaluate(() => document.fonts.ready);
+        const styles = await page.evaluate(() => {
+            const seen = new Map();
+            // Controls (section jumps, disclosures, Copy, links that act) keep the shared control role; code keeps its monospace.
+            const control = "nav,summary,a.text-link,button:not(.reader-call-toggle):not(.reader-section-toggle),code,pre.message-markdown-code,.visually-hidden,svg";
+            for (const scope of [document.querySelector(".context-sidebar-header"), document.getElementById("requestContent")]) {
+                const walker = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT);
+                for (let node; (node = walker.nextNode());) {
+                    const element = node.parentElement;
+                    if (!node.data.trim() || !element.checkVisibility() || element.closest(control)) continue;
+                    const css = getComputedStyle(element), size = parseFloat(css.fontSize), key = `${size}/${css.fontWeight}/${parseFloat(css.lineHeight)}`;
+                    if (!seen.has(key)) seen.set(key, { size, weight: css.fontWeight, ratio: parseFloat(css.lineHeight) / size, sample: node.data.trim().slice(0, 40) });
+                }
+            }
+            return [...seen.values()];
+        });
+        const where = `${width}/${scale}: ${JSON.stringify(styles)}`;
+        const base = 16 * scale;
+        assert.ok(styles.length >= 3 && styles.length <= 5, "a handful of text styles: " + where);
+        for (const style of styles) {
+            assert.ok([0.875 * base, base].includes(style.size), "14 or 16 px only: " + where);
+            assert.ok(["400", "600"].includes(style.weight), "regular or semibold only: " + where);
+            const prose = Math.abs(style.ratio - 1.625) < .01, body = Math.abs(style.ratio - 1.5) < .01;
+            assert.ok(body || prose && style.size === base, "body and headings at 1.5, prose 16 px at 1.625: " + where);
+        }
+        assert.ok(styles.some(s => s.size === base && s.weight === "600"), "16 px semibold section headings: " + where);
+        assert.ok(styles.some(s => s.size === base && Math.abs(s.ratio - 1.625) < .01), "16 px prose for the prompt and reply: " + where);
+    }
+});

@@ -1,4 +1,5 @@
 import { createUnsavedEdits } from "./unsaved-edits.mjs";
+import { createToastTimer } from "./toast.mjs";
 
 const day = 24 * 60 * 60 * 1000;
 export const receiptKey = "wire.app-update.expected";
@@ -53,7 +54,7 @@ export const stageMinimumMs = 5000;
 // step's time but stays readable on its own.
 export const sameStepMinimumMs = 2500;
 // "WIRE updated" leaves by itself once read: longer when it also says edits are back.
-export const updatedNoticeMs = 5000;
+export const updatedNoticeMs = 8000;
 const slowStageMs = 120000;
 const savedData = "Your saved activity, reports and settings don't change.";
 const stages = {
@@ -144,7 +145,7 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
     let notesTag = null, notesText;
     // A refused update permission stops only this page's peer watch; coordination still makes it follow a restart.
     let coordination = false, peerWatch, peerTimer, peerStatus, peersRefused = false;
-    let panelVerified = false, restoredReceipt = false, lifetime = 0, following = false, restoredNote = "";
+    let panelVerified = false, restoredReceipt = false, lifetime = 0, following = false, restoredNote = "", fadeTimer;
     let locallyDismissed, attemptedHere, announced, installWait = "", nextAutomatic = 0, checkAfterRenewal = false;
     // A user action waits for a background read instead of being dropped.
     let shownBusy = false, settled = Promise.resolve(), seenGeneration, stillChecking = false, applyAfterCheck;
@@ -152,7 +153,7 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
     const unsaved = createUnsavedEdits({ areas: unsavedAreas, ready: () => !dialog.open, onRestored({ restored, missing }) {
         restoredNote = missing ? `${restored} unsaved ${restored === 1 ? "change is" : "changes are"} back. ${missing} couldn't be placed because ${missing === 1 ? "its field isn't" : "their fields aren't"} available now; ${missing === 1 ? "it stays" : "they stay"} saved in this tab.`
             : restored === 1 ? "Your unsaved change is back. Save or cancel it." : "Your unsaved changes are back. Save or cancel them.";
-        render();
+        render(); fadeLater();
     } });
     const automaticOffer = () => coordination && !peersRefused && state?.automatic && state.installWhenSafeV1 === true
         && state.phase === "available" && state.availableRelease?.commit === state.candidate && sha(state.candidate)
@@ -235,14 +236,8 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
                 : unconfirmed ? "Check again in General before installing." : "Update and restart WIRE. Your saved data won’t change.");
             detail.hidden = !description;
             if (detail.textContent !== description) detail.textContent = description;
-            // The installed notes read in place; What's new below opens them in full.
-            const notes = $("appUpdateNotes"), notesFor = success && installed?.notes?.trim() ? installed.tag : "";
-            if (notes.dataset.release !== notesFor) {
-                notes.dataset.release = notesFor; notes.replaceChildren();
-                if (notesFor) appendNotes(notes, installed.notes);
-                if (notesFor) notes.setAttribute("aria-label", `${notesFor} release notes`); else notes.removeAttribute("aria-label");
-            }
-            notes.hidden = !notesFor;
+            // "WIRE updated" is one line with What's new; the installed notes open in full from there.
+            notice.dataset.layout = success && !description ? "inline" : "stacked";
             $("appUpdateApply").hidden = !available || !shown || Boolean(success);
         }
         $("settingsAppUpdate").hidden = !available;
@@ -434,7 +429,8 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
             if (state.candidate !== previousCandidate || changingPreferences) installWait = "";
             coordination ||= next.coordinated === true;
             panelVerified = true;
-            success = "";
+            // A background read never cuts "WIRE updated" short; anything the person asks for replaces it.
+            if (!["auto-check", "status"].includes(action)) success = "";
             if (!["auto-check", "status"].includes(action) || state.candidate !== previousCandidate) result = "";
             // Another view started this update; follow it like the view that clicked.
             if (["preparing", "restarting"].includes(next.phase) && uuid(next.operation) && sha(next.candidate) && sha(next.installed)) joinUpdate(next.candidate, next.operation);
@@ -664,15 +660,13 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
         busy = shownBusy = false; render(); schedule();
         if (completed) fadeLater();
     }
-    // The timer runs only while the tab is visible. Pointing, clicking or focus inside
-    // the notice doesn't hold it; General keeps the notes link and the edits-restored line.
-    let fadeTimer;
-    const holding = () => document.hidden;
+    // "WIRE updated" counts down only while the tab is visible and nobody is using it: a moving pointer over it or
+    // focus inside it holds it, and it leaves a few seconds after they move on. General keeps What's new.
     function fadeLater() {
-        clearTimeout(fadeTimer);
-        if (!success || notice.inert || holding()) return;
-        fadeTimer = setTimeout(() => {
-            if (!success || notice.inert || holding()) return;
+        fadeTimer?.stop();
+        if (!success || notice.inert) return;
+        fadeTimer = createToastTimer(notice, { ms: restoredNote ? 2 * updatedNoticeMs : updatedNoticeMs, onExpire() {
+            if (!success || notice.inert) return;
             const focused = notice.contains(document.activeElement);
             notice.setAttribute("data-fading", "");
             success = ""; render();
@@ -680,9 +674,8 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
                 const target = [manual, $("settingsAppUpdate"), $("pageTitle")].find(node => node?.checkVisibility() && !node.closest("[inert]"));
                 (target ?? $("main")).focus({ preventScroll: true });
             }
-        }, restoredNote ? 2 * updatedNoticeMs : updatedNoticeMs);
+        } });
     }
-    document.addEventListener("visibilitychange", fadeLater);
     // A replacement is verified in the fresh document, never by the old page that requested it.
     let missedReads = 0;
     async function recover(attempt = 0, manualRead = false) {

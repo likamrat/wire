@@ -497,4 +497,22 @@ body[data-reader-expanded]>main {visibility:hidden}
  #requestContent .reader-section .api-result-entry>.action-fields {grid-template-columns:minmax(0,1fr)}
  #requestContent .reader-section :is(.facts,.action-fields) dd:not(:last-child) {margin-bottom:8px}
 }
+/* One type scale for the interaction reader, in every width. Three roles and two weights:
+   prose 16/26 for the prompt and Copilot's reply; body 14/21 for every label, value, time, count and explanation;
+   section headings 16/24 semibold. Semibold marks a name or a lead-in, never a second size.
+   Controls (section jumps, disclosures, Copy, Add to report) keep the shared control role. */
+#contextSidebar .context-sidebar-header>:is(h2,.context-sidebar-origin) {font-size:var(--type-body);line-height:var(--leading-body)}
+#contextSidebar .context-sidebar-header>h2 {font-weight:var(--weight-strong)}
+#contextSidebar[data-mode=expanded] .context-sidebar-header>h2 {font-size:var(--type-reading);line-height:var(--leading-body)}
+#contextSidebar #requestContent {font-size:var(--type-body);line-height:var(--leading-body)}
+#contextSidebar #requestContent :is(p,li,dt,dd,th,td,time,data,h3,h4,.reader-state,.reader-recorded-at,.reader-interaction-time,.prompt-size-value,
+ .reader-scope,.usage-table,.reader-error-message,.call-duration,.context-entry-label,.reader-entry-label,.reader-outcome-label,.reader-duration-label,
+ .reader-tool-name,.recorded-result-label,.card-outcome,.service-cue,.action-fields,.reader-fields,.facts,.reader-facts,.metadata-item,.request-context-note,
+ .reader-response-note,.reader-empty,.recorded-result,.call-reason-list,.call-reason-item,.call-reason-text):not(.full-text-content,.full-text-content *) {font-size:var(--type-body);line-height:var(--leading-body)}
+#contextSidebar #requestContent :is(.reader-state-partial,.card-outcome,.service-cue,.usage-table :is(th,td),.reader-outcome-label,.reader-entry-label,
+ .context-entry-label,.reader-response-availability>h2) {font-weight:var(--weight-regular)}
+#contextSidebar #requestContent :is(.reader-tool-name,.reader-failure-kind,.reader-failure-guide strong,.usage-table thead th,.usage-table .usage-group :is(th,td),
+ .model-name,.usage-details h3,.reader-prompt-origin) {font-weight:var(--weight-strong)}
+#contextSidebar #requestContent .reader-section-heading {font-size:var(--type-reading);line-height:var(--leading-body);font-weight:var(--weight-strong)}
+#contextSidebar #requestContent .full-text-content {font-size:var(--type-reading);line-height:var(--leading-reading);font-weight:var(--weight-regular)}
 `;

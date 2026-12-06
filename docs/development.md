@@ -116,7 +116,7 @@ with the usual port and data folder, without development flags.
    and choose **Check for updates**. This works even if you turned automatic
    checks off.
 2. When a release is available, choose **Update and restart** in General or in
-   the notification above the account on desktop.
+   the notice at the lower right.
 
 **Dismiss** hides the notification; the update stays available in General.
 

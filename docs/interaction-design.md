@@ -587,11 +587,16 @@ rings it. Ask and Hide sit above that link with their own focus and hover cues.
   activity**. A single failure opens the whole interaction on that call, or on
   its failing returned entry when one explains it. Other rows open the whole
   interaction; reopening one in the same view returns to where you left it.
-- **Hide this interaction** folds the row in place into one quiet line on the
-  same grid: **Hidden** and its time, **Moved to Hidden tab (N)** and, where Hide
-  was, the **Restore this interaction** eye. Focus moves to that eye, the reading
-  position doesn't change and the **Hidden** tab briefly lights up. The line stays
-  until the page reloads.
+- **Hide this interaction** takes the row out of the list; the rows below close
+  up and the **Hidden** tab briefly lights up. Focus moves to the Hide of the row
+  that takes its place (or the **Hidden** tab when none is left) and the reading
+  position doesn't change.
+- The shared [notice](design.md#notices) then says **Moved to the Hidden tab**
+  with **Undo** for six seconds. Hides made while it shows join it (**Moved 2
+  interactions to the Hidden tab**) and Undo restores them all, back in their
+  places, focusing the first. Ctrl+Z (Command+Z on a Mac) does the same outside
+  text fields. Undo also clears the WIRE agent's hidden list, which reads the
+  same saved choice. Once it leaves, the **Hidden** tab's Restore is the way back.
 - While anything is hidden, a **Hidden (N)** tab sits with **Results** and
   **Guide**. It lists every hidden interaction, from any date, as the same glance
   row without its prompt, with Restore in Hide's place. **Restore all** is a quiet
@@ -1185,20 +1190,21 @@ update result and the time of the last successful check when known.
   turning it back on enables checks only. Waiting for edits to finish must leave
   Save and Cancel available.
 - When an update is available, **Update and restart** replaces Check and matches
-  the action in the notification above the account on desktop.
-- The notification glides in without moving the page or taking focus. Dismiss
-  hides only the notification. With reduced motion it appears and disappears
-  without sliding. **WIRE updated** fades out in place by itself after five
-  seconds (ten when it also says unsaved edits are back), counted only while
-  the tab is visible. Pointing, clicking or keyboard focus inside it doesn't
-  hold it; if focus was inside, it moves to **Check for updates**. It links to
-  the installed version's notes. X still
-  closes it at once. In the page flow on narrow screens its space closes after
-  the fade. With reduced motion it disappears at the same time without a fade
-  or movement. While WIRE is still checking, the notification for the same
-  release stays in place and keeps focus; only the check's answer can change or
-  withdraw it. Choosing Update then starts the update once the check confirms
-  the same release.
+  the action in the update notice at the lower right.
+- The offer and **WIRE updated** use the shared [notice](design.md#notices):
+  they rise in at the lower right without moving the page or taking focus, and
+  X (**Dismiss**) hides only the notice. The offer stays until you update or
+  dismiss it; it has **Update and restart** and **What's new**.
+- **WIRE updated** is one line with **What's new**, which opens the installed
+  version's notes in full; the notice doesn't carry the notes. It leaves by
+  itself eight seconds after it appears (sixteen when it also says unsaved edits
+  are back), counted only while the tab is visible and nobody is using it: a
+  moving pointer over it or focus inside it holds it, and it leaves three seconds
+  after they move on. A background check never cuts it short. With reduced
+  motion it disappears without a fade or movement.
+- While WIRE is still checking, the offer for the same release stays in place
+  and keeps focus; only the check's answer can change or withdraw it. Choosing
+  Update then starts the update once the check confirms the same release.
 - **What's new** links are navigation actions. Use the same arrows, hover tint
   and keyboard focus as other directional links.
 - **Release notes** is a pill matching **Check for updates** (or **Update and

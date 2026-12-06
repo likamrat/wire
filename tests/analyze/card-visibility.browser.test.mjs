@@ -4,6 +4,7 @@ import { chromium, expect } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { searchFixture, searchRecords } from "../search/live-search-fixture.mjs";
 import { navigateMain, selectActivityOption } from "../support/helpers.mjs";
+import { undoToastMs } from "../../web/toast.mjs";
 import { loadBoardState } from "../../lib/store.mjs";
 import { palettes } from "../../web/theme.mjs";
 import { contrast, paintedLabelContrast } from "../support/color-measurements.mjs";
@@ -101,14 +102,14 @@ for (const frontend of ["react", "bundled"]) test(`card visibility keeps the rea
     if (prepared) { await expect(prepared.locator("#hiddenPreviewNotice")).toBeVisible(); await expect(prepared.locator("#reportStage3")).toBeHidden(); }
     await expect(row).toHaveCount(0);
     await expect(page.locator("#activityListSummary")).toHaveText(summary);
-    // The row folds in place into a line that says where it went; focus is on Restore, where Hide was.
-    const folded = page.locator("#activityList .hidden-slim");
-    await expect(folded).toContainText("Moved to");
-    await expect(folded).not.toContainText("physician");
-    await expect(folded.getByRole("button", { name: "Restore this interaction" })).toBeFocused();
+    // The row leaves the list. Undo shows at the lower right, and focus moves to the Hide of the row that took its place.
+    const undo = page.locator("#hideUndoToast");
+    await expect(undo).toContainText("Moved to the Hidden tab");
+    await expect(undo).not.toContainText("physician");
+    await expect(page.locator("#activityList [data-hide-action]:focus")).toHaveCount(1);
     const tab = page.locator("#analyzeHiddenSection");
     await expect(tab).toHaveText(/Hidden\s*\(1\)/);
-    await folded.getByRole("link", { name: "Open the Hidden tab" }).click();
+    await tab.click();
     await expect(tab).toHaveAttribute("aria-current", "page");
     await expect(tab).toBeFocused();
     await expect(page.locator("#activityList")).not.toContainText("physician");
@@ -269,15 +270,20 @@ test("Hidden tab and Restore stay reachable and match their peers across widths,
             const bounds = await control.boundingBox();
             assert.ok(bounds.height >= 44 && bounds.width >= 44 && bounds.x >= 0 && bounds.x + bounds.width <= width, `Unreachable ${icon}: ${JSON.stringify(bounds)}`);
         };
-        // Restore takes Hide's place in the folded line, at the same size and edge.
-        const before = await hides.first().boundingBox();
+        // Hide hands focus to the Hide that takes its place, in the same column; Undo is a full-size target in view.
+        const rows = list.locator("article");
+        await expect(hides.first()).toBeVisible();
+        const total = await rows.count(), before = await hides.first().boundingBox();
         await activate(hides.first());
-        const restore = list.locator(".hidden-slim").getByRole("button", { name: "Restore this interaction" });
-        await expect(restore).toBeFocused();
-        await reachable(restore, "eye");
-        const after = await restore.boundingBox();
-        assert.ok(Math.abs(after.x - before.x) <= 1 && Math.abs(after.width - before.width) <= 1, `Restore moved from Hide: ${JSON.stringify([before, after])}`);
-        await activate(restore); await expect(list.locator(".hidden-slim")).toHaveCount(0);
+        await expect(rows).toHaveCount(total - 1);
+        const next = list.locator("[data-hide-action]:focus");
+        await expect(next).toHaveCount(1);
+        await reachable(next, "eye-off");
+        const after = await next.boundingBox();
+        assert.ok(Math.abs(after.x - before.x) <= 1 && Math.abs(after.width - before.width) <= 1, `Focus left Hide's column: ${JSON.stringify([before, after])}`);
+        const undo = page.locator("#hideUndoToast").getByRole("button", { name: "Undo", exact: true }), bounds = await undo.boundingBox();
+        assert.ok(bounds.height >= 44 && bounds.width >= 44 && bounds.x >= 0 && bounds.x + bounds.width <= width && bounds.y + bounds.height <= 900, `Undo out of reach: ${JSON.stringify(bounds)}`);
+        await activate(undo); await expect(rows).toHaveCount(total);
         // Two hidden: the Hidden tab matches Results, and its rows keep Results' columns.
         await activate(hides.first()); await activate(hides.nth(1));
         const tab = page.locator("#analyzeHiddenSection"), results = page.locator("#analyzeResultsSection");
@@ -308,4 +314,81 @@ test("Hidden tab and Restore stay reachable and match their peers across widths,
         await expect(results).toHaveAttribute("aria-current", "page");
         await page.close();
     }
+});
+
+test("Undo after Hide fades in at the lower right without taking focus, stays while it's used and puts the rows back", { timeout: 120000 }, async t => {
+    const { runtime } = await searchFixture(t, { copilotAccess: true, frontend: "react", reply: false });
+    const browser = await chromium.launch(); t.after(() => browser.close());
+    const page = await browser.newPage({ viewport: { width: 1340, height: 900 } });
+    const errors = []; page.on("pageerror", error => errors.push(error.message));
+    await page.goto(runtime.url);
+    const list = page.locator("#activityList"), rows = list.locator("article"), hides = list.locator("[data-hide-action]");
+    await expect(rows.first()).toBeVisible();
+    const total = await rows.count();
+    const toast = page.locator("#hideUndoToast"), undo = toast.getByRole("button", { name: "Undo", exact: true });
+    // Left alone it rises in, stays for its time and fades out where it is; focus never moves into it.
+    await page.evaluate(() => {
+        window.toastFrames = [];
+        (function frame() {
+            const node = document.getElementById("hideUndoToast");
+            if (node) window.toastFrames.push({ at: performance.now(), alpha: Number(getComputedStyle(node).opacity), y: node.getBoundingClientRect().y,
+                shown: !node.inert, focus: node.contains(document.activeElement) });
+            window.toastFrame = requestAnimationFrame(frame);
+        })();
+    });
+    const hidAt = Date.now();
+    await hides.first().click();
+    await expect(toast).toBeVisible();
+    await expect(rows).toHaveCount(total - 1);
+    await expect(toast).toHaveText(/Moved to the Hidden tab\s*Undo/);
+    await expect(toast).toBeHidden({ timeout: undoToastMs + 2000 });
+    const lifetime = Date.now() - hidAt;
+    await page.waitForTimeout(500);
+    const frames = await page.evaluate(() => { cancelAnimationFrame(window.toastFrame); return window.toastFrames; });
+    const settled = frames.find(f => f.shown && f.alpha === 1)?.y;
+    assert.ok(lifetime >= undoToastMs - 300 && lifetime <= undoToastMs + 1500, `Undo stayed ${lifetime} ms`);
+    assert.ok(frames.some(f => f.shown && f.alpha > 0 && f.alpha < 1 && f.y > settled + .1), "Undo rises as it fades in");
+    const leaving = frames.filter(f => !f.shown && f.alpha > 0 && f.alpha < 1);
+    assert.ok(leaving.length >= 2 && leaving.every(f => Math.abs(f.y - settled) <= .1), "Undo fades out in place: " + JSON.stringify(leaving));
+    assert.ok(frames.every(f => !f.focus), "Undo never takes focus");
+    await expect(rows).toHaveCount(total - 1);
+    // Keyboard: Tab from the top of the page reaches Undo, focus holds it past its time, and Enter puts the row back and focuses it.
+    await hides.first().focus(); await page.keyboard.press("Enter");
+    await expect(rows).toHaveCount(total - 2);
+    await expect(list.locator("[data-hide-action]:focus")).toHaveCount(1);
+    await page.locator("#main").focus(); await page.keyboard.press("Tab");
+    await expect(undo).toBeFocused();
+    await page.waitForTimeout(undoToastMs + 1000);
+    await expect(toast).toBeVisible();
+    // Undo holds its words and colour on every palette in Light and Dark, and floats clear of the card under it.
+    for (const palette of Object.keys(palettes)) for (const theme of ["light", "dark"]) {
+        await page.evaluate(([palette, theme]) => Object.assign(document.documentElement.dataset, { evidencePalette: palette, evidenceTheme: theme }), [palette, theme]);
+        await page.waitForFunction(() => !document.getAnimations().some(a => a.playState === "running" && Number.isFinite(a.effect?.getComputedTiming().endTime)));
+        const paint = await toast.evaluate(node => {
+            const style = getComputedStyle(node), copy = getComputedStyle(node.querySelector(".wire-toast-copy"));
+            return { paper: style.backgroundColor, card: getComputedStyle(document.querySelector("#activityList .card-glance")).backgroundColor,
+                ink: copy.color, action: getComputedStyle(node.querySelector(".wire-toast-action")).color, shadow: style.boxShadow };
+        });
+        const where = `${palette}/${theme}: ${JSON.stringify(paint)}`;
+        assert.ok(contrast(paint.ink, paint.paper) >= 4.5 && contrast(paint.action, paint.paper) >= 4.5, where);
+        assert.match(paint.shadow, /\d+px \d+px \d+px/, where);
+        if (theme === "dark") assert.ok(contrast(paint.paper, paint.card) >= 1.1, "Dark: the toast is a raised surface, not the card's own paper: " + where);
+    }
+    await page.evaluate(() => { delete document.documentElement.dataset.evidencePalette; document.documentElement.dataset.evidenceTheme = "light"; });
+    await page.keyboard.press("Enter");
+    await expect(rows).toHaveCount(total - 1);
+    await expect(toast).toBeHidden();
+    await expect(list.locator(".card-glance-open:focus")).toHaveCount(1);
+    // Two hides while it shows share one Undo, and Control+Z (Command+Z on a Mac) undoes both outside text fields.
+    await hides.first().click(); await expect(rows).toHaveCount(total - 2);
+    await hides.first().click(); await expect(rows).toHaveCount(total - 3);
+    await expect(toast).toHaveText(/Moved 2 interactions to the Hidden tab/);
+    const search = page.locator("#wireSearch");
+    await search.click(); await expect(search).toBeFocused(); await page.keyboard.press("ControlOrMeta+z");
+    await page.waitForTimeout(300);
+    await expect(rows).toHaveCount(total - 3);
+    await search.press("Escape"); await page.locator("#main").focus(); await page.keyboard.press("ControlOrMeta+z");
+    await expect(rows).toHaveCount(total - 1);
+    await expect(toast).toBeHidden();
+    assert.deepEqual(errors, []);
 });
