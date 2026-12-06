@@ -327,6 +327,17 @@ export function createReportExperience({ root, time, ux, read, choose, changeDat
     drawerHeader.append(backSlot, drawerTitle, maximize);
     const previewStage = byId("reportStage3"), errors = byId("reportJourneyError"), retry = errors.nextElementSibling;
     const messageAnchor = doc.createComment("report messages"); errors.before(messageAnchor);
+    // A pending saved-item deletion check is page-wide; while the preview panel covers the page it rides with the
+    // report's own messages so it stays visible and reachable, then returns to its place.
+    let recoveryAnchor = null;
+    function moveRecovery(intoDrawer) {
+        const notice = doc.getElementById("savedItemDeletionRecovery");
+        if (!notice) return;
+        if (intoDrawer) {
+            if (!recoveryAnchor) { recoveryAnchor = doc.createComment("saved-item deletion check"); notice.before(recoveryAnchor); }
+            errors.before(notice);
+        } else if (recoveryAnchor) recoveryAnchor.after(notice);
+    }
     const background = el("section", "report-draft-background");
     background.append(el("h2", "", "New report"));
     const backgroundScope = el("p"); background.append(backgroundScope);
@@ -742,6 +753,7 @@ export function createReportExperience({ root, time, ux, read, choose, changeDat
             drawerTitle.textContent = title;
             if (!drawer.open) {
                 drawerHeader.after(errors, retry);
+                moveRecovery(true);
                 mountOptions(drawer);
                 openDrawer();
                 drawerTitle.focus({ preventScroll: true });
@@ -759,6 +771,7 @@ export function createReportExperience({ root, time, ux, read, choose, changeDat
             if (saveSlot.parentElement !== nameRow) nameRow.append(byId("reportTitle").closest(".report-title-field"), saveSlot);
             hideSettings(false); settingsHistory = null; sizePreview(false); closeOptions(); drawer.close();
             messageAnchor.after(errors, retry);
+            moveRecovery(false);
             mountOptions(root);
         }
     }

@@ -623,6 +623,8 @@ body:has(#reportsView.report-file-stage:not([hidden]))>main{display:flex;flex-di
 .report-edit-toolbar .report-period-caption{margin:8px 0 0}
 .report-edit-toolbar .report-privacy-control label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 #reportJourneyError+#reportSaveBody{margin:0 0 16px}
+/* A pending saved-item deletion check rides in the preview panel with the stage's own inset. */
+.report-preview-drawer>#savedItemDeletionRecovery{margin:.5rem clamp(.75rem,2vw,1.5rem) 0}
 .report-toolbar-group{display:inline-flex;align-items:center;gap:4px;max-width:100%;min-width:0}
 .report-toolbar-group>.report-toolbar-choice{flex:1;min-width:0;text-align:left}
 .report-toolbar-choice{display:inline-flex;align-items:center;gap:var(--pill-gap);min-height:44px;white-space:normal}

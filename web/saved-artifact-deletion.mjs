@@ -29,7 +29,7 @@ export function createSavedArtifactDeletion({ api, ux, onDeleted, onError, fallb
     dialog.append(heading, body, footer);
     document.body.append(dialog);
     const recoveryNotice = document.createElement("div");
-    recoveryNotice.className = "notice"; recoveryNotice.hidden = true;
+    recoveryNotice.className = "notice"; recoveryNotice.hidden = true; recoveryNotice.id = "savedItemDeletionRecovery";
     const messageHost = document.getElementById("message");
     if (messageHost) messageHost.after(recoveryNotice);
     else document.querySelector("main")?.prepend(recoveryNotice);
