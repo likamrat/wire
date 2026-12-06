@@ -125,6 +125,23 @@ test("explicit invalidation fences a late app profile read", async t => {
     assert.equal((await profile.read()).identity.state, "unavailable");
 });
 
+test("a read that starts after invalidation gets a fresh profile, not the fenced in-flight result", async t => {
+    const { context } = await privateFixture(t);
+    let hold = null;
+    const profile = createGitHubProfile(context, { ...app(async () => { await hold?.promise; return auth(); }), fetch: fakeFetch() });
+    t.after(() => profile.close());
+    assert.equal((await profile.read()).identity.state, "verified");
+    hold = Promise.withResolvers();
+    const before = profile.read();
+    profile.invalidate();
+    const after = profile.read();
+    hold.resolve();
+    await before;
+    const fresh = await after;
+    assert.equal(fresh.identity.state, "verified");
+    assert.equal(fresh.displayName.value, "Synthetic Example");
+});
+
 test("missing photo/name leaves verified handle and initials, not a fabricated profile", async t => {
     const { context } = await privateFixture(t);
     const profile = createGitHubProfile(context, { ...app(() => auth(undefined, { name: null, id: null })), fetch: () => assert.fail("No image source") });

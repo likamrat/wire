@@ -9,6 +9,7 @@ import { setImmediate } from "node:timers/promises";
 import { createMicrosoftSession } from "../../lib/microsoft-session.mjs";
 import { sessionStorage } from "../../lib/microsoft-session-state.mjs";
 import { createFixtureRuntimeAccess } from "../../lib/runtime-access.mjs";
+import { SOURCE_PROFILE_ADAPTER } from "../../lib/source-profile.mjs";
 import { startServer } from "../../lib/server.mjs";
 import { createExportController } from "../../lib/export.mjs";
 import { loadBoardState, exclusiveBoard } from "../../lib/store.mjs";
@@ -401,13 +402,11 @@ test("signout preserves a sealed pending deletion receipt and cannot replay it u
 
 test("profile metadata and image tickets cannot outlive the gate, including an in-flight image", async t => {
     const app = await fixture(t, { githubProfile: {
-        copilot: { binding: "copilot-app", getAuthStatus: async () => ({
-            isAuthenticated: true, authType: "user", host: "github.com", login: "synthetic-access",
-        }) },
-        fetch: async url => url.startsWith("https://api.github.com/")
-            ? Response.json({ id: 12345, login: "synthetic-access", name: "Synthetic Access",
-                type: "User", avatar_url: "https://avatars.githubusercontent.com/u/12345?v=4" })
-            : new Response(png, { headers: { "content-type": "image/png" } }),
+        readAppProfile: async () => ({ adapter: SOURCE_PROFILE_ADAPTER, state: "available", reason: null, selection: "default",
+            account: { id: "synthetic-access-account", login: "synthetic-access", host: "github.com", name: "Synthetic Access",
+                avatarUrl: "https://avatars.githubusercontent.com/u/12345?v=4" },
+            revision: createHash("sha256").update("synthetic-access").digest("hex") }),
+        fetch: async () => new Response(png, { headers: { "content-type": "image/png" } }),
     } });
     const a = await app.panel(), b = await app.panel();
     await app.command(a, "wire-sign-in");
@@ -442,9 +441,10 @@ test("profile metadata and image tickets cannot outlive the gate, including an i
 test("a late cosmetic profile failure cannot block local admission or publish metadata after signout", async t => {
     const entered = deferred(), resume = deferred();
     const app = await fixture(t, { githubProfile: {
-        copilot: { binding: "copilot-app", getAuthStatus: async () => ({
-            isAuthenticated: true, authType: "user", host: "github.com", login: "synthetic-access",
-        }) },
+        readAppProfile: async () => ({ adapter: SOURCE_PROFILE_ADAPTER, state: "available", reason: null, selection: "default",
+            account: { id: "synthetic-access-account", login: "synthetic-access", host: "github.com", name: "Synthetic Access",
+                avatarUrl: "https://avatars.githubusercontent.com/u/12345?v=4" },
+            revision: createHash("sha256").update("synthetic-access").digest("hex") }),
         fetch: async () => { entered.resolve(); await resume.promise; throw new TypeError("Synthetic offline profile"); },
     } });
     const a = await app.panel(), b = await app.panel();
