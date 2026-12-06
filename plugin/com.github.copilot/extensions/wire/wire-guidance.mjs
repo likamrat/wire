@@ -24,13 +24,13 @@ function calendarWeek(input, period, ask) {
 const rolling = (input, period) => !input.from && !input.to ? ` ("last ${input.days ?? 7} days" counts today as one of them)` : "";
 // Readings the model chose itself (for example turning "last week" into dates) are invisible to WIRE, so the rule travels with every reading.
 const READING = "Required: the answer's first line states this reading. If you chose between readings of the user's words without asking (for example \"last week\" as the last 7 days or the previous calendar week, "
-    + "or \"errors\" as failed calls or interactions with a problem), that line names your choice, and one plain sentence names the other reading(s), not only as follow-up prompts.";
+    + "or \"errors\" as failed calls or interactions with a problem), that line names your choice, and one plain sentence names the other reading(s), not only as follow-up prompts. End the answer with the alternatives and suggestions as prompts the user can paste.";
 const DIAGNOSIS = "Required, when explaining why something failed: what WIRE recorded (tool, when, the error word for word); what it likely means, labelled as your reading "
     + "and only as far as the recorded error and WIRE's counts support it (never a cause WIRE didn't record, such as \"temporary\", \"an outage\" or \"your prompt\"; when the evidence doesn't say why, say so); "
-    + "what the user can do next, one to three concrete steps (for example follow the recorded message's advice, retry, or open the card in WIRE), never left out; and what the evidence can't tell.";
+    + "what the user can do next, never left out: one concrete step for every failure or failure group, even when the cause is unknown (follow the recorded message's advice, retry, open the card in WIRE, or report it with its evidence link); and what the evidence can't tell.";
 const COMPARISON = "Required: give each side's success rate and the change in percentage points (say.phrases.change) in the bullets and the chart title. "
     + "Say what differs between the sides, not why: WIRE doesn't measure causes, so never attribute the gap to tools, prompts, authors or anything else; "
-    + "say plainly that the comparison shows the difference but not its cause, and offer the suggestions to dig further.";
+    + "say plainly that the comparison shows the difference but not its cause. End with the result's suggestions as prompts the user can paste.";
 const MODELS = "Required: open with the limit in one line: WIRE records which model answered each interaction, but it can't compare how models did (no success rate or quality per model). "
     + "Only then give these numbers, labelled as usage (how often each model answered), not performance: no ranking words such as \"best\", \"led\" or \"did most\", "
     + "and a chart title and subtitle that say \"usage\" or \"interactions answered\".";

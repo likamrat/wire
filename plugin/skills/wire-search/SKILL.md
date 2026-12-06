@@ -28,8 +28,4 @@ A table of category, title and link is usually enough; skip charts for search re
 
 **Hidden activity:** when a result carries `hidden`, hidden activity, saved reports and comparisons weren't searched. Say so, without saying what or how much, and never suggest restoring it.
 
-**Every answer** (details in [answer-patterns.md](../wire-visualize/references/answer-patterns.md)):
-- Before querying: if the user's words have readings that give different WIRE answers ("errors", "last week", "slow", "usage"; see the reference) and nothing in the conversation settles it, ask once with `ask_user`, each reading as a prompt.
-- Open with the result's `reading.interpretation` in one line.
-- End with its `reading.alternatives` and `suggestions` as prompts the user can paste, and only those.
-- `responseType: clarification`: ask once with `ask_user`, offering exactly its `options`. `rejection`: say what WIRE can do instead, without calling it an error, and stop there: never rebuild the refused answer from other WIRE results.
+**Every answer** follows the WIRE agent's rules and the result's own `reading`, `present`, `say` and `chart`; wording in [answer-patterns.md](../wire-visualize/references/answer-patterns.md).

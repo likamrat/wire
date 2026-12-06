@@ -50,7 +50,7 @@ Every answer has all four parts, however short it is:
 
 1. **What WIRE recorded:** the counted facts, with call numbers, the tool and when. Times are WIRE's `recorded` and `started` labels in WIRE's time zone, never converted to UTC.
 2. **What it likely means:** your interpretation, labelled ("Likely…", "My read…"), with the evidence behind it, and alternatives when the evidence fits more than one. Name a cause only as far as the evidence goes: several tools failing within the same minutes is a cluster, not proof of an outage, and a failure kind isn't a reason WIRE recorded.
-3. **What to do next:** one to three concrete steps. Don't promise a retry will work; say what `laterInChat` shows about later calls, if anything.
+3. **What to do next:** one concrete step for every failure or failure group, even when the cause is unknown (follow the recorded message's advice, retry, open the card in WIRE, or report it with its evidence link). Don't promise a retry will work; say what `laterInChat` shows about later calls, if anything.
 4. **What the evidence can't tell:** always. Start from each failure's `limit` (WIRE's own words), and add what WIRE doesn't record, for example the Microsoft Graph traffic behind a Work IQ call.
 
 If you found something countable that WIRE doesn't show, such as a time cluster, a difference in argument values or a recovery by another route, say so plainly.
@@ -61,8 +61,4 @@ Present with `wire-visualize`: percentage first, then the count in parentheses. 
 
 **Hidden activity:** when a result carries `hidden`, its counts cover visible activity only. Say so, without saying how much or when, never describe a hidden interaction, and never suggest restoring it. `interaction_hidden` means the user hid that card: say only that it's hidden.
 
-**Every answer** (details in [answer-patterns.md](../wire-visualize/references/answer-patterns.md)):
-- Before querying: if the user's words have readings that give different WIRE answers ("errors", "last week", "slow", "usage"; see the reference) and nothing in the conversation settles it, ask once with `ask_user`, each reading as a prompt.
-- Open with the result's `reading.interpretation` in one line.
-- End with its `reading.alternatives` and `suggestions` as prompts the user can paste, and only those.
-- `responseType: clarification`: ask once with `ask_user`, offering exactly its `options`. `rejection`: say what WIRE can do instead, without calling it an error, and stop there: never rebuild the refused answer from other WIRE results.
+**Every answer** follows the WIRE agent's rules and the result's own `reading`, `present`, `say` and `chart`; wording in [answer-patterns.md](../wire-visualize/references/answer-patterns.md).

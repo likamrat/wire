@@ -404,6 +404,7 @@ test("WIRE's tool results put the chart in the reply, name a donut's Other slice
         change: "Agent prompts: 31.6 percentage points higher than Your prompts (100% against 68.4%)" },
         "rates and their point change come ready-made, percentage first");
     assert.match(compared.present, /never attribute the gap/, "a comparison never claims a cause WIRE didn't measure");
+    assert.match(compared.present, /End with the result's suggestions/, "a comparison ends with WIRE's next prompts");
     const periods = guide("wire_compare_periods", {}, { timeZone: "UTC", baseline: { from: "2026-11-23", to: "2026-11-29", totals: { calls: 76, succeeded: 75, successPercent: 98.7 } },
         later: { from: "2026-11-30", to: "2026-12-06", totals: { calls: 20, succeeded: 14, successPercent: 70 } } });
     assert.equal(periods.say.phrases.change, "Nov 30 to Dec 6: 28.7 percentage points lower than Nov 23 to Nov 29 (70% against 98.7%)");
@@ -417,6 +418,7 @@ test("WIRE's tool results put the chart in the reply, name a donut's Other slice
     assert.deepEqual(failed.groups.map(group => group.recorded), ["code accessDenied; no message recorded", "Work IQ took too long to respond"],
         "a failure without message text says so instead of null");
     assert.match(failed.present, /what the user can do next.*never left out/, "a diagnosis always ends with the user's next step");
+    assert.match(failed.present, /one concrete step for every failure or failure group, even when the cause is unknown/, "no failure group goes without a next step");
     assert.match(failed.present, /never a cause WIRE didn't record/, "a diagnosis claims no cause beyond the evidence");
 });
 
