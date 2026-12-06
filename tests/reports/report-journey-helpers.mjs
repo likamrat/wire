@@ -24,10 +24,19 @@ export async function chooseLandingReportDates(page, label) {
     await page.locator("#reportPeriodChoices").getByRole("button", { name: label, exact: true }).click();
 }
 
+// The prepared report drawer slides in (200 ms) whenever it opens, including when a resize crosses its modal
+// breakpoint. Pointer actions aimed at it mid-slide land beside their target, and inside the script-free report
+// frame Playwright cannot pause to retry, so act on the drawer only once it is in place.
+export async function reportDrawerSettled(page) {
+    await page.waitForFunction(() => (document.querySelector("#reportPreviewDrawer")?.getAnimations({ subtree: true }) ?? [])
+        .every(animation => animation.playState !== "running"));
+}
+
 export async function openReportSettings(page) {
     if (await page.locator("#reportSettingsDrawer[open]").count()) return;
     // The drawer opens before its preview renders; only then does the report's own Settings link replace the fallback.
     await page.locator("iframe[title='Prepared report']").waitFor({ state: "attached" });
+    await reportDrawerSettled(page);
     const mode = page.locator("#preparedReportView");
     if (await mode.count() && await mode.inputValue() === "report")
         await page.frameLocator("iframe[title='Prepared report']").getByRole("link", { name: "Settings", exact: true }).click();
