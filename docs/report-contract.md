@@ -665,6 +665,10 @@ the corresponding saved document anchors.
   observation, entry position and nonconflicting status.
 - A separately labelled call-level example isn't an entry explanation; other
   entries' text stays in the exact call view.
+- Patterns with the same operation, error label and returned status read as one
+  pattern, with the union of their saved members. Other patterns name their
+  operation, so equal labels for different operations stay distinguishable. A
+  host placeholder error code such as `failure` isn't used as a label.
 - The full historical reading and original files stay separate choices.
 
 Saved metadata search doesn't read prompt or report bodies. Global Search

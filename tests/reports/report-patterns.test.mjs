@@ -25,6 +25,7 @@ test("qualified reasons distinguish repeated failures of the same operation with
     assert.deepEqual(groups.map(g => g.callRefs.length), [2, 1]);
     assert.match(reportPatternError(groups[0]), /Call: Sign-in was required at the time/);
     assert.doesNotMatch(reportPatternError(groups[1]), /sign-in|timeout/i);
+    assert.equal(reportPatternError(groups[1]), "Call failed", "The host's placeholder code is not a label");
 });
 test("returned diagnostic evidence is grouped without publishing its source code or changing earlier observations", async t => {
     const record = fixture("entry-diagnostic"), call = record.toolCalls[0];

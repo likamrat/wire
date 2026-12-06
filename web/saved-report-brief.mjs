@@ -116,6 +116,19 @@ export function mountSavedReportBrief(host, value, { icon, isCurrent }) {
         : g.signal || g.operation;
     function caseLink(id) { return jump(titleOf(interactions, id), "search-interaction", { type: "interaction", id }); }
     const frozenFinding = main.dataset.findingVersion === "1" ? main.querySelector(":scope>#finding") : null;
+    // Patterns with the same operation, label and returned status read as one pattern; show them once.
+    // A frozen finding's bars are bound to the saved group order, so it keeps every group as saved.
+    const position = new Map([...interactions.keys()].map((id, index) => [id, index]));
+    const groups = frozenFinding ? model.groups : [...model.groups.reduce((merged, group) => {
+        const key = JSON.stringify([group.operation, group.signal, group.returnedStatus]), seen = merged.get(key);
+        if (!seen) merged.set(key, { ...group, interactions: [...group.interactions], calls: [...group.calls] });
+        else {
+            seen.interactions = [...new Set([...seen.interactions, ...group.interactions])].sort((a, b) => position.get(a) - position.get(b));
+            seen.calls = [...new Set([...seen.calls, ...group.calls])].sort((a, b) => order.get(a) - order.get(b));
+        }
+        return merged;
+    }, new Map()).values()].sort((a, b) => b.interactions.length - a.interactions.length);
+    const patternLabel = g => [g.signal || g.returnedStatus ? g.operation : "", findingTitle(g)].filter(Boolean).join(" · ");
     const usageSection = main.querySelector(":scope>#usage-selected");
     const usageFinding = usageSection?.hasAttribute("data-usage-question") ? usageSection : null;
     function callLink(id) { return jump(titleOf(calls, id), frozenFinding ? "forward" : "search-tool", { type: "call", id }); }
@@ -136,7 +149,7 @@ export function mountSavedReportBrief(host, value, { icon, isCurrent }) {
         chart.append(el("p", text(node, "figcaption"), "brief-meta"));
         const denominator = interactions.size;
         rows.forEach((row, index) => {
-            const group = model.groups[index];
+            const group = groups[index];
             if (!group) return;
             const n = group.interactions.length, caption = text(row, ".finding-values>span");
             const bar = jump(`${caption} · ${count(n,"interaction")}`, "forward", { type:"finding", id:index });
@@ -147,9 +160,9 @@ export function mountSavedReportBrief(host, value, { icon, isCurrent }) {
             }
             chart.append(bar);
         });
-        if (model.groups.length > rows.length) {
-            const all = el("details"); all.append(el("summary", `More patterns (${model.groups.length-rows.length})`));
-            list(all, model.groups.slice(rows.length).map((g,i) => jump(`${g.operation} · ${findingTitle(g)} · ${count(g.interactions.length,"interaction")}`,
+        if (groups.length > rows.length) {
+            const all = el("details"); all.append(el("summary", `More patterns (${groups.length-rows.length})`));
+            list(all, groups.slice(rows.length).map((g,i) => jump(`${patternLabel(g)} · ${count(g.interactions.length,"interaction")}`,
                 "forward", {type:"finding", id:i+rows.length}))); chart.append(all);
         }
         spread.append(chart); panel.append(spread);
@@ -204,7 +217,7 @@ export function mountSavedReportBrief(host, value, { icon, isCurrent }) {
         } else if (type === "findings" && frozenFinding) {
             findingFirst(frozenFinding);
         } else if (type === "findings") {
-            const [group, ...more] = model.groups;
+            const [group, ...more] = groups;
             heading(group ? findingTitle(group) : "Findings");
             const population = text(main, ":scope>.report-pattern-lead");
             if (population) panel.append(el("p", population, "brief-population"));
@@ -215,12 +228,12 @@ export function mountSavedReportBrief(host, value, { icon, isCurrent }) {
                 primary.append(jump(`View ${count(group.interactions.length, "matching interaction")}`, "forward", { type: "finding", id: 0 }));
                 if (more.length) {
                     const other = section("Other patterns");
-                    list(other, more.map((g, i) => jump(`${findingTitle(g)} · ${count(g.interactions.length, "interaction")}`,
+                    list(other, more.map((g, i) => jump(`${patternLabel(g)} · ${count(g.interactions.length, "interaction")}`,
                         "disclosure", { type: "finding", id: i + 1 }))); spread.append(other);
                 }
             } else panel.append(el("p", text(main, "#patterns>p") || "No recorded patterns."));
         } else if (type === "finding") {
-            const group = model.groups[id]; heading(findingTitle(group));
+            const group = groups[id]; heading(findingTitle(group));
             if (group.signal) groupBody(panel, group);
             const matches = section("Matching interactions"); list(matches, group.interactions.map(caseLink)); panel.append(matches);
         } else if (type === "interactions" || type === "calls") {
