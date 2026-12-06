@@ -242,3 +242,26 @@ for (const presentation of [{ schemaVersion: 999 }, { schemaVersion: 3, originEx
     await assert.rejects(readSavedReportView(context, state, bundle.bundleId), /cannot be shown as a report/);
     assert.equal(await readFile(bundle.files["product-report.json"], "utf8"), bytes);
 });
+
+test("a JSON-only report with a presentation this WIRE can't show still offers its verified original, while altered JSON is refused", async t => {
+    const { context } = await privateFixture(t), controller = createExportController(context);
+    const bundle = await save(controller, context, { formats: ["json"] });
+    const state = await loadBoardState(context), entry = state.exports.find(item => item.bundleId === bundle.bundleId);
+    const snapshot = JSON.parse(await readFile(bundle.files["product-report.json"], "utf8"));
+    snapshot.presentation = { schemaVersion: 999 };
+    const bytes = JSON.stringify(snapshot);
+    const manifest = JSON.parse(await readFile(bundle.files["coverage-and-redaction-manifest.json"], "utf8"));
+    manifest.snapshotHash = reportHash(bytes);
+    manifest.files["product-report.json"] = { sha256: reportHash(bytes), bytes: Buffer.byteLength(bytes) };
+    const manifestBytes = JSON.stringify(manifest);
+    await writeFile(bundle.files["product-report.json"], bytes);
+    await writeFile(bundle.files["coverage-and-redaction-manifest.json"], manifestBytes);
+    entry.manifestHash = reportHash(manifestBytes);
+    await assert.rejects(readSavedReportView(context, state, bundle.bundleId), /cannot be shown as a report. Its original files are unchanged/);
+    // Viewing > Structured data (JSON) and Download both serve the verified original bytes.
+    const original = await readSavedArtifactFile(context, state, bundle.bundleId, "report", "json");
+    assert.equal(original.bytes.toString("utf8"), bytes);
+    assert.equal(await readFile(bundle.files["product-report.json"], "utf8"), bytes);
+    await writeFile(bundle.files["product-report.json"], bytes.replace("{", "{ "));
+    await assert.rejects(readSavedArtifactFile(context, state, bundle.bundleId, "report", "json"), /changed/);
+});
