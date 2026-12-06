@@ -38,14 +38,15 @@ test("discovery is included and tool-only; filters preserve exact counts and hon
     const record = discoveryFixture();
     const model = buildActivityAnalytics([record]);
     assert.equal(model.totals.count, 8);
-    assert.deepEqual(model.rows.map(row => row.workload), ["Discovery", "Discovery", "Discovery", "Unknown", "Search", "Mail", "Unknown", "Multiple workloads"]);
+    assert.deepEqual(model.rows.map(row => row.workload), ["Discovery", "Discovery", "Discovery", "Copilot", "Search", "Mail", "Unknown", "Multiple workloads"]);
     assert.deepEqual(model.rows.map(row => row.toolCallId), record.toolCalls.map(call => call.toolCallId));
     assert.deepEqual([model.totals.success, model.totals.failure, model.totals.unknown], [5, 2, 1]);
     assert.equal(model.exclusions.metadataExcluded, 0);
     const selected = buildActivityAnalytics([record], { filters: { services: ["Discovery"] } });
     assert.equal(selected.totals.count, 3);
     assert.deepEqual([selected.totals.success, selected.totals.failure, selected.totals.unknown], [1, 1, 1]);
-    assert.equal(buildActivityAnalytics([record], { filters: { services: ["Unknown"] } }).totals.count, 2);
+    assert.equal(buildActivityAnalytics([record], { filters: { services: ["Unknown"] } }).totals.count, 1);
+    assert.equal(buildActivityAnalytics([record], { filters: { services: ["Copilot"] } }).totals.count, 1);
     assert.equal(buildActivityAnalytics([record], { filters: { services: ["Discovery"], outcomes: ["partial"] } }).totals.count, 0);
     assert.throws(() => buildActivityAnalytics([record], { layer: "reported-api", filters: { services: ["Discovery"] } }), /only to Work IQ tool calls/);
     assert.equal(classifyWorkload("/me/messages", "workiq-get_schema"), "Mail", "target-only classification does not reinterpret API evidence");
@@ -89,11 +90,11 @@ test("new frozen formats carry discovery semantics and definition version withou
     const record = discoveryFixture(), original = structuredClone(record);
     const bundle = await buildSanitizedBundle([record], "b".repeat(64), { formats: ["json", "html", "markdown", "pdf"], promptMode: "none" });
     assert.deepEqual(record, original);
-    assert.equal(bundle.snapshot.categoryDefinition.version, 3);
+    assert.equal(bundle.snapshot.categoryDefinition.version, 4);
     assert.ok(bundle.snapshot.serviceCategories.some(category => category.id === "Discovery"));
     assert.equal(bundle.snapshot.evaluationFacts.patterns.filter(entry => entry.pattern.display.workload === "Discovery").length, 3);
-    assert.equal(JSON.parse(bundle.files["coverage-and-redaction-manifest.json"]).categoryDefinition.version, 3);
-    assert.equal(bundle.snapshot.evaluationFacts.patterns.every(entry => entry.pattern.version === 3), true);
+    assert.equal(JSON.parse(bundle.files["coverage-and-redaction-manifest.json"]).categoryDefinition.version, 4);
+    assert.equal(bundle.snapshot.evaluationFacts.patterns.every(entry => entry.pattern.version === 6), true);
     const pdf = getDocument({ data: new Uint8Array(bundle.files["product-report.pdf"]), useSystemFonts: true });
     const document = await pdf.promise;
     let pdfText = "";
@@ -122,6 +123,7 @@ test("new frozen formats carry discovery semantics and definition version withou
     const oldFacts = structuredClone(bundle.snapshot.evaluationFacts);
     for (const entry of oldFacts.patterns) {
         const pattern = entry.pattern;
+        if (pattern.display.workload === "Copilot") pattern.display.workload = "Unknown";
         if (pattern.display.workload === "Discovery") {
             pattern.display.workload = pattern.display.tool === "workiq-get_schema" ? "Mail" : "Unknown";
             pattern.display.attribution = pattern.display.endpoints.length ? "requested-single-target" : "unavailable";

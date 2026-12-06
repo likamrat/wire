@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { buildActivityAnalytics, buildRequestActivity, getActivityDrilldown } from "../../lib/activity-analytics.mjs";
-import { buildReportFacts } from "../../lib/assessment-read-model.mjs";
+import { buildReportFacts, assessmentHash } from "../../lib/assessment-read-model.mjs";
 import { adaptEvaluationReport, freezeEvaluationFacts } from "../../lib/report-facts.mjs";
 import { buildSanitizedBundle } from "../../lib/export.mjs";
 import { serviceCategories, createServiceCategories } from "../../lib/service-categories.mjs";
@@ -313,11 +313,18 @@ test("association enrichment preserves published category-v3 frozen facts and ca
     const record = serviceEvidenceFixture(), original = structuredClone(record);
     record.toolCalls[1].requestArgs.entityUrls.push("/me/messages");
     const { facts } = buildReportFacts([record], { revision: 0, pseudonymKey: "d".repeat(64) }, { preparedAt: "2026-10-01T12:30:00.000Z" });
-    const bytes = JSON.stringify({ memberships: facts.memberships, recordedOutcomes: facts.recordedOutcomes, patterns: facts.patterns });
-    // Captured from published 1c60c5a before association enrichment, using only this invented fixture.
+    // Category v4 only renames the target-less Copilot question (v6 patterns). Undoing exactly that
+    // restores the bytes captured from published 1c60c5a, using only this invented fixture.
+    assert.ok(facts.patterns.some(entry => entry.pattern.display.workload === "Copilot"));
+    const patterns = facts.patterns.map(({ pattern, memberRefs }) => {
+        const { version, normalizer, key, ...structural } = pattern;
+        if (structural.display.workload === "Copilot") structural.display = { ...structural.display, workload: "Unknown" };
+        return { pattern: { version: 3, normalizer: "wire-safe-technical-pattern-v3", key: assessmentHash(structural), ...structural }, memberRefs };
+    });
+    const bytes = JSON.stringify({ memberships: facts.memberships, recordedOutcomes: facts.recordedOutcomes, patterns });
     assert.equal(createHash("sha256").update(bytes).digest("hex"), "66274931598155c3e063cf9bb197bd098593452f2d4ea09db5616660c1199c61");
-    assert.equal(serviceCategories.definition.version, 3);
-    assert.ok(facts.patterns.every(entry => entry.pattern.version === 3));
+    assert.equal(serviceCategories.definition.version, 4);
+    assert.ok(facts.patterns.every(entry => entry.pattern.version === 6));
     record.toolCalls[1].requestArgs.entityUrls.pop();
     assert.deepEqual(record, original);
 });
@@ -344,4 +351,51 @@ test("normal snapshot and analytics consumers receive matching association scope
     assert.deepEqual(strict.exportCatalog, withContext.exportCatalog);
     await assert.rejects(executeAction(context, null, null, "get_snapshot", { filters: { includeMissingService: "true" } }), error => error.status === 400);
     assert.equal(JSON.stringify(await loadBoardState(context)), before);
+});
+
+test("a target-less Copilot question is Asked Copilot, and every category reading says what it is and what to do", () => {
+    const record = serviceEvidenceFixture(), before = structuredClone(record);
+    record.toolCalls.push({ ...structuredClone(record.toolCalls[1]), toolCallId: "service-evidence-mixed", startEventId: "service-evidence-mixed-start",
+        requestArgs: { entityUrls: ["/me/messages", "/me/calendarView"] }, apiResults: [] },
+    { ...structuredClone(record.toolCalls[1]), toolCallId: "service-evidence-exchange", startEventId: "service-evidence-exchange-start",
+        tool: "workiq-do_action", requestArgs: { actionUrl: "/me/translateExchangeIds" }, requestedApiPath: "/me/translateExchangeIds", apiResults: [] });
+    const model = buildActivityAnalytics([record]), rows = model.rows;
+    const ask = rows.find(row => row.tool === "workiq-ask");
+    assert.equal(ask.workload, "Copilot");
+    assert.equal(ask.outcome, "success", "reclassification never changes the recorded outcome");
+    assert.deepEqual(ask.serviceAssociation.services, [], "Asked Copilot is not a service");
+    assert.deepEqual(ask.serviceReading, { category: "Copilot", label: "Asked Copilot", services: [], reason: null,
+        description: "Questions handed to Copilot, which picks its own sources and doesn’t report them. No single service applies.", nextStep: "Open the call to read the question Copilot was asked." });
+    assert.doesNotMatch(ask.serviceReading.description, /mean the call failed/, "a call's own result is shown beside it");
+    assert.match(serviceCategories.describe("Copilot").description, /doesn’t mean the call failed/);
+    const mixed = rows.find(row => row.toolCallId === "service-evidence-mixed");
+    assert.equal(mixed.workload, "Multiple workloads");
+    assert.equal(mixed.serviceReading.label, "Mail and Calendar");
+    const exchange = rows.find(row => row.toolCallId === "service-evidence-exchange");
+    assert.equal(exchange.workload, "Unknown");
+    assert.deepEqual([exchange.serviceReading.label, exchange.serviceReading.reason], ["Exchange ID conversion", "exchange-item-type"]);
+    for (const row of rows.filter(row => row.workload === "Unknown")) {
+        assert.ok(row.serviceReading.nextStep, `${row.toolCallId} says what to do`);
+        assert.notEqual(row.serviceReading.label, "Unknown");
+    }
+    assert.deepEqual(Object.keys(model.serviceReadings).sort(), [...new Set(rows.map(row => row.workload))].sort());
+    assert.match(model.serviceReadings["Multiple workloads"].description, /Mail and Calendar \(1\)/);
+    assert.match(model.serviceReadings.Unknown.description, /Exchange ID conversion \(1\)/);
+    assert.equal(model.serviceReadings.Copilot.label, "Asked Copilot");
+    assert.equal(buildActivityAnalytics([record], { filters: { services: ["Copilot"] } }).totals.count, 1);
+    assert.ok(!buildActivityAnalytics([record], { layer: "reported-api" }).rows.some(row => row.workload === "Copilot"),
+        "returned API entries never borrow the Copilot label");
+    const serialized = Function(`return (${createServiceCategories.toString()})()`)();
+    assert.deepEqual(serialized.reading(ask), ask.serviceReading);
+    record.toolCalls.splice(-2);
+    assert.deepEqual(record, before);
+});
+
+test("call results carry plain outcome wording instead of bare result IDs", () => {
+    const model = buildActivityAnalytics([serviceEvidenceFixture()]);
+    assert.deepEqual(Object.keys(model.outcomeReadings), ["success", "failure", "unknown", "partial", "other", "transport"]);
+    assert.equal(model.outcomeReadings.unknown.label, "No result recorded");
+    assert.match(model.outcomeReadings.unknown.description, /saved the call but not its result/);
+    assert.equal(model.outcomeReadings.other.label, "Other HTTP status");
+    assert.ok(Object.values(model.outcomeReadings).every(value => value.label && value.description));
 });

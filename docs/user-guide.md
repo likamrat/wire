@@ -269,6 +269,13 @@ In **Services and operations**, each row opens its matching records. A call
 with several targets can appear in more than one row. Some labels name less
 than they seem:
 
+- **Asked Copilot**: a question handed to Copilot. Copilot picks its own
+  sources and doesn't report them, so there's no single service. Open the call
+  to read the question.
+- **More than one service**: one call reached several services. The Guide
+  names each combination, such as Mail and Calendar.
+- **Unidentified service**: WIRE can't name the service. The Guide says why
+  for each call and what you can do.
 - **Search endpoint**: the recorded path is a search endpoint.
 - **Search requested**: the tool asked for a search without naming an app.
 - **Business app not named**: the path was `/businessapps/me`.

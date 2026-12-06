@@ -110,15 +110,18 @@ test("catalog-selected reports preserve frozen service facts in HTML, JSON and b
 test("script-free human report rendering covers even categories withheld by the current privacy path projection", { timeout: 30000 }, async () => {
     // These invented structural paths exercise the renderer, not disclosure approval.
     // The genuine bundle test above keeps the existing projection completely intact.
-    const projectedFixture = records.map((source, index) => {
+    const ask = fixture("semantic-cue-ask");
+    ask.toolCalls[0] = { ...ask.toolCalls[0], tool: "workiq-ask", requestedApiPath: null, requestArgs: { question: "Invented question." },
+        startedAt: "2026-09-30T12:00:00Z", toolSucceeded: true, reportedOutcome: "succeeded", apiResults: [] };
+    const projectedFixture = [...records, ask].map((source, index, all) => {
         const record = buildSanitizedRecord(source, "a".repeat(64));
         delete record.userPrompt;
         delete record.followUpPrompts;
         return {
         ...record, projectionVersion: 3, promptMode: "none", prompts: [], toolCalls: record.toolCalls.map(call => ({
             ...call,
-            requestedApiPath: records[index].toolCalls[0].requestedApiPath,
-            requestArgs: structuredClone(records[index].toolCalls[0].requestArgs),
+            requestedApiPath: all[index].toolCalls[0].requestedApiPath,
+            requestArgs: structuredClone(all[index].toolCalls[0].requestArgs),
         })),
     }; });
     const html = renderHtmlReport(projectedFixture);

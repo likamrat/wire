@@ -432,6 +432,9 @@ test("F11 explicitly selected unknown service rows are matches, not optional mis
     fixture.records[0].toolCalls.find(call => call.toolCallId === "period-calendar").requestArgs =
         { entityUrls: ["/me/messages", "/unrecognized/root"] };
     fixture.records[1].toolCalls[0].requestArgs = { entityUrls: ["/me/drive/root", "/unrecognized/root"] };
+    // A target-less Copilot question is Asked Copilot; this case needs a call whose recorded path is unrecognized.
+    Object.assign(fixture.records[0].toolCalls.find(call => call.toolCallId === "period-missing"),
+        { tool: "workiq-fetch", requestArgs: { entityUrls: ["/unrecognized/root"] } });
     const { state } = qualityDisplayFixture({ records: fixture.records });
     for (const services of [["Unknown"], ["Unknown", "Files"]]) {
         for (const context of [undefined, false, true]) for (const within of [[], ["Files"]]) {

@@ -2008,7 +2008,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const group = el("div", "recorded-category");
         if (items.length) {
             const entries = [...known, ...activity.values()];
-            const operations = layer === "tool" ? entries.filter(entry => ["Discovery", "Unknown", "Search", "Platform metadata"].includes(entry.id)).length : 0;
+            const operations = layer === "tool" ? entries.filter(entry => ["Discovery", "Copilot", "Unknown", "Search", "Platform metadata"].includes(entry.id)).length : 0;
             const label = operations ? operations < entries.length ? "Services and operations" : operations === 1 ? "Operation" : "Operations"
                 : entries.length === 1 && entries[0].id !== "Multiple workloads" ? "Service" : "Services";
             const field = el("div", "recorded-category-field"), list = compact ? identityList(items) : el("ul", "service-label-list");
@@ -5162,7 +5162,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const workloads = workspaceState.analytics.filterOptions?.workloads || workspaceState.analytics.filterOptions?.services || [];
         replacePrivateChoices($("serviceFilter"), option("all", "All categories"), ...workloads.map((item) => option(typeof item === "string" ? item : item.id, serviceLabel(typeof item === "string" ? item : item.label))));
         replacePrivateChoices($("toolFilter"), option("all", "All tools"), ...(workspaceState.analytics.filterOptions?.tools || []).map(tool => option(tool, tool)));
-        const services = (workspaceState.analytics.filterOptions?.services || []).filter(value => !["Discovery", "Multiple workloads", "Unknown"].includes(value));
+        const services = (workspaceState.analytics.filterOptions?.services || []).filter(value => !["Discovery", "Copilot", "Multiple workloads", "Unknown"].includes(value));
         replacePrivateChoices($("serviceAssociationFilter"), option("all", "All services"), ...services.map(value => option(value, serviceLabel(value))));
         const chats = new Map((workspaceState.evidence.sessions || []).map(source => [source.sessionId, source.name || chatCopy.unnamed]));
         const chatLabels = new Map((workspaceState.evidence.sessions || []).map(source => [source.sessionId, chatStateCopy(source.chatState)?.label]));
@@ -5282,7 +5282,10 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const definitions = categories.used((workspaceState.analytics.workloadGroups || []).map((group) => group.label)), glossary = el("dl", "service-glossary");
         for (const entry of definitions) {
             const item = el("div", "glossary-entry");
-            item.append(serviceCue("dt", entry.id), el("dd", "", entry.id === "Unknown" ? categories.explainRows(workspaceState.analytics.rows, layer) || entry.description : entry.description));
+            const reading = ["Unknown", "Multiple workloads"].includes(entry.id)
+                ? categories.groupReading(entry.id, workspaceState.analytics.rows, layer) : null;
+            item.append(serviceCue("dt", entry.id), el("dd", "", reading
+                ? [reading.description, reading.nextStep].filter(Boolean).join(" ") || entry.description : entry.description));
             glossary.append(item);
         }
         $("serviceDefinitions").replaceChildren(el("h3", "", layer === "tool" ? "Activity categories" : "Service categories"), glossary);

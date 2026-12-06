@@ -209,14 +209,18 @@ test("v3 report copies share author/service wording while v2 rendering and store
     record.toolCalls[0].tool = "workiq-ask";
     record.toolCalls[0].requestArgs = { question: "An invented planning request." };
     record.toolCalls[0].requestedApiPath = null;
+    // A target-less Copilot question is Asked Copilot; an unrecognized path keeps the Unidentified service wording.
+    record.toolCalls.push({ ...structuredClone(record.toolCalls[0]), tool: "workiq-fetch", toolCallId: "invented-unrecognized-call",
+        startEventId: "invented-unrecognized-start", requestArgs: { entityUrls: ["/unrecognized/resource"] } });
     const before = structuredClone(record);
     const bundle = await buildSanitizedBundle([record], "a".repeat(64), { promptMode: "original", formats: ["html", "markdown", "json"] });
     const prompt = bundle.snapshot.records[0].prompts[0];
     assert.equal(prompt.activityState, "automatic");
     assert.equal(prompt.availabilityNote, "No new message was sent.");
     assert.deepEqual(prompt.authorship, automatic.authorship);
-    assert.equal(bundle.snapshot.categoryDefinition.version, 3);
+    assert.equal(bundle.snapshot.categoryDefinition.version, 4);
     assert.equal(bundle.snapshot.serviceCategories.find(entry => entry.id === "Unknown").label, "Unidentified service");
+    assert.equal(bundle.snapshot.serviceCategories.find(entry => entry.id === "Copilot").label, "Asked Copilot");
     for (const output of [bundle.previewHtml, bundle.files["product-report.md"]]) {
         assert.match(output, /Agent prompt \(automatic continuation\)/);
         assert.match(output, /Work continued without a new message/);

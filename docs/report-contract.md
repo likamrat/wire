@@ -137,12 +137,20 @@ population and once under each service; shares may exceed 100% in total.
 Missing service detail and discovery/not-applicable are separate. Known and
 missing-detail sets can overlap; preparation is disjoint.
 
-Activity-category v3 remains an exclusive grouping. Discovery/schema inspection
+Activity-category v4 remains an exclusive grouping. Discovery/schema inspection
 is preparation, not execution of the described operation. The supported shared
 file path belongs to Files without disclosing its opaque token. Returned
 entries use their own qualified path or the explicit single-target fallback,
 not every batch target. Category grouping and service involvement have
 different definitions and must not be substituted for one another.
+
+Category v4 adds **Asked Copilot**: a `workiq-ask` call with no recorded
+target. It names what the call is, not a service; Copilot doesn't report the
+apps it reads, so its service involvement stays missing. A Copilot question
+with a recorded path keeps that path's category, and returned API entries never
+take this category. New report facts containing it use technical pattern v6.
+Older reports keep **Unidentified service** for those calls, and comparisons
+treat the two pattern definitions as different.
 
 New report facts containing the Exchange ID conversion path use technical
 pattern v4 and require a compatible reader. Its normalized operation identifies

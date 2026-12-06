@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createDimensionalCharts } from "../../lib/dimensional-charts.mjs";
 import { serviceCategories } from "../../lib/service-categories.mjs";
-import { dimensionalColumnStyles } from "../../web/dimensional-charts-styles.mjs";
+import { dimensionalColumnStyles, dimensionalChartStyles } from "../../web/dimensional-charts-styles.mjs";
 import { tokens } from "../../web/tokens.mjs";
 import { contrast, hue, pairwise } from "../support/color-measurements.mjs";
 
@@ -36,7 +36,9 @@ test("every classifier category and Other owns a distinct non-red service palett
             for (const background of backgrounds) assert.ok(contrast(entry[theme].label, background) >= 4.5, `${id} ${theme} label on ${background}`);
             if (theme === "light") assert.ok(contrast(entry.light.label, "#ffffff") >= 4.5, `${id} on native report paper`);
             for (const [face, color] of Object.entries(entry[theme])) {
-                assert.ok(dimensionalColumnStyles.includes(`--chart-${entry.token}-${face}:${color};`));
+                // Asked Copilot postdates frozen report styles, so only the screen paints it.
+                assert.equal(dimensionalColumnStyles.includes(`--chart-${entry.token}-${face}:${color};`), id !== "Copilot");
+                assert.ok(dimensionalChartStyles.includes(`--chart-${entry.token}-${face}:${color};`));
             }
             assert.ok(!Object.values(charts.outcomeTones).includes(entry.token));
         }

@@ -52,7 +52,7 @@ export const uxIconSources = Object.freeze({
 export const serviceIconSources = Object.freeze({
     Mail: "mail", Calendar: "calendar", Files: "folder", Teams: "users-round",
     People: "user-round", Tasks: "list-todo", Notes: "notebook", Directory: "network",
-    Search: "search", Discovery: "book-open", "Multiple workloads": "grid-2x2", "Platform metadata": "code-xml",
+    Search: "search", Discovery: "book-open", Copilot: "message-circle", "Multiple workloads": "grid-2x2", "Platform metadata": "code-xml",
     Unknown: "circle-question-mark", "group:other": "layout-grid",
 });
 

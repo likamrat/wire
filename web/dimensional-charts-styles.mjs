@@ -2,7 +2,10 @@ import { createDimensionalCharts } from "../lib/dimensional-charts.mjs";
 
 const faces = ["top", "mid", "base", "side", "cap", "label"];
 const servicePalette = createDimensionalCharts().servicePalette;
-const services = theme => Object.fromEntries(Object.values(servicePalette).map(entry => [
+// Saved reports embed these tokens; a tone added after reports froze their styles is painted on screen only.
+const SCREEN_ONLY = new Set(["service-copilot"]);
+const reportTones = Object.values(servicePalette).filter(entry => !SCREEN_ONLY.has(entry.token));
+const services = (theme, entries = reportTones) => Object.fromEntries(entries.map(entry => [
     entry.token, faces.map(face => entry[theme][face]),
 ]));
 const light = {
@@ -24,6 +27,14 @@ const dark = {
     ...services("dark"),
 };
 const tokens = palette => Object.entries(palette).map(([tone, colors]) => colors.map((color, index) => `--chart-${tone}-${faces[index]}:${color};`).join("")).join("");
+const screenOnly = Object.values(servicePalette).filter(entry => SCREEN_ONLY.has(entry.token));
+const screenOnlyStyles = `
+:root {${tokens(services("light", screenOnly))}}
+@media(prefers-color-scheme:dark) {:root:not([data-evidence-theme]) {${tokens(services("dark", screenOnly))}}}
+:root[data-evidence-theme=light] {${tokens(services("light", screenOnly))}}
+:root[data-evidence-theme=dark] {${tokens(services("dark", screenOnly))}}
+${screenOnly.map(({ token }) => `.dimensional-tone-${token} {${faces.map(face => `--column-${face}:var(--chart-${token}-${face});`).join("")}--chart-mark-high:var(--column-label);--chart-mark-low:color-mix(in srgb,var(--column-label) var(--chart-fade-strength,82%),var(--paper));color:var(--column-mid)}`).join("\n")}
+`;
 export const dimensionalColumnStyles = `
 :root {${tokens(light)}}
 @media(prefers-color-scheme:dark) {:root:not([data-evidence-theme]) {${tokens(dark)}}}
@@ -46,6 +57,7 @@ export const dimensionalChartStyles = `
 .timeline-window>p{flex-basis:100%;margin:0;font-size:var(--type-small);line-height:var(--leading-ui)}
 .timeline-window>button[aria-disabled=true]{color:var(--muted);cursor:default}
 ${dimensionalColumnStyles}
+${screenOnlyStyles}
 .flat-comparison {display:grid;gap:12px;min-width:0;container-type:inline-size}
 .flat-comparison-row {min-width:0}
 .flat-comparison-action {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,max-content);gap:8px 16px;align-items:center;min-height:44px;width:100%;padding:8px 0;border:0;border-radius:var(--radius-small);background:transparent;text-decoration:none;font-size:var(--type-small);color:var(--ink);text-align:start;scroll-margin-block:calc(var(--app-header-height,76px) + 16px) 16px}

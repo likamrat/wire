@@ -37,14 +37,15 @@ test("shared driveItem classification preserves only the exact public path and n
         assert.equal(isSharedDriveItemPath(path), false, path);
         assert.equal(classifyWorkload(path), "Unknown", path);
     }
-    assert.equal(classifyWorkload(null, "workiq-ask"), "Unknown");
+    assert.equal(classifyWorkload(null, "workiq-ask"), "Copilot");
+    assert.equal(classifyWorkload("/unclassified", "workiq-ask"), "Unknown", "a recorded ask target keeps its own classification");
     assert.equal(classifyWorkload(null, "workiq-retrieve"), "Search");
 });
 
 test("service identification changes neither units nor results and leaves nonexecuting discovery separate", () => {
     const record = serviceEvidenceFixture(), before = structuredClone(record);
     const tools = buildActivityAnalytics([record]);
-    assert.deepEqual(tools.rows.map(row => row.workload), ["Unknown", "Files", "Files", "Unknown", "Unknown", "Discovery"]);
+    assert.deepEqual(tools.rows.map(row => row.workload), ["Copilot", "Files", "Files", "Unknown", "Unknown", "Discovery"]);
     assert.deepEqual(tools.rows.map(row => row.toolCallId), record.toolCalls.map(call => call.toolCallId));
     assert.deepEqual([tools.totals.count, tools.totals.success, tools.totals.failure, tools.totals.unknown], [6, 4, 1, 1]);
     const api = buildActivityAnalytics([record], { layer: "reported-api" });
@@ -105,8 +106,8 @@ test("new reports freeze Files recognition and v3 patterns; v2 comparisons withh
     const before = structuredClone(record);
     const bundle = await buildSanitizedBundle([record], "d".repeat(64), { promptMode: "none", formats: ["json", "html", "markdown", "pdf"] });
     const facts = bundle.snapshot.evaluationFacts;
-    assert.equal(bundle.snapshot.categoryDefinition.version, 3);
-    assert.equal(facts.patterns.every(entry => entry.pattern.version === 3), true);
+    assert.equal(bundle.snapshot.categoryDefinition.version, 4);
+    assert.equal(facts.patterns.every(entry => entry.pattern.version === 6), true);
     assert.equal(facts.patterns.filter(entry => entry.pattern.display.workload === "Files").reduce((sum, entry) => sum + entry.memberRefs.length, 0), 4);
     for (const content of [bundle.files["product-report.html"], bundle.files["product-report.md"], bundle.files["product-report.json"]]) {
         assert.doesNotMatch(content, /INVENTED-PRIVATE|ANOTHER-INVENTED|INVENTED-SCHEMA/);
@@ -148,6 +149,7 @@ test("new reports freeze Files recognition and v3 patterns; v2 comparisons withh
             endpoint.pathTemplate = "/{id}/{id}/{id}";
             if (pattern.display.workload === "Files") pattern.display.workload = "Unknown";
         }
+        if (pattern.display.workload === "Copilot") pattern.display.workload = "Unknown";
         pattern.version = 2; pattern.normalizer = "wire-safe-technical-pattern-v2";
         const { version, normalizer, key, ...structural } = pattern;
         pattern.key = createHash("sha256").update(JSON.stringify(structural)).digest("hex");
@@ -156,7 +158,7 @@ test("new reports freeze Files recognition and v3 patterns; v2 comparisons withh
     const older = adaptEvaluationReport(freezeEvaluationFacts(olderFacts), metadata("older", "a"));
     const newer = adaptEvaluationReport(facts, metadata("newer", "b"));
     const oldBytes = JSON.stringify(older), newBytes = JSON.stringify(newer);
-    assert.deepEqual([older.patternVersion, newer.patternVersion], [3, 4]);
+    assert.deepEqual([older.patternVersion, newer.patternVersion], [3, 7]);
     const comparison = compareFrozenReportFacts(older, newer);
     assert.equal(comparison.reason, "pattern-definition-changed");
     assert.equal(comparison.toolComparison, null);
