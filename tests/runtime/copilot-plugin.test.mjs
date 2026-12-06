@@ -412,7 +412,10 @@ test("WIRE's tool results put the chart in the reply, name a donut's Other slice
     assert.match(byService.chart, /field_display_names .*the category field as "Service", the value field as "Work IQ tool calls" and the result field as "Result"/, "axes and legends read as words");
     assert.match(byService.chart, /chartProperties\.showValueLabels to true/, "few bars print their numbers");
     assert.ok(byService.chart.includes('"colors":{"Succeeded":"#1a7f37","Failed":"#cf222e"'), "outcomes keep fixed colours: Succeeded green, Failed red");
-    assert.match(byService.chart, /time zone as "Pacific Time", never "America\/Los_Angeles"/);
+    assert.match(byService.chart, /time zone as "Los Angeles time", as WIRE's screens do: never "America\/Los_Angeles"/);
+    const { timeZoneName } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+    assert.deepEqual(["America/Los_Angeles", "America/Argentina/Buenos_Aires", "UTC", "Etc/GMT+5"].map(timeZoneName),
+        ["Los Angeles time", "Buenos Aires time", "UTC", "Etc/GMT+5"], "time zones read as WIRE's screens name them");
     assert.match(query.chart, /slices.*: workiq-retrieve 65% \(13\); workiq-fetch 20% \(4\); workiq-search_paths 10% \(2\); Other 5% \(1\), holding workiq-fetch_blob\./,
         "the smallest tool goes into Other, counted by the plugin rather than the model");
     const services = guide("wire_query", {}, { period: { from: "2026-12-01", to: "2026-12-06", timeZone: "UTC" }, groupBy: "workload", totals: { calls: 20 },

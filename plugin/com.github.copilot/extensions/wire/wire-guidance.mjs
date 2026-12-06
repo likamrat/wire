@@ -228,15 +228,18 @@ const shareOf = (calls, total) => Math.round(calls / total * 1000) / 10;
 
 // What a chart shows the user, decided here so it reads like WIRE: field names and the time zone in plain words,
 // category bars in the order the title ranks them, and long labels laid out so they are never cut off.
-const plainZone = timeZone => {
-    try { return new Intl.DateTimeFormat("en-US", { timeZone, timeZoneName: "longGeneric" }).formatToParts(new Date()).find(part => part.type === "timeZoneName")?.value ?? timeZone; }
-    catch { return timeZone; }
-};
+// WIRE's own rule (timeZoneName in WIRE's lib/time.mjs), repeated here because the plugin can't import WIRE's files:
+// the zone's city plus " time" ("Los Angeles time"), UTC as UTC and fixed-offset Etc/ zones by their ID; never an abbreviation.
+export function timeZoneName(timeZone) {
+    let name;
+    try { name = new Intl.DateTimeFormat("en", { timeZone }).resolvedOptions().timeZone; } catch { return timeZone; }
+    return name === "UTC" ? "UTC" : name.startsWith("Etc/") ? name : `${name.split("/").at(-1).replaceAll("_", " ")} time`;
+}
 function readable(result, { category, measure }) {
     const zone = result.period?.timeZone ?? result.timeZone ?? result.a?.period?.timeZone;
     return `Keep short data fields and show words through field_display_names (a top-level field, beside chart_spec): the category field as "${category}", the value field as "${measure}" `
         + `and the result field as "Result", so no axis or legend reads label, group, calls, failed or result; an encoding's title overrides one channel, null hides it. `
-        + (zone ? `Name the time zone as "${plainZone(zone)}", never "${zone}". ` : "");
+        + (zone && timeZoneName(zone) !== zone ? `Name the time zone as "${timeZoneName(zone)}", as WIRE's screens do: never "${zone}" or an abbreviation. ` : "");
 }
 // Numbers printed on the bars while there are few enough to read.
 const valueLabels = bars => bars <= 10 ? "Set chartProperties.showValueLabels to true. " : "";

@@ -4,7 +4,7 @@ A report the agent writes in the conversation, structured so another agent or a 
 
 ## Shape
 
-1. A title line and two or three sentences: what was examined, the period, the time zone.
+1. A title line and two or three sentences: what was examined, the period, the time zone by name and ID ("Los Angeles time (America/Los_Angeles)").
 2. One short Markdown section per finding, for people.
 3. One fenced block with the language `json` holding the findings in the schema below, for agents: one entry per finding, each with its tool, recorded error word for word, counts and `suggestedAction.type`. It's the last thing in the report, and it's valid JSON.
 

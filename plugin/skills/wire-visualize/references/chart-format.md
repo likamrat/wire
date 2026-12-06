@@ -20,7 +20,7 @@ Write one fenced block with the language `chart` containing one JSON object. The
   "chart_spec": {
     "chartType": "Stacked Bar Chart",
     "title": "Calendar led: 76.5% (26 of 34) of Work IQ tool calls",
-    "subtitle": "Work IQ tool calls by service, Nov 23–29, Pacific Time",
+    "subtitle": "Work IQ tool calls by service, Nov 23–29, Los Angeles time",
     "encodings": {
       "y": { "field": "service", "sortBy": "[\"Calendar\",\"Multiple workloads\",\"Unknown\"]" },
       "x": { "field": "calls" },
@@ -40,5 +40,5 @@ Write one fenced block with the language `chart` containing one JSON object. The
 - **Fixed colours:** a field whose values have a meaning declares `colors` (and `sortOrder`) in `semantic_types`, as `result` does above. Outcomes always use those colours; each keeps at least 3:1 contrast on the light and the dark background.
 - **Numbers on bars:** `chartProperties.showValueLabels: true` on bar charts with up to 10 bars.
 - `semantic_types`: use the most specific of Date, DateTime, Year, Quarter, Month, YearMonth, Amount, Price, Quantity, Count, Percentage, PercentageChange, Profit, Rank, Score, Region, Category, Name, Status.
-- `title` states the finding, percentage first. `subtitle` names the measure, unit, period and time zone in plain words ("Pacific Time").
+- `title` states the finding, percentage first. `subtitle` names the measure, unit, period and time zone as WIRE's screens name it ("Los Angeles time"), never an abbreviation.
 - Don't set a theme. Don't repeat the rows as a table.
