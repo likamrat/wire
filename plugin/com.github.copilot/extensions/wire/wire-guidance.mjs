@@ -330,7 +330,9 @@ export function guide(tool, input, result) {
 // word, or the code with a plain note that no message was recorded, never a bare null.
 function recordedOf(group) {
     const parts = [group.code && `code ${group.code}`, group.httpStatus && `HTTP ${group.httpStatus}`, group.signal && `signal ${group.signal}`].filter(Boolean);
-    return { ...group, recorded: group.message ?? `${parts.length ? `${parts.join(", ")}; ` : ""}no message recorded` };
+    // A status found only inside the message text is labelled as read from it, never presented as WIRE's recorded httpStatus.
+    const inMessage = group.httpStatus == null ? Number(/\bHTTP (\d{3})\b/.exec(group.message ?? "")?.[1]) || null : null;
+    return { ...group, recorded: group.message ?? `${parts.length ? `${parts.join(", ")}; ` : ""}no message recorded`, ...(inMessage && { statusInMessage: inMessage }) };
 }
 
 // Success rates written once, percentage first, so the answer quotes them instead of composing "13 of 19 (68.4%)".
