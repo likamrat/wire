@@ -6,7 +6,9 @@ A report the agent writes in the conversation, structured so another agent or a 
 
 1. A title line and two or three sentences: what was examined, the period, the time zone.
 2. One short Markdown section per finding, for people.
-3. One fenced block with the language `json` holding the findings in the schema below, for agents. It's the last thing in the report, and it's valid JSON.
+3. One fenced block with the language `json` holding the findings in the schema below, for agents: one entry per finding, each with its tool, recorded error word for word, counts and `suggestedAction.type`. It's the last thing in the report, and it's valid JSON.
+
+Write the report as ordinary Markdown in your reply, not inside another code block, so the `json` block stays its own block. Just before the report, say in one line that it lives in this chat only and nothing was saved in WIRE.
 
 ## Schema (`wire.engineering-report` version 1)
 

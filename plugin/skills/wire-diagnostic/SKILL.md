@@ -57,6 +57,8 @@ If you found something countable that WIRE doesn't show, such as a time cluster,
 
 Present with `wire-visualize`: percentage first, then the count in parentheses. Failures across a period always include a chart: draw the result's `chart` exactly when it has one. Each call's `evidenceUrl` holds the `/request?record=…` view for the WIRE canvas.
 
+**A report to act on:** when the user asks for a report of failures for filing bugs, tickets or evals, also load `wire-reports` and write it in its engineering-report format, ending with the `json` block.
+
 **Hidden activity:** when a result carries `hidden`, its counts cover visible activity only. Say so, without saying how much or when, never describe a hidden interaction, and never suggest restoring it. `interaction_hidden` means the user hid that card: say only that it's hidden.
 
 **Every answer** (details in [answer-patterns.md](../wire-visualize/references/answer-patterns.md)):

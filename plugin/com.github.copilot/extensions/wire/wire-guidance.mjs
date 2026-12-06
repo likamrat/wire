@@ -131,8 +131,21 @@ const guides = {
     },
 
     wire_collection_status(input, result) {
-        const last = result.status?.lastNewDataAt?.slice(0, 10);
-        return { suggestions: take([DAY.test(last ?? "") && `Which Work IQ tools did I use most from ${label(shift(last, -6))} to ${label(last)}, and how well did each work?`]) };
+        const status = result.status ?? {};
+        const last = status.lastNewDataAt?.slice(0, 10);
+        const check = status.lastCheck, coverage = check?.coverage, failure = status.lastFailure;
+        const n = value => Number.isFinite(value) ? value.toLocaleString("en-US") : null;
+        const parts = [
+            check?.outcome === "partial" && `WIRE's last saved check result is partial${coverage ? `: of the ${n(coverage.eligible)} chats it checks, ${n(coverage.unavailable ?? 0)} couldn't be read and ${n(coverage.limited ?? 0)} were only partly read, so activity in them may be missing` : ""}.`,
+            check?.outcome === "complete" && "WIRE's last saved check result is complete.",
+            failure?.code && `Its last failure was ${failure.code}${failure.stage ? ` (${failure.stage})` : ""}${failure.nextCompletedAt
+                ? "; a check completed after it, which shows collection carried on, not that the check read everything or that nothing was missed."
+                : "; no check has completed since."}`,
+        ].filter(Boolean);
+        return {
+            ...(parts.length && { reading: { interpretation: parts.join(" "), alternatives: [] } }),
+            suggestions: take([DAY.test(last ?? "") && `Which Work IQ tools did I use most from ${label(shift(last, -6))} to ${label(last)}, and how well did each work?`]),
+        };
     },
 };
 
@@ -172,10 +185,26 @@ export async function toolResult(tool, input, run) {
 // The chart every answer built on this result must include, decided from the result's shape so it reads the
 // right way round: time runs oldest to newest left to right, rankings put the largest first, stacks only split
 // calls that add up to the bar, and rates sit on a 0–100 scale. Null when one number or one interaction says it all.
-const REQUIRED = "Required: include this chart in the chat as one fenced block with the language `chart` holding one JSON object "
+const REQUIRED = "Required: include this chart in your reply to the user, the message with your answer, written before you end the turn or call any completion tool "
+    + "(a completion summary or the WIRE panel never replaces it), as one fenced block with the language `chart` holding one JSON object "
     + "{ \"data\": { \"values\": [rows] }, \"semantic_types\": { field: type }, \"chart_spec\": { \"chartType\", \"title\", \"subtitle\", \"encodings\" } } "
-    + "(no other chart format; details in wire-visualize's chart-format reference). In a chat that can't draw charts, a Markdown table of the same rows.";
+    + "(no other chart format; details in wire-visualize's chart-format reference). In a chat that can't draw charts, a Markdown table of the same rows. "
+    + "Mention a chart only when that block is in your reply.";
 const RESULT_COLORS = "color = result: Succeeded (succeeded), then Failed (failed), then each other outcome that isn't 0 (noResultRecorded as No result, partial, transport), so every bar adds up to its calls";
+const shareOf = (calls, total) => Math.round(calls / total * 1000) / 10;
+
+// A donut's slices, decided here so the model never adds groups up itself: the three largest groups and any other
+// group of the five largest with at least 10% of calls keep their own slice; the rest share one Other slice, last.
+function donutSlices(groups, other, total) {
+    const ranked = [...groups].sort((a, b) => b.calls - a.calls);
+    const kept = ranked.filter((group, index) => index < 3 || (index < 5 && shareOf(group.calls, total) >= 10));
+    const rest = ranked.filter(group => !kept.includes(group));
+    const restCalls = rest.reduce((sum, group) => sum + group.calls, 0) + (other?.calls ?? 0);
+    const slice = (label, calls) => `${label} ${shareOf(calls, total)}% (${calls})`;
+    const slices = kept.map(group => slice(group.label, group.calls));
+    if (restCalls) slices.push(`${slice("Other", restCalls)}, holding ${[...rest.map(group => group.label), ...(other ? ["the tools WIRE already grouped as Other"] : [])].join(", ")}`);
+    return slices.join("; ");
+}
 const charts = {
     wire_query(input, result) {
         const groups = result.visibleOnly ? (result.groupBy === "workload" ? result.visibleOnly.byService : result.visibleOnly.byTool) : result.groups ?? [];
@@ -183,8 +212,10 @@ const charts = {
         if (!calls) return null;
         if (groups.length > 1) {
             const exclusive = (result.groupBy ?? "tool") === "tool";
+            const other = result.visibleOnly ? null : result.otherGroup;
             return `${REQUIRED} Stacked Bar Chart: x = each group's label, most calls on the left (Other last); y = Work IQ tool calls from zero; ${RESULT_COLORS}. `
-                + `If the user asked for each one's share of the whole, use a donut instead (Pie Chart, size = calls, color = label, innerRadius set)${exclusive ? "" : " only if they can't overlap; these groups can, so keep bars"}. `
+                + (exclusive ? `If the user asked for each one's share of the whole, use a donut instead (Pie Chart, size = calls, color = label, innerRadius set) with exactly these slices, largest first and Other last: ${donutSlices(groups, other, calls)}. Name Other's tools in the subtitle or bullets. `
+                    : "If the user asked for each one's share of the whole, keep bars: these groups can overlap, so they aren't parts of one whole. ")
                 + "If they asked how long calls take, use a Grouped Bar Chart of medianMs and p95Ms per group in milliseconds, slowest first. Success rates go in the title or bullets, percentage first.";
         }
         if (result.timeSeries?.points?.length > 1) {
@@ -197,7 +228,9 @@ const charts = {
             const many = result.series.length > 5;
             return `${REQUIRED} ${many ? "Stacked Bar Chart" : "Stacked Bar Chart, or a Line Chart when the user asked how each one moved"}: `
                 + "x = buckets[].label in the given order, oldest on the left, one position for every bucket including empty ones (0); "
-                + `y = failed for a question about failures, otherwise calls, from zero; color = series label, Other last. Keep the labels as given; they mark partial ${result.bucket}s. Name the unit (${result.countUnit}) and time zone in the subtitle.`;
+                + `y = failed for a question about failures, otherwise calls, from zero; color = series label, Other last. `
+                + "Keep every series given, including one with 0 in every bucket, so the chart shows which ones had none; say which those are. "
+                + `Keep the labels as given; they mark partial ${result.bucket}s. Name the unit (${result.countUnit}) and time zone in the subtitle.`;
         }
         const daily = result.visibleOnly?.daily ?? Object.values(result.measures ?? {}).find(measure => measure.daily?.length)?.daily;
         if (!daily?.length) return null;
