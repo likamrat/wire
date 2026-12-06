@@ -74,13 +74,15 @@ test("GitHub page themes select one legible README logo and matching responsive 
                             }
                         }
                     }
-                    const name = file === "README.md" ? "wire-evidence-flow" : "wire-runtime";
+                    const { name, ext, narrow } = file === "README.md"
+                        ? { name: "wire-architecture", ext: "svg", narrow: false }
+                        : { name: "wire-runtime", ext: "png", narrow: true };
                     const diagram = page.locator(`img[src*="${name}"]:visible`);
                     await expect(diagram).toHaveCount(1);
                     await expect.poll(() => diagram.evaluate(image => image.currentSrc && new URL(image.currentSrc).pathname))
-                        .toBe(`/docs/images/${name}${width < 768 ? "-narrow" : ""}${dark}.png`);
+                        .toBe(`/docs/images/${name}${narrow && width < 768 ? "-narrow" : ""}${dark}.${ext}`);
                     const href = await diagram.evaluate(image => image.closest("a").href);
-                    assert.equal(new URL(href).pathname, `/docs/images/${name}${dark}.png`);
+                    assert.equal(new URL(href).pathname, `/docs/images/${name}${dark}.${ext}`);
                     await expect.poll(() => diagram.evaluate(image => image.complete && image.naturalWidth > 0)).toBe(true);
                 }
             }

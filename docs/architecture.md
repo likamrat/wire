@@ -3,7 +3,7 @@
 WIRE reads recorded Work IQ activity from the **GitHub Copilot app** and the
 **GitHub Copilot CLI** on Windows and in WSL. It does not rerun those calls. Normal startup does not connect Microsoft 365 Chat
 or Cowork. The [README overview](../README.md#how-wire-fits) shows how that
-history becomes evidence for inspection and reports.
+history reaches WIRE and where the WIRE plugin fits.
 
 **Contents:** [Local runtime](#local-runtime) · [Evidence boundaries](#evidence-boundaries) ·
 [Diagram sources](#diagram-sources)
@@ -69,11 +69,13 @@ Source approval, withdrawal and uncertain operations follow
 
 ## Diagram sources
 
-The PNGs come from editable, self-contained HTML with inline SVG:
-[evidence flow](diagrams/wire-evidence-flow.html) and
-[local runtime](diagrams/wire-runtime.html). Each source includes light/dark
-and narrow layouts, bundled Asta Sans with its license, and capture instructions.
-Edit those sources and regenerate the PNGs together.
+The README overview is a pair of self-contained SVGs,
+[light](images/wire-architecture.svg) and [dark](images/wire-architecture-dark.svg).
+Each embeds Asta Sans with its license and the Lucide icons it uses, so edit
+both files together. The runtime PNGs come from editable, self-contained HTML
+with inline SVG: [local runtime](diagrams/wire-runtime.html). That source
+includes light/dark and narrow layouts, bundled Asta Sans with its license,
+and capture instructions. Edit it and regenerate the PNGs together.
 
 GitHub's theme-specific links select light or dark artwork using the page's
 theme, including a manual override of the OS preference. The nested picture

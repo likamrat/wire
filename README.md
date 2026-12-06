@@ -116,8 +116,8 @@ and [what you can ask the agent](docs/copilot-plugin.md#skills).
 ## How WIRE fits
 
 WIRE reads recorded Work IQ activity from the **GitHub Copilot app** and the
-**GitHub Copilot CLI** without rerunning their calls, then keeps local evidence
-for inspection and reports.
+**GitHub Copilot CLI** without rerunning their calls, then keeps a private copy
+on your computer for inspection and reports.
 
 ### Supported coding agent harnesses
 
@@ -127,20 +127,19 @@ for inspection and reports.
 - Claude Code (coming soon)
 - Codex (coming soon)
 
-<a href="docs/images/wire-evidence-flow-dark.png#gh-dark-mode-only">
-  <picture>
-    <source media="(max-width: 767px)" srcset="docs/images/wire-evidence-flow-narrow-dark.png">
-    <img src="docs/images/wire-evidence-flow-dark.png" alt="Data sources, the GitHub Copilot app and the GitHub Copilot CLI, call Work IQ and record the results. WIRE reads each approved source read-only into its local evidence store, which Analyze, Trends and Reports use." width="800">
-  </picture>
-</a>
-<a href="docs/images/wire-evidence-flow.png#gh-light-mode-only">
-  <picture>
-    <source media="(max-width: 767px)" srcset="docs/images/wire-evidence-flow-narrow.png">
-    <img src="docs/images/wire-evidence-flow.png" alt="Data sources, the GitHub Copilot app and the GitHub Copilot CLI, call Work IQ and record the results. WIRE reads each approved source read-only into its local evidence store, which Analyze, Trends and Reports use." width="800">
-  </picture>
-</a>
+<a href="docs/images/wire-architecture-dark.svg#gh-dark-mode-only"><img src="docs/images/wire-architecture-dark.svg" alt="The GitHub Copilot app and CLI call Work IQ and are WIRE's data sources. WIRE reads their history read-only and keeps your Work IQ activity for Analyze, Trends, Compare and Reports. The WIRE plugin in GitHub Copilot talks to WIRE over local HTTP. Everything stays on your computer, and Search uses no AI." width="950"></a>
+<a href="docs/images/wire-architecture.svg#gh-light-mode-only"><img src="docs/images/wire-architecture.svg" alt="The GitHub Copilot app and CLI call Work IQ and are WIRE's data sources. WIRE reads their history read-only and keeps your Work IQ activity for Analyze, Trends, Compare and Reports. The WIRE plugin in GitHub Copilot talks to WIRE over local HTTP. Everything stays on your computer, and Search uses no AI." width="950"></a>
 
-See [Architecture](docs/architecture.md) for the local runtime and storage boundaries.
+### What the plugin includes
+
+- **WIRE panel**: WIRE opens beside your chat in the GitHub Copilot app.
+- **WIRE agent**: answers questions with WIRE's own numbers, in the app or the CLI.
+- **Nine skills** for the agent: Analyze, Interaction, Diagnostic, Trends,
+  Compare, Search, Reports, Collection and Visualize.
+- **WIRE tools**: the agent and skills read your running WIRE over local HTTP.
+
+See [Use WIRE in GitHub Copilot](docs/copilot-plugin.md) for details, and
+[Architecture](docs/architecture.md) for the local runtime and storage boundaries.
 
 ## Trends
 
