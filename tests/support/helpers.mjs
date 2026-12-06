@@ -277,7 +277,11 @@ export function fixture(id = "test-scenario") {
 export async function privateFixture(t, records = [fixture()]) {
     const root = await mkdtemp(path.join(os.tmpdir(), "workiq-evidence-test-"));
     const context = { dataDir: path.join(root, "data"), sessionId: "test-session" };
-    t.after(async () => { await collectorFor(context)?.close(); await rm(root, { recursive: true, force: true }); });
+    // node:test runs after hooks in registration order and skips the rest once one throws. Tests start their
+    // server and browser after this store exists, so remove it only after their cleanup: a store removed under a
+    // running server is recreated by its next write, removal fails, and the server and browser stay open forever.
+    // A hook added while hooks run is appended, so this removal runs last.
+    t.after(() => { t.after(async () => { await collectorFor(context)?.close(); await rm(root, { recursive: true, force: true }); }); });
     await replaceEvidence(context, () => ({ records, importCoverage: { counts: { includedSessions: 1, includedProjects: 1 }, roster: [] } }));
     return { root, context };
 }
