@@ -84,8 +84,8 @@ export function renderAccountSettingsFixture(section = "connection") {
     const nonce = "account-presentation-fixture";
     const shell = shellBundle();
     let html = shell.html;
-    if (!html.includes('id="wireAccountEntry" hidden') || !html.includes('id="microsoftConnectionHost" hidden')) {
-        throw new Error("The actual renderer does not contain the account and connection hosts.");
+    if (!html.includes('id="wireAccountEntry" hidden')) {
+        throw new Error("The actual renderer does not contain the account host.");
     }
     html = html.slice(0, html.lastIndexOf(`<script nonce="${nonce}">`)) + "</body></html>";
     html = html.replace(/<link rel="icon"[^>]*>/, "");
@@ -111,8 +111,8 @@ if ($("wireFeedback")) {
     $("wireFeedback").prepend(ux.icon("navigation-feedback"));
 }
 $("navigationToggle").replaceChildren(ux.icon("menu"));
-const accountSlot = $("wireAccountEntry"), connectionSlot = $("microsoftConnectionHost");
-if (!accountSlot || !connectionSlot) throw new Error("The shell's account and connection hosts are required.");
+const accountSlot = $("wireAccountEntry");
+if (!accountSlot) throw new Error("The shell's account host is required.");
 mountNavigation(ux);
 (${shell.theme})(evidenceTheme, ux);
 evidenceTheme.setPreference("light");
@@ -127,7 +127,7 @@ fixtureCollection.receive({configVersion: 1, connected: true, config: {
 }}, fixtureApi.publicationToken());
 fixtureCollection.setSection(section);
 (${shell.selects})(ux);
-window.fixturePresentation = (${mountAccountSettingsPresentation.toString()})({api: fixtureApi, ux, accountSlot, connectionSlot});
+window.fixturePresentation = (${mountAccountSettingsPresentation.toString()})({api: fixtureApi, ux, accountSlot});
 window.fixtureReceive = snapshot => {
     fixtureApi.setScenario(snapshot.lifecycle?.wire ?? "signed-in", snapshot.lifecycle?.collection ?? "enabled");
     if (!fixtureApi.accessState().readable) fixturePresentation.withdrawAccess();

@@ -217,7 +217,6 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
         const selectedFilters={...filters}, revision=data.revision;
         const clearMissing = selectedFilters.service === "missing";
         dialogBody.append(el("p","",`${time.formatCivilRange(priorStart,priorEnd,data.timeContext)} compared with ${time.formatCivilRange(from,to,data.timeContext)}`));
-        if (getContext().hasMicrosoftSource) dialogBody.append(el("p","muted","This comparison includes GitHub Copilot calls only."));
         if (clearMissing) dialogBody.append(el("p","muted","The Missing service detail filter does not carry over."));
         const actions=el("div","trends-dialog-actions");
         actions.append(button("Cancel",()=>dialog.close()),directionButton("Open comparison",()=>{

@@ -8,13 +8,6 @@ import { createFilterState } from "./client.mjs";
 const filters = createFilterState(createRecordedResults(), createPromptAuthorship());
 const scope = createAnalyzeScope(createRecordedResults(), createPromptAuthorship(), value => value, filters.sourceLabel);
 
-test("native group refinement remains in accepted captions and the active filter count", () => {
-    const value = scope.describe({ applied: { layer: "tool", filters: { scope: "history", sources: ["microsoft-365-cowork"] } },
-        acceptedRoute: { nativeGroupLabel: "Unknown" }, snapshot: { scenarios: [], sessions: [] }, analytics: {}, period: "All dates" });
-    assert.equal(value.activeCount, 2);
-    assert.equal(value.restrictionText, "Source: Cowork; Microsoft group: Unknown");
-});
-
 test("source captions share one accepted selection across ordinary and paired scopes", () => {
     for (const { id, label } of filters.sources) {
         const options = { layer: "tool", filters: { scope: "history", sources: [id] } };

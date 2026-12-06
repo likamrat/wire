@@ -86,41 +86,9 @@ export function createReportDraft({ contextSelector } = {}) {
     let basis, authorityBasis;
     let options = { promptMode: "masked", formats: ["html"], manualTerms: [], overrides: [] };
     let context, contextVersion = 0, contextStatus;
-    let nativeView, nativePicks;
-    const ref = value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
-    const validNativeView = (view, revision) => view?.status === "bounded" && Number.isSafeInteger(revision) && revision >= 0
-        && revision === view.revision && ref(view.viewId) && ref(view.allViewId) && view.viewId !== view.allViewId
-        && ref(view.sourceRevision) && view.definitions && Object.getPrototypeOf(view.definitions) === Object.prototype
-        && Object.values(view.definitions).every(value => typeof value === "string") && view.readback?.current
-        && view.aggregates?.complete === true && Number.isSafeInteger(view.aggregates.conversations) && view.aggregates.conversations >= 0;
-    const nativeBasis = (view, revision, intent) => JSON.stringify([
-        revision, view?.status, view?.revision, view?.sourceRevision, view?.definitions, view?.readback?.current, intent,
-    ]);
-    function clearNativeView() {
-        if (!nativeView) return;
-        nativeView = undefined;
-        version++;
-    }
-    function rejectNativeView() {
-        if (!nativeView || nativeView.invalid) return;
-        nativeView.invalid = true;
-        version++;
-    }
     const basisKeys = ["sourceRevision", "membershipRevision", "consentRevision", "overrideRevision", "deletionEpoch"];
     const authorityKeys = ["consentRevision", "overrideRevision", "deletionEpoch"];
     const differentBasis = (a, b, keys = basisKeys) => a && b && keys.some(key => a[key] !== b[key]);
-    function nativeSelection(view, revision, owner) {
-        if (nativePicks && !nativePicks.invalid && (owner !== nativePicks.owner
-            || nativeBasis(view, revision) !== nativePicks.basis)) {
-            nativePicks.invalid = true;
-            rejectNativeView();
-            version++;
-        }
-        const ready = !withdrawn && Boolean(nativePicks) && !nativePicks.invalid;
-        return { hasSelection: Boolean(nativePicks), ready,
-            items: ready ? structuredClone([...nativePicks.items.values()]) : [],
-            ...(ready ? { view: structuredClone(nativePicks.view) } : {}) };
-    }
     function clearContext({ authority = false, writing = false } = {}) {
         if (!context) return false;
         contextVersion++;
@@ -152,7 +120,7 @@ export function createReportDraft({ contextSelector } = {}) {
     }
     return {
         options: () => structuredClone(options),
-        hasUnsavedChoices: (initialFormats = ["html"]) => Boolean(nativePicks || options.title || options.resultText || options.reportFocus || options.reportNotes?.length
+        hasUnsavedChoices: (initialFormats = ["html"]) => Boolean(options.title || options.resultText || options.reportFocus || options.reportNotes?.length
             || options.usageOptions && (!options.usageOptions.tokens || options.usageOptions.rows || options.usageOptions.question)
             || options.recordedContext || options.manualTerms.length || options.overrides.length || options.promptMode !== "masked"
             || options.formats.length !== initialFormats.length || initialFormats.some(format => !options.formats.includes(format))),
@@ -163,59 +131,10 @@ export function createReportDraft({ contextSelector } = {}) {
         contextRevision: () => context?.revision,
         contextCurrent: token => Boolean(!withdrawn && context && !context.invalid && token === contextVersion),
         clearContext,
-        clearNativeView, rejectNativeView,
-        nativeSelection,
-        clearNativeSelection() { nativePicks = undefined; clearNativeView(); version++; },
-        selectNative(view, id, checked, owner) {
-            if (withdrawn || !owner || typeof checked !== "boolean") throw new TypeError("Current access is required to change Microsoft selection.");
-            if (!checked) {
-                if (nativePicks?.owner !== owner || !nativePicks.items.delete(id)) return;
-                if (!nativePicks.items.size) nativePicks = undefined;
-            } else {
-                const item = view?.page?.items?.find(item => item.id === id);
-                if (!validNativeView(view, view?.revision) || !ref(view.selectionRef) || !ref(id) || !item
-                    || !["microsoft-365-chat", "microsoft-365-cowork"].includes(item.sourceId)) {
-                    throw new TypeError("Select a conversation exposed by the current Microsoft page.");
-                }
-                if (nativePicks && (!nativeSelection(view, view.revision, owner).ready || nativePicks.view.selectionRef !== view.selectionRef)) {
-                    throw new TypeError("Clear the Microsoft selection before choosing conversations from a different view.");
-                }
-                if (!nativePicks) nativePicks = { owner, basis: nativeBasis(view, view.revision), invalid: false,
-                    view: structuredClone({ status: view.status, revision: view.revision, sourceRevision: view.sourceRevision,
-                        viewId: view.viewId, allViewId: view.allViewId, selectionRef: view.selectionRef,
-                        definitions: view.definitions, readback: view.readback, aggregates: view.aggregates }), items: new Map() };
-                nativePicks.items.set(id, structuredClone(item));
-            }
-            clearNativeView();
-            version++;
-        },
-        bindNativeView(view, scope, intent) {
-            clearNativeView();
-            if (withdrawn || !validNativeView(view, scope?.revision) || !["all", "current", "selected"].includes(scope.kind)
-                || scope.kind !== "all" && (!Array.isArray(scope.scenarioIds)
-                    || scope.scenarioIds.some(id => typeof id !== "string") || new Set(scope.scenarioIds).size !== scope.scenarioIds.length)
-                || scope.kind === "all" && scope.scenarioIds !== undefined
-                || scope.kind === "selected" && (!nativePicks || nativePicks.invalid || view.viewId !== nativePicks.view.viewId
-                    || nativeBasis(view, scope.revision) !== nativePicks.basis
-                    || [...nativePicks.items.keys()].some(id => !scope.scenarioIds.includes(id)))) {
-                throw new TypeError("Read a current Microsoft view before choosing this report scope.");
-            }
-            nativeView = { kind: scope.kind, basis: nativeBasis(view, scope.revision, intent), invalid: false,
-                conversationCount: scope.kind === "selected" ? nativePicks.items.size : scope.kind === "current" ? view.aggregates.conversations : null,
-                request: { nativeViewId: scope.kind === "all" ? view.allViewId : view.viewId, selection: structuredClone(scope) } };
-            version++;
-        },
-        nativeView(view, revision, intent) {
-            if (nativeView && !nativeView.invalid && nativeBasis(view, revision, intent) !== nativeView.basis) rejectNativeView();
-            const ready = !withdrawn && Boolean(nativeView) && !nativeView.invalid;
-            return { ready, kind: nativeView?.kind ?? null, conversationCount: ready ? nativeView.conversationCount : null,
-                ...(ready ? { request: structuredClone(nativeView.request) } : {}) };
-        },
         withdrawAccess() {
             if (withdrawn) return;
             withdrawn = true; version++; contextVersion++;
             selection = ""; basis = authorityBasis = context = contextStatus = undefined;
-            nativeView = nativePicks = undefined;
             options = { promptMode: options.promptMode, formats: [...options.formats], manualTerms: [], overrides: [],
                 ...(options.timeContext ? { timeContext: structuredClone(options.timeContext) } : {}),
                 ...(options.recordedContext === undefined ? {} : { recordedContext: options.recordedContext }) };
@@ -223,16 +142,13 @@ export function createReportDraft({ contextSelector } = {}) {
         resumeAccess() { if (withdrawn) { withdrawn = false; version++; contextVersion++; } },
         bindContext(preview) {
             if (withdrawn) return false;
-            const native = preview.snapshot?.nativeEvidence;
-            if (!preview.snapshot?.recordedContext && !native && !preview.snapshot?.resultText) { context = undefined; contextVersion++; return true; }
+            if (!preview.snapshot?.recordedContext && !preview.snapshot?.resultText) { context = undefined; contextVersion++; return true; }
             const next = { revision: preview.revision, basis: preview.snapshot.evaluationFacts?.basis
-                ?? native?.githubEvaluationFacts?.basis ?? preview.snapshot.periodComparison?.periods.baseline.facts.basis };
+                ?? preview.snapshot.periodComparison?.periods.baseline.facts.basis };
             const collected = preview.collectedSourceFrozen === true;
-            const stableSource = Boolean((native || collected)
-                && (!native || contextStatus?.preserveNativeSource)
-                && (!collected || contextStatus?.preserveCollectedSource));
+            const stableSource = Boolean(collected && contextStatus?.preserveCollectedSource);
             const keys = stableSource ? authorityKeys : basisKeys;
-            if (!Number.isSafeInteger(next.revision) || !native && !next.basis
+            if (!Number.isSafeInteger(next.revision) || !next.basis
                 || contextStatus && (!stableSource && next.revision < contextStatus.revision
                     || next.revision === contextStatus.revision && (contextStatus.pending || differentBasis(next.basis, contextStatus.basis))
                     || contextStatus.pending || contextStatus.basis && next.basis && keys.some(key => next.basis[key] < contextStatus.basis[key]))) return false;
@@ -247,12 +163,10 @@ export function createReportDraft({ contextSelector } = {}) {
                     promptKeys.get(copy.key).push(key);
                 }
             }
-            context = { ...structuredClone(next), native: Boolean(native), collected, promptKeys,
-                contextKeys: new Set([...(preview.snapshot.recordedContext?.entries ?? []),
-                    ...(native?.disclosure.copies ?? []).filter(entry => entry.purpose === "context")].map(entry => entry.key)),
+            context = { ...structuredClone(next), collected, promptKeys,
+                contextKeys: new Set((preview.snapshot.recordedContext?.entries ?? []).map(entry => entry.key)),
                 copyKeys: new Set([
                 ...(preview.snapshot.recordedContext?.entries ?? []).filter(entry => entry.kind === "response").map(entry => entry.key),
-                ...(native?.disclosure.copies ?? []).filter(entry => entry.purpose === "context").map(entry => entry.key),
                 ...(preview.snapshot.resultText?.copies ?? []).map(entry => entry.key),
             ]), invalid: false };
             const aliases = new Map([...promptKeys].flatMap(([key, ordinary]) => ordinary.map(alias => [alias, key])));
@@ -260,16 +174,15 @@ export function createReportDraft({ contextSelector } = {}) {
             contextVersion++;
             return true;
         },
-        observeContext(status, { writing = false, preserveNativeSource = false, preserveCollectedSource = false } = {}) {
+        observeContext(status, { writing = false, preserveCollectedSource = false } = {}) {
             if (withdrawn) return false;
             if (!Number.isSafeInteger(status?.revision) || contextStatus && status.revision < contextStatus.revision) return false;
             const next = { revision: status.revision, basis: status.assessment?.basis,
                 pending: status.assessment?.pendingCleanup && status.assessment.kind !== "artifact-deletion",
-                preserveNativeSource, preserveCollectedSource };
+                preserveCollectedSource };
             contextStatus = structuredClone(next);
             if (!context || next.revision < context.revision) return false;
-            const stableSource = (context.native || context.collected) && (!context.native || preserveNativeSource)
-                && (!context.collected || preserveCollectedSource) && (!context.basis || next.basis);
+            const stableSource = context.collected && preserveCollectedSource && (!context.basis || next.basis);
             return !stableSource && next.revision > context.revision || next.pending
                 || differentBasis(next.basis, context.basis, stableSource ? authorityKeys : basisKeys)
                 ? clearContext({ authority: true, writing }) : false;
@@ -290,8 +203,6 @@ export function createReportDraft({ contextSelector } = {}) {
                 snapshot.boardId, snapshot.deletionVersion,
                 ordered(scope.baseRequests), ordered(scope.requests),
                 ordered(snapshot.scenarios.filter(scenario => ids.has(scenario.scenarioId))),
-                scope.requests.some(request => request.recordKind === "native-conversation")
-                    ? [snapshot.nativeRead?.revision, snapshot.nativeRead?.generation, snapshot.nativeRead?.definitions] : null,
                 assessment?.source, assessment?.consent, assessment?.capabilities,
                 assessment?.basis?.consentRevision, assessment?.basis?.overrideRevision, assessment?.basis?.deletionEpoch,
                 ordered(catalog),
@@ -326,7 +237,6 @@ export function createReportDraft({ contextSelector } = {}) {
             delete options.resultTextKind;
             options.overrides = [];
             context = undefined;
-            nativeView = nativePicks = undefined;
             contextVersion++;
             version++;
         },

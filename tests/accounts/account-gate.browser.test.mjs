@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { chromium, expect } from "@playwright/test";
-import { createMicrosoftSession, MicrosoftSessionError } from "../../lib/microsoft-session.mjs";
+import { createMicrosoftSession } from "../../lib/microsoft-session.mjs";
 import { createFixtureRuntimeAccess } from "../../lib/runtime-access.mjs";
 import { startServer } from "../../lib/server.mjs";
 import { createExportController } from "../../lib/export.mjs";
@@ -14,7 +14,6 @@ import { uxIcons } from "../../web/ux-icons.mjs";
 import { mountThemeControl } from "../../web/theme-control.mjs";
 import { accountSettingsStyles } from "../../web/account-settings-styles.mjs";
 import { mountAccountSettingsPresentation } from "../../web/account-settings-presentation.mjs";
-import { createNativeConnectionState } from "../../web/native-connection-state.mjs";
 import { privateFixture } from "../support/helpers.mjs";
 import { presentationFixture, verifiedGitHubProfile } from "./account-settings-presentation-fixture.mjs";
 
@@ -34,10 +33,8 @@ mountNavigation(ux);
 (${mountThemeControl.toString()})(evidenceTheme,ux);
 window.gateApi=(${createBoardTransport.toString()})(${JSON.stringify(handshake.capability)},()=>{},${JSON.stringify(handshake.accessBootstrap)});
 window.gateFactory=${mountAccountSettingsPresentation.toString()};
-window.gateConnectionChanges=0;
 window.gateView=gateFactory({
- api:gateApi,ux,accountSlot:document.getElementById("wireAccountEntry"),connectionSlot:document.getElementById("microsoftConnectionHost"),
- createNativeConnectionState:${createNativeConnectionState.toString()},onConnectionChange:()=>{gateConnectionChanges++}
+ api:gateApi,ux,accountSlot:document.getElementById("wireAccountEntry")
 });
 gateApi.subscribeAccess(value=>{
  if(!value.readable)gateView.withdrawAccess();
@@ -155,7 +152,6 @@ test("the actual account button signs the real fixture gate in and out without M
     const commands = app.calls.filter(call => call.path === "/api/access/command");
     assert.deepEqual(commands.map(call => call.body.action), ["wire-sign-in", "wire-sign-out"]);
     assert.ok(commands.every(call => Object.keys(call.body).sort().join(",") === "action,generation,operationId,schemaVersion"));
-    assert.equal(await page.locator("#wireMicrosoftAction").isDisabled(), true);
     assert.equal(await page.locator("#wireAccountTrigger img").count(), 0);
 });
 
@@ -187,10 +183,9 @@ test("the real one-button gate remains keyboard operable in the native narrow na
         ["wire-sign-in", "wire-sign-out"]);
 });
 
-test("explicit unbound mode retains the inactive native hosts and never activates a gate command", async t => {
+test("explicit unbound mode keeps the account host inactive and never activates a gate command", async t => {
     const app = await setup(t, { enforced: false }), page = await app.panel();
     await expect(page.locator("#wireAccountEntry")).toBeHidden();
-    await expect(page.locator("#microsoftConnectionHost")).toBeHidden();
     await page.locator("#wireAccountGate").evaluate(button => button.click());
     assert.equal(await page.evaluate(() => gateView.receive(null, gateApi.publicationToken())), false);
     assert.equal(app.calls.some(call => call.path === "/api/access/command"), false);
@@ -383,7 +378,6 @@ test("backend-projected actions stay authoritative and Pause leaves the private 
     assert.equal(await page.evaluate(() => gateApi.isControlCurrent(ownerBeforePause)), true);
     await gate(page, "Sign out of this instance");
     assert.equal(app.calls.filter(call => call.path === "/api/access/command").length, 1);
-    assert.equal(await page.locator("#wireMicrosoftAction").isDisabled(), true);
 });
 
 test("a gesture begun on Sign out cannot activate Sign in after an external gate change", { timeout: 45000 }, async t => {
@@ -419,8 +413,7 @@ test("missing or partial shared API rejects before any host or DOM mutation", as
             const before = document.body.innerHTML;
             let mounted, error;
             try {
-                mounted = gateFactory({ api, ux, accountSlot: document.getElementById("wireAccountEntry"),
-                    connectionSlot: document.getElementById("microsoftConnectionHost") });
+                mounted = gateFactory({ api, ux, accountSlot: document.getElementById("wireAccountEntry") });
             } catch (failure) { error = failure.message; }
             const unchanged = before === document.body.innerHTML;
             mounted?.dispose();
@@ -452,7 +445,7 @@ test("missing and stale profile tokens paint nothing and request no image under 
             avatar: { state: "current", reason: null, url: "/api/profile/github/avatar/" + "a".repeat(64), expiresAt: Date.now() + 60000 },
             fallback: { kind: "initials", text: "F", source: "verified-login" }, issues: [],
         } }, lifecycle: null };
-        const owned = () => ["wireAccountEntry", "wireAccountMenu", "microsoftConnectionHost"]
+        const owned = () => ["wireAccountEntry", "wireAccountMenu"]
             .map(id => document.getElementById(id).outerHTML).join("");
         let inspected = 0;
         const delivery = { get github() { inspected++; return forbidden.github; }, lifecycle: null };
@@ -500,8 +493,7 @@ test("profile delivery retires cleanly when the real transport deadline withdraw
         catch (failure) { error = failure.message; }
         finally { gateApi.isCurrent = original; delete performance.now; }
         return { error, delivered, calls, access: gateApi.accessState(),
-            profile: document.getElementById("wireAccountTrigger").textContent,
-            connection: document.getElementById("wireMicrosoftStatus").textContent };
+            profile: document.getElementById("wireAccountTrigger").textContent };
     }, presentationFixture(null, verifiedGitHubProfile));
     assert.ok(result.calls >= 2);
     assert.equal(result.error, null);
@@ -509,7 +501,6 @@ test("profile delivery retires cleanly when the real transport deadline withdraw
     assert.equal(result.access.readable, false);
     assert.equal(result.access.reason, "freshness-expired");
     assert.doesNotMatch(result.profile, /Riley|riley-chen/);
-    assert.equal(result.connection, "");
     await expect.poll(() => page.evaluate(() => gateApi.accessState().readable)).toBe(true);
     assert.equal(await page.evaluate(() => gateApi.isCurrent(retiredDeliveryToken)), false);
     await page.evaluate(() => {

@@ -183,14 +183,14 @@ test("normal refresh preserves an actionable nonprivate shell through access che
     await capture("04-settings-without-private-access");
     hold = null; later.resolve();
     await page.goto(app.url + "#settings?section=connection");
-    await expect(page.locator("#wireMicrosoftConnection")).toBeVisible();
+    await expect(page.locator("#connectionTitle")).toBeVisible();
     hold = settingsFirst;
     const beforeSettingsWatch = held;
     await page.reload();
     await expect.poll(() => held).toBeGreaterThan(beforeSettingsWatch);
     await capture("05-settings-first-access-check");
     hold = null; settingsFirst.resolve();
-    await expect(page.locator("#wireMicrosoftConnection")).toBeVisible();
+    await expect(page.locator("#connectionTitle")).toBeVisible();
     await capture("05-settings-current");
     const other = await app.newPanel();
     await other.goto(app.url + "#analyze");
@@ -223,28 +223,10 @@ test("a refused first saved read still allows normal Connection Settings without
     await page.goto(app.url + "#analyze");
     await expect(page.locator("#storedViewRetry")).toBeVisible();
     await page.locator("#accessSettings").click();
-    await expect(page.locator("#wireMicrosoftConnection")).toBeVisible();
+    await expect(page.locator("#connectionTitle")).toBeVisible();
     await expect(page.locator("#pageTitle")).toHaveText("Settings");
     await expect(page.locator("#storedViewRetry")).toBeVisible();
     assert.equal(app.calls.filter(call => call.path === "/api/access/command").length, 0);
-});
-
-test("Microsoft Settings search and deep links reach the accepted host without enabling native commands", async t => {
-    const app = await setup(t, { signedIn: true });
-    await app.page.goto(app.url + "#settings?setting=microsoft-connection");
-    await expect(app.page.locator("#wireMicrosoftConnection")).toBeVisible();
-    await expect(app.page.locator("#wireMicrosoftConnection")).toBeFocused();
-    await expect(app.page.locator("#wireMicrosoftStatus")).toHaveText("Unavailable");
-    await expect(app.page.locator("#wireMicrosoftAction")).toBeDisabled();
-    await expect.poll(() => app.calls.filter(call => call.path === "/api/profile/github").length).toBe(1);
-    await app.page.locator("#settingsSearch").fill("Cowork");
-    const destination = app.page.locator('#settingsSearchResults a[data-setting="microsoft-connection"]');
-    await expect(destination).toContainText("Unavailable");
-    await destination.click();
-    await expect(app.page.locator("#wireMicrosoftConnection")).toBeFocused();
-    assert.equal(app.calls.some(call => /microsoft/.test(call.path)), false, "Navigation does not open a native connection.");
-    assert.equal(app.calls.filter(call => call.path === "/api/profile/github").length, 1, "Settings navigation does not repeat the shell's local profile read.");
-    assert.equal(app.calls.some(call => call.path === "/api/access/command"), false, "No account action is implicit.");
 });
 
 test("actual enforced bootstrap watches a false seed without any private request or history restoration", async t => {

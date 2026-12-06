@@ -10,7 +10,6 @@ type Options = {
     pager: HTMLElement;
     isCurrent: (authority: object) => boolean;
     release: (node: HTMLElement) => void;
-    reuseCard: (previous: HTMLElement, replacement: HTMLElement) => boolean;
     onError: (message: string) => void;
     render?: (content: ReactNode) => void;
 };
@@ -51,7 +50,7 @@ class ActivityBoundary extends Component<{ children: ReactNode; onFailure: (erro
     override render() { return this.state.failed ? null : this.props.children; }
 }
 
-export function mountReactActivity({ root, pager, isCurrent, release, reuseCard, onError, render }: Options) {
+export function mountReactActivity({ root, pager, isCurrent, release, onError, render }: Options) {
     const store = createPublicationStore<View>(isCurrent), stages = new Set<Stage>();
     const failureMessage = "Recorded activity could not be displayed safely. Reload this panel.";
     let epoch = 0, accepted: Stage | null = null, failed = false;
@@ -151,16 +150,8 @@ export function mountReactActivity({ root, pager, isCurrent, release, reuseCard,
                         retire(stage); return false;
                     }
                     const previous = accepted;
-                    const retained = new Set<HTMLElement>();
-                    stage.nodes = [...stage.host.children].map((node, index) => {
+                    stage.nodes = [...stage.host.children].map(node => {
                         if (!(node instanceof HTMLElement)) throw new TypeError("Activity rows must be owned HTML presentations.");
-                        const old = previous?.nodes[index];
-                        if (old?.isConnected && previous?.authority === authority && previous.scope === scope
-                            && reuseCard(old, node)) {
-                            retained.add(old);
-                            release(node); erase(node);
-                            return old;
-                        }
                         return node;
                     });
                     const cards = Object.freeze(stage.nodes.map((node, index) => Object.freeze({
@@ -170,7 +161,6 @@ export function mountReactActivity({ root, pager, isCurrent, release, reuseCard,
                     accepted = stage;
                     try {
                         if (previous) {
-                            previous.nodes = previous.nodes.filter(node => !retained.has(node));
                             retire(previous);
                         }
                         flushSync(() => {

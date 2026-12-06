@@ -19,17 +19,10 @@ test("settings canonical routes preserve legacy display/history/issues and expli
     assert.equal(model.resolve({ section: "display", setting: "cadence" }).section, "connection");
 });
 
-test("Microsoft connection uses the existing Settings registry and one non-mutating destination", () => {
+test("retired Microsoft settings have no current entry or search result", () => {
     const model = createSettingsNavigation(createLocalSearch());
-    const entry = model.entries.find(entry => entry.id === "microsoft-connection");
-    assert.equal(entry.target, "wireMicrosoftConnection");
-    assert.deepEqual(model.resolve({ section: "privacy", setting: entry.id }), {
-        section: "connection", setting: entry.id, warning: "",
-    });
-    for (const query of ["Microsoft 365", "Chat", "Cowork", "Reconnect", "Cancel", "expired", "Edge"]) {
-        assert.ok(model.find(query).some(result => result.id === entry.id), query);
-    }
-    assert.match(entry.context, /does not sign in or change collection/);
+    assert.equal(model.entries.some(entry => entry.id.startsWith("microsoft-")), false);
+    assert.deepEqual(model.find("Cowork"), []);
 });
 
 test("retired sidebar motion has no current setting, search result or deep-link destination", () => {

@@ -550,7 +550,7 @@ export function createReportExperience({ root, time, ux, read, choose, changeDat
     calendar.append(calendarActions);
     const datePicker = ux.datesPicker({ panel: periodPanel, trigger: dateButton, editor: calendar, optionKey: "reportRange",
         canApply: allowEdit,
-        current: () => current() && !read().locked && !read().nativeScope && !read().paired && !read().unavailable,
+        current: () => current() && !read().locked && !read().paired && !read().unavailable,
         selected: () => read().dates.range, onClose: () => { calendarEdited = false; calendarEditor.clear(); },
         onPreset: range => changeDates({ range, ...time.preset(range, read().timeContext.timeZone) }),
         onCustom() {
@@ -602,9 +602,7 @@ export function createReportExperience({ root, time, ux, read, choose, changeDat
         resumePreview.hidden = setupOpen || !value.resumePreset || value.prepared;
         resumePreview.disabled = value.locked || value.loading;
         customChoice.disabled = value.locked || value.loading;
-        presetLimit.textContent = value.nativeScope
-            ? "Microsoft conversation reports use All activity. Choose an interaction-only source for other reports."
-            : value.options.promptMode === "original" ? "Personal details may be included. Detected credentials are still removed." : "";
+        presetLimit.textContent = value.options.promptMode === "original" ? "Personal details may be included. Detected credentials are still removed." : "";
         presetLimit.hidden = setupOpen || !presetLimit.textContent;
         namedRow.hidden = !draftOptions.length || value.prepared;
         namedSelect.disabled = value.locked || value.loading;
@@ -634,10 +632,10 @@ export function createReportExperience({ root, time, ux, read, choose, changeDat
         toolbar.hidden = !value.prepared;
         const usageHost = value.prepared ? byId("reportUsageOptions") : draftChoices;
         if (usageChoices.host.parentElement !== usageHost) usageHost.append(usageChoices.host);
-        usageChoices.host.hidden = value.nativeScope && !value.paired;
-        usageChoices.sync(value.options.usageOptions, value.locked || value.saved || value.options.usageOptions?.tokens === false, value.paired || value.nativeScope);
+        usageChoices.host.hidden = false;
+        usageChoices.sync(value.options.usageOptions, value.locked || value.saved || value.options.usageOptions?.tokens === false, value.paired);
         trendQuestion.hidden = !value.options.usageOptions?.question || value.prepared || value.paired || value.explicitScope || value.namedReport
-            || value.nativeScope || deskFocus !== "all" || !value.dates?.from || !value.dates?.to;
+            || deskFocus !== "all" || !value.dates?.from || !value.dates?.to;
         gallery.hidden = value.paired && value.prepared;
         if (privacyGroup.parentElement !== choices) choices.append(privacyGroup);
         const privacyHost = value.prepared || !setupOpen ? privacy : treatment;
@@ -665,9 +663,9 @@ export function createReportExperience({ root, time, ux, read, choose, changeDat
         byId("additionalMasking").hidden = !value.prepared;
         if (doc.activeElement !== byId("manualTerms")) byId("manualTerms").value = value.options.manualTerms.join("\n");
         datePicker.sync();
-        const focus = value.nativeScope ? "all" : deskFocus;
-        compactFocus.disabled = value.locked || value.loading || value.nativeScope; compactFocus.value = focus;
-        outlineDescription.textContent = value.nativeScope ? "Includes retained Microsoft conversations. Use Compare to report on two date ranges." : help[focus];
+        const focus = deskFocus;
+        compactFocus.disabled = value.locked || value.loading; compactFocus.value = focus;
+        outlineDescription.textContent = help[focus];
         outlineDescription.hidden = !outlineDescription.textContent;
         scopeName.textContent = value.scopeLabel;
         scopeChoice.setAttribute("aria-label", "Activity source: " + value.scopeLabel);
@@ -688,10 +686,9 @@ export function createReportExperience({ root, time, ux, read, choose, changeDat
             ? named?.unavailable ? hiddenDraft(named)?.issue ?? "WIRE can't prepare this draft while some of its interactions are missing. Choose another draft or New report." : "This draft has no interactions yet. Add some on Analyze with Add to report." : "" : value.explicitScope && value.scopeIssue);
         prepare.disabled ||= Boolean(scopeIssue);
         for (const [id, { control, destination }] of presetControls) {
-            control.disabled = prepare.disabled || value.nativeScope && id !== "all";
+            control.disabled = prepare.disabled;
             destination.firstChild.data = !updated && value.resumePreset === id ? "Resume" : "Preview";
-            if (value.nativeScope && id !== "all") control.setAttribute("aria-describedby", presetLimit.id);
-            else control.removeAttribute("aria-describedby");
+            control.removeAttribute("aria-describedby");
         }
         prepareHint.textContent = value.locked ? "Finish or check the current save before preparing another report."
             : value.unavailable ? "Waiting for activity to load." : !value.options.formats.length ? "Choose at least one file format to preview the report." : scopeIssue || "";
@@ -731,7 +728,7 @@ export function createReportExperience({ root, time, ux, read, choose, changeDat
         scopeCaption.hidden = !scopeCaption.textContent;
         for (const control of choices.querySelectorAll("button")) control.disabled = value.locked;
         formatButton.disabled = value.locked || value.unavailable;
-        dateButton.disabled = formatButton.disabled || value.nativeScope;
+        dateButton.disabled = formatButton.disabled;
         privacyButton.disabled = value.locked || value.unavailable;
         const save = byId("reportSaveActions");
         if (save && save.parentElement !== saveSlot) saveSlot.append(save);

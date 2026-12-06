@@ -414,14 +414,6 @@ body[data-reader-expanded]>main {visibility:hidden}
 #requestContent .request-context-timeline>.reader-call-row[data-context-kind=action] {padding-block:20px;border-block-start:1px solid var(--surface-divider)}
 #requestContent .request-context-timeline>.reader-call-row[data-context-kind=action]:first-child {padding-block-start:0;border-block-start:0}
 #requestContent .reader-call-row:focus-visible {outline:2px solid var(--focus);outline-offset:2px}
-#requestContent .reader-native-message {min-width:0;margin-block:0 16px}
-#requestContent .reader-native-message>.reader-context-heading {font:inherit;margin:0 0 6px}
-#requestContent .native-source-fact {min-width:0;margin-block:0 20px;overflow-wrap:anywhere}
-#requestContent .native-source-fact>.reader-context-heading {font:var(--weight-medium) var(--type-small)/var(--leading-ui) var(--font);margin:0 0 6px}
-#requestContent .native-source-fact:focus-visible {outline:2px solid var(--focus);outline-offset:4px}
-#requestContent .native-source-fact p {margin-block:4px}
-#requestContent .native-update-list {padding-inline-start:20px;margin-block:8px}
-#requestContent .native-update-list>li+li {margin-block-start:8px}
 #requestContent .reader-message-text {font:inherit;white-space:pre-wrap;overflow-wrap:anywhere;margin:0}
 #requestContent .reader-call-row .call-heading {display:block}
 #requestContent .reader-call-row .reader-call-identity {font:400 var(--type-small)/var(--leading-ui) var(--font);margin:0}

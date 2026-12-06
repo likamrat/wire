@@ -1,5 +1,5 @@
 // Serialized into the nonce-authorized shell; keep this factory self-contained.
-export function createSelectControls(ux, { decorateOption = () => {}, pagingFor = () => null, onClose = () => {}, finderFor = () => null, matchesOption, searchFields } = {}) {
+export function createSelectControls(ux, { decorateOption = () => {}, onClose = () => {}, finderFor = () => null, matchesOption, searchFields } = {}) {
     const controls = new Map();
     const events = new AbortController();
     let sequence = 0, active = null, typeBuffer = "", typeTime = 0, frame = 0;
@@ -218,29 +218,6 @@ export function createSelectControls(ux, { decorateOption = () => {}, pagingFor 
             list.append(row);
             entry.rows.push(row);
         });
-        const paging = pagingFor(entry.select);
-        if (paging) {
-            const footer = document.createElement("div"), note = document.createElement("p");
-            footer.className = "select-footer";
-            note.className = "select-draft-hint";
-            note.textContent = paging.label;
-            footer.append(note);
-            for (const [label, action] of [["Next Microsoft options", paging.next], ["First Microsoft options", paging.first]]) {
-                if (typeof action !== "function") continue;
-                const button = document.createElement("button");
-                button.type = "button"; button.className = "quiet"; button.textContent = label;
-                button.addEventListener("click", async () => {
-                    if (!current()) return;
-                    close(true);
-                    const turn = popupRevision, access = withdrawalRevision;
-                    await action();
-                    if (access === withdrawalRevision && turn === popupRevision && document.activeElement === entry.trigger
-                        && visible(entry) && !entry.trigger.disabled) open(entry);
-                }, { signal: events.signal });
-                footer.append(button);
-            }
-            popup.append(footer);
-        }
         if (entry.multiple) {
             const all = document.createElement("button"), footer = document.createElement("div");
             const apply = document.createElement("button"), cancel = document.createElement("button"), hint = document.createElement("p");
@@ -315,7 +292,7 @@ export function createSelectControls(ux, { decorateOption = () => {}, pagingFor 
             status.className = "select-find-status"; status.setAttribute("role", "status");
             capsule.append(icon, input, clear); popup.prepend(capsule); list.after(status);
             const choices = entry.options.filter(option => !option.disabled).length;
-            const describe = count => count ? `${count} of ${choices} choices` : paging ? "No matching choices on this page." : "No matching choices.";
+            const describe = count => count ? `${count} of ${choices} choices` : "No matching choices.";
             status.textContent = describe(choices);
             const field = searchFields.mount(input, { clearLabel: "Clear option search", onInput() {
                 if (!current()) return;
@@ -355,25 +332,6 @@ export function createSelectControls(ux, { decorateOption = () => {}, pagingFor 
         position();
         highlight(edge === "first" ? enabled[0] : edge === "last" ? enabled.at(-1) : selected >= 0 ? selected : enabled[0]);
         if (focusFinder) entry.finder?.input.focus({ preventScroll: true });
-        if (typeof paging?.load === "function") {
-            const access = withdrawalRevision;
-            Promise.resolve(paging.load()).then(loaded => {
-                if (loaded === false || !current() || access !== withdrawalRevision) return;
-                const draft = entry.draft && new Set(entry.draft), focused = entry.options[entry.index]?.value;
-                close(true);
-                const turn = popupRevision;
-                // Let the existing close callback apply the completed option page first.
-                queueMicrotask(() => {
-                    if (access !== withdrawalRevision || turn !== popupRevision || document.activeElement !== entry.trigger
-                        || !visible(entry) || entry.trigger.disabled) return;
-                    open(entry);
-                    if (active !== entry) return;
-                    if (draft) { entry.draft = draft; entry.updateDraft?.(); }
-                    const index = entry.options.findIndex(option => option.value === focused && !option.disabled);
-                    if (index >= 0) highlight(index);
-                });
-            });
-        }
     }
     function commit(index) {
         const revision = withdrawalRevision;

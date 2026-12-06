@@ -245,7 +245,7 @@ function modelShareReading(el, host, s, nativeCount, linkForModel, resolveName =
     host.append(list);
 }
 function usageCalendar(scenarios,rows,identity,dayOf) {
-    const records = new Map(scenarios.filter(s => s.recordKind !== "native-conversation").map(s => [s.scenarioId,s]));
+    const records = new Map(scenarios.map(s => [s.scenarioId,s]));
     const origins = new Map([...records].map(([id,s]) => [id,identity(s)]));
     const dated = rows.filter(r => origins.has(r.scenarioId) && r.startedAt)
         .map(r => ({originId:origins.get(r.scenarioId),date:dayOf(r.startedAt)}));

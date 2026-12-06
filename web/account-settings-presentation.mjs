@@ -1,16 +1,14 @@
 // Serialized by the shared mount. Source acquisition remains outside this owner.
-export function mountAccountSettingsPresentation({ api, ux, accountSlot, connectionSlot, createNativeConnectionState, refreshProfile, refreshMicrosoftProfile, mountEnrollment, placeMicrosoftCollection, onConnectionChange }) {
+export function mountAccountSettingsPresentation({ api, ux, accountSlot, refreshProfile }) {
     if (typeof api !== "function"
         || ["accessState", "publicationToken", "isCurrent", "controlToken", "isControlCurrent"].some(name => typeof api[name] !== "function")) {
         throw new TypeError("WIRE account actions require the shared access and original-owner interfaces.");
     }
-    if (!(accountSlot instanceof HTMLElement) || !(connectionSlot instanceof HTMLElement)
-        || accountSlot.childElementCount || connectionSlot.childElementCount || document.getElementById("wireAccountTrigger")) {
+    if (!(accountSlot instanceof HTMLElement) || accountSlot.childElementCount || document.getElementById("wireAccountTrigger")) {
         throw new TypeError("Account presentation requires empty hosts and a single mounted instance.");
     }
     const abort = new AbortController(), signal = abort.signal;
-    const copilotOnly = api.accessState().collectionMode === "copilot-only";
-    const hidden = [accountSlot.hidden, connectionSlot.hidden];
+    const hidden = accountSlot.hidden;
     const synchronousToken = token => token !== null && token !== undefined && typeof token.then !== "function";
     const publicationCurrent = token => synchronousToken(token) && api.isCurrent(token) === true;
     const controlCurrent = token => synchronousToken(token) && api.isControlCurrent(token) === true;
@@ -86,42 +84,13 @@ export function mountAccountSettingsPresentation({ api, ux, accountSlot, connect
     menu.append(gate, gateScope, gateMessage);
     document.body.append(menu);
 
-    const section = node("section", "settings-group wire-microsoft-connection");
-    section.id = "wireMicrosoftConnection"; section.tabIndex = -1;
-    section.setAttribute("aria-labelledby", "wireMicrosoftTitle");
-    const row = node("div", "wire-connection-row"), copy = node("div");
-    const heading = node("h3", "", "Microsoft 365");
-    heading.id = "wireMicrosoftTitle";
-    const status = node("p"), explanation = node("p", "wire-connection-effect");
-    status.id = "wireMicrosoftStatus"; status.setAttribute("role", "status");
-    const connectionSummary = node("div", "wire-connection-summary"), connectionAccount = node("p", "wire-connection-account");
-    connectionAccount.id = "wireMicrosoftAccount"; connectionAccount.hidden = true;
-    connectionSummary.append(status, connectionAccount);
-    const connectionProfileError = node("p", "wire-connection-account");
-    connectionProfileError.id = "wireMicrosoftProfileError"; connectionProfileError.hidden = true;
-    connectionProfileError.setAttribute("role", "status");
-    connectionProfileError.append(document.createTextNode("WIRE couldn't read your work account's name and photo. Your connection is unchanged. "));
-    const connectionProfileRetry = typeof refreshMicrosoftProfile === "function" ? button("wireMicrosoftProfileRetry", "Read account details again") : null;
-    if (connectionProfileRetry) connectionProfileError.append(connectionProfileRetry);
-    const action = button("wireMicrosoftAction", "Connect Microsoft 365");
-    action.disabled = true;
-    copy.append(heading, connectionSummary, connectionProfileError, explanation); row.append(copy, action);
-    section.append(row);
-    if (!copilotOnly) connectionSlot.append(section);
-    const restoreCollection = !copilotOnly && typeof placeMicrosoftCollection === "function" ? placeMicrosoftCollection(section) : null;
-    accountSlot.hidden = connectionSlot.hidden = true;
+    accountSlot.hidden = true;
 
     let disposed = false, changing = false, imageRevision = 0, imageKey = null, imageFailed = false, timers = [];
     let current = null, profileToken = null, imageEvents = null, presentationRevision = 0;
-    let microsoftProfile = null, microsoftProfileToken = null, microsoftProfileTimer;
     let accessView = null, accessKey = "", accessOwner = null, controlStatus = null, statusOwner = null, statusRead = null;
     let statusAgain = false, statusError = false, gateError = "", actionBusy = false, pendingGate = null;
     let activation = null;
-    let nativeState = null, nativeActivation = null, nativePresented = false;
-    let nativeResultRead = null;
-    const enrollment = !copilotOnly && typeof mountEnrollment === "function"
-        ? mountEnrollment({ api, container: section, onConnect: continuePreparedConnection, onChange: paintNativeConnection }) : null;
-    if (enrollment) row.append(section.querySelector("#wireMicrosoftEnrollment"));
     const presentationActive = revision => !disposed && revision === presentationRevision;
     const listen = (target, event, listener, options = {}) => target.addEventListener(event, listener, { ...options, signal });
     function close(restore = false) {
@@ -180,9 +149,6 @@ export function mountAccountSettingsPresentation({ api, ux, accountSlot, connect
     if (profileRetry) listen(profileRetry, "click", () => {
         if (!profileRetry.disabled && profileRetry.checkVisibility()) void refreshProfile();
     });
-    if (connectionProfileRetry) listen(connectionProfileRetry, "click", () => {
-        if (!connectionProfileRetry.disabled && connectionProfileRetry.checkVisibility()) void refreshMicrosoftProfile();
-    });
 
     function clearTimers() {
         for (const timer of timers) clearTimeout(timer);
@@ -200,8 +166,6 @@ export function mountAccountSettingsPresentation({ api, ux, accountSlot, connect
         imageKey = null; imageFailed = false;
     }
     function paintProfile() {
-        if (disposed) return;
-        paintMicrosoftProfile();
         if (disposed) return;
         const presentation = presentationRevision;
         const hasControlStatus = statusCurrent();
@@ -282,43 +246,16 @@ export function mountAccountSettingsPresentation({ api, ux, accountSlot, connect
         }
         if (menu.matches(":popover-open")) position();
     }
-    function paintMicrosoftProfile() {
-        const presentation = presentationRevision;
-        const allowed = microsoftProfile !== null && publicationCurrent(microsoftProfileToken);
-        if (!presentationActive(presentation)) return;
-        const connected = accessView?.readable && accessView.state?.wire === "signed-in"
-            && accessView.state?.microsoft?.state === "connected";
-        const profile = microsoftProfile?.profile;
-        const email = allowed && connected && microsoftProfile.phase === "ready"
-            && profile?.identity.state === "verified" && profile.identity.expiresAt > Date.now() ? profile.email.value : "";
-        setText(connectionAccount, email); connectionAccount.hidden = !email;
-        connectionProfileError.hidden = !(allowed && connected && microsoftProfile.phase === "error");
-        if (connectionProfileRetry) connectionProfileRetry.disabled = connectionProfileError.hidden;
-    }
-    function validateProfile(value, provider = "github") {
+    function validateProfile(value) {
         if (!value || !["loading", "ready", "error", "unavailable"].includes(value.phase)) throw new TypeError("Invalid local account read state.");
         if (value.phase !== "ready") {
             if (value.profile != null) throw new TypeError("Only a completed profile read can supply profile data.");
             return;
         }
         const p = value.profile;
-        if (p?.schemaVersion !== 1 || p.provider !== provider || typeof p.generation !== "string"
+        if (p?.schemaVersion !== 1 || p.provider !== "github" || typeof p.generation !== "string"
             || !["verified", "unavailable", "signed-out"].includes(p.identity?.state)
             || !p.displayName || !p.avatar || !p.fallback || !Array.isArray(p.issues)) throw new TypeError("Expected a supported account profile response.");
-        if (p.provider === "microsoft") {
-            const verified = p.identity.state === "verified", email = p.email?.value;
-            if (!p.email || p.displayName.value !== null || p.avatar.url !== null
-                || !["verified", "unavailable"].includes(p.identity.state)
-                || !Number.isFinite(p.identity.checkedAt) || !Number.isFinite(p.identity.expiresAt)
-                || p.identity.expiresAt <= p.identity.checkedAt || p.identity.expiresAt - p.identity.checkedAt > 15000
-                || verified && (p.identity.source !== "microsoft-native-principal" || p.email.source !== "microsoft-native-principal"
-                    || typeof email !== "string" || email.length > 160 || !/^[^\s@\x00-\x1f\x7f]+@[^\s@\x00-\x1f\x7f]+\.[^\s@\x00-\x1f\x7f]+$/.test(email)
-                    || p.fallback.kind !== "initials" || p.fallback.source !== "verified-email" || p.fallback.text !== [...email][0].toUpperCase())
-                || !verified && (email !== null || p.fallback.kind !== "neutral" || p.fallback.text !== null)) {
-                throw new TypeError("Microsoft presentation requires a matched observed email and no invented name or photo.");
-            }
-            return;
-        }
         const loginPattern = p.identity.source === "copilot-app-profile" ? /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$/ : /^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,38})$/;
         if (p.identity.state === "verified" && (p.identity.host !== "github.com"
             || typeof p.identity.login !== "string" || !loginPattern.test(p.identity.login))) throw new TypeError("Verified GitHub identity requires its supported host and login.");
@@ -337,9 +274,8 @@ export function mountAccountSettingsPresentation({ api, ux, accountSlot, connect
     function validControlStatus(value, view) {
         return exact(value, ["schemaVersion", "mode", "runtimeId", "stage", "authorizationRevision", "generation",
             "wire", "retained", "collection", "actions", "maxWaitMs", "freshnessMs", "enforcement",
-            ...(value && Object.hasOwn(value, "microsoft") ? ["microsoft"] : []),
             ...(value && Object.hasOwn(value, "collectionMode") ? ["collectionMode"] : [])])
-            && value.schemaVersion === 1 && value.mode === "enforced" && ["private-fixture", "native-read-only", "copilot-only"].includes(value.stage)
+            && value.schemaVersion === 1 && value.mode === "enforced" && ["private-fixture", "copilot-only"].includes(value.stage)
             && value.collectionMode === view.collectionMode
             && (!Object.hasOwn(value, "collectionMode") || ["source-aware", "copilot-only"].includes(value.collectionMode))
             && value.runtimeId === view.runtimeId && integer(value.authorizationRevision) && integer(value.generation)
@@ -349,21 +285,13 @@ export function mountAccountSettingsPresentation({ api, ux, accountSlot, connect
             && new Set(value.actions).size === value.actions.length
             && value.actions.every(action => ["wire-sign-in", "wire-sign-out"].includes(action))
             && exact(value.enforcement, ["backendReads", "acquisition", "accountPartitions", "clientClearance"])
-            && value.enforcement.backendReads === "generation-fenced"
-            && (!Object.hasOwn(value, "microsoft") || value.stage === "native-read-only"
-                && typeof api.decodeMicrosoftConnection === "function" && Boolean(api.decodeMicrosoftConnection(value.microsoft)));
-    }
-    function sameMicrosoft(a, b) {
-        if (a === undefined || b === undefined) return a === b;
-        return a.state === b.state && a.reason === b.reason && a.actions.length === b.actions.length
-            && a.actions.every(action => b.actions.includes(action));
+            && value.enforcement.backendReads === "generation-fenced";
     }
     function matchesObservation(value, view) {
         const observed = view.state;
         return !observed || value.authorizationRevision >= observed.authorizationRevision && value.generation >= observed.generation
             && (value.authorizationRevision !== observed.authorizationRevision
-                || ["generation", "wire", "retained", "collection"].every(key => value[key] === observed[key])
-                    && sameMicrosoft(value.microsoft, observed.microsoft));
+                || ["generation", "wire", "retained", "collection"].every(key => value[key] === observed[key]));
     }
     function statusCurrent() {
         const value = controlStatus, view = accessView, owner = statusOwner;
@@ -397,8 +325,6 @@ export function mountAccountSettingsPresentation({ api, ux, accountSlot, connect
         if (!controlCurrent(api.controlToken()) || !pendingGate && ["suspended", "clearance-failed"].includes(accessView?.reason)) disabled = true;
         if (!presentationActive(presentation) || view !== accessView || value !== controlStatus || operation !== pendingGate) return;
         accountSlot.hidden = !available;
-        connectionSlot.hidden = copilotOnly || !available || !view.readable
-            && !(view.reason === "generation-changed" && view.state?.wire === "signed-in");
         gate.textContent = text; gate.disabled = disabled;
         gateScope.hidden = value?.wire === "signed-out";
         gateScope.textContent = gateScope.hidden ? ""
@@ -408,7 +334,6 @@ export function mountAccountSettingsPresentation({ api, ux, accountSlot, connect
         gateMessage.textContent = feedback; gateMessage.hidden = !feedback;
         gateMessage.dataset.tone = operation ? "unconfirmed" : "error";
         if (menu.matches(":popover-open")) position();
-        paintNativeConnection();
     }
     async function refreshControlStatus() {
         if (disposed || accessView?.mode !== "enforced") return null;
@@ -424,8 +349,7 @@ export function mountAccountSettingsPresentation({ api, ux, accountSlot, connect
                 if (view.mode !== "enforced" || !validControlStatus(value, view)) throw new Error("Invalid WIRE access status.");
                 if (!matchesObservation(value, view)) { statusAgain = true; return null; }
                 accessView = view;
-                controlStatus = Object.hasOwn(value, "microsoft")
-                    ? { ...value, microsoft: api.decodeMicrosoftConnection(value.microsoft) } : value;
+                controlStatus = value;
                 statusOwner = owner; statusError = false; statusAgain = false;
                 if (!value.retained && current) withdrawAccess();
                 paintProfile();
@@ -441,7 +365,6 @@ export function mountAccountSettingsPresentation({ api, ux, accountSlot, connect
         finally {
             statusRead = null;
             if (!disposed && statusAgain) { statusAgain = false; void refreshControlStatus(); }
-            recoverNativeResult();
         }
     }
     function acceptReceipt(value, operation) {
@@ -543,192 +466,12 @@ export function mountAccountSettingsPresentation({ api, ux, accountSlot, connect
         if (event.detail > 1) return;
         void runGate(expected);
     });
-    function nativeControlStatus() {
-        return statusCurrent() && controlStatus.microsoft ? controlStatus : null;
-    }
-    function ensureNativeState() {
-        if (nativeState) return nativeState;
-        if (typeof createNativeConnectionState !== "function" || typeof api.decodeMicrosoftReceipt !== "function") {
-            throw new TypeError("Native connection controls require their operation-state and receipt interfaces.");
-        }
-        nativeState = createNativeConnectionState({ isOwnerCurrent: controlCurrent, decodeReceipt: api.decodeMicrosoftReceipt });
-        return nativeState;
-    }
-    function connectionReason(reason, wire) {
-        return reason === "signed-out" && wire === "signed-in" ? "" : reasonText[reason];
-    }
-    function unavailableConnectionFeedback() {
-        if (disposed || !nativeState) return "";
-        const model = nativeState.snapshot(null, api.controlToken());
-        if (model.error?.code === "failed") return reasonText[model.error.reason] || "The Microsoft connection action could not be completed.";
-        if (model.pending.some(item => item.action === "microsoft-connect")) return "Microsoft sign-in result is unconfirmed.";
-        return model.pending.length ? "Microsoft connection result is unconfirmed." : "";
-    }
-    function paintNativeConnection() {
-        if (disposed) return false;
-        const presentation = presentationRevision, view = accessView, owner = api.controlToken();
-        const accepted = nativeControlStatus(), ms = accepted?.microsoft ?? view?.state?.microsoft;
-        if (enrollment?.phase() === "available" && (!nativeState || nativeState.snapshot(null, owner).pending.length === 0)) {
-            setText(status, "Not connected"); setText(explanation, ""); explanation.hidden = true;
-            action.hidden = true; action.disabled = true; nativePresented = true;
-            return true;
-        }
-        if (!ms && (!nativeState || nativeState.snapshot(null, owner).pending.length === 0)) {
-            const setup = enrollment?.phase();
-            if (setup === "available" || setup === "prepared") {
-                setText(status, "Not connected"); setText(explanation, ""); explanation.hidden = true;
-                action.hidden = setup === "available";
-                setText(action, statusError ? "Read connection" : "Connect Microsoft 365");
-                action.disabled = !statusError || !view?.readable || !controlCurrent(owner); nativePresented = true;
-                return true;
-            }
-            action.hidden = false;
-            if (nativePresented) {
-                setText(status, states.unavailable[0]); setText(action, states.unavailable[2]);
-                setText(explanation, ""); explanation.hidden = true; action.disabled = true;
-                nativePresented = false;
-            }
-            return false;
-        }
-        action.hidden = false;
-        const model = ensureNativeState().snapshot(accepted, owner);
-        const available = view?.mode === "enforced" && view.readable && controlCurrent(owner)
-            && !["suspended", "clearance-failed"].includes(view.reason);
-        const intent = model.intent, working = model.pending.find(item => item.action !== "microsoft-connect") ?? model.pending[0];
-        let label = ms?.state === "connected" ? "Reconnect Microsoft 365" : states[ms?.state || "unavailable"][2];
-        if (intent?.kind === "receipt") label = "Check connection result";
-        else if (intent?.action === "microsoft-cancel") label = "Cancel sign-in";
-        else if (intent?.action === "microsoft-recover") label = "Recover connection";
-        else if (model.phase === "working") label = working?.action === "microsoft-cancel" ? "Cancelling sign-in..."
-            : working?.action === "microsoft-recover" ? "Recovering connection..." : "Signing in...";
-        else if (model.phase === "owner-lost") label = "Connection result unavailable";
-        else if (!intent && statusError && !model.pending.length) label = "Read connection";
-        const messages = {
-            changed: "The connection changed.",
-            "not-started": "The connection did not start.",
-            unconfirmed: "Connection result unconfirmed.",
-        };
-        const pendingGuidance = accepted?.microsoft.state === "signing-in" && intent?.action === "microsoft-cancel"
-            ? "Continue in the Microsoft sign-in window." : "";
-        const feedback = model.phase === "owner-lost"
-            ? "Connection result unconfirmed. Reopen WIRE."
-            : model.error?.code === "failed" ? connectionReason(model.error.reason, accepted?.wire ?? view?.state?.wire)
-                || "The Microsoft connection action could not be completed."
-            : pendingGuidance || messages[model.error?.code] || (model.phase === "unconfirmed" ? messages.unconfirmed : "")
-                || (statusError ? "Connection details could not be read." : "")
-                || (ms?.reason ? connectionReason(ms.reason, accepted?.wire ?? view?.state?.wire)
-                    : "");
-        if (!presentationActive(presentation) || view !== accessView) return true;
-        nativePresented = true;
-        setText(status, ms ? states[ms.state][0] : "Connection result unconfirmed");
-        setText(action, label);
-        setText(explanation, feedback || ""); explanation.hidden = !feedback;
-        explanation.dataset.tone = model.phase === "owner-lost" || model.phase === "unconfirmed" ? "unconfirmed"
-            : model.error?.code === "failed" || statusError ? "error" : "";
-        action.disabled = !available || actionBusy || !intent && !(statusError && !model.pending.length);
-        return true;
-    }
-    function captureNativeAction() {
-        if (disposed || action.disabled || !action.checkVisibility()) return null;
-        const owner = api.controlToken();
-        if (!nativeState) return statusError ? { kind: "status", owner } : null;
-        const model = nativeState.snapshot(nativeControlStatus(), owner);
-        return model.intent || (statusError && !model.pending.length ? { kind: "status", owner } : null);
-    }
-    function recoverNativeResult() {
-        if (disposed || !nativeState || document.visibilityState !== "visible" || !accessView?.readable) return;
-        const owner = api.controlToken(), publication = api.publicationToken(), accepted = nativeControlStatus();
-        if (!accepted || !publicationCurrent(publication) || accepted.wire !== "signed-in"
-            || accepted.microsoft.actions.includes("microsoft-cancel")
-            || accepted.microsoft.reason === "cancelled"
-            || !accepted.microsoft.actions.includes("microsoft-connect")
-                && !(accepted.microsoft.state === "recovery-required" && accepted.microsoft.reason === "cleanup-failed"
-                    && accepted.microsoft.actions.includes("microsoft-recover"))) return;
-        const model = nativeState.snapshot(accepted, owner), operation = model.pending[0];
-        if (!operation) { nativeResultRead = null; return; }
-        if (model.phase !== "unconfirmed" || model.pending.length !== 1 || operation.action !== "microsoft-connect"
-            || model.intent?.kind !== "receipt" || operation.owner !== owner || accepted.generation <= operation.generation) return;
-        const key = JSON.stringify([operation.id, accepted.generation, accepted.microsoft.state, accepted.microsoft.reason]);
-        if (nativeResultRead === key || action.disabled || !action.checkVisibility()) return;
-        const current = () => !disposed && controlCurrent(owner) && publicationCurrent(publication)
-            && nativeControlStatus()?.generation === accepted.generation
-            && sameMicrosoft(nativeControlStatus()?.microsoft, accepted.microsoft);
-        nativeResultRead = key;
-        void runNativeAction(model.intent, undefined, current);
-    }
-    async function continuePreparedConnection(intent) {
-        const valid = () => !disposed && controlCurrent(intent.owner) && api.controlToken() === intent.owner
-            && publicationCurrent(intent.publication) && api.accessState().state?.wire === "signed-in"
-            && api.accessState().state?.generation === intent.generation;
-        if (!valid()) return false;
-        const latest = await refreshControlStatus();
-        if (!valid() || latest?.generation !== intent.generation || !latest.microsoft?.actions.includes("microsoft-connect")) return false;
-        return await runNativeAction({ kind: "command", action: "microsoft-connect", generation: intent.generation,
-            owner: intent.owner }, intent.operationId, valid) === true;
-    }
-    async function runNativeAction(expected, operationId, continuationCurrent = () => true) {
-        if (!expected || disposed || action.disabled || !action.checkVisibility() || actionBusy || !controlCurrent(expected.owner)) return;
-        let operation = null;
-        try {
-            if (expected.kind === "status") { await refreshControlStatus(); return; }
-            if (expected.kind === "command") await refreshControlStatus();
-            if (disposed || !controlCurrent(expected.owner)) return;
-            const status = nativeControlStatus(), owner = api.controlToken();
-            if (continuationCurrent() !== true) return;
-            operation = nativeState.begin(expected, status, owner,
-                expected.kind === "command" ? operationId ?? crypto.randomUUID() : undefined);
-            if (!operation) return;
-            if (operation.action === "microsoft-connect") enrollment?.connectionStarted();
-            paintNativeConnection();
-            if (continuationCurrent() !== true) {
-                nativeState.failed(operation, { rejected: true });
-                return false;
-            }
-            const value = await api(expected.kind === "receipt" ? "/api/access/receipt" : "/api/access/command",
-                expected.kind === "receipt" ? { schemaVersion: 1, operationId: operation.id }
-                    : { schemaVersion: 1, action: operation.action, operationId: operation.id, generation: operation.generation },
-                { controlToken: operation.owner });
-            if (disposed || !controlCurrent(operation.owner)) return;
-            if (expected.kind === "receipt" && continuationCurrent() !== true) return;
-            nativeState.received(operation, value);
-            await refreshControlStatus();
-        } catch (error) {
-            if (disposed) return;
-            if (operation) nativeState.failed(operation, {
-                rejected: expected.kind === "command" && error.code === "request_rejected" && error.outcome !== "unknown",
-            });
-            else statusError = true;
-        } finally {
-            if (operation) nativeState?.finished(operation);
-            if (!disposed) { paintGate(); onConnectionChange?.(); }
-            recoverNativeResult();
-        }
-        return Boolean(operation);
-    }
-    listen(action, "pointerdown", event => { if (event.button === 0) nativeActivation = captureNativeAction(); });
-    listen(action, "pointercancel", () => { nativeActivation = null; });
-    listen(action, "keydown", event => {
-        if (!["Enter", " "].includes(event.key)) return;
-        if (event.repeat) { event.preventDefault(); return; }
-        nativeActivation = captureNativeAction();
-    });
-    listen(action, "click", event => {
-        const expected = nativeActivation || captureNativeAction();
-        nativeActivation = null;
-        if (event.detail > 1) return;
-        void runNativeAction(expected);
-    });
     function withdrawAccess() {
         if (disposed) return;
-        enrollment?.withdrawAccess();
         const presentation = ++presentationRevision;
-        const hadPrivatePresentation = current !== null || profileToken !== null || imageKey !== null || microsoftProfile !== null;
+        const hadPrivatePresentation = current !== null || profileToken !== null || imageKey !== null;
         current = null; profileToken = null;
-        microsoftProfile = null; microsoftProfileToken = null; clearTimeout(microsoftProfileTimer);
         clearTimers(); retireImages();
-        setText(status, ""); setText(explanation, ""); explanation.hidden = true;
-        setText(action, "Connect Microsoft 365");
-        action.disabled = true; connectionSlot.hidden = true;
         gate.disabled = true;
         paintProfile();
         if (hadPrivatePresentation && presentationActive(presentation)) {
@@ -745,7 +488,6 @@ export function mountAccountSettingsPresentation({ api, ux, accountSlot, connect
             value.state?.authorizationRevision, value.state?.generation, value.state?.wire]);
         const changed = key !== accessKey || owner !== accessOwner;
         accessKey = key; accessOwner = owner; accessView = value;
-        enrollment?.receiveAccess();
         if (value.mode !== "enforced") {
             controlStatus = null; statusOwner = null; statusError = false;
             withdrawAccess(); paintGate(); return;
@@ -755,69 +497,12 @@ export function mountAccountSettingsPresentation({ api, ux, accountSlot, connect
         if (ownerLost || controlStatus && !matchesObservation(controlStatus, value)) {
             controlStatus = null; statusOwner = null;
         }
-        if (!current && value.readable) {
-            setText(status, states.unavailable[0]);
-            setText(explanation, ""); explanation.hidden = true;
-        }
         paintProfile();
         if (!presentationActive(presentation)) return;
         paintGate();
         if (!presentationActive(presentation)) return;
         if (changed && controlCurrent(owner) && presentationActive(presentation) && value.state
             && !["suspended", "clearance-failed"].includes(value.reason)) void refreshControlStatus();
-        recoverNativeResult();
-    }
-    const states = {
-        unavailable: ["Unavailable", "", "Connect Microsoft 365"],
-        disconnected: ["Not connected", "", "Connect Microsoft 365"],
-        "signing-in": ["Waiting for Microsoft sign-in", "", "Cancel sign-in"],
-        handoff: ["Finishing connection", "", "Cancel sign-in"],
-        connected: ["Connected", "", "Use another account"],
-        "reconnect-required": ["Not connected", "", "Connect Microsoft 365"],
-        "recovery-required": ["Connection needs recovery", "Connection result unconfirmed.", "Review recovery"],
-    };
-    const reasonText = {
-        "hooks-unqualified": "",
-        "browser-unavailable": "Microsoft Edge is unavailable. WIRE needs Edge for Microsoft sign-in; install or repair it, then try again.",
-        "browser-policy-blocked": "Your organization has blocked Microsoft Edge, which WIRE needs for Microsoft sign-in. Nothing in WIRE can change this; ask your IT admin.",
-        "profile-contention": "Finish sign-in in the other WIRE window.",
-        "wrong-account": "A different Microsoft account was selected. Try again and choose the account WIRE is set up for.",
-        "access-refused": "Microsoft access was denied for this account. Try again, or ask your IT admin if your organization restricts access.",
-        "window-closed": "The sign-in window closed before sign-in finished. Nothing changed; try again when you're ready.",
-        cancelled: "Sign-in was cancelled. Nothing changed; try again when you're ready.",
-        "timed-out": "Microsoft sign-in timed out. Nothing changed; try again when you're ready.",
-        "cleanup-failed": "The sign-in window could not close.",
-        "restart-required": "The connection was interrupted by a restart.",
-        "storage-failed": "The connection could not be saved on this device. Try connecting again.",
-        "state-invalid": "Connection state is unavailable.",
-        "transport-failed": "Microsoft could not connect. Check your network, then try again.",
-        "signed-out": "Sign in to WIRE to continue.",
-        "stale-generation": "The connection changed.",
-        busy: "Another connection operation is in progress.",
-        "invalid-request": "The connection operation was not accepted.",
-        "receipt-limit": "The operation history needs recovery before another connection can start.",
-        "operation-conflict": "A previous operation has not been reconciled.",
-        "session-closed": "The connection owner has closed.",
-        "lease-invalid": "The connection could not be verified.",
-        "operation-owner": "This connection result belongs to another WIRE window.",
-        "reentrant-call": "Another connection operation must finish first.",
-        "authorization-listener-failed": "WIRE access could not be updated safely.",
-        "admission-failed": "Current WIRE access could not be verified.",
-        "command-unauthorized": "This connection action is no longer available.",
-        "account-metadata-unavailable": "The configured Microsoft account could not be verified.",
-        "stale-collection-control": "Collection settings changed. Read current settings.",
-    };
-    function validateLifecycle(lifecycle) {
-        if (lifecycle === null) return;
-        const ms = lifecycle?.microsoft;
-        if (lifecycle?.stage !== "synthetic-only" || !Number.isSafeInteger(lifecycle.generation)
-            || !["signed-in", "signed-out"].includes(lifecycle.wire)
-            || !["paused", "enabled"].includes(lifecycle.collection)
-            || !ms || !Object.hasOwn(states, ms.state) || ms.reason !== null && !Object.hasOwn(reasonText, ms.reason)
-            || !["chat", "cowork"].every(surface => ["not-verified", "verified-synthetic"].includes(ms.surfaces?.[surface]?.access)
-                && ms.surfaces[surface].qualification === "production-unqualified")) {
-            throw new TypeError("Expected the staged synthetic lifecycle status projection.");
-        }
     }
     function receive(snapshot, publicationToken) {
         if (disposed) throw new Error("Account presentation was disposed.");
@@ -829,11 +514,9 @@ export function mountAccountSettingsPresentation({ api, ux, accountSlot, connect
         const delivery = structuredClone(snapshot);
         if (!presentationActive(startingRevision)) return false;
         validateProfile(delivery?.github);
-        validateLifecycle(delivery.lifecycle);
-        const previousIdentity = current?.github.profile?.email?.value ?? current?.github.profile?.identity.login;
-        const nextIdentity = delivery.github.profile?.email?.value ?? delivery.github.profile?.identity.login;
-        if (current && (previousIdentity && nextIdentity && previousIdentity !== nextIdentity
-            || current.lifecycle?.wire !== delivery.lifecycle?.wire)) close(true);
+        const previousIdentity = current?.github.profile?.identity.login;
+        const nextIdentity = delivery.github.profile?.identity.login;
+        if (current && previousIdentity && nextIdentity && previousIdentity !== nextIdentity) close(true);
         if (!presentationActive(startingRevision)) return false;
         clearTimers();
         const presentation = ++presentationRevision;
@@ -841,56 +524,25 @@ export function mountAccountSettingsPresentation({ api, ux, accountSlot, connect
         profileToken = publicationToken;
         paintProfile();
         if (!presentationActive(presentation)) return false;
-        if (!paintNativeConnection()) {
-            const lifecycle = delivery.lifecycle, ms = lifecycle?.microsoft;
-            const state = ms?.state || "unavailable";
-            const [label, help, actionLabel] = states[state];
-            setText(status, label); setText(action, actionLabel); action.disabled = true;
-            delete explanation.dataset.tone;
-            setText(explanation, ms?.reason ? connectionReason(ms.reason, lifecycle.wire) : help);
-            explanation.hidden = !explanation.textContent;
-        }
         const profile = delivery.github.profile;
         if (profile?.identity.expiresAt > Date.now()) later(profile.identity.expiresAt, paintProfile);
         if (profile?.avatar.expiresAt > Date.now()) later(profile.avatar.expiresAt, paintProfile);
         paintGate();
         return presentationActive(presentation);
     }
-    function receiveMicrosoft(snapshot, publicationToken) {
-        if (disposed) throw new Error("Account presentation was disposed.");
-        if (publicationToken === undefined) throw new TypeError("Profile delivery requires its original publication token.");
-        const startingRevision = presentationRevision;
-        if (!publicationCurrent(publicationToken) || !presentationActive(startingRevision)) return false;
-        const access = api.accessState();
-        if (!presentationActive(startingRevision) || access.mode !== "enforced" || access.collectionMode !== "source-aware") return false;
-        const delivery = structuredClone(snapshot);
-        if (!presentationActive(startingRevision)) return false;
-        validateProfile(delivery, "microsoft");
-        clearTimeout(microsoftProfileTimer);
-        microsoftProfile = delivery; microsoftProfileToken = publicationToken;
-        paintMicrosoftProfile();
-        if (!presentationActive(startingRevision)) return false;
-        const expiresAt = delivery.profile?.identity.expiresAt;
-        if (expiresAt > Date.now()) microsoftProfileTimer = setTimeout(paintMicrosoftProfile, expiresAt - Date.now());
-        return true;
-    }
     listen(window, "focus", paintProfile);
     listen(document, "visibilitychange", paintProfile);
     paintProfile(); paintGate();
     return {
-        receive, receiveMicrosoft, receiveAccess, withdrawAccess, unavailableConnectionFeedback,
-        hasUnfinishedChange: () => Boolean(actionBusy || pendingGate || nativeResultRead || enrollment?.hasUnfinishedChange()
-            || nativeState?.snapshot(null, api.controlToken()).pending.length),
+        receive, receiveAccess, withdrawAccess,
+        hasUnfinishedChange: () => Boolean(actionBusy || pendingGate),
         dispose() {
             if (disposed) return;
             withdrawAccess(); close(); disposed = true;
-            nativeState?.dispose(); nativeState = null; nativeActivation = null; nativeResultRead = null;
-            enrollment?.dispose();
-            restoreCollection?.();
             controlStatus = null; statusOwner = null; pendingGate = null; accessView = null; accessOwner = null; activation = null;
             abort.abort(); navigation.disconnect(); ux.hideTooltip();
-            menu.remove(); entry.remove(); section.remove(); accountSlot.classList.remove("wire-account-slot");
-            [accountSlot.hidden, connectionSlot.hidden] = hidden;
+            menu.remove(); entry.remove(); accountSlot.classList.remove("wire-account-slot");
+            accountSlot.hidden = hidden;
         },
     };
 }

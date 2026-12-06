@@ -38,7 +38,6 @@ import { createChatCopy } from "../lib/chat-copy.mjs";
 import { createLocalSearch } from "./local-search.mjs";
 import { createSettingsNavigation } from "./settings-navigation.mjs";
 import { createFreshActivity } from "./fresh-activity.mjs";
-import { createRefreshSources } from "./refresh-sources.mjs";
 import { createPercentageCharts } from "../lib/percentage-charts.mjs";
 import { mountDashboardLayout } from "./dashboard-layout.mjs";
 import { homepageRows, mountAnalyzeHomepage } from "./analyze-homepage.mjs";
@@ -70,17 +69,10 @@ import { createChartReferenceState } from "./chart-reference-state.mjs";
 import { mountAnalyzeControls } from "./analyze-controls.mjs";
 import { mountAccountSettingsPresentation } from "./account-settings-presentation.mjs";
 import { createAccountProfile } from "./account-profile.mjs";
-import { createMicrosoftEnrollmentState } from "./microsoft-enrollment-state.mjs";
-import { mountMicrosoftEnrollment } from "./microsoft-enrollment.mjs";
-import { createNativeConnectionState } from "./native-connection-state.mjs";
 import { createNativeConfigurationState } from "./native-configuration-state.mjs";
 import { createSourceCollectionState } from "./source-collection-state.mjs";
 import { mountSourceCollectionSettings } from "./source-collection-settings.mjs";
-import { createBoundedNativeState } from "./bounded-native-state.mjs";
 import { createArtifactEligibilityState } from "./artifact-eligibility-state.mjs";
-import { createNativeReportPublicationState } from "./native-report-publication-state.mjs";
-import { mountBoundedNative } from "./bounded-native.mjs";
-import { createNativeActivityPresentation } from "./native-activity.mjs";
 import { createMessageMarkdown } from "./message-markdown.mjs";
 import { marked } from "marked";
 import { activityPage } from "./activity-page.mjs";
@@ -109,13 +101,9 @@ function factories() {
         createCardVisibility, createChartDownload, renderDailyTokenChart, modelName: modelDisplayName, ...createUsageReading({ ...usage, modelName: modelDisplayName }),
         mountAnalyzeHomepage: options => mountAnalyzeHomepage({ ...options, standard: pageDefaultSpecs.analyzeLayout.initial, rowsFor: homepageRows, pack: mountDashboardLayout }),
         bindPageDefaults: (prefs, sync) => bindPageDefaults(prefs, pageDefaultSpecs, sync, homepageRows),
-        mountAccountSettings: options => mountAccountSettingsPresentation({
-            ...options, createNativeConnectionState,
-            mountEnrollment: options => mountMicrosoftEnrollment({ ...options, createState: createMicrosoftEnrollmentState }),
-        }),
-        createAccountProfile, createNativeActivityPresentation, createMessageMarkdown: () => createMessageMarkdown({ marked }), activityPage, createNativeConfigurationState,
-        createSourceCollectionState, createRefreshSources, mountSourceCollectionSettings, createBoundedNativeState,
-        createNativeReportPublicationState, mountBoundedNative,
+        mountAccountSettings: mountAccountSettingsPresentation,
+        createAccountProfile, createMessageMarkdown: () => createMessageMarkdown({ marked }), activityPage, createNativeConfigurationState,
+        createSourceCollectionState, mountSourceCollectionSettings,
         savedFilePreview: createSavedFilePreview, preparedFileInspection: createPreparedFileInspection, createReportDraftPicker, normalizeSearchText,
         createReportSaveIdentity, reportWorkspacePresentation, reportFileChoices, createDateRangeCalendar,
         mountTrends: options => mountTrends({ ...options, createCalendar: createDateRangeCalendar, mountChart: mountTrendsChart, createTrendPairModel, mountTrendPair }),

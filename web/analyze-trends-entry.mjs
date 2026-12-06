@@ -4,7 +4,7 @@ export function createAnalyzeTrendsEntry({ time, results, authorship, categories
         rhythm: "Tool calls", problems: "Errors & failures", tools: "Tool usage",
         authors: "Prompt authors", models: "Response models", modelTokens: "Tokens by response model", services: "Services", usage: "Token usage",
     };
-    function project(widget, { scope, route, revision, hasSearch, includesNative, otherSources, supportedTools, coverage, usageCalendar }, selectedDay) {
+    function project(widget, { scope, route, revision, hasSearch, otherSources, supportedTools, coverage, usageCalendar }, selectedDay) {
         if (!Object.hasOwn(subjects, widget)) throw new RangeError("Unknown Analyze widget.");
         const family = widget === "modelTokens" ? "usage" : widget;
         const f = scope.filters, zone = scope.timeContext.timeZone, filters = {}, changes = [];
@@ -12,8 +12,8 @@ export function createAnalyzeTrendsEntry({ time, results, authorship, categories
         if (scope.layer !== "tool") changes.push(`Analyze shows ${results.unit(scope.layer, 2)}. Trends uses recorded Work IQ tool calls and their originating interactions.`);
         if (f.outcomes?.length) changes.push("The Outcome filter does not carry over. Trends includes all recorded call outcomes.");
         if (hasSearch) changes.push("Search matches do not carry over. Trends includes activity outside those results.");
-        if (includesNative || otherSources || f.sources?.some(source => source !== "github-copilot") || route.nativeGroup) {
-            changes.push("Trends uses retained GitHub Copilot activity only. Other sources and Microsoft groups do not carry over.");
+        if (otherSources || f.sources?.some(source => source !== "github-copilot")) {
+            changes.push("Trends uses retained GitHub Copilot activity only. Other sources do not carry over.");
         }
         if (["legacy","history"].includes(f.scope)) filters.collection=f.scope;
         if (f.origins?.length) filters.origins = [...f.origins];

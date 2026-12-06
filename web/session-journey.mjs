@@ -14,7 +14,7 @@ export function createSessionJourney() {
         if (!value || !["analyze", "trends", "reports", "settings", "collection-status"].includes(value.view)) return null;
         const keys = ["view", "layer", "chart", "bucket", "timelineFrom", "range", "from", "to", "source", "origins", "chatStates", "tool", "services", "includeMissingService",
             "withinServices", "service", "project", "result", "authors", "scope", "endpoint", "session", "page", "expanded", "widget", "guideTopic",
-            "origin", "issues", "section", "setting", "task", "mode", "callSort", "compare", "aFrom", "aTo", "bFrom", "bTo", "comparisonView", "comparisonFocus", "analysisQuery", "search", "inspect", "order", "nativeGroup"];
+            "origin", "issues", "section", "setting", "task", "mode", "callSort", "compare", "aFrom", "aTo", "bFrom", "bTo", "comparisonView", "comparisonFocus", "analysisQuery", "search", "inspect", "order"];
         const saved = Object.fromEntries(Object.entries(value)
             .filter(([key, entry]) => keys.includes(key) && ["string", "number", "boolean"].includes(typeof entry)));
         if (value.view === "trends") for (const key of ["trendEntry", "trendSection", "trendMeasure", "trendPeriod", "trendFrom", "trendTo", "trendUnavailable"]) {
@@ -88,7 +88,7 @@ export function createSessionJourney() {
         if (typeof value.request !== "string" || !value.request) return null;
         const origin = { ...returnRoute({ ...value, view: "analyze" }, true), view: "request", request: value.request,
             returnToResults: underlying(value) };
-        for (const key of ["call", "callRevision", "nativeSource", "nativeRevision", "nativeSourceRevision", "nativeOrdinal", "nativeCompletedRef"]) {
+        for (const key of ["call", "callRevision"]) {
             if (typeof value[key] === "string") origin[key] = value[key];
         }
         if (value.completedCalls) origin.completedCalls = structuredClone(value.completedCalls);

@@ -1,5 +1,5 @@
 // Serialized with the shell. Private text is used only to select the accepted roster.
-export function createPeriodComparisonState({ time, search, contract, projection, categories, comparePeriodCohorts, validateNativePeriods, searchContract, resultContract, typedText = prompt => prompt?.text }) {
+export function createPeriodComparisonState({ time, search, contract, projection, categories, comparePeriodCohorts, searchContract, resultContract, typedText = prompt => prompt?.text }) {
     if (typeof comparePeriodCohorts !== "function") throw new TypeError("The shared comparison derivation is required.");
     let generation = 0, pending = null, accepted = null;
     const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -18,7 +18,7 @@ export function createPeriodComparisonState({ time, search, contract, projection
         require(ids === undefined || Array.isArray(ids) && new Set(ids).size === ids.length
             && ids.every(id => typeof id === "string" && scenarios.some(record => record.scenarioId === id)));
     }
-    function prepare(snapshot, options, periods, query = "", withinServices = [], semanticSearch, nativeView = snapshot?.nativeRead) {
+    function prepare(snapshot, options, periods, query = "", withinServices = [], semanticSearch) {
         if (!Array.isArray(snapshot?.scenarios)) throw new Error("The complete retained interaction roster is unavailable.");
         const sources = new Map((snapshot.sessions ?? []).map(source => [source.sessionId, source]));
         if (semanticSearch !== undefined) {
@@ -35,21 +35,7 @@ export function createPeriodComparisonState({ time, search, contract, projection
             time.calendar(range.from); time.calendar(range.to); time.range(range, options.timeContext.timeZone);
         }
         const { from, to, ...filters } = options.filters;
-        const includeNative = snapshot.nativeRead?.status === "bounded"
-            && (!filters.sources?.length || filters.sources.some(source => source.startsWith("microsoft-")));
-        const refined = includeNative && Boolean(nativeView?.textSelection || nativeView?.groupId);
-        if (includeNative && (!nativeView || query.trim() || semanticSearch !== undefined && !refined)) {
-            throw new Error("Read the complete Microsoft Search view and clear any additional local text refinement before comparing periods.");
-        }
-        if (includeNative && (snapshot.nativeGroupBinding || snapshot.nativeRead.groupId) && !nativeView?.groupId) {
-            throw new Error("The original Microsoft group receipt is unavailable. Read its current view.");
-        }
-        const nativeViewId = refined ? nativeView.viewId : nativeView?.allViewId;
-        if (includeNative && !/^[a-f0-9]{64}$/.test(nativeViewId ?? "")) {
-            throw new Error("Read the complete Microsoft source view before comparing periods.");
-        }
         return { schemaVersion: 1, expectedRevision: snapshot.revision, options: { ...options, filters },
-            ...(includeNative ? { nativeViewId, ...(refined ? { nativeViewKind: "current" } : {}) } : {}),
             periods: structuredClone(periods), ...(semanticSearch === undefined ? { scenarioIds } : { semanticSelection: {
                 receipt: structuredClone(semanticSearch.receipt),
                 ...(semanticSearch.withinScenarioIds === undefined ? {} : { withinScenarioIds: [...semanticSearch.withinScenarioIds] }),
@@ -85,20 +71,12 @@ export function createPeriodComparisonState({ time, search, contract, projection
         if (pending?.token !== token) return false;
         accepted = null;
         const { input, basis, source, catalog, unit, scenarios, semanticMembership } = pending;
-        const datedLegacyUnit = ({
-            "source-qualified tool calls": "Work IQ tool calls",
-            "source-qualified returned-result observations": "reported API result units",
-        })[unit];
         const supportedUnits = {
-            tool: ["Work IQ tool calls", "source-qualified tool calls"],
-            "reported-api": ["reported API result units", "source-qualified returned-result observations"],
+            tool: ["Work IQ tool calls"],
+            "reported-api": ["reported API result units"],
             http: ["direct HTTP records"], "direct-request": ["recorded Graph request sites"],
             "recorded-http": ["recorded Graph request sites"], "code-reference": ["Graph code references"],
         };
-        const nativeDatesExcluded = typeof datedLegacyUnit === "string" && datedLegacyUnit === value?.definitions?.unit
-            && ["baseline", "later"].every(side => value.periods?.[side]?.analytics?.measurementEligibility?.nativeActivityDates === "unqualified"
-                && Array.isArray(value.periods[side].analytics.rows)
-                && value.periods[side].analytics.rows.every(row => !row.countUnit?.startsWith("native-")));
         require(value?.kind === "retained-period-comparison" && value.schemaVersion === 1 && value.revision === input.expectedRevision
             && same(value.assessmentBasis, basis) && same(value.source, source)
             && same(value.timeContext, time.normalize(input.options.timeContext))
@@ -107,7 +85,7 @@ export function createPeriodComparisonState({ time, search, contract, projection
                 : { scenarioIds: input.scenarioIds }), withinServices: input.withinServices })
             && value.definitions?.activitySchemaVersion === 2 && value.definitions.layer === (input.options.layer ?? "tool")
             && supportedUnits[value.definitions.layer]?.includes(value.definitions.unit)
-            && (value.definitions.unit === unit || nativeDatesExcluded)
+            && value.definitions.unit === unit
             && value.definitions.metricProjectionVersion === contract.METRIC_PROJECTION_VERSION
             && same(value.definitions.serviceInvolvement, categories.involvementDefinition));
         contract.validateBasis(value.assessmentBasis);
@@ -186,27 +164,18 @@ export function createPeriodComparisonState({ time, search, contract, projection
             }
         }
         require(same(value.comparison, comparePeriodCohorts(value.periods.baseline, value.periods.later)));
-        require(value.nativeViewId === input.nativeViewId);
-        require(value.nativeViewKind === input.nativeViewKind);
-        if (input.nativeViewId !== undefined) {
-            require(typeof validateNativePeriods === "function");
-            validateNativePeriods(value.nativePeriods, { baseline: value.periods.baseline.dateRange, later: value.periods.later.dateRange });
-            require(input.nativeViewKind === "current" ? value.nativePeriods.schemaVersion === 2 : value.nativePeriods.schemaVersion === 1);
-        } else require(value.nativePeriods === undefined);
         if (value.definitions.resultProjectionVersion !== undefined) {
             require(value.definitions.resultProjectionVersion === 1 && typeof resultContract?.compareReportResultFacts === "function");
             if (value.definitions.layer === "tool") {
                 for (const side of Object.values(value.periods)) {
                     require(Array.isArray(side.resultMembership));
                     resultContract.validateReportResultFacts(side.resultFacts, { memberRefs: side.resultMembership.map(item => item.memberRef) });
-                    const nativeRows = (value.nativePeriods?.rows ?? []).filter(row => row.unit === "native-tool-call"
-                        && row.startedAt !== null && row.startedAt >= side.dateRange.from && row.startedAt < side.dateRange.to);
-                    require(side.resultFacts.calls.length === side.analytics.rows.length + nativeRows.length
+                    require(side.resultFacts.calls.length === side.analytics.rows.length
                         && new Set(side.resultMembership.map(item => item.rowRef)).size === side.resultMembership.length);
                     if (side.changeSummary !== undefined) {
                         const { interactions, affected, issueRowIds } = side.changeSummary;
                         const ids = new Set(side.rowIds);
-                        require(!value.nativePeriods && Number.isSafeInteger(interactions) && interactions >= 0
+                        require(Number.isSafeInteger(interactions) && interactions >= 0
                             && interactions <= side.scenarioIds.length && Boolean(interactions) === Boolean(ids.size)
                             && Number.isSafeInteger(affected) && affected >= 0 && affected <= interactions
                             && Array.isArray(issueRowIds) && new Set(issueRowIds).size === issueRowIds.length
@@ -297,7 +266,7 @@ export function mountPeriodComparison({ root, setup = root, toggle, api, time, s
         if (publicationCurrent(token)) return true;
         withdrawAccess(); return false;
     };
-    const snapshotKey = context => JSON.stringify([context.snapshot?.revision, context.snapshot?.nativeRead?.revision, context.snapshot?.assessment?.basis, context.snapshot?.assessment?.source]);
+    const snapshotKey = context => JSON.stringify([context.snapshot?.revision, context.snapshot?.assessment?.basis, context.snapshot?.assessment?.source]);
     const number = value => new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 }).format(value);
     const el = (tag, text, cls) => {
         const node = doc.createElement(tag);
@@ -462,16 +431,15 @@ export function mountPeriodComparison({ root, setup = root, toggle, api, time, s
     resultHeading.append(views);
     root.append(resultHeading, output, footer, inspect);
     function selectedCallCount(value) {
-        return value && chartView() === "outcomes" && !value.nativePeriods && value.periods.later.changeSummary
+        return value && chartView() === "outcomes" && value.periods.later.changeSummary
             ? value.periods.later.rowIds.length : null;
     }
     function syncReport(value = null) {
-        report.disabled = !createReport || !value || !(Object.values(value.periods).some(side => side.scenarioIds.length)
-            || value.nativePeriods?.rows.length || value.nativePeriods?.refinement?.contextConversationRefs.length);
+        report.disabled = !createReport || !value || !Object.values(value.periods).some(side => side.scenarioIds.length);
         report.hidden = false;
         calls.disabled = numbers.disabled = !value;
         const n = selectedCallCount(value);
-        calls.hidden = !!value && !value.nativePeriods && !value.periods.baseline.rowIds.length && !value.periods.later.rowIds.length;
+        calls.hidden = !!value && !value.periods.baseline.rowIds.length && !value.periods.later.rowIds.length;
         callLabel.data = n === 0 && value.periods.baseline.rowIds.length ? `View ${number(value.periods.baseline.rowIds.length)} baseline ${value.periods.baseline.rowIds.length === 1 ? "call" : "calls"}`
             : n !== null ? `View ${counted(n, "call")}` : value && value.definitions.layer !== "tool" ? "View records" : "View calls";
     }
@@ -557,10 +525,10 @@ export function mountPeriodComparison({ root, setup = root, toggle, api, time, s
         ]);
         const pending = contractPromise;
         try {
-            const [contract, { comparePeriodCohorts, validateNativePeriods }, resultContract] = await pending;
+            const [contract, { comparePeriodCohorts }, resultContract] = await pending;
             if (!readCurrent(started, publication)) return false;
             if (!machine) {
-                machine = createState({ time, search, contract, projection, categories, comparePeriodCohorts, validateNativePeriods, resultContract, typedText });
+                machine = createState({ time, search, contract, projection, categories, comparePeriodCohorts, resultContract, typedText });
                 metricSlotKey = contract.metricSlotKey;
                 resultObservationHasError = resultContract.reportObservationHasError;
             }
@@ -572,9 +540,8 @@ export function mountPeriodComparison({ root, setup = root, toggle, api, time, s
     }
     const periods = route => ({ baseline: { from: route.aFrom, to: route.aTo }, later: { from: route.bFrom, to: route.bTo } });
     function signature(context) {
-        return JSON.stringify([context.route.view, context.route.compare, context.snapshot?.revision, context.snapshot?.nativeRead?.revision, context.snapshot?.assessment?.basis,
-            context.snapshot?.assessment?.source, context.options, periods(context.route), context.search, context.route.withinServices, context.semanticSearch,
-            context.nativeView?.viewId, context.nativeView?.sourceRevision, context.nativeView?.textSelection?.membershipRef, context.nativeView?.groupId]);
+        return JSON.stringify([context.route.view, context.route.compare, context.snapshot?.revision, context.snapshot?.assessment?.basis,
+            context.snapshot?.assessment?.source, context.options, periods(context.route), context.search, context.route.withinServices, context.semanticSearch]);
     }
     function dataTable(caption, headers, rows, rowHeadings = true) {
         const node = el("table"), head = el("thead"), line = el("tr"), body = el("tbody");
@@ -1186,49 +1153,10 @@ export function mountPeriodComparison({ root, setup = root, toggle, api, time, s
             if (dayCount(a) !== dayCount(b)) line.append(el("span", counted(dayCount(side), "day"), "compare-date-qualification"));
             pair.append(line);
         }
-        if (chartView() === "outcomes" && (a.rowIds.length || b.rowIds.length) && !value.nativePeriods)
+        if (chartView() === "outcomes" && (a.rowIds.length || b.rowIds.length))
             pair.append(el("span", "Change", "compare-change-heading"));
         const content = doc.createDocumentFragment(); content.append(pair);
         resultHeading.querySelector(".chart-download")?.remove();
-        if (value.nativePeriods) {
-            const section = el("section", undefined, "compare-native");
-            section.append(el("h3", "Microsoft activity"));
-            if (a.rowIds.length || b.rowIds.length) section.append(el("p", "The charts show GitHub Copilot activity separately.", "compare-caption"));
-            if (value.nativePeriods.summary.some(item => item.undated)) section.append(el("p",
-                "Undated records are excluded from both periods.", "compare-caption"));
-            if (value.nativePeriods.summary.some(item => item.unit === "message-representation-observation")) section.append(el("p",
-                "Message dates are not call start times.", "compare-caption"));
-            if (value.nativePeriods.refinement) section.append(el("p",
-                `${counted(value.nativePeriods.refinement.contextConversationRefs.length, "matching conversation")} for context only; message counts by date are not established.`,
-                "compare-caption"));
-            const rows = value.nativePeriods.summary.flatMap(item => {
-                const source = item.sourceId === "microsoft-365-chat" ? "Microsoft 365 Chat" : "Microsoft 365 Cowork";
-                const unit = item.unit === "native-tool-call" ? "native calls" : item.unit === "native-returned-result-observation" ? "returned results" : "message observations";
-                const outcomes = item.unit === "message-representation-observation" ? [] : ["success", "failure", "unknown", "other"]
-                    .filter(key => item.baseline[key] || item.later[key]).map(key => {
-                        const label = el("span", `${source}: ${unit} / ${key}`);
-                        if (key === "failure") label.style.color = item.unit === "native-tool-call" ? "var(--tool-negative)" : "var(--screen-returned-issue)";
-                        if (key === "success" && item.unit === "native-tool-call") label.style.color = "var(--tool-positive)";
-                        return [label, number(item.baseline[key]), number(item.later[key]), signed(item.later[key] - item.baseline[key]), "-"];
-                    });
-                const periodCount = (entry, side) => {
-                    const cell = el("div", number(entry.count));
-                    const note = item.unit === "native-tool-call" && resultNote(side,item.sourceId);
-                    if (note) cell.append(el("p",note,"compare-caption"));
-                    return cell;
-                };
-                return [[`${source}: ${unit}`, periodCount(item.baseline,a), periodCount(item.later,b),
-                    signed(item.later.count - item.baseline.count), number(item.undated)], ...outcomes];
-            });
-            section.append(rows.length ? table("Microsoft period populations", ["Source and measure", "Baseline", "Selected", "Change", "Undated"], rows)
-                : el("p", "No Microsoft observations match this source, record type and filter selection.", "compare-empty"));
-            content.append(section);
-        }
-        const nativeDatesUnavailable = (!value.options.filters.sources?.length
-            || value.options.filters.sources.some(source => source.startsWith("microsoft-365-")))
-            && sides.some(([, side]) => side.analytics.measurementEligibility?.nativeActivityDates === "unqualified");
-        if (nativeDatesUnavailable && !value.nativePeriods) content.append(el("p",
-            "Microsoft call dates are unavailable; undated calls are excluded from both periods.", "compare-scope-note"));
         if (value.definitions.layer !== "tool") content.append(el("p", results.unit(value.definitions.layer, 2), "compare-caption"));
         const sharedInteractions = a.interactionRefs.filter(ref => b.interactionRefs.includes(ref)).length, sharedRecords = value.comparison.outcomes.overlap.sharedCount;
         if (dayCount(a) !== dayCount(b)) content.append(el("p",
@@ -1237,9 +1165,7 @@ export function mountPeriodComparison({ root, setup = root, toggle, api, time, s
             `${number(sharedRecords)} records and ${counted(sharedInteractions, "interaction")} appear in both periods.`, "compare-scope-note"));
         if (!a.rowIds.length && !b.rowIds.length) {
             const refs = sides.map(([, side]) => side.analytics.resultFacet.totals.count);
-            content.append(el("p", value.nativePeriods ? "No GitHub records match these periods. Microsoft activity is shown separately."
-                : nativeDatesUnavailable ? "No dated records match these periods. This is not a count of Microsoft calls."
-                : refs.some(Boolean) && value.options.filters.outcomes?.length
+            content.append(el("p", refs.some(Boolean) && value.options.filters.outcomes?.length
                     ? `No ${results.columnUnit(value.definitions.layer, 2)} match the outcome filter in either period. Before that filter: ${number(refs[0])} in Baseline, ${number(refs[1])} in Selected.`
                     : `No ${results.columnUnit(value.definitions.layer, 2)} match either period. Check the dates or filters.`, "compare-empty"));
         } else {
@@ -1247,7 +1173,7 @@ export function mountPeriodComparison({ root, setup = root, toggle, api, time, s
             chart.dataset.view = chartView();
             if (chartView() === "outcomes") {
                 const outcomes = outcomePanel(value, sides, labels, names);
-                if (!value.nativePeriods && sides.every(([, side]) => side.changeSummary)) {
+                if (sides.every(([, side]) => side.changeSummary)) {
                     const readings = el("div", undefined, "compare-outcome-readings");
                     readings.append(outcomes, changesPanel(sides)); chart.append(readings);
                 } else chart.append(outcomes);
@@ -1256,8 +1182,7 @@ export function mountPeriodComparison({ root, setup = root, toggle, api, time, s
             const plot = chart.querySelector(".compare-outcomes,.comparison-timeline,.comparison-breakdown");
             if (plot) {
                 const download = chartDownload(() => readCurrent(started, publication) && output.contains(plot) ? {
-                    title: heading, context: [doc.getElementById("comparisonAcceptedScope")?.textContent || "",
-                        value.nativePeriods ? "GitHub Copilot only" : ""],
+                    title: heading, context: [doc.getElementById("comparisonAcceptedScope")?.textContent || ""],
                     parts: [pair, plot],
                 } : null);
                 resultHeading.append(download);
@@ -1386,12 +1311,9 @@ export function mountPeriodComparison({ root, setup = root, toggle, api, time, s
         calendarChoices.showRange(preset === "custom" ? "Custom dates" : `Last ${preset} days`);
         calendarChoices.sync();
         if (searchInput.value !== context.search) searchInput.value = context.search;
-        const refinedNative = Boolean(context.nativeView?.textSelection || context.nativeView?.groupId);
-        dateHint.className = context.options.timeContext.timeZoneFallback || refinedNative ? "context-help-note" : "visually-hidden";
+        dateHint.className = context.options.timeContext.timeZoneFallback ? "context-help-note" : "visually-hidden";
         dateHint.textContent = context.options.timeContext.timeZoneFallback
             ? "Dates use UTC because the browser timezone is unavailable." : "Start and end dates are included.";
-        if (refinedNative) dateHint.textContent = (context.options.timeContext.timeZoneFallback ? dateHint.textContent + " " : "")
-            + "Only dates change. Search, group and other source filters stay applied.";
         scope.hidden = !context.semanticSearch && !context.search.trim();
         scope.textContent = "The same non-date filters apply to both periods."
             + (context.semanticSearch ? " Search uses matching interactions and individual records across all pages."
@@ -1437,7 +1359,7 @@ export function mountPeriodComparison({ root, setup = root, toggle, api, time, s
         if (!readCurrent(started, publication)) return null;
         const context = getContext();
         if (signature(context) !== contextKey || context.isLoading || context.isStale) return null;
-        const input = machine.prepare(context.snapshot, context.options, periods(context.route), context.search, context.route.withinServices?.split(",") ?? [], context.semanticSearch, context.nativeView);
+        const input = machine.prepare(context.snapshot, context.options, periods(context.route), context.search, context.route.withinServices?.split(",") ?? [], context.semanticSearch);
         const token = machine.begin(input, context.snapshot, context.semanticSearch, Boolean(context.search.trim()));
         if (!readCurrent(started, publication)) return null;
         requestKey = contextKey;
@@ -1503,7 +1425,7 @@ export function mountPeriodComparison({ root, setup = root, toggle, api, time, s
         const context = getContext();
         // A fresh Search receipt may change without changing this authorized scope or its records.
         return JSON.stringify([value.revision, value.assessmentBasis, value.source, value.timeContext, value.options, value.selection,
-            Object.values(value.periods).map(side => [side.range, side.rowIds]), value.nativeViewId, value.nativeViewKind,
+            Object.values(value.periods).map(side => [side.range, side.rowIds]),
             context.search, context.route.analysisQuery ?? null]);
     }
     function acceptedPair() {
@@ -1627,8 +1549,6 @@ export function mountPeriodComparison({ root, setup = root, toggle, api, time, s
 }
 
 export const periodComparisonStyles = `
-.compare-native :is(th,td):not(:first-child){text-align:right;font-variant-numeric:tabular-nums}
-.compare-native thead{background:transparent}
 .period-comparing #homeView,.period-comparing #activityView,
 .period-comparing :is(#periodResult,#periodHint,#periodCoverage),
 .period-comparing #viewingContext,.period-comparing #serviceEvidenceSummary,.period-comparing #sessionAnalysis,

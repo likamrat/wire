@@ -1,11 +1,10 @@
 // The shared transport owns access. This owner only schedules guarded presentation reads.
-export function createAccountProfile({ api, present, provider = "github", visible = () => true }) {
+export function createAccountProfile({ api, present, visible = () => true }) {
     if (typeof api !== "function" || typeof present !== "function"
-        || !["github", "microsoft"].includes(provider)
         || ["accessState", "publicationToken", "isCurrent"].some(name => typeof api[name] !== "function")) {
         throw new TypeError("Account profiles require the shared publication interface.");
     }
-    let token = null, revision = 0, pending = null, again = false, timer, disposed = false, connection = null;
+    let token = null, revision = 0, pending = null, again = false, timer, disposed = false;
     let currentUntil = 0;
     const synchronous = value => value !== null && value !== undefined && typeof value.then !== "function";
     function current(owner, version) {
@@ -13,7 +12,7 @@ export function createAccountProfile({ api, present, provider = "github", visibl
             && api.isCurrent(owner) === true && !disposed && token === owner && revision === version;
     }
     function withdrawAccess() {
-        revision++; token = null; again = false; connection = null; currentUntil = 0;
+        revision++; token = null; again = false; currentUntil = 0;
         clearTimeout(timer);
     }
     function refresh() {
@@ -30,10 +29,10 @@ export function createAccountProfile({ api, present, provider = "github", visibl
             try {
                 if (Date.now() >= currentUntil && present({ phase: "loading", profile: null }, owner) !== true
                     || !current(owner, version)) return false;
-                const profile = await api("/api/profile/" + provider);
+                const profile = await api("/api/profile/github");
                 if (!current(owner, version)) return false;
                 if (present({ phase: "ready", profile }, owner) !== true || !current(owner, version)) return false;
-                currentUntil = provider === "github" && profile.identity?.state === "verified"
+                currentUntil = profile.identity?.state === "verified"
                     ? Math.min(...[profile.identity.expiresAt, profile.avatar?.expiresAt].filter(Number.isFinite)) : 0;
                 if (profile.identity?.state === "verified" || Number.isFinite(profile.refreshAt)) {
                     const deadlines = [Date.now() + 15000, profile.refreshAt, profile.identity.expiresAt, profile.avatar?.expiresAt]
@@ -41,7 +40,7 @@ export function createAccountProfile({ api, present, provider = "github", visibl
                     const deadline = Math.min(...deadlines);
                     const remaining = deadline - Date.now();
                     // Renew before presentation expiry; its hard clearing timers stay in force.
-                    const lead = provider === "github" && profile.identity?.state === "verified" ? Math.min(5000, remaining / 2) : 0;
+                    const lead = profile.identity?.state === "verified" ? Math.min(5000, remaining / 2) : 0;
                     if (remaining > 0) timer = setTimeout(() => { void refresh(); }, remaining - lead);
                 }
                 return true;
@@ -58,13 +57,11 @@ export function createAccountProfile({ api, present, provider = "github", visibl
     function receiveAccess() {
         if (disposed) return Promise.resolve(false);
         const view = api.accessState(), candidate = api.publicationToken();
-        if (view.mode !== "enforced" || !view.readable || !visible() || !synchronous(candidate)
-            || provider === "microsoft" && view.collectionMode !== "source-aware") {
+        if (view.mode !== "enforced" || !view.readable || !visible() || !synchronous(candidate)) {
             withdrawAccess(); return Promise.resolve(false);
         }
-        const nextConnection = provider === "microsoft" ? view.state?.microsoft?.state ?? "unavailable" : null;
-        if (candidate === token && nextConnection === connection) return pending?.promise ?? Promise.resolve(false);
-        withdrawAccess(); token = candidate; connection = nextConnection;
+        if (candidate === token) return pending?.promise ?? Promise.resolve(false);
+        withdrawAccess(); token = candidate;
         return refresh();
     }
     return {

@@ -12,7 +12,7 @@ export function createReportComparison(wording = createAssessmentWording(), dura
         "Speed measures tool calls from start to recorded completion. It also measures the time from the recorded request to its final response. Each has its own timed-call or timed-request count. The median is the middle recorded time (the lower middle for an even count). Calls that run at the same time are not added together. A final response does not prove the task succeeded.",
     ]);
     const comparisonNote = "The reports may cover different requests or time periods. A change between them does not tell you what caused it. Returned API entries, recorded Graph sites and HTTP recorder records are counted separately.";
-    const sourceNames = { "github-copilot": "GitHub Copilot", "microsoft-365-chat": "Microsoft 365 Chat", "microsoft-365-cowork": "Microsoft 365 Cowork" };
+    const sourceNames = { "github-copilot": "GitHub Copilot" };
     const resultBoundary = "Tool completion is separate from application results and returned API entries. None proves task completion; entry counts are not item or page totals.";
     function timingFailureText(value) {
         if (value === undefined) return null;
@@ -64,7 +64,7 @@ export function createReportComparison(wording = createAssessmentWording(), dura
             shared: value.shared?.count ? `${value.shared.count} ${value.shared.count === 1 ? "call appears" : "calls appear"} in both reports; recorded result details differ for ${value.shared.changedTypedFacts}.`
                 + (value.shared.changedInterpretations ? ` WIRE interpretations differ for ${value.shared.changedInterpretations}; these are explanations, not new source facts.` : "")
                 + " These differences do not establish new executions." : null,
-            changes: (value.changes ?? []).map((change, index) => ({ title: `Changed call ${index + 1}: ${change.tool ?? "Native tool"} (${sourceNames[change.source]})`,
+            changes: (value.changes ?? []).map((change, index) => ({ title: `Changed call ${index + 1}: ${change.tool ?? "Tool"} (${sourceNames[change.source]})`,
                 baseline: change.baseline.map(observation).join(" Retained observation: "),
                 later: change.later.map(observation).join(" Retained observation: ") })),
             additional: value.additionalChangedCalls ? `The report manifest lists ${value.additionalChangedCalls} more changed ${value.additionalChangedCalls === 1 ? "call" : "calls"}.` : null,
@@ -179,32 +179,6 @@ export function createReportComparison(wording = createAssessmentWording(), dura
         "not-applicable": "This check does not apply to this recorded interaction",
     };
     const formatNumber = (value, maximumFractionDigits = 1) => new Intl.NumberFormat(undefined, { maximumFractionDigits }).format(value);
-    function nativeRows(model) {
-        const count = (value, state) => value !== null ? formatNumber(value, 0)
-            : state === "source-not-present" ? "Not present" : state === "cohort-unavailable" ? "Cohort unavailable" : "Unavailable";
-        const labels = { "native-conversation": "Conversations", "native-tool-call": "Tool calls",
-            "native-returned-result-observation": "Result observations", "message-representation-observation": "Message observations",
-            "message-representation-part": "Message parts", "native-task-state-observation": "Task states",
-            "chat-source-observation": "Source observations" };
-        const rows = [...model.nativeComparison?.units ?? [],
-            ...(model.nativeComparison?.outcomes ?? []).flatMap(item => ["succeeded", "failed", "unknown"].map(outcome => ({
-                sourceId: item.sourceId, unit: `Tool calls: ${outcome}`, baselineCount: item.baseline?.[outcome] ?? null,
-                laterCount: item.later?.[outcome] ?? null,
-                baselineState: item.baselineState, laterState: item.laterState,
-                delta: item.comparable && item.baseline && item.later ? item.later[outcome] - item.baseline[outcome] : null,
-                failure: outcome === "failed",
-            })))];
-        return rows.map(row => ({
-            source: row.sourceId === "microsoft-365-chat" ? "Microsoft 365 Chat" : "Microsoft 365 Cowork",
-            label: labels[row.unit] ?? row.unit,
-            earlier: count(row.baselineCount, row.baselineState),
-            later: count(row.laterCount, row.laterState),
-            change: row.delta === null ? "Not comparable" : `${row.delta > 0 ? "+" : ""}${formatNumber(row.delta, 0)}`,
-            numeric: [false, row.baselineCount !== null, row.laterCount !== null, row.delta !== null],
-            empty: row.baselineCount === 0 && row.laterCount === 0,
-            failure: row.failure === true,
-        }));
-    }
     function formatValue(value, unit, { signed = false } = {}) {
         if (!Number.isFinite(value)) throw new TypeError("Comparison values must be finite.");
         if (unit === "percent" || unit === "percentage-points") {
@@ -449,36 +423,6 @@ export function createReportComparison(wording = createAssessmentWording(), dura
         }
         renderResultComparison(panel, model.resultComparison);
         renderResultTextSources(panel, model.resultTextSources ?? (model.resultProjectionVersion === 1 ? null : undefined));
-        if (model.nativeComparison) {
-            const section = el("section", "comparison-native-results");
-            section.append(el("h2", "", "Microsoft activity"));
-            if (model.nativeComparison.reason) section.append(el("p", "comparison-notice",
-                "Source coverage or definitions differ; some changes cannot be compared."));
-            const makeTable = rows => {
-                const table = el("table", "comparison-metrics"), head = el("thead"), header = el("tr"), body = el("tbody");
-                for (const [index, title] of ["Source and measure", "Earlier", "Later", "Change"].entries()) {
-                    const cell = el("th", index ? "report-numeric" : "", title); cell.scope = "col"; header.append(cell);
-                }
-                head.append(header); table.append(head);
-                for (const row of rows) {
-                    const tr = el("tr"), label = el("th", row.failure ? "report-negative" : "", row.label); label.scope = "row";
-                    label.append(el("span", "comparison-meta", row.source)); tr.append(label);
-                    for (const [index, value] of [row.earlier, row.later, row.change].entries()) {
-                        const td = el("td", row.numeric[index + 1] ? "report-numeric" : "report-cell-text");
-                        td.append(el("span", "comparison-mobile-label", ["Earlier", "Later", "Change"][index]), el("span", "", value)); tr.append(td);
-                    }
-                    body.append(tr);
-                }
-                table.append(body); return table;
-            };
-            const rows = nativeRows(model), populated = rows.filter(row => !row.empty), empty = rows.filter(row => row.empty);
-            if (populated.length) section.append(makeTable(populated));
-            if (empty.length) {
-                const details = el("details");
-                details.append(el("summary", "", `Zero counts (${empty.length})`), makeTable(empty)); section.append(details);
-            }
-            panel.append(section);
-        }
         function metricCell(metric, side) {
             const cell = el("td");
             const sideLabel = el("span", "comparison-mobile-label", side === "baseline" ? "Earlier" : "Later");
@@ -651,7 +595,6 @@ export function createReportComparison(wording = createAssessmentWording(), dura
         absentPeerLabel,
         comparisonSidePresentation,
         metricGroups,
-        nativeRows,
         definitionLabel: metricDefinitionLabel,
         dimensionLabel(key) {
             if (!Object.hasOwn(dimensions, key)) throw new TypeError("Unknown report dimension.");
@@ -666,12 +609,6 @@ export function createReportComparison(wording = createAssessmentWording(), dura
 }
 
 export const reportComparisonStyles = `
-.comparison-native-results .comparison-metrics thead{background:transparent}
-.comparison-native-results .comparison-metrics :is(th,td).report-numeric{text-align:right;font-variant-numeric:tabular-nums}
-.comparison-native-results .comparison-metrics :is(th,td).report-cell-text{text-align:left}
-.comparison-native-results .report-negative{color:var(--danger)}
-.comparison-native-results details{margin-top:.5rem}
-.comparison-native-results summary{min-height:44px;padding:.65rem 0;cursor:pointer}
 .report-comparison{color:var(--ink);font-family:var(--font);font-size:var(--type-body,.875rem);line-height:var(--leading-ui,1.43);font-variant-numeric:tabular-nums;min-width:0}
 .comparison-takeaway{margin:0 0 24px}.comparison-takeaway h2{font-size:var(--type-section,1.125rem);line-height:var(--leading-section,1.333);margin:0 0 6px}.comparison-takeaway p{margin:0;line-height:var(--leading-reading,1.625)}
 .comparison-notice{padding:16px;background:var(--canvas);border:1px solid var(--rule);border-radius:var(--radius)}

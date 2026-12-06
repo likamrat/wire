@@ -249,7 +249,7 @@ export function createFrozenReportFrame(html, doc = document) {
     return frame;
 }
 
-export function mountLiveSearch({ api, createState, navigate, presentDocument, getAnalysis, onAnalysis, onInvalidateOpen, contract, ux, searchFields, results, authorship, presentHit, serviceIcon, nativeSearch, showHit = () => true }) {
+export function mountLiveSearch({ api, createState, navigate, presentDocument, getAnalysis, onAnalysis, onInvalidateOpen, contract, ux, searchFields, results, authorship, presentHit, serviceIcon, showHit = () => true }) {
     if (typeof api.publicationToken !== "function" || typeof api.isCurrent !== "function" || typeof api.accessState !== "function") {
         throw new TypeError("Search requires the shared access publication fence.");
     }
@@ -297,7 +297,6 @@ export function mountLiveSearch({ api, createState, navigate, presentDocument, g
         const notify = !accessWithdrawn;
         accessWithdrawn = true;
         accessVersion++;
-        nativeSearch?.withdraw();
         if (notify) { sequence++; openId++; }
         connected = connecting = queryActive = resumeVisibleQuery = returnRecovery = ownerReleased = false;
         restore = suspendedPresentation = releaseFence = streamAuthority = analysisKey = documentReturn = failure = null;
@@ -383,7 +382,7 @@ export function mountLiveSearch({ api, createState, navigate, presentDocument, g
             || issue.types.some(type => requestedTypes.includes(type))) ?? [];
         if (issues.length && issues.every(issue => issue.types?.length === 1 && issue.types[0] === "reply"
             && ["not-authorized", "revoked", "not-retained", "source-unavailable"].includes(issue.code))) {
-            return nativeSearch?.active() ? "Saved GitHub replies are unavailable for Search." : "Saved replies are unavailable for Search.";
+            return "Saved replies are unavailable for Search.";
         }
         const reports = issues.length && issues.every(issue => issue.types?.length === 1 && issue.types[0] === "report");
         if (reports && issues.every(issue => issue.code === "missing")) {
@@ -396,7 +395,6 @@ export function mountLiveSearch({ api, createState, navigate, presentDocument, g
             ["prompt", "prompt has", "prompts have", "no saved text", issue => issue.code === "text-unavailable"],
             ["call", "recorded call", "recorded calls", "couldn't be linked to its interaction", issue => issue.code === "invalid-target"
                 && issue.types?.some(type => ["action", "tool", "service"].includes(type)), "couldn't be linked to their interactions"],
-            ["native", "Microsoft item has", "Microsoft items have", "no saved text", issue => /^native-/.test(issue.code ?? "")],
             ["reply", "", "", "", issue => issue.types?.includes("reply")],
             ["missing", "saved report file is", "saved report files are", "missing", issue => issue.code === "missing"
                 && issue.types?.some(type => ["report", "comparison"].includes(type))],
@@ -440,9 +438,6 @@ export function mountLiveSearch({ api, createState, navigate, presentDocument, g
         $("wireSearchScopeNote").textContent = analytical
             ? "Find matching activity within your current filters. Results update the charts and report scope."
             : "Search your saved activity and reports. This does not collect new data.";
-    }
-    function syncNativeSearch() {
-        nativeSearch?.changed({ query: input.value, scope: scope.value, types: types() });
     }
     function eraseDocument() {
         clearPreparations();
@@ -523,13 +518,12 @@ export function mountLiveSearch({ api, createState, navigate, presentDocument, g
             unavailable: "Search couldn't read your saved activity, so its results were cleared. Choose Reconnect search to try again.",
             disconnected: failure || "Search disconnected and cleared its results. Choose Reconnect search to continue.", closed: "Search stopped in this panel, so its results were cleared. Choose Reconnect search to search again.", superseded: "A newer query replaced this read.",
             incomplete: coverage,
-            "no-match": nativeSearch?.active() ? "No GitHub, saved or navigation matches. Microsoft results are separate."
-                : elsewhere > 0 ? `No ${new Intl.ListFormat("en", { type: "disjunction" }).format(chosen.map(type => typeLabel(type).toLowerCase()))} match. ${elsewhere} ${elsewhere === 1 ? "match is" : "matches are"} in other types.`
+            "no-match": elsewhere > 0 ? `No ${new Intl.ListFormat("en", { type: "disjunction" }).format(chosen.map(type => typeLabel(type).toLowerCase()))} match. ${elsewhere} ${elsewhere === 1 ? "match is" : "matches are"} in other types.`
                     : "No matches. Try different words." };
         replaceSearchText($("wireSearchStatus"), !input.value.trim() ? "" : omitted && !hits.length ? "No visible matches. Hidden interactions and saved-file text aren’t shown."
             : current.matches.receipt ? current.matches.total
                 ? `${current.matches.total} ${partial ? "available " : ""}match${current.matches.total === 1 ? "" : "es"}`
-                : partial ? (nativeSearch?.active() ? coverage : "No matches in the items WIRE could search. " + coverage) : labels["no-match"]
+                : partial ? "No matches in the items WIRE could search. " + coverage : labels["no-match"]
                 : labels[current.state] || "Ready for a local search.");
         $("wireSearchStatus").classList.toggle("visually-hidden", Boolean(current.matches.total));
         replaceSearchText($("wireSearchCoverage"), partial && current.matches.total ? coverage : "");
@@ -537,8 +531,8 @@ export function mountLiveSearch({ api, createState, navigate, presentDocument, g
         $("wireSearchRetry").hidden = !input.value.trim() || !["disconnected", "stale", "unavailable", "closed", "changing"].includes(current.state);
         $("wireSearchRetry").textContent = connected ? "Retry search" : "Reconnect search";
         $("wireSearchMatches").hidden = $("wireSearchMatchesTitle").hidden = !current.matches.total;
-        const total = known && chosen.length && !omitted && !nativeSearch?.active() ? ` of ${known.total}` : "";
-        replaceSearchText($("wireSearchCount"), `${current.matches.total}${total} ${omitted ? "visible " : ""}${nativeSearch?.active() ? "GitHub / saved / navigation " : ""}match${current.matches.total === 1 && !total ? "" : "es"}`);
+        const total = known && chosen.length && !omitted ? ` of ${known.total}` : "";
+        replaceSearchText($("wireSearchCount"), `${current.matches.total}${total} ${omitted ? "visible " : ""}match${current.matches.total === 1 && !total ? "" : "es"}`);
         paintSet("matches", current.matches, authority);
         if (!isPublished(authority)) return;
         restoreResultFocus();
@@ -705,7 +699,6 @@ export function mountLiveSearch({ api, createState, navigate, presentDocument, g
             if (!isPublished(authority)) return;
             onAnalysis({ state: "stale", query: scope.value === "analysis" ? input.value : null, revoked: true });
             if (event.reason === "collected" && purpose() === "navigation") {
-                nativeSearch?.withdraw();
                 if (isPublished(authority) && queryActive && !inactive() && !panel.hidden) {
                     schedule();
                     return;
@@ -762,7 +755,6 @@ export function mountLiveSearch({ api, createState, navigate, presentDocument, g
     function schedule(resetPage = true) {
         const authority = publication();
         if (!authority) return;
-        syncNativeSearch();
         if (documentReturn) eraseDocument();
         if (!isPublished(authority)) return;
         clearTimeout(timer);
@@ -1057,7 +1049,6 @@ export function mountLiveSearch({ api, createState, navigate, presentDocument, g
         changed() {
             const authority = publication();
             if (!authority) return;
-            syncNativeSearch();
             const context = getAnalysis();
             if (!isPublished(authority)) return;
             if (queryActive && (connected || connecting || resumeVisibleQuery) && scope.value === "analysis" && input.value && context?.active && !context.pending

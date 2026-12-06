@@ -2,21 +2,20 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createAccountProfile } from "./account-profile.mjs";
 
-function fixture(provider = "github") {
+function fixture() {
     let token = Object.freeze({});
     const state = { readable: true, mode: "enforced", visible: true, calls: [], deliveries: [] };
     const api = async path => {
         state.calls.push(path);
         return state.read ? state.read(path) : { identity: { state: "unavailable" } };
     };
-    api.accessState = () => ({ mode: state.mode, readable: state.readable, collectionMode: state.collectionMode,
-        state: { microsoft: state.microsoft } });
+    api.accessState = () => ({ mode: state.mode, readable: state.readable });
     api.publicationToken = () => token;
     api.isCurrent = value => state.readable && value === token;
     state.replace = () => { token = Object.freeze({}); };
     state.api = api;
     state.profile = createAccountProfile({
-        api, provider, visible: () => state.visible,
+        api, visible: () => state.visible,
         present: (github, owner) => { state.deliveries.push({ github, owner }); return true; },
     });
     return state;
@@ -196,56 +195,4 @@ test("read failures have a safe retry state and no automatic retry or raw error 
         await state.profile.refresh();
         assert.equal(state.calls.length, 2);
     } finally { state.profile.dispose(); }
-});
-
-test("the footer keeps the GitHub route independently of Microsoft connection readiness", async () => {
-    const state = fixture();
-    state.collectionMode = "source-aware"; state.microsoft = { state: "signing-in" };
-    try {
-        await state.profile.receiveAccess();
-        state.microsoft = { state: "connected" };
-        await state.profile.receiveAccess();
-        await state.profile.receiveAccess();
-        assert.deepEqual(state.calls, ["/api/profile/github"]);
-    } finally { state.profile.dispose(); }
-});
-
-test("the separate Microsoft reader revalidates connection changes without changing the footer route", async () => {
-    const state = fixture("microsoft");
-    state.collectionMode = "source-aware"; state.microsoft = { state: "signing-in" };
-    try {
-        await state.profile.receiveAccess();
-        state.microsoft = { state: "connected" };
-        await state.profile.receiveAccess();
-        await state.profile.receiveAccess();
-        assert.deepEqual(state.calls, ["/api/profile/microsoft", "/api/profile/microsoft"]);
-    } finally { state.profile.dispose(); }
-});
-
-test("the Microsoft reader stays inactive outside the source-aware experience", async () => {
-    const state = fixture("microsoft");
-    try {
-        await state.profile.receiveAccess();
-        await state.profile.refresh();
-        assert.deepEqual(state.calls, []);
-        assert.deepEqual(state.deliveries, []);
-    } finally { state.profile.dispose(); }
-    assert.throws(() => createAccountProfile({ api: state.api, present() {}, provider: "unknown" }), TypeError);
-});
-
-test("a connection change fences a late Microsoft profile without needing a new publication token", async () => {
-    const state = fixture("microsoft"), old = Promise.withResolvers();
-    state.collectionMode = "source-aware"; state.microsoft = { state: "connected" };
-    state.read = () => old.promise;
-    try {
-        const first = state.profile.receiveAccess();
-        state.microsoft = { state: "reconnect-required" };
-        state.read = () => ({ identity: { state: "unavailable" } });
-        const next = state.profile.receiveAccess();
-        old.resolve({ identity: { state: "verified" }, email: { value: "retired@example.invalid" } });
-        await Promise.all([first, next]);
-        await state.profile.receiveAccess();
-        assert.deepEqual(state.calls, ["/api/profile/microsoft", "/api/profile/microsoft"]);
-        assert.equal(state.deliveries.some(value => value.github.profile?.email?.value === "retired@example.invalid"), false);
-    } finally { old.resolve(null); state.profile.dispose(); }
 });

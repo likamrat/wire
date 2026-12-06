@@ -2,8 +2,6 @@
 export function createFilterState(results, authorship) {
     const sources = [
         { id: "github-copilot", label: "GitHub Copilot" },
-        { id: "microsoft-365-chat", label: "Microsoft 365 Copilot Chat" },
-        { id: "microsoft-365-cowork", label: "Cowork" },
     ];
     const origins = [
         { id: "app", label: "App" },
@@ -25,7 +23,6 @@ export function createFilterState(results, authorship) {
         return chatStates.filter(state => values.includes(state.id)).map(state => state.id).join(",");
     }
     function sourceLabel(id) {
-        if (id === "microsoft-365") return "Microsoft 365";
         const source = sources.find(source => source.id === id);
         if (!source) throw new RangeError("Accepted source is unavailable.");
         return source.label;
@@ -46,8 +43,7 @@ export function createFilterState(results, authorship) {
     }
     function query(route) {
         const filters = { scope: route.scope || "history", includeMetadata: route.layer === "http" };
-        if (route.source) filters.sources = route.source === "microsoft-365"
-            ? ["microsoft-365-chat", "microsoft-365-cowork"] : [route.source];
+        if (route.source) filters.sources = [route.source];
         if (route.origins) filters.origins = route.origins.split(",");
         if (route.chatStates) filters.chatStates = route.chatStates.split(",");
         if (route.project) filters.projectIds = [route.project === "unscoped" ? null : route.project];
@@ -67,7 +63,7 @@ export function createFilterState(results, authorship) {
     }
     function scope(route, next) {
         const retained = Object.fromEntries(["layer", "range", "from", "to", "bucket", "timelineFrom", "tool", "service", "services", "includeMissingService",
-            "withinServices", "scope", "authors", "result", "project", "endpoint", "source", "origins", "chatStates", "nativeGroup"].filter(key => route[key] !== undefined).map(key => [key, route[key]]));
+            "withinServices", "scope", "authors", "result", "project", "endpoint", "source", "origins", "chatStates"].filter(key => route[key] !== undefined).map(key => [key, route[key]]));
         return reconcileTimeline(route, { ...retained, ...next });
     }
     function bucket(route) {
@@ -77,7 +73,7 @@ export function createFilterState(results, authorship) {
         const basis = value => {
             const route = canonical(value);
             return JSON.stringify([route.layer || "tool", bucket(route), query(route),
-                route.withinServices || "", route.nativeGroup || "", route.search || "", route.analysisQuery || ""]);
+                route.withinServices || "", route.search || "", route.analysisQuery || ""]);
         };
         return basis(previous) === basis(next) ? next : { ...next, timelineFrom: undefined };
     }
@@ -92,10 +88,7 @@ export function createAnalysisSlice(localSearch, projection, typedText = prompt 
         const records = new Map(snapshot.scenarios.map(scenario => [scenario.scenarioId, scenario]));
         return [...records.values()].filter(scenario => {
             const source = sources.get(scenario.sourceSessionId);
-            return localSearch.phrase(search, [typedText(scenario.userPrompt),
-                ...(scenario.recordKind === "native-conversation" ? scenario.nativeConversation.messages
-                    .filter(message => message.availability === "recorded").map(message => message.value.text) : []),
-                scenario.title, source?.project, source?.name,
+            return localSearch.phrase(search, [typedText(scenario.userPrompt), scenario.title, source?.project, source?.name,
                 scenario.project, scenario.sourceSessionName, scenario.sourceSessionId]);
         }).map(scenario => scenario.scenarioId).sort();
     }
@@ -104,7 +97,7 @@ export function createAnalysisSlice(localSearch, projection, typedText = prompt 
             throw new TypeError("Service chart refinements require named services.");
         }
         const base = snapshot.analytics, records = new Map(snapshot.scenarios.map(scenario => [scenario.scenarioId, scenario]));
-        if (membership && (membership.revision !== snapshot.revision || membership.nativeRevision !== snapshot.nativeRead?.revision
+        if (membership && (membership.revision !== snapshot.revision
             || membership.scopeKey !== JSON.stringify([options, withinServices])
             || !Array.isArray(membership.scenarioIds) || !Array.isArray(membership.actionIds) || !Array.isArray(membership.parentScenarioIds))) {
             throw new TypeError("Search membership is not bound to this accepted analytical scope.");
@@ -121,19 +114,8 @@ export function createAnalysisSlice(localSearch, projection, typedText = prompt 
         const population = base.population?.scenarioIds;
         if (population !== undefined && (!Array.isArray(population) || new Set(population).size !== population.length
             || population.some(id => !records.has(id)))) throw new TypeError("Accepted conversation population is unavailable.");
-        const contextIds = base.population?.contextOnlyScenarioIds ?? [];
-        if (!Array.isArray(contextIds) || new Set(contextIds).size !== contextIds.length
-            || contextIds.some(id => !population?.includes(id) || records.get(id).recordKind !== "native-conversation")
-            || contextIds.length && base.population.contextDateBasis !== "ordinary-message-created") {
-            throw new TypeError("Accepted message-date context is unavailable.");
-        }
-        const context = new Set(contextIds);
         const matched = new Set(rows.map(row => row.scenarioId).filter(id => records.has(id)));
-        const scenarioIds = population ? population.filter(id => matched.has(id)
-            || !withinServices.length && (!legacy || legacy.has(id)) && (!membership || matches.has(id))
-                && records.get(id).recordKind === "native-conversation"
-                && (context.has(id) || !records.get(id).nativeConversation.calls.length))
-            : [...matched];
+        const scenarioIds = population ? population.filter(id => matched.has(id)) : [...matched];
         let analytics = base;
         if (hasQuery || withinServices.length) {
             if (population && typeof projection.narrowPopulation !== "function") {
@@ -313,16 +295,6 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     const reportSaveWarning = assessmentFactories.createReportSaveWarning({
         icon: name => ux.icon(name), current: () => !clearingAccess && Boolean(api.publicationToken()),
     });
-    const nativePublication = assessmentFactories.createNativeReportPublicationState();
-    let syncNativeSaveAvailability = null, nativePreviewExpiryTimer;
-    function nativePublicationContext(includeDraft = true) {
-        const access = api.accessState();
-        return { kind: "report", mode: access.mode, collectionMode: access.collectionMode,
-            runtimeId: access.runtimeId, publication: api.publicationToken(), owner: api.controlToken(), revision: workspaceState.evidence?.revision,
-            ...(includeDraft && workspaceState.evidence ? { draftToken: draft.token(), scope: JSON.stringify([
-                reportScope, reportSelection().selection(workspaceState.evidence.revision), reportNativeIntent(), draft.options(),
-            ]) } : {}) };
-    }
     const renderedContextBundles = new Set();
     const ux = createEvidenceUX(uxIcons, assessmentFactories.createOperationIcons());
     const searchFields = assessmentFactories.createSearchFields(ux);
@@ -380,8 +352,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     const percentageMath = createPercentageCharts({ dimensional, categories, results, ux, authorship, icons: dimensionalIcons,
         modelShareReading: assessmentFactories.modelShareReading, usageSummary: assessmentFactories.usageSummary, modelName: screenModelName,
         createLink(kind, row) {
-            const changes = Object.hasOwn(row, "nativeFilter") ? row.nativeFilter
-                : kind === "outcomes" ? workspaceState.scope.layer === "code-reference" ? { widget: "all" } : { result: row.id }
+            const changes = kind === "outcomes" ? workspaceState.scope.layer === "code-reference" ? { widget: "all" } : { result: row.id }
                 : kind === "services" ? { withinServices: [...new Set([...(workspaceState.route.withinServices?.split(",") || []), row.id])].sort().join(",") }
                 : kind === "tools" && row.id !== "tool:unidentified" ? { tool: row.id.slice(5) } : null;
             return changes ? routeLink("", routeFor("activity", { ...changes, ...(row.sourceId ? { source: row.sourceId } : {}), page: undefined }),
@@ -390,8 +361,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     const trendInventory = new WeakMap();
     function retainedTrendTools(snapshot) {
         if (!trendInventory.has(snapshot)) {
-            const supported = new Set(snapshot.scenarios.filter(s => !nativeActivity.isNative(s)
-                && ["copilot-app", "copilot-app-chat"].includes(s.sourceHost)).map(s => s.scenarioId));
+            const supported = new Set(snapshot.scenarios.filter(s => ["copilot-app", "copilot-app-chat"].includes(s.sourceHost)).map(s => s.scenarioId));
             trendInventory.set(snapshot, new Set((snapshot.requestActivity?.tool || [])
                 .filter(row => supported.has(row.scenarioId) && row.workload !== "Platform metadata").map(row => row.tool)));
         }
@@ -416,8 +386,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 supportedTools: retainedTrendTools(snapshot), searchMembership: semanticMembership,
                 coverage: workspaceState.analytics.coverage,
                 ...(["usage","modelTokens"].includes(family) ? {usageCalendar:usageCalendar()} : {}),
-                includesNative: !githubOnly && (boundedIncludesMicrosoft() && hasMicrosoftSource() || snapshot.scenarios.some(nativeActivity.isNative)),
-                otherSources: !githubOnly && snapshot.scenarios.some(s => s.recordKind !== "native-conversation" && !["copilot-app", "copilot-app-chat"].includes(s.sourceHost)) };
+                otherSources: !githubOnly && snapshot.scenarios.some(s => !["copilot-app", "copilot-app-chat"].includes(s.sourceHost)) };
         },
         open: (entry, trigger) => {
             const key = crypto.randomUUID(), reading = captureReading();
@@ -447,8 +416,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         return ux.tooltip(action, tip);
     }
     function widgetMeaning(topic, row, layer) {
-        if (topic === "tools") return (!Object.hasOwn(row, "nativeFilter") && ux.operations.toolPurpose(row.label)) ||
-            (row.id === "tool:unidentified" || row.nativeFilter === null ? "The retained records don’t identify individual tools here." : "The tool name recorded for this activity.");
+        if (topic === "tools") return ux.operations.toolPurpose(row.label) ||
+            (row.id === "tool:unidentified" ? "The retained records don’t identify individual tools here." : "The tool name recorded for this activity.");
         if (topic === "outcomes") return help.resultMeaning(row.id, layer);
         if (topic === "services") return describeService(row.id).description;
         if (topic === "authors") return ({ user: "The originating prompt was recorded as human-written.", agent: "The originating prompt came from an agent, including automatic continuations.",
@@ -469,37 +438,16 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         sourceStorageWarning = "This tab cannot read its source-check recovery state. Source refresh stays read-only.";
     }
     const historyStatus = createCollectionStatus();
-    const sourceCollection = assessmentFactories.createSourceCollectionState({
-        bootstrap: accessBootstrap, collectionStatus: historyStatus,
-        createNativeConfigurationState: assessmentFactories.createNativeConfigurationState,
-    });
+    const sourceCollection = assessmentFactories.createSourceCollectionState({ bootstrap: accessBootstrap });
     function acceptSourceCollection(status) {
         if (!sourceCollection.controlsActive) return status;
         sourceCollection.receive(status?.sourceAware, api.accessState());
         const github = status.sourceAware.github.status;
-        if (["nativeControl", "nativePersistence", "nativeConfigurationOffer"].some(key => Object.hasOwn(status, key))
-            || ["configVersion", "revision", "deletionVersion", "artifactRevision"].some(key => status[key] !== github[key])) {
+        if (["configVersion", "revision", "deletionVersion", "artifactRevision"].some(key => status[key] !== github[key])) {
             sourceCollection.withdraw();
             throw new Error("GitHub collection changed while source status was read. Read current Settings; no action was started.");
         }
         return status;
-    }
-    function nativeCollectionStatus(status) {
-        return sourceCollection.active ? { nativePersistence: status?.sourceAware?.microsoft.status } : status;
-    }
-    function observeNativeReaderStatus(status) {
-        if (!sourceCollection.active) return;
-        const native = historyStatus.persistence(nativeCollectionStatus(status));
-        if (!native?.configured) { boundedNative.retireReaderAuthority(status.revision); return; }
-        boundedNative.observeReaderAuthority({ revision: status.revision, deletionVersion: status.deletionVersion,
-            current: { generation: native.generation, configurationRevision: native.configuration?.configurationRevision ?? null,
-                privacyRevision: native.configuration?.privacyRevision ?? null } });
-    }
-    function savedMicrosoftSummary(view) {
-        const committed = view?.readback?.committed;
-        return committed?.committedAt ? `Last saved ${timestamp(committed.committedAt)}.`
-            : view?.readback ? "Saved time unavailable."
-            : "";
     }
     async function readCollectionStatus(input = {}, isCurrent = () => true) {
         const publication = api.publicationToken(), readGeneration = collectionReadGeneration;
@@ -511,156 +459,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         if (!current()) throw new Error("This source status read was superseded or WIRE access changed.");
         return acceptSourceCollection({ ...status, sourceAware: composite });
     }
-    let nativeCollectIntent = null;
-    const receiptStatus = { ...historyStatus, nativeReadbackMatches(receipt, snapshot, status) {
-        return sourceCollection.active ? nativeIntentCurrent()
-            && boundedContract.matchesReadback(nativeCollectIntent?.readbackQualification, snapshot?.nativeRead, receipt)
-            : historyStatus.nativeReadbackMatches(receipt, snapshot, status);
-    } };
-    let fresh = createFreshActivity({ sourceUnknown: sourcePending, sourceWarning: sourceStorageWarning, nativeStatus: receiptStatus });
-    const refreshSources = assessmentFactories.createRefreshSources();
-    let refreshGesture = null;
-    let githubRecoveryPending = false;
-    const refreshWorking = () => Boolean(refreshGesture?.running || refreshGesture?.recovering);
-    function refreshGestureCurrent(gesture) {
-        return gesture === refreshGesture && !gesture.withdrawn && api.isCurrent(gesture.publication)
-            && api.isControlCurrent(gesture.owner) === true && api.accessState().runtimeId === gesture.runtimeId;
-    }
-    function refreshPresentation() {
-        const model = fresh.snapshot(), gesture = refreshGesture;
-        if (!gesture || gesture.withdrawn) return githubRecoveryPending ? { ...model,
-            phase: ["checking", "applying", "waiting"].includes(model.phase) ? model.phase : "unconfirmed",
-            sourceUnknown: true, recovery: "stored", message: "Earlier GitHub check unconfirmed.",
-            context: "Read saved activity; neither source check will be repeated." } : model;
-        const summary = refreshSources.describe(gesture.branches);
-        return { ...model, phase: gesture.running ? "checking" : gesture.recovering ? "applying"
-            : summary.recovery ? "unconfirmed" : summary.waiting ? "waiting" : "complete",
-            message: summary.message, context: summary.context, coverage: summary.coverage,
-            recovery: summary.recovery || model.sourceBlocked ? "stored" : null,
-            sourceUnknown: Object.values(gesture.branches).some(branch => branch.state !== "superseded" && branch.result?.sourceUnknown),
-            readFailed: Object.values(gesture.branches).some(branch => branch.state !== "superseded" && branch.result?.readFailed),
-            combined: { completedAt: gesture.completedAt, problem: summary.problem } };
-    }
-    function settleRefreshBranch(branch) {
-        if (branch.withdrawn || !branch.flow || ["skipped", "queued", "retired"].includes(branch.state)) return;
-        const next = structuredClone(branch.flow.snapshot());
-        branch.flow.releaseSnapshot(branch.result);
-        branch.result = next;
-    }
-    function withdrawRefreshGesture() {
-        const gesture = refreshGesture, github = gesture?.branches.github, microsoft = gesture?.branches.microsoft;
-        const githubResult = github?.flow?.snapshot();
-        githubRecoveryPending ||= Boolean(github?.dispatched && github.state !== "retired"
-            && !githubResult?.check && !githubResult?.sourceFailure && !github.result?.check && !github.result?.sourceFailure);
-        const original = gesture ? microsoft?.dispatched ? microsoft.intent : null : nativeCollectIntent;
-        const recovery = original && !original.confirmed ? { operationId: original.operationId, owner: original.owner } : null;
-        if (gesture) {
-            gesture.withdrawn = true;
-            for (const [source, branch] of Object.entries(gesture.branches)) {
-                branch.flow?.withdrawAccess(branch.result, branch.intent?.readbackQualification, gesture.plan?.[source]);
-                if (branch.intent) for (const key of Object.keys(branch.intent)) delete branch.intent[key];
-                for (const key of Object.keys(branch)) delete branch[key];
-                branch.withdrawn = true;
-                delete gesture.branches[source];
-            }
-            if (gesture.plan) for (const key of Object.keys(gesture.plan)) delete gesture.plan[key];
-            for (const key of Object.keys(gesture)) delete gesture[key];
-            gesture.withdrawn = true;
-        }
-        fresh.withdrawAccess(nativeCollectIntent?.readbackQualification);
-        if (nativeCollectIntent) for (const key of Object.keys(nativeCollectIntent)) delete nativeCollectIntent[key];
-        nativeCollectIntent = recovery;
-        refreshGesture = null;
-    }
-    function retireRefreshBranch(branch) {
-        const flow = branch.flow;
-        flow?.withdrawAccess(branch.result, branch.intent?.readbackQualification, branch.gesture.plan?.[branch.source]);
-        if (nativeCollectIntent === branch.intent) nativeCollectIntent = null;
-        if (branch.intent) for (const key of Object.keys(branch.intent)) delete branch.intent[key];
-        branch.intent = branch.result = branch.flow = null;
-        branch.state = "retired";
-        if (fresh === flow) fresh = createFreshActivity({ nativeStatus: receiptStatus, sourceWarning: sourceStorageWarning });
-    }
-    function syncRefreshBranches(snapshot) {
-        const gesture = refreshGesture;
-        if (!gesture || gesture.withdrawn) return;
-        const prior = refreshSources.describe(gesture.branches);
-        if (!refreshWorking() && !prior.recovery && !prior.waiting
-            && Number.isSafeInteger(gesture.completedRevision) && snapshot.revision > gesture.completedRevision) {
-            withdrawRefreshGesture();
-            fresh = createFreshActivity({ nativeStatus: receiptStatus, sourceWarning: sourceStorageWarning });
-            return;
-        }
-        for (const source of refreshSources.names) {
-            const branch = gesture.branches[source], model = branch.flow?.snapshot();
-            if (!model || branch.state === "retired") continue;
-            if (!gesture.running && Number.isSafeInteger(branch.feedbackRevision) && snapshot.revision > branch.feedbackRevision) {
-                retireRefreshBranch(branch);
-                continue;
-            }
-            if (branch.state === "superseded") continue;
-            const native = snapshot.collection?.sourceAware?.microsoft.status, receipt = model.nativeReceipt;
-            const changed = source === "github" ? model.check && snapshot.collection?.configVersion !== model.check.configVersion
-                : receipt?.status === "committed" && (native?.accountRef !== receipt.partition
-                    || native?.configuration?.configurationRevision !== receipt.configurationRevision
-                    || native?.configuration?.privacyRevision !== receipt.privacyRevision);
-            if (changed) {
-                branch.state = "superseded";
-                branch.feedbackRevision ??= snapshot.revision;
-                settleRefreshBranch(branch);
-                if (fresh === branch.flow) {
-                    fresh = createFreshActivity({ nativeStatus: receiptStatus, sourceWarning: sourceStorageWarning });
-                    nativeCollectIntent = null;
-                }
-                continue;
-            }
-            const awaitingView = ["applying", "waiting"].includes(model.phase);
-            if (awaitingView) {
-                if (source === "github") branch.flow.applied(snapshot.revision, snapshot.collection?.configVersion, snapshot.analytics.rows);
-                else if (nativeIntentCurrent(branch.intent) && branch.flow.nativeApplied(snapshot, nativeCollectionStatus(collection))) {
-                    branch.intent.confirmed = true;
-                }
-            }
-            if (awaitingView || ["applying", "waiting"].includes(branch.result?.phase)
-                || branch.result?.sourceUnknown && !model.sourceUnknown && model.phase === "complete") settleRefreshBranch(branch);
-            const result = branch.result;
-            if (branch.feedbackRevision === undefined && result && !result.sourceUnknown && !result.sourceBlocked
-                && !result.readFailed && !result.sourceFailure && ["complete", "partial"].includes(result.phase)
-                && (result.check || result.nativeReceipt?.status === "committed")) branch.feedbackRevision = snapshot.revision;
-        }
-        if (!refreshWorking()) {
-            gesture.completedRevision = snapshot.revision;
-            clearSourceCheckMarker();
-        }
-    }
+    let fresh = createFreshActivity({ sourceUnknown: sourcePending, sourceWarning: sourceStorageWarning });
     let collectionReadGeneration = 0, collectionPollGeneration = 0;
-    function nativeIntentCurrent(intent = nativeCollectIntent) {
-        return Boolean(intent?.owner) && typeof intent.owner.then !== "function" && api.isControlCurrent(intent.owner) === true;
-    }
-    function nativeReceiptQuery() {
-        return nativeIntentCurrent() ? { operationId: nativeCollectIntent.operationId } : {};
-    }
-    async function qualifyNativeReadback(intent) {
-        if (!sourceCollection.active || !nativeIntentCurrent(intent)) return;
-        fresh.releaseSnapshot(intent.readbackQualification);
-        intent.readbackQualification = null;
-        const value = await api("/api/retained/microsoft/readback", { schemaVersion: 1, operationId: intent.operationId });
-        if (intent !== nativeCollectIntent || !nativeIntentCurrent(intent)) throw new Error("The original Microsoft operation owner changed.");
-        intent.readbackQualification = boundedContract.decodeReadback(value, intent.operationId);
-    }
-    function receiveNativeReceipt(status, intent = nativeCollectIntent) {
-        if (!intent || !nativeIntentCurrent(intent)) return false;
-        const value = historyStatus.persistence(status);
-        if (!value || value.receiptQuery !== intent.operationId) {
-            fresh.nativeReceived(fresh.snapshot().token, null);
-            return false;
-        }
-        const receipt = value.receipt;
-        if (receipt && (receipt.operationId !== intent.operationId || receipt.partition !== value.accountRef)) {
-            throw new Error("The Microsoft receipt does not match this panel's operation and account.");
-        }
-        return fresh.nativeReceived(fresh.snapshot().token, receipt);
-    }
     const sessionJourney = createSessionJourney();
     let reportEntry = null, reportJourney, savedArtifactUI, artifactRefreshRequired = false, contextReturnKey, savedReportView, preparedReportReader, preparedFileInspection;
     let savedListOwner;
@@ -730,46 +530,11 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     const messageText = assessmentFactories.createMessageMarkdown?.();
     const textAccess = createTextAccess(ux, presentation, authorship, metadata, messageText,
         (prompt, scenario) => senderProblemNote("reader-sender-problem", prompt, scenario));
-    const nativeActivity = assessmentFactories.createNativeActivityPresentation({
-        api, ux, presentation, createReaderSections: assessmentFactories.readerSections, sourceLabel: filterState.sourceLabel,
-        excerpt: textAccess.excerpt, timing: timingPresentation, results, pagedList, messageText,
-        capturedAt: value => time.formatMoment(value, workspaceState.scope?.timeContext || viewerTime),
-    });
-    const boundedContract = assessmentFactories.createBoundedNativeState();
-    let nativeAnalysisState = null, nativeAnalysisRender = 0;
-    const boundedNative = assessmentFactories.mountBoundedNative({
-        api, ux, results, createState: assessmentFactories.createBoundedNativeState, sourceLabel: filterState.sourceLabel,
-        active: () => sourceCollection.active, presentHit: assessmentFactories.liveSearch.presentHit,
-        matchPolicyId: assessmentFactories.liveSearch.contract.matchPolicyId,
-        savedSummary: savedMicrosoftSummary,
-        dimensional, formatDate: value => date(value),
-        createReaderSections: assessmentFactories.readerSections, presentation, messageText,
-        renderText: value => messageText ? messageText.render(value, { plain: "div" }) : renderDocument(value),
-        onPage: () => { if (workspaceState.evidence && !workspaceState.loading && !clearingAccess) queueMicrotask(() => { if (workspaceState.evidence && !workspaceState.loading && !clearingAccess) render(); }); },
-        conversationHref: (target, link) => setRouteLink(link, nativeTargetRoute(target)),
-        onFilter: values => navigate(routeFor("analyze", { ...values, request: undefined, page: undefined }), true),
-        onInventories: dimension => {
-            pendingInventoryUpdates.add(dimension);
-            refreshInventoryControls();
-        },
-        onGroup: groupId => navigate(routeFor("analyze", { nativeGroup: groupId ?? undefined, request: undefined, page: undefined })),
-        onAnalysis: value => {
-            if (value === null && nativeAnalysisState === null) return;
-            nativeAnalysisState = value;
-            const version = ++nativeAnalysisRender, publication = api.publicationToken();
-            queueMicrotask(() => {
-                if (version === nativeAnalysisRender && api.isCurrent(publication) && workspaceState.evidence && !workspaceState.loading && !clearingAccess) render();
-            });
-        },
-        openConversation: target => {
-            liveSearchUI?.hide?.();
-            navigate(nativeTargetRoute(target));
-        },
-    });
+
     const requestContext = createRequestContext();
     const callInvestigation = createCallInvestigation(requestContext.compare);
     let detailOwner = "page";
-    let collection, collectionSettings, sourceSettings, firstConnection, recorderUI, accountUI, accountProfile, microsoftProfile, collectionBusy = false, collectionReadError = "", collectionReadReason = "", connectionNeedsSnapshot = false, pollTimer, pageInactive = false;
+    let collection, collectionSettings, sourceSettings, firstConnection, recorderUI, accountUI, accountProfile, collectionBusy = false, collectionReadError = "", collectionReadReason = "", connectionNeedsSnapshot = false, pollTimer, pageInactive = false;
     const privateObjectUrls = new Set();
     function privateObjectUrl(bytes) {
         const url = URL.createObjectURL(bytes instanceof Blob ? bytes : new Blob([bytes], { type: "application/octet-stream" }));
@@ -801,7 +566,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     ux.tooltip($("analyzeRefresh"), () => $("analyzeRefreshLabel").checkVisibility()
         ? "" : $("analyzeRefresh").getAttribute("aria-label"));
     for (const [id, text] of Object.entries(help.actions)) if ($(id) && id !== "resetView") ux.tooltip($(id), $(id).classList.contains("icon-only") ? $(id).getAttribute("aria-label") : text);
-    function refreshUsesStoredRecovery(model = refreshPresentation()) {
+    function refreshUsesStoredRecovery(model = fresh.snapshot()) {
         return Boolean(model.sourceUnknown || model.sourceBlocked || model.phase === "error" || collectionReadError || workspaceState.stale);
     }
     ux.tooltip($("checkActivity"), "");
@@ -851,8 +616,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     const pageSize = 8;
     const frontendActivity = assessmentFactories.mountActivityList?.({
         root: $("activityList"), pager: $("activityPager"), isCurrent: token => api.isCurrent(token),
-        reuseCard: (previous, replacement) => boundedNative.reuseCard(previous, replacement),
-        release: node => { boundedNative.releaseCard(node); releaseCardPreviews(node); }, onError: message => {
+        release: releaseCardPreviews, onError: message => {
             $("activityListSummary").textContent = "Recorded activity unavailable.";
             $("activityListScope").textContent = "";
             $("activityListScope").hidden = true;
@@ -919,7 +683,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         return origin.view === "reports" && origin.task === "create";
     }
     function requestIdentity(value = workspaceState.route) { return JSON.stringify([value.request, value.call, value.callRevision,
-        value.nativeSource, value.nativeRevision, value.nativeSourceRevision, value.nativeOrdinal, value.completedCalls?.key, value.failedCalls?.key, value.nativeCompletedRef]); }
+        value.completedCalls?.key, value.failedCalls?.key]); }
     function sidebarAnchor() {
         if (underlyingRoute().view === "trends") return trendsUI.evidenceOrigin()?.closest(".trends-panel,.trends-panel-pair") ?? null;
         return (workspaceState.route.inspect ? savedInspector?.anchor || keyed("bundle:" + workspaceState.route.inspect) : null)
@@ -1141,7 +905,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     function saveSidebarPosition() {
         if (!sidebarIdentity || contextOwner?.identity === "report-setup" || cancelSidebarReading) return;
         for (const node of contextBody.querySelectorAll("details[data-disclosure-key]")) presentation.setOpen(node.dataset.disclosureKey, node.open);
-        sidebarPositions.set(sidebarIdentity, { top: contextBody.scrollTop, scope: JSON.stringify(workspaceState.scope ?? null), revision: workspaceState.evidence?.revision, nativeRevision: workspaceState.evidence?.nativeRead?.revision, basis: JSON.stringify(workspaceState.evidence?.assessment?.basis),
+        sidebarPositions.set(sidebarIdentity, { top: contextBody.scrollTop, scope: JSON.stringify(workspaceState.scope ?? null), revision: workspaceState.evidence?.revision, basis: JSON.stringify(workspaceState.evidence?.assessment?.basis),
             identifyInteraction: $("contextSidebarTitle").hasAttribute("data-interaction-identity"),
             focus: sidebarReadingFocus,
             keys: [...contextBody.querySelectorAll("[data-disclosure-key],.full-text[data-view-key]")].map(node => node.dataset.disclosureKey || node.dataset.viewKey) });
@@ -1203,7 +967,6 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         } finally { main.style.removeProperty("width"); }
     }
     function interactionTitle() {
-        if (sourceCollection.active && workspaceState.route.nativeSource) return "Microsoft conversation";
         if (workspaceState.route.call === undefined) return "Interaction";
         return ({ tool: "Call in context", "reported-api": "API result in context", http: "HTTP record in context",
             "direct-request": "Request site in context", "recorded-http": "Request site in context",
@@ -1338,7 +1101,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         if (clearingAccess || !api.publicationToken()) return;
         cancelSidebarReading?.();
         const saved = sidebarPositions.get(sidebarIdentity);
-        const valid = () => saved && saved.revision === workspaceState.evidence?.revision && saved.nativeRevision === workspaceState.evidence?.nativeRead?.revision
+        const valid = () => saved && saved.revision === workspaceState.evidence?.revision
             && saved.basis === JSON.stringify(workspaceState.evidence?.assessment?.basis);
         const entry = cardEntry;
         // Reopening a row without failures in the same view returns to where the person left that interaction, when that place is still current.
@@ -1412,8 +1175,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             restoreSidebarPosition(saved, valid);
             return;
         }
-        const completedHeading = workspaceState.route.nativeCompletedRef ? readerSections?.revealTarget?.("completed")
-            : (workspaceState.route.completedCalls || workspaceState.route.failedCalls) && contextBody.querySelector('[data-reader-section="activity"] .reader-section-heading');
+        const completedHeading = (workspaceState.route.completedCalls || workspaceState.route.failedCalls) && contextBody.querySelector('[data-reader-section="activity"] .reader-section-heading');
         const anchor = $("selectedCall") || $("unavailableCall") || completedHeading || $("selectedContext")?.closest("[data-reader-section]") || $("selectedContext");
         readerSections?.reveal(anchor);
         let anchorTop = anchor ? contextBody.scrollTop + anchor.getBoundingClientRect().top - contextBody.getBoundingClientRect().top - timingInset(anchor) : 0;
@@ -1855,16 +1617,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         for (const part of localSearch.parts(text, query)) node.append(part.match ? el("mark", "", part.text) : document.createTextNode(part.text));
         return node;
     }
-    function nativeSettingUnavailable(id) {
-        if (sourceCollection.copilotOnly && id?.startsWith("microsoft-")) return true;
-        const configuredInterface = collectionSettings?.hasNativeConfiguration?.() === true;
-        if (id === "global-collection") return !sourceCollection.active
-            && !(sourceCollection.copilotOnly && collection?.sourceAware?.global.paused);
-        if (["microsoft-collection-state", "microsoft-collect-now"].includes(id)) return !sourceCollection.active;
-        if (id === "microsoft-collection") return !sourceCollection.active && !configuredInterface;
-        return Boolean(historyStatus.native(collection)) && (["source", "source-paths", "cadence"].includes(id)
-            || ["history-window", "save-preferences"].includes(id) && !configuredInterface
-            || id === "collect-now" && !historyStatus.persistence(collection));
+    function settingUnavailable(id) {
+        return id === "global-collection" && !collection?.sourceAware?.global.paused;
     }
     function settingsTarget(entry) {
         if (entry.id === "token-records" && !$("tokenPermissionActions").hidden) return "approveUsageRecords";
@@ -1875,13 +1629,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             return checked?.parentElement.hidden ? "paletteQuery" : checked?.id ?? entry.target;
         }
         const approved = collection?.config?.approved;
-        if (nativeSettingUnavailable(entry.id)) return "connectionTitle";
+        if (settingUnavailable(entry.id)) return "connectionTitle";
         if (sourceCollection.copilotOnly && !approved && ["save-preferences", "collection-state"].includes(entry.id)) return "connectCollection";
-        if (sourceCollection.active && entry.id === "microsoft-collection") return "sourceMicrosoftSurfaces";
-        if (entry.id === "collection-state" && historyStatus.native(collection)) {
-            return collectionSettings?.nativeConfigurationIntent?.() === "enable" ? "saveCollection" : "pauseCollection";
-        }
-        if (entry.id === "microsoft-connection" && !$("wireMicrosoftConnection")?.checkVisibility()) return "connectionTitle";
         if (entry.id === "collect-now") return [$("storedViewRetry"), $("refreshBtn"), $("collectionRetry"), $("checkActivity")]
             .find(control => control?.checkVisibility())?.id || entry.target;
         if (entry.id === "save-preferences" && $("preferenceActions").hidden) {
@@ -1894,14 +1643,12 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         return entry.target;
     }
     function renderSettingsSearch() {
-        const query = localQuery("settingsSearch"), entries = settingsNavigation.find(query).filter(entry => !nativeSettingUnavailable(entry.id));
+        const query = localQuery("settingsSearch"), entries = settingsNavigation.find(query).filter(entry => !settingUnavailable(entry.id));
         const searching = Boolean(query.trim());
         $("settingsCategories").hidden = searching;
         const availability = entries.map(entry => {
             const id = settingsTarget(entry), control = $(id);
-            if (entry.id === "microsoft-connection") return !$("wireMicrosoftConnection") || $("microsoftConnectionHost").hidden
-                ? "Unavailable in this runtime" : $("wireMicrosoftStatus").textContent;
-            if (!collection?.config?.approved && !historyStatus.native(collection)
+            if (!collection?.config?.approved
                 && ["collection-state", "collect-now", "token-records"].includes(entry.id)) return "Source approval needed";
             if (control?.classList.contains("source-toggle") && $(entry.target)?.closest("[data-cli-source]")) return "Connect this CLI source first";
             if (control?.disabled) return ux.disabledReason(control) || "Can't be used right now. Open this setting to see why.";
@@ -1955,11 +1702,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             setRouteLink(anchor, routeFor("settings", { section: anchor.dataset.category, setting: undefined, issues: undefined }));
         }
         setText($("settingsCategorySummary"), "Category: " + (section === "release-notes" ? "General" : settingsNavigation.categories.find(category => category.id === section).title));
-        const routeNotice = nativeSettingUnavailable(workspaceState.route.setting) ? sourceCollection.copilotOnly
-            ? "This setting is not available in this release." : "This setting is not available for the registered Microsoft reads."
-            : workspaceState.route.settingsWarning || (workspaceState.route.setting === "microsoft-connection"
-            && (!$("wireMicrosoftConnection") || $("microsoftConnectionHost").hidden)
-            ? "Microsoft 365 connection is not available in this runtime." : "");
+        const routeNotice = settingUnavailable(workspaceState.route.setting) ? "This setting is not available in this release."
+            : workspaceState.route.settingsWarning || "";
         setText($("settingsRouteNotice"), routeNotice);
         $("settingsRouteNotice").hidden = !routeNotice;
         renderSettingsSearch();
@@ -1968,16 +1712,11 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     function renderSettingsRefresh(connection, model) {
         const host = $("freshActivity"), help = $("freshHelp");
         const labelled = connection;
-        const storedOnly = !refreshWorking() && refreshUsesStoredRecovery(model);
-        const nativePersistence = historyStatus.persistence(collection);
-        const sources = sourceCollection.active ? sourceCollection.view(api.accessState()) : null;
-        const canAcquire = sources ? sources.current && refreshSources.names.some(source => sources.actions[source].includes("collect-now"))
-            : nativePersistence ? nativePersistence.actions.includes("collect-now") : Boolean(collection?.config?.approved);
+        const storedOnly = refreshUsesStoredRecovery(model);
+        const canAcquire = Boolean(collection?.config?.approved);
         for (const [id, originalText] of [["checkActivity", "Refresh"], ["refreshBtn", "Read stored activity"]]) {
             const control = $(id);
-            const text = id === "checkActivity" ? storedOnly || !canAcquire
-                ? "Read stored activity" : nativePersistence ? "Collect now" : originalText
-                : originalText;
+            const text = id === "checkActivity" && (storedOnly || !canAcquire) ? "Read stored activity" : originalText;
             let label = control.querySelector(":scope > .settings-action-label");
             if (labelled && !label) {
                 label = el("span", "settings-action-label", text);
@@ -2009,13 +1748,13 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         if (storedControl.parentElement !== $("collectionSetup")) $("collectionSetup").append(storedControl);
         const check = model.check, partial = model.phase === "partial";
         $("freshCoverageAnnouncement").classList.toggle("visually-hidden", !connection);
-        const c = model.combined || nativePersistence ? null : partial && check ? check.coverage : collection?.historyCoverage;
+        const c = partial && check ? check.coverage : collection?.historyCoverage;
         const pending = partial && check ? check.pendingSources : c?.pending;
         // Name the chats once: "18 Copilot chats unavailable, 110 incomplete".
         const counts = c ? [[c.unavailable, "unavailable"], [c.limited, "incomplete"]].filter(([total]) => total > 0)
             .map(([total, state], index) => `${index ? total.toLocaleString() : chatCopy.count(total)} ${state}`) : [];
         const gaps = c ? [counts.join(", "), pending > 0 ? "more history remains to read" : ""].filter(Boolean) : [];
-        const coverage = model.combined || nativePersistence ? model.coverage : gaps.length ? `GitHub history: ${gaps.join("; ")}.`
+        const coverage = gaps.length ? `GitHub history: ${gaps.join("; ")}.`
             : partial ? model.coverage : "";
         setText($("freshCoverageAnnouncement"), coverage);
         $("freshCoverageAnnouncement").hidden = !coverage;
@@ -2090,7 +1829,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     // Declared, not assigned: the reader can open from a link while the shell is still starting.
     // The GitHub Copilot source that recorded an interaction; null for records from other sources.
     function interactionOrigin(scenario) {
-        return scenario && ["copilot-app", "copilot-app-chat"].includes(scenario.sourceHost) && scenario.recordKind !== "native-conversation"
+        return scenario && ["copilot-app", "copilot-app-chat"].includes(scenario.sourceHost)
             ? ["cli-windows", "cli-wsl"].includes(scenario.sourceOrigin) ? scenario.sourceOrigin : "app" : null;
     }
     function originName(origin) {
@@ -2327,26 +2066,14 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         ["serviceFilter", "Activity category"], ["projectFilter", "Project"],
         ["chatFilter", "Chat"], ["layerFilter", "Evidence layer"], ["scopeFilter", "Collection"],
     ]) filterField(id, label);
-    function hasMicrosoftSource() {
-        const evidence = workspaceState.evidence, read = evidence?.nativeRead;
-        return Boolean(read && !["microsoft-account-not-configured", "native-retention-not-configured"].includes(read.reason)
-            || nativeCollectionStatus(evidence?.collection)?.nativePersistence?.configured
-            || evidence?.scenarios.some(nativeActivity.isNative));
-    }
-    function showMicrosoftActivity() {
-        return hasMicrosoftSource() || Boolean(workspaceState.scope?.filters.sources?.some(id => boundedContract.sourceIds.includes(id)));
-    }
     function showSourceChoice() {
-        return hasMicrosoftSource() || Boolean(workspaceState.route.source && workspaceState.route.source !== "github-copilot")
+        return Boolean(workspaceState.route.source && workspaceState.route.source !== "github-copilot")
             || Boolean(workspaceState.evidence?.scenarios.some(record => !["copilot-app", "copilot-app-chat"].includes(record.sourceHost)));
     }
     function sourceOptions() {
         const control = $("sourceFilter");
         control.closest(".filter-field").hidden = !showSourceChoice();
-        const microsoft = hasMicrosoftSource(), selected = workspaceState.route.source;
-        replacePrivateChoices(control, option("all", "All sources"), ...(microsoft || selected === "microsoft-365" ? [option("microsoft-365", "Microsoft 365")] : []),
-            ...filterState.sources.filter(source => microsoft || source.id === "github-copilot" || source.id === selected)
-                .map(source => option(source.id, source.label)));
+        replacePrivateChoices(control, option("all", "All sources"), ...filterState.sources.map(source => option(source.id, source.label)));
     }
     sourceOptions();
     $("filters").querySelector(".filter-scroll").addEventListener("focusin", event => {
@@ -2422,7 +2149,6 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     }
     function excerpt(scenario) {
         if (hiddenCards.has(scenario.scenarioId)) return "Hidden interaction";
-        if (nativeActivity.isNative(scenario)) return nativeActivity.recognition(scenario).text;
         return textAccess.excerpt(scenario.userPrompt);
     }
     function facts(pairs, { inlineHelp = true, missing = {}, technical = false, omitMissing = false, copyIdentifiers = true } = {}) {
@@ -2493,9 +2219,9 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         updateSelection();
     }
     let searchReturnMarker = null;
-    const analysisSearchKey = () => workspaceState.evidence ? JSON.stringify([workspaceState.evidence.revision, workspaceState.evidence.nativeRead?.sourceRevision ?? workspaceState.evidence.nativeRead?.revision, workspaceState.scope, workspaceState.route.withinServices?.split(",") || []]) : null;
+    const analysisSearchKey = () => workspaceState.evidence ? JSON.stringify([workspaceState.evidence.revision, workspaceState.scope, workspaceState.route.withinServices?.split(",") || []]) : null;
     function unavailableSearchMembership() {
-        return { revision: workspaceState.evidence.revision, nativeRevision: workspaceState.evidence.nativeRead?.revision, scopeKey: JSON.stringify([workspaceState.scope, workspaceState.route.withinServices?.split(",") || []]),
+        return { revision: workspaceState.evidence.revision, scopeKey: JSON.stringify([workspaceState.scope, workspaceState.route.withinServices?.split(",") || []]),
             receipt: null, scenarioIds: [], actionIds: [], parentScenarioIds: [] };
     }
     liveSearchUI = assessmentFactories.liveSearch.mount({
@@ -2506,14 +2232,6 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             if (["report", "comparison"].includes(hit.type)) return false;
             const query = hit.target?.href?.split("?")[1];
             return !query || !hiddenCards.has(new URLSearchParams(query).get("request"));
-        },
-        nativeSearch: {
-            active: () => sourceCollection.active && showMicrosoftActivity(),
-            changed: value => boundedNative.searchChanged({ ...value,
-                sources: sourceCollection.active && showMicrosoftActivity() ? workspaceState.scope?.filters.sources?.length
-                    ? workspaceState.scope.filters.sources.filter(source => boundedContract.sourceIds.includes(source)) : boundedContract.sourceIds : [],
-                revision: workspaceState.evidence?.revision ?? null, pending: workspaceState.loading || !workspaceState.evidence, base: workspaceState.evidence?.nativeRead, analytics: workspaceState.scope }),
-            withdraw: () => boundedNative.searchChanged({ query: "", scope: "navigation", types: [], sources: [], revision: null }),
         },
         serviceIcon(target) {
             if (target?.kind !== "route" || typeof target.href !== "string" || !target.href.startsWith("#analyze?")) throw new TypeError("Search service target is invalid.");
@@ -2545,8 +2263,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 : { ...workspaceState.route, ...next, request: next.request, call: next.call, callRevision: next.callRevision }, false, { fromSearch: true, isCurrent });
             if (!entered || !isCurrent() || intent !== workspaceState.readingIntent) return false;
             if (target.focus) {
-                const nativeTarget = target.focus.startsWith("native-source-fact-") || target.focus.startsWith("native-message-");
-                let node = nativeTarget ? readerSections?.revealTarget?.(target.focus) : $(target.focus);
+                let node = $(target.focus);
                 if (next.view === "request" && target.focus === "selectedContext") {
                     if (!node || node.dataset.contextGroup !== next.request || workspaceState.route.request !== next.request) return false;
                     cancelSidebarReading?.();
@@ -2554,12 +2271,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                     node = node.querySelector(".full-text-content");
                 }
                 if (!isCurrent()) return false;
-                if (nativeTarget && !node) {
-                    announce("This exact recorded text is no longer available. Search again to open the current record.", "stale");
-                    return false;
-                }
                 if (node) {
-                    if (nativeTarget) { cancelSidebarReading?.(); cancelSidebarReading = null; }
                     node.tabIndex = -1; node.focus({ preventScroll: true });
                     if (contextBody.contains(node)) contextBody.scrollTop += node.getBoundingClientRect().top - contextBody.getBoundingClientRect().top - 16;
                     else node.scrollIntoView({ block: "start" });
@@ -2658,10 +2370,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         ...assessmentFactories, api, ux, textAccess,
         onInvalidated: (message, reason) => {
             if (clearingAccess || !api.publicationToken()) return;
-            if (reason === "data" && sourceCollection.active && workspaceState.route.nativeSource
-                && readerSections?.retains?.(nativeReaderScope())) return;
             if (sidebarExit) { clearSidebarExit(); finishSidebarMotion(); }
-            const sameReader = reason === "data" && acceptingSnapshot && contextOwner?.interaction && workspaceState.route.nativeSource === undefined
+            const sameReader = reason === "data" && acceptingSnapshot && contextOwner?.interaction
                 && workspaceState.evidence?.collection?.configVersion === acceptingSnapshot.collection?.configVersion
                 && workspaceState.evidence?.deletionVersion === acceptingSnapshot.deletionVersion
                 && JSON.stringify(requestContext.select(workspaceState.evidence.scenarios, workspaceState.route.request))
@@ -2760,16 +2470,11 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     }
     function scrubContextPreview() {
         for (const bundle of renderedContextBundles) {
-            for (const copy of bundle.nativeReview ?? []) {
-                copy.original = copy.text = null;
-                copy.segments = [];
-            }
             for (const copy of bundle.resultReview ?? []) {
                 copy.original = copy.text = null;
                 copy.segments = [];
             }
             for (const copy of bundle.snapshot?.resultText?.copies ?? []) copy.text = null;
-            if (bundle.snapshot?.nativeEvidence) delete bundle.snapshot.nativeEvidence;
             for (const copy of bundle.contextReview ?? []) if (copy.kind === "response") {
                 copy.original = copy.text = null;
                 copy.segments = [];
@@ -2813,7 +2518,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         hiddenInteraction: id => hiddenCards.has(id),
         getContext: () => ({ active: underlyingRoute().view === "trends" && !expiredTrendEntry(underlyingRoute()), revision: workspaceState.evidence?.revision,
             modelNames: workspaceState.evidence?.modelNames,
-            entry: trendOrigin(underlyingRoute())?.entry ?? null, get hasMicrosoftSource() { return hasMicrosoftSource(); },
+            entry: trendOrigin(underlyingRoute())?.entry ?? null,
             section: trendSection(underlyingRoute()),
             routeScope: trendRouteScope(underlyingRoute()),
             timeContext: viewerTime, publication: api.publicationToken(), stale: workspaceState.stale || workspaceState.loading }),
@@ -2884,9 +2589,9 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         projection: createActivityProjection(time, recordedCategories, resultKeys),
         createState: assessmentFactories.periodComparison.createState, assessmentFactories, bindDetails,
         getContext: () => {
-            const options = query(), includesGithub = !options.filters.sources?.length || options.filters.sources.includes("github-copilot");
-            return { snapshot: workspaceState.evidence, options, nativeView: acceptedNativeView(), route: workspaceState.route, search, isLoading: workspaceState.loading, isStale: workspaceState.stale, readingIntent: workspaceState.readingIntent, navigationGeneration: workspaceState.navigationGeneration,
-            semanticSearch: semanticQuery === null || !includesGithub ? undefined : {
+            const options = query();
+            return { snapshot: workspaceState.evidence, options, route: workspaceState.route, search, isLoading: workspaceState.loading, isStale: workspaceState.stale, readingIntent: workspaceState.readingIntent, navigationGeneration: workspaceState.navigationGeneration,
+            semanticSearch: semanticQuery === null ? undefined : {
                 status: semanticStatus,
                 receipt: semanticBound ? semanticMembership?.receipt : undefined,
                 scenarioIds: semanticMembership?.scenarioIds ?? [], actionIds: semanticMembership?.actionIds ?? [],
@@ -2922,7 +2627,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             if (reportJourney?.snapshot().saveUnconfirmed) { announce(reportJourney.reason(1), "stale"); return; }
             if (exportWriting || workspaceState.loading || workspaceState.stale) return;
             const ids = [...new Set(Object.values(value.periods).flatMap(side => side.scenarioIds))];
-            if (!ids.length && !value.nativePeriods?.rows.length && !value.nativePeriods?.refinement?.contextConversationRefs.length) { announce("Neither period has matching retained records. Choose periods with activity before creating a report.", "error"); return; }
+            if (!ids.length) { announce("Neither period has matching retained records. Choose periods with activity before creating a report.", "error"); return; }
             clearReportSelection();
             periodReport = { value, semanticSelection, returnTo: { ...workspaceState.route, search }, timeContext: structuredClone(viewerTime) };
             periodReportInvalid = false;
@@ -2968,7 +2673,6 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         if (exportWriting) return;
         pendingReportReading = reading;
         clearTimeout(reportUpdateTimer); reportUpdateAgain = false; saveAfterMask = false;
-        nativePublication.invalidate(); clearTimeout(nativePreviewExpiryTimer); syncNativeSaveAvailability = null;
         const previewId = activePreview?.previewId ?? reportRebuildFrom;
         if (message !== "") clearPreviewPayload?.();
         clearPreparedReaders();
@@ -3050,7 +2754,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             } catch { next = { view: "trends", trendUnavailable: true }; }
         }
         if (next.view !== "request") {
-            const { nativeSource, nativeRevision, nativeSourceRevision, nativeOrdinal, nativeCompletedRef, completedCalls, failedCalls, bookmark, searchOwned, ...rest } = next;
+            const { completedCalls, failedCalls, bookmark, searchOwned, ...rest } = next;
             next = rest;
         }
         if (next.view !== "request" && Object.hasOwn(next, "call")) next = { ...next, call: undefined };
@@ -3082,7 +2786,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         if (key === "section") return settingsNavigation.categories.some(item => item.id === value);
         if (key === "setting") return settingsNavigation.entries.some(item => item.id === value);
         if (["service", "services", "withinServices"].includes(key)) return value.split(",").every(id => recordedCategories.entries.some(item => item.id === id));
-        if (key === "source") return value === "microsoft-365" || filterState.sources.some(item => item.id === value);
+        if (key === "source") return filterState.sources.some(item => item.id === value);
         if (key === "origins") return Boolean(filterState.originValue(value.split(",")));
         if (key === "chatStates") return Boolean(filterState.chatStateValue(value.split(",")));
         if (key === "result") return value.split(",").every(item => Object.hasOwn(results.labels("tool"), item));
@@ -3099,7 +2803,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     function routeAddress(next, privateSelection = false, snapshot = workspaceState.evidence) {
         const { path, params, privateFields, viewScope } = paths.project(canonicalRoute(next), publicField);
         let bookmark;
-        if (next.view === "request" && !next.searchOwned && !privateSelection && !next.nativeSource && !next.call && !next.nativeGroup
+        if (next.view === "request" && !next.searchOwned && !privateSelection && !next.call
             && Object.keys(privateFields).every(key => key === "request")) {
             const index = bookmarkIndex(snapshot);
             const ref = next.bookmark ?? index?.byId.get(next.request);
@@ -3137,7 +2841,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const entry = privateNavigations.get(recipient);
         if (key !== "required" || !entry || !api.isCurrent(entry.publication) || entry.recipient !== recipient || entry.target !== target) return null;
         if (!(performance.now() < entry.expiresAt) || workspaceState.loading || workspaceState.stale || entry.value.revision !== workspaceState.evidence?.revision
-            || entry.value.sourceVersion !== workspaceState.evidence.collection?.configVersion || entry.value.nativeRevision !== workspaceState.evidence.nativeRead?.revision
+            || entry.value.sourceVersion !== workspaceState.evidence.collection?.configVersion
             || entry.value.deletionVersion !== workspaceState.evidence.deletionVersion) { forgetPrivateNavigation(recipient); return null; }
         if (recipient.location.origin !== location.origin || recipient.location.pathname + recipient.location.search !== target
             || typeof recipient.__wireReceivePrivateNavigation !== "function") return null;
@@ -3172,8 +2876,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             privateNavigationNotice("Open this Trends selection in its original tab.", "stale");
             return;
         }
-        if (next.savedAuthority === "search" || next.nativeGroup || next.nativeCompletedRef || searchOpenedRequest && searchOpenedRequest === next.request) {
-            privateNavigationNotice("Open this selection in its original tab; another tab must verify its own Search or group.", "stale");
+        if (next.savedAuthority === "search" || searchOpenedRequest && searchOpenedRequest === next.request) {
+            privateNavigationNotice("Open this selection in its original tab; another tab must verify its own Search.", "stale");
             return;
         }
         if (workspaceState.loading || workspaceState.stale || !workspaceState.evidence || semanticQuery !== null && !semanticBound) {
@@ -3187,7 +2891,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         }
         const value = { search: next.search ?? search, analysisQuery: next.analysisQuery === undefined ? semanticQuery === null ? null : analysisQuery : next.analysisQuery,
             fields: { ...viewScope, ...privateFields },
-            revision: workspaceState.evidence.revision, nativeRevision: workspaceState.evidence.nativeRead?.revision, sourceVersion: workspaceState.evidence.collection?.configVersion, deletionVersion: workspaceState.evidence.deletionVersion,
+            revision: workspaceState.evidence.revision, sourceVersion: workspaceState.evidence.collection?.configVersion, deletionVersion: workspaceState.evidence.deletionVersion,
             timeContext: structuredClone(workspaceState.scope.timeContext) };
         const recipient = window.open(target.href, "_blank", event.shiftKey ? "popup" : undefined);
         if (!recipient) {
@@ -3206,12 +2910,9 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         return filterState.reconcileTimeline(workspaceState.route, {
             ...workspaceState.route, view, analyzeSection: undefined, guideTopic: undefined, widget: undefined, entryDefault: undefined, bookmark: undefined, searchOwned: undefined,
             completedCalls: undefined, failedCalls: undefined,
-            nativeCompletedRef: undefined,
             bundle: undefined, inspect: undefined, savedEntry: undefined, savedAuthority: undefined,
             returnToResults: view === "request" ? workspaceState.route.returnToResults : undefined,
             request: ["request", "reports"].includes(view) ? workspaceState.route.request : undefined,
-            ...Object.fromEntries(["nativeSource", "nativeRevision", "nativeSourceRevision", "nativeOrdinal"]
-                .map(key => [key, view === "request" && (!changes.request || changes.request === workspaceState.route.request) ? workspaceState.route[key] : undefined])),
             call: view === "request" && (!changes.request || changes.request === workspaceState.route.request) ? workspaceState.route.call : undefined,
             callRevision: view === "request" && (!changes.request || changes.request === workspaceState.route.request) ? workspaceState.route.callRevision : undefined,
             origin: view === "request" ? (workspaceState.route.view === "reports" ? "reports" : workspaceState.route.origin || "analyze") : undefined,
@@ -3572,7 +3273,6 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const owners = workspaceState.evidence.scenarios.filter(item => item.scenarioId === row.scenarioId);
         if (owners.length !== 1) return null;
         const scenario = owners[0];
-        if (nativeActivity.isNative(scenario)) return scenario.nativeConversation.calls.find(call => call.key === (row.parentCallId || row.id));
         return callInvestigation.sourceToolCall(scenario, row);
     }
     function callOutcomeLabel(outcome) {
@@ -3946,8 +3646,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         if (promptAuthors) {
             const byId = new Map(records.map(record => [record.scenarioId, record]));
             if (data.rows.some(row => !promptAuthors.includes(row.promptAuthor)
-                || byId.get(row.scenarioId)?.recordKind !== "native-conversation"
-                    && row.promptAuthor !== authorship.read(byId.get(row.scenarioId)?.userPrompt).actor)) {
+                || row.promptAuthor !== authorship.read(byId.get(row.scenarioId)?.userPrompt).actor)) {
                 throw new Error("The prompt author filter does not match the retained interaction authors.");
             }
         }
@@ -3978,49 +3677,6 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         percentages.validate(data);
         return data;
     }
-    function validateBoundedSnapshot(snapshot, config) {
-        const native = snapshot.nativeRead;
-        if (!native || native.revision !== snapshot.revision || JSON.stringify(snapshot.analytics?.native) !== JSON.stringify(native)) {
-            throw new Error("The Microsoft aggregate and page do not match this snapshot.");
-        }
-        if (snapshot.scenarios?.some(record => nativeActivity.isNative(record))
-            || snapshot.analytics?.rows?.some(row => boundedContract.sourceIds.includes(row.sourceId))) {
-            throw new Error("The bounded Microsoft population cannot be replaced by legacy native arrays.");
-        }
-        if (native.status === "unavailable") {
-            const fields = native.reason === "microsoft-account-not-configured"
-                ? ["status", "reason", "revision", "generation", "authorizationRevision"] : ["status", "reason", "revision"];
-            if (Object.keys(native).length !== fields.length || fields.some(key => !Object.hasOwn(native, key))
-                || !["microsoft-account-not-configured", "native-retention-not-configured", "native-retained-source-not-committed"].includes(native.reason)) {
-                throw new Error("The unavailable Microsoft view is invalid; no zero population was inferred.");
-            }
-            const metadata = nativeCollectionStatus(snapshot.collection);
-            if (native.reason === "microsoft-account-not-configured") {
-                const unavailable = historyStatus.nativeUnavailable(metadata);
-                if (!unavailable || !historyStatus.nativeUnavailableCurrent(metadata, api.accessState().state)
-                    || native.generation !== unavailable.generation || native.authorizationRevision !== unavailable.authorizationRevision) {
-                    throw new Error("Microsoft setup metadata changed during the bounded snapshot.");
-                }
-            } else {
-                const saved = historyStatus.persistence(metadata);
-                if (!saved || (native.reason === "native-retention-not-configured") !== !saved.configured) {
-                    throw new Error("Microsoft availability does not match its current configuration.");
-                }
-            }
-            return;
-        }
-        const { status, ...value } = native;
-        if (status !== "bounded") throw new Error("The source-aware Microsoft view must use the bounded public protocol.");
-        boundedContract.decode(value, { schemaVersion: 1, revision: snapshot.revision, sources: boundedContract.sourceIds,
-            analytics: config, page: { limit: config.limit ?? 10, after: null } });
-        const current = value.readback.current;
-        const saved = historyStatus.persistence(nativeCollectionStatus(snapshot.collection));
-        if (!saved || current.generation !== api.accessState().state?.generation
-            || current.configurationRevision !== (saved.configuration?.configurationRevision ?? null)
-            || current.privacyRevision !== (saved.configuration?.privacyRevision ?? null)) {
-            throw new Error("The bounded Microsoft view does not match current collection settings.");
-        }
-    }
     function syncSavedReportPresence(currentRead) {
         const entries = workspaceState.evidence.exports || [];
         savedArtifactUI?.observeEligibility();
@@ -4031,14 +3687,13 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         }
         return true;
     }
-    async function load({ background = false, afterExport = false, refinement = false, expectedSource, refreshOwner } = {}) {
+    async function load({ background = false, afterExport = false, refinement = false, expectedSource } = {}) {
         const publication = api.publicationToken();
         if (!publication || clearingAccess) return false;
         if (exportWriting && !afterExport) {
             announce("The confirmed local save is still running. This view will refresh when it finishes; the write is not replayed.");
             return false;
         }
-        const previousStale = workspaceState.stale;
         const request = workspaceState.beginRead(publication);
         if (request === null) return false;
         const currentRead = () => workspaceState.readCurrent(request, publication) && !pageInactive;
@@ -4047,10 +3702,6 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         syncTime();
         const config = query();
         savedInspector?.refreshEligibility?.();
-        if (sourceCollection.active && (JSON.stringify(config) !== JSON.stringify(workspaceState.scope) || boundedNative.presentation().error)) {
-            boundedNative.invalidate("Updating the complete Microsoft source selection...");
-            liveSearchUI?.changed();
-        }
         refreshChartReference();
         $("deleteAllReports").disabled = true;
         syncResultFilter();
@@ -4075,50 +3726,9 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             if (incomingNavigationError) throw new Error(incomingNavigationError);
             const next = await api("/api/snapshot", config);
             if (!api.isCurrent(publication) || request !== workspaceState.readGeneration || pageInactive) return false;
-            if (refreshOwner && (!refreshGestureCurrent(refreshOwner) || refreshViewHeld())) {
-                workspaceState.stale = previousStale;
-                if (refreshGestureCurrent(refreshOwner)) deferRefreshView(refreshOwner);
-                return false;
-            }
             acceptSourceCollection(next.collection);
-            if (sourceCollection.active) validateBoundedSnapshot(next, config);
-            if (sourceCollection.active && workspaceState.route.nativeGroup !== undefined) {
-                if (!/^[a-f0-9]{64}$/.test(workspaceState.route.nativeGroup) || next.nativeRead?.status !== "bounded") {
-                    throw new Error("The original Microsoft group is unavailable. Clear the group or read its current source view.");
-                }
-                const groupRequest = { schemaVersion: 1, revision: next.revision, viewId: next.nativeRead.viewId,
-                    groupId: workspaceState.route.nativeGroup, page: { limit: config.limit ?? 10, after: null } };
-                const context = { sources: [...boundedContract.sourceIds], analytics: config, original: next.nativeRead };
-                const grouped = await api("/api/retained/microsoft/drilldown", groupRequest);
-                if (!currentRead()) return false;
-                boundedContract.decode(grouped, groupRequest, context);
-                next.nativeGroupBinding = { request: groupRequest, context };
-                next.nativeRead = { status: "bounded", ...grouped };
-                next.analytics.native = next.nativeRead;
-            }
-            const currentNative = nativeCollectionStatus(next.collection), previousNative = nativeCollectionStatus(collection);
-            const nativeStatus = historyStatus.persistence(currentNative);
-            const nativeUnavailable = historyStatus.nativeUnavailable(currentNative);
-            if (!sourceCollection.active && (nativeUnavailable || next.nativeRead?.status === "unavailable")) {
-                if (!historyStatus.nativeUnavailableCurrent(currentNative, api.accessState().state, previousNative)
-                    || !historyStatus.nativeUnavailableMatches(next, currentNative)) {
-                    throw new Error("Microsoft account setup status changed. Read current Settings and stored activity; no collection was repeated.");
-                }
-            }
-            if (nativeStatus && !sourceCollection.active) {
-                if (nativeStatus.generation !== api.accessState().state?.generation
-                    || !historyStatus.nativeReadbackCurrent(next, currentNative)) {
-                    throw new Error("Saved Microsoft activity does not match current access and collection settings. Read current status and stored activity; collection will not be repeated.");
-                }
-                const currentNativeStatus = historyStatus.persistence(previousNative);
-                if (currentNativeStatus?.accountRef === nativeStatus.accountRef
-                    && currentNativeStatus.generation === nativeStatus.generation
-                    && currentNativeStatus.revision > nativeStatus.revision) {
-                    throw new Error("The Microsoft snapshot is older than the current collection status. Retry the stored read; collection will not be repeated.");
-                }
-            }
             const result = next.analytics;
-            if (timeChanged()) return load({ background, afterExport, refinement, expectedSource, refreshOwner });
+            if (timeChanged()) return load({ background, afterExport, refinement, expectedSource });
             if (!Array.isArray(next.scenarios)) throw new Error("Recorded requests are unavailable.");
             if (result?.revision !== undefined && result.revision !== next.revision) throw new Error("Activity changed during the read. Try again.");
             if (result?.timeContext && JSON.stringify(result.timeContext) !== JSON.stringify(config.timeContext)) throw new Error("The runtime used a different timezone. Retry the stored-data read before continuing.");
@@ -4130,7 +3740,6 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 }
             }
             if (incomingNavigation && (incomingNavigation.revision !== next.revision
-                || incomingNavigation.nativeRevision !== next.nativeRead?.revision
                 || incomingNavigation.sourceVersion !== next.collection?.configVersion
                 || incomingNavigation.deletionVersion !== next.deletionVersion
                 || JSON.stringify(incomingNavigation.timeContext) !== JSON.stringify(config.timeContext))) {
@@ -4152,7 +3761,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             if (next.sessionAnalysis && (next.sessionAnalysis.revision !== next.revision || !results.valid(next.sessionAnalysis.totals))) throw new Error("Source analysis does not match this snapshot. Retry the stored-data read before continuing.");
             const reading = captureReading(next);
             if (!currentRead()) return false;
-            if (workspaceState.evidence && (workspaceState.evidence.revision !== next.revision || workspaceState.evidence.nativeRead?.revision !== next.nativeRead?.revision || workspaceState.evidence.deletionVersion !== next.deletionVersion
+            if (workspaceState.evidence && (workspaceState.evidence.revision !== next.revision || workspaceState.evidence.deletionVersion !== next.deletionVersion
                 || workspaceState.evidence.collection?.configVersion !== next.collection?.configVersion)) {
                 for (const key of privateNavigations.keys()) forgetPrivateNavigation(key);
                 // A transfer is consent for this accepted snapshot, not a later revision.
@@ -4163,20 +3772,11 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 || workspaceState.evidence.collection?.configVersion !== next.collection?.configVersion)) historyViews.clear();
             if (workspaceState.evidence && (next.deletionVersion ?? 0) !== (workspaceState.evidence.deletionVersion ?? 0)) clearDeletedDraft();
             if (!currentRead()) return false;
-            if (sourceCollection.active) {
-                if (next.nativeRead?.status === "bounded") boundedNative.observeReaderAuthority(next.nativeRead);
-                observeNativeReaderStatus(next.collection);
-            }
             acceptingSnapshot = next;
             try { assessmentUI.receive(next.assessment); }
             finally { acceptingSnapshot = null; }
             if (workspaceState.evidence && JSON.stringify((workspaceState.evidence.exports || []).map(item => [item.bundleId, item.manifestHash])) !== JSON.stringify((next.exports || []).map(item => [item.bundleId, item.manifestHash]))) savedArtifactUI?.invalidate();
             if (!currentRead()) return false;
-            if (refreshOwner && (!refreshGestureCurrent(refreshOwner) || refreshViewHeld())) {
-                workspaceState.stale = previousStale;
-                if (refreshGestureCurrent(refreshOwner)) deferRefreshView(refreshOwner);
-                return false;
-            }
             const route = workspaceState.route;
             const acceptedRoute = route.view === "request" ? resolveBookmark({ ...route,
                 bookmark: route.bookmark ?? routeAddress(route, Boolean(route.search?.trim() || semanticQuery != null), next).bookmark,
@@ -4188,8 +3788,6 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             namedDrafts.accept(next.namedDrafts);
             syncNamedReport();
             if (acceptedRoute.view === "request") rememberRoute(acceptedRoute, true);
-            nativePublication.snapshot(next.nativeReportPublication, nativePublicationContext(false));
-            syncNativeSaveAvailability?.();
             requestInvalidated = false;
             if (!syncSavedReportPresence(currentRead)) return false;
             connectionNeedsSnapshot = false;
@@ -4215,18 +3813,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             if (incomingNavigation?.namedDraft && workspaceState.route.view === "reports") revealAddedDraft(incomingNavigation.namedDraft);
             if (incomingAnalysisQuery) liveSearchUI.prepareAnalysis(incomingAnalysisQuery);
             incomingNavigation = null;
-            if (nativeCollectIntent) {
-                if (nativeIntentCurrent() && nativeCollectIntent.confirmed
-                    && fresh.snapshot().nativeReceipt
-                    && !receiptStatus.nativeReadbackMatches(fresh.snapshot().nativeReceipt, next, nativeCollectionStatus(collection))) {
-                    fresh.retireNativeResult();
-                    nativeCollectIntent = null;
-                } else if (nativeIntentCurrent() && fresh.nativeApplied(next, nativeCollectionStatus(collection))) {
-                    nativeCollectIntent.confirmed = true;
-                    clearSourceCheckMarker();
-                }
-            } else fresh.applied(workspaceState.evidence.revision, next.collection?.configVersion, workspaceState.analytics.rows);
-            syncRefreshBranches(next);
+            fresh.applied(workspaceState.evidence.revision, next.collection?.configVersion, workspaceState.analytics.rows);
             recollectionUI?.viewApplied(recollectionReceipt);
             renderFreshActivity();
             restoreReading(reading);
@@ -4240,9 +3827,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             liveSearchUI?.invalidate("The stored view could not be verified. Search results were cleared.");
             assessmentUI.clearPrivateText();
             workspaceState.failRead(request, publication);
-            if (sourceCollection.active) boundedNative.invalidate("The current Microsoft selection could not be verified. Read current activity.");
             refreshChartReference();
-            if (sourceCollection.active || error.reason === "runtime_unavailable") collectionUnavailable(error.message, error.reason, publication);
+            if (error.reason === "runtime_unavailable") collectionUnavailable(error.message, error.reason, publication);
             if (fresh.snapshot().phase === "applying") fresh.fail(fresh.snapshot().token, error.message, { reason: error.reason });
             refreshReadFailure = workspaceState.analytics && refreshRead?.phase === "applying"
                 ? { generation: request, token: refreshRead.token, checkId: refreshRead.check?.id } : null;
@@ -4517,7 +4103,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         syncControls();
         $("resetView").hidden = workspaceState.route.view !== "analyze";
         $("resetView").disabled = !viewChanged();
-        const queryChanged = analysisChanged || before !== JSON.stringify(query()) || workspaceState.route.nativeGroup !== previousRoute.nativeGroup;
+        const queryChanged = analysisChanged || before !== JSON.stringify(query());
         // Navigation is not report consent. Reconcile the exact report basis after a verified read.
         if (reportJourney?.snapshot().phase === "scanning" || $("reportReviewBody")?.querySelector('[data-review-control][data-pending=true]')) invalidatePreview();
         const refinement = !reset && !restorePosition && Boolean(workspaceState.analytics)
@@ -4805,21 +4391,20 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const reviewing = report?.hasPreview || report?.phase === "scanning";
         const editing = collectionSettings?.hasDraft() || sourceSettings?.hasDraft();
         const settingsBusy = collectionSettings?.isBusy() || sourceSettings?.isBusy();
-        const blocked = workspaceState.loading || collectionBusy || refreshWorking() || exportWriting || reviewing || editing || settingsBusy
+        const blocked = workspaceState.loading || collectionBusy || exportWriting || reviewing || editing || settingsBusy
             || ["checking", "applying"].includes(fresh.snapshot().phase);
         for (const control of [$("refreshBtn"), $("freshStoredRead"), $("collectionRetry"), ...document.querySelectorAll("[data-stored-refresh-retry]")]) control.disabled = blocked;
-        $("checkActivity").disabled = blocked || fresh.busy()
-            || !sourceCollection.active && collectionSettings?.canRefresh() === false;
+        $("checkActivity").disabled = blocked || fresh.busy() || collectionSettings?.canRefresh() === false;
         $("analyzeRefresh").disabled = $("checkActivity").disabled;
         const reason = editing ? "Save or cancel your Settings edits before refreshing."
             : reviewing ? "Finish this report, or change its choices in Setup, before refreshing."
-            : refreshWorking() || settingsBusy ? "Wait for the current activity update to finish."
+            : settingsBusy ? "Wait for the current activity update to finish."
             : collectionSettings?.canRefresh() === false ? collectionSettings.explain("collectNow")
             : "Wait for the current activity update to finish.";
         ux.explainDisabled($("checkActivity"), reason, { compact: true });
         ux.explainDisabled($("analyzeRefresh"), reason, { compact: true });
         ux.explainDisabled($("freshStoredRead"), reason, { compact: true });
-        const model = refreshPresentation(), localRecovery = model.recovery === "stored" || model.phase === "error" && !model.sourceFailure;
+        const model = fresh.snapshot(), localRecovery = model.recovery === "stored" || model.phase === "error" && !model.sourceFailure;
         const globalRecovery = !$("message").hidden && $("message").querySelector("[data-stored-refresh-retry]");
         const sharedRecovery = Boolean(globalRecovery && !globalRecovery.disabled);
         collectionSettings?.setSharedRecovery(sharedRecovery);
@@ -4828,23 +4413,14 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const needsRecovery = localRecovery || collectionReadError || workspaceState.stale && !workspaceState.loading;
         $("storedRefresh").hidden = Boolean(globalRecovery) || !needsRecovery || !localRecovery && Boolean(collectionRecovery);
         $("collectionRetry").hidden = !collectionReadError || Boolean(globalRecovery) || !$("storedRefresh").hidden;
-        $("checkActivity").hidden = Boolean(historyStatus.native(collection)) && !historyStatus.persistence(collection)
-            || Boolean(globalRecovery) || !$("storedRefresh").hidden
+        $("checkActivity").hidden = Boolean(globalRecovery) || !$("storedRefresh").hidden
             || !$("collectionRetry").hidden && $("collectionRetry").parentElement.checkVisibility();
         $("checkActivity").closest(".ux-disabled-help").hidden = $("checkActivity").hidden;
         $("freshStoredRead").hidden = workspaceState.route.view !== "collection-status"
-            || !collection?.config?.approved && !historyStatus.persistence(collection)
+            || !collection?.config?.approved
             || Boolean(globalRecovery) || $("checkActivity").hidden || Boolean(model.recovery)
             || model.phase === "error" || Boolean(collectionReadError) || workspaceState.stale && !workspaceState.loading;
         $("freshStoredRead").closest(".ux-disabled-help").hidden = $("freshStoredRead").hidden;
-        if (refreshWorking()) {
-            $("storedRefresh").hidden = true;
-            $("collectionRetry").hidden = true;
-            $("checkActivity").hidden = false;
-            $("checkActivity").closest(".ux-disabled-help").hidden = false;
-            $("freshStoredRead").hidden = true;
-            $("freshStoredRead").closest(".ux-disabled-help").hidden = true;
-        }
         ux.pending($("freshStoredRead"), !model.check && model.phase === "applying");
         setText($("storedRefreshHelp"), reviewing
             ? "Finish this report, or change its choices in Setup, before refreshing."
@@ -4859,7 +4435,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const report = reportJourney?.snapshot();
         if (collectionSettings?.hasDraft() || collectionSettings?.isBusy()) return "Save or cancel your Settings edits first. Then you can check chats for missing calls.";
         if (report?.hasPreview || report?.phase === "scanning" || $("overlay").open) return "Finish this report, or change its choices in Setup, before updating activity.";
-        if (exportWriting || workspaceState.loading || collectionBusy || refreshWorking() || fresh.busy()) return "Wait for the current activity update or local save to finish.";
+        if (exportWriting || workspaceState.loading || collectionBusy || fresh.busy()) return "Wait for the current activity update or local save to finish.";
         if (action === "receipt" || action === "view") return "";
         if (!collection?.config?.approved) return "WIRE isn't allowed to read your Copilot history yet. Approve it in Settings > Sources, then check again.";
         if (api.accessState().mode === "enforced" && collection.recollection?.available !== true) {
@@ -4883,9 +4459,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         notice.hidden = workspaceState.route.view !== "settings" || settingsNavigation.resolve(workspaceState.route).section !== "privacy" || !message;
     }
     function activityUpdatePresentation() {
-        const saved = historyStatus.persistence(collection);
-        const entry = fresh.entry({ approved: collection?.config?.approved, enabled: saved ? !saved.configuration?.settings.paused : collection?.config?.enabled,
-            nativePersistence: Boolean(saved),
+        const entry = fresh.entry({ approved: collection?.config?.approved, enabled: collection?.config?.enabled,
             readError: Boolean(collectionReadError), stale: workspaceState.stale && !workspaceState.loading, collectionState: collection?.state });
         const reread = recollectionUI?.snapshot();
         const label = !entry.attention && reread?.phase === "pending" ? "Reading selected history..."
@@ -4896,19 +4470,15 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         return { entry, reread, label };
     }
     async function refreshStoredData(event) {
-        if (refreshGesture && !refreshGesture.withdrawn) return recoverRefreshGesture(event);
-        return refreshStoredSourceData(event);
-    }
-    async function refreshStoredSourceData(event, statusOnly = false) {
         const publication = api.publicationToken();
         if (!publication || clearingAccess) return false;
         renderStoredRefresh();
-        if (!statusOnly && $("refreshBtn").disabled || ["checking", "applying"].includes(fresh.snapshot().phase)) return;
+        if ($("refreshBtn").disabled || ["checking", "applying"].includes(fresh.snapshot().phase)) return;
         if (!recollectionUI?.snapshot().viewNeedsRead) recollectionNoticeVisible = false;
         const initiator = document.activeElement === event?.currentTarget ? event.currentTarget : null;
         const intent = workspaceState.readingIntent, navigation = workspaceState.navigationGeneration, context = workspaceState.route;
         fresh.retryApply();
-        if (fresh.snapshot().phase !== "applying" && !nativeCollectIntent) fresh.begin({ checkSource: false });
+        if (fresh.snapshot().phase !== "applying") fresh.begin({ checkSource: false });
         collectionReadGeneration++;
         const readGeneration = collectionReadGeneration;
         clearTimeout(pollTimer);
@@ -4916,27 +4486,15 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         renderFreshActivity();
         let statusError, expectedSource;
         try {
-            const intent = nativeCollectIntent, input = nativeReceiptQuery();
-            if (intent && !input.operationId) fresh.nativeRecoveryFailed("The original panel owner is no longer available.");
-            if (sourceCollection.active && input.operationId) {
-                const receiptStatus = await api("/api/collection/microsoft/status", input);
-                if (!api.isCurrent(publication) || readGeneration !== collectionReadGeneration) return false;
-                if (intent === nativeCollectIntent && nativeIntentCurrent(intent)) {
-                    if (receiveNativeReceipt(receiptStatus, intent)) await qualifyNativeReadback(intent);
-                }
-            }
-            const status = await readCollectionStatus(sourceCollection.active ? {} : input);
+            const status = await readCollectionStatus();
             if (!api.isCurrent(publication) || readGeneration !== collectionReadGeneration) return false;
             expectedSource = status.configVersion;
             fresh.retryApply({ configVersion: status.configVersion });
-            if (!sourceCollection.active && intent && input.operationId && intent === nativeCollectIntent && nativeIntentCurrent(intent)) receiveNativeReceipt(status, intent);
             renderCollection(status, publication);
         } catch (error) {
             statusError = error;
-            if (api.isCurrent(publication) && nativeCollectIntent) fresh.nativeRecoveryFailed(error.message, error.reason);
         }
         if (!api.isCurrent(publication) || readGeneration !== collectionReadGeneration) return false;
-        if (statusOnly) return { statusError, expectedSource };
         if ($("overlay").open || reportJourney?.isReviewOpen() || collectionSettings?.hasDraft()) {
             fresh.defer();
             $("workspace").setAttribute("aria-busy", "false");
@@ -4995,8 +4553,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             notice: semanticQuery !== null && !semanticBound ? "Search has not supplied a current selection." : "Chart numbers are unavailable.",
             unavailableReason: "Open a current Analyze view before reading exact numbers.",
         });
-        const current = chartReferenceInput.state === workspaceState.evidence && chartReferenceInput.applied === workspaceState.scope && chartReferenceInput.slice === slice
-            && (!boundedIncludesMicrosoft() || acceptedNativeView()?.status === "bounded" && !search.trim() && !workspaceState.route.withinServices);
+        const current = chartReferenceInput.state === workspaceState.evidence && chartReferenceInput.applied === workspaceState.scope && chartReferenceInput.slice === slice;
         return Object.freeze({
             ...chartReferenceAccepted, mode: "analyze", available: true, canOpenData: current && !workspaceState.loading && !workspaceState.stale,
             notice: workspaceState.loading || !current ? "The view is updating. Earlier accepted numbers are shown."
@@ -5012,17 +4569,12 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         if (chartReferenceRevision !== workspaceState.evidence.revision) { chartReferenceKeys.clear(); chartReferenceRevision = workspaceState.evidence.revision; }
         const signature = JSON.stringify([workspaceState.evidence.revision, workspaceState.evidence.collection?.configVersion, workspaceState.evidence.deletionVersion,
             workspaceState.scope, workspaceState.acceptedRoute.withinServices || "", workspaceState.acceptedRoute.search?.trim() || "",
-            acceptedNativeView()?.selectionRef, acceptedNativeView()?.textSelection?.membershipRef,
             semanticQuery === null ? null : { policy: semanticMembership?.receipt?.matchPolicyId, types: semanticMembership?.receipt?.queryTypes },
             slice.rowIds, slice.scenarioIds, model]);
         if (!chartReferenceKeys.has(signature)) chartReferenceKeys.set(signature, `analysis:${workspaceState.evidence.revision}:${++chartReferenceVersion}`);
         chartReferenceAccepted = Object.freeze({
             key: chartReferenceKeys.get(signature), revision: workspaceState.evidence.revision, layer: workspaceState.scope.layer,
             ...assessmentFactories.chartReference.facts(workspaceState.analytics, model.github ?? model),
-            nativeView: boundedIncludesMicrosoft() && showMicrosoftActivity() && !search.trim() && !workspaceState.route.withinServices ? acceptedNativeView() : null,
-            nativeOnly: Boolean(sharedNativeView() && !workspaceState.analytics.totals.count && !slice.scenarios.length
-                || sourceCollection.active && workspaceState.scope.filters.sources?.length
-                && workspaceState.scope.filters.sources.every(source => boundedContract.sourceIds.includes(source))),
             qualification: scope.restrictionText, qualificationParts: scope.restrictions.slice(),
             coverage: [...new Set([acceptedAnalyzePeriod()?.warning, chartReferenceSourceCoverage].filter(Boolean))].join(" "),
         });
@@ -5055,12 +4607,6 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             for (const event of ["click", "auxclick"]) link.addEventListener(event, guard, { capture: true });
             return link;
         };
-        if (context.nativeOnly && topic !== "authors") {
-            host.replaceChildren();
-            boundedNative.renderExact(host, topic, isCurrent, entry => !presentationState.rowQuery?.trim()
-                || localSearch.phrase(presentationState.rowQuery, [entry.label]));
-            return { status: "ready" };
-        }
         if (["outcomes", "services", "models", "authors", "tools"].includes(topic)) {
             percentages.renderExact(topic, host, presentationState);
             for (const link of host.querySelectorAll("a")) guarded(link);
@@ -5075,12 +4621,10 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 const changes = chartType === "time" ? { range: "custom", from: group.from, to: group.to }
                     : chartType === "endpoint" ? { endpoint: group.id } : { service: group.label };
                     const next = canonicalRoute({ ...workspaceState.acceptedRoute, view: "analyze", analyzeSection: undefined, request: undefined, call: undefined, callRevision: undefined,
-                        ...changes, widget: undefined, guideTopic: undefined, ...(outcome ? { result: outcome } : {}), ...(context.nativeView ? { source: "github-copilot" } : {}), page: undefined });
+                        ...changes, widget: undefined, guideTopic: undefined, ...(outcome ? { result: outcome } : {}), page: undefined });
                 return guarded(viewKey(routeLink(label, next, "chart-data-action text-link"), "chart-reference:" + topic + ":" + (group.id || group.date) + (outcome ? ":" + outcome : "")));
             }, { referenceKey: identity.key, isCurrent, rowQuery: presentationState.rowQuery, resetPage: presentationState.resetPage });
         }
-        if (context.nativeView) boundedNative.renderExact(host, topic, isCurrent, entry => !presentationState.rowQuery?.trim()
-            || localSearch.phrase(presentationState.rowQuery, [entry.label]));
         return { status: "ready" };
     }
     function openChartReferencePeriodRecords(identity) {
@@ -5238,7 +4782,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         }
         const reportMembership = reportSelection();
         contextualAction.hidden = !["request", "reports"].includes(workspaceState.route.view)
-            || !reportMembership.requests.length && !reportMembership.nativeConversationCount;
+            || !reportMembership.requests.length;
         contextualAction.classList.toggle("button-link", !reviewingSelection);
         contextualAction.classList.toggle("text-link", reviewingSelection);
         sessionReportButton.hidden = workspaceState.route.view !== "analyze" || !workspaceState.route.session || workspaceState.scope.layer === "http";
@@ -5475,14 +5019,6 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             chip.append(ux.icon("close"));
             host.append(chip);
         }
-        if (sourceCollection.active && workspaceState.route.nativeGroup) {
-            const group = workspaceState.evidence.nativeRead?.grouping?.groups.find(group => group.id === workspaceState.route.nativeGroup);
-            const chip = button(`Microsoft group: ${group?.label ?? "Unavailable"}`, () => refineScope({
-                nativeGroup: undefined, request: undefined, page: undefined,
-            }), "filter-chip");
-            chip.setAttribute("aria-label", "Remove Microsoft group restriction");
-            chip.append(ux.icon("close")); host.append(chip);
-        }
         const labels = { source: "Source", origins: showSourceChoice() ? "GitHub Copilot" : "Source", chatStates: "Chats", tool: "Tool", services: "Service", service: "Category", result: "Outcome", authors: "Author", project: "Project",
             endpoint: "API path", session: workspaceState.scope.layer === "http" ? "Recorder source" : "Chat", layer: "Activity", scope: "Collection" };
         const selectedLabel = id => $(id).selectedOptions[0]?.textContent;
@@ -5571,9 +5107,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             scenarios: names.map(({ projectId, project, sourceSessionId, sourceSessionName }) => ({ projectId, project, sourceSessionId, sourceSessionName })),
             sessions: sources.map(id => workspaceState.evidence.sessions?.find(row => row.sessionId === id)).filter(Boolean).map(({ sessionId, name }) => ({ sessionId, name })),
         };
-        return analyzeScope.describe({ applied: workspaceState.scope, acceptedRoute: { withinServices: workspaceState.acceptedRoute.withinServices,
-            nativeGroupLabel: workspaceState.acceptedRoute.nativeGroup ? workspaceState.evidence.nativeRead?.grouping?.groups.find(group => group.id === workspaceState.acceptedRoute.nativeGroup)?.label
-                ?? "Selected group unavailable" : undefined }, snapshot, analytics: workspaceState.analytics,
+        return analyzeScope.describe({ applied: workspaceState.scope, acceptedRoute: { withinServices: workspaceState.acceptedRoute.withinServices },
+            snapshot, analytics: workspaceState.analytics,
             period: period.caption, hasSearch: Boolean(workspaceState.acceptedRoute.search?.trim()) || semanticQuery !== null && semanticBound,
             singleSource: !showSourceChoice() });
     }
@@ -5590,12 +5125,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             workspaceState.stale && !workspaceState.loading ? "Previous results. The view could not update." : "",
             updateState.readFailed || updateState.sourceFailure ? updateState.message : "",
         ].filter(Boolean);
-        const empty = workspaceState.analytics.totals.count === 0 && !slice?.scenarios.length && !sharedNativeView()?.aggregates.conversations && !workspaceState.loading && !workspaceState.stale;
+        const empty = workspaceState.analytics.totals.count === 0 && !slice?.scenarios.length && !workspaceState.loading && !workspaceState.stale;
         const status = [
-            nativeActivityDatesUnavailable() && (workspaceState.scope.filters.from || workspaceState.scope.filters.to)
-                ? workspaceState.analytics.population?.coverage?.messageCreationDatesAvailable && workspaceState.analytics.population.contextOnlyScenarioIds?.length
-                    ? "Microsoft context uses message dates; call dates are unavailable."
-                    : "Microsoft call dates are unavailable; undated calls are excluded." : "",
             !updateExplained && (update.entry.attention || update.reread?.needsReceipt) && (!updateError || update.entry.pending) ? update.label : "",
             !updateExplained && updateState.sourceUnknown ? "A local history check is unconfirmed. It will not be repeated." : "",
             !updateExplained && updateState.sourceBlocked ? "Source checks are read-only in this tab." : "",
@@ -5649,20 +5180,9 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const choices = workspaceState.scope.layer === "code-reference" ? [...new Set(["unknown", ...selectedResults])] : resultKeys;
         const totals = workspaceState.analytics.resultFacet.totals;
         const githubCountsAvailable = semanticQuery === null || semanticBound && semanticComplete;
-        const nativeOnly = sourceCollection.active && workspaceState.scope.filters.sources?.length
-            && workspaceState.scope.filters.sources.every(source => boundedContract.sourceIds.includes(source));
-        const nativeView = acceptedNativeView();
-        const nativeFacet = boundedIncludesMicrosoft() && nativeView?.status === "bounded" && !search.trim()
-            && !workspaceState.route.withinServices ? nativeView.resultFacet : null;
-        const countsAvailable = nativeOnly ? Boolean(nativeFacet) : githubCountsAvailable || Boolean(nativeFacet);
-        const optionCount = key => {
-            if (!countsAvailable) return null;
-            if (!boundedIncludesMicrosoft()) return githubCountsAvailable ? count(totals[key]) : null;
-            const microsoft = nativeFacet ? count(key === "count" ? nativeFacet.count : nativeFacet.outcomes[key]) : "unavailable";
-            return nativeOnly ? microsoft : `GitHub ${githubCountsAvailable ? count(totals[key]) : "unavailable"}; Microsoft ${microsoft}`;
-        };
+        const optionCount = key => githubCountsAvailable ? count(totals[key]) : null;
         const resultOptions = choices.map(key => [key, workspaceState.scope.layer === "code-reference" && key !== "unknown" ? `Previous: ${results.labels("tool")[key]}` : resultLabels[key], optionCount(key)]);
-        $("outcomeFilter").dataset.allLabel = countsAvailable ? `All results (${optionCount("count")})` : "All results (counts unavailable)";
+        $("outcomeFilter").dataset.allLabel = githubCountsAvailable ? `All results (${optionCount("count")})` : "All results (counts unavailable)";
         const signature = JSON.stringify([workspaceState.scope.layer, resultOptions]);
         if ($("outcomeFilter").dataset.optionsSignature !== signature) {
             replacePrivateChoices($("outcomeFilter"), ...resultOptions.map(([key, label, total]) => {
@@ -5675,218 +5195,34 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         }
         $("outcomeFilter").disabled = workspaceState.scope.layer === "code-reference";
         $("resultSummary").dataset.revision = String(workspaceState.evidence.revision);
-        applyNativeInventoryOptions();
         syncControls();
-    }
-    const nativeFilterDimensions = { toolFilter: "tools", outcomeFilter: "outcomes", sourceFilter: "sources",
-        chatFilter: "conversations", serviceAssociationFilter: "services", serviceFilter: "workloads", promptAuthorFilter: "promptAuthors" };
-    function nativeInventoryPaging(select) {
-        if (!sourceCollection.active || !workspaceState.evidence?.nativeRead || !nativeFilterDimensions[select.id]) return null;
-        const dimension = nativeFilterDimensions[select.id], { value, error, loading, bound } = boundedNative.inventory(dimension);
-        if (!bound) return { label: "Microsoft options unavailable." };
-        if (loading) return { label: "Reading Microsoft choices..." };
-        if (error) return { label: "Microsoft choices unavailable. " + error,
-            first: () => boundedNative.pageInventory(dimension, false) };
-        if (!value) return { label: "Reading Microsoft choices...",
-            load: async () => {
-                await boundedNative.pageInventory(dimension, false);
-                const current = boundedNative.inventory(dimension);
-                return Boolean(current.value || current.error);
-            } };
-        if (value.qualification === "unqualified") return { label: "Microsoft values are unavailable for this filter." };
-        if (!value.page.nextCursor && value.page.items.length === value.aggregates.options && !value.aggregates.unavailableRows) return null;
-        return { label: `${value.page.items.length} of ${count(value.aggregates.options)} Microsoft options.`
-                + (value.aggregates.unavailableRows ? ` Values unavailable for ${count(value.aggregates.unavailableRows)} records.` : ""),
-            ...(value.page.nextCursor ? { next: () => boundedNative.pageInventory(dimension, true) } : {}),
-            first: () => boundedNative.pageInventory(dimension, false) };
-    }
-    const pendingInventoryUpdates = new Set();
-    function refreshInventoryControls() {
-        if (!pendingInventoryUpdates.size || !workspaceState.evidence || !workspaceState.scope || workspaceState.loading || clearingAccess || !api.publicationToken()
-            || document.querySelector(".select-popup:not([hidden])")) return;
-        const pending = [...pendingInventoryUpdates]; pendingInventoryUpdates.clear();
-        for (const dimension of pending) applyNativeInventoryOptions(dimension);
-        syncControls();
-    }
-    function applyNativeInventoryOptions(onlyDimension) {
-        if (!sourceCollection.active) return;
-        const nativeOnly = workspaceState.scope.filters.sources?.length && workspaceState.scope.filters.sources.every(source => boundedContract.sourceIds.includes(source));
-        for (const [id, dimension] of Object.entries(nativeFilterDimensions)) {
-            if (onlyDimension && dimension !== onlyDimension) continue;
-            const control = $(id), inventory = boundedNative.inventory(dimension), value = inventory.value;
-            for (const item of [...control.options]) if (item.dataset.nativeInventory === "true") item.remove();
-            if (id === "promptAuthorFilter") {
-                control.disabled = Boolean(nativeOnly);
-                continue;
-            }
-            if (id === "sourceFilter") {
-                for (const item of control.options) if (boundedContract.sourceIds.includes(item.value)) {
-                    delete item.dataset.detail;
-                }
-                continue;
-            }
-            const enabled = value?.qualification === "available";
-            if (nativeOnly && id !== "outcomeFilter") {
-                const all = control.options[0]?.cloneNode(true);
-                replacePrivateChoices(control, ...(all ? [all] : []));
-            }
-            control.disabled = id === "outcomeFilter" && workspaceState.scope.layer === "code-reference"
-                || Boolean(nativeOnly && !enabled && ["services", "workloads"].includes(dimension));
-            if (id === "outcomeFilter") {
-                for (const item of control.options) {
-                    const row = enabled && value.page.items.find(row => row.value === item.value);
-                    const facet = sharedNativeView()?.resultFacet;
-                    const nativeCount = row ? count(row.count) : enabled && value.page.nextCursor === null ? "0"
-                        : facet ? count(facet.outcomes[item.value]) : "unavailable";
-                    if (boundedIncludesMicrosoft()) {
-                        item.dataset.count = nativeOnly ? nativeCount : `GitHub ${semanticQuery === null || semanticBound && semanticComplete
-                            ? count(workspaceState.analytics.resultFacet.totals[item.value]) : "unavailable"}; Microsoft ${nativeCount}`;
-                        item.label = `${resultLabels[item.value]} (${item.dataset.count})`;
-                    }
-                }
-                continue;
-            }
-            if (enabled) for (const row of value.page.items) {
-                let item = [...control.options].find(option => option.value === row.value);
-                if (!item) {
-                    item = option(row.value, dimension === "conversations" ? `${row.label} (${row.value.slice(0, 8)})` : row.label);
-                    item.dataset.nativeInventory = "true"; control.append(item);
-                }
-                item.dataset.detail = `${count(row.count)} Microsoft ${workspaceState.scope.layer === "tool" ? "tool calls" : "returned results"}`;
-            }
-            const requested = { toolFilter: workspaceState.route.tool, chatFilter: workspaceState.route.session,
-                serviceFilter: workspaceState.route.service, serviceAssociationFilter: workspaceState.route.services }[id];
-            if (requested && ![...control.options].some(item => item.value === requested)) {
-                const item = option(requested, requested);
-                item.dataset.detail = "Current selection is not on this Microsoft option page.";
-                item.dataset.nativeInventory = "true"; control.append(item);
-            }
-        }
     }
     function visibleResultKeys() { return workspaceState.scope.layer === "code-reference" ? [] : resultKeys.filter((key) => ["success", "failure", "unknown"].includes(key) || workspaceState.analytics.resultFacet.totals[key] > 0 || workspaceState.scope.filters.outcomes?.includes(key)); }
     function groupSummary(group) {
-        const separate = group.successRate?.unavailable === "different-source-unit-definitions";
-        return visibleResultKeys().map(key => `${count(group[key])} ${resultLabels[key].toLowerCase()}${separate ? ""
-            : ` (${percentageMath.percent(group[key], group.total)})`}`).join(", ") + (separate ? ". Different source units." : "");
-    }
-    function chartGroupUnit(group) {
-        return group.native ? workspaceState.scope.layer === "tool" ? "native tool calls" : "returned-result observations"
-            : results.unit(workspaceState.scope.layer, group.total);
+        return visibleResultKeys().map(key => `${count(group[key])} ${resultLabels[key].toLowerCase()} (${percentageMath.percent(group[key], group.total)})`).join(", ");
     }
     function inspectColumnSection(node, group, key) {
-        ux.tooltip(node, `${resultLabels[key]}: ${count(group[key])} of ${count(group.total)} ${chartGroupUnit(group)}${group.successRate?.unavailable
-            ? ". Different source units" : ` (${percentageMath.percent(group[key], group.total)})`}.`,
+        ux.tooltip(node, `${resultLabels[key]}: ${count(group[key])} of ${count(group.total)} ${results.unit(workspaceState.scope.layer, group.total)} (${percentageMath.percent(group[key], group.total)}).`,
             { placement: "right", immediatePointer: true, avoid: () =>
                 (node.closest(".analyze-chart-grid") || node.closest(".flat-time-view,.flat-comparison"))
                     ?.querySelectorAll(".time-column,.dimensional-count,.dimensional-time-labels,.flat-comparison-action,.flat-comparison-count,.group-name,.percentage-legend-row") || [] });
-    }
-    function nativeActivityDatesUnavailable() {
-        return ["tool", "reported-api"].includes(workspaceState.scope.layer) && workspaceState.analytics.measurementEligibility?.nativeActivityDates === "unqualified"
-            && (!workspaceState.scope.filters.sources?.length || workspaceState.scope.filters.sources.some(source => source.startsWith("microsoft-365-")));
-    }
-    function nativeContextDateBasis(scenarioId) {
-        return workspaceState.analytics.population?.contextOnlyScenarioIds?.includes(scenarioId) ? workspaceState.analytics.population.contextDateBasis : null;
-    }
-    function boundedIncludesMicrosoft() {
-        return sourceCollection.active && (!workspaceState.scope?.filters.sources?.length
-            || workspaceState.scope.filters.sources.some(source => boundedContract.sourceIds.includes(source)));
-    }
-    function acceptedNativeView() {
-        return nativeAnalysisState ? nativeAnalysisState.value ? { status: "bounded", ...nativeAnalysisState.value } : null : workspaceState.evidence?.nativeRead;
-    }
-    function sharedNativeView() {
-        return boundedIncludesMicrosoft() && !workspaceState.stale && !search.trim() && !workspaceState.route.withinServices
-            && acceptedNativeView()?.status === "bounded" ? acceptedNativeView() : null;
-    }
-    function nativeViewRestriction() {
-        const reason = acceptedNativeView()?.reason;
-        return workspaceState.stale ? "Microsoft activity changed since this view loaded. Choose Refresh to see it."
-            : search.trim() || workspaceState.route.withinServices ? "WIRE can't apply this search or service filter to Microsoft activity, so it isn't shown. Clear the search or service filter to see it."
-                : nativeAnalysisState && !nativeAnalysisState.value ? nativeAnalysisState.error || "Searching Microsoft activity..."
-                    : acceptedNativeView()?.status !== "bounded" ? ({
-                        "microsoft-account-not-configured": "Microsoft 365 isn't connected. Connect it in Settings > Sources to see Microsoft activity.",
-                        "native-retention-not-configured": "Microsoft collection is off. Turn it on in Settings > Sources to collect Microsoft activity.",
-                        "native-retained-source-not-committed": "WIRE hasn't saved any Microsoft activity yet. It appears here after the first Microsoft collection finishes.",
-                    }[reason] || `WIRE couldn't read saved Microsoft activity${reason ? ` (${reason})` : ""}. Choose Refresh to try again.`) : "";
-    }
-    function seedBoundedNative() {
-        const nativeView = acceptedNativeView();
-        const restriction = nativeViewRestriction();
-        boundedNative.seed(nativeView, workspaceState.scope, restriction, nativeAnalysisState?.value ? nativeAnalysisState.binding : workspaceState.evidence.nativeGroupBinding,
-            { chartType: workspaceState.route.chart || "time" });
-        return { nativeView, restriction };
-    }
-    function renderBoundedAnalyze() {
-        const nativeOnly = workspaceState.scope.filters.sources?.length && workspaceState.scope.filters.sources.every(source => boundedContract.sourceIds.includes(source));
-        const includesNative = boundedIncludesMicrosoft() && (hasMicrosoftSource() || nativeOnly);
-        const { nativeView, restriction } = seedBoundedNative();
-        const githubReady = semanticQuery === null || semanticBound && semanticComplete;
-        $("homeView").querySelector(".analyze-dashboard").hidden = (nativeOnly || !githubReady) && !sharedNativeView();
-        $("activityListContext").hidden = $("activityList").hidden = false;
-        const native = !restriction && nativeView?.status === "bounded" ? nativeView.aggregates : null;
-        const descriptions = [
-            ...(!nativeOnly ? [(hasMicrosoftSource() ? "GitHub Copilot: " : "") + (githubReady ? `${count(workspaceState.analytics.totals.count)} ${results.unit(workspaceState.scope.layer, workspaceState.analytics.totals.count)}`
-                : "Search membership unavailable")] : []),
-            ...(includesNative ? [native ? `Microsoft: ${count(native.selectedRows)} ${native.layer === "tool" ? "native tool calls"
-                : native.layer === "reported-api" ? "returned-result observations" : "selected records"}`
-                : "Microsoft: current totals unavailable"] : []),
-        ];
-        const stats = descriptions.map(text => {
-            const microsoft = text.startsWith("Microsoft:");
-            if (workspaceState.stale || (microsoft ? !native : !githubReady)) return text;
-            const source = microsoft ? nativeView.sourceGroups?.length === 1 ? nativeView.sourceGroups[0].sourceId : "microsoft-365" : null;
-            const action = populationLink(microsoft ? native.selectedRows : workspaceState.analytics.totals.count, text, source);
-            action.textContent = text;
-            if ($("periodResult").classList.contains("visually-hidden")) action.tabIndex = -1;
-            return action;
-        });
-        $("periodResult").replaceChildren(...stats.flatMap((stat, i) => i ? [" / ", stat] : [stat]));
-        if (nativeAnalysisState) {
-            setText($("wireAnalysisSearchNotice"), native
-                ? "Reports include whole matching conversations."
-                    + (!nativeOnly && !semanticComplete ? " Current reports need both sources' search results." : "")
-                : nativeAnalysisState.error ? "Microsoft search failed. Try again." : "Searching Microsoft activity...");
-            $("wireAnalysisSearchNotice").hidden = false;
-        }
-        $("periodResult").hidden = false;
-        if (native) setText($("periodHint"), savedMicrosoftSummary(nativeView));
-        $("periodHint").hidden = !native && Boolean(nativeOnly);
-        if (includesNative) $("analyzeEmptyScope").hidden = true;
-        $("comparePeriods").disabled = boundedIncludesMicrosoft() && !workspaceState.evidence.nativeRead?.allViewId;
-        const optionNotice = $("boundedFilterNotice") || el("p", "settings-help");
-        if (!optionNotice.id) { optionNotice.id = "boundedFilterNotice"; $("periodResult").after(optionNotice); }
-        const setupCovered = !nativeOnly && !workspaceState.stale && !nativeAnalysisState && !search.trim() && !workspaceState.route.withinServices
-            && nativeView?.status === "unavailable" && nativeView.reason === "microsoft-account-not-configured"
-            && !$("collectionNotice").hidden && $("collectionNotice").dataset.severity === "normal"
-            && !$("collectionNoticeAction").hidden;
-        optionNotice.hidden = !includesNative || Boolean(native) || setupCovered;
-        setText(optionNotice, includesNative && !native && !setupCovered ? restriction : "");
     }
     function renderHome() {
         const layer = workspaceState.scope.layer;
         $("homeView").dataset.resultLayer = layer;
         $("homeView").dataset.revision = String(workspaceState.evidence.revision);
-        const bySource = workspaceState.scope.layer === "tool" && presentOrigins().length > 1 && !sharedNativeView();
+        const bySource = workspaceState.scope.layer === "tool" && presentOrigins().length > 1;
         document.querySelector('[data-chart="origin"]').hidden = !bySource;
         const chartType = workspaceState.route.chart === "origin" && !bySource ? "time" : workspaceState.route.chart || "time";
-        const native = sharedNativeView();
-        const selectedCount = workspaceState.analytics.totals.count + (native?.aggregates.selectedRows ?? 0);
-        $("homeView").dataset.empty = String(selectedCount === 0 && !slice.scenarios.length && !native?.aggregates.conversations
+        const selectedCount = workspaceState.analytics.totals.count;
+        $("homeView").dataset.empty = String(selectedCount === 0 && !slice.scenarios.length
             && !workspaceState.loading && !workspaceState.stale && (semanticQuery === null || semanticBound && semanticComplete));
-        const recordedDates = [workspaceState.analytics.coverage.firstAt, workspaceState.analytics.coverage.lastAt,
-            ...(native?.timeSeries.window ? [native.timeSeries.window.first, native.timeSeries.window.last]
-                : native?.timeSeries.points.filter(point => point.count).map(point => point.date) ?? [])].filter(Boolean).sort();
+        const recordedDates = [workspaceState.analytics.coverage.firstAt, workspaceState.analytics.coverage.lastAt].filter(Boolean).sort();
         $("periodLabel").textContent = workspaceState.scope.filters.from || workspaceState.scope.filters.to || recordedDates.length
             ? time.formatDateSpan(workspaceState.scope.filters.from || recordedDates[0], workspaceState.scope.filters.to || recordedDates.at(-1), workspaceState.scope?.timeContext || viewerTime)
             : "No dated activity in this view";
-        $("meaningMatched").textContent = native
-            ? [...(workspaceState.analytics.totals.count ? [`GitHub: ${count(workspaceState.analytics.totals.count)} ${results.unit(layer, workspaceState.analytics.totals.count)}`] : []),
-                `Microsoft: ${count(native.aggregates.selectedRows)} ${layer === "tool" ? "native tool calls" : "returned-result observations"}`].join(" / ")
-            : `${count(workspaceState.analytics.totals.count)} ${results.unit(layer, workspaceState.analytics.totals.count)}`;
-        $("meaningSources").textContent = native
-            ? [...(workspaceState.analytics.coverage.sessionCount ? [chatCopy.count(workspaceState.analytics.coverage.sessionCount)] : []),
-                `${count(native.aggregates.conversations)} Microsoft conversations`].join(" / ")
-            : layer === "http" ? `${count(workspaceState.analytics.coverage.sessionCount)} recorder sources` : chatCopy.count(workspaceState.analytics.coverage.sessionCount);
+        $("meaningMatched").textContent = `${count(workspaceState.analytics.totals.count)} ${results.unit(layer, workspaceState.analytics.totals.count)}`;
+        $("meaningSources").textContent = layer === "http" ? `${count(workspaceState.analytics.coverage.sessionCount)} recorder sources` : chatCopy.count(workspaceState.analytics.coverage.sessionCount);
         $("takeaway").textContent = "";
         if (layer === "reported-api" && workspaceState.analytics.apiCoverage) $("takeaway").textContent = `${count(workspaceState.analytics.apiCoverage.callsWithNumericStatus)} of ${count(workspaceState.analytics.apiCoverage.eligibleToolCalls)} Work IQ tool calls retained an API status; ${count(workspaceState.analytics.apiCoverage.callsWithoutNumericStatus)} did not. Parent-call coverage is before API-result outcome/path filters; private search applies.`;
         if (layer === "direct-request") $("takeaway").textContent = "Request sites found in recorded commands. A request is not proof of a returned response.";
@@ -5912,7 +5248,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         }
         document.querySelectorAll("[data-chart]").forEach((node) => node.setAttribute("aria-pressed", String(node.dataset.chart === chartType)));
         const interval = ["week", "month"].includes(workspaceState.scope.bucket) ? `by ${workspaceState.scope.bucket}` : "over time";
-        $("chartTitle").textContent = chartType === "time" ? `${frontendActivity && !native ? results.unit(layer, 2) : "Activity"} ${interval}`
+        $("chartTitle").textContent = chartType === "time" ? `${frontendActivity ? results.unit(layer, 2) : "Activity"} ${interval}`
             : chartType === "origin" ? "Sources" : chartType === "workload" ? layer === "tool" ? "Activity categories" : "Service categories" : layer === "tool" ? "Paths and operations" : "API paths requested";
         const notes = $("chartReadingNotes");
         const reading = el("dl");
@@ -5930,16 +5266,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         if (previousChart) dimensional.disposeView(previousChart);
         $("chart").replaceChildren();
         $("chartFooter").replaceChildren();
-        const nativeDatesUnavailable = nativeActivityDatesUnavailable();
         if (!selectedCount) {
-            $("chart").append(native?.aggregates.conversations ? empty("No recorded tool calls")
-                : nativeDatesUnavailable && (workspaceState.scope.filters.from || workspaceState.scope.filters.to)
-                ? empty("No dated calls", workspaceState.analytics.population?.contextOnlyScenarioIds?.length
-                    ? "Message-date context is available in Activity. Microsoft call dates are unavailable."
-                    : "Microsoft call dates are unavailable. Use All dates to read retained conversations.")
-                : layer === "tool" && slice.scenarios.some(nativeActivity.isNative)
-                    ? empty("No recorded tool calls")
-                : !workspaceState.evidence.scenarios.length && !native && !collection?.config
+            $("chart").append(!workspaceState.evidence.scenarios.length && !collection?.config
                 ? empty("No collected activity yet", "Connect a source in Settings.")
                 : empty("No matching activity", layer === "recorded-http" ? "No HTTP statuses were recorded. Try Graph API call sites." : layer === "direct-request" ? "No Graph request sites were recorded." : layer === "http" ? "No recorder captures match." : "Change a filter or reset Analyze."));
         } else if (chartType === "time") renderTime();
@@ -5958,14 +5286,13 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         }
         $("serviceDefinitions").replaceChildren(el("h3", "", layer === "tool" ? "Activity categories" : "Service categories"), glossary);
         $("serviceDefinitions").hidden = !definitions.length;
-        const chartRows = (chartType === "time" ? workspaceState.analytics.timeSeries?.points?.length || 0 : chartType === "origin" ? sourceGroups().length : workspaceState.analytics.groups.length)
-            + (chartType === "time" ? native?.timeSeries.points.length ?? 0 : native?.grouping.groups.length ?? 0);
+        const chartRows = (chartType === "time" ? workspaceState.analytics.timeSeries?.points?.length || 0 : chartType === "origin" ? sourceGroups().length : workspaceState.analytics.groups.length);
         $("chartDataTitle").textContent = `${$("chartTitle").textContent} (${count(chartRows)} ${chartRows === 1 ? "row" : "rows"})`;
-        percentages.update(workspaceState.analytics, { ...workspaceState.scope, search: Boolean(search), withinServices: workspaceState.route.withinServices?.split(",") || [] }, slice.scenarios, native);
+        percentages.update(workspaceState.analytics, { ...workspaceState.scope, search: Boolean(search), withinServices: workspaceState.route.withinServices?.split(",") || [] }, slice.scenarios);
         const breakdown = percentages.referenceModel();
         const offersTrends = layer === "tool" && retainedTrendTools(workspaceState.evidence).size > 0;
         const calendar = usageCalendar(), usageHost = $("analyzeUsageContent");
-        const summary = {...breakdown.models.usage,eligible:breakdown.models.usage.eligible + breakdown.authors.nativeConversations};
+        const summary = {...breakdown.models.usage};
         if (calendar.range) assessmentFactories.renderDailyTokenChart(el,usageHost,calendar,summary,{
             columns:dimensional.geometryPolicy.dailyColumns(Boolean(frontendActivity)),
             formatDate:date, scopeKey:`${workspaceState.evidence.revision}:${calendar.range.from}:${calendar.range.to}`,
@@ -5978,32 +5305,28 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     }
     function renderTime() {
         const series = workspaceState.analytics.timeSeries;
-        const native = sharedNativeView(), nativePoints = native?.timeSeries.points ?? [];
         renderTimelineWindow();
-        if (!series?.points?.length && !nativePoints.length) {
-            $("chart").append(empty(series?.window || native?.timeSeries.window ? "No dated records in this window" : "Dates unavailable"));
-            const missing = (series?.undatedCount ?? 0) + (native?.timeSeries.undatedRows ?? 0);
+        if (!series?.points?.length) {
+            $("chart").append(empty(series?.window ? "No dated records in this window" : "Dates unavailable"));
+            const missing = series?.undatedCount ?? 0;
             if (missing) $("chartFooter").append(el("span", "", `${count(missing)} undated ${missing === 1 ? "record" : "records"}.`));
             return;
         }
-        const points = [...(series?.points ?? []).map(point => ({ ...point, chartSource: "GitHub Copilot" })),
-            ...nativePoints.map(point => ({ ...point, ...point.outcomes, total: point.count, chartSource: "Microsoft 365", native: true }))]
-            .sort((a, b) => a.date.localeCompare(b.date) || a.chartSource.localeCompare(b.chartSource));
-        const mixed = Boolean(series?.points?.length && nativePoints.length);
+        const points = series.points.map(point => ({ ...point, chartSource: "GitHub Copilot" }));
+        const unit = total => results.unit(workspaceState.scope.layer, total);
         function periodLink(point, key) {
             const next = routeFor("activity", { range: "custom", from: point.from, to: point.to, timelineFrom: undefined, page: undefined,
-                ...(key && workspaceState.scope.layer !== "code-reference" ? { result: key } : {}),
-                ...(native ? { source: point.native ? native.sourceGroups.length === 1 ? native.sourceGroups[0].sourceId : "microsoft-365" : "github-copilot" } : {}) });
+                ...(key && workspaceState.scope.layer !== "code-reference" ? { result: key } : {}) });
             const control = routeLink("", next, "", { revealReferenceRecords: true });
             const range = date(point.date) + (point.endDate && point.endDate !== point.date ? " to " + date(point.endDate) : "");
             const tip = key ? `${range}: ${count(point[key])} ${resultLabels[key].toLowerCase()}. ${help.resultMeaning(key, workspaceState.scope.layer)}`
-                : `${count(point.total)} ${chartGroupUnit(point)} dated ${range}.`;
+                : `${count(point.total)} ${unit(point.total)} dated ${range}.`;
             control.setAttribute("aria-label", tip);
             control.setAttribute("aria-description", tip);
             viewKey(control, `chart:time:${point.chartSource}:${point.date}:${key || "total"}`);
             const heading = date(point.date, true) + (point.endDate && point.endDate !== point.date ? " - " + date(point.endDate, true) : "");
-            const reading = key ? `${resultLabels[key]}: ${count(point[key])} of ${count(point.total)} ${chartGroupUnit(point)}`
-                : `${count(point.total)} ${chartGroupUnit(point)}`;
+            const reading = key ? `${resultLabels[key]}: ${count(point[key])} of ${count(point.total)} ${unit(point.total)}`
+                : `${count(point.total)} ${unit(point.total)}`;
             return ux.tooltip(control, `${heading}\n${reading}`, { tone: "chart", placement: "top", followPointer: true,
                 immediatePointer: true, avoid: () => {
                     const fixed = document.querySelectorAll("#chart .dimensional-time-labels,.app-header");
@@ -6023,9 +5346,9 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const chart = dimensional.timeView({
             compact: Boolean(frontendActivity),
             axis,
-            points, label: point => date(point.date) + (mixed ? " / " + point.chartSource : ""),
+            points, label: point => date(point.date),
             unit: frontendActivity ? undefined : total => results.columnUnit(workspaceState.scope.layer, total),
-            summary: point => `${mixed ? point.chartSource + ": " : ""}${date(point.date, true)}${point.endDate && point.endDate !== point.date ? " - " + date(point.endDate, true) : ""}: ${count(point.total)} ${chartGroupUnit(point)}. ${groupSummary(point)}.`,
+            summary: point => `${date(point.date, true)}${point.endDate && point.endDate !== point.date ? " - " + date(point.endDate, true) : ""}: ${count(point.total)} ${unit(point.total)}. ${groupSummary(point)}.`,
             createAction: point => periodLink(point),
             createSegment: periodLink,
             zeroDefinition: () => ux.tooltip(widgetDefinitionLink("time"), "No matching records were dated in this period."),
@@ -6033,30 +5356,25 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         chart.removeAttribute("aria-label");
         chart.setAttribute("aria-labelledby", "chartTitle");
         chart.setAttribute("aria-describedby", "chartReadingNotes");
-        const windowed = series?.window?.total > 90 || native?.timeSeries.window?.total > 90;
+        const windowed = series.window?.total > 90;
         viewKey(chart, "chart:time" + (windowed ? ":" + points[0].date + ":" + points.at(-1).date : ""));
         chart.querySelectorAll(".time-slot").forEach((slot, index) => viewKey(slot.firstElementChild, "chart:time:" + points[index].chartSource + ":" + points[index].date));
         $("chart").append(chart);
         dimensional.refreshView(chart);
         if (windowed && !workspaceState.scope.timelineFrom) chart.scrollLeft = chart.scrollWidth;
-        const missing = (series?.undatedCount ?? 0) + (native?.timeSeries.undatedRows ?? 0);
+        const missing = series.undatedCount ?? 0;
         if (missing) $("chartFooter").append(el("span", "", `${count(missing)} undated ${missing === 1 ? "record" : "records"}.`));
     }
     function renderTimelineWindow() {
-        const windows = [
-            ["GitHub Copilot", workspaceState.analytics.timeSeries?.window],
-            ["Microsoft 365", sharedNativeView()?.timeSeries.window],
-        ].filter(([, window]) => window);
-        if (!windows.length || !workspaceState.scope.timelineFrom && windows.every(([, window]) => window.count === window.total)) return;
-        const bucket = workspaceState.scope.bucket, first = windows.map(([, window]) => window.first).sort()[0],
-            last = windows.map(([, window]) => window.last).sort().at(-1);
-        const visible = windows.map(([, window]) => window.from).filter(Boolean).sort()[0];
-        const start = workspaceState.scope.timelineFrom ?? visible ?? first;
+        const timeline = workspaceState.analytics.timeSeries?.window;
+        if (!timeline || !workspaceState.scope.timelineFrom && timeline.count === timeline.total) return;
+        const bucket = workspaceState.scope.bucket, first = timeline.first, last = timeline.last;
+        const start = workspaceState.scope.timelineFrom ?? timeline.from ?? first;
         const distance = activityProjection.bucketDistance(first, last, bucket), unit = bucket === "day" ? "days" : bucket === "week" ? "weeks" : "months";
         const host = el("div", "list-pager timeline-window"); host.id = "timelineWindow"; host.setAttribute("role", "group"); host.setAttribute("aria-label", "Timeline dates");
-        const summary = el("p", "muted", windows.map(([name, window]) => `${windows.length > 1 ? name + ": " : ""}${window.count
-            ? window.from === window.to ? date(window.from, true) : `${date(window.from, true)} – ${date(window.to, true)}`
-            : "No dates in this window"} (${window.count} of ${count(window.total)} ${window.total === 1 ? bucket : unit})`).join(" / ")
+        const summary = el("p", "muted", `${timeline.count
+            ? timeline.from === timeline.to ? date(timeline.from, true) : `${date(timeline.from, true)} â€“ ${date(timeline.to, true)}`
+            : "No dates in this window"} (${timeline.count} of ${count(timeline.total)} ${timeline.total === 1 ? bucket : unit})`
             + ". Totals and filters still cover the whole selected period.");
         const target = amount => activityProjection.advanceBucket(first, bucket,
             Math.max(0, Math.min(distance, activityProjection.bucketDistance(first, start, bucket) + amount)));
@@ -6065,7 +5383,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         for (const [id, label, from, available] of [
             ["first", "First dates", first, start !== first],
             ["earlier", "Earlier dates", target(-90), start > first],
-            ["later", "Later dates", target(90), windows.some(([, window]) => window.offset + window.count < window.total)],
+            ["later", "Later dates", target(90), timeline.offset + timeline.count < timeline.total],
             ["latest", "Latest dates", latest, start !== latest],
         ]) {
             const control = button(label, () => {
@@ -6084,26 +5402,17 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         go("activity", workspaceState.route.chart === "endpoint" ? { endpoint: group.id, page: undefined } : { service: group.label, page: undefined });
     }
     function renderComparison() {
-        const native = sharedNativeView();
-        const groups = [...(workspaceState.route.expanded === "true" ? workspaceState.analytics.groups : [...(workspaceState.analytics.visibleGroups || workspaceState.analytics.groups), ...(workspaceState.analytics.otherGroup ? [workspaceState.analytics.otherGroup] : [])]),
-            ...(native?.grouping.groups.map(group => ({ ...group, ...group.outcomes, total: group.count, native: true })) ?? []),
-            ...(native?.grouping.other ? [{ id: "native-other", label: "Other Microsoft groups", total: native.grouping.other.count,
-                ...native.grouping.other.outcomes, native: true, unavailable: true }] : [])];
+        const groups = workspaceState.route.expanded === "true" ? workspaceState.analytics.groups : [...(workspaceState.analytics.visibleGroups || workspaceState.analytics.groups), ...(workspaceState.analytics.otherGroup ? [workspaceState.analytics.otherGroup] : [])];
         const serviceMode = workspaceState.route.chart !== "endpoint";
-        const label = group => group.native ? (group.label === "Unknown" ? "Service not identified" : group.label === "Path not qualified" ? "Path unavailable" : group.label)
-            + (workspaceState.analytics.totals.count ? " / Microsoft 365" : "") : serviceMode ? categories.describe(group.label, group.groupCount).label : group.label.replace(/ \(no endpoint reported\)$/, "");
+        const label = group => serviceMode ? categories.describe(group.label, group.groupCount).label : group.label.replace(/ \(no endpoint reported\)$/, "");
         const guidance = el("span");
         const chart = dimensional.comparisonView({
             groups, serviceMode, label, icons: dimensionalIcons,
             unit: total => results.columnUnit(workspaceState.scope.layer, total),
-            renderValue: group => ux.countShare({ count: group.total,
-                percentage: !group.native && workspaceState.analytics.measurementEligibility?.outcomeRate === "separate-unit-populations-only"
-                    ? undefined : percentageMath.percent(group.total, group.native ? native.aggregates.selectedRows : workspaceState.analytics.totals.count) }),
-            summary: group => `${label(group)}: ${count(group.total)} ${chartGroupUnit(group)}; ${groupSummary(group)}.${group.id === "group:other" ? " Show all categories." : ""}`,
-            createAction: group => group.native ? group.unavailable ? el("span") : link("", "activity", { nativeGroup: group.id, source: native.sourceGroups.length === 1 ? native.sourceGroups[0].sourceId : "microsoft-365", page: undefined })
-                : group.id === "group:other" ? link("", "home", { expanded: "true" })
-                : link("", "activity", { ...(serviceMode ? { service: group.label } : { endpoint: group.id }), page: undefined,
-                    ...(native ? { source: "github-copilot" } : {}) }),
+            renderValue: group => ux.countShare({ count: group.total, percentage: percentageMath.percent(group.total, workspaceState.analytics.totals.count) }),
+            summary: group => `${label(group)}: ${count(group.total)} ${results.unit(workspaceState.scope.layer, group.total)}; ${groupSummary(group)}.${group.id === "group:other" ? " Show all categories." : ""}`,
+            createAction: group => group.id === "group:other" ? link("", "home", { expanded: "true" })
+                : link("", "activity", { ...(serviceMode ? { service: group.label } : { endpoint: group.id }), page: undefined }),
             inspect: serviceMode ? undefined : inspectColumnSection,
             onOverflow: overflowing => { guidance.textContent = overflowing ? "Scroll for more categories." : ""; },
         });
@@ -6137,7 +5446,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             groups, serviceMode: false, label: group => group.label, icons: dimensionalIcons,
             unit: total => results.columnUnit(workspaceState.scope.layer, total),
             renderValue: group => ux.countShare({ count: group.total, percentage: percentageMath.percent(group.total, workspaceState.analytics.totals.count) }),
-            summary: group => `${group.label}: ${count(group.total)} ${chartGroupUnit(group)}; ${groupSummary(group)}.`,
+            summary: group => `${group.label}: ${count(group.total)} ${results.unit(workspaceState.scope.layer, group.total)}; ${groupSummary(group)}.`,
             createAction: group => link("", "activity", { origins: group.origin, page: undefined }),
         });
         chart.tabIndex = 0;
@@ -6623,7 +5932,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const scope = frontendActivity
             ? JSON.stringify([workspaceState.scope, search, semanticQuery, semanticMembership?.receipt, workspaceState.route.withinServices, underlyingRoute().widget, activityPage, hiddenCards.version(), usageSort,
                 hiddenTab, [...recentlyHidden].join(), [...restoredRefs].join(), [...recentlyRestored].join()]) : "";
-        if (!workspaceState.evidence.nativeRead && frontendActivity?.retain(publication, workspaceState.evidence, scope)) return;
+        if (frontendActivity?.retain(publication, workspaceState.evidence, scope)) return;
         const stage = frontendActivity?.begin(publication, workspaceState.evidence, scope);
         if (frontendActivity && !stage) return;
         // A background refresh rebuilds the hidden controls; keep keyboard focus on the same control.
@@ -6646,7 +5955,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const chosen = resultSelection(workspaceState.scope.filters.outcomes);
         if (chosen.length !== 1 || chosen[0] !== "unknown") return null;
         const scenarios = new Map(workspaceState.evidence.scenarios.map(scenario => [scenario.scenarioId, scenario]));
-        const calls = selectionRows().filter(row => row.outcome === "unknown" && !nativeActivity.isNative(scenarios.get(row.scenarioId) ?? {}));
+        const calls = selectionRows().filter(row => row.outcome === "unknown");
         if (!calls.length) return null;
         const groups = new Map();
         for (const row of calls) {
@@ -6737,8 +6046,6 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         let scenarios = currentViewScenarios();
         scenarios.sort((a, b) => String(b.userPrompt?.sourceTimestamp || b.capturedAt || "").localeCompare(String(a.userPrompt?.sourceTimestamp || a.capturedAt || "")));
         releaseCardPreviews(host);
-        nativeActivity.clearCards();
-        if (!stage) boundedNative.clearCards();
         const widget = underlyingRoute().widget;
         const group = widget === "all" ? { label: "Recorded activity", drilldownIds: slice.rowIds } : percentages.evidence(widget);
         const members = new Set(group?.interactionIds ?? group?.drilldownIds);
@@ -6758,25 +6065,16 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         if (hiddenTab && !hiddenNow.all.length) hiddenTab = false;
         const items = hiddenTab ? [] : allItems.filter(item => !isHidden(item) || keptNote(item));
         renderHiddenActions(hiddenNow);
-        const native = widget ? null : sharedNativeView(), nativePage = boundedNative.presentation();
-        const roster = assessmentFactories.activityPage({ index: activityPage, github: items.length,
-            native: native?.aggregates.conversations ?? 0, githubSize: pageSize, nativeSize: native?.page.limit ?? 10,
-            ...(native && (nativePage.value || nativePage.loading) ? { nativeWindow: { index: nativePage.pageIndex, offset: nativePage.pageOffset,
-                count: nativePage.pageCount, hasNext: nativePage.hasNext } } : {}) });
+        const roster = assessmentFactories.activityPage({ index: activityPage, github: items.length, githubSize: pageSize });
         const noun = widget && group?.drilldownIds ? results.unit(workspaceState.scope.layer, 2) : orphaned.length ? "activity entries" : workspaceState.scope.layer === "http" ? "record groups" : "interactions";
         $("activityTitle").textContent = "Activity";
         $("activityView").dataset.revision = String(workspaceState.evidence.revision);
         const unlinked = orphaned.length;
         const groups = `${count(scenarios.length)} ${workspaceState.scope.layer === "http" ? "record group" : "interaction"}${scenarios.length === 1 ? "" : "s"}`;
-        const nativeUnavailable = !widget && boundedIncludesMicrosoft() && !native && showMicrosoftActivity();
         $("activityListSummary").textContent = widget ? !group ? "This chart selection is no longer available." :
             `${group.label}: ${count(allItems.length)} ${group.chart === "metered-model" ? "metered" : "matching"} ${group.interactionIds ? allItems.length === 1 ? "interaction" : "interactions"
                 : workspaceState.scope.layer === "tool" ? allItems.length === 1 ? "tool call" : "tool calls" : results.unit(workspaceState.scope.layer, allItems.length)}`
-            : native ? [
-            ...(allItems.length ? [`${count(allItems.length)} GitHub ${allItems.length === 1 ? "interaction" : "interactions"}`] : []),
-            `${count(native.aggregates.conversations)} Microsoft ${native.aggregates.conversations === 1 ? "conversation" : "conversations"}`,
-        ].join(" / ") : nativeUnavailable && !items.length ? "Microsoft activity is unavailable"
-            : `${nativeUnavailable ? "GitHub: " : ""}${groups} \u00b7 ${count(selectionRows().length)} matching ${workspaceState.scope.layer === "tool"
+            : `${groups} \u00b7 ${count(selectionRows().length)} matching ${workspaceState.scope.layer === "tool"
                 ? selectionRows().length === 1 ? "tool call" : "tool calls" : results.unit(workspaceState.scope.layer, selectionRows().length)}`
             + (unlinked ? `. WIRE couldn’t link ${count(unlinked)} ${unlinked === 1 ? "record" : "records"} to an interaction. See the separate list below.` : "");
         if (hiddenTab) $("activityListSummary").textContent = `${count(hiddenNow.shown.length)} hidden ${hiddenNow.shown.length === 1 ? "interaction" : "interactions"}`;
@@ -6805,8 +6103,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             const state = empty(allItems.length === 1 ? "The matching interaction is hidden" : `All ${count(allItems.length)} matching interactions are hidden`);
             state.append(hiddenTabLink(hiddenNow.all.length));
             host.append(state);
-        } else if (!roster.total && !nativeUnavailable && !widget) {
-            host.append(empty(native ? "No matching activity" : !workspaceState.evidence.scenarios.length ? "No collected activity yet" : `No matching ${noun}`,
+        } else if (!roster.total && !widget) {
+            host.append(empty(!workspaceState.evidence.scenarios.length ? "No collected activity yet" : `No matching ${noun}`,
                 workspaceState.evidence.scenarios.length
                     ? search ? "Try another phrase or clear Search." : "Try different dates or clear a filter."
                     : search ? "Try a different phrase or clear Search. Your other filters and report selections stay."
@@ -6821,36 +6119,12 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             if (!api.isCurrent(publication)) return false;
             if (card && !stage) host.append(card);
         }
-        if (nativeUnavailable) {
-            if (!items.length) host.append(empty("Microsoft activity is unavailable", nativeViewRestriction()));
-            else if (!["microsoft-account-not-configured", "native-retention-not-configured", "native-retained-source-not-committed"]
-                .includes(acceptedNativeView()?.reason)) host.append(el("p", "notice", nativeViewRestriction()));
-        }
-        if (native && roster.nativePage !== null) {
-            if (nativePage.value && nativePage.pageIndex === roster.nativePage && !nativePage.error) {
-                for (const item of nativePage.value.page.items) host.append(boundedNative.card({ item, view: nativePage.value }));
-            } else if (nativePage.error) {
-                host.append(empty("Microsoft activity is unavailable", nativePage.error));
-                host.append(button("Read current activity", async () => {
-                    activityPage = 0;
-                    await navigate(routeFor("analyze", { page: undefined }), true);
-                    await refreshStoredData();
-                }, "quiet"));
-            }
-            else {
-                host.append(el("p", "reader-state", "Reading this activity page..."));
-                if (!nativePage.loading) void boundedNative.pageAt(roster.nativePage);
-            }
-        }
         if (!api.isCurrent(publication)) return false;
         const pager = viewKey(stage?.pager ?? $("activityPager"), "pager:activity");
         pager.hidden = !roster.total;
         pager.setAttribute("role", "navigation");
         pager.setAttribute("aria-label", "Analyze result pages");
-        const pageReady = roster.nativePage === null || !native || nativePage.value && nativePage.pageIndex === roster.nativePage && !nativePage.error;
-        pager.replaceChildren(el("span", "", pageReady ? `${roster.first}-${roster.last} of ${roster.total} ${native ? "activity entries" : nativeUnavailable ? "GitHub " + noun : noun}`
-            : nativeUnavailable || nativePage.error ? "Microsoft page unavailable" : `Reading page / ${roster.total} activity entries`));
-        if (nativeUnavailable) pager.append(el("span", "muted", "Microsoft total unavailable"));
+        pager.replaceChildren(el("span", "", `${roster.first}-${roster.last} of ${roster.total} ${noun}`));
         const position = pager.firstElementChild;
         position.id = "activityPagePosition";
         position.dataset.pagePosition = "";
@@ -6859,11 +6133,11 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             const turnPage = offset => navigate(routeFor("analyze", { widget, page: Math.max(0, activityPage + offset) }), !widget,
                 { paging: capturePager(pager, offset) });
             const prev = button("Previous", () => turnPage(-1));
-            prev.disabled = activityPage === 0 || !pageReady;
+            prev.disabled = activityPage === 0;
             prev.dataset.pageDirection = "-1";
             prev.setAttribute("aria-describedby", position.id);
             const next = button("Next", () => turnPage(1));
-            next.disabled = activityPage + 1 >= roster.pages || !pageReady;
+            next.disabled = activityPage + 1 >= roster.pages;
             next.dataset.pageDirection = "1";
             next.setAttribute("aria-describedby", position.id);
             pager.append(prev, next);
@@ -7091,7 +6365,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             line.append(el("dt", "", name), items); group.append(line);
         };
         for (const row of cardIdentityRows(rows, layer) ?? []) {
-            const names = row.nativeToolNames ?? (row.tool ? [row.tool] : []);
+            const names = row.tool ? [row.tool] : [];
             for (const name of new Set(names)) tools.set(name, (tools.get(name) ?? 0) + 1);
             const association = row.serviceAssociation;
             const dims = association?.layer === layer ? association.services : [row.workload].filter(Boolean);
@@ -7206,11 +6480,6 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const target = routeFor("request", { request: scenario.scenarioId });
         const summary = results.summarize(rows), outcome = layer === "tool" ? results.toolCardOutcome(summary) : null;
         const statusTarget = countedCallTarget(rows, target, outcome?.key);
-        if (nativeActivity.isNative(scenario)) return nativeActivity.card({
-            record: scenario, setHref: (link, counted) => setRouteLink(link, counted ? statusTarget : target), rows: rows ?? [], layer,
-            contextDateBasis: nativeContextDateBasis(scenario.scenarioId), canOpenCounted: Boolean(statusTarget),
-            onOpen: (id, counted) => navigate(counted ? statusTarget : target),
-        });
         const row = viewKey(el("article", "request-row activity-card read-in-place"), "request:" + scenario.scenarioId);
         // Lets the Copilot panel tell the WIRE agent which cards are on screen, by reference only.
         if (/^interaction-bookmark-v1-[0-9a-f]{32}$/.test(scenario.interactionBookmark ?? "")) row.dataset.interactionRecord = scenario.interactionBookmark;
@@ -7515,18 +6784,6 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             reportPicker ? { signal: reportPickerEvents.signal } : undefined);
         return checkbox;
     }
-    function nativeReaderScope() { return JSON.stringify([requestIdentity(), workspaceState.route.origin, fromReportCreation()]); }
-    function nativeTargetRoute(target) {
-        return routeFor("request", { request: target.conversationId, nativeSource: target.sourceId, nativeRevision: String(target.revision),
-            nativeSourceRevision: target.sourceRevision, nativeOrdinal: target.ordinal === undefined ? undefined : String(target.ordinal),
-            nativeCompletedRef: target.completedRef });
-    }
-    function nativeReaderSelectionBlock() {
-        return workspaceState.route.nativeSource && (Number(workspaceState.route.nativeRevision) !== workspaceState.evidence?.revision
-            || workspaceState.route.nativeSourceRevision !== workspaceState.evidence?.nativeRead?.sourceRevision
-            || boundedNative.readerRevision() > Number(workspaceState.route.nativeRevision))
-            ? "Reopen this conversation from current activity to change report selection." : "";
-    }
     function reportReaderActions(scenarioId) {
         const actions = el("section", "request-actions");
         actions.setAttribute("aria-label", "Report selection");
@@ -7534,8 +6791,6 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         reportTitle.id = "requestReportTitle";
         const pick = button("Add to report", () => {
             if (!pick.isConnected || workspaceState.route.view !== "request" || workspaceState.route.request !== scenarioId) return;
-            const readingBlock = nativeReaderSelectionBlock();
-            if (readingBlock) { announce(readingBlock, "stale"); return; }
             if (underlyingRoute().view === "reports" && reportScope !== "selected") {
                 announce("Return to report Activity to change this report's scope.", "stale"); return;
             }
@@ -7546,17 +6801,13 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const continueReport = button("Continue to report", () => {
             if (!continueReport.isConnected || workspaceState.route.view !== "request" || workspaceState.route.request !== scenarioId) return;
             if (fromReportCreation()) returnFromReportInspection();
-            else {
-                const readingBlock = nativeReaderSelectionBlock();
-                if (readingBlock) { announce(readingBlock, "stale"); return; }
-                continueSelectedReport(scenarioId);
-            }
+            else continueSelectedReport(scenarioId);
         }, "primary");
         continueReport.id = "requestReportContinue";
         actions.append(reportTitle, pick, continueReport);
-        ux.explainDisabled(pick, () => nativeReaderSelectionBlock() || reportSelectionBlock() || (underlyingRoute().view === "reports" && reportScope !== "selected"
+        ux.explainDisabled(pick, () => reportSelectionBlock() || (underlyingRoute().view === "reports" && reportScope !== "selected"
             ? "Return to report Activity to change this scope." : "This interaction has no reportable activity."), { compact: true });
-        ux.explainDisabled(continueReport, () => !fromReportCreation() && nativeReaderSelectionBlock() || reportSelectionBlock() || (underlyingRoute().view === "reports" && reportScope !== "selected"
+        ux.explainDisabled(continueReport, () => reportSelectionBlock() || (underlyingRoute().view === "reports" && reportScope !== "selected"
             ? "Return to report Activity to change this scope." : "Add this interaction before continuing."), { compact: true });
         return actions;
     }
@@ -7579,11 +6830,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         }
         if (requestInvalidated) return;
         if (searchTargetInvalid && workspaceState.route.request === searchOpenedRequest) return;
-        if (sourceCollection.active && workspaceState.route.nativeSource && readerSections?.retains?.(nativeReaderScope())) {
-            updateRequestReportActions(); return;
-        }
-        const renderKey = JSON.stringify([requestIdentity(), workspaceState.evidence.revision, workspaceState.evidence.nativeRead?.revision, workspaceState.evidence.assessment?.basis, workspaceState.scope, workspaceState.route.withinServices,
-            nativeContextDateBasis(workspaceState.route.request), workspaceState.evidence.modelNames, copilotHost.available("ask-agent")]);
+        const renderKey = JSON.stringify([requestIdentity(), workspaceState.evidence.revision, workspaceState.evidence.assessment?.basis, workspaceState.scope, workspaceState.route.withinServices,
+            workspaceState.evidence.modelNames, copilotHost.available("ask-agent")]);
         if (requestRenderKey === renderKey) { updateRequestReportActions(); return; }
         requestRenderKey = renderKey;
         captureReading();
@@ -7610,36 +6858,6 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             return;
         }
         const countedTitle = countedIds ? `${count(countedIds.size)} ${stateLabel} ${countedIds.size === 1 ? "call" : "calls"}` : "";
-        if (sourceCollection.active && workspaceState.route.nativeSource !== undefined) {
-            const ordinal = workspaceState.route.nativeOrdinal === undefined ? undefined : Number(workspaceState.route.nativeOrdinal);
-            const revision = Number(workspaceState.route.nativeRevision);
-            const exposed = nativeReportItem(workspaceState.route.request);
-            const nativeTarget = { conversationId: workspaceState.route.request, sourceId: workspaceState.route.nativeSource,
-                revision, sourceRevision: workspaceState.route.nativeSourceRevision, ordinal, completedRef: workspaceState.route.nativeCompletedRef };
-            const currentRoot = workspaceState.evidence.nativeRead?.status === "bounded" && revision === workspaceState.evidence.revision
-                && workspaceState.evidence.nativeRead.sourceRevision === workspaceState.route.nativeSourceRevision;
-            if (currentRoot) boundedNative.acceptReaderTarget(nativeTarget, workspaceState.evidence.nativeRead);
-            const originalRoot = boundedNative.hasReaderTarget(nativeTarget);
-            if (!boundedContract.sourceIds.includes(workspaceState.route.nativeSource) || !/^[a-f0-9]{64}$/.test(workspaceState.route.request ?? "")
-                || exposed && exposed.sourceId !== workspaceState.route.nativeSource
-                || workspaceState.scope.filters.sources?.length && !workspaceState.scope.filters.sources.includes(workspaceState.route.nativeSource)
-                    && !selectedNative().items.some(item => item.id === workspaceState.route.request && item.sourceId === workspaceState.route.nativeSource)
-                || !Number.isSafeInteger(revision) || revision < 0
-                || ordinal !== undefined && (!Number.isSafeInteger(ordinal) || ordinal < 0)
-                || !/^[a-f0-9]{64}$/.test(workspaceState.route.nativeSourceRevision ?? "")
-                || (nativeTarget.completedRef !== undefined ? !originalRoot : !currentRoot && !originalRoot)) {
-                body.append(empty("This exact Microsoft record is unavailable", "The source or saved revision changed. Reopen it from a current page or Search result."));
-                return;
-            }
-            if (ordinal !== undefined) sidebarPositions.delete(requestIdentity());
-            readerSections = boundedNative.mountReader({ root: body, ...nativeTarget, scope: nativeReaderScope(),
-                isCurrent: () => workspaceState.route.view === "request" && requestRenderKey === renderKey && !requestInvalidated });
-            $("contextSidebarFooter").replaceChildren(el("p", "context-help-note",
-                "Reports include the complete saved conversation."),
-                reportReaderActions(workspaceState.route.request));
-            updateRequestReportActions();
-            return;
-        }
         if (target.status === "unavailable") {
             const notice = empty("This exact record is unavailable", target.reason === "snapshot-changed"
                 ? "This API-result link has no matching snapshot revision. Returned-entry identities are not stable across stored revisions. No other entry was substituted. Return to Activity and reopen the result from the current snapshot."
@@ -7647,24 +6865,6 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             notice.id = "unavailableCall";
             notice.tabIndex = -1;
             body.append(notice);
-            return;
-        }
-        const native = workspaceState.evidence.scenarios.find(record => record.scenarioId === workspaceState.route.request && nativeActivity.isNative(record));
-        if (native) {
-            readerSections = nativeActivity.mountReader({ root: body, record: native, target, countedIds, countedTitle,
-                contextDateBasis: nativeContextDateBasis(native.scenarioId),
-                isCurrent: () => workspaceState.route.view === "request" && requestRenderKey === renderKey && !requestInvalidated });
-            if (!api.isCurrent(publication) || !readerSections) return;
-            const blocked = workspaceState.evidence.exportCatalog?.blockedRequests?.find(item => item.scenarioId === native.scenarioId);
-            if (!blocked && workspaceState.evidence.exportCatalog?.requests.some(request => request.scenarioId === native.scenarioId)) {
-                $("contextSidebarFooter").append(reportReaderActions(native.scenarioId));
-                updateRequestReportActions();
-            } else {
-                const notice = el("p", "context-help-note", reportUnavailability(blocked) || "Report availability has not been verified for this conversation.");
-                const action = button("Add to report", () => {}, "quiet");
-                action.disabled = true;
-                $("contextSidebarFooter").append(notice, action);
-            }
             return;
         }
         const context = requestContext.select(workspaceState.evidence.scenarios, workspaceState.route.request);
@@ -8150,7 +7350,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const origin = ["cli-windows", "cli-wsl"].includes(scenario.sourceOrigin) ? scenario.sourceOrigin : "app";
         const showOrigin = scenario.sourceHost !== undefined && ["copilot-app", "copilot-app-chat"].includes(scenario.sourceHost)
             && (origin !== "app" || presentOrigins().length > 1);
-        if (showSourceChoice() && (identity || workspaceState.evidence.nativeRead)) {
+        if (showSourceChoice() && identity) {
             sourceFacts.append(cardFact("Source", (identity?.label ?? "Source unavailable") + (showOrigin && identity?.id === "github-copilot" ? " · " + filterState.originLabel(origin) : "")));
             if (identity) sourceFacts.dataset.sourceId = identity.id;
         } else if (showOrigin) sourceFacts.append(cardFact("Source", filterState.originLabel(origin)));
@@ -8568,84 +7768,33 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const pick = $("requestReportToggle"), next = $("requestReportContinue"), title = $("requestReportTitle");
         const fixedScope = underlyingRoute().view === "reports" && reportScope !== "selected";
         const reportOrigin = fromReportCreation();
-        const readingBlock = nativeReaderSelectionBlock();
         setText(pick, membership.selected ? "Remove from report" : "Add to report");
         pick.hidden = fixedScope || Boolean(periodReport);
-        pick.disabled = Boolean(readingBlock) || membership.disabled || fixedScope;
+        pick.disabled = membership.disabled || fixedScope;
         setText(next, reportOrigin ? reportSetupReturn?.peek ? "Back to report setup" : "Back to activity" : "Continue to report");
-        next.disabled = reportOrigin ? exportWriting : Boolean(readingBlock) || membership.disabled || fixedScope || !membership.selected;
+        next.disabled = reportOrigin ? exportWriting : membership.disabled || fixedScope || !membership.selected;
         next.hidden = !reportOrigin && !membership.selected;
-        setText(title, readingBlock || (periodReport ? "This report uses fixed paired periods. Return to Compare to change its activity."
+        setText(title, (periodReport ? "This report uses fixed paired periods. Return to Compare to change its activity."
             : fixedScope ? membership.included ? "Included by this report's activity scope. Change the scope in Activity."
                 : "Not included with this report's scope and author choices. Change them in Activity."
             : membership.selected && !membership.included ? "Selected; not included with current report choices."
             : !membership.selected && membership.included ? "Included through the current report scope." : ""));
         title.hidden = !title.textContent;
         const block = reportSelectionBlock();
-        ux.tooltip(pick, readingBlock || block || (membership.disabled ? "This interaction has no reportable activity." : ""));
-        ux.tooltip(next, next.disabled ? readingBlock || block || "Add this interaction before continuing." : "");
+        ux.tooltip(pick, block || (membership.disabled ? "This interaction has no reportable activity." : ""));
+        ux.tooltip(next, next.disabled ? block || "Add this interaction before continuing." : "");
     }
     function reportSelection(kind = reportScope) {
         if (periodReport && kind === reportScope) {
             const value = periodReport.value;
-            const resolved = reportScopes.resolve(workspaceState.evidence?.exportCatalog, "selected", [],
+            return reportScopes.resolve(workspaceState.evidence?.exportCatalog, "selected", [],
                 [...new Set(Object.values(value.periods).flatMap(side => side.scenarioIds))], authorship.selection(value.options.filters?.promptAuthors));
-            return value.nativePeriods ? { ...resolved, nativeView: true,
-                nativeConversationCount: new Set([...value.nativePeriods.rows.map(row => row.scenarioId),
-                    ...value.nativePeriods.refinement?.contextConversationRefs ?? []]).size } : resolved;
         }
-        let value = reportScopes.resolve(workspaceState.evidence?.exportCatalog, kind, workspaceState.evidence ? currentViewScenarios().map((s) => s.scenarioId) : [], [...selected], reportAuthors, reportOrigins ?? undefined);
-        if (usesBoundedReportView(kind)) {
-            const native = draft.nativeView(reportNativeView(), workspaceState.evidence?.revision, reportNativeIntent());
-            if (!native.ready || native.kind !== kind) return { ...value, available: false, nativeView: true };
-            if (kind === "current") value = reportScopes.resolve(workspaceState.evidence.exportCatalog, "selected", [],
-                native.request.selection.scenarioIds, reportAuthors, reportOrigins ?? undefined);
-            return { ...value, nativeView: true, nativeConversationCount: native.conversationCount,
-                selection: () => ({ ...native.request.selection, promptAuthors: [...reportAuthors], ...(reportOrigins ? { origins: [...reportOrigins] } : {}) }) };
-        }
+        const value = reportScopes.resolve(workspaceState.evidence?.exportCatalog, kind, workspaceState.evidence ? currentViewScenarios().map((s) => s.scenarioId) : [], [...selected], reportAuthors, reportOrigins ?? undefined);
         return kind === "current" && semanticQuery !== null && !semanticComplete ? { ...value, available: false } : value;
     }
-    function nativeReportUnenrolled() {
-        return workspaceState.evidence?.nativeRead?.status === "unavailable"
-            && workspaceState.evidence.nativeRead.reason === "microsoft-account-not-configured"
-            && workspaceState.evidence.collection?.sourceAware?.microsoft?.status?.kind === "native-account-unavailable";
-    }
-    function usesBoundedReportView(kind = reportScope) {
-        return !periodReport && sourceCollection.active && (!nativeReportUnenrolled() || selectedNative().hasSelection)
-            && (kind === "all" || kind === "current" && boundedIncludesMicrosoft()
-            || kind === "selected" && selectedNative().hasSelection);
-    }
     function effectiveReportDates() {
-        return periodReport || usesBoundedReportView(reportBaseExplicit ? reportScope : "all") ? { range: "capture" } : reportDates;
-    }
-    function reportNativeView(kind = reportScope) {
-        return kind === "selected" ? workspaceState.evidence?.nativeRead : acceptedNativeView();
-    }
-    function reportNativeIntent(kind = reportScope) {
-        if (kind === "selected") return { nativeSelected: selectedNative().items.map(item => item.id) };
-        return { analytics: workspaceState.scope, search: search.trim(), semanticQuery, withinServices: workspaceState.route.withinServices ?? null,
-            nativeGroup: workspaceState.evidence?.nativeRead?.groupId ?? null, nativeQuery: nativeAnalysisState?.query ?? null,
-            nativeTextMembership: acceptedNativeView()?.textSelection?.membershipRef ?? null };
-    }
-    function acceptNativeReportScope() {
-        if (!usesBoundedReportView()) { draft.clearNativeView(); return; }
-        const scope = reportScopes.resolve(workspaceState.evidence?.exportCatalog, reportScope,
-            workspaceState.evidence ? currentViewScenarios().map(scenario => scenario.scenarioId) : [], [...selected], reportAuthors, reportOrigins ?? undefined);
-        try {
-            const native = selectedNative();
-            if (reportScope === "selected") {
-                if (!native.ready) throw new Error("The Microsoft selection changed. Clear it and choose current conversations.");
-                draft.bindNativeView(native.view, { ...scope.selection(workspaceState.evidence.revision),
-                    scenarioIds: [...scope.selection(workspaceState.evidence.revision).scenarioIds, ...native.items.map(item => item.id)] }, reportNativeIntent());
-            } else draft.bindNativeView(acceptedNativeView(), scope.selection(workspaceState.evidence?.revision), reportNativeIntent());
-        }
-        catch (error) { announce(error.message, "stale"); }
-    }
-    function reportNativeSummary(value) {
-        const native = value.nativeConversationCount === null ? "Microsoft conversations will be counted when preparing."
-            : `${count(value.nativeConversationCount)} retained Microsoft ${value.nativeConversationCount === 1 ? "conversation" : "conversations"} ${reportScope === "selected" ? "selected" : "in the original view"}.`;
-        return `${count(value.requests.length)} GitHub ${value.requests.length === 1 ? "interaction" : "interactions"}. ${native} Conversations on other pages remain included.`
-            + (nativeAnalysisState && reportScope !== "selected" ? " Search widgets count matching calls; the report includes each matching conversation's complete evidence and may contain more calls." : "");
+        return periodReport ? { range: "capture" } : reportDates;
     }
     function reportSelectionBlock() {
         if (exportWriting || reportJourney?.snapshot().saveUnconfirmed) return "Check or finish the current save before changing report activity.";
@@ -8654,7 +7803,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         return "";
     }
     function reportUnavailability(blocked) {
-        return blocked?.code === "native-report-provenance-unqualified" ? "Reports for Microsoft activity are not available." : blocked?.reason || "";
+        return blocked?.reason || "";
     }
     function hiddenReportBlock(kind = reportScope) {
         if (!hiddenCards.any()) return "";
@@ -8667,25 +7816,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         }
         return "";
     }
-    function nativeReportBlock(kind = reportScope) {
-        const scope = reportSelection(kind);
-        if (scope.issue) return scope.issue;
-        if (scope.nativeConversations && dateSelection().range !== "capture") return "Dated Microsoft report cohorts are not qualified. Use All dates for a retained-conversation report.";
-        if (usesBoundedReportView(kind)) {
-            if (kind !== "selected" && (search.trim() || workspaceState.route.withinServices || semanticQuery !== null && !nativeAnalysisState?.value)) {
-                return "Read complete native Search membership or clear the unsupported local refinement before choosing a report view.";
-            }
-            if (kind === "current" && semanticQuery !== null && !semanticComplete
-                && (!workspaceState.scope.filters.sources?.length || workspaceState.scope.filters.sources.includes("github-copilot"))) {
-                return "GitHub Search membership is not current. A combined Current report cannot use native membership alone.";
-            }
-            if (!scope.available) return "Choose this scope from a current Microsoft view. A changed or expired view must be selected again.";
-            if (scope.nativeConversationCount !== 0 && reportAuthors.length !== authorship.actors.length) return "Choose all prompt authors for a Microsoft conversation report.";
-            if (dateSelection().range !== "capture" && scope.nativeConversationCount !== 0) {
-                return "Dated Microsoft report cohorts are not qualified. Use All dates before selecting this scope.";
-            }
-            return "";
-        }
+    function reportScopeBlock(kind = reportScope) {
         const blocked = workspaceState.evidence?.exportCatalog?.blockedRequests || [];
         if (!blocked.length) return "";
         const ids = periodReport && kind === reportScope ? Array.isArray(periodReport.value.selection.scenarioIds)
@@ -8693,62 +7824,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             : kind === "all" ? null : new Set(kind === "current" ? currentViewScenarios().map(record => record.scenarioId) : selected);
         return reportUnavailability(blocked.find(record => !ids || ids.has(record.scenarioId)));
     }
-    function selectedNative() {
-        return draft.nativeSelection(workspaceState.evidence?.nativeRead, workspaceState.evidence?.revision, api.controlToken());
-    }
-    function nativeReportItem(id) {
-        return selectedNative().items.find(item => item.id === id) ?? boundedNative.current()?.page.items.find(item => item.id === id);
-    }
-    function nativeSelectionBlock(item, view = boundedNative.current()) {
-        if (!view || view.revision !== workspaceState.evidence?.revision || view.sourceRevision !== workspaceState.evidence?.nativeRead?.sourceRevision
-            || !view.page.items.some(value => value.id === item.id && value.sourceId === item.sourceId)) {
-            return "Choose this conversation from a current Microsoft Analyze page.";
-        }
-        const picks = selectedNative();
-        return picks.hasSelection && (!picks.ready || picks.view.selectionRef !== view.selectionRef)
-            ? "Clear the Microsoft selection before choosing conversations from a different view." : "";
-    }
-    function nativeSelectionCheckbox(item, view, reportPicker = false) {
-        const control = el("input"), owner = api.controlToken(), publication = api.publicationToken();
-        const id = item.id;
-        control.type = "checkbox"; control.dataset.nativeReportRequest = item.id;
-        control.id = (reportPicker ? "report-native-select-" : "select-native-request-") + item.id;
-        control.checked = selectedNative().items.some(value => value.id === item.id);
-        control.disabled = Boolean(reportSelectionBlock() || !control.checked && nativeSelectionBlock(item, view));
-        control.setAttribute("aria-label", "Select conversation for report: " + (item.presentation ? item.title : filterState.sourceLabel(item.sourceId)));
-        ux.tooltip(control, control.disabled ? reportSelectionBlock() || nativeSelectionBlock(item, view) : "");
-        control.addEventListener("change", () => {
-            if (!control.isConnected || control.dataset.nativeReportRequest !== id
-                || !api.isCurrent(publication) || api.controlToken() !== owner) return;
-            setNativeReportSelected(id, control.checked, view);
-        }, reportPicker ? { signal: reportPickerEvents.signal } : undefined);
-        return control;
-    }
-    function setNativeReportSelected(id, checked, offered = boundedNative.current()) {
-        const item = nativeReportItem(id);
-        const block = reportSelectionBlock() || (checked ? item ? nativeSelectionBlock(item, offered)
-            : "Choose this conversation from a current Microsoft Analyze page." : "");
-        if (block) { announce(block, "stale"); updateSelection(); return false; }
-        try { draft.selectNative(offered && { ...offered, status: "bounded" }, id, checked, api.controlToken()); }
-        catch (error) { announce(error.message, "stale"); updateSelection(); return false; }
-        reportScope = "selected"; reportEntry = null;
-        acceptNativeReportScope(); invalidatePreview();
-        const focus = $("reportList")?.contains(document.activeElement) ? document.activeElement.id : null;
-        keepAnchor(() => {
-            updateSelection();
-            if (underlyingRoute().view === "reports") renderReportPicker();
-            if (focus) ($(focus) ?? $("reportRequestsTitle"))?.focus({ preventScroll: true });
-        });
-        return true;
-    }
     function reportRequestSelection(scenarioId) {
-        const native = nativeReportItem(scenarioId), picks = selectedNative();
-        if (native) {
-            const chosen = picks.items.some(item => item.id === scenarioId);
-            return { selected: chosen, included: reportScope === "selected" ? chosen
-                    : usesBoundedReportView() && reportSelection().available && Boolean(boundedNative.current()?.page.items.some(item => item.id === scenarioId)),
-                disabled: Boolean(reportSelectionBlock() || !chosen && nativeSelectionBlock(native)) };
-        }
         const catalog = workspaceState.evidence?.exportCatalog;
         const request = catalog?.requests.find(item => item.scenarioId === scenarioId)
             ?? catalog?.requests.find(item => item.aliases.includes(scenarioId));
@@ -8761,7 +7837,6 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     }
     function setReportRequestSelected(scenarioId, checked) {
         if (!allowEdit()) return false;
-        if (nativeReportItem(scenarioId)) return setNativeReportSelected(scenarioId, checked);
         const block = reportSelectionBlock();
         const request = workspaceState.evidence?.exportCatalog?.requests.find(item => item.scenarioId === scenarioId)
             ?? workspaceState.evidence?.exportCatalog?.requests.find(item => item.aliases.includes(scenarioId));
@@ -8774,7 +7849,6 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         else for (const id of request.aliases) selected.delete(id);
         reportScope = "selected";
         reportEntry = null;
-        acceptNativeReportScope();
         invalidatePreview();
         if (sidebarIdentity) keepAnchor(updateSelection);
         else updateSelection();
@@ -8791,20 +7865,16 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             return false;
         }
         if (!allowEdit()) return false;
-        const native = nativeReportItem(scenarioId);
-        const request = native ? null : workspaceState.evidence.exportCatalog.requests.find(item => item.scenarioId === scenarioId)
+        const request = workspaceState.evidence.exportCatalog.requests.find(item => item.scenarioId === scenarioId)
             ?? workspaceState.evidence.exportCatalog.requests.find(item => item.aliases.includes(scenarioId));
         reportScope = "selected";
         reportBaseExplicit = true; reportDatesReplaced = false; reportDates = { range: "capture" };
-        const id = native?.id ?? request?.scenarioId;
+        const id = request?.scenarioId;
         const choices = reportPickerView("").matching, target = choices.find(item => item.id === id);
         if (!target) { announce("This interaction is no longer available in the report picker.", "stale"); return false; }
         const query = reportPickerView().matching.some(item => item.id === id) ? localQuery("reportRequestSearch") : "";
         const view = reportPickerView(query), matching = view.matching;
-        if (view.plan) {
-            const index = native ? boundedNative.presentation().pageIndex : view.github.findIndex(item => item.scenarioId === id) / 4;
-            presentation.setPage(view.key, Math.floor(index));
-        } else presentation.setPage(view.key, Math.floor(matching.findIndex(item => item.id === id) / view.size));
+        presentation.setPage(view.key, Math.floor(matching.findIndex(item => item.id === id) / view.size));
         reportEntry = null;
         updateSelection();
         reportJourney.go(1);
@@ -8848,7 +7918,6 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     function syncSaveLocks() {
         $("closeDialog").disabled = exportWriting;
         $("clearPreviewSelection").disabled = exportWriting || Boolean(reportJourney?.snapshot().saveUnconfirmed);
-        syncNativeSaveAvailability?.();
     }
     function selectedScenarios() {
         const ids = new Set(reportSelection().requests.map((r) => r.scenarioId));
@@ -8862,35 +7931,15 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         if (hiddenCards.has(scenario.scenarioId)) return !query.trim();
         return localSearch.matches(query, [authorship.typedText(scenario.userPrompt), scenario.title, scenario.sourceSessionName,
             sessionSource(scenario.sourceSessionId)?.name, scenario.project, scenario.sourceSessionId,
-            nativeActivity.isNative(scenario) ? filterState.sourceLabel(scenario.sourceId) : "GitHub Copilot"]);
+            "GitHub Copilot"]);
     }
     function reportPickerView(query = localQuery("reportRequestSearch")) {
         const picking = reportScope === "selected" && !periodReport;
         const requests = picking ? reportPickerRequests() : selectedScenarios();
         const github = requests.filter(scenario => matchesReportRequest(scenario, query));
-        const native = sourceCollection.active && !periodReport ? boundedNative.current() : null, picks = selectedNative();
-        const nativeItems = native && (picking || usesBoundedReportView() && reportSelection().available)
-            ? [...new Map([...(native.page.items ?? []), ...(picking && picks.ready ? picks.items : [])].map(item => [item.id, item])).values()] : [];
-        const nativeMatches = nativeItems.filter(item => localSearch.matches(query,
-            [item.title, filterState.sourceLabel(item.sourceId), ...item.presentation?.tools ?? []]));
-        const matching = [];
-        for (let index = 0; index < Math.max(github.length, nativeMatches.length); index++) {
-            if (github[index]) matching.push({ id: github[index].scenarioId, scenario: github[index] });
-            if (nativeMatches[index]) matching.push({ id: nativeMatches[index].id, nativeItem: nativeMatches[index], nativeView: native });
-        }
-        const base = !periodReport && sourceCollection.active ? acceptedNativeView() : null;
-        const shared = !query && base?.status === "bounded" && (picking || usesBoundedReportView() && reportSelection().available);
-        const key = (shared ? "report:shared:" : "report:") + reportScope + ":" + query, size = 4;
-        let plan;
-        if (shared) {
-            const source = boundedNative.presentation();
-            plan = assessmentFactories.activityPage({ index: presentation.page(key, github.length + base.aggregates.conversations, 1),
-                github: github.length, native: base.aggregates.conversations, githubSize: size, nativeSize: base.page.limit,
-                ...(source.value || source.loading ? { nativeWindow: { index: source.pageIndex, offset: source.pageOffset,
-                    count: source.pageCount, hasNext: source.hasNext } } : {}) });
-        }
-        return { picking, requests, github, nativeItems, native, base, query, matching, key, size, plan,
-            page: plan?.index ?? presentation.page(key, matching.length, size) };
+        const matching = github.map(scenario => ({ id: scenario.scenarioId, scenario }));
+        const key = "report:" + reportScope + ":" + query, size = 4;
+        return { picking, requests, github, query, matching, key, size, page: presentation.page(key, matching.length, size) };
     }
     function updateReportPageSummary(selection = reportSelection()) {
         const summary = $("reportPageSelectionSummary");
@@ -8901,14 +7950,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             return;
         }
         const view = reportPickerView(), start = view.page * view.size;
-        const pageIds = new Set(view.plan ? [
-            ...view.github.slice(view.plan.githubOffset, view.plan.githubOffset + view.plan.githubLimit).map(item => item.scenarioId),
-            ...(view.plan.nativePage === boundedNative.presentation().pageIndex ? view.native?.page.items.map(item => item.id) ?? [] : []),
-        ] : view.matching.slice(start, start + view.size).map(entry => entry.id));
-        const nativeOutside = view.picking ? selectedNative().items.filter(item => !pageIds.has(item.id)).length
-            : selection.nativeView && Number.isSafeInteger(selection.nativeConversationCount)
-                ? Math.max(0, selection.nativeConversationCount - [...pageIds].filter(id => view.nativeItems.some(item => item.id === id)).length) : 0;
-        const outside = selection.requests.filter(request => !pageIds.has(request.scenarioId)).length + nativeOutside;
+        const pageIds = new Set(view.matching.slice(start, start + view.size).map(entry => entry.id));
+        const outside = selection.requests.filter(request => !pageIds.has(request.scenarioId)).length;
         summary.hidden = !outside;
         setText(summary, outside ? `${count(outside)} included outside this page.` : "");
     }
@@ -8933,22 +7976,11 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 : workspaceState.route.task === "library" ? "No saved reports." : "No saved reports yet. Your first local copy will appear here after Save.");
         }
         const value = reportSelection();
-        const hasNativeScope = value.nativeView === true;
-        const nativePicks = selectedNative(), nativePickedIds = new Set(nativePicks.items.map(item => item.id));
-        const hasBaseSelection = value.baseRequests.length > 0 || reportScope === "selected" && nativePicks.hasSelection;
-        if (hasNativeScope && !value.available && activePreview && !exportWriting) {
-            invalidatePreview("The original Microsoft report view changed. Select a current scope before preparing again.");
-        }
-        const hasReportPopulation = reportDatesReplaced && reportScope === "current" || value.requests.length > 0 || hasNativeScope
-            && (value.nativeConversationCount === null || value.nativeConversationCount > 0);
+        const hasBaseSelection = value.baseRequests.length > 0;
+        const hasReportPopulation = reportDatesReplaced && reportScope === "current" || value.requests.length > 0;
         const picked = new Set(reportSelection("selected").baseRequests.map(request => request.scenarioId));
         for (const control of $("reportList").querySelectorAll("input[data-report-request]")) control.checked = picked.has(control.dataset.reportRequest);
         for (const control of document.querySelectorAll("input[data-selected-request]")) control.checked = selected.has(control.dataset.selectedRequest);
-        for (const control of document.querySelectorAll("input[data-native-report-request]")) {
-            const id = control.dataset.nativeReportRequest, item = nativeReportItem(id);
-            control.checked = nativePickedIds.has(id);
-            control.disabled = Boolean(reportSelectionBlock() || !control.checked && (!item || nativeSelectionBlock(item)));
-        }
         const activeAuthors = periodReport ? authorship.selection(periodReport.value.options.filters?.promptAuthors) : reportAuthors;
         if (periodReport) {
             const expected = [...new Set(Object.values(periodReport.value.periods).flatMap(side => side.scenarioIds))].sort();
@@ -8964,8 +7996,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 invalidatePreview("Recorded context changed. Prepare a new preview; ordinary prompt edits are kept.");
             }
             const token = draft.token();
-            draft.select([reportScope, "authors:" + activeAuthors.join(","), ...value.requests.map((r) => r.scenarioId),
-                ...(reportScope === "selected" ? nativePickedIds : [])]);
+            draft.select([reportScope, "authors:" + activeAuthors.join(","), ...value.requests.map((r) => r.scenarioId)]);
             draft.synchronizeTime(periodReport?.timeContext ?? viewerTime, effectiveReportDates());
             const sameSelection = draft.current(token);
             if (draft.synchronizeBasis(workspaceState.evidence, value, { paired: Boolean(periodReport) }) && periodReport) periodReportInvalid = true;
@@ -8977,13 +8008,9 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         }
         for (const kind of ["all", "current", "selected"]) {
             const scope = reportSelection(kind), size = scope.requests.length;
-            const unavailable = Boolean(nativeReportBlock(kind)), counter = $("scopeCount-" + kind);
+            const unavailable = Boolean(reportScopeBlock(kind)), counter = $("scopeCount-" + kind);
             counter.hidden = unavailable;
-            setReportMetadata(counter, unavailable ? [] : scope.available && scope.nativeView
-                    ? [`${count(scope.requests.length)} GitHub ${scope.requests.length === 1 ? "interaction" : "interactions"}`,
-                        scope.nativeConversationCount === null ? "Microsoft count checked at preparation"
-                            : `${count(scope.nativeConversationCount)} Microsoft ${scope.nativeConversationCount === 1 ? "conversation" : "conversations"}`]
-                    : scope.available
+            setReportMetadata(counter, unavailable ? [] : scope.available
                 ? [scope.sourceSessionCount === null ? "Chat count unavailable" : `${count(scope.sourceSessionCount)} ${scope.sourceSessionCount === 1 ? "chat" : "chats"}`,
                     `${count(size)} ${size === 1 ? "interaction" : "interactions"}`]
                 : ["Count unavailable"]);
@@ -8992,8 +8019,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         setText($("reportScopeChoiceHelp"), help.reportScopes[reportScope]);
         $("reportScopeChoiceHelp").hidden = Boolean(periodReport);
         $("scopeSummary").textContent = !workspaceState.evidence.exportCatalog ? "Report scope is unavailable. Refresh before previewing." : unknownSelected ? "A selected request is no longer available. Choose a fresh selection." : reportScopes.summary(value);
-        if (hasNativeScope && value.available) $("scopeSummary").textContent = reportNativeSummary(value);
-        if (nativeReportBlock()) $("scopeSummary").textContent = nativeReportBlock();
+        if (reportScopeBlock()) $("scopeSummary").textContent = reportScopeBlock();
         for (const option of $("reportPromptAuthorFilter").options) option.selected = activeAuthors.includes(option.value);
         const reportOriginsPresent = presentOrigins();
         $("reportOriginChoice").hidden = Boolean(periodReport) || reportOriginsPresent.length < 2;
@@ -9028,29 +8054,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             : `${count(value.requests.length)} of ${count(value.baseRequests.length)} ${value.baseRequests.length === 1 ? "interaction" : "interactions"} included.${value.authorExcludedRequestGroups ? ` ${count(value.authorExcludedRequestGroups)} excluded by authors. Your selection is kept.` : ""}`);
         $("reportPromptAuthorSummary").hidden = !periodReport && value.available !== false && !value.authorExcludedRequestGroups;
         $("scopeExplanation").replaceChildren();
-        $("scopeExplanation").hidden = !hasNativeScope;
-        if (hasNativeScope) $("reportScopeChoiceHelp").after($("scopeExplanation"));
-        if (hasNativeScope && reportScope === "selected") {
-            const clearNative = button("Clear Microsoft selection", () => {
-                if (exportWriting || reportJourney?.snapshot().saveUnconfirmed) return;
-                draft.clearNativeSelection(); acceptNativeReportScope(); invalidatePreview(); renderReports();
-            }, "quiet");
-            clearNative.disabled = exportWriting || reportJourney?.snapshot().saveUnconfirmed;
-            $("scopeExplanation").append(clearNative);
-        } else if (hasNativeScope && !value.available) {
-            const refreshScope = button("Use current activity for this report scope", async () => {
-                if (exportWriting || workspaceState.loading || workspaceState.stale) return;
-                const scope = reportScope, publication = api.publicationToken();
-                if (!await load({ background: true }) || !api.isCurrent(publication) || reportScope !== scope) return;
-                acceptNativeReportScope(); invalidatePreview(); renderReports();
-            }, "quiet");
-            refreshScope.disabled = exportWriting || workspaceState.loading || workspaceState.stale;
-            $("scopeExplanation").append(refreshScope);
-        }
-        if (hasNativeScope && !nativePublication.available(nativePublicationContext(false))) {
-            $("scopeExplanation").append(el("span", "context-help-note", "Saving Microsoft reports is unavailable in this session."));
-        }
-        $("scopeExplanation").hidden = !$("scopeExplanation").childElementCount;
+        $("scopeExplanation").hidden = true;
         const reportIds = new Set(value.requests.flatMap(request => request.aliases));
         const currentIds = new Set(currentViewScenarios().map(s => s.scenarioId));
         const hidden = value.requests.filter(request => !request.aliases.some(id => currentIds.has(id))).length;
@@ -9060,7 +8064,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             : "";
         const matching = results.summarize(selectionRows().filter(row => reportIds.has(row.scenarioId) && currentIds.has(row.scenarioId)));
         $("reportMatchingContext").replaceChildren(resultLine(workspaceState.scope?.layer || "tool", matching, { scope: "Matching view results, not the full report", label: `${count(matching?.count)} matching ${results.unit(workspaceState.scope?.layer || "tool", matching?.count)} in the current view` }));
-        $("reportMatchingContext").hidden = !value.requests.length || !currentMembershipAvailable || Boolean(value.nativeConversations) || hasNativeScope;
+        $("reportMatchingContext").hidden = !value.requests.length || !currentMembershipAvailable;
         const x = workspaceState.evidence.exportCatalog?.excluded;
         const exclusions = $("scopeExclusions");
         exclusions.replaceChildren();
@@ -9071,8 +8075,6 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 ["syntheticRequestGroups", "Synthetic request groups"],
                 ["diagnosticRequestGroups", "Diagnostic request groups"],
                 ["unknownSourceRequestGroups", "Request groups with unknown source identity"],
-                ...(Object.hasOwn(x, "nativeProvenanceUnqualifiedRequestGroups")
-                    ? [["nativeProvenanceUnqualifiedRequestGroups", "Microsoft conversations awaiting report support"]] : []),
                 ["requestGroupsWithoutEligibleEvidence", "Alias-only or excluded request groups"],
                 ["duplicateEvidenceRecords", "Duplicate evidence records"],
                 ["unidentifiableEvidenceRecords", "Unidentifiable evidence records"],
@@ -9093,11 +8095,10 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             `${count(value.excludedRequestedGroups)} selected request groups have no eligible evidence.`));
         const inclusion = periodReport
             ? `One comparison report / ${periodReport.value.periods.baseline.rowIds.length} matching records in A / ${periodReport.value.periods.later.rowIds.length} in B`
-            : unknownSelected ? "A selected request is no longer available" : hasNativeScope && value.available
-                ? reportNativeSummary(value) : reportScopes.inclusion(value);
+            : unknownSelected ? "A selected request is no longer available" : reportScopes.inclusion(value);
         const activity = workspaceState.route.view === "analyze";
         setText($("activitySelectionSummary"), inclusion);
-        setReportMetadata($("previewSelectionSummary"), periodReport || unknownSelected || !value.available || hasNativeScope ? [inclusion] : !value.requests.length ? ["No interactions included"]
+        setReportMetadata($("previewSelectionSummary"), periodReport || unknownSelected || !value.available ? [inclusion] : !value.requests.length ? ["No interactions included"]
             : [value.sourceSessionCount === null ? "Chat count unavailable" : `${count(value.sourceSessionCount)} ${value.sourceSessionCount === 1 ? "chat" : "chats"}`,
                 `${count(value.requests.length)} ${value.requests.length === 1 ? "interaction" : "interactions"}`]);
         let compactSelection = $("activitySelectionCompact");
@@ -9107,10 +8108,10 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             compactSelection.setAttribute("aria-hidden", "true");
             $("activitySelectionSummary").before(compactSelection);
         }
-        compactSelection.hidden = !activity || unknownSelected || nativePicks.hasSelection && !nativePicks.ready;
+        compactSelection.hidden = !activity || unknownSelected;
         $("activitySelectionSummary").classList.toggle("visually-hidden", activity && !unknownSelected);
-        renderSelectionCount(compactSelection, value.requests.length + (value.nativeConversationCount ?? 0),
-            (workspaceState.evidence.exportCatalog?.requests?.length ?? workspaceState.evidence.scenarios.length) + (workspaceState.evidence.nativeRead?.aggregates?.conversations ?? 0));
+        renderSelectionCount(compactSelection, value.requests.length,
+            workspaceState.evidence.exportCatalog?.requests?.length ?? workspaceState.evidence.scenarios.length);
         $("activitySelectionScope").textContent = activity || hasBaseSelection ? ({ all: "All collected activity", current: "Current view", selected: "Selected requests" })[reportScope] : "";
         $("activitySelectionContext").hidden = !activity && !hasBaseSelection;
         if (workspaceState.route.view === "request") $("reportContextAction").hidden = !hasBaseSelection;
@@ -9153,12 +8154,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 const from = time.formatDate(period.range.from, periodReport.timeContext, true);
                 const to = time.formatDate(period.range.to, periodReport.timeContext, true);
                 setText(group.querySelector(".report-period-dates"), from === to ? from : `${from} to ${to}`);
-                const microsoft = periodReport.value.nativePeriods?.summary.map(item => {
-                    const source = item.sourceId === "microsoft-365-chat" ? "Chat" : "Cowork";
-                    const unit = item.unit === "native-tool-call" ? "calls" : item.unit === "native-returned-result-observation" ? "result observations" : "message observations";
-                    return `${count(item[side].count)} ${source} ${unit}`;
-                }).join("; ");
-                setText(group.querySelector(".report-period-count"), `${count(period.rowIds.length)} matching ${results.unit(periodReport.value.definitions.layer, period.rowIds.length)}${microsoft ? `; ${microsoft}` : ""}`);
+                setText(group.querySelector(".report-period-count"), `${count(period.rowIds.length)} matching ${results.unit(periodReport.value.definitions.layer, period.rowIds.length)}`);
             }
             setText(pairedSummary.querySelector(".report-period-authors"), `Authors: ${authorship.selectionLabel(activeAuthors)}.`);
             pairedSummary.querySelector("button").disabled = exportWriting || reportJourney.snapshot().saveUnconfirmed;
@@ -9166,22 +8162,21 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             $("scopeSummary").textContent = "Matching records remain separate for Period A and Period B. Recorded timing keeps its original interaction scope.";
             $("reportMatchingContext").hidden = true;
         }
-        const nativeBlock = nativeReportBlock() || hiddenReportBlock();
+        const scopeBlock = reportScopeBlock() || hiddenReportBlock();
         $("exportBtn").disabled = workspaceState.loading || workspaceState.stale || periodReportInvalid || !workspaceState.evidence.exportCatalog || value.available === false || unknownSelected || !hasReportPopulation || !draft.options().formats.length
-            || Boolean(nativeBlock) && !reportJourney?.snapshot().hasPreview;
+            || Boolean(scopeBlock) && !reportJourney?.snapshot().hasPreview;
         for (const notice of $("reportReviewBody")?.querySelectorAll(".rebuild-preview") || []) {
             notice.querySelector("button").disabled = $("exportBtn").disabled;
-            setText(notice.querySelector("p"), nativeBlock || reportCopyRebuildMessage);
+            setText(notice.querySelector("p"), scopeBlock || reportCopyRebuildMessage);
         }
         reportJourney?.update({
             requestCount: value.requests.length, sourceSessionCount: value.sourceSessionCount, scope: periodReport ? "period" : reportScope,
-            nativeView: hasNativeScope, nativeConversationCount: value.nativeConversationCount ?? null,
             resolveReportView: reportDatesReplaced && reportScope === "current",
             authorLabel: authorship.selectionLabel(activeAuthors), authorFiltered: activeAuthors.length !== authorship.actors.length,
-            scopeReady: !nativeBlock && !workspaceState.loading && !workspaceState.stale && !periodReportInvalid && Boolean(workspaceState.evidence.exportCatalog) && value.available !== false && !unknownSelected,
-            scopeIssue: nativeBlock || (periodReportInvalid ? "The accepted comparison changed. Return to Compare and create a new report." : workspaceState.loading || workspaceState.stale ? "Wait for a current activity snapshot." : !value.available || unknownSelected ? $("scopeSummary").textContent : ""),
+            scopeReady: !scopeBlock && !workspaceState.loading && !workspaceState.stale && !periodReportInvalid && Boolean(workspaceState.evidence.exportCatalog) && value.available !== false && !unknownSelected,
+            scopeIssue: scopeBlock || (periodReportInvalid ? "The accepted comparison changed. Return to Compare and create a new report." : workspaceState.loading || workspaceState.stale ? "Wait for a current activity snapshot." : !value.available || unknownSelected ? $("scopeSummary").textContent : ""),
             promptMode: draft.options().promptMode, formats: draft.options().formats,
-            prepareIssue: nativeBlock,
+            prepareIssue: scopeBlock,
             timeLabel: time.label(workspaceState.scope?.timeContext || viewerTime), entry: reportEntry,
         });
         updateReportPageSummary(value);
@@ -9190,20 +8185,16 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         renderReportTask();
     }
     function renderReportPicker() {
-        if (sourceCollection.active) seedBoundedNative();
-        const host = $("reportList"), { picking, requests, github, nativeItems, native, base, query, matching, key, size, plan } = reportPickerView();
+        const host = $("reportList"), { picking, requests, query, matching, key, size } = reportPickerView();
         $("reportRequestsTitle").textContent = picking ? "Choose interactions" : "Included interactions";
         $("reportRequestsTitle").tabIndex = -1;
         reportPickerEvents?.abort();
         releaseCardPreviews(host);
-        boundedNative.clearCards(host);
         reportPickerEvents = new AbortController();
         host.replaceChildren();
         $("reportRequestSearchCount").hidden = !query;
-        const candidates = requests.length + nativeItems.length;
-        setText($("reportRequestSearchCount"), native
-            ? `${count(matching.length)} of ${count(candidates)} available cards shown. Search checks these cards and keeps your report scope unchanged.`
-            : `${count(matching.length)} of ${count(requests.length)} saved interactions shown.${picking ? " Selections outside this list are kept." : ` All ${count(requests.length)} remain included.`}`);
+        const candidates = requests.length;
+        setText($("reportRequestSearchCount"), `${count(matching.length)} of ${count(requests.length)} saved interactions shown.${picking ? " Selections outside this list are kept." : ` All ${count(requests.length)} remain included.`}`);
         const listHost = el("div", "report-selection-list");
         host.append(listHost);
         const wrapList = list => {
@@ -9215,8 +8206,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 return list;
         };
         const renderItem = entry => {
-                const { scenario, nativeItem, nativeView } = entry;
-                if (scenario && hiddenCards.has(scenario.scenarioId)) {
+                const { scenario } = entry;
+                if (hiddenCards.has(scenario.scenarioId)) {
                     const row = el("div", "report-entry hidden-report-card");
                     if (picking) {
                         const toggle = selectionCheckbox(scenario, true);
@@ -9228,99 +8219,30 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 }
                 let selection;
                 if (picking) {
-                    const control = nativeItem ? nativeSelectionCheckbox(nativeItem, nativeView, true) : selectionCheckbox(scenario, true);
-                    if (!nativeItem) control.disabled = reportRequestSelection(scenario.scenarioId).disabled;
+                    const control = selectionCheckbox(scenario, true);
+                    control.disabled = reportRequestSelection(scenario.scenarioId).disabled;
                     selection = el("label", "report-selection-toggle");
                     selection.htmlFor = control.id; selection.append(control);
                 }
-                const row = nativeItem ? boundedNative.card({ item: nativeItem, view: nativeView, selection,
-                    onOpen: target => navigate(nativeTargetRoute(target)) })
-                    : requestCard(scenario, { reportPicker: true });
+                const row = requestCard(scenario, { reportPicker: true });
                 if (!row) return el("p", "context-help-note", "This interaction is no longer authorized.");
                 row.classList.add("report-entry");
-                row.dataset.viewKey = "report:" + (nativeItem?.id ?? scenario.scenarioId);
-                if (!nativeItem && selection) row.prepend(selection);
-                if (!nativeItem && picking) {
+                row.dataset.viewKey = "report:" + scenario.scenarioId;
+                if (selection) row.prepend(selection);
+                if (picking) {
                     const request = workspaceState.evidence.exportCatalog.requests.find(item => item.scenarioId === scenario.scenarioId);
                     if (!reportAuthors.includes(request.promptAuthor ?? "unknown")) row.querySelector(".request-card-open").append(
                         el("p", "context-help-note", "Not included with the current prompt-author choice."));
                 }
                 return row;
         };
-        if (plan) {
-            const source = boundedNative.presentation(), ready = !source.loading && !source.error
-                && (plan.nativePage === null && !source.selected || Boolean(source.value) && (plan.nativePage === null || source.pageIndex === plan.nativePage));
-            const pager = viewKey(el("div", "pager list-pager"), "pager:" + key);
-            pager.setAttribute("aria-label", "Report activity pages");
-            const label = el("span", "", ready ? `${count(plan.first)}-${count(plan.last)} of ${count(plan.total)} available cards`
-                : `Page ${count(plan.index + 1)} / Microsoft page ${source.loading ? "loading" : "unavailable"}`);
-            label.tabIndex = -1; label.dataset.pagePosition = ""; pager.append(label);
-            const move = async index => {
-                if (!pager.isConnected || !api.publicationToken()) return;
-                const publication = api.publicationToken();
-                const anchor = capturePager(pager, index - plan.index);
-                presentation.setPage(key, Math.max(0, index));
-                const next = reportPickerView().plan;
-                if (!next) return;
-                if (next.nativePage !== null && (source.pageIndex !== next.nativePage || source.error)) await boundedNative.pageAt(next.nativePage);
-                if (!api.isCurrent(publication) || underlyingRoute().view !== "reports") return;
-                const current = reportPickerView();
-                if (current.key !== key || current.base?.sourceRevision !== base.sourceRevision
-                    || current.base?.selectionRef !== base.selectionRef) return;
-                renderReportPicker();
-                restorePager(anchor);
-            };
-            if (plan.pages > 1) for (const [name, offset] of [["Previous", -1], ["Next", 1]]) {
-                const control = button(name, () => void move(plan.index + offset), "quiet");
-                control.setAttribute("aria-label", `${name} report requests`);
-                control.dataset.pageDirection = String(offset);
-                control.disabled = source.loading || (offset < 0 ? plan.index === 0 : plan.index >= plan.pages - 1);
-                pager.append(control);
-            }
-            listHost.append(pager);
-            const list = wrapList(el("div"));
-            const available = plan.nativePage !== null && ready ? native?.page.items ?? [] : [];
-            const ordinary = github.slice(plan.githubOffset, plan.githubOffset + plan.githubLimit);
-            for (let index = 0; index < Math.max(ordinary.length, available.length); index++) {
-                if (ordinary[index]) list.append(renderItem({ scenario: ordinary[index] }));
-                if (available[index]) list.append(renderItem({ nativeItem: available[index], nativeView: native }));
-            }
-            if (!ready) {
-                const notice = el("p", "context-help-note", source.error || "Reading the Microsoft activity page. Your report selection is unchanged.");
-                notice.setAttribute("role", source.error ? "alert" : "status");
-                list.append(notice);
-                if (source.error) list.append(button("Read current activity", () => {
-                    presentation.setPage(key, 0);
-                    boundedNative.invalidate("Reading current Microsoft activity.");
-                    void load();
-                }, "quiet"));
-                else if (!source.loading && source.value) void boundedNative.pageAt(plan.nativePage);
-            }
-            if (ready && !plan.total) list.append(empty("No reportable activity saved", "Collect activity to create a report."));
-            listHost.append(list);
-        } else {
-            if (!candidates && !(sourceCollection.active && !native && boundedIncludesMicrosoft() && !nativeReportUnenrolled())) {
-                listHost.append(empty(picking ? "No reportable activity saved" : "No interactions included",
-                    workspaceState.stale ? "Activity could not be checked. Retry the stored view." : picking ? "Collect activity to create a report." : "Choose another scope or include other prompt authors."));
-            }
-            else if (candidates && !matching.length) listHost.append(empty("No interactions match", "Clear this search to show the list. Your report selection is unchanged."));
-            if (matching.length) pagedList(listHost, matching, { key, size, noun: "report requests", wrapList, renderItem,
-                beforeReplace: releaseCardPreviews });
+        if (!candidates) {
+            listHost.append(empty(picking ? "No reportable activity saved" : "No interactions included",
+                workspaceState.stale ? "Activity could not be checked. Retry the stored view." : picking ? "Collect activity to create a report." : "Choose another scope or include other prompt authors."));
         }
-        if (native) {
-            host.append(el("p", "context-help-note report-candidate-coverage", picking
-                ? "Selecting a Microsoft conversation includes its complete saved evidence, not just matching calls."
-                : "This list shows available cards, not the full report population. The original scope is checked when the report is prepared."));
-        } else if (!plan && sourceCollection.active && !periodReport && boundedIncludesMicrosoft() && !nativeReportUnenrolled()) {
-            const source = boundedNative.presentation(), reason = source.error || (source.loading
-                ? "Reading Microsoft activity. Your existing report selection is kept."
-                : "Microsoft activity is unavailable in this source view. It has not been counted as an empty selection.");
-            const notice = el("p", "context-help-note", reason);
-            notice.setAttribute("role", source.loading ? "status" : "alert"); host.append(notice);
-        }
-        if (selectedNative().hasSelection && !selectedNative().ready) {
-            host.append(el("p", "context-help-note", "The Microsoft selection changed. Clear it and choose current conversations."));
-        }
+        else if (!matching.length) listHost.append(empty("No interactions match", "Clear this search to show the list. Your report selection is unchanged."));
+        if (matching.length) pagedList(listHost, matching, { key, size, noun: "report requests", wrapList, renderItem,
+            beforeReplace: releaseCardPreviews });
     }
     function retireSavedList() {
         savedListOwner?.events.abort();
@@ -9373,8 +8295,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         if (workspaceState.route.bundle) { renderSavedReader(); return; }
         initializeReportChoices();
         captureReading();
-        $("reportTimeContext").textContent = periodReport?.value.nativePeriods
-            ? "Qualified Microsoft activity dates are included; raw source identifiers stay withheld." : "Source event timestamps stay withheld.";
+        $("reportTimeContext").textContent = "Source event timestamps stay withheld.";
         renderReportPicker();
         retireSavedList();
         if (workspaceState.route.view !== "reports" || $("savedReportsPanel").hidden) {
@@ -9396,7 +8317,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         setText($("savedReportCount"), library && comparisonCount ? `${count(reportCount)} report${reportCount === 1 ? "" : "s"} / ${count(comparisonCount)} comparison${comparisonCount === 1 ? "" : "s"}` : "");
         $("savedReportCount").parentElement.hidden = !library || !comparisonCount;
         $("deleteAllReports").disabled = !reportCount || workspaceState.loading || workspaceState.stale
-            || workspaceState.evidence.exports.some(bundle => (bundle.kind ?? "report") === "report" && (bundle.canDelete === false || bundle.nativeEvidenceHash));
+            || workspaceState.evidence.exports.some(bundle => (bundle.kind ?? "report") === "report" && bundle.canDelete === false);
         (() => {
         if (!savedCount) {
             $("bundleList").append(el("p", "", workspaceState.stale ? "Saved reports could not be checked. Retry the stored view."
@@ -9429,16 +8350,13 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             const mode = ({ none: "No prompts", masked: "Masked prompts", original: "Original prompts" })[bundle.promptMode];
             const formats = (bundle.formats || []).map(format => format === "markdown" ? "Markdown" : format.toUpperCase()).join(", ");
             const groups = bundle.selectionScope?.requestGroups;
-            const conversations = bundle.selectionScope?.nativeConversations;
-            const hasNative = Number.isSafeInteger(conversations) && conversations >= 0;
             const title = typeof bundle.title === "string" && bundle.title.trim() ? bundle.title.trim()
                 : assessmentFactories.reportIdentity.defaultTitle(bundle);
             const label = [
                 title,
                 date === "Time not recorded" ? "Preparation time unavailable" : `Prepared ${date}`,
                 mode, formats,
-                Number.isSafeInteger(groups) && groups >= 0 ? `${count(groups)} ${hasNative ? "GitHub " : ""}interaction${groups === 1 ? "" : "s"}` : "",
-                hasNative ? `${count(conversations)} Microsoft conversation${conversations === 1 ? "" : "s"}` : "",
+                Number.isSafeInteger(groups) && groups >= 0 ? `${count(groups)} interaction${groups === 1 ? "" : "s"}` : "",
             ].filter(Boolean).join(" / ");
             return { bundle, label, preparedLabel: date, period: savedPeriodLabel(bundle) };
         });
@@ -9726,10 +8644,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             const add = (label, value) => { if (value !== undefined && value !== null && value !== "") facts.append(cardFact(label, value)); };
             add("Prepared", bundle.preparedAtDisplay || time.formatTime(bundle.preparedAt, bundle.timeContext || viewerTime));
             add("Scope", ({ all: "All saved activity", current: "Analyze selection", selected: "Selected interactions" })[bundle.selectionScope?.kind]);
-            const nativeConversations = bundle.selectionScope?.nativeConversations;
-            const hasNative = Number.isSafeInteger(nativeConversations) && nativeConversations >= 0;
-            if (Number.isSafeInteger(bundle.selectionScope?.requestGroups) && bundle.selectionScope.requestGroups >= 0) add(hasNative ? "GitHub interactions" : "Interactions", count(bundle.selectionScope.requestGroups));
-            if (hasNative) add("Microsoft conversations", count(nativeConversations));
+            if (Number.isSafeInteger(bundle.selectionScope?.requestGroups) && bundle.selectionScope.requestGroups >= 0) add("Interactions", count(bundle.selectionScope.requestGroups));
             add("Prompts", ({ none: "None", masked: "Masked", original: "Original" })[bundle.promptMode]);
             add("Report period", savedPeriodLabel(bundle));
             add("Purpose", ({ all: "All activity", errors: "Errors & failures", completed: "Completed calls",
@@ -10246,15 +9161,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const sources = http ? `${count(c.sessionCount)} recorder source${c.sessionCount === 1 ? "" : "s"}` : chatCopy.count(c.sessionCount);
         const unscoped = c.unscopedSessionCount
             ? ` ${count(c.unscopedSessionCount)} ${http ? "source" : "chat"}${c.unscopedSessionCount === 1 ? " has" : "s have"} no project.` : "";
-        // The coverage projection describes the GitHub/recorder population, not the
-        // separately paged Microsoft source. Never combine unlike denominators.
-        const native = sharedNativeView(), sourceFilter = workspaceState.scope.filters.sources;
-        const withGitHub = !sourceFilter?.length || sourceFilter.includes("github-copilot");
-        const scope = hasMicrosoftSource() && !http ? "GitHub activity" : scopeLabels[workspaceState.scope.filters.scope] || "Selected collection";
-        const membership = [];
-        if (withGitHub) membership.push(`${scope}: ${count(c.scenarioCount)} ${http ? "record group" : "interaction"}${c.scenarioCount === 1 ? "" : "s"} from ${sources} in ${count(c.projectCount)} project${c.projectCount === 1 ? "" : "s"}.${unscoped}`);
-        if (native) membership.push(`Microsoft: ${count(native.aggregates.conversations)} retained ${native.aggregates.conversations === 1 ? "conversation" : "conversations"}.`);
-        else if (boundedIncludesMicrosoft()) membership.push("Microsoft membership unavailable.");
+        const scope = scopeLabels[workspaceState.scope.filters.scope] || "Selected collection";
+        const membership = [`${scope}: ${count(c.scenarioCount)} ${http ? "record group" : "interaction"}${c.scenarioCount === 1 ? "" : "s"} from ${sources} in ${count(c.projectCount)} project${c.projectCount === 1 ? "" : "s"}.${unscoped}`];
         const checked = collection?.config?.approved ? collection.checkedWindow : coverage;
         const key = JSON.stringify([workspaceState.evidence.revision, workspaceState.scope, membership, c.firstAt, c.lastAt, coverage, checked, workspaceState.analytics.warnings, collectionReadError, collection?.config?.approved, collection?.config?.windowDays]);
         if (key === coverageDetailsKey) return;
@@ -10319,8 +9227,6 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             homepage.leave();
             // Refusing a locator is not navigation to the full Analyze population.
             $("workspace").hidden = true;
-            boundedNative.clearCards();
-            nativeActivity.clearCards();
             if (frontendActivity) frontendActivity.withdrawAccess();
             else {
                 releaseCardPreviews($("activityList"));
@@ -10337,7 +9243,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 : sessionJourney.returnRoute({ ...requestRoute, view: origin.view, task: origin.task, section: origin.section, setting: origin.setting }, true);
         }
         const withinServices = workspaceState.route.withinServices?.split(",") || [];
-        if (semanticMembership && (semanticMembership.revision !== workspaceState.evidence.revision || semanticMembership.nativeRevision !== workspaceState.evidence.nativeRead?.revision
+        if (semanticMembership && (semanticMembership.revision !== workspaceState.evidence.revision
             || semanticMembership.scopeKey !== JSON.stringify([workspaceState.scope, withinServices]))) {
             semanticComplete = false;
             semanticBound = false;
@@ -10346,8 +9252,6 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         }
         slice = analysisSlice(workspaceState.evidence, workspaceState.scope, search, withinServices, semanticMembership);
         workspaceState.analytics = slice.analytics;
-        if (sourceCollection.active) boundedNative.syncInventories(acceptedNativeView(), workspaceState.scope,
-            workspaceState.stale || Boolean(search.trim()) || Boolean(workspaceState.route.withinServices));
         const references = chatCopy.references(workspaceState.evidence.sessions, workspaceState.evidence.scenarios);
         renderTimeContext();
         renderControls(references); renderNavigation(references); renderFilterChips(); renderViewingContext();
@@ -10357,7 +9261,6 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const acceptedDescription = renderPeriodFeedback();
         detailOwner = workspaceState.route.view;
         if (workspaceState.route.view === "analyze") {
-            if (sourceCollection.active) seedBoundedNative();
             renderHome();
             if (workspaceState.route.widget && workspaceState.route.widget !== "all") {
                 renderFilterChips();
@@ -10365,7 +9268,6 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             }
             renderActivity();
             publishAcceptedListScope(acceptedDescription);
-            if (sourceCollection.active) renderBoundedAnalyze();
         }
         homepage.present(workspaceState.route.view === "analyze" && !workspaceState.route.compare
             && workspaceState.route.analyzeSection !== "guide" && (semanticQuery === null || semanticBound), publication, Boolean(requestRoute));
@@ -10532,21 +9434,10 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     function renderCollectionNotice() {
         const publication = api.publicationToken();
         if (clearingAccess || !publication) return;
-        const hasEvidence = Boolean(workspaceState.evidence?.scenarios.length || workspaceState.evidence?.nativeRead?.aggregates?.conversations);
-        let notice = historyStatus.entry(collection, { hasEvidence, unavailable: Boolean(collectionReadError), reason: collectionReadReason });
-        if (sourceCollection.active && collection?.sourceAware) {
-            const accepted = collection, access = api.accessState(), current = sourceCollection.view(access);
-            if (!api.isCurrent(publication) || collection !== accepted) return;
-            notice = historyStatus.sourceEntry(accepted.sourceAware, current, {
-                microsoftState: access.state?.microsoft?.state, unavailable: Boolean(collectionReadError),
-                githubFailure: notice?.severity === "error" ? notice.text : "",
-                microsoftOperationUnconfirmed: Boolean(refreshGesture && refreshGestureCurrent(refreshGesture)
-                    && refreshGesture.branches.microsoft.state !== "superseded"
-                    && refreshGesture.branches.microsoft.dispatched && refreshGesture.branches.microsoft.result?.sourceUnknown),
-            });
-        }
+        const hasEvidence = Boolean(workspaceState.evidence?.scenarios.length);
+        const notice = historyStatus.entry(collection, { hasEvidence, unavailable: Boolean(collectionReadError), reason: collectionReadReason });
         const host = $("collectionNotice");
-        const model = refreshPresentation(), recovery = (!$("freshActivity").hidden || !$("freshAwayNotice").hidden) && model.recovery;
+        const model = fresh.snapshot(), recovery = (!$("freshActivity").hidden || !$("freshAwayNotice").hidden) && model.recovery;
         const sameSourceFailure = recovery && !collectionReadError && collection?.error
             && collection.state === "error" && Number.isSafeInteger(model.sourceFailure?.revision)
             && typeof model.sourceFailure?.configVersion === "string"
@@ -10602,8 +9493,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     }
     function renderFreshActivity() {
         if (clearingAccess || !api.publicationToken()) return;
-        const host = $("freshActivity"), model = refreshPresentation(), approved = collection?.config?.approved;
-        const recovery = !refreshWorking() && refreshUsesStoredRecovery(model);
+        const host = $("freshActivity"), model = fresh.snapshot(), approved = collection?.config?.approved;
+        const recovery = refreshUsesStoredRecovery(model);
         setText($("analyzeRefreshLabel"), recovery ? "Retry" : "Refresh");
         $("analyzeRefresh").setAttribute("aria-label", recovery ? "Retry reading saved activity" : "Refresh");
         ux.pending($("analyzeRefresh"), ["checking", "applying"].includes(model.phase));
@@ -10621,7 +9512,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         $("freshHeading").hidden = !contextual;
         setText($("freshHeading"), connection ? "One-time check" : "Recorded activity");
         const globalRecovery = !$("message").hidden && $("message").querySelector("[data-stored-refresh-retry]");
-        const attention = ["checking", "applying", "waiting"].includes(model.phase) || model.recovery || model.combined?.problem
+        const attention = ["checking", "applying", "waiting"].includes(model.phase) || model.recovery
             || refreshOwnsReadFailure() || !globalRecovery && (["error", "unconfirmed"].includes(model.phase) || collectionReadError || workspaceState.stale && !workspaceState.loading);
         host.hidden = !contextual || connection && !approved && sourceCollection.copilotOnly
             && model.phase === "idle" && !attention;
@@ -10636,10 +9527,9 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             : "/settings?section=connection&setting=collect-now";
         setText($("freshAwayLink"), showRecollection ? "View missing-calls check" : "View activity update");
         setText($("freshAwayStatus"), showRecollection ? ` ${reread.message}`
-            : model.combined ? ` ${model.message}`
             : model.sourceUnknown ? " Source check outcome is unknown; no check will be repeated."
             : model.sourceBlocked ? " Source checks are read-only in this tab; review the recovery details."
-            : model.phase === "checking" ? model.nativeOperationId ? " Collecting screened Microsoft activity." : " Checking approved history."
+            : model.phase === "checking" ? " Checking approved history."
             : model.phase === "applying" ? " Reading stored activity."
             : model.phase === "waiting" ? " Waiting until the current review or edits finish."
             : model.phase === "error" || model.sourceFailure ? " " + model.message : " Stored activity or its status could not be verified.");
@@ -10647,29 +9537,22 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         host.dataset.checkId = model.check?.id || "";
         host.dataset.revision = model.check ? String(model.check.revision) : "";
         const control = $("checkActivity");
-        const nativePersistence = historyStatus.persistence(collection);
-        const text = nativePersistence ? "Collect now" : "Refresh";
-        if (control.lastChild?.nodeType === Node.TEXT_NODE) control.lastChild.textContent = text;
+        if (control.lastChild?.nodeType === Node.TEXT_NODE) control.lastChild.textContent = "Refresh";
         ux.pending(control, model.phase === "checking" || model.phase === "applying" && (Boolean(model.check) || !approved || Boolean(model.recovery)));
-        setText($("freshHelp").querySelector("summary"), connection ? nativePersistence ? "About collection" : "About Refresh" : "Update details");
-        const completed = model.combined ? Boolean(model.combined.completedAt) && !refreshWorking()
-            : ["complete", "partial"].includes(model.phase) && Boolean(model.check || model.nativeReceipt?.status === "committed");
-        setText($("freshChecked"), completed ? model.combined ? `Finished ${freshness(model.combined.completedAt)}`
-            : model.nativeReceipt ? `Saved ${timestamp(model.nativeReceipt.committedAt)}`
-            : `Checked ${freshness(model.check.completedAt)}` : "");
+        setText($("freshHelp").querySelector("summary"), connection ? "About Refresh" : "Update details");
+        const completed = ["complete", "partial"].includes(model.phase) && Boolean(model.check);
+        setText($("freshChecked"), completed ? `Checked ${freshness(model.check.completedAt)}` : "");
         $("freshChecked").hidden = !completed;
-        setText($("freshStatus"), model.message || (nativePersistence ? historyStatus.persistenceReason(collection)
-            || "Collect screened Microsoft activity." : approved ? "Refresh recorded activity." : "Stored activity only. No source is approved."));
+        setText($("freshStatus"), model.message || (approved ? "Refresh recorded activity." : "Stored activity only. No source is approved."));
         $("freshStatus").hidden = model.phase === "idle";
-        const paused = model.recovery && !collectionReadError && (nativePersistence
-            ? nativePersistence.configuration?.settings.paused : approved && collection?.config?.enabled === false);
+        const paused = model.recovery && !collectionReadError && approved && collection?.config?.enabled === false;
         setText($("freshContextMessage"), [model.context, model.sourceWarning, paused ? "Collection is paused." : ""].filter(Boolean).join(" "));
         $("freshContextMessage").hidden = !model.context && !model.sourceWarning;
         setText($("freshCheckDetails"), model.details);
         $("freshCheckDetails").hidden = !model.details;
         setText($("freshCoverageAnnouncement"), model.coverage);
         $("freshStatus").dataset.severity = model.phase === "error" || model.sourceFailure ? "error"
-            : model.combined?.problem || model.phase === "partial" ? "warning" : "normal";
+            : model.phase === "partial" ? "warning" : "normal";
         $("freshIssues").hidden = model.recovery !== "source";
         setText($("freshIssues"), "Review source");
         $("freshResult").hidden = $("freshStatus").hidden && !model.context && !model.sourceWarning && !completed && !collectionReadError && !workspaceState.stale;
@@ -10701,9 +9584,6 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         renderSourceFoundNotice();
     }
     function clearSourceCheckMarker() {
-        if (githubRecoveryPending) return;
-        if (refreshGesture && !refreshGesture.withdrawn
-            && (refreshWorking() || refreshSources.describe(refreshGesture.branches).recovery)) return;
         try {
             sessionStorage.removeItem(sourceCheckKey);
             if (sessionStorage.getItem(sourceCheckKey) !== null) throw new Error("Pending marker remains.");
@@ -10712,217 +9592,28 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             fresh.blockSource("This tab could not clear its source-check recovery marker. Source refresh stays read-only.");
         }
     }
-    async function checkActivity(event, source = "both") {
-        const deadline = Date.now() + 300000;
-        if (refreshWorking()) return null;
+    async function checkActivity(event) {
         const control = event?.currentTarget;
-        if (control && [$("checkActivity"), $("collectMicrosoftActivity")].includes(control)
+        if (control && control === $("checkActivity")
             && (control.getAttribute("aria-label") || control.textContent.trim()) === "Read stored activity") return refreshStoredData(event);
         if (refreshUsesStoredRecovery()) return refreshStoredData(event);
-        if (sourceCollection.active && source === "both") return checkAllActivity(event, deadline);
-        refreshGesture = null;
-        return checkSourceActivity(event, source === "both" ? "github" : source, null, deadline);
+        return checkSourceActivity(event);
     }
-    function refreshViewHeld() {
-        const report = reportJourney?.snapshot();
-        return $("overlay").open || report?.hasPreview || report?.phase === "scanning"
-            || reportJourney?.isReviewOpen() || collectionSettings?.hasDraft() || sourceSettings?.hasDraft();
-    }
-    function deferRefreshView(gesture) {
-        for (const branch of Object.values(gesture.branches)) {
-            branch.flow?.defer(); settleRefreshBranch(branch);
-        }
-        $("workspace").setAttribute("aria-busy", "false");
-        showDeferredDataNotice(true);
-        renderFreshActivity();
-    }
-    async function checkAllActivity(event, deadline) {
-        const publication = api.publicationToken(), owner = api.controlToken();
-        renderStoredRefresh();
-        if (!publication || clearingAccess || !owner || typeof owner.then === "function"
-            || api.isControlCurrent(owner) !== true || $("checkActivity").disabled) return null;
-        let plan;
-        try { plan = refreshSources.capture(sourceCollection.view(api.accessState())); }
-        catch (error) { collectionUnavailable(error.message, "", publication); return false; }
-        const gesture = {
-            publication, owner, runtimeId: api.accessState().runtimeId, plan, running: true, recovering: false,
-            withdrawn: false, completedAt: null, completedRevision: null, branches: {},
-        };
-        for (const source of refreshSources.names) {
-            const intent = source === "microsoft" && plan[source].admitted
-                ? { operationId: crypto.randomUUID(), deadline, owner, confirmed: false, readbackQualification: null } : null;
-            const nativeStatus = intent ? { ...historyStatus, nativeReadbackMatches(receipt, snapshot) {
-                return nativeIntentCurrent(intent) && boundedContract.matchesReadback(intent.readbackQualification, snapshot?.nativeRead, receipt);
-            } } : receiptStatus;
-            gesture.branches[source] = {
-                source, gesture, intent, dispatched: false, state: plan[source].admitted ? "queued" : "skipped",
-                reason: plan[source].reason, result: null, flow: createFreshActivity({ nativeStatus }),
-            };
-        }
-        refreshGesture = gesture;
-        collectionReadGeneration++;
-        collectionSettings?.setChecking(true, publication);
-        sourceSettings?.setChecking(true);
-        if (!Object.values(plan).some(branch => branch.admitted)) {
-            fresh = createFreshActivity({ nativeStatus: receiptStatus });
-            nativeCollectIntent = null;
-            fresh.begin({ checkSource: false });
-        }
-        clearTimeout(pollTimer);
-        renderFreshActivity();
-        try {
-            for (const source of refreshSources.names) {
-                if (!refreshGestureCurrent(gesture)) return false;
-                const branch = gesture.branches[source];
-                if (branch.state !== "queued") continue;
-                if (Object.values(gesture.branches).some(value => value.flow.snapshot().sourceBlocked)) {
-                    branch.state = "skipped"; branch.reason = "recovery storage unavailable"; continue;
-                }
-                if (!refreshGestureCurrent(gesture)) {
-                    branch.state = "skipped"; branch.reason = "access changed"; continue;
-                }
-                try {
-                    const status = await readCollectionStatus();
-                    if (!refreshGestureCurrent(gesture)) { branch.state = "skipped"; branch.reason = "access changed"; continue; }
-                    renderCollection(status, publication);
-                    const admission = refreshSources.admission(plan, source, sourceCollection.view(api.accessState()));
-                    if (!admission.allowed) { branch.state = "skipped"; branch.reason = admission.reason; continue; }
-                    fresh = branch.flow;
-                    nativeCollectIntent = branch.intent;
-                    branch.state = "running";
-                    await checkSourceActivity(event, source, branch);
-                } catch (error) {
-                    if (!refreshGestureCurrent(gesture)) return false;
-                    if (branch.dispatched) {
-                        branch.flow.fail(branch.flow.snapshot().token, error.message, { reason: error.reason });
-                        branch.state = "settled";
-                    } else { branch.state = "skipped"; branch.reason = "status unavailable"; }
-                    if (refreshGestureCurrent(gesture)) collectionUnavailable(error.message, error.reason, publication);
-                } finally {
-                    if (branch.state === "running") branch.state = "settled";
-                    if (!branch.dispatched && nativeCollectIntent === branch.intent) nativeCollectIntent = null;
-                    settleRefreshBranch(branch);
-                }
-            }
-            if (!refreshGestureCurrent(gesture)) return false;
-            if (refreshViewHeld()) deferRefreshView(gesture);
-            else await load({ background: true, refreshOwner: gesture });
-            return true;
-        } finally {
-            if (!gesture.withdrawn) {
-                gesture.running = false;
-                gesture.completedAt = new Date().toISOString();
-                gesture.completedRevision = workspaceState.evidence?.revision ?? null;
-            }
-            if (refreshGestureCurrent(gesture)) {
-                collectionSettings?.setChecking(false, publication);
-                sourceSettings?.setChecking(false);
-                for (const branch of Object.values(gesture.branches)) settleRefreshBranch(branch);
-                clearSourceCheckMarker();
-                renderFreshActivity();
-                clearTimeout(pollTimer); pollTimer = setTimeout(pollCollection, 5000);
-            }
-        }
-    }
-    async function recoverRefreshGesture(event) {
-        const gesture = refreshGesture;
-        renderStoredRefresh();
-        if (!gesture || gesture.withdrawn || refreshWorking() || $("refreshBtn").disabled) return false;
-        if (!refreshGestureCurrent(gesture)) {
-            const unconfirmed = refreshSources.describe(gesture.branches).recovery || sourcePending;
-            withdrawRefreshGesture();
-            fresh = createFreshActivity({ nativeStatus: receiptStatus, sourceUnknown: unconfirmed,
-                sourceWarning: unconfirmed ? "The original Refresh owner is no longer available. Only saved activity can be read." : "" });
-            if (nativeCollectIntent) fresh.restoreNative(nativeCollectIntent.operationId);
-            return refreshStoredSourceData(event);
-        }
-        gesture.recovering = true;
-        collectionReadGeneration++;
-        collectionSettings?.setChecking(true, gesture.publication);
-        sourceSettings?.setChecking(true);
-        renderFreshActivity();
-        let expectedSource, statusError;
-        try {
-            for (const source of refreshSources.names) {
-                if (!refreshGestureCurrent(gesture)) return false;
-                const branch = gesture.branches[source], result = branch.result;
-                if (!branch.dispatched || !result || !(result.sourceUnknown || result.readFailed || result.sourceBlocked)) continue;
-                if (!refreshGestureCurrent(gesture)) return false;
-                fresh = branch.flow;
-                nativeCollectIntent = branch.intent;
-                const recovered = await refreshStoredSourceData(event, true);
-                if (recovered?.expectedSource !== undefined) expectedSource = recovered.expectedSource;
-                if (recovered?.statusError) statusError = recovered.statusError;
-                settleRefreshBranch(branch);
-            }
-            if (!refreshGestureCurrent(gesture)) return false;
-            if (refreshViewHeld()) { deferRefreshView(gesture); return false; }
-            const loaded = await load({ background: true, expectedSource, refreshOwner: gesture });
-            if (!refreshGestureCurrent(gesture)) return false;
-            if (statusError && (!loaded || !workspaceState.evidence?.collection)) collectionUnavailable(statusError.message, statusError.reason, gesture.publication);
-            return loaded;
-        } finally {
-            if (!gesture.withdrawn) gesture.recovering = false;
-            if (refreshGestureCurrent(gesture)) {
-                collectionSettings?.setChecking(false, gesture.publication);
-                sourceSettings?.setChecking(false);
-                clearSourceCheckMarker(); renderFreshActivity();
-                clearTimeout(pollTimer); pollTimer = setTimeout(pollCollection, 5000);
-            }
-        }
-    }
-    async function checkSourceActivity(event, source = "github", branch = null, deadline = Date.now() + 300000) {
-        const publication = branch ? branch.gesture?.publication : api.publicationToken();
+    async function checkSourceActivity(event) {
+        const publication = api.publicationToken();
         if (!publication || clearingAccess) return false;
-        const microsoft = sourceCollection.active && source === "microsoft";
         renderFreshActivity();
-        if (branch) {
-            if (!refreshGestureCurrent(branch.gesture)) { branch.state = "skipped"; branch.reason = "access changed"; return null; }
-            const admission = refreshSources.admission(branch.gesture.plan, source, sourceCollection.view(api.accessState()));
-            if (!admission.allowed) { branch.state = "skipped"; branch.reason = admission.reason; return null; }
-        } else if (microsoft ? !sourceSettings?.canCollect() : $("checkActivity").disabled) return null;
-        if (!branch && refreshUsesStoredRecovery()) return refreshStoredData(event);
-        const expectedBasis = branch?.gesture.plan[source].expectedBasis;
-        if (sourceCollection.controlsActive && !microsoft) {
-            try { sourceCollection.authorize("/api/collection/now", expectedBasis ? { expectedBasis } : {}, api.accessState()); }
-            catch (error) {
-                if (branch) { branch.state = "skipped"; branch.reason = "status or access changed"; }
-                collectionUnavailable(error.message, error.reason, publication); return false;
-            }
+        if ($("checkActivity").disabled) return null;
+        if (refreshUsesStoredRecovery()) return refreshStoredData(event);
+        if (sourceCollection.controlsActive) {
+            try { sourceCollection.authorize("/api/collection/now", {}, api.accessState()); }
+            catch (error) { collectionUnavailable(error.message, error.reason, publication); return false; }
         }
         const initiatingControl = document.activeElement;
         const initiatingNavigation = workspaceState.navigationGeneration, initiatingIntent = workspaceState.readingIntent;
-        const nativePersistence = historyStatus.persistence(microsoft ? nativeCollectionStatus(collection) : collection);
-        const checkSource = Boolean(nativePersistence) || collection?.config?.approved === true;
-        let intent = null;
-        if (nativePersistence) {
-            const control = historyStatus.native(collection);
-            if (!nativePersistence.actions.includes("collect-now")
-                || !microsoft && (!control?.enabled || !control.retained || !control.connected)) {
-                announce(historyStatus.persistenceReason(collection) || "Microsoft collection is unavailable.", "stale");
-                return false;
-            }
-            const owner = api.controlToken();
-            if (!owner || typeof owner.then === "function" || api.isControlCurrent(owner) !== true) {
-                announce("The current panel cannot own this Microsoft collection operation.", "stale");
-                return false;
-            }
-            intent = branch?.intent ?? { operationId: crypto.randomUUID(), deadline, owner };
-            if (microsoft) {
-                try { sourceCollection.authorize("/api/collection/microsoft/now",
-                    { operationId: intent.operationId, deadline: intent.deadline, ...(expectedBasis ? { expectedBasis } : {}) }, api.accessState()); }
-                catch (error) {
-                    if (branch) { branch.state = "skipped"; branch.reason = "status or access changed"; }
-                    collectionUnavailable(error.message, error.reason, publication); return false;
-                }
-            }
-        } else if (nativeCollectIntent?.confirmed) {
-            nativeCollectIntent = null;
-            fresh.retireNativeResult();
-        }
-        const token = fresh.begin({ checkSource, nativeOperationId: intent?.operationId });
+        const checkSource = collection?.config?.approved === true;
+        const token = fresh.begin({ checkSource });
         if (token === null) return null;
-        if (intent) nativeCollectIntent = intent;
         recollectionNoticeVisible = false;
         const sourceIdentity = { configVersion: collection?.configVersion, revision: collection?.revision, lastCheckId: collection?.lastCheck?.id };
         collectionBusy = true;
@@ -10939,37 +9630,15 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 sourcePending = true;
             } catch {
                 fresh.blockSource("This tab cannot preserve source-check recovery state. No source check was sent; Refresh and Retry remain read-only.");
-                if (branch) { branch.state = "skipped"; branch.reason = "recovery storage unavailable"; }
                 return false;
             }
-            const prefix = microsoft ? "/api/collection/microsoft" : "/api/collection";
-            if (branch && !refreshGestureCurrent(branch.gesture)) { branch.state = "skipped"; branch.reason = "access changed"; return false; }
-            if (branch) branch.dispatched = true;
-            let result = await api(prefix + "/now", { ...(intent ? { operationId: intent.operationId,
-                ...(microsoft ? { deadline: intent.deadline } : {}) } : {}), ...(expectedBasis ? { expectedBasis } : {}) });
+            const result = await api("/api/collection/now", {});
             if (!api.isCurrent(publication)) return false;
-            if (intent) {
-                if (intent !== nativeCollectIntent || !nativeIntentCurrent(intent)) throw new Error("The original panel owner changed. This Microsoft operation remains unconfirmed.");
-                if (result.nativePersistenceReceipt) {
-                    const receipt = historyStatus.nativeReceipt(result.nativePersistenceReceipt);
-                    if (receipt.operationId !== intent.operationId) throw new Error("The runtime returned a different Microsoft operation receipt.");
-                }
-                result = await api(prefix + "/status", { operationId: intent.operationId });
-                if (!api.isCurrent(publication)) return false;
-                if (intent !== nativeCollectIntent || !nativeIntentCurrent(intent)) throw new Error("The original panel owner changed. This Microsoft operation remains unconfirmed.");
-                const committed = receiveNativeReceipt(result, intent);
-                if (sourceCollection.active && committed) await qualifyNativeReadback(intent);
-                if (!sourceCollection.controlsActive) renderCollection(result, publication);
-                renderFreshActivity();
-                if (!committed) return false;
-            } else {
-                if (!fresh.collected(token, result.check)) return false;
-                clearSourceCheckMarker();
-            }
+            if (!fresh.collected(token, result.check)) return false;
+            clearSourceCheckMarker();
             const status = sourceCollection.controlsActive ? await readCollectionStatus() : result;
             renderCollection(status, publication);
             renderFreshActivity();
-            if (branch) return result;
             if ($("overlay").open || reportJourney?.isReviewOpen() || collectionSettings?.hasDraft()) {
                 fresh.defer();
                 showDeferredDataNotice(true);
@@ -10978,12 +9647,6 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             return { ...result, checkMessage: fresh.snapshot().message };
         } catch (error) {
             if (!api.isCurrent(publication)) return false;
-            if (branch && ["NATIVE_RETENTION_EXPECTED_BASIS_CHANGED", "COLLECTION_EXPECTED_BASIS_CHANGED"].includes(error.reason)) {
-                branch.state = "skipped"; branch.reason = "settings or access changed"; branch.dispatched = false;
-                branch.flow = fresh = createFreshActivity({ nativeStatus: receiptStatus });
-                if (nativeCollectIntent === branch.intent) nativeCollectIntent = null;
-                return false;
-            }
             if (sourceCollection.controlsActive) collectionUnavailable(error.message, error.reason, publication);
             // A generic 422 can follow dispatch; only a specific pre-read source code settles it.
             const failed = fresh.fail(token, error.message, { rejected: error.code === "request_rejected" && error.status !== 422, reason: error.reason, ...sourceIdentity });
@@ -10992,8 +9655,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         } finally {
             if (api.isCurrent(publication)) {
             collectionBusy = false;
-            collectionSettings?.setChecking(refreshWorking(), publication);
-            sourceSettings?.setChecking(refreshWorking());
+            collectionSettings?.setChecking(false, publication);
+            sourceSettings?.setChecking(false);
             renderFreshActivity();
             if ([$("checkActivity"), $("analyzeRefresh")].includes(initiatingControl) && workspaceState.navigationGeneration === initiatingNavigation && workspaceState.readingIntent === initiatingIntent
                 && document.activeElement === document.body) {
@@ -11009,28 +9672,6 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     function renderCollection(status, publication) {
         if (clearingAccess || !api.isCurrent(publication)) return;
         acceptSourceCollection(status);
-        const nativeStatus = nativeCollectionStatus(status), previousNative = nativeCollectionStatus(collection);
-        const nativeControl = historyStatus.native(status);
-        const nativePersistence = historyStatus.persistence(nativeStatus);
-        const nativeUnavailable = historyStatus.nativeUnavailable(nativeStatus);
-        if (nativeUnavailable) {
-            const observed = api.accessState().state;
-            if (!historyStatus.nativeUnavailableCurrent(nativeStatus, observed)) {
-                throw new Error("Microsoft account setup status does not match current WIRE access.");
-            }
-            if (!historyStatus.nativeUnavailableCurrent(nativeStatus, observed, previousNative)) return;
-        }
-        if (nativePersistence) {
-            const access = api.accessState();
-            if (!api.isCurrent(publication)) return;
-            if (access.state?.generation !== nativePersistence.generation) {
-                throw new Error("Microsoft collection status does not match current WIRE access.");
-            }
-            const previous = historyStatus.persistence(previousNative);
-            if (previous?.accountRef === nativePersistence.accountRef && previous.generation === nativePersistence.generation
-                && previous.revision > nativePersistence.revision) return;
-        }
-        if (nativeControl && historyStatus.native(collection)?.revision > nativeControl.revision) return;
         if (collection && status.configVersion !== undefined && collection.configVersion !== undefined && status.configVersion !== collection.configVersion) {
             invalidatePreview();
             invalidateDialog("Collection settings changed. Prepare a fresh report preview; source approval is not disclosure review.");
@@ -11045,10 +9686,6 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         if (newProfileSource) void accountProfile?.receiveSourceChange();
         collectionReadError = "";
         collectionReadReason = "";
-        if (!sourceCollection.active && nativePersistence && workspaceState.evidence && !historyStatus.nativeReadbackCurrent(workspaceState.evidence, nativeStatus)) {
-            connectionNeedsSnapshot = true;
-            if (nativeCollectIntent?.confirmed && nativeIntentCurrent()) fresh.nativeApplied(workspaceState.evidence, nativeStatus);
-        }
         if (Array.isArray(status.historyIssues)) issuesStatus = status;
         // Keep counts, source coverage and rows on the same detailed response while it is visible.
         const detail = workspaceState.route.view === "collection-status" && issuesStatus ? issuesStatus : status;
@@ -11059,9 +9696,9 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const statusAction = $("collectionStatusAction");
         statusAction.hidden = !view.action;
         if (view.action) { setText(statusAction, view.action.label); statusAction.href = view.action.href; }
-        $("collectionSourceLink").hidden = Boolean(nativeControl) || view.action?.href === "/settings?section=connection&setting=source";
-        $("collectionHistoryLink").hidden = Boolean(nativeControl);
-        for (const id of ["collectionTimes", "collectionCoverageCounts", "collectionIssues", "collectionSetup"]) $(id).hidden = Boolean(nativeControl);
+        $("collectionSourceLink").hidden = view.action?.href === "/settings?section=connection&setting=source";
+        $("collectionHistoryLink").hidden = false;
+        for (const id of ["collectionTimes", "collectionCoverageCounts", "collectionIssues", "collectionSetup"]) $(id).hidden = false;
         setText($("collectionChecked"), status.lastCheckedAt ? `Last checked ${freshness(status.lastCheckedAt)}` : "Not checked yet");
         setText($("collectionNewActivity"), status.lastNewDataAt ? `Last new evidence ${freshness(status.lastNewDataAt)}` : "No new evidence collected yet");
         ux.tooltip($("collectionChecked"), status.lastCheckedAt ? `Last local check: ${timestamp(status.lastCheckedAt)}` : "");
@@ -11095,17 +9732,11 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             : "History coverage is not available until a check completes.");
         setText($("collectionCoveragePending"), c?.pending
             ? `${count(c.pending)} ${c.pending === 1 ? "chat is" : "chats are"} awaiting or still importing history; some may already be readable.` : "");
-        $("collectionCoveragePending").hidden = Boolean(nativeControl) || !c?.pending;
+        $("collectionCoveragePending").hidden = !c?.pending;
         if (collectionSettings.receive(status, publication)) {
             syncReaderChatCheck?.();
         }
         if (sourceCollection.controlsActive) sourceSettings?.receive(status.sourceAware, publication);
-        if (sourceCollection.active) {
-            const native = workspaceState.evidence?.nativeRead;
-            const counts = native?.aggregates;
-            sourceSettings?.receiveSavedActivity((savedMicrosoftSummary(native) + (counts
-                ? ` ${count(counts.conversations)} ${counts.conversations === 1 ? "conversation" : "conversations"} / ${count(counts.calls)} ${counts.calls === 1 ? "tool call" : "tool calls"}.` : "")).trim(), publication);
-        }
         if (!api.isCurrent(publication)) return;
         renderSettingsSearch();
         renderCollectionNotice();
@@ -11118,14 +9749,6 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             ...(failure.causeCodes?.length ? [["Underlying error codes", failure.causeCodes.join(", ")]] : []),
             ...(failure.nextCompletedAt ? [["Next completed check", timestamp(failure.nextCompletedAt)]] : []),
         ], { inlineHelp: false }));
-        const savedCounts = workspaceState.evidence?.nativeRead?.aggregates;
-        if (sourceCollection.active && savedCounts) {
-            diagnostics.append(el("h3", "", "Saved Microsoft observations"),
-                el("p", "", savedMicrosoftSummary(workspaceState.evidence.nativeRead)),
-                facts([["Saved observations", count(savedCounts.variants)], ["Message observations", count(savedCounts.messages)],
-                    ["Message parts", count(savedCounts.parts)], ["Task-state observations", count(savedCounts.taskStates)]], { inlineHelp: false }),
-                el("p", "", "Observations may include repeated or partial messages. They are not a count of complete replies."));
-        }
         if (inventory && c) {
             diagnostics.append(el("h3", "", "Source inventory"), facts([
                 ["Copilot chats listed by the source", count(inventory.sessions)],
@@ -11164,30 +9787,21 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         let pollGeneration = collectionPollGeneration;
         const current = () => readGeneration === collectionReadGeneration && pollGeneration === collectionPollGeneration;
         try {
-            if (appUpdate?.locked() || collectionBusy || refreshWorking()) return;
+            if (appUpdate?.locked() || collectionBusy) return;
             if (exportWriting ? !Number.isSafeInteger(draft.contextRevision()) : !ensureCurrentTime()) return;
             // A visibility-triggered read can overtake a pending poll without changing evidence revision.
             pollGeneration = ++collectionPollGeneration;
             const status = await readCollectionStatus({}, current);
-            if (appUpdate?.locked() || !api.isCurrent(publication) || !current() || collectionBusy || refreshWorking()) return;
-            observeNativeReaderStatus(status);
+            if (appUpdate?.locked() || !api.isCurrent(publication) || !current() || collectionBusy) return;
             updateRequestReportActions();
             savedArtifactUI?.observeEligibility(status.revision);
             savedInspector?.refreshEligibility?.(status.revision);
-            const native = status.sourceAware?.microsoft?.status;
-            const original = workspaceState.evidence.nativeRead?.readback?.current;
-            const preserveNativeSource = Boolean((activePreview || reportJourney?.isReviewOpen()) && original && native?.configured
-                && native.accountRef === workspaceState.evidence.collection?.sourceAware?.microsoft?.status?.accountRef
-                && native.generation === original.generation
-                && native.configuration?.configurationRevision === original.configurationRevision
-                && native.configuration?.privacyRevision === original.privacyRevision
-                && status.deletionVersion === workspaceState.evidence.deletionVersion);
             const github = status.sourceAware?.github?.status ?? status;
             const originalGithub = workspaceState.evidence.collection?.sourceAware?.github?.status ?? workspaceState.evidence.collection;
             const preserveCollectedSource = Boolean((activePreview?.collectedSourceFrozen || reportJourney?.snapshot().phase === "scanning")
                 && github.config?.approved === true && JSON.stringify(github.config) === JSON.stringify(originalGithub?.config)
                 && status.assessment?.basis && status.deletionVersion === workspaceState.evidence.deletionVersion);
-            if (draft.observeContext(status, { writing: exportWriting, preserveNativeSource, preserveCollectedSource })) {
+            if (draft.observeContext(status, { writing: exportWriting, preserveCollectedSource })) {
                 scrubContextPreview();
                 if (!exportWriting) invalidatePreview("Recorded context changed or became unavailable. Prepare a new preview; ordinary prompt edits are kept.");
             }
@@ -11246,28 +9860,19 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const publication = api.publicationToken();
         if (!publication) throw new Error("Current WIRE access is required before changing collection.");
         if (sourceCollection.controlsActive) sourceCollection.authorize(endpoint, input, api.accessState());
-        const nativePrefix = sourceCollection.active ? "/api/collection/microsoft" : "/api/collection";
-        const nativeChange = endpoint === nativePrefix + "/enabled" && Object.hasOwn(input, "expectedNativeRevision");
-        const nativeConfigurationChange = endpoint === nativePrefix + "/configure" && input.schemaVersion === (sourceCollection.active ? 2 : 1)
-            && ["enable", "save"].includes(input.intent);
         if (endpoint === "/api/collection/now") return checkActivity();
         if (collectionBusy) throw new Error("A collection change is already in progress. It has not been repeated.");
         collectionBusy = true;
         collectionReadGeneration++;
         collectionSettings?.setChecking(true, publication);
         sourceSettings?.setChecking(true);
-        setText($("collectionStatus"), nativeConfigurationChange ? "Saving Microsoft collection settings..."
-            : nativeChange ? "Updating Microsoft reads..." : "Updating local collection...");
+        setText($("collectionStatus"), "Updating local collection...");
         try {
             const result = await api(endpoint, input);
             if (!api.isCurrent(publication)) throw Object.assign(new Error("Access changed after this collection action was sent. Its outcome remains unknown."),
                 { code: "request_outcome_unknown", outcome: "unknown" });
-            if (nativeChange && historyStatus.native(result)?.enabled !== input.enabled) {
-                throw new Error("The Microsoft read change was not confirmed. Read the current connection before trying again.");
-            }
             const status = sourceCollection.controlsActive ? await readCollectionStatus() : result;
             renderCollection(status, publication);
-            if (nativeChange && !historyStatus.persistence(result)) return result;
             if (!$("overlay").open && !reportJourney?.isReviewOpen()) await load({ background: true });
             else if (connectionNeedsSnapshot || collection.revision !== workspaceState.evidence?.revision) showDeferredDataNotice(true);
             return result;
@@ -11410,11 +10015,6 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const dates = time.preset(reportDates.range, viewerTime.timeZone);
         if (dates) reportDates = { range: reportDates.range, ...dates };
         if (!reportBaseExplicit) reportScope = "all";
-        const bounded = usesBoundedReportView();
-        if (bounded && preset !== "all") {
-            announce("Microsoft conversation reports use All activity. Choose an interaction-only scope for this focus.", "stale");
-            return;
-        }
         reportPreset = preset;
         const tokenReport = preset === "tokens";
         const usageOptions = { tokens: true, rows: false, ...draft.options().usageOptions };
@@ -11425,11 +10025,11 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         draft.change({
             saveMode: "local", title: namedReport?.name || (tokenReport ? "Token usage" : undefined), overrides: [], manualTerms: [],
             reportNotes: [], recordedContext: false, resultText: preset === "errors", resultTextKind: "errors",
-            reportFocus: bounded ? undefined : { version: 1, preset: tokenReport ? "all" : preset, outcome: ["errors", "completed"].includes(preset) ? preset : "all", services: [] },
+            reportFocus: { version: 1, preset: tokenReport ? "all" : preset, outcome: ["errors", "completed"].includes(preset) ? preset : "all", services: [] },
             usageOptions,
         });
         draft.synchronizeTime(viewerTime, effectiveReportDates());
-        acceptNativeReportScope(); updateSelection();
+        updateSelection();
         if ($("exportBtn").disabled) {
             const reason = reportJourney.reason(2) || reportJourney.snapshot().prepareIssue || "No readable interactions match this report. Change its activity or dates.";
             announce(reason, "stale");
@@ -11460,7 +10060,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         reportExperience?.sync();
     }
     async function changeReportDates(dates) {
-        if (exportWriting || reportJourney.snapshot().saveUnconfirmed || periodReport || usesBoundedReportView(reportBaseExplicit ? reportScope : "all")) return;
+        if (exportWriting || reportJourney.snapshot().saveUnconfirmed || periodReport) return;
         if (!allowEdit()) return;
         const prepared = reportJourney.snapshot().step === 3;
         invalidatePreview(undefined, { preserveFileView: true });
@@ -11473,7 +10073,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     async function previewExport({ contentOnly = false, focus = !contentOnly } = {}) {
         const publication = api.publicationToken();
         if (!publication || clearingAccess) return;
-        const blocked = nativeReportBlock() || hiddenReportBlock();
+        const blocked = reportScopeBlock() || hiddenReportBlock();
         if (blocked) {
             updateSelection();
             const issue = [$("reportPrepareIssue"), $("reportReviewBody")?.querySelector(".rebuild-preview")].find(node => node?.checkVisibility());
@@ -11485,8 +10085,6 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         }
         if (exportWriting || reportJourney?.snapshot().phase === "scanning" || !ensureCurrentTime() || workspaceState.loading || workspaceState.stale || $("exportBtn").disabled) return;
         let selection = reportSelection().selection(workspaceState.evidence.revision);
-        const nativeRequest = usesBoundedReportView() ? draft.nativeView(reportNativeView(), workspaceState.evidence.revision, reportNativeIntent()).request : null;
-        if (usesBoundedReportView() && !nativeRequest) { updateSelection(); return; }
         const rebuilding = contentOnly && reportRebuildFrom;
         if (workspaceState.route.view === "reports" && workspaceState.route.task !== "create") {
             const moved = await navigate(routeFor("reports", { task: "create", inspect: undefined }), false, { keepFocus: true });
@@ -11497,7 +10095,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             invalidatePreview(undefined, { preserveFileView: true });
             saveAfterMask = pendingMaskSave;
         }
-        draft.change({ saveMode: "local", ...(!periodReport && !nativeRequest && !draft.options().reportFocus ? {
+        draft.change({ saveMode: "local", ...(!periodReport && !draft.options().reportFocus ? {
             reportFocus: { version: 1, preset: "custom", outcome: "all", services: [] }, resultTextKind: "errors",
         } : {}) });
         clearPreviewPayload?.();
@@ -11507,15 +10105,14 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         reportPreparationOwner = preparationOwner;
         reportPreparing = true;
         const operation = draft.token();
-        const publicationContext = nativePublicationContext(), previewStartedAt = performance.now();
         const progress = el("p", "", "Scanning selected evidence locally. No files are being written.");
         progress.setAttribute("role", "status");
         ux.pending(progress, true);
         body.append(progress);
         try {
-            const refused = nativeReportBlock() || hiddenReportBlock();
+            const refused = reportScopeBlock() || hiddenReportBlock();
             if (refused) { body.replaceChildren(); reportJourney.failed(refused); return; }
-            const reportView = !rebuilding && !periodReport && !nativeRequest && reportScope === "current" && draft.options().reportFocus ? {
+            const reportView = !rebuilding && !periodReport && reportScope === "current" && draft.options().reportFocus ? {
                 analytics: workspaceState.scope,
                 withinServices: workspaceState.route.withinServices?.split(",").filter(Boolean) ?? [],
                 ...(search.trim() ? { withinScenarioIds: analysisSlice.legacyScenarioIds(workspaceState.evidence, search) } : {}),
@@ -11523,7 +10120,6 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             } : null;
             const preview = await api("/api/preview", { ...(rebuilding ? { rebuildFrom: rebuilding } : periodReport ? { periodComparison: periodReport.value,
                 ...(periodReport.semanticSelection ? { semanticSelection: periodReport.semanticSelection } : {}) } : { selection,
-                    ...(nativeRequest ? { nativeViewId: nativeRequest.nativeViewId } : {}),
                     ...(namedReport ? { namedDraft: { id: namedReport.id, revision: namedReport.revision } } : {}),
                     ...(reportView ? { reportView } : {}) }), options: draft.options() });
             if (!api.isCurrent(publication)) return;
@@ -11539,7 +10135,6 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             }
             activePreview = preview;
             reportRebuildFrom = null;
-            if (preview.snapshot?.nativeEvidence) nativePublication.preview(preview, publicationContext, previewStartedAt);
             renderPreview(body, preview, operation, { focus });
             if (saveAfterMask && preview.promptMode === "masked" && draft.current(operation)) {
                 saveAfterMask = false;
@@ -11547,10 +10142,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             }
         } catch (error) {
             if (!api.isCurrent(publication) || !draft.current(operation)) return;
-            if (nativeRequest) draft.rejectNativeView();
             body.replaceChildren();
             reportJourney.failed(error.message + " No files were written. Prepare a new preview.");
-            if (nativeRequest) updateSelection();
         } finally {
             if (reportPreparationOwner === preparationOwner) {
                 reportPreparing = false; reportPreparationOwner = null;
@@ -11570,9 +10163,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         if (document.activeElement !== $("reportTitle") && !draft.options().title?.trim()) $("reportTitle").value = preview.title ?? "";
         detailOwner = "preview:" + preview.previewId;
         body.replaceChildren();
-        body.dataset.recordedContext = String(Boolean(preview.snapshot?.recordedContext || preview.snapshot?.nativeEvidence || preview.snapshot?.resultText));
+        body.dataset.recordedContext = String(Boolean(preview.snapshot?.recordedContext || preview.snapshot?.resultText));
         const contextToken = draft.contextToken();
-        const nativeReport = Boolean(preview.snapshot?.nativeEvidence);
         const localSave = preview.localSaveRequest?.version === 1;
         const modeLabels = { none: "No prompts", masked: "Masked prompts", original: "Original prompts" };
         const mode = preview.promptMode || "none";
@@ -11585,7 +10177,6 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         }
         body.append(el("p", "report-privacy-note", mode === "original" ? "Original wording included; detected credentials removed." : mode === "none"
             ? preview.snapshot?.resultText ? "Prompt text is omitted. Chosen result text is included only as masked, reviewed copies."
-                : preview.snapshot?.nativeEvidence ? "Microsoft message and context text is omitted."
                 : "Local originals are excluded from saved files."
             : "Detected personal details are hidden. Check names and sensitive wording."));
         if (preview.snapshot?.recordedContext) {
@@ -11608,15 +10199,14 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 const warning = el("div", "notice stale rebuild-preview");
                 warning.setAttribute("role", "status");
                 const rebuild = button("Rebuild preview", previewExport);
-                rebuild.disabled = Boolean(nativeReportBlock());
-                warning.append(el("p", "", nativeReportBlock() || reportCopyRebuildMessage), rebuild);
+                rebuild.disabled = Boolean(reportScopeBlock());
+                warning.append(el("p", "", reportScopeBlock() || reportCopyRebuildMessage), rebuild);
                 body.prepend(warning);
             }
         };
-        const reviewCopies = [...(preview.promptReview ?? []), ...(preview.contextReview ?? []), ...(preview.nativeReview ?? []), ...(preview.resultReview ?? [])];
+        const reviewCopies = [...(preview.promptReview ?? []), ...(preview.contextReview ?? []), ...(preview.resultReview ?? [])];
         let shownCopy;
         clearPreviewPayload = () => {
-            clearTimeout(nativePreviewExpiryTimer); syncNativeSaveAvailability = null;
             clearPreparedReaders();
             erasePreparedNodes(body);
             if (shownCopy && !body.contains(shownCopy)) erasePreparedNodes(shownCopy);
@@ -11626,7 +10216,6 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             for (const record of preview?.records ?? []) for (const copy of record.prompts ?? []) copy.text = null;
             for (const copy of preview?.snapshot?.resultText?.copies ?? []) copy.text = null;
             for (const copy of preview?.snapshot?.recordedContext?.entries ?? []) copy.text = null;
-            for (const copy of preview?.snapshot?.nativeEvidence?.disclosure?.copies ?? []) copy.text = null;
             for (const note of preview?.snapshot?.reportNotes?.entries ?? []) note.text = "";
             for (const key of Object.keys(preview?.files ?? {})) delete preview.files[key];
             for (const key of Object.keys(preview?.snapshot ?? {})) delete preview.snapshot[key];
@@ -11637,8 +10226,6 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         if (reviewCopies.length) {
             const comparisons = el("section", "prompt-comparisons");
             comparisons.setAttribute("aria-label", "Text in your report");
-            if (preview.nativeReview?.length) comparisons.append(el("p", "context-help-note",
-                "Saved Microsoft text may be incomplete. Replies are not verified as final."));
             const incomplete = reviewCopies.filter(prompt => (prompt.availability
                 ? !["recorded", "recorded-empty"].includes(prompt.availability) : prompt.status !== "full") || prompt.original === null).length;
             if (incomplete) {
@@ -11652,10 +10239,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             pagedList(copies, reviewCopies, { key: copiesKey, size: 1, noun: "report copies", renderItem: prompt => {
                 if (shownCopy) erasePreparedNodes(shownCopy);
                 detailOwner = "preview:" + preview.previewId + ":" + prompt.key;
-                const nativeCopy = typeof prompt.key === "string" && prompt.key.startsWith("native-copy-");
                 const resultCopy = typeof prompt.key === "string" && prompt.key.startsWith("result-copy-");
                 const displayLabel = resultCopy ? `${prompt.label}${prompt.entryIndex !== null ? ` / returned API entry ${prompt.entryIndex + 1}` : ""} / masked retained result text`
-                    : nativeCopy ? (`Microsoft ${prompt.purpose === "prompt" ? "user message" : "recorded context"} / ${prompt.author === "unknown" ? "author unknown" : prompt.author} / ${(prompt.kind === "native-message" ? prompt.representationKind || "message" : prompt.kind).replaceAll("-", " ").replaceAll("_", " ")}`)
                     : prompt.kind === "response" ? "Recorded reply (context; finality unverified)"
                     : prompt.kind === "origin" ? textAccess.caption(prompt) : prompt.kind === "tool" ? `Recorded tool argument (${prompt.label})` : `${prompt.label} / ${textAccess.caption(prompt)}`;
                 const item = el("article", "prompt-comparison");
@@ -11680,10 +10265,10 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 if (prompt.original === null) original.append(el("p", "", "Original text is unavailable."));
                 else {
                     original.append(readableCopy("Retained on this device; report edits do not change it.", el("pre", "", prompt.original)));
-                    if (!nativeCopy && prompt.status !== "full") original.append(el("p", "muted", "Only part of the original was recorded. Missing text is not reconstructed."));
+                    if (prompt.status !== "full") original.append(el("p", "muted", "Only part of the original was recorded. Missing text is not reconstructed."));
                 }
                 const rendered = el("pre");
-                if (prompt.text === null) copy.append(el("p", "", prompt.omitted ? nativeCopy || resultCopy ? "No text included in this copy." : prompt.kind === "response" ? "No reply text included." : "No prompt text included." : "Source text unavailable; not reconstructed."));
+                if (prompt.text === null) copy.append(el("p", "", prompt.omitted ? resultCopy ? "No text included in this copy." : prompt.kind === "response" ? "No reply text included." : "No prompt text included." : "Source text unavailable; not reconstructed."));
                 else {
                     for (const segment of prompt.segments) {
                         if (segment.category) {
@@ -11744,21 +10329,21 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const report = el("div", "report-document"), exactFiles = el("section", "report-file-inspection");
         function showExactFiles(value) {
             if (!api.isCurrent(publication)) return;
-            if ((value.snapshot?.recordedContext || value.snapshot?.nativeEvidence || value.snapshot?.resultText) && !draft.contextCurrent(contextToken)) return;
-            if (value.snapshot?.recordedContext || value.snapshot?.nativeEvidence || value.snapshot?.resultText) renderedContextBundles.add(value);
+            if ((value.snapshot?.recordedContext || value.snapshot?.resultText) && !draft.contextCurrent(contextToken)) return;
+            if (value.snapshot?.recordedContext || value.snapshot?.resultText) renderedContextBundles.add(value);
             const selection = preparedFileInspection?.selection() ?? readingSelection?.file;
             preparedFileInspection?.dispose();
             preparedFileInspection = mountFileInspection(exactFiles, value.files, {
                 id: "preparedReportFile", selection, hideRail: localSave, brandVersion: value.snapshot?.presentation?.brandVersion,
                 isCurrent: () => api.isCurrent(publication) && draft.current(operation) && activePreview?.previewId === value.previewId
-                    && (!(value.snapshot?.recordedContext || value.snapshot?.nativeEvidence || value.snapshot?.resultText) || draft.contextCurrent(contextToken)),
+                    && (!(value.snapshot?.recordedContext || value.snapshot?.resultText) || draft.contextCurrent(contextToken)),
             });
             preparedFileInspection.refresh();
         }
         function showFiles(value) {
             if (!api.isCurrent(publication)) return;
-            if ((value.snapshot?.recordedContext || value.snapshot?.nativeEvidence || value.snapshot?.resultText) && !draft.contextCurrent(contextToken)) return;
-            if (value.snapshot?.recordedContext || value.snapshot?.nativeEvidence || value.snapshot?.resultText) renderedContextBundles.add(value);
+            if ((value.snapshot?.recordedContext || value.snapshot?.resultText) && !draft.contextCurrent(contextToken)) return;
+            if (value.snapshot?.recordedContext || value.snapshot?.resultText) renderedContextBundles.add(value);
             report.replaceChildren();
             if (value.previewHtml) {
                 preparedReportReader?.dispose();
@@ -11838,13 +10423,11 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 const result = await api("/api/privacy-review", { previewId: activePreview.previewId, disclosureReviewed: true, timeContext: viewerTime });
                 if (!api.isCurrent(publication) || !ensureCurrentTime() || !draft.current(operation) || !reportJourney.isReviewOpen()) return;
                 if (result.privacy?.reviewerConfirmed !== true || result.privacy?.allSelectedFieldsScanned !== true) throw new Error("The review was not confirmed.");
-                const nativeReady = !nativeReport || nativePublication.review(result, nativePublicationContext());
                 activePreview = result;
                 showExactFiles(result);
                 review.textContent = "Disclosure reviewed";
-                feedback.textContent = !nativeReady ? "Disclosure reviewed. " + nativePublication.reason()
-                    : "Reviewed. Not saved yet.";
-                confirm.disabled = !nativeReady;
+                feedback.textContent = "Reviewed. Not saved yet.";
+                confirm.disabled = false;
                 reportJourney.reviewed();
             } catch (error) {
                 if (!api.isCurrent(publication) || !draft.current(operation) || !review.isConnected) return;
@@ -11873,10 +10456,6 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 }
                 keepChatDetailsConfirmed = true;
             }
-            if (nativeReport) syncNativeSaveAvailability?.();
-            if (nativeReport && !nativePublication.canSave(nativePublicationContext())) {
-                syncNativeSaveAvailability?.(); return;
-            }
             if (!api.isCurrent(publication) || exportWriting || workspaceState.loading || workspaceState.stale || !ensureCurrentTime() || !draft.current(operation)
                 || !localSave && activePreview?.privacy?.reviewerConfirmed !== true || !reportJourney.isReviewOpen()) return;
             confirm.disabled = true;
@@ -11887,10 +10466,6 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             try {
                 const identity = await reportJourney.prepareSaveIdentity(activePreview);
                 if (!identity || !api.isCurrent(publication)) return;
-                if (nativeReport) syncNativeSaveAvailability?.();
-                if (nativeReport && !nativePublication.canSave(nativePublicationContext())) {
-                    syncNativeSaveAvailability?.(); return;
-                }
                 if (reportJourney.writing(true) === false) return;
                 exportWriting = true; dispatched = true; pendingSaveOwner = saving;
                 $("clearPreviewSelection").disabled = true;
@@ -11962,31 +10537,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const controls = el("div", "dialog-actions");
         if (!localSave) controls.append(review);
         controls.append(confirm);
-        const saveAvailability = el("p", "muted");
-        saveAvailability.hidden = true;
-        approval.append(feedback, saveAvailability);
-        if (nativeReport) {
-            syncNativeSaveAvailability = () => {
-                if (!api.isCurrent(publication) || !confirm.isConnected || preview === null) return;
-                if (!exportWriting && nativePublication.expired()) {
-                    draft.rejectNativeView();
-                    invalidatePreview("This report preview expired. Read current activity, then prepare and review a new copy. Your draft choices and edits are kept.");
-                    updateSelection();
-                    return;
-                }
-                const ready = nativePublication.canSave(nativePublicationContext());
-                confirm.disabled = !ready || exportWriting || workspaceState.loading || workspaceState.stale || !draft.current(operation)
-                    || !localSave && activePreview?.privacy?.reviewerConfirmed !== true;
-                if (!exportWriting) {
-                    const issue = nativePublication.reason();
-                    setText(saveAvailability, issue);
-                    saveAvailability.hidden = !issue;
-                }
-            };
-            const deadline = nativePublication.deadline();
-            if (deadline !== null) nativePreviewExpiryTimer = setTimeout(() => syncNativeSaveAvailability?.(),
-                Math.max(0, Math.ceil(deadline - performance.now())));
-        }
+        approval.append(feedback);
         body.append(controls);
         if (localSave) {
             const viewBar = el("div", "report-reading-toolbar"), label = el("label", "", "Viewing"), view = el("select");
@@ -12151,11 +10702,10 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     });
     $("resetView").addEventListener("click", resetView);
     document.querySelectorAll("[data-chart]").forEach((node) => node.addEventListener("click", () => go("home", {
-        chart: node.dataset.chart, nativeGroup: undefined, request: undefined }, true)));
+        chart: node.dataset.chart, request: undefined }, true)));
     for (const [id, key] of Object.entries({ layerFilter: "layer", sourceFilter: "source", toolFilter: "tool", serviceAssociationFilter: "services", serviceFilter: "service", projectFilter: "project", chatFilter: "session", scopeFilter: "scope" })) $(id).addEventListener("change", () => {
         if (restoring) return;
         refineScope({ [key]: $(id).value === "all" && key !== "scope" ? undefined : $(id).value,
-            ...(key === "layer" ? { nativeGroup: undefined } : {}),
             ...(key === "layer" && $(id).value !== "tool" && workspaceState.route.service === "Discovery" ? { service: undefined } : {}),
             ...(key === "services" ? { includeMissingService: $(id).value !== "all" ? true : undefined, withinServices: undefined } : {}) });
     });
@@ -12416,7 +10966,6 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         reportDates = reportScope === "current" ? dateSelection() : { range: "capture" };
         draft.synchronizeTime(viewerTime, reportDates);
         reportEntry = null;
-        acceptNativeReportScope();
         invalidatePreview(); renderReports();
     }));
     $("reportPromptAuthorFilter").addEventListener("change", () => {
@@ -12554,7 +11103,6 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     window.addEventListener("focus", () => {
         if (!exportWriting) ensureCurrentTime();
         void accountProfile?.refresh();
-        void microsoftProfile?.refresh();
     });
     window.addEventListener("languagechange", () => { if (!exportWriting) ensureCurrentTime(); });
     document.addEventListener("visibilitychange", handleVisibilityChange);
@@ -12681,7 +11229,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             if (!recipient) { announce("Allow a new tab to open this draft without replacing your unfinished report.", "stale"); return; }
             const snapshot = workspaceState.evidence;
             const value = { namedDraft: ref, fields: {}, search: "", analysisQuery: null, revision: snapshot.revision,
-                nativeRevision: snapshot.nativeRead?.revision, sourceVersion: snapshot.collection?.configVersion,
+                sourceVersion: snapshot.collection?.configVersion,
                 deletionVersion: snapshot.deletionVersion, timeContext: structuredClone(workspaceState.scope.timeContext) };
             privateNavigations.set(recipient, { publication, recipient, target, value, expiresAt: performance.now() + privateNavigationLifetimeMs,
                 timer: setTimeout(() => forgetPrivateNavigation(recipient), privateNavigationLifetimeMs) });
@@ -12737,7 +11285,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         selectNamed: selectNamedReport, deleteNamed: deleteNamedReport,
         read: () => ({
             draftCatalog: namedDrafts.read(), namedReport,
-            dates: effectiveReportDates(), nativeScope: usesBoundedReportView(reportBaseExplicit ? reportScope : "all"),
+            dates: effectiveReportDates(),
             timeContext: viewerTime, options: draft.options(),
             resumePreset: (activePreview && reportJourney.snapshot().hasPreview || reportRebuildFrom) ? reportPreset : null,
             explicitScope: reportBaseExplicit, scopeIssue: reportJourney.reason(2),
@@ -12757,7 +11305,6 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         openDeskActivity: () => {
             if (reportSelectionBlock() || reportBaseExplicit || reportScope === "all") return;
             reportScope = "all";
-            acceptNativeReportScope();
             renderReports();
         },
         changeFocus: patch => {
@@ -12820,11 +11367,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             return select.id === "chatFilter" && workspaceState.scope?.layer === "http" ? "Find a recorder source" : optionFinders[select.id];
         },
         matchesOption: (query, label) => localSearch.matches(query, [label]),
-        pagingFor: nativeInventoryPaging,
         onClose: select => {
             savedReportView?.updateViewingChoices?.(select);
-            boundedNative.cancelInventory(nativeFilterDimensions[select.id]);
-            queueMicrotask(refreshInventoryControls);
         },
         decorateOption: (node, { id, value, label }) => {
             if (id === "wireSearchScope") {
@@ -12933,9 +11477,9 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         "recollectionUpdateStatus", "newDataNotice",
     ];
     function accessOwners() {
-        return [...(frontendActivity ? [frontendActivity] : []), firstConnection, liveSearchUI, chartReferenceUI, periodComparisonUI, trendsUI, analyzeControls, percentages, nativeActivity, boundedNative, assessmentUI,
+        return [...(frontendActivity ? [frontendActivity] : []), firstConnection, liveSearchUI, chartReferenceUI, periodComparisonUI, trendsUI, analyzeControls, percentages, assessmentUI,
             draft, reportJourney, reportExperience, reportSaveWarning, deletionUI, recollectionUI, savedArtifactUI, collectionSettings, sourceSettings, recorderUI,
-            ...(accountProfile ? [accountProfile] : []), ...(microsoftProfile ? [microsoftProfile] : []), ...(accountUI ? [accountUI] : [])];
+            ...(accountProfile ? [accountProfile] : []), ...(accountUI ? [accountUI] : [])];
     }
     function withdrawPrivateContent() {
         appUpdate?.beforeOwnerRetirement();
@@ -12958,9 +11502,6 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         initialReportChoices = { ...initialReportChoices, range: "7" };
         reportDates = { range: "7", ...time.preset("7", viewerTime.timeZone) };
         reportPickerEvents?.abort(); reportPickerEvents = null;
-        nativePublication.withdraw(); clearTimeout(nativePreviewExpiryTimer); syncNativeSaveAvailability = null;
-        nativeAnalysisState = null; nativeAnalysisRender++;
-        pendingInventoryUpdates.clear();
         sourceCollection.withdraw();
         workspaceState.retire(); collectionReadGeneration++;
         clearTimeout(pollTimer);
@@ -13052,12 +11593,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         search = ""; searchReturnMarker = null;
         refreshReadFailure = deferredReviewIdentity = null;
         deferredDataNotice = false;
-        withdrawRefreshGesture();
-        fresh = createFreshActivity({ sourceUnknown: sourcePending, sourceWarning: sourceStorageWarning, nativeStatus: receiptStatus });
-        if (nativeCollectIntent?.confirmed) nativeCollectIntent = null;
-        else if (nativeCollectIntent) {
-            fresh.restoreNative(nativeCollectIntent.operationId);
-        }
+        fresh.withdrawAccess();
+        fresh = createFreshActivity({ sourceUnknown: sourcePending, sourceWarning: sourceStorageWarning });
         for (const select of privateSelects) {
             select.replaceChildren();
             delete select.dataset.optionsSignature; delete select.dataset.pendingValue;
@@ -13124,14 +11661,13 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             if (node.dataset.nav === active) node.setAttribute("aria-current", "page");
             else node.removeAttribute("aria-current");
         }
-        const connectionFeedback = accountUI?.unavailableConnectionFeedback() || "";
         const awaitingUpdate = value.reason === "connection-unavailable" && value.state?.wire !== "signed-out" && appUpdate?.locked();
         if (awaitingUpdate) appUpdate.reconnecting();
         $("message").textContent = value.state?.wire === "signed-out"
             ? "WIRE is signed out. Collection is stopped and saved activity is hidden. Use WIRE account to sign in."
             : value.reason === "connection-unavailable"
-                ? [awaitingUpdate ? "Waiting for WIRE to reconnect." : "WIRE is not responding.", connectionFeedback, "Saved activity is hidden until access can be checked."].filter(Boolean).join(" ")
-                : [connectionFeedback, "Checking WIRE access before showing saved activity."].filter(Boolean).join(" ");
+                ? `${awaitingUpdate ? "Waiting for WIRE to reconnect." : "WIRE is not responding."} Saved activity is hidden until access can be checked.`
+                : "Checking WIRE access before showing saved activity.";
         $("message").hidden = false;
         $("message").setAttribute("role", "status");
         const { evidenceView, wireSearchReturn, wirePrivateNavigation, wireAccess, ...safe } = history.state || {};
@@ -13184,36 +11720,18 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         $("workspace").hidden = false;
         return true;
     }
-    let connectedSettingsReady = false, firstConnectionReadPending = false;
     api.subscribeAccess(value => {
         appUpdate?.observeAccess(value, api.publicationToken());
-        const ready = sourceCollection.active && value.readable && value.state?.microsoft?.state === "connected"
-            && value.state.microsoft.actions.includes("microsoft-connect");
-        const firstConnectionReady = ready && !connectedSettingsReady;
-        connectedSettingsReady = ready;
-        if (!ready) firstConnectionReadPending = false;
-        else if (firstConnectionReady) firstConnectionReadPending = true;
         if (value.mode === "enforced" && !accountUI) {
             accountUI = assessmentFactories.mountAccountSettings({ api, ux, accountSlot: $("wireAccountEntry"),
-                connectionSlot: $("microsoftConnectionHost"), refreshProfile: () => accountProfile?.refresh(),
-                refreshMicrosoftProfile: () => microsoftProfile?.refresh(),
-                placeMicrosoftCollection: container => sourceSettings.placeInConnection(container),
-                onConnectionChange: () => {
-                    const current = api.accessState();
-                    if (!current.readable && current.reason !== "clearance-failed" && !$("accessShell").hidden) showAccessUnavailable(current);
-                } });
+                refreshProfile: () => accountProfile?.refresh() });
             accountProfile = assessmentFactories.createAccountProfile({
                 api, visible: () => !document.hidden && !pageInactive,
                 present: (github, token) => accountUI.receive({ github, lifecycle: null }, token),
             });
-            microsoftProfile = sourceCollection.copilotOnly ? null : assessmentFactories.createAccountProfile({
-                api, provider: "microsoft", visible: () => !document.hidden && !pageInactive,
-                present: (profile, token) => accountUI.receiveMicrosoft(profile, token),
-            });
         }
         if (!value.readable) {
             accountProfile?.withdrawAccess();
-            microsoftProfile?.withdrawAccess();
             const wasReadable = accessToken !== null;
             accessToken = null;
             const currentScope = wasReadable && history.state?.evidenceView?.viewScope
@@ -13236,23 +11754,11 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         }
         accountUI?.receiveAccess(value);
         void accountProfile?.receiveAccess();
-        void microsoftProfile?.receiveAccess();
         collectionSettings?.receiveAccess?.();
         sourceSettings?.receiveAccess();
         savedArtifactUI?.observeEligibility();
         const current = api.publicationToken();
-        if (accessToken === current) {
-            if (workspaceState.evidence && workspaceState.evidence.nativeRead?.reason !== "microsoft-account-not-configured") firstConnectionReadPending = false;
-            if (firstConnectionReadPending
-                && !pageInactive && !document.hidden && !exportWriting && !collectionBusy
-                && !collectionSettings?.isBusy() && !sourceSettings?.isBusy() && !collectionSettings?.hasDraft()
-                && !activePreview && !reportJourney?.isReviewOpen() && !$("overlay").open
-                && !deletionUI?.isOpen() && !recollectionUI?.isOpen()) {
-                firstConnectionReadPending = false;
-                void load({ background: Boolean(workspaceState.analytics) });
-            }
-            return;
-        }
+        if (accessToken === current) return;
         if (value.mode === "unbound" && accessToken) { accessToken = current; return; }
         accessToken = current;
         if (value.mode !== "unbound") {
@@ -13271,7 +11777,6 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         rememberRoute(workspaceState.route, true);
         const firstSettingsRead = !mounted, connectionSettings = showConnectionSettings(value);
         if (connectionSettings) clearMessage();
-        firstConnectionReadPending = false;
         load().then(ok => {
             if (!ok || !api.isCurrent(current)) return;
             if (workspaceState.route.view === "settings" && (firstSettingsRead || !connectionSettings)) revealSetting();
@@ -13300,8 +11805,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         if (collectionSettings?.isBusy() || sourceSettings?.isBusy() || collectionSettings?.hasUnconfirmedChange()
             || sourceSettings?.hasUnconfirmedChange() || accountUI?.hasUnfinishedChange() || savedArtifactUI?.hasUnfinishedChange()
             || recorderUI?.hasUnfinishedChange() || deletionUI?.hasUnfinishedChange() || reread?.busy || reread?.needsReceipt || reread?.hasReceipt
-            || nativeCollectIntent || sourcePending || githubRecoveryPending || refresh.sourceUnknown || refresh.sourceBlocked || artifactRefreshRequired || collection?.assessment?.pendingCleanup
-            || refreshWorking() || fresh.busy() || collectionBusy) {
+            || sourcePending || refresh.sourceUnknown || refresh.sourceBlocked || artifactRefreshRequired || collection?.assessment?.pendingCleanup
+            || fresh.busy() || collectionBusy) {
             return { kind: "operation", message: "Finish the current operation or check its original result before updating." };
         }
         if (workspaceState.dateDraft || document.querySelector("dialog[open]:not(#appUpdateFence),.select-popup:not([hidden])")) {

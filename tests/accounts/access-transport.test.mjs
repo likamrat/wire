@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createBoardTransport } from "../../lib/client-transport.mjs";
-import { SESSION_REASONS } from "../../lib/microsoft-session-state.mjs";
 
 const runtimeId = "00000000-0000-4000-8000-000000000001";
 const capability = "a".repeat(64);
@@ -154,63 +153,45 @@ test("only matching exact-record refusals with a qualified HTTP status establish
     }
 });
 
-test("source-aware collection activates only from an enforced bootstrap and matching watch", async t => {
-    const app = watched(t, undefined, { ...bootstrap, collectionMode: "source-aware" });
-    assert.equal(app.api.accessState().collectionMode, "source-aware");
+test("Copilot-only collection activates only from an enforced bootstrap and matching watch", async t => {
+    const app = watched(t, undefined, { ...bootstrap, collectionMode: "copilot-only" });
+    assert.equal(app.api.accessState().collectionMode, "copilot-only");
     assert.equal(app.api.publicationToken(), null);
-    await app.respond(seed({ retained: true, wire: "signed-in", collectionMode: "source-aware" }));
+    await app.respond(seed({ retained: true, wire: "signed-in", collectionMode: "copilot-only" }));
     assert.ok(app.api.publicationToken());
     assert.deepEqual(await app.api("/api/snapshot", {}), { private: "current" });
 });
 
-test("source-aware renewal cannot silently downgrade collection authority", async t => {
-    for (const nextRuntime of [runtimeId, "00000000-0000-4000-8000-000000000009"]) {
-        const app = watched(t, path => Promise.resolve(path === "/api/session"
-            ? Response.json({ capability: "b".repeat(64), runtimeId: nextRuntime,
-                accessBootstrap: { ...bootstrap, runtimeId: nextRuntime } })
-            : Response.json({ code: "session_expired" }, { status: 403 })),
-        { ...bootstrap, collectionMode: "source-aware" });
-        await app.respond(seed({ retained: true, wire: "signed-in", collectionMode: "source-aware" }));
-        await assert.rejects(app.api("/api/snapshot", {}), { reason: "wire_access_stale" });
-        assert.equal(app.api.accessState().collectionMode, "source-aware");
-        assert.equal(app.api.publicationToken(), null);
-        assert.equal(app.api.controlToken(), null);
-        app.api.suspendAccess();
-    }
-});
-
-test("source-aware marker loss or mutation withdraws the runtime instead of falling back", async t => {
-    for (const marker of [undefined, null, false, "native-only"]) {
-        const app = watched(t, undefined, { ...bootstrap, collectionMode: "source-aware" });
-        await app.respond(seed({ retained: true, wire: "signed-in", collectionMode: "source-aware" }));
+test("Copilot-only marker loss or mutation withdraws the runtime instead of falling back", async t => {
+    for (const marker of [undefined, null, false, "native-only", "source-aware"]) {
+        const app = watched(t, undefined, { ...bootstrap, collectionMode: "copilot-only" });
+        await app.respond(seed({ retained: true, wire: "signed-in", collectionMode: "copilot-only" }));
         const token = app.api.publicationToken();
         await app.respond(seed({ retained: true, wire: "signed-in", authorizationRevision: 1,
             ...(marker === undefined ? {} : { collectionMode: marker }) }));
         assert.equal(app.api.isCurrent(token), false);
-        assert.equal(app.api.accessState().collectionMode, "source-aware");
+        assert.equal(app.api.accessState().collectionMode, "copilot-only");
         await assert.rejects(app.api("/api/collection/configure", {}), { code: "request_rejected" });
         app.api.suspendAccess();
     }
-    for (const value of [{ ...unbound, collectionMode: "source-aware" }, { ...bootstrap, collectionMode: null }]) {
+    for (const value of [{ ...unbound, collectionMode: "copilot-only" }, { ...bootstrap, collectionMode: null },
+        { ...bootstrap, collectionMode: "source-aware" }]) {
         const api = createBoardTransport(capability, () => {}, value);
         assert.equal(api.accessState().mode, "unavailable");
         assert.equal(api.controlToken(), null);
     }
 });
 
-test("source-aware status routes remain abortable reads rather than unknown mutations", async t => {
+test("source status routes remain abortable reads rather than unknown mutations", async t => {
     const pending = [];
     const app = watched(t, (path, options) => {
         const held = Promise.withResolvers();
         pending.push({ ...held, options });
         options.signal.addEventListener("abort", () => held.reject(options.signal.reason), { once: true });
         return held.promise;
-    }, { ...bootstrap, collectionMode: "source-aware" });
-    await app.respond(seed({ retained: true, wire: "signed-in", collectionMode: "source-aware" }));
-    const assertions = ["/api/collection/sources/status", "/api/collection/microsoft/status", "/api/collection/microsoft/enrollment",
-        "/api/retained/microsoft/query", "/api/retained/microsoft/detail", "/api/retained/microsoft/search",
-        "/api/retained/microsoft/readback", "/api/retained/microsoft/inventory",
-        "/api/retained/microsoft/drilldown", "/api/retained/microsoft/analyze", "/api/artifact-deletion/eligibility"].map(path =>
+    }, { ...bootstrap, collectionMode: "copilot-only" });
+    await app.respond(seed({ retained: true, wire: "signed-in", collectionMode: "copilot-only" }));
+    const assertions = ["/api/collection/sources/status", "/api/artifact-deletion/eligibility"].map(path =>
         assert.rejects(app.api(path, {}), { reason: "wire_access_stale" }));
     try {
         app.api.suspendAccess();
@@ -219,23 +200,6 @@ test("source-aware status routes remain abortable reads rather than unknown muta
         for (const call of pending) call.resolve(Response.json({}, { headers: { "X-Wire-Runtime": runtimeId, "X-Wire-Generation": "0" } }));
         await Promise.all(assertions);
     }
-});
-
-test("explicit Microsoft routes preserve existing mutation deadlines without changing global control timing", async t => {
-    const deadlines = [];
-    t.mock.method(AbortSignal, "timeout", milliseconds => {
-        deadlines.push(milliseconds);
-        return new AbortController().signal;
-    });
-    const app = watched(t, undefined, { ...bootstrap, collectionMode: "source-aware" });
-    await app.respond(seed({ retained: true, wire: "signed-in", collectionMode: "source-aware" }));
-    for (const path of ["/api/collection/microsoft/configure", "/api/collection/microsoft/now", "/api/collection/global/enabled",
-        "/api/retained/microsoft/query", "/api/retained/microsoft/detail", "/api/retained/microsoft/search", "/api/retained/microsoft/readback",
-        "/api/retained/microsoft/inventory", "/api/retained/microsoft/drilldown", "/api/retained/microsoft/analyze",
-        "/api/artifact-deletion/eligibility"]) {
-        await app.api(path, {});
-    }
-    assert.deepEqual(deadlines, [120000, 120000, 10000, 10000, 10000, 10000, 10000, 10000, 10000, 10000, 10000]);
 });
 
 test("one seeded watch admits reading; Pause preserves a publication token and idle sign-out withdraws it", async t => {
@@ -259,60 +223,12 @@ test("one seeded watch admits reading; Pause preserves a publication token and i
     await assert.rejects(app.api("/api/snapshot", {}), { reason: "wire_access_unavailable" });
 });
 
-test("native connection descriptors retain readable access across equal independently decoded watches", async t => {
-    const app = watched(t);
-    const value = seed({ retained: true, wire: "signed-in",
-        microsoft: { state: "disconnected", reason: null, actions: ["microsoft-connect"] } });
-    await app.respond(value);
-    const token = app.api.publicationToken();
-    assert.ok(token);
-    await app.respond(structuredClone(value));
-    assert.equal(app.api.isCurrent(token), true);
-    const current = app.api.accessState().state.microsoft;
-    assert.deepEqual(current, value.microsoft);
-    assert.ok(Object.isFrozen(current));
-    assert.ok(Object.isFrozen(current.actions));
-});
-
-test("native watch descriptors reject private fields and cannot change within one authorization revision", async t => {
-    const app = watched(t);
-    const microsoft = { state: "connected", reason: null, actions: ["microsoft-connect"] };
-    for (const value of [null, { ...microsoft, partition: "private" }, { ...microsoft, reason: "unknown-reason" },
-        { ...microsoft, actions: ["microsoft-connect", "microsoft-connect"] },
-        { ...microsoft, actions: ["collect-now"] }, { ...microsoft, state: "invented" }]) {
-        assert.throws(() => app.api.decodeMicrosoftConnection(value), TypeError);
-    }
-    await app.respond(seed({ retained: true, wire: "signed-in", microsoft }));
-    const token = app.api.publicationToken();
-    await app.respond(seed({ retained: true, wire: "signed-in", microsoft: { ...microsoft, actions: [] } }));
-    assert.equal(app.api.isCurrent(token), false);
-    assert.equal(app.api.accessState().readable, false);
-});
-
-test("a newer watch that removes native controls does not retain their old capability projection", async t => {
+test("a watch carrying a Microsoft connection projection is not admitted", async t => {
     const app = watched(t);
     await app.respond(seed({ retained: true, wire: "signed-in",
         microsoft: { state: "disconnected", reason: null, actions: ["microsoft-connect"] } }));
-    await app.respond(seed({ authorizationRevision: 1, retained: true, wire: "signed-in" }));
-    assert.equal(app.api.accessState().readable, true);
-    assert.equal(app.api.accessState().state.microsoft, undefined);
-});
-
-test("native control receipt decoding is exact-operation and same-account, with the backend reason vocabulary", () => {
-    const api = createBoardTransport(capability, () => {}, bootstrap);
-    for (const reason of SESSION_REASONS) {
-        assert.equal(api.decodeMicrosoftConnection({ state: "unavailable", reason, actions: [] }).reason, reason);
-    }
-    const operation = { id: runtimeId, action: "microsoft-connect", generation: 1 };
-    const receipt = { operationId: runtimeId, action: operation.action, generation: 2,
-        outcome: "completed", reason: null, revocation: null };
-    assert.deepEqual(api.decodeMicrosoftReceipt(receipt, operation), receipt);
-    for (const invalid of [
-        { ...receipt, operationId: "00000000-0000-4000-8000-000000000002" },
-        { ...receipt, action: "microsoft-recover" }, { ...receipt, generation: 1 },
-        { ...receipt, revocation: { scope: "microsoft-account", partition: "private" } },
-        { ...receipt, reason: "unknown-reason" }, { ...receipt, owner: "private" },
-    ]) assert.throws(() => api.decodeMicrosoftReceipt(invalid, operation), TypeError);
+    assert.equal(app.api.publicationToken(), null);
+    assert.equal(app.api.accessState().readable, false);
 });
 
 test("a fresh watch decoded after its predecessor deadline preserves unretired authority", async t => {

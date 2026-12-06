@@ -11,12 +11,12 @@ const ctx = { scope: { timeContext: { timeZone: "America/Toronto", locale: "en-C
     filters: { scope: "all", from: "2026-10-12", to: "2026-11-12" } }, revision: 12, route: {}, supportedTools: new Set(["workiq-fetch"]) };
 
 test("prior collection stays selected; unsupported scopes need specific consent without echoing private values", () => {
-    const result = project("rhythm", { ...ctx, hasSearch: true, includesNative: true,
-        route: { nativeGroup: "private-name", chart: "endpoint", search: "private-search" },
-        scope: { ...ctx.scope, bucket: "week", filters: { ...ctx.scope.filters, scope: "legacy", tools: ["private-native-tool"],
-            sources: ["microsoft-365-chat"], endpoints: ["private-path"], projectIds: ["private-project"], sourceSessionIds: ["private-session"] } } });
+    const result = project("rhythm", { ...ctx, hasSearch: true, otherSources: true,
+        route: { chart: "endpoint", search: "private-search" },
+        scope: { ...ctx.scope, bucket: "week", filters: { ...ctx.scope.filters, scope: "legacy", tools: ["private-tool"],
+            sources: ["private-source"], endpoints: ["private-path"], projectIds: ["private-project"], sourceSessionIds: ["private-session"] } } });
     const text = result.changes.join("\n");
-    for (const phrase of ["Microsoft groups", "Search matches", "project", "chat or recorder source", "path or operation", "selected tool is unavailable", "one count per calendar day"]) assert.ok(text.includes(phrase), phrase);
+    for (const phrase of ["Other sources", "Search matches", "project", "chat or recorder source", "path or operation", "selected tool is unavailable", "one count per calendar day"]) assert.ok(text.includes(phrase), phrase);
     assert.doesNotMatch(JSON.stringify(result), /private-/);
     assert.deepEqual(result.entry.filters, {collection:"legacy"}); assert.equal(result.entry.period, "custom");
     assert.deepEqual(result.entry.range, { from: "2026-10-12", to: "2026-11-12" });

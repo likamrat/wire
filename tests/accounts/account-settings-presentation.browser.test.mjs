@@ -25,13 +25,13 @@ async function capture(page, name) {
             if (face.content !== "none" && face.zIndex === "-1") result = blend(rgba(face.backgroundColor), result);
             return result;
         }
-        const text = [...document.querySelectorAll("#wireAccountTrigger *,#wireAccountMenu *,#wireMicrosoftConnection *")]
+        const text = [...document.querySelectorAll("#wireAccountTrigger *,#wireAccountMenu *")]
             .filter(node => node.checkVisibility() && [...node.childNodes].some(child => child.nodeType === 3 && child.textContent.trim()))
             .map(node => {
                 const background = ground(node), foreground = blend(rgba(getComputedStyle(node).color), background);
                 return { text: node.textContent, foreground: `rgb(${foreground.join(",")})`, background: `rgb(${background.join(",")})` };
             });
-        const targets = [...document.querySelectorAll("#wireAccountTrigger,#wireAccountMenu button,#wireMicrosoftAction")]
+        const targets = [...document.querySelectorAll("#wireAccountTrigger,#wireAccountMenu button")]
             .filter(node => node.checkVisibility()).map(node => ({ id: node.id, width: node.getBoundingClientRect().width, height: node.getBoundingClientRect().height }));
         return { text, targets, overflow: document.documentElement.scrollWidth - innerWidth };
     });
@@ -79,8 +79,6 @@ test("unqualified real-shell presentation is neutral and all account operations 
     const { page } = await setup(t);
     await expect(page.locator("#wireAccountTrigger .wire-account-copy>span")).toHaveText("Account");
     await expect(page.locator("#wireAccountTrigger")).toHaveAccessibleName(/This instance/);
-    await expect(page.locator("#wireMicrosoftStatus")).toHaveText("Unavailable");
-    await expect(page.locator("#wireMicrosoftAction")).toBeDisabled();
     await expect(page.locator("#connectionSourceTitle")).toHaveText("GitHub Copilot app");
     await expect(page.locator("#connectionSource").getByText("GitHub Copilot app", { exact: true })).toHaveCount(1);
     await expect(page.locator("#connectionSource > .settings-help:visible")).toHaveCount(0);
@@ -97,39 +95,27 @@ test("unqualified real-shell presentation is neutral and all account operations 
     assert.deepEqual(await page.evaluate(() => window.fixtureWrites), []);
 });
 
-test("documented lifecycle fixtures cannot activate commands or replace Settings drafts", async t => {
+test("account presentation updates cannot activate commands or replace Settings drafts", async t => {
     const { page } = await setup(t);
     await selectActivityOption(page, "collectionWindow", "7");
     await expect(page.locator("#connectCollection")).toBeEnabled();
     const draft = await page.locator("#collectionWindow").elementHandle();
-    await receive(page, presentationFixture("disconnected", verifiedGitHubProfile));
-    await expect(page.locator("#wireMicrosoftConnection")).not.toContainText("After sign-in");
+    await receive(page, presentationFixture(null, verifiedGitHubProfile));
     await page.locator("#wireAccountTrigger").click();
     await expect(page.locator("#wireAccountMenu")).toBeFocused();
-    for (const state of ["signing-in", "handoff", "connected", "reconnect-required", "unavailable", "recovery-required"]) {
-        const snapshot = presentationFixture(state, verifiedGitHubProfile);
-        snapshot.lifecycle.actions = ["wire-sign-out", "microsoft-connect", "microsoft-cancel", "microsoft-recover"];
-        await receive(page, snapshot);
-        await expect(page.locator("#wireMicrosoftStatus")).not.toContainText("(sample)");
-        await expect(page.locator("#wireMicrosoftConnection")).not.toContainText("fixture");
-        await expect(page.locator("#wireMicrosoftConnection")).not.toContainText("Synthetic");
-        await expect(page.locator("#wireMicrosoftAction")).toBeDisabled();
-        await expect(page.locator("#wireAccountGate")).toBeDisabled();
-        await expect(page.locator("#wireAccountMenu")).toBeFocused();
-        assert.equal(await draft.evaluate(node => node === document.getElementById("collectionWindow") && node.value === "7"), true);
-        await expect(page.locator("#connectCollection")).toBeEnabled();
-    }
+    await receive(page, presentationFixture(null, verifiedGitHubProfile));
+    await expect(page.locator("#wireAccountGate")).toBeDisabled();
+    await expect(page.locator("#wireAccountMenu")).toBeFocused();
+    assert.equal(await draft.evaluate(node => node === document.getElementById("collectionWindow") && node.value === "7"), true);
+    await expect(page.locator("#connectCollection")).toBeEnabled();
     await page.keyboard.press("Escape");
     const paused = presentationFixture("connected", verifiedGitHubProfile);
     paused.lifecycle.collection = "paused";
-    paused.lifecycle.microsoft.surfaces.cowork.access = "not-verified";
     await page.evaluate(() => fixtureCollection.receive({ configVersion: 2, connected: true, config: {
         approved: true, enabled: false, appDbPath: "C:\\synthetic\\data.db", sessionRoot: "C:\\synthetic\\chats", windowDays: 30, pollSeconds: 15,
     } }, fixtureApi.publicationToken()));
     await receive(page, paused);
     await expect(page.locator(".wire-source-health")).toHaveCount(0);
-    await expect(page.locator("#wireMicrosoftConnection")).not.toContainText("Collecting");
-    await expect(page.locator("#wireMicrosoftStatus")).toHaveText("Connected");
     await expect(page.locator("#connectionStatus")).toHaveText("Paused");
     assert.equal(await draft.evaluate(node => node.value), "7");
     await capture(page, "light-paused-draft");
@@ -593,7 +579,6 @@ test("dispose removes only owned presentation and restores dormant real hosts", 
     const preference = await page.locator("#collectionWindow").elementHandle();
     await page.evaluate(() => { fixturePresentation.dispose(); fixturePresentation.dispose(); });
     await expect(page.locator("#wireAccountEntry")).toBeHidden();
-    await expect(page.locator("#microsoftConnectionHost")).toBeHidden();
     await expect(page.locator("#wireAccountMenu")).toHaveCount(0);
     assert.equal(await preference.evaluate(node => node === document.getElementById("collectionWindow") && node.value === "7"), true);
     assert.deepEqual(await page.evaluate(() => window.fixtureWrites), []);
@@ -645,7 +630,6 @@ test("withdrawal clears captured profile presentation and focus cannot restore t
     }, { older: presentationFixture("connected", verifiedGitHubProfile), newer: presentationFixture("disconnected", replacement) });
     assert.equal(retired, false, "A reentrant newer delivery retires the original before it can cache or paint.");
     await expect(page.locator("#wireAccountTrigger")).toContainText("Newer Fixture");
-    await expect(page.locator("#wireMicrosoftStatus")).toHaveText("Not connected");
     await page.evaluate(() => fixturePresentation.dispose());
     assert.doesNotMatch(await trigger.textContent(), /Riley|riley-chen/);
     assert.doesNotMatch(await menu.textContent(), /Riley|riley-chen/);

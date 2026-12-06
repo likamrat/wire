@@ -81,13 +81,13 @@ export const analyzeLayoutStyles = `
 @media(hover:hover) and (pointer:fine) {
     body.analyze-reading #activityView #activityList .activity-card:hover {background:color-mix(in srgb,var(--accent) 6%,var(--paper))}
 }
-.analyze-population,.analyze-chart-main,.analyze-usage,.analyze-outcome-summary,#percentageCharts .percentage-card,.bounded-native-summary .percentage-card {
+.analyze-population,.analyze-chart-main,.analyze-usage,.analyze-outcome-summary,#percentageCharts .percentage-card {
  border:1px solid var(--surface-edge);border-radius:var(--radius);
  background:var(--paper);box-shadow:var(--panel-shadow);
 }
 .analyze-chart-main,.analyze-usage,.analyze-outcome-summary,#percentageCharts .percentage-card {background:var(--screen-plot);box-shadow:none}
 @media(forced-colors:active) {
- .analyze-population,.analyze-chart-main,.analyze-usage,.analyze-outcome-summary,#percentageCharts .percentage-card,.bounded-native-summary .percentage-card {border-color:CanvasText;box-shadow:none}
+ .analyze-population,.analyze-chart-main,.analyze-usage,.analyze-outcome-summary,#percentageCharts .percentage-card {border-color:CanvasText;box-shadow:none}
 }
 #workspace>#analyzePopulation {padding:16px 20px;margin-block:0 20px;max-width:none;min-width:0}
 #analyzePopulation:not(:has(#periodComparisonSetup:not([hidden]),#filters:not([hidden]),#filterChips:not([hidden]):not(:empty),#freshActivity:not([hidden]),#collectionNotice:not([hidden]))) {display:none}

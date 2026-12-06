@@ -236,19 +236,14 @@ test("every registered setting and old route reaches its control or explains its
         await page.locator("#settingsSearch").fill(entry.title);
         const result = page.locator(`#settingsSearchResults a[data-setting="${entry.id}"]`);
         let target = entry.target;
-        if (["microsoft-collection", "microsoft-collection-state", "microsoft-collect-now", "global-collection"].includes(entry.id)) {
+        if (entry.id === "global-collection") {
             await expect(result).toHaveCount(0);
             await route(`#settings?setting=${entry.id}`);
             await expect(page.locator("#settingsRouteNotice")).toContainText("not available");
             target = "connectionTitle";
         } else {
-            if (entry.id === "microsoft-connection") await expect(result).toContainText("Unavailable in this runtime");
             await result.click();
-            if (entry.id === "microsoft-connection") {
-                await expect(page.locator("#settingsRouteNotice")).toHaveText("Microsoft 365 connection is not available in this runtime.");
-                await expect(page.locator("#wireMicrosoftConnection")).toBeHidden();
-                target = "connectionTitle";
-            } else if (entry.id === "save-preferences") {
+            if (entry.id === "save-preferences") {
                 await expect(page.locator("#preferenceActions")).toBeHidden();
                 await expect(page.locator("#sourceCommit")).toBeHidden();
                 target = "connectionTitle";

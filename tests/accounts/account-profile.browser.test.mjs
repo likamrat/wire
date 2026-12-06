@@ -12,7 +12,6 @@ import { startServer } from "../../lib/server.mjs";
 import { createExportController } from "../../lib/export.mjs";
 import { loadBoardState } from "../../lib/store.mjs";
 import { createBoardTransport } from "../../lib/client-transport.mjs";
-import { mountAccountSettingsPresentation } from "../../web/account-settings-presentation.mjs";
 import { privateFixture, chooseTheme } from "../support/helpers.mjs";
 
 function syntheticImage() {
@@ -74,7 +73,7 @@ async function setup(t, { qualified = true, copilotOnly = false } = {}) {
         await page.route(url => url.origin !== origin, route => { external.push(route.request().url()); return route.abort(); });
         if (beforeNavigate) await beforeNavigate(page);
         await page.goto(new URL(`/settings?section=${copilotOnly ? "source-access" : "connection"}`, runtime.url).href);
-        await expect(page.locator(copilotOnly ? "#connectionSourceTitle" : "#wireMicrosoftConnection")).toBeVisible();
+        await expect(page.locator(copilotOnly ? "#connectionSourceTitle" : "#connectionTitle")).toBeVisible();
         return page;
     }
     return { panel, host, calls, lifecycle, access, context, runtime };

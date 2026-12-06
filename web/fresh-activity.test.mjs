@@ -20,10 +20,7 @@ test("withdrawal erases owned payloads and makes old flow callbacks inert", () =
     assert.equal(flow.collected(token, receipt), false);
     assert.equal(flow.applied(2, "private-source", []), false);
     assert.equal(flow.fail(token, "late failure"), false);
-    flow.restoreNative("late-operation");
-    flow.nativeRecoveryFailed("late private context");
     flow.blockSource("late private warning");
-    assert.equal(flow.snapshot().nativeOperationId, null);
     assert.equal(flow.snapshot().context, "");
     assert.equal(flow.snapshot().sourceWarning, "");
     assert.equal(receipt.changes.items[0].sourceSessionId, "private-session", "The operation owns its own erasable copy");

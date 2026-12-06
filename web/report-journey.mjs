@@ -208,8 +208,7 @@ export function createReportJourney({ root, cancelReview, clearSelection, readCu
                 .map(node => ({ node, left: node.scrollLeft, top: node.scrollTop })) });
     }
     const snapshot = () => ({ step, reached, phase, saveUnconfirmed, hasPreview: Boolean(preview), completed: Boolean(bundle), ...structuredClone(model) });
-    const ready = () => model.scopeReady && (model.resolveReportView === true || model.requestCount > 0
-        || model.nativeView === true && (model.nativeConversationCount === null || model.nativeConversationCount > 0));
+    const ready = () => model.scopeReady && (model.resolveReportView === true || model.requestCount > 0);
     const isWriting = () => phase === "writing";
     const locallyReady = () => phase === "ready" && preview?.localSaveRequest?.version === 1;
     function reason(target) {
@@ -251,13 +250,11 @@ export function createReportJourney({ root, cancelReview, clearSelection, readCu
         nodes.scopeAuthors.hidden = !model.authorFiltered;
         const chats = Number.isSafeInteger(model.sourceSessionCount) && model.sourceSessionCount >= 0
             ? `${number.format(model.sourceSessionCount)} ${model.sourceSessionCount === 1 ? "chat" : "chats"}` : "Chat count unavailable";
-        text(nodes.activityChats, model.scope === "period" || model.nativeView ? "" : chats);
-        nodes.activityChats.hidden = model.scope === "period" || model.nativeView === true;
+        text(nodes.activityChats, model.scope === "period" ? "" : chats);
+        nodes.activityChats.hidden = model.scope === "period";
         text(nodes.activityInteractions, model.scope === "period"
             ? `${number.format(model.requestCount)} supporting ${model.requestCount === 1 ? "interaction" : "interactions"}`
-            : model.nativeView ? `${number.format(model.requestCount)} GitHub ${model.requestCount === 1 ? "interaction" : "interactions"}; ${model.nativeConversationCount === null
-                ? "Microsoft count checked at preparation" : `${number.format(model.nativeConversationCount)} Microsoft ${model.nativeConversationCount === 1 ? "conversation" : "conversations"}`}`
-                : `${number.format(model.requestCount)} ${model.requestCount === 1 ? "interaction" : "interactions"} included`);
+            : `${number.format(model.requestCount)} ${model.requestCount === 1 ? "interaction" : "interactions"} included`);
         nodes.activityCount.hidden = !model.scopeReady;
         const activityVisible = step === 1 || Boolean(presentStep && step === 2);
         nodes.start.hidden = !activityVisible;
@@ -403,7 +400,7 @@ export function createReportJourney({ root, cancelReview, clearSelection, readCu
         step = reached = 1;
         phase = "draft";
         failure = "";
-        model = { ...model, requestCount: 0, nativeView: false, nativeConversationCount: null, scope: "selected", scopeReady: false, entry: null };
+        model = { ...model, requestCount: 0, scope: "selected", scopeReady: false, entry: null };
         delete model.title;
         nodes?.reviewHost.replaceChildren();
         nodes?.saveHost.replaceChildren();

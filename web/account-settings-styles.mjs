@@ -29,21 +29,9 @@ export const accountSettingsStyles = `
 .wire-account-menu:focus-visible {outline:2px solid var(--focus);outline-offset:2px}
 .wire-account-error {margin:8px 12px;font-size:var(--type-small);line-height:var(--leading-ui);color:var(--muted)}
 .wire-account-profile-message,.wire-account-menu>.wire-connection-effect {margin:8px 12px;font-size:var(--type-small);line-height:var(--leading-ui);color:var(--muted);overflow-wrap:anywhere}
-.wire-microsoft-connection .wire-connection-row {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 24px;align-items:start}
-.wire-connection-row h3 {margin:0}
-.wire-connection-row p {margin:6px 0 0;overflow-wrap:anywhere}
-.wire-connection-summary {display:flex;flex-wrap:wrap;gap:0 12px;align-items:baseline}
-.wire-connection-account {color:var(--muted)}
-.wire-connection-row>button {max-width:18rem;margin-top:-6px}
 .wire-connection-effect {color:var(--muted)}
-:is(.wire-account-error,.wire-connection-effect)[data-tone=unconfirmed] {color:var(--warning)}
-:is(.wire-account-error,.wire-connection-effect)[data-tone=error] {color:var(--danger)}
-.wire-microsoft-enrollment {display:grid;grid-template-columns:minmax(0,1fr);gap:12px;max-width:18rem;margin:0}
-.wire-microsoft-enrollment p {margin:0;overflow-wrap:anywhere}
-.wire-microsoft-enrollment button {justify-self:start;max-width:100%}
-.settings-view .wire-microsoft-collection.settings-group {margin-top:20px;padding:0;border:0}
-.wire-microsoft-collection .settings-group-heading {margin-bottom:12px}
-.wire-microsoft-collection .settings-actions:not(:has(button:not([hidden]))) {display:none}
+.wire-account-error[data-tone=unconfirmed] {color:var(--warning)}
+.wire-account-error[data-tone=error] {color:var(--danger)}
 @media(min-width:700px) {
  .app-sidebar:has(.wire-account-slot:not([hidden])) {display:flex;flex-direction:column}
  .app-sidebar:has(.wire-account-slot:not([hidden]))>.navigation-content {flex:1;min-height:0}
@@ -55,10 +43,6 @@ export const accountSettingsStyles = `
  .navigation-drawer:has(.wire-account-slot:not([hidden])) #drawerContent>.navigation-content {flex:1;min-height:0}
  .navigation-drawer .wire-account-entry {width:100%}
  .navigation-drawer .wire-account-trigger {padding-inline:10px}
-}
-@container settings-pane (max-width:34rem) {
- .wire-microsoft-connection .wire-connection-row {grid-template-columns:minmax(0,1fr);gap:12px}
- .wire-connection-row>button,.wire-connection-row>.wire-microsoft-enrollment {justify-self:start;margin:0;max-width:100%}
 }
 @media(prefers-reduced-motion:reduce) {
  .wire-account-trigger,.wire-account-menu {animation:none!important;transition:none!important}

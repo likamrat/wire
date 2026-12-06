@@ -18,26 +18,9 @@ test("card and reader source identity requires consistent canonical row provenan
     }
 });
 
-test("bounded reader return preserves exact public origin without carrying detail selectors into Analyze", () => {
-    const journey = createSessionJourney();
-    const route = { view: "request", source: "microsoft-365-chat", request: "a".repeat(64), nativeGroup: "c".repeat(64),
-        nativeSource: "microsoft-365-chat", nativeRevision: "5", nativeSourceRevision: "b".repeat(64), nativeOrdinal: "42" };
-    const saved = journey.savedOrigin(route);
-    for (const key of ["request", "nativeSource", "nativeRevision", "nativeSourceRevision", "nativeOrdinal"]) {
-        assert.equal(saved[key], route[key]);
-        assert.equal(saved.returnToResults[key], undefined);
-    }
-    assert.equal(saved.returnToResults.source, route.source);
-    assert.equal(saved.returnToResults.nativeGroup, route.nativeGroup);
-});
-
 test("one source choice composes with existing filters and survives exact reader return", () => {
     const journey = createSessionJourney();
-    assert.deepEqual(filters.sources, [
-        { id: "github-copilot", label: "GitHub Copilot" },
-        { id: "microsoft-365-chat", label: "Microsoft 365 Copilot Chat" },
-        { id: "microsoft-365-cowork", label: "Cowork" },
-    ]);
+    assert.deepEqual(filters.sources, [{ id: "github-copilot", label: "GitHub Copilot" }]);
     for (const { id, label } of filters.sources) {
         const route = { view: "analyze", source: id, from: "2026-10-01", to: "2026-10-02",
             tool: "native.literal.tool", result: "unknown", services: "Files", includeMissingService: true };
@@ -56,10 +39,6 @@ test("one source choice composes with existing filters and survives exact reader
     assert.deepEqual(filters.query(filters.canonical({ source: "all" })), { scope: "history", includeMetadata: false });
     assert.deepEqual(filters.query({ source: "unknown-source" }).sources, ["unknown-source"], "Invalid intent must reach backend validation, not silently broaden.");
     assert.throws(() => filters.sourceLabel("unknown-source"), /source.*unavailable/i);
-    assert.deepEqual(filters.query({ source: "microsoft-365", result: "failure" }), {
-        scope: "history", includeMetadata: false, sources: ["microsoft-365-chat", "microsoft-365-cowork"], outcomes: ["failure"],
-    });
-    assert.equal(filters.sourceLabel("microsoft-365"), "Microsoft 365");
 });
 
 test("Analyze defaults to individual days without coarsening unbounded or long ranges", () => {
@@ -81,11 +60,11 @@ test("Analyze defaults to individual days without coarsening unbounded or long r
 test("timeline retirement follows canonical population selectors rather than a second filter-field list", () => {
     const previous = { view: "analyze", services: "Mail", includeMissingService: true, bucket: "week", timelineFrom: "2016-11-16" };
     for (const change of [
-        { includeMissingService: false }, { source: "microsoft-365-chat" }, { tool: "workiq-retrieve" },
+        { includeMissingService: false }, { source: "github-copilot" }, { tool: "workiq-retrieve" },
         { service: "Files" }, { services: "Files" }, { result: "failure" }, { authors: "user" },
         { project: "project" }, { session: "chat" }, { endpoint: "path" }, { scope: "legacy" },
         { layer: "reported-api" }, { from: "2026-11-16", to: "2026-11-16" },
-        { withinServices: "Mail" }, { nativeGroup: "native-group" }, { search: "literal" }, { analysisQuery: "literal" },
+        { withinServices: "Mail" }, { search: "literal" }, { analysisQuery: "literal" },
     ]) {
         const next = filters.reconcileTimeline(previous, { ...previous, ...change });
         assert.equal(next.timelineFrom, undefined, JSON.stringify(change));

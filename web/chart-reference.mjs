@@ -244,7 +244,7 @@ export function mountChartReference({ host, root, trigger, createState, ux, resu
             : help.layers[context.layer];
     }
     function showFacts() {
-        return context.available && context.mode !== "comparison" && !context.nativeOnly;
+        return context.available && context.mode !== "comparison";
     }
     function qualification(host) {
         if (!context.available) return false;
@@ -273,26 +273,6 @@ export function mountChartReference({ host, root, trigger, createState, ux, resu
         }
         host.hidden = !hasScope && !context.coverage;
     }
-    function nativeGuide(host, topic) {
-        const value = context.nativeView;
-        if (!value || value.status !== "bounded" || context.mode === "comparison") return;
-        const section = group(), a = value.aggregates;
-        section.append(el("h3", "Microsoft 365"));
-        if (topic === "time") section.append(el("p", `${number(value.timeSeries.datedRows)} dated records; ${number(value.timeSeries.undatedRows)} undated.`),
-            el("p", "Call starts and returned results use their own recorded dates."));
-        else if (topic === "outcomes") {
-            section.append(el("p", `${number(a.selectedRows)} ${a.layer === "tool" ? "tool calls" : "returned results"}.`));
-            const list = el("dl", undefined, "chart-reference-definitions"), labels = results.labels(a.layer);
-            for (const key of outcomeKeys.filter(key => a.outcomes[key])) list.append(definition(labels[key],
-                `${number(a.outcomes[key])} ${a.layer === "tool" ? a.outcomes[key] === 1 ? "call" : "calls" : a.outcomes[key] === 1 ? "result" : "results"}`));
-            section.append(list);
-        } else if (topic === "tools") section.append(el("p", a.layer === "tool"
-            ? "Repeated updates of a call count once." : "A call can return several results."));
-        else if (topic === "models") section.append(el("p", "Original response model names are unavailable."));
-        else if (topic === "authors") section.append(el("p", "Prompt authorship is unavailable. These conversations are not part of the prompt denominator."));
-        else section.append(el("p", topic === "paths" ? "Paths were not recorded." : "Service targets were not recorded."));
-        host.append(section);
-    }
     function outcomeGuide(host) {
         const names = results.labels(context.layer), section = group();
         const header = el("div", undefined, "chart-reference-group-heading");
@@ -312,7 +292,7 @@ export function mountChartReference({ host, root, trigger, createState, ux, resu
             return list;
         };
         section.append(rows(keys));
-        if (context.model?.separateUnits && !context.nativeView) section.append(el("p", "These results use different source units.", "chart-reference-help"));
+        if (context.model?.separateUnits) section.append(el("p", "These results use different source units.", "chart-reference-help"));
         host.append(section);
     }
     function applicableOutcomes() {
@@ -322,8 +302,8 @@ export function mountChartReference({ host, root, trigger, createState, ux, resu
         return [...new Set([...usual, ...outcomeKeys.filter(key => context.model?.outcomes.rows.some(row => row.id === key && row.count > 0))])];
     }
     function workedExample(topic) {
-        if (topic === "outcomes" && !context.nativeOnly && ["tool", "reported-api"].includes(context.layer)) return "Two calls in one interaction can report different kinds of errors. The retrieval below failed; the fetch finished but returned an error for one item.";
-        if (topic === "services" && !context.nativeOnly && context.layer === "tool") return "One interaction asks Copilot for help, then fetches two targets. Only one target is recognized as Files. That tells you about the fetch, not which apps Copilot used.";
+        if (topic === "outcomes" && ["tool", "reported-api"].includes(context.layer)) return "Two calls in one interaction can report different kinds of errors. The retrieval below failed; the fetch finished but returned an error for one item.";
+        if (topic === "services" && context.layer === "tool") return "One interaction asks Copilot for help, then fetches two targets. Only one target is recognized as Files. That tells you about the fetch, not which apps Copilot used.";
         if (topic === "categories" && context.layer === "tool") return "A fetch targeting Files and Mail counts once under More than one service, rather than once in each service category.";
         if (topic === "authors") return "A human prompt followed by four tool calls contributes one human prompt, not four agent prompts.";
         if (topic === "models") return "An interaction with two model names appears in both rows. One without a name appears in neither, but still counts toward the total.";
@@ -339,7 +319,7 @@ export function mountChartReference({ host, root, trigger, createState, ux, resu
     function examplePanel(topic) {
         const example = el("aside", undefined, "chart-reference-example");
         example.append(el("h4", "Worked example"), el("p", "Illustrative, not from your activity", "guide-example-caption"), el("p", workedExample(topic)));
-        const cases = !context.nativeOnly && context.layer === "tool" && ({
+        const cases = context.layer === "tool" && ({
             outcomes: [["workiq-retrieve", "Tool failed · ToolUnavailable", "The tool was unavailable. This invocation counts as one failed call."],
                 ["workiq-fetch", "Tool completed · HTTP 200 and 403", "The file entry returned HTTP 200. The message entry returned HTTP 403. That is one completed call with an error on the message entry."]],
             services: [["workiq-ask", "No downstream app list", "The request to Copilot is recorded; the apps used internally are not."],
@@ -513,24 +493,19 @@ export function mountChartReference({ host, root, trigger, createState, ux, resu
             const chartName = el("p", undefined, "guide-chart-name");
             chartName.append(ux.icon("section-guide"), doc.createTextNode(topicName(topic))); title.before(chartName);
         }
-        const introduction = context.nativeOnly ? topic === "outcomes" && context.layer === "tool"
-            ? "Each call counts once. Completion does not establish answer correctness." : "" : intro(topic);
+        const introduction = intro(topic);
         if (introduction) host.append(el("p", introduction, "chart-reference-intro"));
         qualify(host);
         const reading = analyze ? el("div", undefined, "guide-reading") : host;
         if (analyze) reading.append(el("h4", "How to read it"));
-        if (context.nativeView) nativeGuide(reading, topic);
-        if (!context.nativeOnly) {
-            if (context.nativeView) reading.append(el("h4", "GitHub Copilot"));
-            if (topic === "outcomes") outcomeGuide(reading);
-            else if (topic === "services") serviceGuide(reading);
-            else otherGuide(reading, topic);
-        }
+        if (topic === "outcomes") outcomeGuide(reading);
+        else if (topic === "services") serviceGuide(reading);
+        else otherGuide(reading, topic);
         if (analyze) {
             const spread = el("div", undefined, "guide-reading-spread");
             spread.append(reading, examplePanel(topic)); host.append(spread);
         }
-        if (topic === "outcomes" && context.mode === "analyze" && context.layer === "tool" && !context.nativeOnly) {
+        if (topic === "outcomes" && context.mode === "analyze" && context.layer === "tool") {
             const related = el("details", undefined, "chart-reference-related");
             const summary = el("summary", "Returned API entries");
             summary.dataset.viewKey = "guide-outcomes:returned-entries";
