@@ -639,7 +639,7 @@ WIRE path lettering in the self-contained `wire-lockup` SVGs.
 Regenerate current lockups and compact icons with
 `node scripts/build-brand-lockups.mjs`.
 
-The README and Architecture diagrams come from
+The README, Architecture and plugin guide diagrams come from
 `scripts/build-doc-diagrams.mjs`. Edit the script, not the SVGs, and run it to
 regenerate them.
 

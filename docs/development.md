@@ -721,7 +721,9 @@ separate approval and a fresh verification.
   also permission-gated). Preparing and saving stay in WIRE's Reports page.
 - The **WIRE** agent (`com.github.copilot/agents/wire.agent.md`), the single home
   for the rules every answer follows.
-- One skill per area under `skills/`, each with its own `references/`: Analyze, Interaction, Diagnostic, Trends, Compare, Search, Reports, Collection and Visualize.
+- One skill per area under `skills/`, each with its own `references/`. A new skill
+  needs a line in `scripts/build-plugin-skills-table.mjs`; run that script to
+  update the [plugin guide's skills table](copilot-plugin.md#skills).
 
 To try it from a checkout, run `copilot plugin install ./plugin`, then reload
 extensions and choose **WIRE** in the Canvas picker. In the CLI, use
@@ -737,7 +739,7 @@ load only the checkout's plugin for one CLI run:
 `$env:COPILOT_PLUGIN_DIR_ONLY = "true"; copilot --plugin-dir ./plugin -p "<prompt>"`.
 
 Users install from the marketplace in `.github/plugin/marketplace.json`
-([Use WIRE in GitHub Copilot](copilot-plugin.md#install-the-plugin)). Its entry
+([Use WIRE in GitHub Copilot](copilot-plugin.md#install-and-turn-on)). Its entry
 pins the plugin to a release tag, and the plugin's version matches that release,
 so Copilot's **Update** installs exactly the released plugin. Both files are set
 when a version is released; see

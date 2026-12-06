@@ -1,220 +1,117 @@
 # Use WIRE in GitHub Copilot
 
-The WIRE plugin puts WIRE inside GitHub Copilot. In the GitHub Copilot app,
-WIRE opens beside your conversation. In the app or the GitHub Copilot CLI, the
-**WIRE** agent answers questions about your recorded Work IQ activity using
-WIRE's own numbers. It's the same WIRE and the same data you use in the
-browser; nothing is copied.
+The WIRE plugin brings your WIRE instance into GitHub Copilot. In the GitHub
+Copilot app, WIRE opens in a panel beside your chat. In the app or the GitHub
+Copilot CLI, the **WIRE** agent answers questions about your Work IQ activity
+with WIRE's own numbers. It reads the same WIRE instance you use in the
+browser, so nothing is copied.
 
 **Contents**
 
-- [Install the plugin](#install-the-plugin)
-- [First-time setup](#first-time-setup)
-- [Three ways in](#three-ways-in)
-- [How the agent answers](#how-the-agent-answers)
-- [What it asks before doing](#what-it-asks-before-doing)
+- [How the plugin fits](#how-the-plugin-fits)
+- [Install and turn on](#install-and-turn-on)
+- [Open WIRE in Copilot](#open-wire-in-copilot)
+- [Ask the WIRE agent](#ask-the-wire-agent)
 - [Skills](#skills)
+- [What it asks first](#what-it-asks-first)
 
-## Install the plugin
+## How the plugin fits
 
-The WIRE repository is also a Copilot plugin marketplace. In a terminal, run:
+The WIRE agent picks a skill for your question, and WIRE tools read your WIRE
+instance on this computer over local HTTP. The WIRE panel shows WIRE's pages.
 
-```sh
-copilot plugin marketplace add likamrat/wire
-copilot plugin install wire@wire
-```
+<a href="images/wire-plugin-dark.svg#gh-dark-mode-only">
+  <picture>
+    <source media="(max-width: 767px)" srcset="images/wire-plugin-narrow-dark.svg">
+    <img src="images/wire-plugin-dark.svg" alt="In GitHub Copilot, your chat in the Copilot app or CLI asks the WIRE agent. The agent uses one skill for each kind of question and WIRE tools that read your WIRE instance's Work IQ activity over local HTTP. The WIRE panel shows WIRE's pages beside the chat. Copilot asks first before the agent reads prompt text, shows Search matches or edits a draft." width="982">
+  </picture>
+</a>
+<a href="images/wire-plugin.svg#gh-light-mode-only">
+  <picture>
+    <source media="(max-width: 767px)" srcset="images/wire-plugin-narrow.svg">
+    <img src="images/wire-plugin.svg" alt="In GitHub Copilot, your chat in the Copilot app or CLI asks the WIRE agent. The agent uses one skill for each kind of question and WIRE tools that read your WIRE instance's Work IQ activity over local HTTP. The WIRE panel shows WIRE's pages beside the chat. Copilot asks first before the agent reads prompt text, shows Search matches or edits a draft." width="982">
+  </picture>
+</a>
 
-The app and the CLI share installed plugins, so this installs it for both.
-**Settings > Plugins** in the Copilot app then lists **wire** with the same
-version as the latest WIRE release.
+## Install and turn on
 
-### Update the plugin
+1. In a terminal, run:
 
-After a WIRE release, update WIRE as usual, then choose **Update** next to
-**wire** in the app's **Settings > Plugins**, or run `copilot plugin update wire`.
-Copilot installs the plugin from that release, not from unreleased changes, so
-its version matches WIRE's again. After installing or updating, reload
-extensions in the Copilot app.
+   ```sh
+   copilot plugin marketplace add likamrat/wire
+   copilot plugin install wire@wire
+   ```
 
-If you installed the plugin from a checkout, switch to the marketplace once:
-run `copilot plugin uninstall wire`, then the two install commands. If an older
-personal extension (`~/.copilot/extensions/workiq-evidence`) is still there,
-remove that folder so only one **WIRE** appears.
+   This installs it for both the Copilot app and the CLI.
+2. In the Copilot app, open **Settings > Plugins**.
+3. Find **wire** and turn it on.
+4. Reload extensions in the Copilot app.
 
-In WSL, install the plugin in the WSL CLI too. Its tools use the WIRE running
-on Windows, so you still have one WIRE and one set of data.
+To update, choose **Update** next to **wire** in **Settings > Plugins**, or run
+`copilot plugin update wire@wire`. Plugin fixes can arrive between WIRE
+releases, with versions such as `0.2.12-plugin.8`; they don't change your WIRE
+instance.
 
-## First-time setup
+In WSL, install the plugin in the WSL CLI too. It uses the WIRE instance
+running on Windows. If you installed the plugin from a checkout, run
+`copilot plugin uninstall wire` once, then the install commands.
 
-Choose **WIRE** in the app's Canvas picker. If WIRE is already running, Analyze
-opens. If it's installed but stopped, the panel shows **Starting WIRE** and
-opens Analyze when it's ready. WIRE keeps running after you quit Copilot, and
-you can still open it in your browser.
+## Open WIRE in Copilot
+
+Choose **WIRE** in the app's Canvas picker. Analyze opens in the panel; if WIRE
+is stopped, the panel starts it first.
 
 <img src="images/copilot-panel.png" alt="The WIRE panel inside Copilot shows Analyze with 5 Work IQ tool calls on one day, 2 of them failed." width="480">
 
-On a computer without WIRE, the panel says **WIRE isn't set up on this
-computer**. Nothing is installed until you choose:
+On a computer without WIRE, choose **Set up and start WIRE** (Windows) or
+**Use WSL instead**. Setup needs Git, installs Node.js 24 if it's missing, and
+takes a few minutes. Then [connect your history](user-guide.md#connect-local-history).
 
-- **Set up and start WIRE** sets WIRE up on Windows.
-- **Use WSL instead** sets it up in WSL.
+## Ask the WIRE agent
 
-Setup needs Git (on Windows, Git for Windows). It installs Node.js 24 for your
-user if it's missing, after checking the download against the checksum
-nodejs.org publishes. Then it downloads WIRE, builds it and registers WIRE's
-launcher. The first time takes a few minutes. If setup stops, the panel says
-why. It never overwrites a folder that isn't a WIRE installation.
-
-After setup, [connect your history](user-guide.md#connect-local-history) in
-WIRE as usual.
-
-## Three ways in
-
-- **Pick the WIRE agent.** In the Copilot app, choose **WIRE** in the agent
-  picker. In the CLI, run `/agent` and choose **WIRE**, or start with
-  `copilot --agent wire:wire`.
-- **Ask about an interaction.** When WIRE is open in the Copilot app's panel,
-  each Analyze row shows **Ask the WIRE agent** under its outcome. On a row
-  with failed calls, it asks about all of them in one answer; on any other
-  row, it asks the agent to analyze the interaction. The reader has the same
-  control above its failed calls. Only references are sent, not the prompt or
-  results, and the button then reads **Sent to your chat**. Browser WIRE
-  doesn't show the control.
+- **Pick the agent.** In the Copilot app, choose **WIRE** in the agent picker.
+  In the CLI, run `/agent` and choose **WIRE**.
+- **Ask about a row.** In the WIRE panel, choose **Ask the WIRE agent** under a
+  row's outcome. On a row with failed calls, it asks about all of them.
 
   <img src="images/copilot-ask-agent.png" alt="Two Analyze rows in the Copilot panel, each with Ask the WIRE agent under its outcome: one where 2 tool calls completed and one where 3 of 4 tool calls failed." width="560">
-- **Use WIRE's tools from any agent.** Another agent can call WIRE's tools,
-  such as `wire_query` or `wire_find_failures`, without switching.
+- **Say "this".** The agent reads the row open in the WIRE panel.
 
-When you say "this" or "what I'm looking at", the agent reads the page and the
-interaction open in the WIRE panel.
-
-## How the agent answers
-
-The agent does what you'd do by hand in WIRE, with WIRE doing the counting.
-Every answer:
-
-- Opens with one line on how it read your question. If your words could mean
-  things with different answers, such as "errors", "last week" or "slow", it
-  asks you once which you mean.
-- Gives a few highlights with WIRE's numbers, then the explanation. An answer
-  with counts across many requests (activity, failures over a period, trends,
-  comparisons) always includes a chart; only a single number goes without. In
-  the CLI, the chart is a table.
-- Links to the matching WIRE page. In the CLI, you open those links in your
-  browser.
-- Ends with two or three prompts you can paste next, each one WIRE can answer.
-
-About a failed call, the agent quotes the facts the reader shows, such as how
-many of the request's calls completed and how often that failure recurs. It
-works from WIRE's saved evidence and says when something goes beyond it.
-
-<img src="images/copilot-agent-answer.png" alt="An example WIRE agent answer from the Copilot CLI, shown as a page, not a screenshot of the Copilot app. Asked why Work IQ calls failed on November 24, it opens with highlights: 2 of 5 calls failed and workiq-retrieve also succeeded twice. Then a table of the two failed calls with their recorded causes and durations, the exact messages, an interpretation and links to the failed calls in WIRE." width="600">
-
-*An example WIRE agent answer from the Copilot CLI, shown as a page. It isn't a
-screenshot of the Copilot app.*
-
-The agent can't prepare, save, export or delete reports, retry calls, change
-settings or sources, or start collection. It says what it can do instead, or
-what to do in WIRE.
-
-**Hidden interactions.** The agent leaves out interactions you've hidden in the
-WIRE panel: it doesn't list, read, quote or report them, in any chat. While any
-are hidden, its numbers cover only what you can see, and it says that some
-activity is hidden without saying how much. Interactions hidden in a browser
-tab stay hidden in that browser only.
-
-## What it asks before doing
-
-Reading counts, outcomes and errors doesn't ask. Copilot asks your permission
-before the agent:
-
-- reads the text of a prompt you wrote,
-- shows Search excerpts from your saved activity, or
-- changes a report draft. The agent first says what it will add to which draft.
-
-You can allow once or choose a broader Copilot permission option. Saving a
-report is always your click in WIRE's Reports page.
-
-## Skills
-
-The agent uses one skill for each kind of question and picks it from what you
-ask. The examples below each start the skill they're listed under.
-
-### Analyze
-
-Counts across many interactions, as on WIRE's Analyze page: how much, which
-and how well, with any filters. Links open Analyze with the same filters.
-
-> Which Work IQ tools did I use most between Nov 24 and Dec 4, and how well did each one work?
-
-### Interaction
-
-One request from start to finish: what it did, which tools and services it
-used and how long each call took. **Ask the WIRE agent** on a row without
-problems starts this skill.
-
-### Diagnostic
-
-Why something failed and what to do: the recorded reason word for word, WIRE's
-counted facts, what they likely mean and next steps. **Ask the WIRE agent** on
-a row with problems, or asking about "the issue I'm seeing", starts this
-skill. Links open the failed call in WIRE.
+Answers open with how the agent read your question, give WIRE's numbers
+percentage first, and include a chart when they count across many
+interactions. For a failure, you get the recorded message word for word and a
+next step. Try:
 
 > What failed in Work IQ from Dec 1 to Dec 3?
 
-### Trends
-
-Change over days or weeks, including several series side by side: by tool,
-service, outcome, operation or surface, per day or per week. Links open the
-matching Trends view.
-
-> Show my Work IQ failures by tool per week from Nov 1 to Dec 4.
-
-### Compare
-
-Two things side by side: two periods, two tools, services, operations,
-sources or surfaces, your prompts against agent prompts, or one call against
-its peers. Response models can't be compared side by side; the agent offers
-the models trend instead. Links open WIRE's Compare page for two periods, or
-each side in Analyze.
-
 > Compare workiq-ask with workiq-retrieve over the last 30 days.
-
-### Search
-
-WIRE's literal Search over your recorded activity, replies, reports and
-settings. Copilot asks permission first, because matches can quote your text.
 
 > Where have I seen "took too long"?
 
-### Reports
+## Skills
 
-Two kinds of report:
+The agent picks the skill from your question.
 
-- **A WIRE report draft.** With your permission, the agent adds or removes
-  interactions in a named draft. You prepare and save it in WIRE's Reports
-  page.
-- **An engineering report in the chat.** Findings for people, followed by one
-  JSON block another agent can use to file a bug, open a ticket or add a Work
-  IQ eval. WIRE doesn't save it. Prompt text goes in only if you agree, and
-  hidden interactions never do. See the
-  [`wire.engineering-report` format](../plugin/skills/wire-reports/references/engineering-report.md).
+<!-- skills-table:start (generated by scripts/build-plugin-skills-table.mjs) -->
+| Skill | For |
+| --- | --- |
+| `wire-analyze` | How much, which and how well, across many interactions |
+| `wire-interaction` | What one interaction did, call by call |
+| `wire-diagnostic` | Why a call failed: the recorded reason and a next step |
+| `wire-trends` | How activity, failures or timing changed over days or weeks |
+| `wire-compare` | Two periods, tools, services or sources side by side |
+| `wire-search` | Where a word or message appears in your saved activity |
+| `wire-reports` | A report draft in WIRE, or a report in the chat for filing bugs or evals |
+| `wire-collection` | Whether WIRE's data is current and complete |
+| `wire-visualize` | The chart in every answer with numbers |
+<!-- skills-table:end -->
 
-> Write an engineering report of the Work IQ failures from Dec 1 to Dec 3 that another agent can use to file bugs or improve evals.
+## What it asks first
 
-### Collection
+Copilot asks your permission before the agent reads your prompt text, shows
+Search matches or changes a report draft. Saving a report is always your click
+in WIRE. The agent can't change settings or sources, retry calls or start
+collection.
 
-Whether WIRE's data is current and complete: whether it's collecting, when it
-last checked, when it last found new activity, and which sources and chats it
-left out. Links open WIRE's collection status.
-
-> Is WIRE up to date? When did it last pick up new Work IQ activity?
-
-### Visualize
-
-How answers are shown: highlights, then one chart that fits the data, from
-bars and lines to donuts and heatmaps. Time runs from oldest on the left to
-newest on the right, with a week cut off by your dates or still in progress
-marked as partial. Rankings put the largest first.
-
-> What share of my Work IQ calls went to each tool from Nov 24 to Dec 4? Show it as a chart.
+Interactions you've hidden in the WIRE panel stay out of every answer. While
+any are hidden, the agent says its numbers cover only what you can see.
