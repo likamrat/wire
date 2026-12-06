@@ -416,10 +416,13 @@ test("trusted sidebar reversals return the scrolled interaction to its original 
     await page.mouse.wheel(0, 120);
     await page.waitForFunction(previous => scrollY > previous + 50, after.scrollY);
     await settledToggle(false);
-    const wheelY = await page.evaluate(() => scrollY);
+    const wheelY = await page.evaluate(() => scrollY), wheelCard = await selected.evaluate(node => node.getBoundingClientRect().y);
     await clickMovingToggle();
     await settledToggle(true);
-    assert.ok(Math.abs(await page.evaluate(() => scrollY) - wheelY) < 1, "Finishing motion never restores stale pre-wheel scroll");
+    // Content above can change height with the width, so the page offset may change to keep the post-wheel place.
+    const end = await selected.evaluate(node => ({ card: node.getBoundingClientRect().y, scrollY }));
+    assert.ok(Math.abs(end.card - wheelCard) < 1 && Math.abs(end.scrollY - after.scrollY) > 50,
+        `Finishing motion keeps the post-wheel reading place and never restores stale pre-wheel scroll: ${JSON.stringify({ wheelY, wheelCard, end })}`);
 });
 
 test("Calendar service drilldown and browser Back restore the original interaction order", async t => {

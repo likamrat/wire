@@ -380,6 +380,46 @@ test("sidebar and content glide together through intermediate widths, reverse wi
     }
 });
 
+test("collapsing and expanding while scrolled keeps the section being read in place as wider charts above grow", { timeout: 45000 }, async t => {
+    const { page } = await setup(t, { reducedMotion: "no-preference" });
+    // Scroll a section below the charts to the top of the reading area, as someone reading it would.
+    const reading = await page.evaluate(() => {
+        const header = document.querySelector(".app-header").getBoundingClientRect().bottom;
+        const chart = document.querySelector(".chart-panel").getBoundingClientRect();
+        const heading = [...document.querySelectorAll("#workspace h2")].find(node => node.checkVisibility() && node.getBoundingClientRect().top > chart.bottom);
+        heading.dataset.readingProbe = "";
+        window.scrollBy(0, heading.getBoundingClientRect().top - header - 24);
+        return heading.textContent.trim();
+    });
+    assert.ok(reading, "A section below the charts");
+    await frames(page);
+    const heading = page.locator("[data-reading-probe]");
+    for (const collapsed of [true, false]) {
+        const before = await page.evaluate(() => {
+            window.readingFrames = [];
+            const start = performance.now(), node = document.querySelector("[data-reading-probe]");
+            // Read each frame after it renders, as painted.
+            const sample = () => setTimeout(() => {
+                window.readingFrames.push(node.getBoundingClientRect().top);
+                if (performance.now() - start < 700) requestAnimationFrame(sample);
+            });
+            requestAnimationFrame(sample);
+            return { top: node.getBoundingClientRect().top, above: node.getBoundingClientRect().top + scrollY };
+        });
+        // A real pointer press at the fixed toggle; a locator click would scroll the page itself.
+        const box = await toggle(page).boundingBox();
+        await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+        await page.waitForFunction(() => !document.querySelector("#sidebar").hasAttribute("data-navigation-moving"));
+        assert.equal(await toggle(page).getAttribute("aria-expanded"), String(!collapsed));
+        await page.waitForTimeout(150);
+        const after = await heading.evaluate(node => ({ top: node.getBoundingClientRect().top, above: node.getBoundingClientRect().top + scrollY }));
+        const painted = await page.evaluate(() => window.readingFrames);
+        assert.ok(Math.abs(after.above - before.above) >= 4, `Content above the section changes height with the workspace width: ${JSON.stringify({ before, after })}`);
+        assert.ok(Math.abs(after.top - before.top) < 1, `${collapsed ? "Collapse" : "Expand"} keeps the reading place: ${JSON.stringify({ before, after })}`);
+        assert.ok(painted.every(top => Math.abs(top - before.top) < 2), `The reading place holds through the glide: ${JSON.stringify(painted.map(Math.round))}`);
+    }
+});
+
 test("resizing settles geometry while host motion changes preserve built-in glide and the desktop choice", { timeout: 30000 }, async t => {
     const { page } = await setup(t, { reducedMotion: "no-preference" });
     const expanded = (await geometry(page)).sidebar.width;
