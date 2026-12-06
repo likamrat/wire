@@ -24,7 +24,7 @@ Write the report as ordinary Markdown in your reply, not inside another code blo
       "title": "workiq-fetch share links refused with accessDenied",
       "kind": "failure | slowness | missing-result | pattern",
       "affected": { "tool": "workiq-fetch", "operation": "/shares/{id}/driveItem", "service": "Files", "source": "app" },
-      "recorded": { "message": "verbatim recorded message, or null", "code": "accessDenied", "httpStatus": null, "mcpError": null },
+      "recorded": { "message": "verbatim recorded message, or \"no message recorded\"", "code": "accessDenied", "httpStatus": null, "mcpError": null },
       "counts": { "failed": 1, "of": 6, "unit": "Work IQ tool calls", "scope": "this request" },
       "recurrence": { "failed": 2, "of": 172, "unit": "Work IQ tool calls", "from": "2026-11-10", "to": "2026-12-01" },
       "timeRange": { "first": "2026-12-01T07:07:25-08:00", "last": "2026-12-01T07:07:25-08:00" },
@@ -40,7 +40,8 @@ Write the report as ordinary Markdown in your reply, not inside another code blo
 
 ## Rules
 
-- **WIRE's facts only** in `recorded`, `counts`, `recurrence`, `timeRange` and `evidence`, copied from tool results without rewording. Every count has its denominator (`of`) and `unit`. Use `null` for what WIRE didn't record; never fill a gap with a guess.
+- **WIRE's facts only** in `recorded`, `counts`, `recurrence`, `timeRange` and `evidence`, copied from tool results without rewording. Every count has its denominator (`of`) and `unit`. Use `null` only for a single field WIRE didn't record; never fill a gap with a guess.
+- **A missing message is said, not hidden:** when WIRE kept the code but no message text, `recorded.message` is "no message recorded" and `recorded.code` holds the code, so the reader sees what is known.
 - **Inference stays in `interpretation`**, `reproduction` and `suggestedAction`. Reproduction steps describe the kind of request, not the user's words.
 - **suggestedAction.type**: `bug` for a Work IQ or connector defect, `eval` for a case Work IQ should be tested on, `docs` for a behaviour users need explained, `none` when nothing should change.
 - **Prompt text** goes in only if the user agrees. Ask first, then read it with `wire_get_prompt_text` (Copilot asks permission too), and include only the part that matters, in a `prompt` field on that finding.

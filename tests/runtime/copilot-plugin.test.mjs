@@ -398,6 +398,10 @@ test("WIRE's tool results put the chart in the reply, name a donut's Other slice
         "rates come ready-made, percentage first");
     assert.equal(guide("wire_trends", {}, { period: { from: "2026-12-01", to: "2026-12-03", timeZone: "UTC" }, totals: { calls: 5, interactions: 2 } }).say, undefined,
         "no rate phrase without WIRE's success count");
+    const failed = guide("wire_find_failures", { from: "2026-12-01", to: "2026-12-03" }, { period: { from: "2026-12-01", to: "2026-12-03", timeZone: "UTC" }, totals: { failed: 2 },
+        groups: [{ tool: "workiq-fetch", code: "accessDenied", httpStatus: null, signal: null, message: null, count: 1 }, { tool: "workiq-ask", code: "failure", message: "Work IQ took too long to respond", count: 1 }] });
+    assert.deepEqual(failed.groups.map(group => group.recorded), ["code accessDenied; no message recorded", "Work IQ took too long to respond"],
+        "a failure without message text says so instead of null");
 });
 
 test("every plugin skill loads: its frontmatter is plain YAML and its references exist", async () => {
