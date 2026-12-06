@@ -402,6 +402,9 @@ test("WIRE's tool results put the chart in the reply, name a donut's Other slice
     const periods = guide("wire_compare_periods", {}, { timeZone: "UTC", baseline: { from: "2026-11-23", to: "2026-11-29", totals: { calls: 76, succeeded: 75, successPercent: 98.7 } },
         later: { from: "2026-11-30", to: "2026-12-06", totals: { calls: 20, succeeded: 14, successPercent: 70 } } });
     assert.equal(periods.say.phrases.change, "Nov 30 to Dec 6: 28.7 percentage points lower than Nov 23 to Nov 29 (70% against 98.7%)");
+    const models = guide("wire_trends", { measures: ["models"] }, { period: { from: "2026-11-07", to: "2026-12-06", timeZone: "UTC" }, totals: { calls: 176, interactions: 47 },
+        measures: { models: { overall: [], daily: [{ date: "2026-12-06", complete: false, values: [] }] } } });
+    assert.match(models.present, /^Required: open with the limit.*can't compare how models did.*labelled as usage/, "model counts lead with the limit and read as usage");
     assert.equal(guide("wire_trends", {}, { period: { from: "2026-12-01", to: "2026-12-03", timeZone: "UTC" }, totals: { calls: 5, interactions: 2 } }).say, undefined,
         "no rate phrase without WIRE's success count");
     const failed = guide("wire_find_failures", { from: "2026-12-01", to: "2026-12-03" }, { period: { from: "2026-12-01", to: "2026-12-03", timeZone: "UTC" }, totals: { failed: 2 },

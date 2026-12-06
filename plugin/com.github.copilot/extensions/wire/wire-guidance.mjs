@@ -27,6 +27,9 @@ const DIAGNOSIS = "Required, when explaining why something failed: what WIRE rec
 const COMPARISON = "Required: give each side's success rate and the change in percentage points (say.phrases.change) in the bullets and the chart title. "
     + "Say what differs between the sides, not why: WIRE doesn't measure causes, so never attribute the gap to tools, prompts, authors or anything else; "
     + "say plainly that the comparison shows the difference but not its cause, and offer the suggestions to dig further.";
+const MODELS = "Required: open with the limit in one line: WIRE records which model answered each interaction, but it can't compare how models did (no success rate or quality per model). "
+    + "Only then give these numbers, labelled as usage (how often each model answered), not performance: no ranking words such as \"best\", \"led\" or \"did most\", "
+    + "and a chart title and subtitle that say \"usage\" or \"interactions answered\".";
 
 const guides = {
     wire_find_failures(input, result) {
@@ -85,10 +88,11 @@ const guides = {
         const problemDays = result.visibleOnly?.daily?.map(day => ({ date: day.date, count: day.failedCalls }))
             ?? (result.measures?.problems?.daily ?? []).map(day => ({ date: day.date, count: day.values?.[0]?.count ?? 0 }));
         const worst = [...problemDays].sort((a, b) => (b.count ?? 0) - (a.count ?? 0))[0];
-        const units = { problems: "interactions with a problem", rhythm: "tool calls per day", usage: "tokens per interaction" };
+        const units = { problems: "interactions with a problem", rhythm: "tool calls per day", usage: "tokens per interaction", models: "interactions answered by each model (usage, not performance)" };
         const chosen = Object.keys(result.measures ?? {});
         const partial = Object.values(result.measures ?? {}).some(measure => measure.daily?.at(-1)?.complete === false);
         return {
+            ...(chosen.includes("models") && { present: MODELS }),
             reading: { interpretation: `${chosen.length ? chosen.map(measure => units[measure] ? `${measure}: ${units[measure]}` : measure).join("; ") : "Calls, failed calls and interactions per day"}, ${range(period)}, ${period.timeZone}.${partial ? " The last day isn't complete yet." : ""}`,
                 alternatives: chosen.includes("problems") ? [{ reading: "failed calls rather than interactions", prompt: `What failed in Work IQ from ${label(period.from)} to ${label(period.to)}?` }] : [] },
             suggestions: take([
