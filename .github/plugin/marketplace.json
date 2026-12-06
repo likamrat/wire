@@ -9,12 +9,12 @@
   "plugins": [
     {
       "name": "wire",
-      "version": "0.2.12-plugin.5",
+      "version": "0.2.12-plugin.6",
       "description": "WIRE (Work IQ Request Explorer) inside GitHub Copilot: open WIRE as a canvas and investigate failed Work IQ calls with the WIRE agent.",
       "source": {
         "source": "github",
         "repo": "likamrat/wire",
-        "ref": "v0.2.12-plugin.5",
+        "ref": "v0.2.12-plugin.6",
         "path": "plugin"
       }
     }
