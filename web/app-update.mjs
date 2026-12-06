@@ -142,7 +142,8 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
     let scheduleTimer, recoveryTimer, statusRetryDelay = 0, pendingPreference, restoring = false, feedback = "", result = "", success = "";
     let manualChecking = false, endCheckFeedback, openingStatusOnly = false, changingPreferences = false;
     let notesTag = null, notesText;
-    let coordination = false, peerWatch, peerTimer, peerStatus;
+    // A refused update permission stops only this page's peer watch; coordination still makes it follow a restart.
+    let coordination = false, peerWatch, peerTimer, peerStatus, peersRefused = false;
     let panelVerified = false, restoredReceipt = false, lifetime = 0, following = false, restoredNote = "";
     let locallyDismissed, attemptedHere, announced, installWait = "", nextAutomatic = 0, checkAfterRenewal = false;
     // A user action waits for a background read instead of being dropped.
@@ -153,7 +154,7 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
             : restored === 1 ? "Your unsaved change is back. Save or cancel it." : "Your unsaved changes are back. Save or cancel them.";
         render();
     } });
-    const automaticOffer = () => coordination && state?.automatic && state.installWhenSafeV1 === true
+    const automaticOffer = () => coordination && !peersRefused && state?.automatic && state.installWhenSafeV1 === true
         && state.phase === "available" && state.availableRelease?.commit === state.candidate && sha(state.candidate)
         && !state.autoAttempted && attemptedHere !== state.candidate;
     function receipt(value) {
@@ -615,7 +616,7 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
         void apply(true);
     }
     async function watchPeers() {
-        if (peerWatch || peerTimer || expected || !coordination || !panelVerified) return;
+        if (peerWatch || peerTimer || expected || !coordination || peersRefused || !panelVerified) return;
         const controller = new AbortController(), generation = lifetime;
         peerWatch = controller;
         let wait = 0;
@@ -635,12 +636,13 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
             if (sha(candidate) && uuid(operation)) joinUpdate(candidate, operation, auto === true);
             else considerInstall();
         } catch (error) {
-            // A replaced runtime no longer knows this page's grant; an unchanged one retired it.
-            if (error.status === 403) { coordination = false; void renewPage(); }
+            // A replaced runtime no longer knows this page's grant; an unchanged one retired it. renewPage tells them
+            // apart: a new runtime reloads the page into it, an unchanged one renews the page in place.
+            if (error.status === 403) { peersRefused = true; void renewPage(); }
             wait = 1500;
         } finally {
             if (peerWatch === controller) peerWatch = null;
-            if (!expected && generation === lifetime && coordination && !controller.signal.aborted) {
+            if (!expected && generation === lifetime && coordination && !peersRefused && !controller.signal.aborted) {
                 peerTimer = setTimeout(() => { peerTimer = undefined; void watchPeers(); }, wait);
             }
         }
