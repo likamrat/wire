@@ -175,7 +175,13 @@ const guides = {
         for (const match of result.matches ?? []) counts.set(match.category ?? "Other matches", (counts.get(match.category ?? "Other matches") ?? 0) + 1);
         if (!counts.size) return {};
         const groups = [...counts].map(([category, count]) => `${category} (${count})`);
-        return { present: `Required: list the matches under these category headings, with their counts, in this order, even when there's only one: ${groups.join("; ")}. `
+        // The match list ready to paste: a heading per category with its count, one line per match with its time and link.
+        const byCategory = new Map();
+        for (const match of result.matches ?? []) byCategory.set(match.category ?? "Other matches", [...(byCategory.get(match.category ?? "Other matches") ?? []), match]);
+        const line = match => `- ${[match.title, match.recorded, match.field && `in the ${match.field}`, match.count > 1 && `${match.count} matches`].filter(Boolean).join(" · ")}`
+            + (match.evidenceUrl ?? match.wireUrl ? ` · [Open in WIRE](${match.evidenceUrl ?? match.wireUrl})` : "");
+        const listBlock = [...byCategory].map(([category, list]) => `**${category} (${list.reduce((sum, match) => sum + (match.count ?? 1), 0)})**\n${list.map(line).join("\n")}`).join("\n\n");
+        return { listBlock, listMark: [...byCategory.keys()][0], present: `Required: paste listBlock as written; it lists the matches under these category headings, with their counts, in this order, even when there's only one: ${groups.join("; ")}. `
             + "Under each heading, one line per match: its title, when (its `recorded`), where the text appears, `count` when the same text matched several times in that interaction, and its evidence link. For text Search couldn't read, give the reason's `userCan` sentence." };
     },
 };
@@ -227,7 +233,7 @@ const REQUIRED = "Required: include this chart in your reply to the user, the me
     + "(a completion summary, a short status line or the WIRE panel never replaces it; if your reply so far has no chart block, write it now), as one fenced block with the language `chart` holding one JSON object "
     + "{ \"data\": { \"values\": [rows] }, \"semantic_types\": { field: type }, \"chart_spec\": { \"chartType\", \"title\", \"subtitle\", \"encodings\" } } "
     + "(no other chart format; details in wire-visualize's chart-format reference). In a chat that can't draw charts, a Markdown table of the same rows. "
-    + "Mention a chart only when that block is in your reply. The title and subtitle follow percentage first too: \"66.7% (4 of 6) …\", or no counts at all; "
+    + "When the result has `chartBlock` (or `shareBlock` for a share-of-the-whole question), paste it as written: it already follows every rule below. Mention a chart only when that block is in your reply. The title and subtitle follow percentage first too: \"66.7% (4 of 6) …\", or no counts at all; "
     + "never \"4 of 6 …\", \"one of three …\" or a list of bare counts such as \"workiq-fetch 6, workiq-ask 5\".";
 // Outcome colours with a fixed meaning, each at least 3:1 against both the light and the dark chat background.
 const OUTCOME_COLORS = { Succeeded: "#1a7f37", Failed: "#cf222e", "No result": "#6e7781", Partial: "#9a6700", Transport: "#8250df" };
@@ -349,6 +355,88 @@ const charts = {
     },
 };
 
+// A complete `chart` block for the common shapes, built from WIRE's numbers with every chart rule already applied,
+// so the agent can paste it as is (and the completion check can hand it back when a reply left it out).
+const OUTCOME_ROWS = [["Succeeded", "succeeded"], ["Failed", "failed"], ["No result", "noResultRecorded"], ["Partial", "partial"], ["Transport", "transport"]];
+function outcomeRows(key, totals) {
+    return OUTCOME_ROWS.filter(([name, field]) => ["Succeeded", "Failed"].includes(name) || totals?.[field] > 0)
+        .map(([name, field]) => ({ k: key, result: name, n: totals?.[field] ?? 0 }));
+}
+function block({ rows, category, measure, title, subtitle, order, horizontal = false, stacked = true }) {
+    const zone = { semanticType: "Status", sortOrder: Object.keys(OUTCOME_COLORS), colors: OUTCOME_COLORS };
+    const spec = {
+        data: { values: rows },
+        semantic_types: { k: "Category", n: "Count", ...(stacked && { result: zone }) },
+        field_display_names: { k: category, n: measure, ...(stacked && { result: "Result" }) },
+        chart_spec: { chartType: stacked ? "Stacked Bar Chart" : "Bar Chart", title, subtitle,
+            encodings: { [horizontal ? "y" : "x"]: { field: "k", sortBy: JSON.stringify(order) }, [horizontal ? "x" : "y"]: { field: "n" }, ...(stacked && { color: { field: "result" } }) },
+            ...(order.length <= 10 && { chartProperties: { showValueLabels: true } }) },
+    };
+    return "```chart\n" + JSON.stringify(spec) + "\n```";
+}
+const pct = (part, whole) => whole ? Math.round(part / whole * 1000) / 10 : 0;
+// The share of calls per tool as a donut, with the slices the chart rule names (Other only for two or more).
+function donutBlock(result) {
+    const groups = result.visibleOnly ? result.visibleOnly.byTool : result.groups ?? [];
+    const total = result.visibleOnly?.totals?.calls ?? result.totals?.calls ?? 0;
+    if ((result.groupBy ?? "tool") !== "tool" || groups.length < 2 || !total) return null;
+    const ranked = [...groups].sort((p, q) => q.calls - p.calls);
+    const chosen = ranked.filter((group, index) => index < 3 || (index < 5 && pct(group.calls, total) >= 10));
+    const kept = ranked.length - chosen.length === 1 && !result.otherGroup ? ranked : chosen;
+    const rest = ranked.filter(group => !kept.includes(group)).reduce((sum, group) => sum + group.calls, 0) + (result.visibleOnly ? 0 : result.otherGroup?.calls ?? 0);
+    const rows = [...kept.map(group => ({ k: group.label, n: group.calls })), ...(rest ? [{ k: "Other", n: rest }] : [])];
+    const spec = { data: { values: rows }, semantic_types: { k: "Category", n: "Count" }, field_display_names: { k: "Tool", n: "Work IQ tool calls" },
+        chart_spec: { chartType: "Pie Chart", title: `${rows[0].k}: ${pct(rows[0].n, total)}% (${rows[0].n} of ${total}) of Work IQ tool calls`,
+            subtitle: `Share of Work IQ tool calls by tool, ${range(result.period)}, ${timeZoneName(result.period.timeZone)}`,
+            encodings: { size: { field: "n" }, color: { field: "k", sortBy: JSON.stringify(rows.map(row => row.k)) } }, chartProperties: { innerRadius: 50, showValueLabels: true } } };
+    return "```chart\n" + JSON.stringify(spec) + "\n```";
+}
+const chartBlocks = {
+    wire_compare_periods(input, { baseline, later, timeZone }) {
+        if (!baseline?.totals?.calls || !later?.totals?.calls) return null;
+        const [x, y] = [baseline, later].map(side => side.totals.successPercent ?? pct(side.totals.succeeded, side.totals.calls));
+        const points = Math.round((y - x) * 10) / 10, names = [range(baseline), range(later)];
+        return block({ rows: [...outcomeRows(names[0], baseline.totals), ...outcomeRows(names[1], later.totals)], category: "Period", measure: "Work IQ tool calls", order: names,
+            title: `${y}% (${later.totals.succeeded} of ${later.totals.calls}) succeeded, against ${x}% (${baseline.totals.succeeded} of ${baseline.totals.calls}): ${Math.abs(points)} points ${points < 0 ? "lower" : "higher"}`,
+            subtitle: `Work IQ tool calls, ${names[0]} and ${names[1]}, ${timeZoneName(timeZone)}` });
+    },
+    wire_compare(input, { a, b }) {
+        if (!a?.totals?.calls || !b?.totals?.calls) return null;
+        const names = [a.label ?? "A", b.label ?? "B"], [x, y] = [a, b].map(side => side.totals.successPercent ?? pct(side.totals.succeeded, side.totals.calls));
+        return block({ rows: [...outcomeRows(names[0], a.totals), ...outcomeRows(names[1], b.totals)], category: "Compared", measure: "Work IQ tool calls", order: names,
+            horizontal: names.some(name => name.length > 12),
+            title: `${names[0]} ${x}% (${a.totals.succeeded} of ${a.totals.calls}) against ${names[1]} ${y}% (${b.totals.succeeded} of ${b.totals.calls}) succeeded`,
+            subtitle: `Work IQ tool calls, ${range(a.period)}, ${timeZoneName(a.period.timeZone)}` });
+    },
+    wire_query(input, result) {
+        const groups = result.visibleOnly ? (result.groupBy === "workload" ? result.visibleOnly.byService : result.visibleOnly.byTool) : result.groups ?? [];
+        const total = result.visibleOnly?.totals?.calls ?? result.totals?.calls ?? 0;
+        if (groups.length < 2 || !total) return null;
+        const order = [...groups].sort((p, q) => (p.label === "Other") - (q.label === "Other") || q.calls - p.calls).map(group => group.label);
+        const leader = groups.find(group => group.label === order[0]);
+        const category = { tool: "Tool", workload: "Service", endpoint: "Operation", service: "Service category" }[result.groupBy ?? "tool"] ?? "Group";
+        return block({ rows: groups.flatMap(group => outcomeRows(group.label, group)), category, measure: "Work IQ tool calls", order,
+            horizontal: order.some(label => String(label).length > 12),
+            title: `${leader.label} led: ${pct(leader.calls, total)}% (${leader.calls} of ${total}) of Work IQ tool calls`,
+            subtitle: `Work IQ tool calls by ${category.toLowerCase()}, ${range(result.period)}, ${timeZoneName(result.period.timeZone)}` });
+    },
+    wire_find_failures(input, result) {
+        const failed = result.totals?.failed ?? 0;
+        if (!failed) return null;
+        const subtitle = `Work IQ tool calls, ${range(result.period)}, ${timeZoneName(result.period.timeZone)}`;
+        if (failed < 2 || (result.groups?.length ?? 0) < 2) {
+            return block({ rows: outcomeRows("", result.totals).map(({ result: name, n }) => ({ k: name, n, result: name })), category: "Result", measure: "Work IQ tool calls",
+                order: outcomeRows("", result.totals).map(row => row.result), stacked: true,
+                title: `${result.totals.successPercent ?? pct(result.totals.succeeded, result.totals.calls)}% (${result.totals.succeeded} of ${result.totals.calls}) of Work IQ tool calls succeeded`, subtitle });
+        }
+        const groups = failureLabels(result.groups);
+        const order = [...groups].sort((p, q) => q.count - p.count).map(group => group.label);
+        const top = groups.find(group => group.label === order[0]);
+        return block({ rows: groups.map(group => ({ k: group.label, n: group.count })), category: "Tool · reason", measure: "Failed Work IQ tool calls", order, horizontal: true, stacked: false,
+            title: `${pct(top.count, failed)}% (${top.count} of ${failed}) of failures: ${top.label}`, subtitle: `Failed ${subtitle.charAt(0).toLowerCase()}${subtitle.slice(1)}` });
+    },
+};
+
 export function guide(tool, input, result) {
     if (!result || typeof result !== "object" || Array.isArray(result)) return result;
     const responseType = result.responseType ?? "value";
@@ -357,8 +445,11 @@ export function guide(tool, input, result) {
     const chart = responseType === "value" ? charts[tool]?.(input ?? {}, result) ?? null : null;
     const say = responseType === "value" ? rates(result) : null;
     const groups = responseType === "value" && tool === "wire_find_failures" && Array.isArray(result.groups) ? result.groups.map(recordedOf) : null;
-    return { responseType, ...result, ...(groups && { groups }), ...(extra.reading && { reading: { ...extra.reading, rule: READING } }), ...(suggestions.length && { suggestions }), ...(extra.present && { present: extra.present }),
-        ...(say && { say }), ...(chart && { chart }) };
+    let chartBlock = null, shareBlock = null;
+    try { chartBlock = chart && responseType === "value" ? chartBlocks[tool]?.(input ?? {}, result) ?? null : null; } catch { chartBlock = null; }
+    try { shareBlock = chart && responseType === "value" && tool === "wire_query" ? donutBlock(result) : null; } catch { shareBlock = null; }
+    return { responseType, ...result, ...(groups && { groups }), ...(extra.reading && { reading: { ...extra.reading, rule: READING } }), ...(suggestions.length && { suggestions }), ...(extra.present && { present: extra.present }), ...(extra.listBlock && { listBlock: extra.listBlock, listMark: extra.listMark }),
+        ...(say && { say }), ...(chart && { chart }), ...(chartBlock && { chartBlock }), ...(shareBlock && { shareBlock }) };
 }
 
 // What a failure group's recorded error is, in words an answer or a report can quote as is: the message word for
@@ -382,6 +473,11 @@ function rates(result) {
         .filter(([, side]) => side?.totals).map(([key, side]) => [side.label ?? key, phrase(side.totals)]);
     const lines = [...(result.visibleOnly ? [["overall", phrase(result.visibleOnly.totals)]] : result.totals?.calls && !sides.length ? [["overall", phrase(result.totals)]] : []),
         ...sides, ...(result.visibleOnly ? [] : result.groups ?? []).map(group => [group.label, phrase(group)])].filter(([, text]) => text);
+    // Trend splits: each series' own failure rate over the period, so per-tool sentences start with the percentage.
+    for (const series of result.series ?? []) {
+        const calls = series.points?.reduce((sum, point) => sum + point.calls, 0) ?? 0, failed = series.points?.reduce((sum, point) => sum + point.failed, 0) ?? 0;
+        if (calls) lines.push([series.label, `${pct(failed, calls)}% (${failed} of ${calls} ${calls === 1 ? unit.replace(/s$/, "") : unit}) failed`]);
+    }
     if (!lines.length) return null;
     const pair = [[result.baseline, result.later], [result.a, result.b]].find(([x, y]) => x?.totals?.calls && y?.totals?.calls && Number.isFinite(x.totals.succeeded) && Number.isFinite(y.totals.succeeded));
     if (pair) {

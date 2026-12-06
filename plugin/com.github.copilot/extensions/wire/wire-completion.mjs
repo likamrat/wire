@@ -1,28 +1,60 @@
-// Keeps a completion summary from standing in for a missing answer. When a WIRE result this turn asked for a
-// chart and no reply since has drawn one (or a table, where charts can't render), the first task_complete is
-// sent back with what's missing. Only once per question, so the agent can always finish.
+// Keeps a completion summary from standing in for a missing answer. While a WIRE result this turn asked for a
+// chart and no reply since has drawn one (or a table, where charts can't render), task_complete is sent back with
+// the ready chart block and reading line to write. Up to three times per question; after that the agent may finish,
+// but its summary can't claim a chart. A reply that talks about itself or "the user" is sent back the same way.
 const DRAWN = /```chart\b|^\s*\|[\s:|-]*-{3}/m;
+const CLAIMS = /\b(chart|donut|graph|plot)s?\b/i;
+// Talking about the reply instead of answering: describing it, promising a chart later, or saying one is attached.
+const NARRATION = /\b(the user|narration|rewrite|rewrote|my reply|the reply above|is attached|I'm (charting|drawing|adding)|I'll (chart|draw|add) (a|the|that))\b/i;
+const LIMIT = 3;
 
-export function createCompletionGuard() {
-    let chartAsked = false, drawn = false, refused = false;
+export function createCompletionGuard({ limit = LIMIT } = {}) {
+    let asked = null, drawn = false, listed = false, refusals = 0, lastReply = "";
     return {
         // A new question starts a new turn.
-        userMessage() { chartAsked = drawn = refused = false; },
-        assistantMessage(content) { if (typeof content === "string" && DRAWN.test(content)) drawn = true; },
-        // The JSON a WIRE tool returned to the model.
+        userMessage() { asked = null; drawn = listed = false; refusals = 0; lastReply = ""; },
+        assistantMessage(content) {
+            if (typeof content !== "string" || !content.trim()) return;
+            lastReply = content;
+            if (DRAWN.test(content)) drawn = true;
+            if (asked?.listMark && content.includes(`${asked.listMark} (`) && /\]\(https?:/.test(content)) listed = true;
+        },
+        // The JSON a WIRE tool returned to the model; the newest chart a result asked for is the one to draw.
         toolResult(text) {
-            try { if (JSON.parse(text)?.chart) { chartAsked = true; drawn = false; } } catch {}
+            try {
+                const result = JSON.parse(text);
+                if (result?.chart || result?.listBlock) {
+                    asked = { chart: Boolean(result.chart), block: result.chartBlock ?? null, share: result.shareBlock ?? null, list: result.listBlock ?? null, listMark: result.listMark ?? null,
+                        reading: result.reading?.interpretation ?? null, suggestions: result.suggestions ?? [] };
+                    drawn = listed = false;
+                }
+            } catch {}
         },
         preToolUse({ toolName, toolArgs }) {
-            if (toolName !== "task_complete" || !chartAsked || drawn || refused) return undefined;
-            refused = true;
-            const claims = /\bchart|donut|graph|table above\b/i.test(JSON.stringify(toolArgs ?? ""));
-            return {
-                permissionDecision: "deny",
-                permissionDecisionReason: `Not yet: your reply has no chart block${claims ? ", but this summary says it does" : ""}. `
-                    + "Write the full answer as a reply first: the reading in the first line, the highlights, the chart exactly as the WIRE result's `chart` asks, "
-                    + "what WIRE can't show, and the result's suggestions as prompts. Then call task_complete again with a one-line pointer to that reply, claiming nothing it doesn't contain.",
-            };
+            if (toolName !== "task_complete") return undefined;
+            const summary = typeof toolArgs?.summary === "string" ? toolArgs.summary : JSON.stringify(toolArgs ?? "");
+            const noChart = Boolean(asked?.chart) && !drawn, noList = Boolean(asked?.list) && !listed;
+            const missing = noChart || noList, narrating = NARRATION.test(lastReply);
+            if (!missing && !narrating) return undefined;
+            if (refusals >= limit) {
+                // Out of retries: finish, but never with a claim the reply doesn't back.
+                return noChart && CLAIMS.test(summary) ? { modifiedArgs: { ...toolArgs, summary: "Answered in the reply above, without a chart." } } : undefined;
+            }
+            refusals++;
+            const parts = [`Not yet (${refusals} of ${limit}): `];
+            if (missing) {
+                parts.push(`your reply has no ${[noChart && "chart block", noList && "match list"].filter(Boolean).join(" and no ")}${noChart && CLAIMS.test(summary) ? ", but this summary says it does" : ""}. Write the whole answer again as one reply to the user, in this order: `);
+                parts.push(asked.reading ? `first line, the reading: "${asked.reading}"; ` : "first line, how you read the question; ");
+                parts.push("2–4 highlights with percentages first; ");
+                if (noList) parts.push(`then this match list exactly:\n${asked.list}\n`);
+                if (noChart) parts.push(asked.block ? `then this chart block exactly:\n${asked.block}\n${asked.share ? `(If the question was each one's share of the whole, paste this donut instead:\n${asked.share}\n)\n` : ""}`
+                    : "then the chart exactly as the WIRE result's `chart` asks; ");
+                parts.push("then what WIRE can't show");
+                parts.push(asked.suggestions.length ? `, and these prompts to paste: ${asked.suggestions.map(prompt => `"${prompt}"`).join(", ")}. ` : ". ");
+            }
+            if (narrating) parts.push("Speak to the user directly as \"you\": never describe your reply, a rewrite or \"the user\", and never promise or mention a chart that isn't in the reply. ");
+            parts.push("Then call task_complete with a one-line pointer to that reply that claims nothing it doesn't contain.");
+            return { permissionDecision: "deny", permissionDecisionReason: parts.join("") };
         },
     };
 }

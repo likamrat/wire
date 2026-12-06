@@ -468,27 +468,66 @@ test("WIRE's tool results put the chart in the reply, name a donut's Other slice
 
 test("a completion summary can't stand in for a chart the reply never drew", async () => {
     const { createCompletionGuard } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
+    const { guide } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
     const guard = createCompletionGuard();
     const complete = summary => guard.preToolUse({ toolName: "task_complete", toolArgs: { summary } });
-    // The shape of an autopilot answer that skipped its chart: WIRE asked for one, the reply was two sentences, the summary claimed it.
+    // The shape of an autopilot comparison that skipped its chart twice and narrated its own reply.
+    const result = guide("wire_compare_periods", {}, { timeZone: "America/Los_Angeles",
+        baseline: { from: "2026-11-23", to: "2026-11-29", totals: { calls: 76, succeeded: 75, failed: 1, successPercent: 98.7 } },
+        later: { from: "2026-11-30", to: "2026-12-06", totals: { calls: 20, succeeded: 14, failed: 6, successPercent: 70 } } });
+    assert.match(result.chartBlock, /^```chart\n.*"title":"70% \(14 of 20\) succeeded, against 98.7% \(75 of 76\): 28.7 points lower".*Los Angeles time".*\n```$/s, "a ready chart block, percentage first");
     guard.userMessage();
-    guard.toolResult(JSON.stringify({ responseType: "value", chart: "Required: include this chart …" }));
-    guard.assistantMessage("Work IQ success fell this week to 70% (14 of 20 calls) from 98.7% last week. The cause isn't recorded.");
-    const refused = complete("Answered in the reply above. The reply includes the chart.");
-    assert.equal(refused?.permissionDecision, "deny");
-    assert.match(refused.permissionDecisionReason, /no chart block, but this summary says it does/);
-    assert.equal(complete("Answered above."), undefined, "refused only once per question, so the agent can always finish");
+    guard.toolResult(JSON.stringify(result));
+    guard.assistantMessage("Work IQ success dropped this week to 70% (14 of 20 calls) from 98.7% last week.");
+    const first = complete("The reply has the full answer and a chart comparing the two weeks.");
+    assert.equal(first?.permissionDecision, "deny");
+    assert.match(first.permissionDecisionReason, /no chart block, but this summary says it does/);
+    assert.ok(first.permissionDecisionReason.includes(result.chartBlock), "the refusal hands back the exact chart block");
+    assert.ok(first.permissionDecisionReason.includes(result.reading.interpretation), "and the reading line");
+    guard.assistantMessage("Work IQ success fell from 98.7% to 70%. The rewrite of the narration lists every figure, so the user has the full comparison.");
+    const second = complete("The full answer and chart are in the reply above.");
+    assert.match(second?.permissionDecisionReason ?? "", /Not yet \(2 of 3\).*never describe your reply/s, "a second chartless, self-narrating reply is refused again");
+    complete("Answered above.");
+    assert.deepEqual(complete("The full answer and chart are in the reply above."), { modifiedArgs: { summary: "Answered in the reply above, without a chart." } },
+        "after three refusals the agent may finish, but its summary can't claim a chart");
     // A reply that drew the chart completes at once; so does a question whose results asked for no chart.
     guard.userMessage();
     guard.toolResult(JSON.stringify({ chart: "Required: …" }));
-    guard.assistantMessage("Reading this as …\n\n```chart\n{}\n```");
+    guard.assistantMessage("Reading this as …\n\n" + result.chartBlock);
     assert.equal(complete("Answered above."), undefined);
     guard.userMessage();
     guard.toolResult(JSON.stringify({ responseType: "value", matches: [] }));
     assert.equal(complete("Answered above."), undefined);
     assert.equal(guard.preToolUse({ toolName: "wire_query", toolArgs: {} }), undefined, "other tools are never held");
+    // The share-question shape: two terse chartless replies, the second claiming "a pie chart … is attached" and promising one.
+    const share = guide("wire_query", {}, { period: { from: "2026-12-01", to: "2026-12-06", timeZone: "America/Los_Angeles" }, groupBy: "tool", totals: { calls: 20 },
+        groups: [{ label: "workiq-retrieve", calls: 13, succeeded: 11, failed: 2 }, { label: "workiq-fetch", calls: 4, succeeded: 1, failed: 3 },
+            { label: "workiq-search_paths", calls: 2, succeeded: 1, failed: 1 }, { label: "workiq-fetch_blob", calls: 1, succeeded: 1, failed: 0 }] });
+    assert.match(share.shareBlock, /"chartType":"Pie Chart".*"title":"workiq-retrieve: 65% \(13 of 20\) of Work IQ tool calls".*"innerRadius"/s, "a ready donut, percentage first");
+    assert.doesNotMatch(share.shareBlock, /"Other"/, "a single small tool keeps its own slice");
+    guard.userMessage();
+    guard.toolResult(JSON.stringify(share));
+    guard.assistantMessage("13 to workiq-retrieve, 4 to workiq-fetch.");
+    assert.ok(complete("Done.").permissionDecisionReason.includes(share.shareBlock), "the refusal hands back the donut for a share question");
+    guard.assistantMessage("14 of the 20 succeeded. A pie chart of the split is attached; I'm charting that breakdown next.");
+    assert.match(complete("Answered with a pie chart.").permissionDecisionReason, /Not yet \(2 of 3\).*never promise or mention a chart that isn't in the reply/s);
+    guard.assistantMessage(`Reading this as Work IQ tool calls by tool, Dec 1 to Dec 6.\n\n${share.shareBlock}`);
+    assert.equal(complete("Answered above."), undefined, "pasting the block lets the agent finish");    // Search: a ready match list, and a reply without it is sent back like a missing chart.
+    const found = guide("wire_search", { query: "took too long" }, { total: 3, matches: [
+        { category: "Recorded actions", title: "workiq-ask", recorded: "Nov 9, 4:16 PM", count: 2, evidenceUrl: "http://127.0.0.1:4000/request?record=a" },
+        { category: "Recorded actions", title: "workiq-ask", recorded: "Nov 23, 2:38 PM", evidenceUrl: "http://127.0.0.1:4000/request?record=b" }] });
+    assert.equal(found.listBlock, "**Recorded actions (3)**\n- workiq-ask · Nov 9, 4:16 PM · 2 matches · [Open in WIRE](http://127.0.0.1:4000/request?record=a)\n"
+        + "- workiq-ask · Nov 23, 2:38 PM · [Open in WIRE](http://127.0.0.1:4000/request?record=b)");
+    guard.userMessage();
+    guard.toolResult(JSON.stringify(found));
+    guard.assistantMessage("WIRE's records show 'took too long' in two workiq-ask failures, on Nov 9 and Nov 23.");
+    assert.ok(complete("Answered above.")?.permissionDecisionReason.includes(found.listBlock), "a prose summary without the list gets the list back");
+    guard.assistantMessage(`Found 3 matches.\n\n${found.listBlock}`);
+    assert.equal(complete("Answered above."), undefined);    // Trends by tool carry each tool's own rate, percentage first.
+    const split = guide("wire_trends", { splitBy: "tool", bucket: "week" }, { period: { from: "2026-11-07", to: "2026-12-06", timeZone: "UTC" }, splitBy: "tool", bucket: "week",
+        countUnit: "Work IQ tool calls", series: [{ label: "workiq-fetch", points: [{ calls: 4, failed: 1 }] }, { label: "workiq-ask", points: [{ calls: 3, failed: 3 }] }] });
+    assert.deepEqual([split.say.phrases["workiq-fetch"], split.say.phrases["workiq-ask"]], ["25% (1 of 4 Work IQ tool calls) failed", "100% (3 of 3 Work IQ tool calls) failed"]);
 });
-
 test("WIRE agent results give times in seconds and leave out WIRE's routine counting notes", async () => {
     const { readableDuration } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
     assert.deepEqual([469, 11631, 75624].map(readableDuration), ["0.5 s", "11.6 s", "1 min 16 s"]);
