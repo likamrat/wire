@@ -202,6 +202,7 @@ async function fakeWire({ conflicts = 0, timeZone = "UTC", hidden = () => ({ ref
         if (conflicts-- > 0) { res.statusCode = 409; return res.end(JSON.stringify({ error: "The report draft source changed." })); }
         res.end(JSON.stringify({
             revision: 7,
+            chatVisibility: { archived: true, deleted: false },
             scenarios: [scenario("s-1", a.call), scenario("s-2", b.call), scenario("s-3", { toolCallId: "c-3" })],
             analytics: { unit: "Work IQ tool calls", totals: { total: 3, success: 1, failure: 2, unknown: 0, successRate: { percent: 33.333 } },
                 calls: [a.row, b.row, ok] },
@@ -225,6 +226,9 @@ test("WIRE agent tools report WIRE's counts and recorded reasons without prompt 
         assert.equal(result.groups.length, 1);
         assert.equal(result.groups[0].count, 2);
         assert.equal(result.groups[0].message, "No permission to access it.");
+        assert.equal(result.groups[0].when, "Dec 2–Dec 3", "each failure group carries its dates on WIRE's clock");
+        assert.match(result.chats, /^Includes archived chats, because Include archived chats is on in WIRE's Settings/,
+            "counts that include archived chats say so, as WIRE's own view does");
         assert.equal(result.failures[0].httpStatus, 403);
         assert.equal(result.failures[0].evidenceUrl, `${wire.origin}/request?record=${BOOKMARK}`);
         assert.doesNotMatch(JSON.stringify(result), /secret prompt/);

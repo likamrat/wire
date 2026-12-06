@@ -194,17 +194,27 @@ function reasonKey(call) {
     return failure.code ? `code:${failure.code}` : null;
 }
 
-function groupFailures(calls) {
+function groupFailures(calls, timeZone = "UTC") {
     const groups = new Map();
     for (const call of calls) {
         const key = [call.tool, call.operation, reasonKey(call) ?? "unrecorded"].join("\n");
         const group = groups.get(key) ?? { tool: call.tool, operation: call.operation, httpStatus: call.httpStatus,
-            signal: call.failure?.signal ?? null, code: call.failure?.code ?? null, message: call.failure?.message ?? null, count: 0, latest: null };
+            signal: call.failure?.signal ?? null, code: call.failure?.code ?? null, message: call.failure?.message ?? null, count: 0, earliest: null, latest: null };
         group.count += 1;
         if (call.startedAt && (!group.latest || call.startedAt > group.latest)) group.latest = call.startedAt;
+        if (call.startedAt && (!group.earliest || call.startedAt < group.earliest)) group.earliest = call.startedAt;
         groups.set(key, group);
     }
-    return [...groups.values()].sort((a, b) => b.count - a.count);
+    // The days each group's failures fall on, on WIRE's clock, as an answer can quote them.
+    const day = iso => new Intl.DateTimeFormat("en-US", { timeZone, month: "short", day: "numeric" }).format(new Date(iso));
+    return [...groups.values()].sort((a, b) => b.count - a.count)
+        .map(group => ({ ...group, ...(group.latest && { when: day(group.earliest) === day(group.latest) ? day(group.latest) : `${day(group.earliest)}–${day(group.latest)}` }) }));
+}
+
+// Archived or deleted chats count only while their Settings switch is on in WIRE; say so, so an answer matches WIRE's own view.
+function chatsCounted(data) {
+    const on = ["archived", "deleted"].filter(state => data?.chatVisibility?.[state] === true);
+    return on.length ? `Includes ${on.join(" and ")} chats, because Include ${on.join(" chats and Include ")} chats ${on.length > 1 ? "are" : "is"} on in WIRE's Settings, as in WIRE's own views. Say so in the answer.` : null;
 }
 
 export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = localTimeContext, now = () => new Date(),
@@ -417,10 +427,11 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 // While any card is hidden, totals are counted over visible calls only, so the list can't be subtracted from them.
                 totals: hiding ? visibleTotals(visible) : totals(snapshot.data.analytics?.totals),
                 countUnit: snapshot.data.analytics?.unit ?? "Work IQ tool calls",
-                groups: groupFailures(failed),
+                groups: groupFailures(failed, context.timeZone),
                 failures: shown,
                 omitted: failed.length - shown.length,
                 interactions,
+                ...(chatsCounted(snapshot.data) && { chats: chatsCounted(snapshot.data) }),
                 ...withheld(hiding),
                 wireView: views.analyze({ ...filters, outcomes: ["failure"] }),
                 wireUrl: `${snapshot.origin}${views.analyze({ ...filters, outcomes: ["failure"] })}`,
@@ -559,6 +570,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                         }),
                     } : null,
                     notes: [analytics.denominatorNote, ...(analytics.warnings ?? []).map(warning => warning.message)].filter(Boolean),
+                    ...(!merged.chatStates && chatsCounted(snapshot) && { chats: chatsCounted(snapshot) }),
                 };
             });
         },

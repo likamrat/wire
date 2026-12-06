@@ -44,7 +44,7 @@ const guides = {
         const top = result.groups?.[0];
         const n = span(period);
         return {
-            present: DIAGNOSIS,
+            present: `${DIAGNOSIS} Give every failure group its date or date range (its \`when\`), and if the result has \`chats\`, say which chats were counted.`,
             reading: { interpretation: `Failed Work IQ tool calls (recorded outcome "failure"), ${range(period)}, ${period.timeZone}${rolling(input, period)}.`, alternatives },
             suggestions: take([
                 top && `Why did ${top.tool} fail on ${label(dayOf(top.latest, period.timeZone))}?`,
