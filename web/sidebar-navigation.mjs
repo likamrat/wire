@@ -213,7 +213,8 @@ export function mountSidebarNavigation(ux, preference) {
             return animation;
         };
         rail.dataset.navigationMoving = "";
-        const width = animate(rail, [{ width: from.width + "px", minWidth: "0px" }, { width: to.width + "px", minWidth: "0px" }], { ...timing, fill: "forwards" });
+        // The shared fill ("both") also covers a start a hair after the frame time; the end holds until finishMotion.
+        const width = animate(rail, [{ width: from.width + "px", minWidth: "0px" }, { width: to.width + "px", minWidth: "0px" }]);
         const originBrand = from.brand, targetBrand = to.brand;
         animate(targetBrand.link, [
             { width: originBrand.bounds.width + "px", marginLeft: originBrand.inset + "px",
