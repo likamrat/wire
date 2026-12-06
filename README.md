@@ -12,8 +12,7 @@
 **Contents**
 
 - [How WIRE fits](#how-wire-fits)
-- [Getting started](#getting-started)
-- [Use WIRE from GitHub Copilot](#use-wire-from-github-copilot)
+- [Getting started](#getting-started): [add the WIRE plugin](#add-the-wire-plugin)
 - [Trends](#trends)
 - [Reports](#reports)
 - [Compare](#compare)
@@ -117,6 +116,24 @@ records uses no tokens and costs nothing. **Not now** leaves the prompt in Analy
 See [Connect local history](docs/user-guide.md#connect-local-history) to connect later,
 or [Connect a Copilot CLI](docs/user-guide.md#connect-a-copilot-cli) to add the GitHub Copilot CLI.
 
+### Add the WIRE plugin
+
+The plugin opens WIRE beside your chat in the GitHub Copilot app and adds a
+**WIRE** agent that answers questions with WIRE's own numbers, in the app or the
+CLI.
+
+1. In a terminal, run:
+
+   ```sh
+   copilot plugin marketplace add likamrat/wire
+   copilot plugin install wire@wire
+   ```
+
+2. In the Copilot app, open **Settings > Plugins**, turn on **wire**, then
+   reload extensions.
+
+See [Use WIRE in GitHub Copilot](docs/copilot-plugin.md) for updates, the
+agent's skills and what it asks first.
 ### Your data
 
 - Activity and reports stay in a [per-user data folder](docs/collection.md#store-ownership)
@@ -125,29 +142,6 @@ or [Connect a Copilot CLI](docs/user-guide.md#connect-a-copilot-cli) to add the 
   approval, collection progress and reports.
 - Saving Copilot replies needs separate approval. Review report copies before
   sharing; local masking can miss confidential information.
-
-## Use WIRE from GitHub Copilot
-
-The WIRE plugin opens your WIRE instance beside your conversation in the GitHub
-Copilot app and adds a **WIRE** agent that answers questions using WIRE's own
-numbers. Install it from a terminal:
-
-```sh
-copilot plugin marketplace add likamrat/wire
-copilot plugin install wire@wire
-```
-
-The plugin includes:
-
-- **WIRE panel**: your WIRE instance opens beside your chat in the GitHub Copilot app.
-- **WIRE agent**: answers questions with WIRE's own numbers, in the app or the CLI.
-- **Nine skills** for the agent: Analyze, Interaction, Diagnostic, Trends,
-  Compare, Search, Reports, Collection and Visualize.
-- **WIRE tools**: the agent and skills read your WIRE instance over local HTTP.
-
-To update it after a WIRE release, choose **Update** next to **wire** in the
-app's **Settings > Plugins**. See [Use WIRE in GitHub Copilot](docs/copilot-plugin.md)
-and [what you can ask the agent](docs/copilot-plugin.md#skills).
 
 ## Trends
 
