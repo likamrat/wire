@@ -105,7 +105,7 @@ test("the shell bundles icons locally without an icon font or remote runtime res
     assert.doesNotMatch(html, /<(?:script|link|img)[^>]+(?:src|href)=["']https?:/i);
     assert.doesNotMatch(html, /fonts\.google|cdn\.jsdelivr|unpkg\.com/i);
     assert.match(html, /font-family:"Asta Sans";src:url\("data:font\/woff2;base64,/);
-    for (const file of ["native-report-output", "report-presentation", "pdf"]) {
+    for (const file of ["report-evidence-output", "report-presentation", "pdf"]) {
         const source = readFileSync(new URL(`../../lib/${file}.mjs`, import.meta.url), "utf8");
         assert.doesNotMatch(source, /(?:ux-icons|dimensional-icons|ux-styles|semantic-cue-styles|metadata-styles|percentage-charts-styles)\.mjs/,
             `${file} does not inherit screen icon registrations or alignment styles`);

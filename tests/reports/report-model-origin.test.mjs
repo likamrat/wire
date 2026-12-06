@@ -7,7 +7,7 @@ import { compareFrozenReportFacts } from "../../lib/frozen-report-comparison.mjs
 import { normalizeMetricFact } from "../../lib/report-metric-comparison.mjs";
 import { renderPdf } from "../../lib/pdf.mjs";
 import { renderComparisonHtml, renderComparisonMarkdown } from "../../lib/report-presentation.mjs";
-import { nativeQualityHtml, nativeQualityMarkdown } from "../../lib/native-report-output.mjs";
+import { reportQualityHtml, reportQualityMarkdown } from "../../lib/report-evidence-output.mjs";
 import { createReportComparison } from "../../web/report-comparison.mjs";
 import { fixture } from "../support/helpers.mjs";
 import { makeRatio } from "../evaluation/assessment-contract-fixtures.mjs";
@@ -35,7 +35,7 @@ function modelFacts(model, rubricVersion) {
 test("historical readable report summaries show each frozen model and rubric version rather than current defaults", () => {
     for (const [model, version] of [["fixture-model-a", 1], ["archived-model-b", 7]]) {
         const { facts } = modelFacts(model, version), before = JSON.stringify(facts);
-        for (const text of [nativeQualityHtml({ evaluationFacts: facts }), nativeQualityMarkdown({ evaluationFacts: facts }).join("\n")]) {
+        for (const text of [reportQualityHtml({ evaluationFacts: facts }), reportQualityMarkdown({ evaluationFacts: facts }).join("\n")]) {
             assert.ok(text.includes(model));
             assert.ok(text.includes(`rubric wire-recorded-interaction-review v${version}`),
                 "The readable summary dropped the frozen rubric ID/version.");
@@ -51,7 +51,7 @@ test("historical readable formats share their recorded reading notes without cha
     const formatter = createReportComparison();
     const a = comparisonFact({ evaluatorModel: "fixture-model", rubricId: "fixture-rules", rubricVersion: 1 });
     const comparison = compareFrozenReportFacts(report("a", a), report("b", structuredClone(a)));
-    const texts = [nativeQualityHtml({ evaluationFacts: facts }), nativeQualityMarkdown({ evaluationFacts: facts }).join("\n"),
+    const texts = [reportQualityHtml({ evaluationFacts: facts }), reportQualityMarkdown({ evaluationFacts: facts }).join("\n"),
         renderComparisonHtml(comparison, snapshot(comparison)), renderComparisonMarkdown(comparison, snapshot(comparison))];
     for (const [index, text] of texts.entries()) {
         for (const note of index < 2 ? formatter.readingNotes.slice(0, 3) : formatter.readingNotes) assert.ok(text.includes(note));
@@ -99,8 +99,8 @@ for (const [model, version] of [["fixture-model-a", 1]]) {
         assert.equal(json.evaluationFacts.metricProjectionVersion, 4);
         assert.equal(json.evaluationFacts.metrics.some(metric => metric.origin === "model-assessed"), false);
         const different = modelFacts("another-model", version + 1);
-        nativeQualityHtml({ evaluationFacts: different.facts });
-        nativeQualityMarkdown({ evaluationFacts: different.facts });
+        reportQualityHtml({ evaluationFacts: different.facts });
+        reportQualityMarkdown({ evaluationFacts: different.facts });
         assert.equal(JSON.stringify(facts), original);
         for (const [name, bytes] of Object.entries(bundle.files)) assert.deepEqual(Buffer.from(bytes), before[name], "Later formatting never rewrites an existing frozen copy.");
     });

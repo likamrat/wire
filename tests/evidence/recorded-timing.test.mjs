@@ -6,7 +6,7 @@ import * as contract from "../../lib/assessment-contract.mjs";
 import { makeDuration, id } from "../evaluation/assessment-contract-fixtures.mjs";
 import { createWireMetricAdapter } from "../../lib/wire-report-metric-adapter.mjs";
 import { createReportComparison } from "../../web/report-comparison.mjs";
-import { nativeTimingHtml, nativeTimingMarkdown } from "../../lib/native-report-output.mjs";
+import { reportTimingHtml, reportTimingMarkdown } from "../../lib/report-evidence-output.mjs";
 
 const presentation = createAssessmentPresentation(contract), timing = createTimingPresentation();
 test("the reader uses one duration unit without reformatting report timing", () => {
@@ -85,7 +85,7 @@ test("Tool latency is current report wording without changing serialized definit
         assert.equal(presentation.singleDetail(source).label, values.length > 1 ? "Median tool latency" : "Tool latency");
         const fact = adapter(source), serialized = JSON.stringify(fact);
         const model = presentation.summarize([source]);
-        for (const output of [nativeTimingHtml(model), nativeTimingMarkdown(model).join("\n")]) {
+        for (const output of [reportTimingHtml(model), reportTimingMarkdown(model).join("\n")]) {
             assert.match(output, /Tool latency/);
             assert.ok(output.includes(valueText), output);
             assert.ok(output.includes(coverage));

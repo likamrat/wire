@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { makeSnapshot, makeRatio, makeDuration, id } from "../evaluation/assessment-contract-fixtures.mjs";
-import { nativeQualityHtml, nativeQualityMarkdown, nativeReportEvidence, nativeTimingHtml, nativeTimingMarkdown } from "../../lib/native-report-output.mjs";
+import { reportQualityHtml, reportQualityMarkdown, reportEvidence, reportTimingHtml, reportTimingMarkdown } from "../../lib/report-evidence-output.mjs";
 import { createReportComparison } from "../../web/report-comparison.mjs";
 import { buildReportFacts } from "../../lib/assessment-read-model.mjs";
 import { fixture } from "../support/helpers.mjs";
@@ -9,9 +9,9 @@ import { fixture } from "../support/helpers.mjs";
 test("current readable reports retain timing without unsupported review placeholders", () => {
     const records = [fixture("readable-reasons")];
     const { facts } = buildReportFacts(records, { revision: 1, pseudonymKey: "a".repeat(64), evidence: records, exports: [] });
-    const snapshot = { evaluationFacts: facts }, model = nativeReportEvidence(snapshot);
-    for (const text of [nativeQualityHtml(snapshot, model) + nativeTimingHtml(model),
-        [...nativeQualityMarkdown(snapshot, model), ...nativeTimingMarkdown(model)].join("\n")]) {
+    const snapshot = { evaluationFacts: facts }, model = reportEvidence(snapshot);
+    for (const text of [reportQualityHtml(snapshot, model) + reportTimingHtml(model),
+        [...reportQualityMarkdown(snapshot, model), ...reportTimingMarkdown(model)].join("\n")]) {
         assert.match(text, /Not measured/);
         assert.doesNotMatch(text, /judgments|assessed|Unavailable: unverified-association|unsupported-check|no-assessed-units/);
     }
@@ -24,9 +24,9 @@ test("personal zero pass share and measured zero milliseconds remain actual zero
         eligibleUnitRefs: [id("interaction")], coveredUnitRefs: [id("interaction")],
     });
     facts.metrics = [rating, { ...makeDuration([0]), metricRef: id("metric", 2) }];
-    const snapshot = { evaluationFacts: facts }, model = nativeReportEvidence(snapshot);
-    const html = nativeQualityHtml(snapshot, model) + nativeTimingHtml(model);
-    const markdown = [...nativeQualityMarkdown(snapshot, model), ...nativeTimingMarkdown(model)].join("\n");
+    const snapshot = { evaluationFacts: facts }, model = reportEvidence(snapshot);
+    const html = reportQualityHtml(snapshot, model) + reportTimingHtml(model);
+    const markdown = [...reportQualityMarkdown(snapshot, model), ...reportTimingMarkdown(model)].join("\n");
     assert.match(html, /performance-red">0%/);
     assert.match(html, /0 ms/);
     assert.match(html, /Your feedback/);
