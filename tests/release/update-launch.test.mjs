@@ -184,7 +184,7 @@ async function request(url, action, args) {
         ...(action === "status" ? { signal: AbortSignal.timeout(2000) } : {}) });
     return response.json();
 }
-const phase = (url, expected) => eventually(() => request(url, "status"), state => state.phase === expected);
+const phase = (url, expected, max) => eventually(() => request(url, "status"), state => state.phase === expected, max);
 const stop = async app => { app.child.disconnect(); assert.equal((await app.done).code, 0, app.stderr); };
 
 async function awaitCandidateEvent(f, app, url, candidate, event) {
@@ -363,7 +363,9 @@ activationTest("owned replacement retains a single writer, port, settings and or
     candidate = f.git(f.origin,"rev-parse","HEAD");
     assert.equal(rechecked.candidate,candidate);
     assert.equal((await request(url,"apply",{candidate})).phase,"preparing");
-    const status = await phase(url, "current");
+    // This wait spans a real git fetch, npm ci, build and child restart, not a product deadline, so it may use
+    // the rest of this test's own 90 s budget; a busy machine slows that work well past 30 s.
+    const status = await phase(url, "current", 90000);
     assert.equal(status.installed, candidate);
     assert.equal(status.automatic, false);
     assert.equal(status.lastChecked, rechecked.lastChecked);

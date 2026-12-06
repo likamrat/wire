@@ -64,8 +64,8 @@ async function setup(t, records, pdf) {
     }
     return { page, context, reports, sent, requests, hold };
 }
-async function regenerated(page, action) {
-    const [response] = await Promise.all([page.waitForResponse(r => r.url().endsWith("/api/preview")),action()]);
+async function regenerated(page, action, timeout) {
+    const [response] = await Promise.all([page.waitForResponse(r => r.url().endsWith("/api/preview"), timeout ? { timeout } : {}),action()]);
     const preview = await response.json();
     assert.ok(response.ok(), preview.error);
     await phase(page,"ready");
@@ -79,9 +79,12 @@ async function pick(page, ids) {
     for (const id of ids) await picker.locator(`input[data-report-request="${id}"]`).check();
     await picker.getByRole("button",text("Use activity")).click();
 }
-async function addFormat(page, format) {
+// A preview that includes PDF renders it in a fresh Chromium; that real render, not a product deadline,
+// can take far longer than the 6 s action default on a busy machine.
+const pdfPreviewBudget = 30000;
+async function addFormat(page, format, { pdf = false } = {}) {
     await clickReportOption(page, /^Formats:/);
-    const p = await regenerated(page,() => page.locator(`#formatOptions input[value="${format}"]`).check());
+    const p = await regenerated(page,() => page.locator(`#formatOptions input[value="${format}"]`).check(), pdf ? pdfPreviewBudget : undefined);
     await page.keyboard.press("Escape"); return p;
 }
 async function save(page, mode) {
@@ -138,7 +141,8 @@ test("whole-chat reports preserve the selected identities, three disclosure choi
         await page.locator("#reportCustomSetup").click();
         await page.locator(`.report-before-prepare input[value="${mode}"]`).check();
         let p = await prepare(page);
-        for (const f of ["pdf","json","markdown"]) p = await addFormat(page,f);
+        // Every preview from PDF onwards renders the PDF again.
+        for (const f of ["pdf","json","markdown"]) p = await addFormat(page,f,{ pdf: true });
         assert.deepEqual(p.formats,["html","pdf","json","markdown"]);
         assert.deepEqual(sent("/api/preview").findLast(v=>v.selection)?.selection.scenarioIds.sort(),["journey-a","journey-b"]);
         assert.equal(p.records.length,2); assert.equal(p.privacy.reviewerConfirmed,false);
