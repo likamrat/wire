@@ -10,6 +10,7 @@ import { createLauncher } from "./wire-launcher.mjs";
 import { createAgentHandoff } from "./wire-handoff.mjs";
 import { createHiddenCards } from "./wire-hidden.mjs";
 import { toolResult } from "./wire-guidance.mjs";
+import { createCompletionGuard } from "./wire-completion.mjs";
 import { setupWindows, setupWsl } from "./wire-setup.mjs";
 
 const [declaration] = manifest.canvases;
@@ -43,6 +44,7 @@ const hiddenCards = createHiddenCards();
 const evidence = createWireEvidence({ findWire: wireForTools, fetchImpl, hiddenCards: () => hiddenCards.current() });
 const handoff = createAgentHandoff({ session: () => session, cardTime: async record => (await evidence.cards([record]))[0]?.recorded ?? null });
 const currentView = createCurrentView({ evidence, findWire, hiddenCards });
+const completion = createCompletionGuard();
 
 const panels = createPanelServer({
     // Opening the canvas is the start action; status never retries a failed start.
@@ -87,12 +89,18 @@ const handlers = {
 function tool(definition) {
     return {
         ...definition,
-        handler: input => toolResult(definition.name, input, () => handlers[definition.name](input ?? {})),
+        handler: async input => {
+            const result = await toolResult(definition.name, input, () => handlers[definition.name](input ?? {}));
+            completion.toolResult(result.textResultForLlm);
+            return result;
+        },
     };
 }
 
 session = await joinSession({
     tools: { definitions: manifest.tools.map(tool) },
+    // A completion summary never stands in for a chart the reply doesn't have (wire-completion.mjs).
+    hooks: { handlers: { onPreToolUse: input => completion.preToolUse(input) } },
     canvases: {
         definitions: [createCanvas({
             ...declaration,
@@ -106,3 +114,5 @@ session = await joinSession({
         })],
     },
 });
+session.on("user.message", () => completion.userMessage());
+session.on("assistant.message", event => completion.assistantMessage(event.data?.content));

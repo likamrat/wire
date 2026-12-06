@@ -432,6 +432,29 @@ test("WIRE's tool results put the chart in the reply, name a donut's Other slice
     assert.match(failed.present, /never a cause WIRE didn't record/, "a diagnosis claims no cause beyond the evidence");
 });
 
+test("a completion summary can't stand in for a chart the reply never drew", async () => {
+    const { createCompletionGuard } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
+    const guard = createCompletionGuard();
+    const complete = summary => guard.preToolUse({ toolName: "task_complete", toolArgs: { summary } });
+    // The shape of an autopilot answer that skipped its chart: WIRE asked for one, the reply was two sentences, the summary claimed it.
+    guard.userMessage();
+    guard.toolResult(JSON.stringify({ responseType: "value", chart: "Required: include this chart …" }));
+    guard.assistantMessage("Work IQ success fell this week to 70% (14 of 20 calls) from 98.7% last week. The cause isn't recorded.");
+    const refused = complete("Answered in the reply above. The reply includes the chart.");
+    assert.equal(refused?.permissionDecision, "deny");
+    assert.match(refused.permissionDecisionReason, /no chart block, but this summary says it does/);
+    assert.equal(complete("Answered above."), undefined, "refused only once per question, so the agent can always finish");
+    // A reply that drew the chart completes at once; so does a question whose results asked for no chart.
+    guard.userMessage();
+    guard.toolResult(JSON.stringify({ chart: "Required: …" }));
+    guard.assistantMessage("Reading this as …\n\n```chart\n{}\n```");
+    assert.equal(complete("Answered above."), undefined);
+    guard.userMessage();
+    guard.toolResult(JSON.stringify({ responseType: "value", matches: [] }));
+    assert.equal(complete("Answered above."), undefined);
+    assert.equal(guard.preToolUse({ toolName: "wire_query", toolArgs: {} }), undefined, "other tools are never held");
+});
+
 test("every plugin skill loads: its frontmatter is plain YAML and its references exist", async () => {
     const root = new URL("../../plugin/skills/", import.meta.url);
     const names = (await readdir(root, { withFileTypes: true })).filter(entry => entry.isDirectory()).map(entry => entry.name);
