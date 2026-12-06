@@ -724,6 +724,8 @@ test("real pending phases stay visible, stop on failure, and changing dates duri
     check.release(); await applying.pending;
     assert.equal(await page.locator("#freshActivity").getAttribute("data-phase"), "applying");
     await expect(page.locator("#freshStatus")).toBeVisible();
+    assert.equal(await page.locator("#checkActivity").getAttribute("aria-label"), "Refresh", "Reading the checked activity is not a stored-read recovery.");
+    assert.equal((await page.locator("#checkActivity").boundingBox()).width, buttonBox.width);
     assert.equal(await page.locator("#activityCount").innerText(), "1");
     await navigateMain(page, "analyze");
     await expect(page.locator("#activityView")).toBeVisible();

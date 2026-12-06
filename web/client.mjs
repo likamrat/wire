@@ -566,8 +566,11 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     ux.tooltip($("analyzeRefresh"), () => $("analyzeRefreshLabel").checkVisibility()
         ? "" : $("analyzeRefresh").getAttribute("aria-label"));
     for (const [id, text] of Object.entries(help.actions)) if ($(id) && id !== "resetView") ux.tooltip($(id), $(id).classList.contains("icon-only") ? $(id).getAttribute("aria-label") : text);
+    // A read in flight marks the previous view stale; only a settled stale view needs stored-read recovery.
+    let settledStale = false;
     function refreshUsesStoredRecovery(model = fresh.snapshot()) {
-        return Boolean(model.sourceUnknown || model.sourceBlocked || model.phase === "error" || collectionReadError || workspaceState.stale);
+        if (!workspaceState.loading) settledStale = workspaceState.stale;
+        return Boolean(model.sourceUnknown || model.sourceBlocked || model.phase === "error" || collectionReadError || settledStale);
     }
     ux.tooltip($("checkActivity"), "");
     ux.tooltip($("refreshBtn"), "");
