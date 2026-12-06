@@ -391,6 +391,13 @@ test("WIRE's tool results put the chart in the reply, name a donut's Other slice
         + "not that the check read everything or that nothing was missed.");
     const search = guide("wire_search", { query: "took too long" }, { total: 3, matches: [{ category: "Recorded actions" }, { category: "Recorded actions" }, { category: "Recorded actions" }] });
     assert.match(search.present, /^Required: .*even when there's only one: Recorded actions \(3\)\./, "Search matches sit under their category name and count");
+    const compared = guide("wire_compare", {}, { countUnit: "Work IQ tool calls", a: { label: "Your prompts", period: { from: "2026-11-30", to: "2026-12-06", timeZone: "UTC" },
+        totals: { calls: 19, succeeded: 13, failed: 6, successPercent: 68.4 } }, b: { label: "Agent prompts", period: { from: "2026-11-30", to: "2026-12-06", timeZone: "UTC" },
+        totals: { calls: 1, succeeded: 1, failed: 0, successPercent: 100 } } });
+    assert.deepEqual(compared.say.phrases, { "Your prompts": "68.4% (13 of 19 Work IQ tool calls) succeeded", "Agent prompts": "100% (1 of 1 Work IQ tool call) succeeded" },
+        "rates come ready-made, percentage first");
+    assert.equal(guide("wire_trends", {}, { period: { from: "2026-12-01", to: "2026-12-03", timeZone: "UTC" }, totals: { calls: 5, interactions: 2 } }).say, undefined,
+        "no rate phrase without WIRE's success count");
 });
 
 test("every plugin skill loads: its frontmatter is plain YAML and its references exist", async () => {
