@@ -380,6 +380,8 @@ Work IQ connector start qualifies through the app's current mapping of that
 exact start, as for ordinary collection; its name alone doesn't. A verified
 main-agent failure keeps its failed outcome and completion time; its
 error wasn't read, so the reader says the details exceeded the saving limit.
+**Check this chat log** accepts that same completion line as the call's end
+when counting model tokens, without reading its error or a tool charge.
 
 Copilot can save a blob result twice in one entry (`content` and
 `detailedContent`) and again in its `postToolUse` hook, so both entries can
