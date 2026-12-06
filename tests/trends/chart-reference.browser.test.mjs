@@ -423,23 +423,6 @@ test("stale and unavailable views never invent zero or silently activate exact d
     assert.match(await page.locator("#chartReferenceNotice").innerText(), /unavailable/);
 });
 
-test("source-defined units keep counts without pooled outcome or service shares", async t => {
-    const page = await setup(t);
-    await page.evaluate(() => {
-        window.context = { ...window.context, model: { ...window.context.model, separateUnits: true } };
-    });
-    await openTopic(page, "outcomes");
-    assert.equal(await page.locator("#chartReferenceExplanation .chart-reference-share").count(), 0);
-    assert.match(await page.locator("#chartReferenceExplanation").innerText(), /These results use different source units/);
-    assert.match(await page.locator("#chartReferenceExplanation").innerText(), /6 Work IQ tool calls/);
-    assert.doesNotMatch(await page.locator("#chartReferenceExplanation").innerText(), /66\.7%/);
-    await choice(page, "services").click();
-    assert.equal(await page.locator("#chartReferenceExplanation .chart-reference-share").count(), 0);
-    assert.equal(await page.locator(".chart-reference-service-track:visible").count(), 0);
-    assert.match(await page.locator("#chartReferenceExplanation").innerText(), /several services|counts can overlap/);
-    assert.doesNotMatch(await page.locator("#chartReferenceExplanation").innerText(), /Shares use all|%/);
-});
-
 test("exact rendering rejects an accepted-context change instead of mixing generations", async t => {
     const page = await setup(t);
     await openTopic(page, "outcomes");

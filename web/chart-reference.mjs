@@ -14,7 +14,6 @@ export function chartReferenceFacts(analytics, model) {
         }),
         model: freeze({
             layer: model.layer, total: model.total, unit: model.unit,
-            ...(model.separateUnits ? { separateUnits: true } : {}),
             outcomes: freeze({ rows: freeze(model.outcomes.rows.map(({ id, count, percentage }) => freeze({ id, count, percentage }))) }),
             services: freeze({
                 missingDetailCount: model.services.missingDetailCount, partialCount: model.services.partialCount,
@@ -292,7 +291,6 @@ export function mountChartReference({ host, root, trigger, createState, ux, resu
             return list;
         };
         section.append(rows(keys));
-        if (context.model?.separateUnits) section.append(el("p", "These results use different source units.", "chart-reference-help"));
         host.append(section);
     }
     function applicableOutcomes() {

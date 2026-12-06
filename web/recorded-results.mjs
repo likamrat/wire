@@ -1,5 +1,5 @@
 // Self-contained for the nonce-authorized browser shell.
-export function createRecordedResults({ scope = () => null, screen = false } = {}) {
+export function createRecordedResults({ screen = false } = {}) {
     const keys = ["success", "failure", "unknown", "partial", "other", "transport"];
     const icons = { success: screen ? "result-success" : "check", failure: "result-failure", unknown: "unobserved", partial: "result-partial", other: "result-other", transport: "result-transport" };
     function icon(key) {
@@ -976,22 +976,8 @@ export function createRecordedResults({ scope = () => null, screen = false } = {
             ? [...failures].map(([reason, detail]) => ({ ...entry, count: detail.count, reason,
                 ...concise ? { reasonOnly: detail.reasonOnly } : {} })) : [entry]);
     }
-    function unit(layer, count, accepted = scope()) {
-        if (accepted?.layer === layer) {
-            if (layer === "tool" && count === 0 && accepted.measurementEligibility?.nativeActivityDates === "unqualified") return "recorded tool calls";
-            if (accepted.unit === "source-qualified tool calls") return count === 1 ? "recorded tool call" : "recorded tool calls";
-            if (accepted.unit === "source-qualified returned-result observations") return count === 1 ? "recorded returned result" : "recorded returned results";
-        }
+    function unit(layer, count) {
         return units[layer]?.[count === 1 ? 0 : 1] || "records";
-    }
-    function populationLabel(unit) {
-        const labels = {
-            "native-tool-call": "Microsoft native tool calls", "workiq-tool-call": "Work IQ tool calls",
-            "native-returned-result-observation": "Microsoft returned-result observations",
-            "workiq-returned-result-entry": "Work IQ returned-result entries",
-        };
-        if (!Object.hasOwn(labels, unit)) throw new TypeError("Source-qualified outcome unit is unavailable.");
-        return labels[unit];
     }
     function columnUnit(layer, count) {
         const name = unit(layer, count);
@@ -1016,7 +1002,7 @@ export function createRecordedResults({ scope = () => null, screen = false } = {
         const title = { tool: "Tool call results", "reported-api": "Returned result statuses",
             "direct-request": "Graph request-site status", "recorded-http": "Visible Graph statuses",
             http: "HTTP record results", "code-reference": "Code references" }[layer];
-        return model?.separateUnits ? "Results by source" : title;
+        return title;
     }
     function pathText(value) {
         const text = typeof value === "string" ? value : value?.path;
@@ -1145,5 +1131,5 @@ export function createRecordedResults({ scope = () => null, screen = false } = {
     function list(values) {
         return values.length < 3 ? values.join(" or ") : `${values.slice(0, -1).join(", ")} or ${values.at(-1)}`;
     }
-    return { labels, icon, selection, filterValue, summarize, valid, entries, countedExecution, toolCardOutcome, failureReason, failureGuide, runCompletion, failureFacts, failureInsights, missingResultKind, missingResultReason, missingResultAction, historyCheck, checkRejection, unreadableReasons, failureMessage, recordedCallCause, diagnosticDetails, resultDetails, explainedEntries, callLabel, callGroupLabel, callReasonItems, cardIssues, entryCue, callOperation, returnedErrorGroups, returnedCoverage, interpretation, interpretationItems, validateInterpretation, unit, populationLabel, columnUnit, canInspect, countLabel, heading, outcomeTitle, pathText, callPaths, returnedResult, returnedEntryLabel, returnedPath, inheritsCallService, layers: Object.keys(units) };
+    return { labels, icon, selection, filterValue, summarize, valid, entries, countedExecution, toolCardOutcome, failureReason, failureGuide, runCompletion, failureFacts, failureInsights, missingResultKind, missingResultReason, missingResultAction, historyCheck, checkRejection, unreadableReasons, failureMessage, recordedCallCause, diagnosticDetails, resultDetails, explainedEntries, callLabel, callGroupLabel, callReasonItems, cardIssues, entryCue, callOperation, returnedErrorGroups, returnedCoverage, interpretation, interpretationItems, validateInterpretation, unit, columnUnit, canInspect, countLabel, heading, outcomeTitle, pathText, callPaths, returnedResult, returnedEntryLabel, returnedPath, inheritsCallService, layers: Object.keys(units) };
 }

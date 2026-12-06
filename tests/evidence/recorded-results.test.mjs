@@ -64,27 +64,16 @@ test("a card folds a repeated error code into its entry preview without dropping
     assert.equal(distinct.entries[0].row, api);
 });
 
-test("screen result details preserve dynamic source-qualified units and report defaults", () => {
-    let accepted = { layer: "tool", unit: "source-qualified tool calls" };
-    const results = createRecordedResults({ scope: () => accepted, screen: true });
+test("screen result details use screen labels and report defaults", () => {
+    const results = createRecordedResults({ screen: true });
     assert.equal(results.labels("tool").success, "Tool completed");
-    assert.equal(results.unit("tool", 1), "recorded tool call");
-    assert.equal(results.unit("tool", 2), "recorded tool calls");
-    assert.equal(results.columnUnit("tool", 2), "calls");
-    assert.equal(results.countLabel("tool", 1, 2), "1 of 2 recorded tool calls matches this view");
-    accepted = { layer: "reported-api", unit: "source-qualified returned-result observations" };
-    assert.equal(results.unit("reported-api", 1), "recorded returned result");
-    assert.equal(results.unit("reported-api", 2), "recorded returned results");
     assert.equal(results.unit("tool", 1), "Work IQ tool call");
-    accepted = { layer: "tool", measurementEligibility: { nativeActivityDates: "unqualified" } };
-    assert.equal(results.unit("tool", 0), "recorded tool calls");
-    assert.equal(results.populationLabel("native-tool-call"), "Microsoft native tool calls");
-    assert.equal(results.outcomeTitle("tool", { separateUnits: true }), "Results by source");
+    assert.equal(results.columnUnit("tool", 2), "calls");
     assert.deepEqual(results.diagnosticDetails({ version: 1, status: "recorded", message: "Recorded diagnostic." }),
         [["Recorded error", "Recorded diagnostic."]]);
     assert.deepEqual(results.resultDetails({ version: 1, contentStatus: "explicit-null" }),
         [["Result content", "The source returned no body."]]);
-    assert.equal(createRecordedResults({ scope: () => accepted }).labels("tool").success, "Worked");
+    assert.equal(createRecordedResults().labels("tool").success, "Worked");
 });
 
 test("result widget titles name the evidence unit without conflating source populations", () => {
@@ -93,9 +82,6 @@ test("result widget titles name the evidence unit without conflating source popu
         "direct-request": "Graph request-site status", "recorded-http": "Visible Graph statuses",
         http: "HTTP record results", "code-reference": "Code references" };
     for (const [layer, title] of Object.entries(titles)) assert.equal(results.outcomeTitle(layer), title);
-    for (const layer of ["tool", "reported-api"]) {
-        assert.equal(results.outcomeTitle(layer, { separateUnits: true }), "Results by source");
-    }
     for (const layer of ["unsupported", "__proto__", "toString"]) {
         assert.throws(() => results.outcomeTitle(layer), /supported evidence layer/);
     }

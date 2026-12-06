@@ -12,28 +12,6 @@ const charts = createPercentageCharts({ categories: createServiceCategories(), d
 const entry = (id, count) => ({ id, label: id, count });
 const sum = rows => rows.reduce((value, row) => value + row.count, 0);
 
-test("bounded widget shares and links stay qualified to their original source population", () => {
-    const base = charts.model(buildActivityAnalytics([fixture("shared-widgets")]));
-    const native = { aggregates: { complete: true, layer: "tool", conversations: 2, selectedRows: 3,
-        outcomes: { success: 2, failure: 1, unknown: 0, partial: 0, other: 0, transport: 0 } },
-    toolGroups: { complete: true, groups: [{ id: "native-tool", label: "Recorded tool", count: 3 }], other: null },
-    sourceGroups: [{ sourceId: "microsoft-365-cowork", conversations: 2, count: 3 }] };
-    const model = charts.withNative(base, native);
-    assert.equal(model.separateUnits, true);
-    assert.deepEqual(model.unitPopulations.map(row => row.totals.count), [1, 3]);
-    assert.equal(model.tools.rows.find(row => row.sourceLabel === "Microsoft 365").fraction, 1);
-    assert.equal(model.tools.rows.find(row => row.sourceLabel === "GitHub Copilot").sourceId, "github-copilot");
-    const noCalls = charts.withNative(charts.model(buildActivityAnalytics([])), { ...native,
-        aggregates: { ...native.aggregates, selectedRows: 0, outcomes: { ...native.aggregates.outcomes, success: 0, failure: 0 } },
-        toolGroups: { complete: true, groups: [], other: null } });
-    assert.equal(noCalls.hasNativeConversations, true);
-    const http = charts.model(buildActivityAnalytics([], { layer: "http" }));
-    assert.equal(charts.withNative(http, { ...native, aggregates: {
-        complete: true, layer: "http", conversations: 0, selectedRows: 0,
-        outcomes: { success: 0, failure: 0, unknown: 0, partial: 0, other: 0, transport: 0 } },
-    toolGroups: { complete: true, groups: [], other: null } }).unit, http.unit);
-});
-
 test("percentages retain exact integer denominators, zero, one, tiny and near-complete shares", () => {
     for (const [value, total, text] of [[0, 0, "Not applicable"], [0, 1, "0%"], [1, 1, "100%"],
         [1, 3, "33.3%"], [2, 3, "66.7%"], [1, 1001, "<0.1%"], [10000, 10001, ">99.9%"],

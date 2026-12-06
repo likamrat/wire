@@ -340,7 +340,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     const help = createControlHelp(categories);
     const dimensional = createDimensionalCharts();
     const reportScopes = createReportScope(authorship);
-    const results = createRecordedResults({ scope: () => workspaceState.analytics, screen: true });
+    const results = createRecordedResults({ screen: true });
     // A card or reader rendered before the Copilot panel announced itself gains its Copilot-only actions.
     copilotHost.onAvailable?.(() => { if (["request", "analyze"].includes(workspaceState.route?.view)) render(); });
     const filterState = createFilterState(results, authorship);

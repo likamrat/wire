@@ -86,14 +86,7 @@ test("unverified reasons count each origin once and never choose one alias's rea
     assert.deepEqual(reasons([a, c]), reasons([c, a]));
 });
 
-test("incompatible native conversations stay outside prompt shares and factory serialization retains the contract", () => {
-    const native = { recordKind: "native-conversation", scenarioId: "native-context",
-        userPrompt: { authorship: { actor: "user", basis: "source-user" } } };
-    const model = charts.authorUsage([records[0], native, native], 4);
-    assert.equal(model.total, 1);
-    assert.equal(model.nativeConversations, 5);
-    assert.deepEqual(counts(model), [1, 0, 0]);
-    assert.equal(charts.authorUsage([native]).total, 0);
+test("factory serialization retains the prompt authorship contract", () => {
     const serialized = Function(`return (${createPercentageCharts.toString()})`)()({
         authorship: Function(`return (${createPromptAuthorship.toString()})`)()(),
     });

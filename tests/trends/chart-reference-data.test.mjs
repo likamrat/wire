@@ -43,11 +43,9 @@ test("the guide receives immutable display facts, not private payloads or member
     const records = [fixture("reference-facts")], analytics = buildActivityAnalytics(records);
     const charts = createPercentageCharts({ categories: createServiceCategories(), results: createRecordedResults(), authorship: promptAuthorship });
     const model = { ...charts.model(analytics), models: charts.modelUsage(records), authors: charts.authorUsage(records), privatePrompt: "EXCLUDED_PRIVATE_PROMPT" };
-    model.separateUnits = true;
     analytics.privateQuery = "EXCLUDED_PRIVATE_QUERY";
     const result = chartReferenceFacts(analytics, model);
     assert.equal(result.model.total, analytics.totals.count);
-    assert.equal(result.model.separateUnits, true, "Source-defined units must survive the immutable guide projection");
     assert.deepEqual(result.facts.categories, analytics.workloadGroups.map(group => group.label));
     assert.equal(result.model.models.total, 1);
     assert.deepEqual(result.model.authors.unverifiedReasons, [{ reason: "This older record doesn't say whether a person or an agent sent it.", version: null, count: 1 }]);
