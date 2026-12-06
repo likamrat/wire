@@ -1131,5 +1131,41 @@ export function createRecordedResults({ screen = false } = {}) {
     function list(values) {
         return values.length < 3 ? values.join(" or ") : `${values.slice(0, -1).join(", ")} or ${values.at(-1)}`;
     }
-    return { labels, icon, selection, filterValue, summarize, valid, entries, countedExecution, toolCardOutcome, failureReason, failureGuide, runCompletion, failureFacts, failureInsights, missingResultKind, missingResultReason, missingResultAction, historyCheck, checkRejection, unreadableReasons, failureMessage, recordedCallCause, diagnosticDetails, resultDetails, explainedEntries, callLabel, callGroupLabel, callReasonItems, cardIssues, entryCue, callOperation, returnedErrorGroups, returnedCoverage, interpretation, interpretationItems, validateInterpretation, unit, columnUnit, canInspect, countLabel, heading, outcomeTitle, pathText, callPaths, returnedResult, returnedEntryLabel, returnedPath, inheritsCallService, layers: Object.keys(units) };
+    // What a failed call actually recorded, for every reader of it (card, reader, analytics, the Copilot plugin).
+    // "failure" is Copilot's generic "the tool failed" marker, not a code the service returned, so it is never a code here.
+    const failureSignals = {
+        "mcp-server-path-not-found": "Work IQ couldn’t find the requested MCP server",
+        "retrieval-stopped-error": "Retrieval stopped with an error; the source gave no reason",
+        "response-processing-error": "Work IQ couldn’t process the response",
+        "workiq-sign-in-required": "Sign-in was required",
+        "access-denial": "Access was denied",
+        "request-timeout": "The request timed out (MCP -32001)",
+    };
+    function recordedFailure(call) {
+        const evidence = call?.failureEvidence?.version === 1 ? call.failureEvidence : null;
+        if (!evidence) return null;
+        const diagnostic = evidence.diagnostic?.version === 1 ? evidence.diagnostic : null;
+        const result = call?.resultEvidence?.version === 1 ? call.resultEvidence : null;
+        const text = [diagnostic?.message, result?.diagnostic?.message].filter(value => typeof value === "string").join("\n");
+        const status = [diagnostic?.statusCode, result?.statusConflict ? null : result?.statusCode].find(Number.isInteger) ?? null;
+        const real = code => code != null && code !== "failure";
+        const codes = [...new Set([evidence.code, diagnostic?.code].filter(real).map(String))];
+        const returned = [...new Map((Array.isArray(call.apiResults) ? call.apiResults : [])
+            .filter(entry => real(entry?.errorCode) || Number.isInteger(entry?.statusCode) && entry.statusCode >= 400)
+            .map(entry => [JSON.stringify([entry.statusCode ?? null, real(entry.errorCode) ? String(entry.errorCode) : null]),
+                { status: Number.isInteger(entry.statusCode) ? entry.statusCode : null, code: real(entry.errorCode) ? String(entry.errorCode) : null }])).values()];
+        const mcpError = /\bMCP error (-?\d+)\b/i.exec(text)?.[1] ?? null;
+        const signal = evidence.messageSignal ?? null;
+        const message = diagnostic && ["recorded", "redacted"].includes(diagnostic.status) ? diagnostic.message : null;
+        const parts = [codes.length && `error code ${codes.join(", ")}`, mcpError && `MCP error ${mcpError}`, status != null && `HTTP ${status}`,
+            ...returned.filter(entry => !(entry.code && codes.includes(entry.code)) && entry.status !== status)
+                .map(entry => `a returned entry with ${[entry.code, entry.status != null && `HTTP ${entry.status}`].filter(Boolean).join(", ")}`)].filter(Boolean);
+        const summary = parts.length ? `Recorded ${parts.join("; ")}.`
+            : failureSignals[signal] ? `${failureSignals[signal]}. No error code was recorded.`
+            : message ? "No error code was recorded; the recorded message is the only detail."
+            : "No error code or message was recorded. The source only marked the call as failed.";
+        return { codes, status, returned, mcpError, signal, signalText: failureSignals[signal] ?? null, message,
+            messageStatus: diagnostic?.status ?? evidence.messageStatus ?? null, codeRecorded: codes.length > 0, summary };
+    }
+    return { labels, icon, selection, filterValue, summarize, valid, entries, countedExecution, toolCardOutcome, failureReason, recordedFailure, failureGuide, runCompletion, failureFacts, failureInsights, missingResultKind, missingResultReason, missingResultAction, historyCheck, checkRejection, unreadableReasons, failureMessage, recordedCallCause, diagnosticDetails, resultDetails, explainedEntries, callLabel, callGroupLabel, callReasonItems, cardIssues, entryCue, callOperation, returnedErrorGroups, returnedCoverage, interpretation, interpretationItems, validateInterpretation, unit, columnUnit, canInspect, countLabel, heading, outcomeTitle, pathText, callPaths, returnedResult, returnedEntryLabel, returnedPath, inheritsCallService, layers: Object.keys(units) };
 }

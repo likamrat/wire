@@ -13,6 +13,7 @@ import { privateFixture } from "../support/helpers.mjs";
 import { serviceEvidenceFixture } from "./service-evidence-fixtures.mjs";
 import { normalizeEndpoint } from "../../lib/analytics.mjs";
 import { routeShape } from "../../lib/graph.mjs";
+import { createRecordedResults } from "../../web/recorded-results.mjs";
 
 test("retained Exchange ID conversion paths identify the operation but not the mailbox item type", () => {
     const record = serviceEvidenceFixture();
@@ -398,4 +399,34 @@ test("call results carry plain outcome wording instead of bare result IDs", () =
     assert.match(model.outcomeReadings.unknown.description, /saved the call but not its result/);
     assert.equal(model.outcomeReadings.other.label, "Other HTTP status");
     assert.ok(Object.values(model.outcomeReadings).every(value => value.label && value.description));
+});
+
+test("a failed call's recorded code is what the service returned, never Copilot's generic failure marker", () => {
+    const results = createRecordedResults({ screen: true });
+    const generic = { version: 1, reason: "error-code-recorded", code: "failure", messageStatus: "text-excluded", messageSignal: null };
+    const cases = [
+        [{ failureEvidence: { ...generic, diagnostic: { version: 1, source: "completion-error", status: "recorded", code: "InternalError",
+            message: "The retrieval request could not be completed. Contact support if the problem persists." } } },
+            ["InternalError"], "Recorded error code InternalError."],
+        [{ failureEvidence: { ...generic, diagnostic: { version: 1, source: "completion-error", status: "recorded", code: "failure",
+            message: "MCP server 'x': McpError: MCP error 1004: Work IQ took too long to respond" } } }, [], "Recorded MCP error 1004."],
+        [{ failureEvidence: generic, apiResults: [{ index: 0, statusCode: 403, errorCode: null }, { index: 1, statusCode: 403, errorCode: null }] },
+            [], "Recorded a returned entry with HTTP 403."],
+        [{ failureEvidence: { ...generic, messageSignal: "workiq-sign-in-required" } }, [], "Sign-in was required. No error code was recorded."],
+        [{ failureEvidence: generic }, [], "No error code or message was recorded. The source only marked the call as failed."],
+    ];
+    for (const [call, codes, summary] of cases) {
+        const reading = results.recordedFailure(call);
+        assert.deepEqual(reading.codes, codes);
+        assert.equal(reading.codeRecorded, codes.length > 0);
+        assert.equal(reading.summary, summary);
+    }
+    assert.equal(results.recordedFailure({ toolSucceeded: true }), null);
+    const record = serviceEvidenceFixture();
+    Object.assign(record.toolCalls[2], { failureEvidence: cases[0][0].failureEvidence });
+    const row = buildActivityAnalytics([record]).rows.find(value => value.toolCallId === record.toolCalls[2].toolCallId);
+    assert.equal(row.outcome, "failure");
+    assert.deepEqual(row.failureReading.codes, ["InternalError"], "analytics carries the same codes as the card");
+    const serialized = Function(`return (${createRecordedResults.toString()})()`)();
+    assert.deepEqual(serialized.recordedFailure(cases[0][0]), results.recordedFailure(cases[0][0]));
 });

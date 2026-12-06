@@ -7540,8 +7540,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             entries.push({ key, actionId: row?.id, startedAt: tool.startedAt, recordKind: "tool", ordinal,
                 identifiers: [["ID", tool.toolCallId], ["start event", tool.startEventId], ["completion event", tool.completionEventId],
                     ["parent invocation", tool.parentToolCallId], ["parallel group", tool.parallelGroup],
-                    ["error code", row?.outcome === "failure" && tool.failureEvidence?.version === 1
-                        && tool.failureEvidence.reason === "error-code-recorded" ? tool.failureEvidence.code : null]], render: () => {
+                    ["error code", row?.outcome === "failure" ? results.recordedFailure(tool)?.codes.join(", ") || null : null]], render: () => {
             detailOwner = key;
             const item = viewKey(el("li", "journey-item"), key);
             item.dataset.toolCallId = tool.toolCallId || "";
