@@ -1,4 +1,5 @@
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
+import { promisify } from "node:util";
 import { cp, mkdtemp, rm, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -77,9 +78,14 @@ Text with a footnote[^first] and :rocket: shortcode.
 <div style="position:fixed;inset:0">Overlay attempt</div>
 `.replaceAll("§", tick);
 
-const git = (cwd, ...args) => execFileSync("git", ["-c", "core.autocrlf=true", "-c", "core.safecrlf=false", "-c", "user.name=WIRE fixture", "-c", "user.email=fixture@example.invalid",
-    "-c", "init.defaultBranch=main", "-c", "commit.gpgsign=false", ...args], { cwd, encoding: "utf8", windowsHide: true,
-    env: { ...process.env, GIT_AUTHOR_DATE: "2026-10-01T12:00:00Z", GIT_COMMITTER_DATE: "2026-10-01T12:00:00Z" } }).trim();
+const gitArgs = args => ["-c", "core.autocrlf=true", "-c", "core.safecrlf=false", "-c", "user.name=WIRE fixture", "-c", "user.email=fixture@example.invalid",
+    "-c", "init.defaultBranch=main", "-c", "commit.gpgsign=false", ...args];
+const gitOptions = cwd => ({ cwd, encoding: "utf8", windowsHide: true,
+    env: { ...process.env, GIT_AUTHOR_DATE: "2026-10-01T12:00:00Z", GIT_COMMITTER_DATE: "2026-10-01T12:00:00Z" } });
+const git = (cwd, ...args) => execFileSync("git", gitArgs(args), gitOptions(cwd)).trim();
+// Browser tests publish while WIRE serves a live page from this same process. A synchronous git call there stalls the
+// server long enough on a busy machine for the page's 5 s access grant to lapse, and WIRE then withdraws the view.
+const gitAsync = async (cwd, ...args) => (await promisify(execFile)("git", gitArgs(args), gitOptions(cwd))).stdout.trim();
 
 // The guides of this checkout in a disposable repository whose origin stands in for official GitHub main.
 export async function documentationRepository(t) {
@@ -103,12 +109,12 @@ export async function documentationRepository(t) {
         head: () => git(work, "rev-parse", "HEAD"),
         // A docs-only commit published to "GitHub main", leaving the running copy untouched.
         async publish(file, text, message = "Update guides", branch = "main") {
-            git(publisher, "pull", "--quiet", "--ff-only");
+            await gitAsync(publisher, "pull", "--quiet", "--ff-only");
             await writeFile(path.join(publisher, ...file.split("/")), text);
-            git(publisher, "add", "-A");
-            git(publisher, "commit", "--quiet", "-m", message);
-            git(publisher, "push", "--quiet", "origin", `HEAD:refs/heads/${branch}`);
-            return git(publisher, "rev-parse", "HEAD");
+            await gitAsync(publisher, "add", "-A");
+            await gitAsync(publisher, "commit", "--quiet", "-m", message);
+            await gitAsync(publisher, "push", "--quiet", "origin", `HEAD:refs/heads/${branch}`);
+            return gitAsync(publisher, "rev-parse", "HEAD");
         },
         source: (options = {}) => createDocumentationSource({ root: work, fixtureRemote: origin, ...options }),
     };

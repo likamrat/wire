@@ -1476,7 +1476,8 @@ for (const kind of ["collection", "activity", "artifact", "consent"]) {
         test(`joined ${kind} rejects original-panel ${invalidation} after quiescence without dispatch or replay`, async t => {
             let now = Date.now();
             if (invalidation === "expiry") t.mock.method(Date, "now", () => now);
-            const app = await fixture(t), http = await app.http({ sessionTtlMs: 1000 }), panel = await http.panel();
+            // Only expiry uses a 1 s panel lifetime, on the frozen clock; on the real clock a slow host would expire the release panel first.
+            const app = await fixture(t), http = await app.http(invalidation === "expiry" ? { sessionTtlMs: 1000 } : {}), panel = await http.panel();
             await http.command(panel, "wire-sign-in");
             await app.append(interaction("waiting-base"));
             assert.equal((await http.api(panel, "/api/collection/now", {})).code, 200);

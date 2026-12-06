@@ -79,6 +79,10 @@ async function setup(t) {
 
 async function logoContrast(page, logo) {
     await expect(logo).toBeInViewport();
+    // The screenshot fast-forwards animations, so measure the logo only after its drawer has finished sliding in.
+    await page.evaluate(() => Promise.all(document.getAnimations()
+        .filter(animation => animation.effect?.getComputedTiming().endTime !== Infinity)
+        .map(animation => animation.finished.catch(() => {}))));
     // Sample the I and an empty gap; report readers may remap the SVG's internal IDs.
     const geometry = await logo.evaluate(node => {
         const view = node.viewBox.baseVal, current = view.width === 402 && view.height === 82;

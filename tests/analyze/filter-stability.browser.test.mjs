@@ -137,7 +137,9 @@ for (const width of [1440, 760, 390]) test(`built shared filter: ${width}px pend
         row.capturedAt = row.userPrompt.sourceTimestamp = row.toolCalls[0].startedAt = row.toolCalls[0].completedAt = stamp;
         row.userPrompt.text = index % 2 ? "Find the notes." : "Find the Cedar workshop notes. ".repeat(20);
     }
-    const { runtime } = await searchFixture(t, { records, frontend: "react", reply: false });
+    // Invented detection: this machine's own Copilot CLI would otherwise raise the source-found notice mid-test.
+    const cliDetection = { "cli-windows": { sessionRoot: null, available: false, reason: "not-found" }, "cli-wsl": { sessionRoot: null, available: false, reason: "not-found" } };
+    const { runtime } = await searchFixture(t, { records, frontend: "react", reply: false, cliDetection });
     const browser = await chromium.launch({ channel: process.platform === "win32" ? "msedge" : undefined,
         ignoreDefaultArgs: ["--hide-scrollbars"] });
     t.after(() => browser.close());

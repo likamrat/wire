@@ -247,7 +247,10 @@ test("mixed tall breakdowns reflow without transient overlap or perpetual span w
 for (const frontend of ["bundled", "react"]) test(`${frontend}: every Analyze widget collapses in place without hidden focus or uneven gutters`, async t => {
     const cleanup = [], errors = [], samples = [];
     t.after(async () => { for (const close of cleanup.reverse()) await close(); assert.deepEqual(errors, []); });
-    const { runtime } = await usagePreview({ after: close => cleanup.push(close) }, frontend, { paginated: true });
+    // Invented detection: this machine's own Copilot CLI would otherwise raise the source-found notice above the widgets
+    // whenever its background detection happens to finish, moving every header mid-test.
+    const cliDetection = { "cli-windows": { sessionRoot: null, available: false, reason: "not-found" }, "cli-wsl": { sessionRoot: null, available: false, reason: "not-found" } };
+    const { runtime } = await usagePreview({ after: close => cleanup.push(close) }, frontend, { paginated: true, cliDetection });
     const browser = await chromium.launch(); cleanup.push(() => browser.close());
     const page = await browser.newPage({ viewport: { width: 1600, height: 1100 }, timezoneId: "UTC", reducedMotion: "reduce" });
     page.on("pageerror", error => errors.push(error.message));

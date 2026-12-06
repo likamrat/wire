@@ -177,6 +177,9 @@ for (const result of ["success", "error"]) test(`revoked write ${result} keeps o
     await fresh(page);
     await assertNoAlpha(page);
     await expect(page.locator("#connectCollection")).toBeDisabled();
+    // The clicked button is disabled while focused; Chromium blurs it at a later rendering update, so wait for that
+    // focus fixup before recording the focus a late settlement must not move.
+    await expect(page.locator("#connectCollection")).not.toBeFocused();
     await page.evaluate(result=>{
         window.eventsBeforeLate=fixtureEvents.length;window.focusBeforeLate=document.activeElement;
         if(result==="success")fixtureJobs[0].resolve(fixtureStatus("SECRET_ALPHA_COMMITTED",3));
@@ -331,7 +334,7 @@ test("current publication preserves normal preference save, pause state and comp
     assert.deepEqual(await page.evaluate(()=>fixtureWrites[0]), {
         endpoint:"/api/collection/configure",
         input:{appDbPath:"C:\\fixture\\SECRET_ALPHA\\data.db",sessionRoot:"C:\\fixture\\SECRET_ALPHA\\session-state",
-            windowDays:7,pollSeconds:15,approved:true,enabled:false,expectedConfigVersion:1},
+            windowDays:7,pollSeconds:15,archivedChats:false,deletedChats:false,approved:true,enabled:false,expectedConfigVersion:1},
     });
     await page.evaluate(()=>{
         const saved=fixtureStatus("SECRET_ALPHA",2);

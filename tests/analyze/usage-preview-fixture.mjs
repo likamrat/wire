@@ -9,7 +9,7 @@ import { createCopilotRuntimeAccess } from "../../lib/runtime-access.mjs";
 import { createProfileSource } from "../collection/source-profile-fixture.mjs";
 
 // One source installation and one independent WIRE store; all text is invented.
-export async function usagePreview(t, frontend = "react", {offline = false, paginated = false, sparse = false, measuredZero = false, catalogModels = false, adjacent = null} = {}) {
+export async function usagePreview(t, frontend = "react", {offline = false, paginated = false, sparse = false, measuredZero = false, catalogModels = false, adjacent = null, cliDetection} = {}) {
     const root = await mkdtemp(path.join(tmpdir(), "wire-token-preview-"));
     t.after(() => rm(root, {recursive:true,force:true}));
     const config = { appDbPath: path.join(root,"data.db"), sessionRoot: path.join(root,"session-state") };
@@ -112,7 +112,7 @@ export async function usagePreview(t, frontend = "react", {offline = false, pagi
     const access=await createCopilotRuntimeAccess(context);
     if (offline) { await access.close(); return {context,root,config}; }
     t.after(()=>access.close());
-    const runtime=await startServer(context,createExportController(context),{port:0,frontend,access,collector:{timers:false},
+    const runtime=await startServer(context,createExportController(context),{port:0,frontend,access,collector:{timers:false,...(cliDetection?{cliDetection}:{})},
         githubProfile:{fetch(){throw Error("No network profile requests in the usage fixture.");}}});
     t.after(()=>runtime.close());
     return {context,runtime,config};

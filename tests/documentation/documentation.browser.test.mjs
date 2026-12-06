@@ -34,6 +34,11 @@ async function inView(page, id) {
     await expect.poll(async () => { const y = (await heading(page, id).boundingBox())?.y ?? -1; return y > 0 && y < 260; },
         { message: `${id} is at the top of the reading area` }).toBe(true);
 }
+// The first read of a guide revision runs a git process per guide and image, so on a busy machine it outlasts expect's 5 s
+// while the reader stays empty. The page read ends every guide load and source switch: start waiting before the action and
+// let WIRE answer within its own deadlines (catalog 105 s, page 10 s) before checking what the action shows.
+const guideLoaded = (page, guide) => page.waitForResponse(response => new URL(response.url()).pathname === "/api/documentation/page"
+    && response.request().postDataJSON()?.guide === guide, { timeout: 115000 });
 
 test("Documentation keeps installed guides pinned, preserves ordinary Back, and previews a pushed branch on demand", async t => {
     const { page, repo } = await setup(t);
@@ -43,7 +48,9 @@ test("Documentation keeps installed guides pinned, preserves ordinary Back, and 
     assert.equal(await entry.evaluate(node => Boolean(node.closest("nav").compareDocumentPosition(document.getElementById("navigationFooter")) & Node.DOCUMENT_POSITION_FOLLOWING)), true);
     assert.ok((await entry.boundingBox()).y + (await entry.boundingBox()).height <= (await page.locator("#navigationFooter").boundingBox()).y);
     await entry.focus();
+    const index = guideLoaded(page, "");
     await entry.press("Enter");
+    await index;
     await expect(page).toHaveURL(/\/documentation$/);
     await expect(page).toHaveTitle("Documentation | WIRE");
     await expect(page.locator("#docTitle")).toHaveText("WIRE documentation");
@@ -51,7 +58,9 @@ test("Documentation keeps installed guides pinned, preserves ordinary Back, and 
     await expect(entry).toHaveAttribute("aria-current", "page");
     // At 752px the guide tree folds behind "All guides"; the active guide lists its sections.
     await page.locator(".docs-left-toggle > summary").click();
+    const guide = guideLoaded(page, "user-guide");
     await page.locator('.docs-tree a[data-guide="user-guide"]').click();
+    await guide;
     await expect(page).toHaveURL(/\/documentation\?guide=user-guide$/);
     await expect(page.locator("#docTitle")).toHaveText("Use WIRE");
     await expect(page.locator("#guideSource-control")).toHaveAccessibleName("Documentation source: Installed version");
@@ -95,7 +104,9 @@ test("Documentation keeps installed guides pinned, preserves ordinary Back, and 
         await chooser.click();
         await page.locator(`#guideSourceMenu [data-source="${value}"]`).click();
     };
+    const preview = guideLoaded(page, "user-guide");
     await choose("branch:docs/report-guide");
+    await preview;
     await expect(page.locator("#docTitle")).toHaveText("Use WIRE today");
     await expect(chooser).toHaveText(branch);
     await expect(page.getByRole("link", { name: /^View this guide on GitHub/ })).toHaveAttribute("href", new RegExp(`/blob/${published}/docs/user-guide\\.md$`));
@@ -121,9 +132,13 @@ test("Documentation keeps installed guides pinned, preserves ordinary Back, and 
     await expect(page.locator("#docTitle")).toHaveText("Use WIRE today");
 
     // A contributor's checkout: saved edits appear in place, marked against main.
+    const checkout = guideLoaded(page, "user-guide");
     await page.locator('#guideSourceMenu [data-source="checkout"]').click();
+    await checkout;
     await expect(chooser).toHaveText("This checkout");
+    const edited = guideLoaded(page, "user-guide");
     await appendFile(path.join(repo.work, "docs", "user-guide.md"), "\nLocal preview paragraph.\n");
+    await edited;
     await expect(page.locator(".docs-article")).toContainText("Local preview paragraph.", { timeout: 8000 });
     await expect(page.locator('.docs-tree a[data-guide="user-guide"] .docs-badge')).toHaveText("Edited");
     await expect(page.locator(".docs-article-footer")).toContainText("Local file: docs/user-guide.md (edited, differs from your last commit)");
@@ -136,7 +151,9 @@ for (const [width, mode, reducedMotion] of [[1440,"light","no-preference"],[568,
         const branch = "docs/reporting/preview-with-a-long-branch-name-to-check-wrapping";
         await repo.publish("docs/branch-only.md","# Branch-only guide\n\n## Saved copies\n\nRead your saved copy here.", "Add preview guide",branch);
         await repo.publish("docs/README.md","# WIRE documentation\n\nBranch library.\n\n## Guide tasks\n\n[Open a branch-only guide](branch-only.md).","Change guide index",branch);
+        const library = guideLoaded(page, "");
         await page.goto(new URL("/documentation",page.url()).href);
+        await library;
         await page.evaluate(theme=>document.documentElement.dataset.evidenceTheme=theme,mode);
         const picker=page.locator("#guideSource-control"), menu=page.getByRole("dialog",{name:"Documentation sources"});
         await expect(picker).toBeVisible();
@@ -173,12 +190,14 @@ for (const [width, mode, reducedMotion] of [[1440,"light","no-preference"],[568,
         await expect(menu.getByRole("status")).toHaveText("No matching branches.");
         await page.keyboard.press("Escape");await expect(picker).toBeFocused();
         await unchanged();await picker.click();await expect(row).toBeVisible();
-        await row.focus();await row.press("Enter");await expect(menu).toBeHidden();
+        const preview = guideLoaded(page, "");
+        await row.focus();await row.press("Enter");await preview;await expect(menu).toBeHidden();
         await expect(picker).toBeFocused();await expect(picker).toHaveText(branch);
         await expect(page.locator(".docs-article")).toContainText("Branch library.");
         assert.equal(await page.evaluate(()=>document.querySelector("#guideSource-control")===window.fixturePicker),true);
-        const listCalls=calls;
+        const listCalls=calls, branchOnly = guideLoaded(page, "branch-only");
         await page.getByRole("link",{name:"Open a branch-only guide",exact:true}).click();
+        await branchOnly;
         await expect(page.locator("#docTitle")).toHaveText("Branch-only guide");
         await page.goBack();await expect(page.locator(".docs-article")).toContainText("Branch library.");
         await expect(picker).toHaveText(branch);
@@ -196,7 +215,9 @@ for (const [width, mode, reducedMotion] of [[1440,"light","no-preference"],[568,
 
 test("guides render GitHub Markdown safely, with images from the same revision and checked links", async t => {
     const { page, repo } = await setup(t, { width: 1440 });
+    const guide = guideLoaded(page, "rendering-check");
     await page.goto(new URL("/documentation?guide=rendering-check", page.url()).href);
+    await guide;
     await expect(page.locator("#docTitle")).toHaveText("Rendering check");
     const article = page.locator(".docs-article");
 
@@ -259,10 +280,14 @@ test("the bundled renderer offers the same Documentation entry", async t => {
     const { page } = await setup(t, { frontend: "bundled", width: 1440 });
     const entry = page.locator('.navigation-bottom > nav.documentation-navigation a[data-nav="documentation"]');
     await expect(entry).toBeVisible();
+    const index = guideLoaded(page, "");
     await entry.click();
+    await index;
     await expect(page.locator("#docTitle")).toHaveText("WIRE documentation");
     await expect(page.locator(".docs-tree")).toBeVisible();
+    const readme = guideLoaded(page, "readme");
     await page.locator('.docs-tree a[data-guide="readme"]').click();
+    await readme;
     const compareImage = page.getByRole("button", { name: /^Enlarge image: Compare with call results/ });
     await page.setViewportSize({ width: 390, height: 800 });
     await compareImage.scrollIntoViewIfNeeded();
@@ -279,7 +304,9 @@ test("the bundled renderer offers the same Documentation entry", async t => {
     await expect(compareImage).toBeFocused();
     assert.equal(await page.evaluate(() => scrollY), origin);
     const next = page.getByRole("link", { name: "Next: Use WIRE" });
+    const guide = guideLoaded(page, "user-guide");
     await next.press("Enter");
+    await guide;
     await expect(page.locator("#docTitle")).toHaveText("Use WIRE");
     const previous = page.getByRole("link", { name: "Previous: Work IQ Request Explorer" });
     await previous.press("Enter");
@@ -289,8 +316,12 @@ test("the bundled renderer offers the same Documentation entry", async t => {
 
 test("Documentation panels independently give their space to the current guide", async t => {
     const { page } = await setup(t, { width: 1536, reducedMotion: "no-preference" });
+    const index = guideLoaded(page, "");
     await page.locator('nav a[data-nav="documentation"]').click();
+    await index;
+    const guide = guideLoaded(page, "user-guide");
     await page.locator('.docs-tree a[data-guide="user-guide"]').click();
+    await guide;
     const outline = page.getByRole("navigation", { name: "On this page", exact: true });
     await outline.getByRole("link", { name: "Trends", exact: true }).click();
     const address = page.url(), anchor = heading(page, "trends");
