@@ -375,6 +375,7 @@ test("WIRE's tool results put the chart in the reply, name a donut's Other slice
         groups: [group("workiq-retrieve", 13), group("workiq-fetch", 4), group("workiq-search_paths", 2), group("workiq-fetch_blob", 1)], otherGroup: null });
     assert.match(query.chart, /in your reply to the user.*completion summary or the WIRE panel never replaces it/, "a completion summary is never where the chart goes");
     assert.match(query.chart, /Mention a chart only when that block is in your reply/);
+    assert.match(query.chart, /title and subtitle follow percentage first/, "chart titles carry the percentage-first rule");
     assert.match(query.chart, /slices.*: workiq-retrieve 65% \(13\); workiq-fetch 20% \(4\); workiq-search_paths 10% \(2\); Other 5% \(1\), holding workiq-fetch_blob\./,
         "the smallest tool goes into Other, counted by the plugin rather than the model");
     const services = guide("wire_query", {}, { period: { from: "2026-12-01", to: "2026-12-06", timeZone: "UTC" }, groupBy: "workload", totals: { calls: 20 },
@@ -402,6 +403,7 @@ test("WIRE's tool results put the chart in the reply, name a donut's Other slice
         groups: [{ tool: "workiq-fetch", code: "accessDenied", httpStatus: null, signal: null, message: null, count: 1 }, { tool: "workiq-ask", code: "failure", message: "Work IQ took too long to respond", count: 1 }] });
     assert.deepEqual(failed.groups.map(group => group.recorded), ["code accessDenied; no message recorded", "Work IQ took too long to respond"],
         "a failure without message text says so instead of null");
+    assert.match(failed.present, /what the user can do next.*never left out/, "a diagnosis always ends with the user's next step");
 });
 
 test("every plugin skill loads: its frontmatter is plain YAML and its references exist", async () => {

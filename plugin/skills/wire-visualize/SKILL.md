@@ -35,7 +35,7 @@ Every answer built on WIRE's counts (activity, failures across a period, trends,
 - **A donut only for parts of one whole that can't overlap**, at most 6 slices. The smallest parts share one Other slice, last, and the answer names the tools in it; when the result's `chart` lists the slices, use exactly those.
 - **Series over time keep every member:** a split by tool, service or outcome shows every series the result gave, including one with 0 in every bucket, and the answer says which had none.
 - **One unit per chart.** The subtitle names the unit (`countUnit`, such as "Work IQ tool calls" or "interactions"), the period and the time zone.
-- **The title states the finding** with WIRE's numbers.
+- **The title states the finding**, percentage first (`66.7% (4 of 6) of failures were HTTP 404 on Dec 1`) or without counts (`HTTP 404s dominated Dec 1`); never `4 of 6 …`, `one of three …` or a list of bare counts.
 - **Percentage first, everywhere:** in text, tables and titles, a count out of a total is the percentage, then the count in parentheses: `12.7% (69)` or `25% (3 of 12 interactions)`, never `3 of 12 (25%)` and never a line that opens with the count (`3 successful calls — 25%`). Quote the result's `say.phrases` when it has them.
 
 ## Rules for the numbers

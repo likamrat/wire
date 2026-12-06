@@ -3,7 +3,7 @@
 // - responseType: value, clarification, rejection (WIRE correctly can't do this) or error (something broke);
 // - reading: how WIRE read the request, plus close alternatives (assume, expose, recover);
 // - suggestions: one to three prompts the user can paste next, each answerable by a WIRE tool;
-// - present: how to lay out a result the user reads as a list (Search matches under their categories).
+// - present: how to lay out the answer (Search matches under their categories, a failure diagnosis's four parts).
 // Built only from the request and the result's visible data; never about hidden activity.
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -22,6 +22,8 @@ function calendarWeek(input, period, ask) {
     return { reading: `the calendar week ${range({ from: monday, to: sunday })}`, prompt: ask({ from: monday, to: sunday }) };
 }
 const rolling = (input, period) => !input.from && !input.to ? ` ("last ${input.days ?? 7} days" counts today as one of them)` : "";
+const DIAGNOSIS = "Required, when explaining why something failed: what WIRE recorded (tool, when, the error word for word); what it likely means, labelled as your reading; "
+    + "what the user can do next, one to three concrete steps (for example follow the recorded message's advice, retry, or open the card in WIRE), never left out; and what the evidence can't tell.";
 
 const guides = {
     wire_find_failures(input, result) {
@@ -35,6 +37,7 @@ const guides = {
         const top = result.groups?.[0];
         const n = span(period);
         return {
+            present: DIAGNOSIS,
             reading: { interpretation: `Failed Work IQ tool calls (recorded outcome "failure"), ${range(period)}, ${period.timeZone}${rolling(input, period)}.`, alternatives },
             suggestions: take([
                 top && `Why did ${top.tool} fail on ${label(dayOf(top.latest, period.timeZone))}?`,
@@ -124,6 +127,7 @@ const guides = {
         const tools = [...new Set((result.calls ?? []).map(call => call.tool).filter(Boolean))];
         const failed = (result.calls ?? []).filter(call => call.outcome === "failure");
         return {
+            ...(failed.length && { present: DIAGNOSIS }),
             suggestions: take([
                 failed.length && day && `What else failed in Work IQ on ${label(day)}?`,
                 tools[0] && day && `How did my ${tools[0]} calls go from ${label(shift(day, -6))} to ${label(day)}?`,
@@ -199,7 +203,8 @@ const REQUIRED = "Required: include this chart in your reply to the user, the me
     + "(a completion summary or the WIRE panel never replaces it), as one fenced block with the language `chart` holding one JSON object "
     + "{ \"data\": { \"values\": [rows] }, \"semantic_types\": { field: type }, \"chart_spec\": { \"chartType\", \"title\", \"subtitle\", \"encodings\" } } "
     + "(no other chart format; details in wire-visualize's chart-format reference). In a chat that can't draw charts, a Markdown table of the same rows. "
-    + "Mention a chart only when that block is in your reply.";
+    + "Mention a chart only when that block is in your reply. The title and subtitle follow percentage first too: \"66.7% (4 of 6) …\", or no counts at all; "
+    + "never \"4 of 6 …\", \"one of three …\" or a list of bare counts such as \"workiq-fetch 6, workiq-ask 5\".";
 const RESULT_COLORS = "color = result: Succeeded (succeeded), then Failed (failed), then each other outcome that isn't 0 (noResultRecorded as No result, partial, transport), so every bar adds up to its calls";
 const shareOf = (calls, total) => Math.round(calls / total * 1000) / 10;
 
