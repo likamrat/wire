@@ -202,11 +202,15 @@ export function mountDeletion({ api, flow, createCalendar, time, timeContext, ux
             const result = await api("/api/deletion/preview", scope());
             if (!current(access) || !flow.accept(token, result)) return;
             const c = result.counts;
-            const dates = result.scope.scope === "range" ? `${result.scope.from} through ${result.scope.to}, inclusive (${result.scope.timeContext.timeZone})` : "";
+            const context = result.scope.timeContext, zone = time.displayLabel(context), { from, to } = result.scope;
+            const span = result.scope.scope !== "range" ? "" : from === to ? time.formatDate(from, context, true)
+                : `${time.formatDate(from, context, from.slice(0, 4) !== to.slice(0, 4))} through ${time.formatDate(to, context, true)}, inclusive`;
+            const dates = span ? `${span} (${zone})` : "";
             const scopeLabel = result.scope.scope === "all" ? "All collected activity"
                 : result.scope.origins ? `${sourceLabel(result.scope.origins)}${dates ? ", " + dates : ", all dates"}` : dates;
             $("deleteSummary").textContent = `${scopeLabel}: ${records(c.records)} across ${counted(c.requestGroups, "current request group")}.`;
-            $("deleteZone").textContent = `Time zone: ${result.scope.timeContext.timeZone}. Dates use each record's start time, not completion. Calls without a start use their recorded group capture time; Graph sites never borrow it. ${result.scope.bounds ? `UTC bounds: ${result.scope.bounds.from} up to (not including) ${result.scope.bounds.to}.` : "Includes unknown-time records and retained recovery copies."}`;
+            // Deletion details keep the exact zone ID beside its name, as Settings > Regional lists it.
+            $("deleteZone").textContent = `Time zone: ${zone === context.timeZone ? zone : `${zone} (${context.timeZone})`}. Dates use each record's start time, not completion. Calls without a start use their recorded group capture time; Graph sites never borrow it. ${result.scope.bounds ? `UTC bounds: ${result.scope.bounds.from} up to (not including) ${result.scope.bounds.to}.` : "Includes unknown-time records and retained recovery copies."}`;
             const units = [[c.toolCalls - (c.anonymousToolCalls ?? 0), "tool call"],
                 [c.graphRecords - (c.anonymousGraphRecords ?? 0), "Graph record"],
                 [c.diagnostics - (c.anonymousDiagnostics ?? 0), "HTTP diagnostic"], [c.other, "other record"],

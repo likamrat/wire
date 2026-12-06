@@ -67,7 +67,7 @@ test("deletion preview groups digits and makes every counted noun agree with its
     assert.equal((await loadBoardState(context)).evidence.length, 1);
 });
 
-async function setup(t, { frontend, savedReport = false } = {}) {
+async function setup(t, { frontend, savedReport = false, timezoneId = "UTC" } = {}) {
     const first = fixture("earlier"), second = fixture("later");
     first.toolCalls[0].startedAt = "2026-09-29T12:00:00Z";
     second.toolCalls[0].startedAt = "2026-09-30T12:00:00Z";
@@ -90,7 +90,7 @@ async function setup(t, { frontend, savedReport = false } = {}) {
     t.after(async () => { await browser?.close(); await runtime?.close(); if (registered) { assert.deepEqual(errors, []); } });
     runtime = await startServer(context, exports, { port: 0, frontend, collector: { timers: false } });
     browser = await chromium.launch();
-    const page = await browser.newPage({ viewport: { width: 1200, height: 1000 }, timezoneId: "UTC", reducedMotion: "reduce" });
+    const page = await browser.newPage({ viewport: { width: 1200, height: 1000 }, timezoneId, reducedMotion: "reduce" });
     page.on("pageerror", error => errors.push(error.message));
     registered = true;
     await page.goto(runtime.url);
@@ -122,7 +122,7 @@ async function prepareCurrentReport(page) {
 }
 
 test("native all/range confirmation, safe focus, Escape/cancel, invalid/empty, and exact committed counts", { timeout: 45000 }, async t => {
-    const { page, context } = await setup(t);
+    const { page, context } = await setup(t, { timezoneId: "America/Los_Angeles" });
     const before = await loadBoardState(context);
     await openSettings(page);
     assert.equal(await page.evaluate(() => document.activeElement.id), "deleteCancel");
@@ -152,6 +152,9 @@ test("native all/range confirmation, safe focus, Escape/cancel, invalid/empty, a
     await page.locator("#deletePreview").click();
     await page.locator("#deleteConfirmation").waitFor({ state: "visible" });
     assert.equal(await page.locator("#deleteConfirm").innerText(), "Delete 1 record");
+    // The range reads as dates and a named time zone; the exact zone ID stays in Deletion details.
+    await expect(page.locator("#deleteSummary")).toHaveText("Sep 30, 2026 (Los Angeles time): 1 record across 1 current request group.");
+    await expect(page.locator("#deleteZone")).toContainText("Time zone: Los Angeles time (America/Los_Angeles).");
     await page.locator("#deleteConfirm").click();
     await page.waitForFunction(() => document.querySelector("#deleteTitle").textContent === "Collected activity deleted");
     assert.deepEqual((await loadBoardState(context)).evidence.map(row => row.scenarioId), ["earlier"]);
