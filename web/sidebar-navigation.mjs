@@ -184,12 +184,21 @@ export function mountSidebarNavigation(ux, preference) {
             rows: [...content.querySelectorAll("[data-nav]")].map(node => ({ node, gap: getComputedStyle(node).columnGap })),
         };
     }
-    function finishMotion() {
-        const previous = animations;
-        animations = [];
-        for (const animation of previous) animation.cancel();
-        rail.removeAttribute("data-navigation-moving");
-        measure();
+    let motionEnd = 0;
+    function finishMotion(settle = false) {
+        const token = ++motionEnd;
+        const end = () => {
+            if (token !== motionEnd) return;
+            const previous = animations;
+            animations = [];
+            for (const animation of previous) animation.cancel();
+            rail.removeAttribute("data-navigation-moving");
+            measure();
+        };
+        if (!settle) return end();
+        // Content that sizes itself from the new width settles a frame after the glide. The rail holds its final
+        // width until then, so scroll anchoring stays off for that step in both directions instead of correcting one.
+        requestAnimationFrame(() => requestAnimationFrame(end));
     }
     content.addEventListener("click", event => {
         if (rail.hasAttribute("data-navigation-moving") && event.target instanceof Element
@@ -204,7 +213,7 @@ export function mountSidebarNavigation(ux, preference) {
             return animation;
         };
         rail.dataset.navigationMoving = "";
-        const width = animate(rail, [{ width: from.width + "px", minWidth: "0px" }, { width: to.width + "px", minWidth: "0px" }]);
+        const width = animate(rail, [{ width: from.width + "px", minWidth: "0px" }, { width: to.width + "px", minWidth: "0px" }], { ...timing, fill: "forwards" });
         const originBrand = from.brand, targetBrand = to.brand;
         animate(targetBrand.link, [
             { width: originBrand.bounds.width + "px", marginLeft: originBrand.inset + "px",
@@ -242,7 +251,7 @@ export function mountSidebarNavigation(ux, preference) {
                 { ...timing, duration: collapsed ? 120 : 200, delay: collapsed ? 0 : 60 });
         }
         for (const [index, target] of to.rows.entries()) animate(target.node, [{ columnGap: from.rows[index].gap }, { columnGap: target.gap }]);
-        width.addEventListener("finish", () => { if (animations.includes(width)) finishMotion(); }, { once: true });
+        width.addEventListener("finish", () => { if (animations.includes(width)) finishMotion(true); }, { once: true });
         measure();
     }
     // A breakpoint can hide the focused rail before the media change callback runs.
