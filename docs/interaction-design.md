@@ -226,6 +226,11 @@ Historical date inputs share one calendar.
   names both years. A same-year range omits the year.
 - Don't repeat inclusivity or the configured zone under a valid date range. Show
   the zone when it explains a cutoff, fallback or consequential operation.
+- Name a zone by its city, such as **Los Angeles time**, or **UTC**. Fixed-offset
+  `Etc/` zones keep their ID, and abbreviations such as PST aren't used.
+  Screens and chats show the name only. Report files and Settings > Regional's
+  zone list add the exact ID: **Los Angeles time (America/Los_Angeles)**.
+  `timeZoneName` in `lib/time.mjs` is the one source of this wording.
 - Undated records stay explicit. Missing history can't be assigned to the current
   filtered slice from source-wide diagnostics.
 

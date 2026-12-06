@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createTimeContext } from "../../lib/time.mjs";
+import { createTimeContext, timeZoneName } from "../../lib/time.mjs";
 
 const time = createTimeContext();
 const device = time.normalize({ timeZone: "America/Los_Angeles", locale: "en-US" });
@@ -25,6 +25,13 @@ test("central context uses a readable identity rather than today's offset or amb
     assert.equal(time.displayLabel({ timeZone: "Etc/GMT+5" }), "Etc/GMT+5", "Do not reverse the IANA fixed-offset meaning by dropping Etc/");
     assert.match(time.displayLabel({ timeZone: "Asia/Kolkata" }), /Kolkata|Calcutta/);
     assert.doesNotMatch(time.displayLabel(device), /PST|PDT|GMT|UTC-/);
+    // The shared export is the same rule; reports keep the exact ID beside the name.
+    assert.equal(timeZoneName("America/Los_Angeles"), "Los Angeles time");
+    assert.equal(timeZoneName("America/Argentina/Buenos_Aires"), "Buenos Aires time");
+    assert.equal(time.label(device), "Los Angeles time (America/Los_Angeles)");
+    assert.equal(time.label({ timeZone: "UTC" }), "UTC");
+    assert.equal(time.label(time.normalize()), "UTC (fallback: browser timezone unavailable)");
+    assert.equal(time.label({ timeZone: "Etc/GMT+5" }), "Etc/GMT+5");
     const { available, zones } = time.zoneChoices(device);
     assert.equal(available, true);
     assert.ok(zones.some(z => z.timeZone === "UTC"));

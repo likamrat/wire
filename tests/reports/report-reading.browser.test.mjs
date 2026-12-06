@@ -630,7 +630,7 @@ test("long reports keep complete evidence behind working navigation and real for
     await expect(report.locator(".example-calls tbody tr")).toHaveCount(36);
     await expect(report.locator("main>.report-facts")).toHaveCount(0, "Prepared scope is already shown beside its controls.");
     await expect(page.locator("#reportExperienceScope")).toContainText("All retained activity");
-    assert.match(await report.locator("#coverage>.report-facts").textContent(), /Timezone/);
+    assert.match(await report.locator("#coverage>.report-facts").textContent(), /Time zone/);
     for (const theme of ["light", "dark"]) {
         await chooseTheme(page, theme);
         const measured = await report.locator("body").evaluate(body => ({

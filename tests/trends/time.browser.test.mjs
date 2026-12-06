@@ -117,7 +117,7 @@ test("browser zone beats UTC server; local buckets, tooltips, inputs, activity t
             await expect(parent).toBeVisible();
             await parent.locator(".card-glance-open").press("Enter");
             await ready(page);
-            assert.match(await page.locator("#displayTimeZone option:checked").textContent(), /America\/Los_Angeles/);
+            assert.match(await page.locator("#displayTimeZone option:checked").textContent(), /Los Angeles time/);
             const call = page.locator('[data-tool-call-id="test-call-timezone-4"]');
             const toggle = call.locator(".reader-call-toggle");
             if (await toggle.getAttribute("aria-expanded") !== "true") await toggle.click();
@@ -133,7 +133,7 @@ test("browser zone beats UTC server; local buckets, tooltips, inputs, activity t
         await column.focus();
         assert.match(await column.getAttribute("aria-label"), /8 Mar 2026/);
         assert.ok(!(await column.getAttribute("aria-label")).includes(time.zone(zone)), "Bucket name inherits the display context");
-        assert.ok((await page.locator("#displayTimeZone option:checked").textContent()).includes(time.zone(zone)));
+        assert.ok((await page.locator("#displayTimeZone option:checked").textContent()).includes(time.displayLabel({ timeZone: zone })));
         await page.keyboard.press("Escape");
         assert.deepEqual(errors, []);
         assert.ok(requests.every(r => ["/api/snapshot", "/api/collection/status", "/api/assessment/detail", "/api/assessment/overview"].includes(r.path)));

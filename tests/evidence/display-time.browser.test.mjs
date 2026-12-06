@@ -146,6 +146,9 @@ test("changing Display preserves saved report bytes while new previews use the s
     const selection = { kind: "all", revision: before.revision };
     const preview = await exports.preview("invented-display-proof", undefined,
         { promptMode: "none", formats: ["html"], timeContext: { timeZone: "America/Los_Angeles", locale: "en-US" } }, selection);
+    // New files name the zone and keep its exact ID; saved files below stay byte-for-byte as saved.
+    assert.match(preview.files["product-report.html"], /Time zone[\s\S]{0,80}Los Angeles time \(America\/Los_Angeles\)/);
+    assert.doesNotMatch(preview.files["product-report.html"], />Timezone</);
     await exports.review("invented-display-proof", preview.previewId, true, preview.timeContext);
     const saved = (await exports.confirm("invented-display-proof", preview.previewId, true, preview.timeContext)).bundle;
     const filesBefore = await Promise.all(Object.values(saved.files).map(file => readFile(file)));
@@ -171,9 +174,9 @@ test("preference synchronizes same-profile panels without changing another brows
         await third.goto(runtime.url); await ready(third);
         await selectZone(page, "UTC");
         await expect(second.locator("#displayTimeZone")).toHaveValue("UTC");
-        assert.match(await third.locator("#displayTimeZone option:checked").textContent(), /America\/Los_Angeles/);
+        assert.match(await third.locator("#displayTimeZone option:checked").textContent(), /Los Angeles time/);
         await selectZone(page, "");
-        await expect(second.locator("#displayTimeZone option:checked")).toContainText("America/Los_Angeles");
+        await expect(second.locator("#displayTimeZone option:checked")).toContainText("Los Angeles time");
     } finally { await isolated.close(); await second.close(); }
 });
 
@@ -210,9 +213,9 @@ test("pending and failed zone reads keep Settings tied to the old applied snapsh
     });
     await selectActivityOption(page, "displayTimeZone", "UTC");
     await started;
-    assert.match(await page.locator("#displayTimeEffective").innerText(), /America\/Los_Angeles/);
+    assert.match(await page.locator("#displayTimeEffective").innerText(), /Still using Los Angeles time/);
     release(); await ready(page);
-    assert.match(await page.locator("#displayTimeEffective").innerText(), /America\/Los_Angeles/);
+    assert.match(await page.locator("#displayTimeEffective").innerText(), /Still using Los Angeles time/);
     await expect(page.locator("#message")).toContainText("You're seeing the activity WIRE last loaded.");
     await page.unroute("**/api/snapshot");
     await (await revealStoredRefresh(page)).click(); await ready(page);

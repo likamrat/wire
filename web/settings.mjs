@@ -261,6 +261,8 @@ export function mountDisplayTimeSettings({ time, onChange }) {
     try { accept(localStorage.getItem(key)); }
     catch { warning = "Time zone preference cannot be read in this browser. Device default is being used."; }
     function resolve() { return time.resolve(preference); }
+    // A fallback zone keeps its full explanation; otherwise show WIRE's zone name.
+    const zoneText = context => context.timeZoneFallback ? time.label(context) : time.displayLabel(context);
     function receive(context, state = {}) {
         current = context;
         busy = Boolean(state.busy);
@@ -269,7 +271,7 @@ export function mountDisplayTimeSettings({ time, onChange }) {
         if (signature !== choicesKey) {
             const select = $("displayTimeZone"), automatic = document.createElement("option");
             automatic.value = "";
-            automatic.textContent = `Device default (${time.displayLabel(device)})`;
+            automatic.textContent = `Device default (${zoneText(device)})`;
             select.replaceChildren(automatic);
             try {
                 const choices = time.zoneChoices(device, preference);
@@ -296,11 +298,11 @@ export function mountDisplayTimeSettings({ time, onChange }) {
         $("displayTimeZone").value = preference ?? "";
         $("displayTimeZone").disabled = busy;
         const changingZone = context.timeZone !== resolve().timeZone;
-        $("generalTimeValue").textContent = changingZone ? `Still using ${time.displayLabel(context)}`
-            : preference === null && !context.timeZoneFallback ? `Device default (${time.displayLabel(context)})` : time.displayLabel(context);
+        $("generalTimeValue").textContent = changingZone ? `Still using ${zoneText(context)}`
+            : preference === null && !context.timeZoneFallback ? `Device default (${zoneText(context)})` : zoneText(context);
         $("displayTimeEffective").textContent = changingZone && stale
-            ? `The selected zone has not loaded. Still using ${time.displayLabel(context)}; retry the view update.`
-            : changingZone && state.pending ? `Updating time zone. Still using ${time.displayLabel(context)}.` : "";
+            ? `The selected zone has not loaded. Still using ${zoneText(context)}; retry the view update.`
+            : changingZone && state.pending ? `Updating time zone. Still using ${zoneText(context)}.` : "";
         $("displayTimeEffective").hidden = !$("displayTimeEffective").textContent;
     }
     $("displayTimeZone").addEventListener("change", () => {
