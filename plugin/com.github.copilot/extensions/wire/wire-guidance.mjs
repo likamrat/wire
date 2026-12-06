@@ -24,6 +24,9 @@ function calendarWeek(input, period, ask) {
 const rolling = (input, period) => !input.from && !input.to ? ` ("last ${input.days ?? 7} days" counts today as one of them)` : "";
 const DIAGNOSIS = "Required, when explaining why something failed: what WIRE recorded (tool, when, the error word for word); what it likely means, labelled as your reading; "
     + "what the user can do next, one to three concrete steps (for example follow the recorded message's advice, retry, or open the card in WIRE), never left out; and what the evidence can't tell.";
+const COMPARISON = "Required: give each side's success rate and the change in percentage points (say.phrases.change) in the bullets and the chart title. "
+    + "Say what differs between the sides, not why: WIRE doesn't measure causes, so never attribute the gap to tools, prompts, authors or anything else; "
+    + "say plainly that the comparison shows the difference but not its cause, and offer the suggestions to dig further.";
 
 const guides = {
     wire_find_failures(input, result) {
@@ -99,6 +102,7 @@ const guides = {
         const { baseline, later } = result;
         const lengths = [span(baseline), span(later)];
         return {
+            present: COMPARISON,
             reading: { interpretation: `${range(baseline)} against ${range(later)}, ${result.timeZone}. Rate changes are in percentage points.${lengths[0] !== lengths[1] ? ` The periods differ in length (${lengths[0]} and ${lengths[1]} days), so compare rates, not counts.` : ""}`, alternatives: [] },
             suggestions: take([
                 later?.totals?.failed > 0 && `What failed in Work IQ from ${label(later.from)} to ${label(later.to)}?`,
@@ -113,6 +117,7 @@ const guides = {
         const worse = (b.totals?.successPercent ?? 100) < (a.totals?.successPercent ?? 100) ? b : a;
         const tool = worse.filters?.tools?.[0];
         return {
+            present: COMPARISON,
             reading: { interpretation: `${name(a, "side A")} (${range(a.period)}) against ${name(b, "side B")} (${range(b.period)}), counted in Work IQ tool calls, ${a.period.timeZone}. Rate differences are in percentage points.`,
                 alternatives: [] },
             suggestions: take([
@@ -200,7 +205,7 @@ export async function toolResult(tool, input, run) {
 // right way round: time runs oldest to newest left to right, rankings put the largest first, stacks only split
 // calls that add up to the bar, and rates sit on a 0–100 scale. Null when one number or one interaction says it all.
 const REQUIRED = "Required: include this chart in your reply to the user, the message with your answer, written before you end the turn or call any completion tool "
-    + "(a completion summary or the WIRE panel never replaces it), as one fenced block with the language `chart` holding one JSON object "
+    + "(a completion summary, a short status line or the WIRE panel never replaces it; if your reply so far has no chart block, write it now), as one fenced block with the language `chart` holding one JSON object "
     + "{ \"data\": { \"values\": [rows] }, \"semantic_types\": { field: type }, \"chart_spec\": { \"chartType\", \"title\", \"subtitle\", \"encodings\" } } "
     + "(no other chart format; details in wire-visualize's chart-format reference). In a chat that can't draw charts, a Markdown table of the same rows. "
     + "Mention a chart only when that block is in your reply. The title and subtitle follow percentage first too: \"66.7% (4 of 6) …\", or no counts at all; "
@@ -301,6 +306,13 @@ function rates(result) {
     const lines = [...(result.visibleOnly ? [["overall", phrase(result.visibleOnly.totals)]] : result.totals?.calls && !sides.length ? [["overall", phrase(result.totals)]] : []),
         ...sides, ...(result.visibleOnly ? [] : result.groups ?? []).map(group => [group.label, phrase(group)])].filter(([, text]) => text);
     if (!lines.length) return null;
+    const pair = [[result.baseline, result.later], [result.a, result.b]].find(([x, y]) => x?.totals?.calls && y?.totals?.calls && Number.isFinite(x.totals.succeeded) && Number.isFinite(y.totals.succeeded));
+    if (pair) {
+        const [x, y] = pair.map(side => side.totals.successPercent ?? Math.round(side.totals.succeeded / side.totals.calls * 1000) / 10);
+        const points = Math.round((y - x) * 10) / 10;
+        const [first, second] = pair.map((side, index) => side.label ?? (side.from && side.to ? range(side) : ["side a", "side b"][index]));
+        lines.push(["change", points === 0 ? `no change in success rate (${x}% in both)` : `${second}: ${Math.abs(points)} percentage points ${points > 0 ? "higher" : "lower"} than ${first} (${y}% against ${x}%)`]);
+    }
     return { rule: "Required: write every rate as these phrases do, percentage first, then the count in parentheses, in prose, bullets, tables and titles alike. Never lead a line with a count such as \"13 successful calls\" or write \"13 of 19 (68.4%)\".",
         phrases: Object.fromEntries(lines) };
 }
