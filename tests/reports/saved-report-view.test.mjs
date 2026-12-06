@@ -11,6 +11,8 @@ import { loadBoardState, replaceEvidence, updateBoardState } from "../../lib/sto
 import { buildPeriodComparison } from "../../lib/period-comparison.mjs";
 import { readSavedReportView, readSavedArtifactFile, reportHash } from "../../lib/report-artifacts.mjs";
 import { promptAuthorship } from "../../lib/prompt-authorship.mjs";
+import { BOARD_ID } from "../../lib/evidence.mjs";
+import { assertCopilotStore } from "../../lib/release-policy.mjs";
 
 async function save(controller, context, options, pair) {
     const state = await loadBoardState(context);
@@ -195,9 +197,14 @@ test("report view refuses changed JSON and a missing declared HTML instead of fa
     const missing = structuredClone(state);
     delete missing.exports.find(entry => entry.bundleId === html.bundleId).files["product-report.html"];
     await assert.rejects(readSavedReportView(context, missing, html.bundleId), /HTML was not saved/);
-    const wrongOwner = structuredClone(state);
-    wrongOwner.exports.find(entry => entry.bundleId === json.bundleId).nativeSourceBinding = {};
-    await assert.rejects(readSavedReportView(context, wrongOwner, json.bundleId), /account-authorized/);
+    const board = path.join(context.dataDir, `${BOARD_ID}.state.json`), persisted = await readFile(board);
+    const nativeBound = JSON.parse(persisted);
+    nativeBound.exports.find(entry => entry.bundleId === json.bundleId).nativeSourceBinding = {};
+    await writeFile(board, JSON.stringify(nativeBound));
+    await assert.rejects(loadBoardState(context), { status: 503, code: "WIRE_COPILOT_STORE_INCOMPATIBLE" });
+    await assert.rejects(assertCopilotStore(context), { status: 503, code: "WIRE_COPILOT_STORE_INCOMPATIBLE" });
+    assert.deepEqual(JSON.parse(await readFile(board)), nativeBound);
+    await writeFile(board, persisted);
     await assert.rejects(readSavedReportView(context, state, json.bundleId, "report", true), /not a supported legacy/);
 });
 

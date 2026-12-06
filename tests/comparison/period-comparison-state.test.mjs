@@ -12,41 +12,6 @@ import { createActivityProjection } from "../../lib/activity-projection.mjs";
 import { OUTCOMES } from "../../lib/analytics.mjs";
 import { buildAssessmentModel } from "../../lib/assessment-read-model.mjs";
 import { comparePeriodCohorts } from "../../lib/period-comparison-math.mjs";
-import { nativeConsumerFixture } from "../runtime/native-consumer-fixture.mjs";
-import { fixture } from "../support/helpers.mjs";
-
-test("actual mixed-source snapshot accepts only its qualified dated-side unit transition", async t => {
-    const github = fixture("comparison-unit-transition");
-    github.toolCalls[0].startedAt = "2026-09-30T12:00:00Z";
-    const app = await nativeConsumerFixture(t, { records: [github] });
-    const api = await app.start();
-    const options = { layer: "tool", groupBy: "workload", bucket: "day", filters: { scope: "history" },
-        timeContext: time.normalize({ timeZone: "UTC", locale: "en-US" }) };
-    const snapshot = (await api("/api/snapshot", options)).body;
-    const machine = createPeriodComparisonState({ time, search: createLocalSearch(), contract, resultContract,
-        projection: createActivityProjection(time, serviceCategories, OUTCOMES), categories: serviceCategories, comparePeriodCohorts });
-    const input = machine.prepare(snapshot, options, {
-        baseline: { from: "2026-09-28", to: "2026-10-01" }, later: { from: "2026-10-02", to: "2026-10-03" },
-    });
-    const response = await api("/api/period-comparison", input);
-    assert.equal(response.status, 200, JSON.stringify(response.body));
-    assert.equal(snapshot.analytics.unit, "source-qualified tool calls");
-    assert.equal(response.body.definitions.unit, "Work IQ tool calls");
-    assert.deepEqual(Object.values(response.body.periods).map(side => side.rowIds.length), [1, 0]);
-    assert.equal(machine.accept(machine.begin(input, snapshot), response.body), true);
-    for (const change of [
-        value => { value.periods.later.analytics.unit = "source-qualified tool calls"; },
-        value => { value.periods.later.analytics.measurementEligibility.nativeActivityDates = "verified"; },
-        value => {
-            value.definitions.unit = "invented unit";
-            for (const side of Object.values(value.periods)) side.analytics.unit = "invented unit";
-        },
-    ]) {
-        const value = structuredClone(response.body); change(value);
-        assert.throws(() => machine.accept(machine.begin(input, snapshot), value), /Comparison facts/);
-        assert.equal(machine.consumer(), null);
-    }
-});
 
 export function comparisonStateFixture() {
     const { state, input } = periodFixture();

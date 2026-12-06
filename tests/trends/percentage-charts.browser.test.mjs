@@ -11,8 +11,6 @@ import { dimensionalIcons } from "../../web/dimensional-icons.mjs";
 import { buildActivityAnalytics } from "../../lib/activity-analytics.mjs";
 import { styles } from "../../web/styles.mjs";
 import { fixture } from "../support/helpers.mjs";
-import { coworkFixture } from "../runtime/native-read-model-fixtures.mjs";
-import { projectRetainedNativeRecords } from "../../lib/retained-population.mjs";
 import { createPromptAuthorship } from "../../lib/prompt-authorship.mjs";
 
 async function setup(t, locale = "en-US", includeAuthors = false) {
@@ -42,41 +40,6 @@ async function setup(t, locale = "en-US", includeAuthors = false) {
     return page;
 }
 
-test("prompt shares separate native conversations and erase exact authorship facts on withdrawal", async t => {
-    const page = await setup(t, "en-US", true), record = fixture("prompt-native-qualification");
-    record.userPrompt.authorship = { actor: "user", basis: "source-user" };
-    const native = projectRetainedNativeRecords(coworkFixture()).records;
-    const card = page.locator('[data-breakdown="authors"]');
-    const render = async (records, bounded) => {
-        const analytics = buildActivityAnalytics(records);
-        await page.evaluate(({ analytics, records, bounded }) => window.view.update(analytics,
-            { layer: "tool", filters: {} }, records, bounded), { analytics, records, bounded });
-    };
-    await render([record, ...native]);
-    await expect(card).toHaveAttribute("data-total", "1");
-    await expect(card.locator(".percentage-value")).toHaveText(["100% (1)"]);
-    await expect(card.locator('.percentage-legend-row[data-prompt-actor="agent"]')).toHaveCount(0);
-    await expect(card.locator(".percentage-denominator")).toHaveText("GitHub Copilot: 1 matching interaction");
-    await expect(card.locator(".percentage-content")).toContainText(`Prompt authorship unavailable for ${native.length} Microsoft 365`);
-    const bounded = { aggregates: { complete: true, layer: "tool", conversations: 3, selectedRows: 0,
-        outcomes: { success: 0, failure: 0, unknown: 0, partial: 0, other: 0, transport: 0 } },
-    toolGroups: { complete: true, groups: [], other: null }, sourceGroups: [] };
-    await render([], bounded);
-    await expect(card.locator(".percentage-value")).toHaveCount(0);
-    await expect(card.locator(".percentage-denominator")).toBeHidden();
-    await expect(card.locator(".percentage-content")).toHaveText("Prompt authorship unavailable for 3 Microsoft 365 conversations.");
-    await card.locator("summary").click();
-    await expect(card.locator(".percentage-exact .percentage-empty")).toHaveCount(1);
-    await card.locator("summary").click(); await card.locator("summary").click();
-    await expect(card.locator(".percentage-exact .percentage-empty")).toHaveCount(1);
-    await render([record]);
-    await expect(card.locator(".percentage-denominator")).toBeVisible();
-    await expect(card.locator(".percentage-table tbody th")).toHaveText(["Human prompts", "Agent prompts"]);
-    await page.evaluate(() => window.view.withdrawAccess());
-    await expect(card.locator(".percentage-legend,.percentage-table,[data-count]")).toHaveCount(0);
-    assert.equal(await card.getAttribute("data-total"), null);
-    await expect(card.locator(".percentage-denominator")).toBeEmpty();
-});
 async function update(page, counts, longNames = false) {
     const record = fixture("percentage-regression"), base = record.toolCalls[0];
     record.toolCalls = counts.flatMap((count, outcome) => Array.from({ length: count }, (_, index) => ({
@@ -97,14 +60,6 @@ test("result chart titles and accessible names follow accepted units and clear o
     const titles = { tool: "Tool call results", "reported-api": "Returned result statuses",
         "direct-request": "Graph request-site status", "recorded-http": "Visible Graph statuses",
         http: "HTTP record results", "code-reference": "Code references" };
-    const envelopes = coworkFixture();
-    envelopes.find(row => row.record.id === "seq:8").outcomes.nestedApi = {
-        unit: "nested-api-result", availability: "recorded", declaredRequestCount: 2,
-        declaredRequestCountIsSuccessDenominator: false,
-        observed: [{ index: 0, indexKind: "response-array-position", statusCode: 200,
-            errorCode: null, paginationPresent: null, evidenceLevel: "intermediary-reported" }],
-    };
-    const native = projectRetainedNativeRecords(envelopes).records;
     for (const [layer, title] of Object.entries(titles)) {
         const analytics = buildActivityAnalytics([record], { layer });
         await page.evaluate(analytics => window.view.update(analytics, { layer: analytics.layer, filters: {} }), analytics);
@@ -114,23 +69,6 @@ test("result chart titles and accessible names follow accepted units and clear o
         assert.deepEqual(Object.fromEntries(model.outcomes.rows.map(row => [row.id, row.count])),
             Object.fromEntries(Object.entries(analytics.totals).filter(([key]) => ["success", "failure", "unknown", "partial", "other", "transport"].includes(key))));
         if (analytics.totals.count) await expect(card.locator(".percentage-ring")).toHaveAttribute("aria-label", new RegExp("^" + title + "\\."));
-    }
-    for (const layer of ["tool", "reported-api"]) {
-        const analytics = buildActivityAnalytics([record, ...native], { layer });
-        assert.equal(analytics.measurementEligibility.outcomeRate, "separate-unit-populations-only");
-        await page.evaluate(analytics => window.view.update(analytics, { layer: analytics.layer, filters: {} }), analytics);
-        await expect(card).toHaveAccessibleName("Results by source");
-        await expect(card.locator(".percentage-content")).toHaveAttribute("data-unit-mode", "separate");
-        await expect(card.locator(".outcome-share-strip")).toHaveCount(0);
-        assert.equal(await card.locator(".percentage-ring").count(), 0);
-        assert.deepEqual(await card.locator("[data-count-unit]").evaluateAll(nodes => nodes.map(node => node.dataset.countUnit)),
-            analytics.unitPopulations.map(population => population.unit));
-        for (const population of analytics.unitPopulations) {
-            const values = card.locator(`[data-count-unit="${population.unit}"] .percentage-value`);
-            const results = createRecordedResults(), percentages = createPercentageCharts();
-            assert.deepEqual(await values.allTextContents(), results.entries(layer, population.totals)
-                .map(entry => `${percentages.percent(entry.count, population.totals.count)} (${entry.count.toLocaleString()})`));
-        }
     }
     await page.evaluate(() => window.view.withdrawAccess());
     await expect(card).toHaveAccessibleName("Results");

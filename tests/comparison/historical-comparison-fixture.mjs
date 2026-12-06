@@ -8,7 +8,7 @@ import { normalizeReportOptions, projectReportTitle } from "../../lib/prompt-pro
 import { reportIdentity } from "../../lib/report-identity.mjs";
 import { time } from "../../lib/time.mjs";
 import { scanReportMetadata, assertProjectedBundle } from "../../lib/privacy.mjs";
-import { compareFrozenReportFacts, nativeComparisonEvidence } from "../../lib/frozen-report-comparison.mjs";
+import { compareFrozenReportFacts } from "../../lib/frozen-report-comparison.mjs";
 import { verifiedReportIdentityRelation } from "../../lib/wire-report-snapshot-adapter.mjs";
 import { loadSavedReportSource, savedArtifact, describeSavedArtifact, reportHash, SAVED_REPORT_MAX_BYTES } from "../../lib/report-artifacts.mjs";
 import { evaluationGeneratedHashes, projectCurrentEvaluationFacts, validateReportEndpoint } from "../../lib/report-facts.mjs";
@@ -56,8 +56,7 @@ export async function inspectComparisonPair(session, state, baselineId, laterId,
             const { resultFacts, ...envelope } = source.envelope;
             return { report: source.reference, resultFacts: source.resultFacts ?? null,
                 evaluationFacts: source.facts ? projectCurrentEvaluationFacts(source.facts) : null,
-                legacyFacts: source.facts ? null : source.nativeEvidence
-                    ? { ...envelope, nativeEvidence: nativeComparisonEvidence(source.nativeEvidence) } : envelope };
+                legacyFacts: source.facts ? null : envelope };
         }),
     };
 }
@@ -65,10 +64,6 @@ export function comparisonGeneratedHashes(snapshot) {
     const hashes = [];
     for (const source of snapshot.sourceReports ?? []) hashes.push(source.snapshotHash, source.bundleId.replace(/^export-/, ""));
     for (const source of snapshot.sourceFacts ?? []) if (source.evaluationFacts) hashes.push(...evaluationGeneratedHashes(source.evaluationFacts));
-    for (const source of snapshot.sourceFacts ?? []) {
-        const evidence = source.legacyFacts?.nativeEvidence;
-        if (evidence?.githubEvaluationFacts) hashes.push(evidence.githubEvaluationFactsHash, ...evaluationGeneratedHashes(evidence.githubEvaluationFacts));
-    }
     return hashes;
 }
 export async function buildComparisonBundle(pair, input, pdfRenderer) {
@@ -88,11 +83,6 @@ export async function buildComparisonBundle(pair, input, pdfRenderer) {
         if (source.evaluationFacts) {
             if (source.evaluationFacts.metricProjectionVersion !== 4) throw new BoardError("New comparison source facts require the current metric projection.", 422);
             validateReportFacts(source.evaluationFacts, { validateEndpoint: validateReportEndpoint });
-        } else if (source.legacyFacts?.nativeEvidence) {
-            const evidence = nativeComparisonEvidence(source.legacyFacts.nativeEvidence);
-            if (JSON.stringify(evidence) !== JSON.stringify(source.legacyFacts.nativeEvidence)) {
-                throw new BoardError("Comparison facts must omit all Microsoft report text.", 422);
-            }
         } else if (!Array.isArray(source.legacyFacts?.metrics) || source.legacyFacts.metrics.length) {
             throw new BoardError("Older comparison sources must use the supported recorded-outcome projection.", 422);
         }
@@ -177,24 +167,18 @@ export async function installHistoricalFiles(context, bundle) {
     return { bundleId, kind: "comparison", bundleDir, files, preparedAt, exportedAt: preparedAt, title, formats, timeContext,
         preparedAtDisplay: snapshot.preparedAtDisplay, promptMode: bundle.promptMode, privacyReview: reportSaveAuthorizationSummary(bundle.privacy),
         sourceReports: snapshot.sourceReports, snapshotHash: reportHash(JSON.stringify(snapshot)),
-        manifestHash: reportHash(bundle.files["coverage-and-redaction-manifest.json"]), comparisonHash: reportHash(JSON.stringify(comparison)),
-        ...(comparison.nativeComparison ? { nativeComparisonHash: reportHash(JSON.stringify(comparison)) } : {}) };
+        manifestHash: reportHash(bundle.files["coverage-and-redaction-manifest.json"]), comparisonHash: reportHash(JSON.stringify(comparison)) };
 }
 
-export async function historicalComparison(context, earlier, later, options, services) {
-    const inspect = state => inspectComparisonPair(context, state, earlier, later, options);
-    const pair = services?.nativeReportSource ? await services.nativeReportSource.readSaved({ bundleIds: [earlier, later] },
-        services.nativeReportAdmission, inspect) : await inspect(await loadBoardState(context));
+export async function historicalComparison(context, earlier, later, options) {
+    const pair = await inspectComparisonPair(context, await loadBoardState(context), earlier, later, options);
     const fixture = await buildComparisonBundle(pair, options, renderPdf);
     const manifest = JSON.parse(fixture.files["coverage-and-redaction-manifest.json"]);
     manifest.privacyReview = fixture.privacy = { ...fixture.privacy, reviewerConfirmed: true,
         reviewChannel: "explicit-disclosure-attestation", confirmedAt: fixture.preparedAt };
     fixture.files["coverage-and-redaction-manifest.json"] = JSON.stringify(manifest, null, 2);
     const bundle = await installHistoricalFiles(context, fixture);
-    await updateBoardState(context, state => {
-        const binding = state.exports.find(entry => [earlier, later].includes(entry.bundleId) && entry.nativeSourceBinding)?.nativeSourceBinding;
-        state.exports.push(binding ? { ...bundle, nativeSourceBinding: binding } : bundle);
-    });
+    await updateBoardState(context, state => { state.exports.push(bundle); });
     return { ...fixture, bundle, files: Object.fromEntries(Object.entries(fixture.files).map(([name, bytes]) =>
         [name, Buffer.isBuffer(bytes) ? { data: bytes.toString("base64"), encoding: "base64", mediaType: "application/pdf" } : bytes])) };
 }

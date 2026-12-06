@@ -5,13 +5,8 @@ import { fixture, privateFixture } from "../support/helpers.mjs";
 import { buildSanitizedBundle, createExportController } from "../../lib/export.mjs";
 import { loadBoardState, replaceEvidence } from "../../lib/store.mjs";
 import { loadSavedReportSource, readSavedArtifactFile, readSavedComparison } from "../../lib/report-artifacts.mjs";
-import { nativeReportFrame, nativeReportKey } from "./native-report-fixtures.mjs";
-import { coworkSourceContext, sourceObservation } from "../native-sources/cowork-source-adapter-fixtures.mjs";
-import { adaptCoworkSourceRecordsWithResultFacts, COWORK_MATCHED_RESULT_ADAPTER_VERSION, COWORK_RESULT_ADAPTER_VERSION } from "../../lib/cowork-source-adapter.mjs";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { buildPeriodComparison } from "../../lib/period-comparison.mjs";
-import { committedNativeReportFixture, preserveReportProof } from "./native-report-controller-fixture.mjs";
-import { createNativeRetainedViews } from "../../lib/native-retained-views.mjs";
 import { projectReportResults } from "../../lib/report-result-projection.mjs";
 import { compareReportResultFacts, validateReportResultFacts } from "../../lib/report-result-facts.mjs";
 import { resultMetadata } from "../../lib/history.mjs";
@@ -23,6 +18,18 @@ import { compareFrozenReportFacts } from "../../lib/frozen-report-comparison.mjs
 import { renderComparisonHtml, renderComparisonMarkdown } from "../../lib/report-presentation.mjs";
 import { validateComparisonResultText } from "../../lib/report-result-text-shape.mjs";
 import { renderPdf } from "../../lib/pdf.mjs";
+import { mkdir, writeFile } from "node:fs/promises";
+import path from "node:path";
+
+async function preserveReportProof(name, bundle) {
+    if (!process.env.WIRE_REPORT_PROOFS) return;
+    await mkdir(process.env.WIRE_REPORT_PROOFS, { recursive: true });
+    for (const [file, value] of Object.entries(bundle.files)) {
+        const suffix = file === "coverage-and-redaction-manifest.json" ? "manifest.json" : file.split(".").at(-1);
+        const bytes = value?.encoding === "base64" ? Buffer.from(value.data, "base64") : value;
+        await writeFile(path.join(process.env.WIRE_REPORT_PROOFS, `${name}.${suffix}`), bytes);
+    }
+}
 
 function sourceRecord(applicationError) {
     const record = fixture("result-report");
@@ -64,120 +71,6 @@ test("result-text reading distinguishes not selected, selected empty and source 
     assert.match(selected, /not included in this saved report/);
     assert.match(selected, /selected.*no copies/);
     assert.doesNotMatch(selected, /0 masked|0 omitted|0 unavailable/);
-});
-
-for (const mixed of [false, true]) test(`native interpretation changes withhold unqualified result cohorts and copies${mixed ? " without hiding GitHub facts" : ""}`, async () => {
-    const loaded = [];
-    for (const [index, parserVersion] of [COWORK_RESULT_ADAPTER_VERSION, COWORK_MATCHED_RESULT_ADAPTER_VERSION, COWORK_MATCHED_RESULT_ADAPTER_VERSION].entries()) {
-        const source = coworkSourceContext(); source.capture.parserVersion = parserVersion;
-        const frame = nativeReportFrame(adaptCoworkSourceRecordsWithResultFacts([sourceObservation({
-            id: `result-${index}`, event: "tx", data: { tid: `call-${index}`, tn: "mcp__outlook__MoveMessage",
-                ok: false, err: `Native source permission detail ${index}.`, d: "Recorded source description", out: "" },
-        })], source));
-        const record = sourceRecord(true);
-        record.scenarioId += index; record.toolCalls[0].toolCallId += index; record.toolCalls[0].startEventId += index;
-        const bundle = await buildSanitizedBundle(mixed ? [record] : [], nativeReportKey,
-            { promptMode: "none", resultText: true, formats: ["json"] }, undefined, undefined, undefined, undefined, undefined, frame);
-        const manifest = JSON.parse(bundle.files["coverage-and-redaction-manifest.json"]);
-        const reference = { bundleId: bundle.bundleId, snapshotHash: manifest.snapshotHash };
-        loaded.push({ reference, resultFacts: bundle.snapshot.resultFacts, resultText: bundle.snapshot.resultText,
-            envelope: { ...reference, schemaVersion: 2, disclosureReviewed: true,
-                nativeEvidence: bundle.snapshot.nativeEvidence, resultFacts: bundle.snapshot.resultFacts } });
-    }
-    assert.notDeepEqual(loaded[0].envelope.nativeEvidence.definition, loaded[1].envelope.nativeEvidence.definition);
-    for (const cohort of ["non-overlapping", "later-additions"]) {
-        const comparison = compareFrozenReportFacts(loaded[0].envelope, loaded[1].envelope,
-            { cohort, identityRelation: "same-namespace", metricProjectionVersion: 4, resultProjectionVersion: 1 });
-        const native = comparison.nativeComparison.units.find(row => row.unit === "native-tool-call");
-        assert.equal(native.baselineState, "cohort-unavailable");
-        const results = comparison.resultComparison.groups.find(group => group.source === "microsoft-365-cowork");
-        assert.equal(results.baseline, null);
-        assert.equal(results.later, null);
-        assert.equal(comparison.resultComparison.shared.count, null);
-        const copies = projectComparisonResultText(loaded.slice(0, 2), { cohort, resultText: true, manualTerms: [] }, comparison);
-        assert.doesNotMatch(JSON.stringify(copies), /Native source permission detail/);
-        const sources = loaded.slice(0, 2).map(source => ({ report: source.reference, resultFacts: source.resultFacts }));
-        assert.doesNotThrow(() => validateComparisonResultText(copies, sources, comparison));
-        if (mixed) {
-            assert.equal(comparison.resultComparison.groups.find(group => group.source === "github-copilot").baseline.calls, 1);
-            assert.match(JSON.stringify(copies), /Required scope/);
-            assert.ok(copies.sources.every(source => source.unavailableSources.includes("microsoft-365-cowork")));
-            assert.match(comparison.primaryEvidence.heading, /^GitHub Copilot: Recorded tool completion$/);
-            assert.match(comparison.primaryEvidence.note, /GitHub population only/);
-            const snapshot = { title: "Invented mixed comparison", preparedAtDisplay: "Oct 29, 2026", bundleId: "invented-comparison", sourceReports: loaded.slice(0, 2).map(source => source.reference) };
-            for (const output of [renderComparisonHtml(comparison, snapshot), renderComparisonMarkdown(comparison, snapshot)]) {
-                assert.match(output, /GitHub Copilot: Recorded tool completion/);
-                assert.match(output, /GitHub population only/);
-            }
-        } else assert.ok(copies.sources.every(source => source.resultText === null && source.reason === "cohort-unqualified"));
-    }
-    const snapshot = compareFrozenReportFacts(loaded[0].envelope, loaded[1].envelope,
-        { identityRelation: "same-namespace", cohort: "snapshots", metricProjectionVersion: 4, resultProjectionVersion: 1 });
-    const nativeSnapshot = snapshot.resultComparison.groups.find(group => group.source === "microsoft-365-cowork");
-    assert.equal(nativeSnapshot.baseline.calls, 1);
-    assert.equal(nativeSnapshot.later.calls, 1);
-    assert.equal(nativeSnapshot.overlappingReferences, null);
-    assert.equal(snapshot.resultComparison.identityRelation, "unverified");
-    const compatible = compareFrozenReportFacts(loaded[1].envelope, loaded[2].envelope,
-        { identityRelation: "same-namespace", cohort: "non-overlapping", metricProjectionVersion: 4, resultProjectionVersion: 1 });
-    const qualified = compatible.resultComparison.groups.find(group => group.source === "microsoft-365-cowork");
-    assert.equal(qualified.baseline.calls, 1); assert.equal(qualified.later.calls, 1);
-    assert.equal(qualified.overlappingReferences, 0);
-    assert.match(JSON.stringify(projectComparisonResultText(loaded.slice(1), { resultText: true, cohort: "non-overlapping", manualTerms: [] }, compatible)),
-        /Native source permission detail/);
-});
-
-for (const mixed of [false, true]) test(`task-only zero-call native reports retain source qualification${mixed ? " beside GitHub calls" : ""}`, async () => {
-    const loaded = [];
-    for (const [index, parserVersion] of [COWORK_RESULT_ADAPTER_VERSION, COWORK_MATCHED_RESULT_ADAPTER_VERSION, COWORK_MATCHED_RESULT_ADAPTER_VERSION].entries()) {
-        const source = coworkSourceContext(); source.capture.parserVersion = parserVersion;
-        const frame = nativeReportFrame(adaptCoworkSourceRecordsWithResultFacts([sourceObservation({
-            task: { sessionId: source.scope.conversationId, taskId: `task-only-${index}`, state: "completed" },
-        })], source));
-        const github = sourceRecord(true);
-        github.scenarioId += index; github.toolCalls[0].toolCallId += index; github.toolCalls[0].startEventId += index;
-        const bundle = await buildSanitizedBundle(mixed ? [github] : [], nativeReportKey, { promptMode: "none", resultText: true, formats: ["json"] },
-            undefined, undefined, undefined, undefined, undefined, frame);
-        const manifest = JSON.parse(bundle.files["coverage-and-redaction-manifest.json"]);
-        const reference = { bundleId: bundle.bundleId, snapshotHash: manifest.snapshotHash };
-        assert.equal(bundle.snapshot.nativeEvidence.conversations.length, 1);
-        assert.equal(bundle.snapshot.resultFacts.calls.filter(call => call.source === "microsoft-365-cowork").length, 0);
-        loaded.push({ reference, resultFacts: bundle.snapshot.resultFacts, resultText: bundle.snapshot.resultText,
-            envelope: { ...reference, schemaVersion: 2, disclosureReviewed: true,
-                nativeEvidence: bundle.snapshot.nativeEvidence, resultFacts: bundle.snapshot.resultFacts } });
-    }
-    for (const cohort of ["non-overlapping", "later-additions"]) {
-        for (const compatible of [false, true]) {
-            const pair = compatible ? loaded.slice(1) : loaded.slice(0, 2);
-            const comparison = compareFrozenReportFacts(pair[0].envelope, pair[1].envelope,
-                { cohort, identityRelation: "same-namespace", metricProjectionVersion: 4, resultProjectionVersion: 1 });
-            const core = comparison.nativeComparison.units.find(row => row.unit === "native-tool-call");
-            assert.equal(core.baselineState, compatible ? "available" : "cohort-unavailable");
-            assert.equal(core.baselineCount, compatible ? 0 : null);
-            assert.equal(core.overlappingReferences, compatible ? 0 : null);
-            assert.equal(comparison.resultComparison.reason, mixed ? null : compatible ? "empty-population" : "source-cohort-unavailable");
-            assert.equal(comparison.resultComparison.identityRelation, compatible ? "same-namespace" : "unverified");
-            assert.equal(comparison.resultComparison.shared.count, compatible ? 0 : null);
-            const copies = projectComparisonResultText(pair, { cohort, resultText: true, manualTerms: [] }, comparison);
-            const sources = pair.map(source => ({ report: source.reference, resultFacts: source.resultFacts }));
-            assert.doesNotThrow(() => validateComparisonResultText(copies, sources, comparison));
-            if (compatible) {
-                assert.ok(copies.sources.every(source => source.reason === null && source.unavailableSources === undefined));
-                if (!mixed) assert.ok(copies.sources.every(source => source.resultText.coverage.total === 0));
-            } else {
-                const group = comparison.resultComparison.groups.find(group => group.source === "microsoft-365-cowork");
-                assert.equal(group.baseline, null); assert.equal(group.later, null);
-                assert.equal(group.overlappingReferences, null);
-                if (mixed) {
-                    assert.equal(comparison.resultComparison.groups.find(group => group.source === "github-copilot").baseline.calls, 1);
-                    assert.ok(copies.sources.every(source => source.unavailableSources.includes("microsoft-365-cowork")));
-                    assert.match(JSON.stringify(copies), /Required scope/);
-                } else assert.ok(copies.sources.every(source => source.reason === "cohort-unqualified" && source.resultText === null));
-                const invalid = { ...copies, sources: pair.map(source => ({ report: source.reference, resultText: source.resultText, reason: null })) };
-                assert.throws(() => validateComparisonResultText(invalid, sources, comparison), /Invalid frozen result-text/);
-            }
-        }
-    }
 });
 
 for (const field of ["call", "entry"]) test(`pagination-only ${field} change is visible in comparison output and Search`, async () => {
@@ -331,30 +224,6 @@ test("live period result facts and reviewed period files preserve the exact call
     assert.equal(JSON.parse(file.bytes).periodComparison.resultComparison.groups[0].applicationErrorDelta, 100);
 });
 
-test("native report facts retain observation-scoped descriptions/errors without inventing application outcomes or copying bodies", async () => {
-    const context = coworkSourceContext();
-    context.capture.parserVersion = COWORK_MATCHED_RESULT_ADAPTER_VERSION;
-    const envelopes = adaptCoworkSourceRecordsWithResultFacts([sourceObservation({
-        id: "native-result", event: "tx", data: { tid: "native-call", tn: "mcp__outlook__MoveMessage", ok: true,
-            err: "Permission [write] is required.", d: "The source described moving the selected item.", out: "EXCLUDED_OUTPUT_BODY" },
-    })], context);
-    const frame = nativeReportFrame(envelopes), before = JSON.stringify(frame);
-    const bundle = await buildSanitizedBundle([], nativeReportKey,
-        { promptMode: "none", resultText: true, formats: ["json", "html", "markdown", "pdf"] },
-        undefined, undefined, undefined, undefined, undefined, frame);
-    const call = bundle.snapshot.resultFacts.calls[0];
-    assert.equal(call.completion, "succeeded");
-    assert.equal(call.observations[0].applicationError, null);
-    assert.equal(call.observations[0].descriptionTextAvailable, true);
-    for (const [name, bytes] of Object.entries(bundle.files)) {
-        const text = await fileText(name, bytes);
-        assert.match(text, /Permission \[write\]/, name);
-        assert.match(text, /source described moving/, name);
-        assert.doesNotMatch(text, /EXCLUDED_OUTPUT_BODY|invented-tenant|invented-subject/, name);
-    }
-    assert.equal(JSON.stringify(frame), before);
-});
-
 test("returned API entries keep their own statuses, error copies and original positions across report comparison", async () => {
     const before = sourceRecord(null), after = sourceRecord(null);
     for (const [record, status] of [[before, 200], [after, 403]]) {
@@ -385,45 +254,6 @@ test("returned API entries keep their own statuses, error copies and original po
     const altered = structuredClone(current);
     altered.calls[0].observations[0].returnedEntries[1].index = 0;
     assert.throws(() => validateReportResultFacts(altered), /Invalid frozen result/);
-});
-
-test("segmented native Current report retains every original result observation through separate Save and authorized reopen", async t => {
-    const source = coworkSourceContext();
-    source.capture.parserVersion = COWORK_MATCHED_RESULT_ADAPTER_VERSION;
-    const envelopes = adaptCoworkSourceRecordsWithResultFacts(["Permission [write] is required.", "A different recorded error."].map((err, index) =>
-        sourceObservation({ id: `native-result-${index}`, event: "tx", data: { tid: "native-call", tn: "mcp__outlook__MoveMessage",
-            ok: true, err, d: "The source described the attempted operation.", out: index ? "" : "EXCLUDED_NATIVE_BODY" } }, index)), source);
-    const app = await committedNativeReportFixture(t, { segmented: true, envelopes });
-    const views = createNativeRetainedViews(app.context, app.persistence, app.lifecycle);
-    t.after(() => views.close());
-    const page = await views.query({ schemaVersion: 1, revision: null, sources: ["microsoft-365-cowork"],
-        analytics: { layer: "tool", filters: { scope: "all" } }, page: { limit: 1, after: null } }, app.services.nativeReportAdmission);
-    const services = { nativeReportSource: app.services.nativeReportSource, nativeReportAdmission: app.services.nativeReportAdmission,
-        resolveNativeReportView: ({ kind, revision }) => views.resolveSelection({ schemaVersion: 1,
-            viewId: page.viewId, nativeIds: [], kind, revision }, app.services.nativeReportAdmission) };
-    const controller = createExportController(app.context);
-    const preview = await controller.preview(app.owner, undefined, { promptMode: "none", resultText: true, formats: ["json", "html", "markdown", "pdf"] },
-        { kind: "current", revision: page.revision, scenarioIds: [] }, undefined, services);
-    const facts = preview.snapshot.resultFacts;
-    assert.equal(facts.calls.length, 1);
-    assert.equal(facts.calls[0].observations.length, 2);
-    assert.deepEqual(facts.calls[0].observations.map(value => value.contentStatus).sort(), ["body-excluded", "recorded-empty"]);
-    assert.ok(facts.calls[0].observations.every(value => value.applicationError === null && value.statusCode === null && value.resultCount === null));
-    await assert.rejects(controller.confirm(app.owner, preview.previewId, true, undefined, services), /review/i);
-    await controller.review(app.owner, preview.previewId, true, undefined, services);
-    const saved = await controller.confirm(app.owner, preview.previewId, true, undefined, services);
-    await assert.rejects(readSavedArtifactFile(app.context, await loadBoardState(app.context), saved.bundle.bundleId, "report", "json"), { status: 403 });
-    await services.nativeReportSource.readSaved({ bundleIds: [saved.bundle.bundleId] }, services.nativeReportAdmission, async state => {
-        for (const format of ["json", "html", "markdown", "pdf"]) {
-            const artifact = await readSavedArtifactFile(app.context, state, saved.bundle.bundleId, "report", format);
-            const text = await fileText(`report.${format === "markdown" ? "md" : format}`, artifact.bytes);
-            assert.match(text, /Permission \[write\]/, format);
-            assert.match(text, /different recorded error/, format);
-            assert.doesNotMatch(text, /EXCLUDED_NATIVE_BODY/, format);
-            if (format === "json") assert.deepEqual(JSON.parse(text).resultFacts, facts);
-        }
-    });
-
 });
 
 test("result-text size and count limits refuse rather than silently dropping disclosure copies", () => {

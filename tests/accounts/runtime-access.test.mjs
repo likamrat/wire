@@ -83,7 +83,7 @@ test("the reserved endpoint becomes the same enforced runtime after backend acce
     assert.equal((await access.status()).wire, "signed-out");
 });
 
-async function fixture(t, { githubProfile, transport, deletion, sessionTtlMs, observeCommand, storage } = {}) {
+async function fixture(t, { githubProfile, deletion, sessionTtlMs, observeCommand, storage } = {}) {
     const cleanups = [];
     let lifecycle, access, runtime, exports;
     // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
@@ -99,7 +99,7 @@ async function fixture(t, { githubProfile, transport, deletion, sessionTtlMs, ob
     const configFile = path.join(context.dataDir, "collector", "config.json");
     await writeFile(configFile, JSON.stringify(config));
     const start = async () => {
-        lifecycle = await createMicrosoftSession(context, { collection: settings, transport, storage: storage?.(context) });
+        lifecycle = await createMicrosoftSession(context, { collection: settings, storage: storage?.(context) });
         access = await createFixtureRuntimeAccess(context, { lifecycle: observeCommand ? {
             ...lifecycle, command(...args) { observeCommand(...args); return lifecycle.command(...args); },
         } : lifecycle });
@@ -267,7 +267,6 @@ test("opt-in gate protects real state, analytics, reader, Search and report rout
     assert.equal((await app.command(restarted, "wire-sign-in")).result.code, 200);
     assert.equal((await app.api(restarted, "/api/state")).code, 200);
     assert.equal((await app.api(restarted, "/api/report/open", { bundleId: bundle.bundleId })).code, 200);
-    assert.equal((await app.lifecycle.status()).microsoft.state, "unavailable");
 });
 
 test("lifecycle operations are owner-bound, protected, schema-closed and never adopted by renewed panels", async t => {
@@ -284,7 +283,8 @@ test("lifecycle operations are owner-bound, protected, schema-closed and never a
     }
     assert.deepEqual((await app.api(a, "/api/access/receipt", receiptInput)).body, operation.result.body);
     assert.equal((await app.api(a, "/api/access/command", { ...operation.input, owner: backendOwner })).code, 422);
-    assert.equal((await app.api(a, "/api/access/command", { ...operation.input, action: "microsoft-connect" })).code, 422);
+    assert.equal((await app.api(a, "/api/access/command", { ...operation.input, action: "wire-unknown" })).code, 422);
+    assert.equal((await app.api(a, "/api/access/command", { ...operation.input, action: "microsoft-connect" })).body.code, "WIRE_SOURCE_NOT_RELEASED");
     assert.equal((await app.api(a, "/api/access/command", { ...operation.input, operationId: [operation.input.operationId] })).code, 422);
     assert.equal((await app.api(a, "/api/access/receipt", { ...receiptInput, operationId: [receiptInput.operationId] })).code, 422);
     await app.api(a, "/api/session/release", {});
@@ -482,12 +482,8 @@ test("real Search results and streams are withdrawn server-side; old receipt can
     assert.equal(panel.events.slice(count).some(event => ["results", "opened"].includes(event.event)), false);
 });
 
-test("Pause and natural Microsoft expiry leave retained GitHub and reports readable without avatar authorization", async t => {
-    const app = await fixture(t, { transport: {
-        qualification: "synthetic-only-v1", open: async () => {},
-        verify: async ({ expectedPartition }) => ({ partition: expectedPartition, chat: true, cowork: true }),
-        stop: async () => ({ processExited: true, profileReleased: true }),
-    } });
+test("Pause leaves retained GitHub and reports readable without avatar authorization", async t => {
+    const app = await fixture(t);
     const a = await app.panel();
     await app.command(a, "wire-sign-in");
     const bundle = await saveReport(app, a);
@@ -497,9 +493,6 @@ test("Pause and natural Microsoft expiry leave retained GitHub and reports reada
     assert.equal(retained.publish(() => "readable"), "readable");
     assert.equal((await app.api(a, "/api/report/open", { bundleId: bundle.bundleId })).code, 200);
     await app.lifecycle.updateCollection(settings);
-    await app.lifecycle.command(backendOwner, { action: "microsoft-connect", operationId: randomUUID(),
-        generation: (await app.lifecycle.status()).generation, expectedPartition: "a".repeat(64), replace: false }, () => true);
-    await app.lifecycle.expire(await app.lifecycle.lease("microsoft-read"));
     assert.equal((await app.api(a, "/api/access/status")).body.retained, true);
     assert.equal((await app.api(a, "/api/state")).code, 200);
     assert.equal((await app.api(a, "/api/report/open", { bundleId: bundle.bundleId })).code, 200);

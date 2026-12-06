@@ -1,28 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createReportScope } from "../../web/report-scope.mjs";
-import { buildExportCatalog, buildNativeExportRequests, summarizeExportSelection } from "../../lib/export-selection.mjs";
+import { buildExportCatalog, summarizeExportSelection } from "../../lib/export-selection.mjs";
 import { promptAuthorship } from "../../lib/prompt-authorship.mjs";
 import { fixture } from "../support/helpers.mjs";
-import { nativeReportFrame } from "./native-report-fixtures.mjs";
-
-test("native conversations keep separate report counts and cannot be silently removed by GitHub author filtering", () => {
-    const github = buildExportCatalog([fixture()]);
-    const native = buildNativeExportRequests(nativeReportFrame().records);
-    const scope = createReportScope(promptAuthorship);
-    const catalog = { ...github, requests: [...github.requests, ...native] };
-    const all = scope.resolve(catalog, "all", [], []);
-    assert.equal(all.available, true);
-    assert.equal(all.requests.length, 3);
-    assert.equal(all.counts.workIqActions, 1);
-    assert.equal(all.nativeCounts.calls, 3);
-    assert.match(scope.summary(all), /Microsoft/);
-    assert.match(scope.summary(all), /1 Work IQ tool call/);
-    const narrowed = scope.resolve(catalog, "all", [], [], ["user"]);
-    assert.equal(narrowed.available, false);
-    assert.equal(narrowed.requests.filter(request => request.recordKind === "native-conversation").length, 2);
-    assert.match(scope.summary(narrowed), /all prompt authors/);
-});
 
 test("browser scope counts equal canonical backend selection and never change selected IDs", () => {
     const a = fixture("a"), b = fixture("b");

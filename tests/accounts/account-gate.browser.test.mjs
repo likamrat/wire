@@ -4,8 +4,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { chromium, expect } from "@playwright/test";
 import { createMicrosoftSession, MicrosoftSessionError } from "../../lib/microsoft-session.mjs";
-import { createFixtureRuntimeAccess, createNativeRuntimeAccess } from "../../lib/runtime-access.mjs";
-import { createMicrosoftNativeReadTransport } from "../../lib/microsoft-native-transport.mjs";
+import { createFixtureRuntimeAccess } from "../../lib/runtime-access.mjs";
 import { startServer } from "../../lib/server.mjs";
 import { createExportController } from "../../lib/export.mjs";
 import { loadBoardState } from "../../lib/store.mjs";
@@ -21,23 +20,12 @@ import { presentationFixture, verifiedGitHubProfile } from "./account-settings-p
 
 import { createBoardTransport } from "../../lib/client-transport.mjs";
 
-function pageHtml(handshake, sourceAware = false) {
-    if (sourceAware) handshake = { ...handshake, accessBootstrap: { ...handshake.accessBootstrap, collectionMode: "source-aware" } };
+function pageHtml(handshake) {
     const nonce = "actual-gate-control";
     let html = renderHtmlShell(handshake.capability, nonce, handshake.accessBootstrap);
     html = html.slice(0, html.lastIndexOf(`<script nonce="${nonce}">`)) + "</body></html>";
     html = html.replace(/<link rel="icon"[^>]*>/, "").replace("</head>", `<style>${accountSettingsStyles}</style></head>`);
     const script = `
-${sourceAware ? `const originalFetch=fetch.bind(window);
-window.fetch=async(...args)=>{
- const response=await originalFetch(...args),json=response.json.bind(response);
- response.json=async()=>{
-  const value=await json();
-  return response.ok&&["/api/access/status","/api/access/watch"].includes(new URL(response.url).pathname)
-   ? {...value,collectionMode:"source-aware"}:value;
- };
- return response;
-};` : ""}
 const ux=(${createEvidenceUX.toString()})(${JSON.stringify(uxIcons).replaceAll("<", "\\u003c")});
 document.getElementById("loading").hidden=true;
 for(const link of document.querySelectorAll(".primary-navigation [data-nav]"))link.prepend(ux.icon("navigation-"+link.dataset.nav));
@@ -61,7 +49,7 @@ document.body.dataset.gateReady="true";`;
     return html.replace("</body>", `<script nonce="${nonce}">${script}</script></body>`);
 }
 
-async function setup(t, { enforced = true, sessionTtlMs, nativeConnection = false, sourceAware = false, verifyNative, stopNative } = {}) {
+async function setup(t, { enforced = true, sessionTtlMs } = {}) {
     const cleanup = [], pages = [], errors = [], denied = [], calls = [], requests = [], deniedServices = [];
     let context, root, configFile, before, config, lifecycle, access, runtime, browser, registered = false;
     // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
@@ -93,24 +81,8 @@ async function setup(t, { enforced = true, sessionTtlMs, nativeConnection = fals
         appDbPath: path.join(root, "never-read.db"), sessionRoot: path.join(root, "never-read-history"),
         enabled: false, windowDays: 30, pollSeconds: 60 }));
     before = await loadBoardState(context), config = await readFile(configFile);
-    const nativeCalls = [];
-    const transport = nativeConnection ? createMicrosoftNativeReadTransport({
-        async open() { nativeCalls.push("open"); },
-        async verifyAccount(operation) {
-            nativeCalls.push("verify");
-            if (verifyNative) await verifyNative(operation);
-            return { tenantId: "example-tenant", subjectId: "example-subject", knownAccountMatched: true,
-                evidence: { kind: "native-account-metadata", issuer: "https://example.invalid", observedAt: new Date().toISOString() } };
-        },
-        async stop(operation) {
-            nativeCalls.push("stop");
-            return stopNative ? stopNative(operation) : { processExited: true, profileReleased: true };
-        },
-    }) : undefined;
-    lifecycle = enforced ? await createMicrosoftSession(context, { collection: { paused: true, windowDays: 30 }, transport }) : null;
-    access = enforced ? nativeConnection
-        ? await createNativeRuntimeAccess(context, { lifecycle, nativeSource: async () => [], nativeConnection: true })
-        : await createFixtureRuntimeAccess(context, { lifecycle }) : undefined;
+    lifecycle = enforced ? await createMicrosoftSession(context, { collection: { paused: true, windowDays: 30 } }) : null;
+    access = enforced ? await createFixtureRuntimeAccess(context, { lifecycle }) : undefined;
     runtime = await startServer(context, createExportController(context), {
         port: 0, collector: { timers: false }, access, sessionTtlMs,
         githubProfile: { fetch: async () => { deniedServices.push("profile-provider"); throw new Error("No profile provider in gate proof."); } },
@@ -135,7 +107,7 @@ async function setup(t, { enforced = true, sessionTtlMs, nativeConnection = fals
         await page.route("**/*", route => {
             const url = new URL(route.request().url());
             if (url.origin !== origin) { denied.push(url.origin); return route.abort(); }
-            if (url.pathname === "/") return route.fulfill({ contentType: "text/html", body: pageHtml(handshake, sourceAware) });
+            if (url.pathname === "/") return route.fulfill({ contentType: "text/html", body: pageHtml(handshake) });
             return route.continue();
         });
         await page.goto(origin);
@@ -144,13 +116,7 @@ async function setup(t, { enforced = true, sessionTtlMs, nativeConnection = fals
         return page;
     }
     registered = true;
-    return { panel, lifecycle, runtime, calls, requests, nativeCalls };
-}
-
-async function showConnectionFixture(page) {
-    await page.evaluate(() => {
-        for (let node = document.getElementById("wireMicrosoftConnection"); node; node = node.parentElement) node.hidden = false;
-    });
+    return { panel, lifecycle, runtime, calls, requests };
 }
 
 async function gate(page, label) {
@@ -191,209 +157,6 @@ test("the actual account button signs the real fixture gate in and out without M
     assert.ok(commands.every(call => Object.keys(call.body).sort().join(",") === "action,generation,operationId,schemaVersion"));
     assert.equal(await page.locator("#wireMicrosoftAction").isDisabled(), true);
     assert.equal(await page.locator("#wireAccountTrigger img").count(), 0);
-});
-
-test("source-aware metadata projection preserves protected account commands without changing receipts", { timeout: 45000 }, async t => {
-    const app = await setup(t, { nativeConnection: true, sourceAware: true }), page = await app.panel();
-    await (await gate(page, "Sign in to WIRE")).click();
-    await expect.poll(() => page.evaluate(() => gateApi.accessState().readable)).toBe(true);
-    assert.equal(await page.evaluate(() => gateApi.accessState().collectionMode), "source-aware");
-    await showConnectionFixture(page);
-    await expect(page.locator("#wireMicrosoftAction")).toBeEnabled();
-    await page.locator("#wireMicrosoftAction").click();
-    await expect(page.locator("#wireMicrosoftStatus")).toHaveText("Connected");
-    const commands = app.calls.filter(call => call.path === "/api/access/command");
-    assert.deepEqual(commands.map(call => call.body.action), ["wire-sign-in", "microsoft-connect"]);
-    assert.ok(commands.every(call => Object.keys(call.body).sort().join(",") === "action,generation,operationId,schemaVersion"));
-});
-
-test("opt-in native Settings Connect uses the protected command and does not configure or collect", { timeout: 45000 }, async t => {
-    const app = await setup(t, { nativeConnection: true }), page = await app.panel();
-    assert.deepEqual(app.nativeCalls, []);
-    await (await gate(page, "Sign in to WIRE")).click();
-    await expect.poll(() => page.evaluate(() => gateApi.accessState().readable)).toBe(true);
-    await showConnectionFixture(page);
-    const connect = page.locator("#wireMicrosoftAction");
-    await expect(connect).toHaveText("Connect Microsoft 365");
-    await expect(connect).toBeEnabled();
-    assert.deepEqual(app.nativeCalls, []);
-    await connect.click();
-    await expect(page.locator("#wireMicrosoftStatus")).toHaveText("Connected");
-    await expect(connect).toHaveText("Reconnect Microsoft 365");
-    await expect(connect).toBeEnabled();
-    await page.evaluate(() => gateView.receive({ github: { phase: "unavailable", profile: null }, lifecycle: null }, gateApi.publicationToken()));
-    await expect(page.locator("#wireMicrosoftStatus")).toHaveText("Connected");
-    const commands = app.calls.filter(call => call.path === "/api/access/command");
-    assert.deepEqual(commands.map(call => call.body.action), ["wire-sign-in", "microsoft-connect"]);
-    assert.ok(commands.every(call => Object.keys(call.body).sort().join(",") === "action,generation,operationId,schemaVersion"));
-    assert.equal(new Set(commands.map(call => call.body.operationId)).size, commands.length);
-    assert.equal(app.nativeCalls.filter(value => value === "verify").length, 1);
-    assert.equal(app.requests.some(route => ["/api/collection/configure", "/api/collection/enabled", "/api/collection/now"].includes(route)), false);
-});
-
-test("opt-in native Settings Cancel remains available while the original Connect is pending", { timeout: 45000 }, async t => {
-    const app = await setup(t, { nativeConnection: true, verifyNative: ({ signal }) => new Promise((resolve, reject) => {
-        signal.addEventListener("abort", () => reject(new MicrosoftSessionError("cancelled")), { once: true });
-    }) }), page = await app.panel();
-    await (await gate(page, "Sign in to WIRE")).click();
-    await expect.poll(() => page.evaluate(() => gateApi.accessState().readable)).toBe(true);
-    await showConnectionFixture(page);
-    const control = page.locator("#wireMicrosoftAction");
-    await expect(control).toBeEnabled();
-    await control.click();
-    await expect(control).toHaveText("Cancel sign-in");
-    await expect(control).toBeEnabled();
-    await expect(page.locator("#wireMicrosoftConnection .wire-connection-effect")).toHaveText("Continue in the Microsoft sign-in window.");
-    assert.equal(await page.evaluate(() => gateView.unavailableConnectionFeedback()), "Microsoft sign-in result is unconfirmed.");
-    await control.click();
-    await expect(page.locator("#wireMicrosoftStatus")).toHaveText("Not connected");
-    await expect(control).toHaveText("Connect Microsoft 365");
-    await expect(control).toBeEnabled();
-    const commands = app.calls.filter(call => call.path === "/api/access/command");
-    assert.deepEqual(commands.map(call => call.body.action), ["wire-sign-in", "microsoft-connect", "microsoft-cancel"]);
-    assert.equal(new Set(commands.map(call => call.body.operationId)).size, 3);
-    assert.equal(app.nativeCalls.filter(value => value === "verify").length, 1);
-});
-
-test("native pending guidance survives a lost command response while the same sign-in remains cancellable", { timeout: 30000 }, async t => {
-    const entered = Promise.withResolvers();
-    const app = await setup(t, { nativeConnection: true, verifyNative: ({ signal }) => new Promise((resolve, reject) => {
-        entered.resolve();
-        signal.addEventListener("abort", () => reject(new MicrosoftSessionError("cancelled")), { once: true });
-    }) }), page = await app.panel();
-    await (await gate(page, "Sign in to WIRE")).click();
-    await expect.poll(() => page.evaluate(() => gateApi.accessState().readable)).toBe(true);
-    await showConnectionFixture(page);
-    let originalReply;
-    await page.route("**/api/access/command", async route => {
-        originalReply = route.fetch();
-        void originalReply.catch(() => {});
-        await entered.promise;
-        await route.abort("failed");
-    }, { times: 1 });
-    const control = page.locator("#wireMicrosoftAction");
-    await expect(control).toBeEnabled();
-    await control.click();
-    await expect.poll(() => page.evaluate(() => gateConnectionChanges)).toBe(1);
-    try {
-        await expect(control).toHaveText("Cancel sign-in");
-        await expect(control).toBeEnabled();
-        await expect(page.locator("#wireMicrosoftConnection .wire-connection-effect")).toHaveText("Continue in the Microsoft sign-in window.");
-    } finally {
-        await control.click();
-        const reply = await originalReply;
-        try { assert.equal((await reply.json()).reason, "cancelled"); }
-        finally { await reply.dispose(); }
-    }
-    await expect(control).toHaveText("Check connection result");
-    await control.click();
-    await expect(control).toHaveText("Connect Microsoft 365");
-    assert.deepEqual(app.calls.filter(call => call.path === "/api/access/command").map(call => call.body.action),
-        ["wire-sign-in", "microsoft-connect", "microsoft-cancel"]);
-    assert.deepEqual(app.calls.filter(call => call.path === "/api/access/receipt").map(call => call.body.operationId),
-        [app.calls.find(call => call.body?.action === "microsoft-connect").body.operationId]);
-    assert.equal(app.nativeCalls.filter(value => value === "verify").length, 1);
-});
-
-test("native connection feedback preserves a received failure through unavailable access without exposing connection controls", { timeout: 30000 }, async t => {
-    const app = await setup(t, { nativeConnection: true, verifyNative: async () => { throw new MicrosoftSessionError("timed-out"); } });
-    const page = await app.panel();
-    assert.equal(await page.evaluate(() => gateView.unavailableConnectionFeedback()), "");
-    await (await gate(page, "Sign in to WIRE")).click();
-    await expect.poll(() => page.evaluate(() => gateApi.accessState().readable)).toBe(true);
-    await showConnectionFixture(page);
-    await expect(page.locator("#wireMicrosoftAction")).toBeEnabled();
-    await page.locator("#wireMicrosoftAction").click();
-    await expect(page.locator("#wireMicrosoftConnection .wire-connection-effect")).toHaveText("Microsoft sign-in timed out. Nothing changed; try again when you're ready.");
-    await expect.poll(() => page.evaluate(() => gateView.unavailableConnectionFeedback())).toBe("Microsoft sign-in timed out. Nothing changed; try again when you're ready.");
-    await app.runtime.close();
-    await expect.poll(() => page.evaluate(() => gateApi.accessState().reason)).toBe("connection-unavailable");
-    await expect(page.locator("#microsoftConnectionHost")).toBeHidden();
-    assert.equal(await page.evaluate(() => gateView.unavailableConnectionFeedback()), "Microsoft sign-in timed out. Nothing changed; try again when you're ready.");
-    await page.evaluate(() => gateApi.startAccess());
-    assert.equal(await page.evaluate(() => gateView.unavailableConnectionFeedback()), "Microsoft sign-in timed out. Nothing changed; try again when you're ready.");
-    assert.deepEqual(app.calls.filter(call => call.path === "/api/access/command").map(call => call.body.action),
-        ["wire-sign-in", "microsoft-connect"]);
-    assert.equal(app.nativeCalls.filter(value => value === "verify").length, 1);
-});
-
-test("opt-in native Settings lost response recovers only the same original operation receipt", { timeout: 45000 }, async t => {
-    const app = await setup(t, { nativeConnection: true }), page = await app.panel();
-    await (await gate(page, "Sign in to WIRE")).click();
-    await expect.poll(() => page.evaluate(() => gateApi.accessState().readable)).toBe(true);
-    await showConnectionFixture(page);
-    const control = page.locator("#wireMicrosoftAction");
-    await expect(control).toBeEnabled();
-    let original;
-    await page.route("**/api/access/command", async route => {
-        original = route.request().postDataJSON();
-        const response = await route.fetch();
-        try { assert.equal((await response.json()).outcome, "completed"); }
-        finally { await response.dispose(); }
-        await route.abort("failed");
-    }, { times: 1 });
-    await control.click();
-    await expect(control).toHaveText("Reconnect Microsoft 365");
-    await expect(control).toBeEnabled();
-    const nativeCommands = app.calls.filter(call => call.path === "/api/access/command" && call.body.action.startsWith("microsoft-"));
-    assert.equal(nativeCommands.length, 1);
-    const lookups = app.calls.filter(call => call.path === "/api/access/receipt");
-    assert.deepEqual(lookups.map(call => call.body), [{ schemaVersion: 1, operationId: original.operationId }]);
-    assert.equal(app.nativeCalls.filter(value => value === "verify").length, 1);
-});
-
-test("opt-in native Settings does not adopt an uncertain operation after control-owner replacement", { timeout: 45000 }, async t => {
-    const app = await setup(t, { nativeConnection: true }), page = await app.panel();
-    await (await gate(page, "Sign in to WIRE")).click();
-    await expect.poll(() => page.evaluate(() => gateApi.accessState().readable)).toBe(true);
-    await showConnectionFixture(page);
-    const control = page.locator("#wireMicrosoftAction");
-    await expect(control).toBeEnabled();
-    await page.route("**/api/access/command", async route => {
-        const response = await route.fetch();
-        await response.dispose();
-        await route.abort("failed");
-    }, { times: 1 });
-    await page.route("**/api/access/receipt", route => route.fulfill({ json: null }), { times: 1 });
-    await control.click();
-    await expect(control).toHaveText("Check connection result");
-    await expect.poll(() => app.calls.filter(call => call.path === "/api/access/receipt").length).toBe(1);
-    await page.route("**/api/access/status", route => route.fulfill({
-        status: 403, contentType: "application/json", body: JSON.stringify({ code: "session_expired", error: "Fixture capability retired." }),
-    }), { times: 1 });
-    await page.evaluate(() => gateApi("/api/access/status").catch(() => null));
-    await expect(control).toHaveText("Connection result unavailable");
-    await expect(control).toBeDisabled();
-    await control.evaluate(button => button.dispatchEvent(new MouseEvent("click", { bubbles: true })));
-    assert.equal(app.calls.filter(call => call.path === "/api/access/receipt").length, 1,
-        "Only the original owner's automatic read ran; replacement cannot rebind recovery.");
-    assert.equal(app.calls.filter(call => call.path === "/api/access/command" && call.body.action.startsWith("microsoft-")).length, 1);
-});
-
-test("opt-in native Settings recovery is a separate advertised cleanup command, not a Connect replay", { timeout: 45000 }, async t => {
-    let stops = 0;
-    const app = await setup(t, { nativeConnection: true, stopNative: async () => ({
-        processExited: ++stops > 1, profileReleased: stops > 1,
-    }) }), page = await app.panel();
-    await (await gate(page, "Sign in to WIRE")).click();
-    await expect.poll(() => page.evaluate(() => gateApi.accessState().readable)).toBe(true);
-    await showConnectionFixture(page);
-    const control = page.locator("#wireMicrosoftAction");
-    await expect(control).toBeEnabled();
-    await control.click();
-    await expect(control).toHaveText("Reconnect Microsoft 365");
-    await (await gate(page, "Sign out of this instance")).click();
-    await (await gate(page, "Sign in to WIRE")).click();
-    await expect.poll(() => page.evaluate(() => gateApi.accessState().readable)).toBe(true);
-    await showConnectionFixture(page);
-    await expect(control).toHaveText("Recover connection");
-    await expect(control).toBeEnabled();
-    await control.click();
-    await expect(control).toHaveText("Connect Microsoft 365");
-    await expect(control).toBeEnabled();
-    const nativeCommands = app.calls.filter(call => call.path === "/api/access/command" && call.body.action.startsWith("microsoft-"));
-    assert.deepEqual(nativeCommands.map(call => call.body.action), ["microsoft-connect", "microsoft-recover"]);
-    assert.equal(app.nativeCalls.filter(value => value === "verify").length, 1);
 });
 
 test("the real one-button gate remains keyboard operable in the native narrow navigation", { timeout: 45000 }, async t => {

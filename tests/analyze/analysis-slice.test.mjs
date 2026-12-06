@@ -12,8 +12,6 @@ import { exportCatalogFor } from "../support/helpers.mjs";
 import { scopeRecords, scopeOptions, privateQuery } from "./analysis-scope-fixture.mjs";
 import { createSearchMembership as mapSearchMembership } from "../../web/search-membership.mjs";
 import { searchWireContract } from "../../lib/search-wire-contract.mjs";
-import { projectRetainedNativeRecords } from "../../lib/retained-population.mjs";
-import { chatFixture } from "../runtime/native-read-model-fixtures.mjs";
 import { extractGraphActivities } from "../../lib/graph-history.mjs";
 
 const createSearchMembership = (snapshot, options, within, hits, receipt) => mapSearchMembership(snapshot, options, within, hits, {
@@ -69,7 +67,7 @@ test("literal analytical refinement pages calendar paint without paging its cano
 });
 
 test("context rows retain the exact full-analytics attribution without building discarded chart projections", () => {
-    const records = [...scopeRecords(), ...projectRetainedNativeRecords(chatFixture()).records];
+    const records = [...scopeRecords()];
     records.push(...extractGraphActivities([
         { id: "context-prompt", type: "user.message", timestamp: "2026-10-01T10:00:00Z", data: { content: "Read the invented calendar." } },
         { id: "context-start", type: "tool.execution_start", timestamp: "2026-10-01T10:00:01Z",
@@ -88,30 +86,10 @@ test("context rows retain the exact full-analytics attribution without building 
         const complete = buildActivityAnalytics(records, { layer, bucket: "month", filters: { scope: "all", includeMetadata: true } }).rows;
         const fields = ["id", "scenarioId", "scenarioIds", "sourceSessionId", "sourceId", "sourceScope", "toolCallId", "tool", "activityId",
             "recordId", "parentCallId", "observationKey", "resultIndex", "outcome", "status", "workload", "endpoint", "serviceAssociation",
-            "countUnit", "nativeToolNames", "nativeOutcome", "nativeConflicts"];
+            "countUnit"];
         assert.deepEqual(rows, complete.map(row => Object.fromEntries(fields.map(key => [key, row[key]]))), layer);
     }
     assert.throws(() => buildRequestActivity([records[1], records[1]]), /Population refinement/);
-});
-
-test("accepted no-call native conversations survive list and literal Search without becoming widget calls", () => {
-    const input = snapshot(), nativeRecord = projectRetainedNativeRecords(chatFixture()).records[0];
-    const native = nativeRecord.nativeConversation;
-    input.scenarios.push(nativeRecord);
-    const existing = [...new Set(input.analytics.rows.map(row => row.scenarioId))];
-    input.analytics = { ...buildActivityAnalytics(input.scenarios, scopeOptions), revision: input.revision };
-    const unsearched = refine(input, scopeOptions);
-    assert.deepEqual(unsearched.scenarioIds, [...existing, native.key]);
-    assert.equal(unsearched.rowIds.length, input.analytics.rows.length);
-    const membership = { revision: input.revision, scopeKey: JSON.stringify([scopeOptions, []]),
-        scenarioIds: [native.key], actionIds: [], parentScenarioIds: [native.key] };
-    const searched = refine(input, scopeOptions, "", [], membership);
-    assert.deepEqual(searched.scenarioIds, [native.key]);
-    assert.equal(searched.analytics.totals.count, 0);
-    assert.deepEqual(refine(input, scopeOptions, "invented question").scenarioIds, [native.key]);
-    assert.deepEqual(refine(input, scopeOptions, "", [], { ...membership, scenarioIds: [] }).scenarioIds, []);
-    input.analytics.population = buildActivityAnalytics(input.scenarios.filter(record => record !== nativeRecord), scopeOptions).population;
-    assert.equal(refine(input, scopeOptions).scenarioIds.includes(native.key), false, "UI cannot readmit a conversation excluded by Dates or other backend scope.");
 });
 
 test("verified empty, stale and full-page literal membership never falls back to legacy or global hits", () => {

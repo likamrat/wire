@@ -18,8 +18,7 @@ import { SOURCE_CHANGE_RETRY_MS } from "../../lib/source-reader.mjs";
 import { TAIL_LIMITS, collectorHostIdentity } from "../../lib/collector-io.mjs";
 import { BACKFILL_DIRECTORY } from "../../lib/collector-backfill.mjs";
 import { createMicrosoftSession } from "../../lib/microsoft-session.mjs";
-import { createFixtureRuntimeAccess, createNativeRuntimeAccess, createCopilotRuntimeAccess } from "../../lib/runtime-access.mjs";
-import { createMicrosoftNativeReadTransport } from "../../lib/microsoft-native-transport.mjs";
+import { createFixtureRuntimeAccess, createCopilotRuntimeAccess } from "../../lib/runtime-access.mjs";
 import { loadBoardState, exclusiveBoard, REPLACE_RETRY_DELAYS_MS } from "../../lib/store.mjs";
 import { executeAssessmentAction } from "../../lib/assessment.mjs";
 import { createDeletionController } from "../../lib/deletion.mjs";
@@ -27,8 +26,6 @@ import { selectPersonalEvaluationCleanup } from "../../lib/personal-evaluation.m
 import { finalizePersonalEvaluationCleanup } from "../../lib/assessment-read-model.mjs";
 import { startServer } from "../../lib/server.mjs";
 import { createExportController } from "../../lib/export.mjs";
-import { createNativePersistence } from "../../lib/native-persistence.mjs";
-import { chatFixture, coworkFixture } from "../runtime/native-read-model-fixtures.mjs";
 
 const owner = "collector-fixture-owner";
 const nativeFetch = globalThis.fetch;
@@ -43,7 +40,19 @@ function interaction(id) {
     ];
 }
 
-async function fixture(t, { enabled = true, timers = false, transport, signedIn = false, sourceAware = false,
+// Commits the explicit global gate through the same store writer as the Copilot-only Pause control.
+async function commitGlobalCollection(context, target) {
+    if (!target) return;
+    const current = await exclusiveBoard(context, state => state.globalCollection ?? null, { readOnly: true });
+    if (current?.revision === target.revision && current.paused === target.paused) return;
+    for (const paused of target.revision === 1 ? [target.paused] : [!target.paused, target.paused]) {
+        await exclusiveBoard(context, (state, _save, saveGlobalCollection) =>
+            saveGlobalCollection({ expectedRevision: state.globalCollection?.revision ?? null, paused }, () => {}));
+    }
+}
+
+// sourceAware binds the ordinary Copilot-only runtime and its committed global Pause gate.
+async function fixture(t, { enabled = true, timers = false, signedIn = false, sourceAware = false,
     globalCollection = null, startCollector = true } = {}) {
     const root = await mkdtemp(path.join(os.tmpdir(), "wire-collector-admission-"));
     const context = { dataDir: path.join(root, "private") }, sourceId = randomUUID();
@@ -61,20 +70,20 @@ async function fixture(t, { enabled = true, timers = false, transport, signedIn 
     await writeFile(path.join(context.dataDir, "collector", "config.json"), JSON.stringify(config));
     let lifecycle, access, collector, runtime, beforeCommit, beforeSettings;
     const start = async () => {
-        const nativeTransport = sourceAware ? createMicrosoftNativeReadTransport({
-            async open() { assert.fail("GitHub manual collection cannot open Microsoft."); },
-            async verifyAccount() { assert.fail("GitHub manual collection cannot verify Microsoft."); },
-            async stop() { return { processExited: true, profileReleased: true }; },
-        }) : transport;
-        lifecycle = await createMicrosoftSession(context, { collection: { paused: false, windowDays: 7 },
-            transport: nativeTransport, sourceAware, ...(sourceAware ? { globalCollection } : {}) });
+        if (sourceAware) {
+            await commitGlobalCollection(context, globalCollection);
+            access = await createCopilotRuntimeAccess(context);
+            lifecycle = { status: () => access.status(), close() {},
+                globalCollectionStatus: () => access.globalCollectionControl({ owner, check() {} }) };
+            collector = await createCollector(context, { timers, access });
+            return;
+        }
+        lifecycle = await createMicrosoftSession(context, { collection: { paused: false, windowDays: 7 } });
         if (signedIn && (await lifecycle.status()).wire === "signed-out") {
             await lifecycle.command(owner, { action: "wire-sign-in", operationId: randomUUID(),
                 generation: (await lifecycle.status()).generation }, () => true);
         }
-        access = sourceAware ? await createNativeRuntimeAccess(context, { lifecycle, sourceAware: true,
-            nativeSource() { assert.fail("GitHub checks cannot read native retained content."); },
-        }) : await createFixtureRuntimeAccess(context, { lifecycle: {
+        access = await createFixtureRuntimeAccess(context, { lifecycle: {
             ...lifecycle,
             async admit(lease, work) {
                 if (lease.kind === "github-acquisition") await beforeCommit?.();
@@ -90,7 +99,7 @@ async function fixture(t, { enabled = true, timers = false, transport, signedIn 
     if (startCollector) await start();
     t.after(async () => {
         if (runtime) await runtime.close(); else await collector?.close();
-        access?.close(); await lifecycle?.close();
+        await access?.close(); await lifecycle?.close();
         await rm(root, { recursive: true, force: true });
     });
     return { root, context, config, sourceId, sourceFile,
@@ -104,7 +113,7 @@ async function fixture(t, { enabled = true, timers = false, transport, signedIn 
         },
         async restart() {
             if (runtime) await runtime.close(); else await collector.close();
-            runtime = null; access.close(); await lifecycle.close(); await start();
+            runtime = null; await access.close(); await lifecycle.close(); await start();
         },
         async http(options = {}) {
             await collector.close();
@@ -676,65 +685,6 @@ test("enforced recovery withholds retired previews and resolves an ambiguous pub
     } finally { await runtime?.close(); await access?.close(); }
 });
 
-test("approved GitHub timer keeps collecting while a scheduled Microsoft source read is waiting", { timeout: 15000 }, async t => {
-    const entered = Promise.withResolvers(), release = Promise.withResolvers(), completed = Promise.withResolvers();
-    let runtime, access, persistence, lifecycle;
-    // Registered before the fixture's own cleanup, so it runs first and also when the test fails or times out mid-step.
-    t.after(async () => {
-        release.resolve();
-        // A failed step may still wait on the mocked clock; let it finish so closing cannot wait forever.
-        if (!t.passed) t.mock.timers.runAll();
-        await runtime?.close(); access?.close(); persistence?.close(); await lifecycle?.close();
-    });
-    const app = await fixture(t, { startCollector: false });
-    const envelopes = [...chatFixture(), ...coworkFixture()], account = envelopes[0].scope.account;
-    mockSchedulingTimers(t);
-    const transport = createMicrosoftNativeReadTransport({
-        async open() {},
-        async verifyAccount() { return { tenantId: account.tenantId, subjectId: account.subjectId, knownAccountMatched: true,
-            evidence: { kind: "native-account-metadata", issuer: "https://example.invalid", observedAt: new Date().toISOString() } }; },
-        async stop() { return { processExited: true, profileReleased: true }; },
-    });
-    lifecycle = await createMicrosoftSession(app.context, { transport, sourceAware: true, globalCollection: null,
-        collection: { paused: true, windowDays: 30 },
-        persistCollectionSettings: (settings, token) => persistence.persistCollectionSettings(settings, token) });
-    persistence = await createNativePersistence(app.context, { lifecycle, transport, configurationIntents: true, preAccount: "metadata-only" });
-    access = await createNativeRuntimeAccess(app.context, { lifecycle, nativePersistence: persistence,
-        sourceAware: true, nativeConnection: true, nativeScheduling: true,
-        async acquireNative() { entered.resolve(); await release.promise; return envelopes; },
-        completeNative(_ticket, receipt) { completed.resolve(receipt); },
-    });
-    runtime = await startServer(app.context, createExportController(app.context), { port: 0, access, collector: { timers: true } });
-    for (const action of ["wire-sign-in", "microsoft-connect"]) {
-        await lifecycle.command(owner, { action, operationId: randomUUID(), generation: (await lifecycle.status()).generation,
-            ...(action === "microsoft-connect" ? { replace: false } : {}) }, () => true);
-    }
-    const admission = { owner, check() {}, dispatched() {} }, offer = await access.nativeConfigurationOffer(admission);
-    await access.configureNativeIntent({ schemaVersion: 2, intent: offer.intent, generation: offer.generation,
-        authorizationRevision: offer.authorizationRevision, globalRevision: offer.globalRevision,
-        expectedRevision: offer.expectedRevision, surfaces: ["chat", "cowork"], windowDays: 30 }, admission);
-    t.mock.timers.tick(0);
-    await entered.promise;
-    await app.append(interaction("during-microsoft-read"));
-    const cycles = (await runtime.collector.status()).metrics.cycles;
-    t.mock.timers.tick(5000);
-    // Wait for the timer's GitHub cycle to settle, not for wall-clock time; a loaded host may take seconds.
-    let checked;
-    do {
-        await setImmediate();
-        checked = await runtime.collector.status();
-    } while (checked.metrics.cycles === cycles && !checked.error && !t.signal.aborted);
-    const current = await loadBoardState(app.context);
-    assert.ok(current.evidence?.some(row => JSON.stringify(row).includes("during-microsoft-read")),
-        "Provider waiting must not clear the approved GitHub timer for the entire native operation.");
-    release.resolve();
-    assert.equal((await completed.promise).status, "committed");
-    const saved = await loadBoardState(app.context);
-    assert.ok(saved.evidence.some(row => JSON.stringify(row).includes("during-microsoft-read")));
-    assert.equal(saved.nativeRetention.partitions.length, 1);
-    assert.deepEqual(JSON.parse(await readFile(path.join(app.context.dataDir, "collector", "config.json"), "utf8")), app.config);
-});
-
 test("GitHub Refresh refuses a queued captured config change before reading source and keeps manual Pause semantics", async t => {
     const app = await fixture(t, { sourceAware: true, signedIn: true, enabled: false,
         globalCollection: { revision: 1, paused: true } });
@@ -831,9 +781,11 @@ test("source-aware generic collection routes retain their GitHub meaning instead
     assert.equal(before.body.nativeControl, undefined);
     assert.equal(before.body.nativePersistence, undefined);
     assert.equal((await http.api(panel, "/api/collection/status", { operationId: randomUUID() })).code, 400);
-    const unavailable = await http.api(panel, "/api/collection/sources/status", {});
-    assert.equal(unavailable.code, 503, "An unattached shared status module cannot become a legacy fallback.");
-    assert.equal(unavailable.body.kind, undefined);
+    const sources = await http.api(panel, "/api/collection/sources/status", {});
+    assert.equal(sources.code, 200);
+    assert.equal(sources.body.kind, "source-aware-collection");
+    assert.equal(Object.hasOwn(sources.body, "microsoft"), false);
+    assert.deepEqual(sources.body.global, { state: "committed", revision: 2, paused: true, actions: ["resume"] });
     const changed = await http.api(panel, "/api/collection/enabled", {
         enabled: true, expectedConfigVersion: before.body.configVersion,
     });
@@ -1376,30 +1328,6 @@ test("failed reply publication cannot advance real checkpoints and restart safel
     assert.equal(recovered.personalEvaluation.captures.length, 1);
     assert.equal(JSON.parse((await checkpoint(app)).bytes).cursor.offset, original.length);
     assert.deepEqual(await readFile(app.sourceFile), original);
-});
-
-test("natural Microsoft expiry fences an old GitHub cycle but permits fresh GitHub acquisition without reconnecting", async t => {
-    const app = await fixture(t, { transport: {
-        qualification: "synthetic-only-v1", open: async () => {},
-        verify: async ({ expectedPartition }) => ({ partition: expectedPartition, chat: true, cowork: true }),
-        stop: async () => ({ processExited: true, profileReleased: true }),
-    } });
-    await app.command("wire-sign-in");
-    await app.lifecycle.command(owner, { action: "microsoft-connect", operationId: randomUUID(),
-        generation: (await app.lifecycle.status()).generation, expectedPartition: "a".repeat(64), replace: false }, () => true);
-    const nativeLease = await app.lifecycle.lease("microsoft-read");
-    await app.append(interaction("expiry"));
-    app.interceptCommit(() => app.lifecycle.expire(nativeLease));
-    await assert.rejects(app.collector.collectNow(), { code: "wire_access_revoked" });
-    assert.equal((await loadBoardState(app.context)).evidence?.length ?? 0, 0);
-    assert.deepEqual(await readdir(path.join(app.context.dataDir, "collector")), ["config.json"]);
-    const status = await app.lifecycle.status();
-    assert.equal(status.authorization.retained, true);
-    assert.equal(status.authorization.githubAcquisition, true);
-    assert.equal(status.authorization.microsoftAcquisition, false);
-    app.interceptCommit(null);
-    await app.collector.collectNow();
-    assert.equal((await loadBoardState(app.context)).evidence.length, 1);
 });
 
 test("fixture source ownership and unsupported joined entry points fail closed without changing preferences", async t => {
@@ -2035,32 +1963,6 @@ test("native timers backfill after WIRE sign-in and Resume, and stop acquiring a
     assert.equal(await readFile(first.cursorFile, "utf8"), stopped);
     assert.equal((await loadBoardState(app.context)).evidence.length, 2);
     await assert.rejects(app.collector.collectNow(), { code: "wire_access_revoked" });
-});
-
-test("native generation-change timers commit actual source progress and cannot revive a closed collector", async t => {
-    shortenNativePolling(t);
-    const app = await fixture(t, { timers: true, signedIn: true, transport: {
-        qualification: "synthetic-only-v1", open: async () => {},
-        verify: async ({ expectedPartition }) => ({ partition: expectedPartition, chat: true, cowork: true }),
-        stop: async () => ({ processExited: true, profileReleased: true }),
-    } });
-    await app.append(interaction("native-initial"));
-    await waitForNativeRecords(app, ["native-initial"]);
-    await app.lifecycle.command(owner, { action: "microsoft-connect", operationId: randomUUID(),
-        generation: (await app.lifecycle.status()).generation, expectedPartition: "c".repeat(64), replace: false }, () => true);
-    await app.append(interaction("native-generation"));
-    await waitForNativeRecords(app, ["native-initial", "native-generation"]);
-    await app.lifecycle.expire(await app.lifecycle.lease("microsoft-read"));
-    await app.append(interaction("native-expiry"));
-    const completed = await waitForNativeRecords(app, ["native-initial", "native-generation", "native-expiry"]);
-    await app.collector.close();
-    const stopped = await readFile(completed.cursorFile, "utf8");
-    await app.append(interaction("native-closed"));
-    await app.command("wire-sign-out"); await app.command("wire-sign-in");
-    await nativeWait(100);
-    assert.equal(await readFile(completed.cursorFile, "utf8"), stopped);
-    assert.equal((await loadBoardState(app.context)).evidence.length, 3);
-    await assert.rejects(app.collector.collectNow(), /runtime is stopped/);
 });
 
 test("native timer retry after a real commit failure keeps the collector context and publishes once", async t => {
