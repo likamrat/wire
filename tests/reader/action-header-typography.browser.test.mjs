@@ -4,6 +4,9 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { chromium, expect } from "@playwright/test";
 import { searchFixture } from "../search/live-search-fixture.mjs";
+import { seedRetainedReplies } from "../search/search-corpus-fixture.mjs";
+import { loadBoardState } from "../../lib/store.mjs";
+import { contrast } from "../support/color-measurements.mjs";
 import { fixture, chooseTheme } from "../support/helpers.mjs";
 
 const proofDir = process.env.WORKIQ_ACTION_TYPOGRAPHY_PROOFS;
@@ -133,7 +136,10 @@ test("the reader uses one type scale: 16 px prose, 14 px body and 16 px semibold
         apiResults: [], failureEvidence: { version: 1, reason: "error-code-recorded", code: "InternalError", messageStatus: "text-excluded",
             diagnostic: { version: 1, source: "completion-error", status: "recorded", code: "InternalError", message: "Work IQ reported InternalError." } } }];
     record.toolCalls.reverse();
-    const app = await searchFixture(t, { records: [record], frontend: "react", reply: true });
+    // Two retained replies, so each carries its own Response N heading.
+    const app = await searchFixture(t, { records: [record], frontend: "react", reply: false });
+    await seedRetainedReplies(app.context, app.runtime.collector.assessmentSource(await loadBoardState(app.context)),
+        ["The lab results show a steady recovery.", "The follow-up visit is booked for next week."]);
     const browser = await chromium.launch(); t.after(() => browser.close());
     const page = await browser.newPage({ reducedMotion: "reduce" });
     await page.goto(app.runtime.url);
@@ -143,11 +149,29 @@ test("the reader uses one type scale: 16 px prose, 14 px body and 16 px semibold
     if (await show.count()) await show.click();
     // The retained reply is read either on its own or with Read response, whichever the reader offers first.
     const read = page.locator("#requestContent").getByRole("button", { name: /Read response/i }).filter({ visible: true });
-    const reply = page.locator("#requestContent").getByText("The lab results show a steady recovery.");
-    await expect(async () => {
-        if (!await reply.isVisible()) await read.first().click({ timeout: 1000 });
-        await expect(reply).toBeVisible({ timeout: 1000 });
-    }).toPass({ timeout: 15000 });
+    for (const text of ["The lab results show a steady recovery.", "The follow-up visit is booked for next week."]) {
+        const reply = page.locator("#requestContent").getByText(text);
+        await expect(async () => {
+            if (!await reply.isVisible()) await read.first().click({ timeout: 1000 });
+            await expect(reply).toBeVisible({ timeout: 1000 });
+        }).toPass({ timeout: 15000 });
+    }
+    const replyHeadings = page.locator("#requestContent .full-text-header").getByRole("heading", { name: /^Response [12]$/ });
+    await expect(replyHeadings).toHaveCount(2);
+    // Each reply's heading is a section-heading peer in both themes: 16 px semibold, readable on the reader's paper.
+    for (const theme of ["light", "dark"]) {
+        await chooseTheme(page, theme);
+        for (const heading of await replyHeadings.all()) {
+            const role = await heading.evaluate(node => {
+                const css = getComputedStyle(node), peer = getComputedStyle(document.querySelector("#requestContent .reader-section-heading"));
+                return { own: [css.fontSize, css.fontWeight, css.lineHeight], peer: [peer.fontSize, peer.fontWeight, peer.lineHeight],
+                    ink: css.color, paper: getComputedStyle(document.getElementById("contextSidebar")).backgroundColor };
+            });
+            assert.deepEqual(role.own, role.peer, `${theme}: ${JSON.stringify(role)}`);
+            assert.deepEqual(role.own, ["16px", "600", "24px"], `${theme}: ${JSON.stringify(role)}`);
+            assert.ok(contrast(role.ink, role.paper) >= 4.5, `${theme}: ${JSON.stringify(role)}`);
+        }
+    }
     await expect(page.locator("#requestContent .call-reason-text")).toContainText("InternalError");
     for (const [width, scale] of [[1200, 1], [390, 2]]) {
         await page.setViewportSize({ width, height: 1000 });

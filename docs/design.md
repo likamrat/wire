@@ -88,7 +88,7 @@ use the same native modal.
 | Settings task headings | Peer tasks use the same strong reading-size heading (`--type-reading`), whether the control is a button or a gallery. |
 | Documentation navigation | Group titles use strong section type above the guide links. Indent the current guide's section links; the selection mark shows where the reader is, not a new group. |
 | Metadata label/value | Same regular weight and size; use placement and neutral label contrast for hierarchy |
-| Interaction reader | One scale: prose 16/26 for the prompt and Copilot's reply; body 14/21 for every label, value, time, count and explanation; section headings 16/24 semibold. Regular and semibold only; semibold marks a name or a lead-in, never a second size. Controls keep the shared control role. Cards use the same prose and body roles. |
+| Interaction reader | One scale: prose 16/26 for the prompt and Copilot's reply; body 14/21 for every label, value, time, count and explanation; section headings and the headings that name each of several replies (**Response 1**, **Earlier linked response**) 16/24 semibold. Regular and semibold only; semibold marks a name or a lead-in, never a second size. Controls keep the shared control role. Cards use the same prose and body roles. |
 | Prompt | Regular, not bold italic |
 | Exact code and API path | Deliberate monospace |
 | Icon | [React Icons](https://react-icons.github.io/react-icons/), Lucide family, official 24-unit viewBox |

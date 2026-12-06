@@ -27,9 +27,11 @@ export async function seedRetainedReplies(session, source, text, count) {
     }, { source: () => source });
     state = await loadBoardState(session);
     const model = buildAssessmentModel(state, { source });
-    const captures = [], files = [];
-    for (const [i, view] of [...model.details.values()].slice(0, count).entries()) {
-        const { capture, file } = await seedFile(session, state, view, text, source, i);
+    const captures = [], files = [], views = [...model.details.values()];
+    // With several texts, every reply belongs to the first interaction; otherwise one reply per interaction.
+    const plan = Array.isArray(text) ? text.map(item => [views[0], item]) : views.slice(0, count).map(view => [view, text]);
+    for (const [i, [view, body]] of plan.entries()) {
+        const { capture, file } = await seedFile(session, state, view, body, source, i);
         captures.push(capture); files.push(file);
     }
     await updateBoardState(session, current => { current.personalEvaluation.captures.push(...captures); });
@@ -41,12 +43,12 @@ async function seedFile(session, state, view, text, source, index) {
     const observationRef = assessmentRef(state, "observation", index ? `invented-response-${index}` : "invented-response");
     const evidenceRef = assessmentRef(state, "evidence", observationRef), basis = assessmentBasis(state);
     const dependencies = { ...assessmentDependencies(view), basis, evidenceRefs: [evidenceRef] };
-    const captureKeys = [{ category: "answer", eventHash: assessmentHash("invented-event") }];
+    const captureKeys = [{ category: "answer", eventHash: assessmentHash(index ? `invented-event-${index}` : "invented-event") }];
     const observation = {
         schemaVersion: 1, interactionRef, basis, createdAt: "2026-10-01T12:00:00.000Z", evidenceRefs: [evidenceRef],
         observationRef, memberRef: null, adapter: "copilot-local-events-v1", kind: "answer", origin: "optional-capture",
         availability: "available", reason: null, occurredAt: "2026-10-01T12:00:00.000Z",
-        sourceEventRefs: [assessmentRef(state, "event", "invented-event")],
+        sourceEventRefs: [assessmentRef(state, "event", index ? `invented-event-${index}` : "invented-event")],
         deletionKeys: [...new Set(view.interaction.members.flatMap(member => member.deletionKeys))],
         payload: { textRef: assessmentRef(state, "text", observationRef), utf8Bytes: Buffer.byteLength(text),
             completeness: "bounded-fragment", finality: "unverified", credentialScreenVersion: 1, credentialScreen: "passed" },

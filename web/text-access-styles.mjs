@@ -513,6 +513,7 @@ body[data-reader-expanded]>main {visibility:hidden}
  .context-entry-label,.reader-response-availability>h2) {font-weight:var(--weight-regular)}
 #contextSidebar #requestContent :is(.reader-tool-name,.reader-failure-kind,.reader-failure-guide strong,.usage-table thead th,.usage-table .usage-group :is(th,td),
  .model-name,.usage-details h3,.reader-prompt-origin) {font-weight:var(--weight-strong)}
-#contextSidebar #requestContent .reader-section-heading {font-size:var(--type-reading);line-height:var(--leading-body);font-weight:var(--weight-strong)}
+/* Section headings and the headings that name each of several replies (Response 1, Earlier linked response) share one role. */
+#contextSidebar #requestContent :is(.reader-section-heading,.full-text-header>:is(h2,h3)) {font-size:var(--type-reading);line-height:var(--leading-body);font-weight:var(--weight-strong)}
 #contextSidebar #requestContent .full-text-content {font-size:var(--type-reading);line-height:var(--leading-reading);font-weight:var(--weight-regular)}
 `;
