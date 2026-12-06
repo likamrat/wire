@@ -216,13 +216,14 @@ test("a real rejected source path offers one source repair, not an uncertain che
     assert.equal(after.x + after.width, initial.x + initial.width,
         "Settings keeps its single action aligned when Refresh becomes read-only recovery");
     assert.equal(await page.evaluate(() => scrollY), 0);
-    // Since ec90ec8f3 the result sits beside the One-time check heading, and the heading and action center on it.
+    // Since ec90ec8f3 the result sits beside the One-time check heading. The heading and action hold the first line;
+    // a result taller than that line starts on it and grows downward.
     const result = await page.locator("#freshResult").boundingBox(), heading = await page.locator("#freshHeading").boundingBox();
     const middle = box => box.y + box.height / 2;
     assert.ok(result.x >= heading.x + heading.width && result.x + result.width <= after.x,
         "Recovery sits between its heading and its contextual action");
     assert.equal(middle(after), middle(heading), "The action stays on its heading's line");
-    assert.equal(middle(result), middle(heading), "Recovery is centered beside its heading");
+    assert.equal(result.y, heading.y, "Recovery starts on its heading's line");
     assert.equal(await page.locator('[data-settings-section="connection"] #checkActivity').count(), 1);
     const live = page.locator("#freshResult [role=status]");
     assert.equal(await live.getAttribute("aria-live"), "polite");

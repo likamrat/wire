@@ -1438,6 +1438,8 @@ and its real pending state.
 - Read stored activity is a different, clearly named effect.
 - Completion and coverage stay separate. A no-change receipt doesn't prove
   complete history.
+- The check's heading and action hold their line when a result appears: a
+  one-line result centres on it, and a longer one starts there and grows down.
 - Don't promise that retry recreates a missing file or removes a read limit.
 
 Deletion, recollection and token-count dialogs keep the question, a body-only

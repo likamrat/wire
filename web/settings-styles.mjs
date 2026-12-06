@@ -420,15 +420,18 @@ button.app-update-action {--pill-fill:var(--update-fill);--pill-ink:var(--update
 .settings-group-heading {display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px 16px;margin-bottom:12px}
 .settings-view :is(.settings-group h3,.fresh-activity>h3) {font-size:var(--type-reading);font-weight:var(--weight-strong);margin:0}
 .settings-view .fresh-activity {display:grid;grid-template-columns:auto minmax(0,1fr) auto;column-gap:var(--space-md);margin:0;padding-block:var(--space-md);border-top:1px solid var(--rule)}
-.settings-view .fresh-activity>h3 {display:flex;align-items:center;grid-column:1;grid-row:1/span 2;align-self:center;min-height:44px;margin:0}
+.settings-view .fresh-activity>h3 {display:flex;align-items:center;grid-column:1;grid-row:1/span 2;align-self:start;min-height:44px;margin:0}
 .settings-view .fresh-activity:has(#checkActivity[hidden])>h3 {min-height:0}
 .settings-view .fresh-controls {display:contents}
-.settings-view .fresh-controls>:is(#checkActivity,.ux-disabled-help) {grid-column:3;grid-row:1/span 2;justify-self:end;align-self:center;margin-inline-start:var(--space-md)}
+.settings-view .fresh-controls>:is(#checkActivity,.ux-disabled-help) {grid-column:3;grid-row:1/span 2;justify-self:end;align-self:start;margin-inline-start:var(--space-md)}
 .settings-view .fresh-details {display:none}
-/* Like Collection above it, the check names its effect and latest history gaps beside its heading. */
+/* Like Collection above it, the check names its effect and latest result beside its heading. The heading and
+   Refresh hold the first line: a short result centres on it, a longer one starts there and grows downward. */
 .settings-view .settings-refresh-context {grid-column:2;grid-row:1/span 2;align-self:center;margin:0;color:var(--muted)}
 .settings-view .fresh-result {grid-column:2;grid-row:1/span 2;align-self:center;margin-top:0}
 @container settings-pane not (max-width:34rem) {
+ /* A lone result keeps its first line level with the heading text, whatever its length. */
+ .settings-view .fresh-activity:not(:has(#settingsRefreshContext:not([hidden]))) .fresh-result {padding-block:max(0px,calc((44px - 1lh) / 2))}
  .settings-view .fresh-activity:has(#settingsRefreshContext:not([hidden])):has(#freshResult:not([hidden])) .settings-refresh-context {grid-row:1;align-self:end}
  .settings-view .fresh-activity:has(#settingsRefreshContext:not([hidden])):has(#freshResult:not([hidden])) .fresh-result {grid-row:2;align-self:start}
 }
