@@ -15,7 +15,7 @@ WIRE's own Search: literal, case-insensitive text on this computer. No AI, no sy
 
 ## 2. Read the result
 
-- `total` and `matches` are WIRE's. Group matches by `category` when you summarize; quote excerpts only as far as needed to show where the text appears.
+- Group matches under their `category` names with counts, such as "Recorded actions (3)", even when there's only one category; follow the result's `present`. Quote excerpts only as far as needed to show where the text appears.
 - `coverage.complete: false`: name the kinds of source that couldn't be searched, and say "no match" there isn't proof of absence.
 - No match: say so plainly. Don't look for it outside WIRE (chat or session history, files, other tools).
 

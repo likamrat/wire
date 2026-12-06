@@ -2,7 +2,8 @@
 // interpretation, alternative and next prompt is one WIRE can actually answer:
 // - responseType: value, clarification, rejection (WIRE correctly can't do this) or error (something broke);
 // - reading: how WIRE read the request, plus close alternatives (assume, expose, recover);
-// - suggestions: one to three prompts the user can paste next, each answerable by a WIRE tool.
+// - suggestions: one to three prompts the user can paste next, each answerable by a WIRE tool;
+// - present: how to lay out a result the user reads as a list (Search matches under their categories).
 // Built only from the request and the result's visible data; never about hidden activity.
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -147,6 +148,15 @@ const guides = {
             suggestions: take([DAY.test(last ?? "") && `Which Work IQ tools did I use most from ${label(shift(last, -6))} to ${label(last)}, and how well did each work?`]),
         };
     },
+
+    wire_search(input, result) {
+        const counts = new Map();
+        for (const match of result.matches ?? []) counts.set(match.category ?? "Other matches", (counts.get(match.category ?? "Other matches") ?? 0) + 1);
+        if (!counts.size) return {};
+        const groups = [...counts].map(([category, count]) => `${category} (${count})`);
+        return { present: `Required: list the matches under these category headings, with their counts, in this order, even when there's only one: ${groups.join("; ")}. `
+            + "Under each heading, one line per match: its title and where the text appears." };
+    },
 };
 
 // Rejections are WIRE correctly refusing something; errors are something that broke.
@@ -260,5 +270,5 @@ export function guide(tool, input, result) {
     const extra = responseType === "value" ? guides[tool]?.(input ?? {}, result) ?? {} : {};
     const suggestions = (extra.suggestions ?? []).filter(Boolean);
     const chart = responseType === "value" ? charts[tool]?.(input ?? {}, result) ?? null : null;
-    return { responseType, ...result, ...(extra.reading && { reading: extra.reading }), ...(suggestions.length && { suggestions }), ...(chart && { chart }) };
+    return { responseType, ...result, ...(extra.reading && { reading: extra.reading }), ...(suggestions.length && { suggestions }), ...(extra.present && { present: extra.present }), ...(chart && { chart }) };
 }

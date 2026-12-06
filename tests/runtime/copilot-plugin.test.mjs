@@ -389,6 +389,8 @@ test("WIRE's tool results put the chart in the reply, name a donut's Other slice
     assert.equal(collection.reading.interpretation, "WIRE's last saved check result is partial: of the 1,062 chats it checks, 18 couldn't be read and 105 were only partly read, "
         + "so activity in them may be missing. Its last failure was COLLECTION_SOURCE_CHANGED (source-read); a check completed after it, which shows collection carried on, "
         + "not that the check read everything or that nothing was missed.");
+    const search = guide("wire_search", { query: "took too long" }, { total: 3, matches: [{ category: "Recorded actions" }, { category: "Recorded actions" }, { category: "Recorded actions" }] });
+    assert.match(search.present, /^Required: .*even when there's only one: Recorded actions \(3\)\./, "Search matches sit under their category name and count");
 });
 
 test("every plugin skill loads: its frontmatter is plain YAML and its references exist", async () => {
