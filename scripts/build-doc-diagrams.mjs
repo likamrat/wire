@@ -137,14 +137,30 @@ function kit(theme, id) {
             const glyph = mark === "wire" ? k.wire(x, y - size / 2, size) : k.icon(mark, x, y - size / 2, size, rim.copilot[0]);
             return glyph + k.text(x + size + gap, y + 4.5, text, "caps");
         },
-        // An icon with a name, optionally followed by one secondary line.
-        item: (x, cy, glyph, label, sub) => {
+        // An icon beside a name and optional secondary lines, with the icon centered on the text block.
+        item: (x, cy, glyph, label, lines = []) => {
             const mark = glyph === "workiq" ? k.workiq(x, cy - I / 2, I) : k.icon(glyph, x, cy - I / 2, I);
-            if (!sub) return mark + k.text(x + I + G, cy + 6, label, "name");
-            return mark + k.text(x + I + G, cy - 3, label, "name") + k.text(x + I + G, cy + 17, sub, "body", { color: c.muted });
+            const base = cy + 6 - lines.length * 21 / 2;
+            return mark + k.text(x + I + G, base, label, "name")
+                + lines.map((line, j) => k.text(x + I + G, base + 21 * (j + 1), line, "body", { color: c.muted })).join("");
         },
-        itemWidth: (label, sub) => I + G + Math.max(measure(label, "name"), sub ? measure(sub, "body") : 0),
-        line: (d, { both = false, width = 2 } = {}) => `<path d="${d}" fill="none" stroke="${c.arrow}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round"${both ? ` marker-start="url(#${id}-head)"` : ""} marker-end="url(#${id}-head)"/>`,
+        itemWidth: (label, lines = []) => I + G + Math.max(measure(label, "name"), ...lines.map(line => measure(line, "body"))),
+        // Every box centers its icon and text, horizontally and vertically.
+        unit: (x, y, w, h, glyph, label, lines = []) => k.item(x + (w - k.itemWidth(label, lines)) / 2, y + h / 2, glyph, label, lines),
+        // Every arrow: one stroke, one head, the same rounded corner at each bend.
+        arrow: (points, { both = false } = {}) => {
+            const r = 10;
+            let d = `M${points[0][0]} ${points[0][1]}`;
+            for (let i = 1; i < points.length - 1; i++) {
+                const [px, py] = points[i - 1], [x, y] = points[i], [nx, ny] = points[i + 1];
+                const a = Math.min(r, Math.hypot(x - px, y - py) / 2), b = Math.min(r, Math.hypot(nx - x, ny - y) / 2);
+                const ux = Math.sign(x - px), uy = Math.sign(y - py), vx = Math.sign(nx - x), vy = Math.sign(ny - y);
+                d += ` L${x - ux * a} ${y - uy * a} Q${x} ${y} ${x + vx * b} ${y + vy * b}`;
+            }
+            const [ex, ey] = points.at(-1);
+            d += ` L${ex} ${ey}`;
+            return `<path d="${d}" fill="none" stroke="${c.arrow}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"${both ? ` marker-start="url(#${id}-head)"` : ""} marker-end="url(#${id}-head)"/>`;
+        },
         label: (x, y, value, anchor = "middle") => k.text(x, y, value.toUpperCase(), "caps", { anchor, color: c.muted }),
     };
     return k;
@@ -179,15 +195,13 @@ function overview(theme) {
     const top = 176, bottom = 532, headY = 206;
     const cp = { x: 32, w: 384 }, cpcx = cp.x + cp.w / 2;
     const grp = { x: cp.x + 24, y: 230, w: cp.w - 48, h: 196 };
-    const RH = 56, rows = [["panels-top-left", "Copilot app", 304], ["code-xml", "Copilot CLI", 372]];
+    const RH = 56, rows = [["github", "Copilot app", 304], ["github", "Copilot CLI", 372]];
     const plug = { x: cp.x + 24, w: cp.w - 48, cy: 476 };
-    const unit = Math.max(...[...rows.map(r => r[1]), "WIRE plugin"].map(label => k.itemWidth(label))), ux = cpcx - unit / 2;
     const wp = { x: 536, w: 414 }, wpcx = wp.x + wp.w / 2, axis = (headY + 24 + bottom - 20) / 2;
     const db = { x: wp.x + 24, w: 172, h: 236 }, dbY = axis - db.h / 2, dbcx = db.x + db.w / 2, ry = 12, bodyCy = (dbY + ry + dbY + db.h) / 2;
     const feats = [["chart-column", "Analyze"], ["chart-no-axes-combined", "Trends"], ["scale", "Compare"], ["clipboard-list", "Reports"]];
     const FH = 50, FG = 12, fx = wp.x + 240, fw = 150, span = feats.length * FH + (feats.length - 1) * FG, bus = wp.x + 218;
     const fcy = feats.map((_, i) => axis - span / 2 + i * (FH + FG) + FH / 2);
-    const fx0 = fx + (fw - Math.max(...feats.map(f => k.itemWidth(f[1])))) / 2;
     const wq = { w: 200, y: 40, h: 64 };
     const grpCy = grp.y + grp.h / 2 + 18, gap = (cp.x + cp.w + wp.x) / 2;
     const lead = "Private to you.", rest = "Your WIRE instance keeps your Work IQ activity local.";
@@ -195,31 +209,28 @@ function overview(theme) {
     const cyl = `M${db.x} ${dbY + ry} A${db.w / 2} ${ry} 0 0 1 ${db.x + db.w} ${dbY + ry} V${dbY + db.h - ry} A${db.w / 2} ${ry} 0 0 1 ${db.x} ${dbY + db.h - ry} Z`;
     const body = [
         k.background(W, H),
-        k.line(`M${cpcx - 44} ${top - 4} V${wq.y + wq.h + 6}`), k.label(cpcx - 58, (wq.y + wq.h + top) / 2 + 4.5, "Calls", "end"),
-        k.line(`M${cpcx + 44} ${wq.y + wq.h + 4} V${top - 6}`), k.label(cpcx + 58, (wq.y + wq.h + top) / 2 + 4.5, "Results", "start"),
+        k.arrow([[cpcx - 44, top - 4], [cpcx - 44, wq.y + wq.h + 6]]), k.label(cpcx - 58, (wq.y + wq.h + top) / 2 + 4.5, "Calls", "end"),
+        k.arrow([[cpcx + 44, wq.y + wq.h + 4], [cpcx + 44, top - 6]]), k.label(cpcx + 58, (wq.y + wq.h + top) / 2 + 4.5, "Results", "start"),
         k.panel(cpcx - wq.w / 2, wq.y, wq.w, wq.h, "workiq", 12),
-        k.item(cpcx - k.itemWidth("Work IQ") / 2, wq.y + wq.h / 2, "workiq", "Work IQ"),
+        k.unit(cpcx - wq.w / 2, wq.y, wq.w, wq.h, "workiq", "Work IQ"),
 
         k.panel(cp.x, top, cp.w, bottom - top, "copilot"),
         k.heading(cpcx, headY, "github", "GitHub Copilot"),
         k.group(grp.x, grp.y, grp.w, grp.h, "Data sources"),
-        ...rows.map(([glyph, label, cy]) => k.row(grp.x + 16, cy - RH / 2, grp.w - 32, RH) + k.item(ux, cy, glyph, label)),
-        k.row(plug.x, plug.cy - RH / 2, plug.w, RH, "wire") + k.item(ux, plug.cy, "wire-mark", "WIRE plugin"),
+        ...rows.map(([glyph, label, cy]) => k.row(grp.x + 16, cy - RH / 2, grp.w - 32, RH) + k.unit(grp.x + 16, cy - RH / 2, grp.w - 32, RH, glyph, label)),
+        k.row(plug.x, plug.cy - RH / 2, plug.w, RH, "wire") + k.unit(plug.x, plug.cy - RH / 2, plug.w, RH, "wire-mark", "WIRE plugin"),
 
         k.panel(wp.x, top, wp.w, bottom - top, "wire"),
         k.heading(wpcx, headY, "wire", "WIRE instance"),
-        ...fcy.map(y => {
-            const s = Math.sign(y - axis), r = 10;
-            return k.line(`M${db.x + db.w} ${axis} H${bus - r} Q${bus} ${axis} ${bus} ${axis + s * r} V${y - s * r} Q${bus} ${y} ${bus + r} ${y} H${fx - 4}`, { width: 1.5 });
-        }),
+        ...fcy.map(y => k.arrow([[db.x + db.w + 4, axis], [bus, axis], [bus, y], [fx - 6, y]])),
         `<path d="${cyl}" fill="${k.fill}" stroke="${c.rowEdge}" stroke-width="1.25"/>`,
         `<ellipse cx="${dbcx}" cy="${dbY + ry}" rx="${db.w / 2}" ry="${ry}" fill="${c.row[0]}" stroke="${c.rowEdge}" stroke-width="1.25"/>`,
         k.icon("database", dbcx - 18, bodyCy - 34, 36),
         k.text(dbcx, bodyCy + 30, "Work IQ activity", "name", { anchor: "middle" }),
-        ...feats.map(([glyph, label], i) => k.row(fx, fcy[i] - FH / 2, fw, FH) + k.item(fx0, fcy[i], glyph, label)),
+        ...feats.map(([glyph, label], i) => k.row(fx, fcy[i] - FH / 2, fw, FH) + k.unit(fx, fcy[i] - FH / 2, fw, FH, glyph, label)),
 
-        k.line(`M${grp.x + grp.w + 4} ${grpCy} H${db.x - 6}`), k.label(gap + 8, grpCy - 13, "Read-only"),
-        k.line(`M${plug.x + plug.w + 6} ${plug.cy} H${wp.x - 6}`, { both: true }), k.label(gap, plug.cy - 13, "Queries"),
+        k.arrow([[grp.x + grp.w + 4, grpCy], [db.x - 6, grpCy]]), k.label(gap + 8, grpCy - 13, "Read-only"),
+        k.arrow([[plug.x + plug.w + 6, plug.cy], [wp.x - 6, plug.cy]], { both: true }), k.label(gap, plug.cy - 13, "Queries"),
 
         k.panel(band.x, band.y, band.w, band.h, "band", 12),
         k.icon("shield", bx, bcy - k.I / 2),
@@ -232,7 +243,7 @@ function overview(theme) {
 function runtime(theme, narrow) {
     const id = `wire-runtime${narrow ? "-narrow" : ""}-${theme}`, k = kit(theme, id);
     const RH = 56, RG = 12;
-    const sources = [["panels-top-left", "Copilot app"], ["code-xml", "Copilot CLI (Windows)"], ["code-xml", "Copilot CLI (WSL)"]];
+    const sources = ["Copilot app", "Copilot CLI (Windows)", "Copilot CLI (WSL)"];
     const W = narrow ? 460 : 982;
     const groupH = 44 + sources.length * RH + (sources.length - 1) * RG + 16, cpH = 56 + groupH + 56;
     const cardH = 104, cardGap = 64, wpH = 188 + 152 + cardGap + cardH + (narrow ? cardGap + cardH : 0) + 24;
@@ -243,7 +254,6 @@ function runtime(theme, narrow) {
     const cp = narrow ? { x: 28, y: 16, w: W - 44, h: cpH } : { x: 32, y: serverCy - cpH / 2, w: 328, h: cpH };
     const cpcx = cp.x + cp.w / 2, wpcx = wp.x + wp.w / 2;
     const grp = { x: cp.x + 24, w: cp.w - 48, y: cp.y + 56, h: groupH };
-    const unit = Math.max(...sources.map(([, label]) => k.itemWidth(label))), ux = cpcx - unit / 2;
     const browser = { w: 300, h: 64, y: wp.y + 60 }, bx = wpcx - browser.w / 2;
     const cardTop = server.y + server.h + cardGap;
     // Wide: two cards side by side. Narrow: stacked, with the second path in a lane on the right.
@@ -254,41 +264,40 @@ function runtime(theme, narrow) {
     ];
     const lane = inner.x + inner.w - 12;
     const modules = ["Collection + analysis", "Literal Search", "Report preparation", "Saved report reading"];
-    const colW = (server.w - 40) / 2;
     const H = wp.y + wp.h + (narrow ? 16 : 24);
+    const below = server.y + server.h + 4;
     const path = (card, i) => {
         if (!narrow) {
             const ax = card.x + cardW / 2;
-            return k.line(`M${ax} ${server.y + server.h + 4} V${card.y - 6}`) + k.label(ax + 12, server.y + server.h + 36.5, card.label, "start");
+            return k.arrow([[ax, below], [ax, card.y - 6]]) + k.label(ax + 12, server.y + server.h + 36.5, card.label, "start");
         }
-        if (!i) return k.line(`M${card.x + 40} ${server.y + server.h + 4} V${card.y - 6}`) + k.label(card.x + 52, server.y + server.h + 36.5, card.label, "start");
-        return k.line(`M${lane} ${server.y + server.h + 4} V${card.y + cardH / 2} H${card.x + cardW + 6}`) + k.label(lane - 14, card.y - cardGap / 2 + 4.5, card.label, "end");
+        if (!i) return k.arrow([[card.x + 40, below], [card.x + 40, card.y - 6]]) + k.label(card.x + 52, server.y + server.h + 36.5, card.label, "start");
+        return k.arrow([[lane, below], [lane, card.y + cardH / 2], [card.x + cardW + 6, card.y + cardH / 2]]) + k.label(lane - 14, card.y - cardGap / 2 + 4.5, card.label, "end");
     };
     const body = [
         k.background(W, H),
         k.panel(cp.x, cp.y, cp.w, cp.h, "copilot"),
         k.heading(cpcx, cp.y + 30, "github", "GitHub Copilot"),
         k.group(grp.x, grp.y, grp.w, grp.h, "Data sources"),
-        ...sources.map(([glyph, label], i) => {
-            const cy = grp.y + 44 + i * (RH + RG) + RH / 2;
-            return k.row(grp.x + 16, cy - RH / 2, grp.w - 32, RH) + k.item(ux, cy, glyph, label);
+        ...sources.map((label, i) => {
+            const y = grp.y + 44 + i * (RH + RG);
+            return k.row(grp.x + 16, y, grp.w - 32, RH) + k.unit(grp.x + 16, y, grp.w - 32, RH, "github", label);
         }),
         k.text(cpcx, grp.y + grp.h + 30, "Each source approved separately", "body", { anchor: "middle", color: k.c.muted }),
 
         k.panel(wp.x, wp.y, wp.w, wp.h, "wire"),
         k.heading(wpcx, wp.y + 30, "wire", "WIRE instance"),
-        k.line(`M${wpcx} ${browser.y + browser.h + 4} V${server.y - 6}`), k.label(wpcx + 14, (browser.y + browser.h + server.y) / 2 + 4.5, "Local HTTP", "start"),
+        k.arrow([[wpcx, browser.y + browser.h + 4], [wpcx, server.y - 6]]), k.label(wpcx + 14, (browser.y + browser.h + server.y) / 2 + 4.5, "Local HTTP", "start"),
         k.row(bx, browser.y, browser.w, browser.h),
-        k.item(wpcx - k.itemWidth("Browser UI", "Analyze, Search, Reports") / 2, browser.y + browser.h / 2, "monitor", "Browser UI", "Analyze, Search, Reports"),
+        k.unit(bx, browser.y, browser.w, browser.h, "monitor", "Browser UI", ["Analyze, Search, Reports"]),
         k.row(server.x, server.y, server.w, server.h),
-        k.item(server.x + 20, server.y + 38, "layers", "Local Node server", "One server process"),
-        `<line x1="${server.x + 20}" y1="${server.y + 74}" x2="${server.x + server.w - 20}" y2="${server.y + 74}" stroke="${k.c.rule}"/>`,
-        ...modules.map((name, i) => k.text(server.x + 20 + (i % 2) * (colW + 10), server.y + 106 + Math.floor(i / 2) * 28, name, "item")),
-        ...cards.map((card, i) => path(card, i)
-            + k.row(card.x, card.y, cardW, cardH)
-            + k.item(card.x + 20, card.y + 30, card.glyph, card.name)
-            + card.lines.map((line, j) => k.text(card.x + 20 + k.I + k.G, card.y + 62 + j * 22, line, "body", { color: k.c.muted })).join("")),
-        narrow ? k.line(`M${server.x - 4} ${serverCy} H14 V${grp.y + grp.h / 2} H${grp.x - 6}`) : k.line(`M${server.x - 4} ${serverCy} H${grp.x + grp.w + 6}`),
+        k.unit(server.x, server.y + 4, server.w, 68, "layers", "Local Node server", ["One server process"]),
+        `<line x1="${server.x + 20}" y1="${server.y + 76}" x2="${server.x + server.w - 20}" y2="${server.y + 76}" stroke="${k.c.rule}"/>`,
+        ...modules.map((name, i) => k.text(server.x + server.w * (i % 2 ? 0.75 : 0.25), server.y + 108 + Math.floor(i / 2) * 26, name, "item", { anchor: "middle" })),
+        ...cards.map((card, i) => path(card, i) + k.row(card.x, card.y, cardW, cardH) + k.unit(card.x, card.y, cardW, cardH, card.glyph, card.name, card.lines)),
+        narrow
+            ? k.arrow([[server.x - 4, serverCy], [14, serverCy], [14, grp.y + grp.h / 2], [grp.x - 6, grp.y + grp.h / 2]])
+            : k.arrow([[server.x - 4, serverCy], [grp.x + grp.w + 6, serverCy]]),
         narrow ? k.label(24, cp.y + cp.h + 33, "Read", "start") : k.label((cp.x + cp.w + wp.x) / 2, serverCy - 13, "Read"),
     ];
     return shell(id, W, H, "WIRE local runtime", runtimeDesc, k, body);
