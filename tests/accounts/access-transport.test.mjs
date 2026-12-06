@@ -608,3 +608,35 @@ test("a retained generation replacement clears first, then allows new reads with
     assert.equal(reads, 2);
     assert.equal(app.requests.filter(request => request.path === "/api/access/command").length, 0);
 });
+
+test("an explicit expired-connection refusal stays not replayed whether or not the renewal succeeds", async t => {
+    for (const [mode, renews] of [["enforced", false], ["enforced", true], ["unbound", false], ["unbound", true]]) {
+        const sent = [];
+        const respond = path => {
+            if (path === "/api/session") return renews
+                ? Promise.resolve(Response.json({ capability: "b".repeat(64), runtimeId, accessBootstrap: mode === "enforced" ? bootstrap : unbound }))
+                : Promise.reject(new TypeError("Synthetic renewal loss"));
+            sent.push(path);
+            return Promise.resolve(Response.json({ code: "session_expired", error: "Local panel connection expired. No action was replayed." }, { status: 403 }));
+        };
+        let api;
+        if (mode === "enforced") {
+            const app = watched(t, respond);
+            await app.respond(seed({ retained: true, wire: "signed-in" }));
+            api = app.api;
+        } else {
+            t.mock.method(globalThis, "fetch", respond);
+            api = createBoardTransport(capability, () => {}, unbound);
+        }
+        await assert.rejects(api("/api/collection/now", {}), error => {
+            assert.equal(error.code, "request_rejected", `${mode}, renewal ${renews ? "succeeded" : "failed"}`);
+            assert.equal(error.outcome, undefined);
+            assert.match(error.message, /This action was not replayed\./);
+            if (!renews) assert.match(error.message, /could not renew the connection/);
+            return true;
+        });
+        assert.deepEqual(sent, ["/api/collection/now"]);
+        api.suspendAccess();
+        t.mock.restoreAll();
+    }
+});
