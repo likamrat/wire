@@ -271,8 +271,16 @@ export function guide(tool, input, result) {
     const suggestions = (extra.suggestions ?? []).filter(Boolean);
     const chart = responseType === "value" ? charts[tool]?.(input ?? {}, result) ?? null : null;
     const say = responseType === "value" ? rates(result) : null;
-    return { responseType, ...result, ...(extra.reading && { reading: extra.reading }), ...(suggestions.length && { suggestions }), ...(extra.present && { present: extra.present }),
+    const groups = responseType === "value" && tool === "wire_find_failures" && Array.isArray(result.groups) ? result.groups.map(recordedOf) : null;
+    return { responseType, ...result, ...(groups && { groups }), ...(extra.reading && { reading: extra.reading }), ...(suggestions.length && { suggestions }), ...(extra.present && { present: extra.present }),
         ...(say && { say }), ...(chart && { chart }) };
+}
+
+// What a failure group's recorded error is, in words an answer or a report can quote as is: the message word for
+// word, or the code with a plain note that no message was recorded, never a bare null.
+function recordedOf(group) {
+    const parts = [group.code && `code ${group.code}`, group.httpStatus && `HTTP ${group.httpStatus}`, group.signal && `signal ${group.signal}`].filter(Boolean);
+    return { ...group, recorded: group.message ?? `${parts.length ? `${parts.join(", ")}; ` : ""}no message recorded` };
 }
 
 // Success rates written once, percentage first, so the answer quotes them instead of composing "13 of 19 (68.4%)".
