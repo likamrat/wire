@@ -39,6 +39,9 @@ test("artifact-file rejects missing private state without initialization or publ
         headers: { Origin: origin, "Content-Type": "application/json", "X-Wire-Session-Protocol": "1" }, body: "{}" });
     assert.equal(session.status, 200, "The owned fixture server is already running before state becomes unavailable");
     const { capability } = await session.json();
+    // Startup evidence cleanup reads every file in the data folder from the same board queue. Wait behind it, because
+    // Windows refuses to rename a folder while one of its files is open.
+    await loadBoardState(context);
     await rename(context.dataDir, unavailable);
     moved = true;
     await assert.rejects(lstat(context.dataDir), { code: "ENOENT" });
