@@ -321,6 +321,10 @@ test("WIRE's tool results say how WIRE read the question and offer next prompts 
         assert.deepEqual(failures.suggestions, ["Why did workiq-fetch fail on Dec 3?", "Compare my Work IQ reliability from Nov 20 to Nov 26 with Nov 27 to Dec 3."]);
         const dated = guide("wire_find_failures", { from: "2026-12-01", to: "2026-12-03" }, await wire.evidence.findFailures({ from: "2026-12-01", to: "2026-12-03" }));
         assert.equal(dated.reading.alternatives.length, 2, "explicit dates have no calendar-week alternative");
+        const oneDay = guide("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, await wire.evidence.findFailures({ from: "2026-12-03", to: "2026-12-03" }));
+        assert.deepEqual(oneDay.reading.alternatives.map(item => item.prompt), ["Which Work IQ calls had no recorded result on Dec 3?"],
+            "one day reads \"on Dec 3\", and a trend over one day isn't offered");
+        assert.doesNotMatch(JSON.stringify([oneDay.reading, oneDay.suggestions]), /from Dec 3 to Dec 3/);
         assert.match(dated.reading.rule, /names your choice, and one plain sentence names the other reading/, "a reading the agent chose itself is stated, with the other readings");
         assert.equal(guide("wire_report_drafts", {}, { drafts: [] }).suggestions, undefined, "no invented suggestions");
     } finally {
@@ -381,6 +385,12 @@ test("WIRE's tool results put the chart in the reply, name a donut's Other slice
     assert.match(query.chart, /in your reply to the user.*completion summary, a short status line or the WIRE panel never replaces it/, "a completion summary is never where the chart goes");
     assert.match(query.chart, /Mention a chart only when that block is in your reply/);
     assert.match(query.chart, /title and subtitle follow percentage first/, "chart titles carry the percentage-first rule");
+    const byService = guide("wire_query", {}, { period: { from: "2026-11-23", to: "2026-11-29", timeZone: "America/Los_Angeles" }, groupBy: "workload", totals: { calls: 30 },
+        groups: [group("Unknown", 3), group("Calendar", 20), group("Multiple workloads", 7)] });
+    assert.match(byService.chart, /Bars in exactly this order, the title's leader first: Calendar, Multiple workloads, Unknown\./, "category bars follow the ranking, not WIRE's list order");
+    assert.match(byService.chart, /labels are long, so draw horizontal bars/, "long labels are never cut off");
+    assert.match(byService.chart, /"Service" for the categories, "Work IQ tool calls" for the values and "Result"/, "fields read as words, not internal keys");
+    assert.match(byService.chart, /time zone as "Pacific Time", never "America\/Los_Angeles"/);
     assert.match(query.chart, /slices.*: workiq-retrieve 65% \(13\); workiq-fetch 20% \(4\); workiq-search_paths 10% \(2\); Other 5% \(1\), holding workiq-fetch_blob\./,
         "the smallest tool goes into Other, counted by the plugin rather than the model");
     const services = guide("wire_query", {}, { period: { from: "2026-12-01", to: "2026-12-06", timeZone: "UTC" }, groupBy: "workload", totals: { calls: 20 },
