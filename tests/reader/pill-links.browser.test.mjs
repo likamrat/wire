@@ -19,7 +19,10 @@ test("the failed-call link opens the right evidence from its touch edge and retu
     t.after(() => browser.close());
     const page = await browser.newPage({ viewport: { width: 375, height: 900 }, hasTouch: true, reducedMotion: "reduce" });
     await page.goto(runtime.url);
-    const link = page.getByRole("link", { name: "1 tool call failed", exact: true });
+    // The glance row's badge is not a link (9756a4e5f); the row's reader link, under the whole row, opens it on its failed call.
+    const card = page.locator("#activityList article").filter({ hasText: failed.userPrompt.text });
+    await expect(card.locator(".card-glance-outcome .card-outcome")).toHaveText("1 tool call failed");
+    const link = card.locator(".card-glance-open");
     const origin = page.url(), href = await link.getAttribute("href");
     assert.doesNotMatch(href, /lantern-failure|Lantern meeting/i);
     await link.scrollIntoViewIfNeeded();

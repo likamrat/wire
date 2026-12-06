@@ -43,7 +43,10 @@ test("return to a visible tab and reconnect after restart publish the latest rec
     await expect(card).toContainText("After the runtime restart.");
     assert.equal(sessions, 1, "Renew the old capability once");
     assert.equal(loads, 0);
-    await card.getByRole("link", { name: "1 tool call completed" }).click();
+    await expect(card).toContainText("1 tool call completed");
+    // The whole glance row opens the reader; its open link is the row's accessible name.
+    await expect(card.getByRole("link", { name: /^Open interaction: .*After the runtime restart\.$/ })).toHaveCount(1);
+    await card.getByText("After the runtime restart.").click();
     await expect(page.getByRole("dialog", { name: "Interaction" })).toContainText("After the runtime restart.");
     assert.deepEqual(writes, []);
 });

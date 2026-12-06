@@ -22,8 +22,10 @@ test("overlapping interactions list a shared call once and keep the other parent
     const page = await browser.newPage({ reducedMotion: "reduce" });
     await page.goto(runtime.url); await expect(page.locator("#activityCount")).toHaveText("2");
     const card = page.locator('#activityList article[data-view-key="request:b-overlap"]');
-    await expect(card).toContainText("1 of 2 Work IQ tool calls matches this view");
-    await card.getByRole("link", { name: /^workiq-fetch: open call$/ }).press("Enter");
+    // The glance row counts only the call it owns; the reader it opens (9756a4e5f) states the matching-call count and lists both calls.
+    await expect(card.locator(".card-glance-outcome .card-outcome")).toHaveText("1 tool call completed");
+    await card.locator(".card-glance-open").press("Enter");
+    await expect(page.locator("#requestContent")).toContainText("1 of 2 Work IQ tool calls match the current view. The full recorded interaction follows.");
     const rows = page.locator("#requestContent .reader-call-row");
     await expect(rows).toHaveCount(2);
     assert.deepEqual((await rows.evaluateAll(nodes => nodes.map(n => n.dataset.toolCallId))).sort(),
@@ -60,11 +62,25 @@ test("Analyze does not count the same saved model receipt under two different pr
     await expect(day).toHaveAccessibleDescription("23 tokens in this period. 1 of 3 interactions measured.");
     await day.press("Home"); await expect(day).toHaveAttribute("aria-valuetext", /23 tokens \(partial\) · 1 of 2 measured$/);
     await day.press("End"); await expect(day).toHaveAttribute("aria-valuetext", /Token count unavailable · 0 of 1 measured$/);
-    await expect(cards.getByRole("link", { name: /^Model tokens: No verified token count/ })).toHaveCount(2);
-    const measured = cards.filter({ hasText: "invented separate-chat note" }).getByRole("link", { name: /^Model tokens: input/ });
-    await expect(measured.locator(".token-pair")).toHaveText("Input unavailable (no record of the request before it) · Output 3", { useInnerText: true });
-    await cards.filter({ hasText: "invented shipping note" }).getByRole("link", { name: /^Model tokens:/ }).click();
-    await expect(page.locator("[data-reader-section=usage]")).toContainText("Different prompts in this chat claim the same model charge.");
+    // Token readings moved from the glance row into the reader (9756a4e5f): each disputed prompt's reader withholds the shared charge,
+    // and the separate chat keeps its own measured reading.
+    const usage = page.locator("[data-reader-section=usage]"), withheld = [];
+    for (const id of ["shipping", "budget", "separate-chat"]) {
+        const card = cards.filter({ hasText: `invented ${id} note` });
+        await card.locator(".card-glance-open").press("Enter");
+        await expect(page.locator("#requestContent")).toHaveAttribute("data-view-key", await card.getAttribute("data-view-key"));
+        await expect(usage.locator(".usage-explained,.problem-message[data-usage-gap]")).toHaveCount(1);
+        if (await usage.locator('.problem-message[data-usage-gap="shared-model-charge"]').count()) withheld.push(id);
+        if (id === "separate-chat") {
+            await expect(usage.locator(".usage-input-unavailable")).toHaveText("Input unavailable");
+            await expect(usage.locator(".usage-explained")).toContainText("Output: 3 tokens.");
+        } else {
+            await expect(usage.locator(".problem-message[data-usage-gap]")).toContainText("WIRE has no verified token count for this prompt.");
+            await expect(usage).toContainText("Different prompts in this chat claim the same model charge.");
+        }
+        await page.keyboard.press("Escape"); await expect(card.locator(".card-glance-open")).toBeFocused();
+    }
+    assert.deepEqual(withheld, ["shipping", "budget"]);
     assert.deepEqual((await loadBoardState(context)).evidence, before, "Withholding a disputed reading must not rewrite either retained claim");
 });
 

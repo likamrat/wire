@@ -21,8 +21,12 @@ test("a narrow embedded reader keeps the prompt's edge target and keyboard focus
         body: '<iframe title="Embedded WIRE" src="/" style="width:375px;height:900px;border:0"></iframe>' }));
     await page.goto(host);
     const frame = page.frameLocator('iframe[title="Embedded WIRE"]');
-    const origin = frame.getByRole("link", { name: "1 tool call completed" });
-    await origin.click();
+    // The glance row's badge is not a link (9756a4e5f); the row's reader link lies under the whole row, so click its top edge.
+    const row = frame.locator("#activityList article").filter({ hasText: "Keep this indentation and the original wording." });
+    await expect(row.locator(".card-glance-outcome .card-outcome")).toHaveText("1 tool call completed");
+    const origin = row.locator(".card-glance-open");
+    const edge = await origin.boundingBox();
+    await origin.click({ position: { x: edge.width / 2, y: 2 } });
     const reader = frame.getByRole("dialog", { name: "Interaction", exact: true });
     await reader.getByRole("button", { name: "Prompt", exact: true }).click();
     const disclosure = reader.getByRole("button", { name: "Human prompt", exact: true });

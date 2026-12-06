@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { chromium, expect } from "@playwright/test";
 import { createTimeContext } from "../../lib/time.mjs";
-import { describeRecollection, mountRecollection, recollectionMarkup, recollectionStyles } from "../../web/recollection-flow.mjs";
+import { RECOLLECTION_STEP_LIMITS, describeRecollection, mountRecollection, recollectionMarkup, recollectionStyles } from "../../web/recollection-flow.mjs";
 import { createEvidenceUX } from "../../web/ux.mjs";
 import { uxIcons } from "../../web/ux-icons.mjs";
 import { createSearchFields } from "../../web/search-field.mjs";
@@ -24,7 +24,8 @@ const receipt = { operationId, phase: "complete", mode, coverage, counts: { ...c
 const progress = { bytesRead: 12, totalBytesRead: 12, remainingBytes: 16 };
 
 // Use the panel's real markup, mount and private-text owner. All API replies are invented;
-// even the page navigation is fulfilled locally, with no server, history files or store.
+// even the page navigation is fulfilled locally, with no server, history files or store. The serialized mount
+// gets the module-scope reading-step bounds that the bundled entry imports with it.
 async function fixture(t) {
     const browser = await chromium.launch();
     t.after(() => browser.close());
@@ -43,6 +44,7 @@ async function fixture(t) {
     async function mount() {
         await page.goto("http://panel.invalid/");
         await page.addScriptTag({ content: `
+            const RECOLLECTION_STEP_LIMITS = Object.freeze(${JSON.stringify(RECOLLECTION_STEP_LIMITS)});
             const ux = (${createEvidenceUX})(${JSON.stringify(uxIcons)});
             window.panel = (${mountRecollection})({ api: Object.assign(panelApi, { publicationToken: () => 1, isCurrent: t => t === 1 }),
                 time: (${createTimeContext})(), timeContext: () => (${JSON.stringify(timeContext)}), createCalendar: ${createDateRangeCalendar}, ux, describe: ${describeRecollection},

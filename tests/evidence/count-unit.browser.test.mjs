@@ -38,7 +38,11 @@ test("filtering a chart by chat and then failure keeps the exact parent and fail
     await expect(summary).toHaveText("1 interaction · 2 matching tool calls");
     const card = page.locator("#activityList article");
     await expect(card).toHaveAttribute("data-view-key", "request:six-5");
-    await card.getByRole("link", { name: "2 tool calls failed", exact: true }).click();
+    // The glance row's badge is not a link (9756a4e5f); the row opens the reader on its failed calls.
+    await expect(card.locator(".card-glance-outcome .card-outcome")).toHaveText("2 tool calls failed");
+    await card.locator(".card-glance-open").press("Enter");
+    await expect(page.locator("#requestContent")).toHaveAttribute("data-view-key", "request:six-5");
+    await expect(page.locator("#requestContent .reader-call-row")).toHaveCount(2);
     assert.deepEqual(await page.locator("#requestContent .reader-call-row").evaluateAll(nodes => nodes.map(n => n.dataset.toolCallId)),
         ["six-5-0", "six-5-1"]);
 });
