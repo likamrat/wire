@@ -19,10 +19,11 @@ test("settings canonical routes preserve legacy display/history/issues and expli
     assert.equal(model.resolve({ section: "display", setting: "cadence" }).section, "connection");
 });
 
-test("retired Microsoft settings have no current entry or search result", () => {
+test("retired Microsoft and cross-source settings have no current entry or search result", () => {
     const model = createSettingsNavigation(createLocalSearch());
-    assert.equal(model.entries.some(entry => entry.id.startsWith("microsoft-")), false);
+    assert.equal(model.entries.some(entry => entry.id.startsWith("microsoft-") || entry.id === "global-collection"), false);
     assert.deepEqual(model.find("Cowork"), []);
+    assert.deepEqual(model.find("across sources"), []);
 });
 
 test("retired sidebar motion has no current setting, search result or deep-link destination", () => {

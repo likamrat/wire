@@ -340,26 +340,6 @@ test("fresh Copilot-only ordinary app preserves Settings category navigation and
         await expect(page.locator("#settingsSearchResults")).not.toContainText("Microsoft 365 connection");
         await expect(page.locator("#settingsSearchResults")).not.toContainText("Microsoft collection");
         await page.locator("#settingsSearch").fill("");
-        const current = await post("/api/collection/sources/status", {}, handshake.capability);
-        await post("/api/collection/global/enabled", { schemaVersion: 1, enabled: false,
-            generation: current.generation, authorizationRevision: current.authorizationRevision,
-            expectedRevision: current.global.revision }, handshake.capability);
-        await page.reload();
-        await expect(page.locator("#globalCollectionStatus")).toHaveText("Paused");
-        await expect(page.locator("#resumeGlobalCollection")).toBeEnabled();
-        let resumeWrites = 0;
-        await page.route("**/api/collection/global/enabled", async route => {
-            resumeWrites++;
-            await route.fetch();
-            await route.abort("failed");
-        });
-        await page.locator("#resumeGlobalCollection").click();
-        await expect(page.locator("#globalCollectionMessage")).toContainText("unconfirmed");
-        await expect(page.locator("#readGlobalCollection")).toBeVisible();
-        await page.locator("#readGlobalCollection").click();
-        await expect(page.locator("#globalCollectionControls")).toBeHidden();
-        assert.equal(resumeWrites, 1, "Read-only recovery must not replay the lost Resume response.");
-        assert.equal((await post("/api/collection/sources/status", {}, handshake.capability)).global.paused, false);
         if (process.env.WIRE_NORMAL_CONNECT_PROOF) {
             await mkdir(path.dirname(process.env.WIRE_NORMAL_CONNECT_PROOF), { recursive: true });
             await page.evaluate(() => document.fonts.ready);
@@ -647,22 +627,6 @@ for (const repliesEnabled of [false, true]) test(`Copilot-only ordinary app pres
         await page.locator("#pauseCollection").click();
         await expect(page.locator("#pauseCollection")).toBeChecked();
         assert.deepEqual(await readFile(configFile), configBytes);
-        const controlHeaders = { Origin: origin, "Content-Type": "application/json", "X-Board-Capability": handshake.capability };
-        const composite = await fetch(origin + "/api/collection/sources/status", {
-            method: "POST", headers: controlHeaders, body: "{}",
-        }).then(response => response.json());
-        const pausedGlobal = await fetch(origin + "/api/collection/global/enabled", { method: "POST", headers: controlHeaders,
-            body: JSON.stringify({ schemaVersion: 1, enabled: false, generation: composite.generation,
-                authorizationRevision: composite.authorizationRevision, expectedRevision: composite.global.revision }) });
-        assert.equal(pausedGlobal.status, 200);
-        await page.reload();
-        await expect(page.locator("#globalCollectionStatus")).toHaveText("Paused");
-        await expect(page.locator("#pauseCollection")).toBeHidden();
-        await expect(page.locator("#checkActivity")).toBeEnabled();
-        await capture("settings-paused");
-        await page.locator("#resumeGlobalCollection").click();
-        await expect(page.locator("#globalCollectionControls")).toBeHidden();
-        await expect(page.locator("#pauseCollection")).toBeChecked();
         assert.deepEqual(await readFile(configFile), configBytes);
         assert.deepEqual(external, [], "The unenrolled app must not request remote browser resources.");
         assert.deepEqual(errors, []);

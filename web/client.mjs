@@ -534,7 +534,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     const requestContext = createRequestContext();
     const callInvestigation = createCallInvestigation(requestContext.compare);
     let detailOwner = "page";
-    let collection, collectionSettings, sourceSettings, firstConnection, recorderUI, accountUI, accountProfile, collectionBusy = false, collectionReadError = "", collectionReadReason = "", connectionNeedsSnapshot = false, pollTimer, pageInactive = false;
+    let collection, collectionSettings, firstConnection, recorderUI, accountUI, accountProfile, collectionBusy = false, collectionReadError = "", collectionReadReason = "", connectionNeedsSnapshot = false, pollTimer, pageInactive = false;
     const privateObjectUrls = new Set();
     function privateObjectUrl(bytes) {
         const url = URL.createObjectURL(bytes instanceof Blob ? bytes : new Blob([bytes], { type: "application/octet-stream" }));
@@ -1617,9 +1617,6 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         for (const part of localSearch.parts(text, query)) node.append(part.match ? el("mark", "", part.text) : document.createTextNode(part.text));
         return node;
     }
-    function settingUnavailable(id) {
-        return id === "global-collection" && !collection?.sourceAware?.global.paused;
-    }
     function settingsTarget(entry) {
         if (entry.id === "token-records" && !$("tokenPermissionActions").hidden) return "approveUsageRecords";
         if (["app-update", "automatic-updates"].includes(entry.id) && !$("appUpdateGuide").hidden) return "appUpdateGuide";
@@ -1629,7 +1626,6 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             return checked?.parentElement.hidden ? "paletteQuery" : checked?.id ?? entry.target;
         }
         const approved = collection?.config?.approved;
-        if (settingUnavailable(entry.id)) return "connectionTitle";
         if (sourceCollection.copilotOnly && !approved && ["save-preferences", "collection-state"].includes(entry.id)) return "connectCollection";
         if (entry.id === "collect-now") return [$("storedViewRetry"), $("refreshBtn"), $("collectionRetry"), $("checkActivity")]
             .find(control => control?.checkVisibility())?.id || entry.target;
@@ -1643,7 +1639,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         return entry.target;
     }
     function renderSettingsSearch() {
-        const query = localQuery("settingsSearch"), entries = settingsNavigation.find(query).filter(entry => !settingUnavailable(entry.id));
+        const query = localQuery("settingsSearch"), entries = settingsNavigation.find(query);
         const searching = Boolean(query.trim());
         $("settingsCategories").hidden = searching;
         const availability = entries.map(entry => {
@@ -1702,8 +1698,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             setRouteLink(anchor, routeFor("settings", { section: anchor.dataset.category, setting: undefined, issues: undefined }));
         }
         setText($("settingsCategorySummary"), "Category: " + (section === "release-notes" ? "General" : settingsNavigation.categories.find(category => category.id === section).title));
-        const routeNotice = settingUnavailable(workspaceState.route.setting) ? "This setting is not available in this release."
-            : workspaceState.route.settingsWarning || "";
+        const routeNotice = workspaceState.route.settingsWarning || "";
         setText($("settingsRouteNotice"), routeNotice);
         $("settingsRouteNotice").hidden = !routeNotice;
         renderSettingsSearch();
@@ -4389,8 +4384,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         if (clearingAccess || !api.publicationToken()) return;
         const report = reportJourney?.snapshot();
         const reviewing = report?.hasPreview || report?.phase === "scanning";
-        const editing = collectionSettings?.hasDraft() || sourceSettings?.hasDraft();
-        const settingsBusy = collectionSettings?.isBusy() || sourceSettings?.isBusy();
+        const editing = collectionSettings?.hasDraft();
+        const settingsBusy = collectionSettings?.isBusy();
         const blocked = workspaceState.loading || collectionBusy || exportWriting || reviewing || editing || settingsBusy
             || ["checking", "applying"].includes(fresh.snapshot().phase);
         for (const control of [$("refreshBtn"), $("freshStoredRead"), $("collectionRetry"), ...document.querySelectorAll("[data-stored-refresh-retry]")]) control.disabled = blocked;
@@ -4408,7 +4403,6 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const globalRecovery = !$("message").hidden && $("message").querySelector("[data-stored-refresh-retry]");
         const sharedRecovery = Boolean(globalRecovery && !globalRecovery.disabled);
         collectionSettings?.setSharedRecovery(sharedRecovery);
-        sourceSettings?.setSharedRecovery(sharedRecovery);
         const collectionRecovery = collectionReadError && $("collectionRetry").parentElement.checkVisibility();
         const needsRecovery = localRecovery || collectionReadError || workspaceState.stale && !workspaceState.loading;
         $("storedRefresh").hidden = Boolean(globalRecovery) || !needsRecovery || !localRecovery && Boolean(collectionRecovery);
@@ -9473,7 +9467,6 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         collectionReadError = error;
         collectionReadReason = reason;
         collectionSettings?.unavailable(error, publication);
-        sourceSettings?.unavailable(error);
         if (reason === "runtime_unavailable") {
             connectionNeedsSnapshot = true;
             workspaceState.stale = Boolean(workspaceState.analytics);
@@ -9620,7 +9613,6 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         collectionReadGeneration++;
         clearTimeout(pollTimer);
         collectionSettings?.setChecking(true, publication);
-        sourceSettings?.setChecking(true);
         renderFreshActivity();
         try {
             if (!checkSource) return await load({ background: true });
@@ -9656,7 +9648,6 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             if (api.isCurrent(publication)) {
             collectionBusy = false;
             collectionSettings?.setChecking(false, publication);
-            sourceSettings?.setChecking(false);
             renderFreshActivity();
             if ([$("checkActivity"), $("analyzeRefresh")].includes(initiatingControl) && workspaceState.navigationGeneration === initiatingNavigation && workspaceState.readingIntent === initiatingIntent
                 && document.activeElement === document.body) {
@@ -9736,7 +9727,6 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         if (collectionSettings.receive(status, publication)) {
             syncReaderChatCheck?.();
         }
-        if (sourceCollection.controlsActive) sourceSettings?.receive(status.sourceAware, publication);
         if (!api.isCurrent(publication)) return;
         renderSettingsSearch();
         renderCollectionNotice();
@@ -9865,7 +9855,6 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         collectionBusy = true;
         collectionReadGeneration++;
         collectionSettings?.setChecking(true, publication);
-        sourceSettings?.setChecking(true);
         setText($("collectionStatus"), "Updating local collection...");
         try {
             const result = await api(endpoint, input);
@@ -9885,7 +9874,6 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             if (api.isCurrent(publication)) {
                 collectionBusy = false;
                 collectionSettings?.setChecking(false, publication);
-                sourceSettings?.setChecking(false);
                 // This operation retired any pending poll, including its scheduling finalizer.
                 clearTimeout(pollTimer);
                 if (!pageInactive) pollTimer = setTimeout(pollCollection, 5000);
@@ -11420,9 +11408,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         },
     });
     collectionSettings = mountCollectionSettings({
-        api, ux, collectionStatus: historyStatus, validBookmark: paths.validBookmark,
+        api, ux, validBookmark: paths.validBookmark,
         sourceCollection,
-        createNativeConfigurationState: assessmentFactories.createNativeConfigurationState,
         write: writeCollection,
         onCommitted: () => load({ background: true }),
         read: async () => {
@@ -11440,25 +11427,6 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             renderFreshActivity();
         },
     });
-    sourceSettings = assessmentFactories.mountSourceCollectionSettings({
-        api, ux, sourceCollection, collectionStatus: historyStatus,
-        createNativeConfigurationState: assessmentFactories.createNativeConfigurationState,
-        write: writeCollection,
-        read: async () => {
-            const publication = api.publicationToken(), status = await readCollectionStatus();
-            if (!api.isCurrent(publication)) throw new Error("This collection read was retired when WIRE access changed.");
-            renderCollection(status, publication); return status;
-        },
-        collect: event => checkActivity(event, "microsoft"),
-        needsStoredRead: refreshUsesStoredRecovery,
-        onDraftChange: changed => {
-            $("settingsDraftNotice").hidden = workspaceState.route.view === "settings" || !(changed || githubHasDraft());
-            if (changed) $("settingsDraftNotice").querySelector("a").href = "/settings?section=connection&setting=microsoft-collection";
-            renderFreshActivity();
-        },
-    });
-    const githubHasDraft = collectionSettings.hasDraft;
-    collectionSettings.hasDraft = () => githubHasDraft() || sourceSettings.hasDraft();
     firstConnection = assessmentFactories.mountFirstConnection({ api, ux, reviewSource: reviewFirstConnection, collectionStatus: historyStatus });
     const privateContentIds = [
         "activityList", "activityListSummary", "activityListScope", "activityPager", "analyzeUsageContent", "sessionAnalysis", "homeInsights", "homeFindings",
@@ -11478,7 +11446,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     ];
     function accessOwners() {
         return [...(frontendActivity ? [frontendActivity] : []), firstConnection, liveSearchUI, chartReferenceUI, periodComparisonUI, trendsUI, analyzeControls, percentages, assessmentUI,
-            draft, reportJourney, reportExperience, reportSaveWarning, deletionUI, recollectionUI, savedArtifactUI, collectionSettings, sourceSettings, recorderUI,
+            draft, reportJourney, reportExperience, reportSaveWarning, deletionUI, recollectionUI, savedArtifactUI, collectionSettings, recorderUI,
             ...(accountProfile ? [accountProfile] : []), ...(accountUI ? [accountUI] : [])];
     }
     function withdrawPrivateContent() {
@@ -11755,7 +11723,6 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         accountUI?.receiveAccess(value);
         void accountProfile?.receiveAccess();
         collectionSettings?.receiveAccess?.();
-        sourceSettings?.receiveAccess();
         savedArtifactUI?.observeEligibility();
         const current = api.publicationToken();
         if (accessToken === current) return;
@@ -11789,12 +11756,12 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     appUpdate = assessmentFactories.mountAppUpdate?.({ capability, formatChecked, problemMessage: ux.problemMessage,
         // Areas whose unsaved edits this tab keeps through a reload or restart.
         unsavedAreas: () => [
-            (collectionSettings?.hasDraft() || sourceSettings?.hasDraft() || assessmentUI?.hasUnfinishedChange()) && $("settingsView"),
+            (collectionSettings?.hasDraft() || assessmentUI?.hasUnfinishedChange()) && $("settingsView"),
             !reportJourney?.snapshot().completed && hasReportDraftChoices() && $("reportsView"),
         ],
         openNotes: (tag, notesTrigger) => navigate({view:"settings", section:"release-notes", release:tag}, false, {notesTrigger}), blocked(automatic) {
         const report = reportJourney?.snapshot();
-        if (collectionSettings?.hasDraft() || sourceSettings?.hasDraft() || assessmentUI?.hasUnfinishedChange()) {
+        if (collectionSettings?.hasDraft() || assessmentUI?.hasUnfinishedChange()) {
             return { kind: "settings", message: "Save or cancel your Settings changes and resolve any unconfirmed changes before updating." };
         }
         if (exportWriting || pendingSaveOwner || reportPreparing || report?.saveUnconfirmed || report?.phase === "scanning"
@@ -11802,8 +11769,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             return { kind: "report", message: "Finish or discard your report draft and resolve any unconfirmed save before updating." };
         }
         const reread = recollectionUI?.snapshot(), refresh = fresh.snapshot();
-        if (collectionSettings?.isBusy() || sourceSettings?.isBusy() || collectionSettings?.hasUnconfirmedChange()
-            || sourceSettings?.hasUnconfirmedChange() || accountUI?.hasUnfinishedChange() || savedArtifactUI?.hasUnfinishedChange()
+        if (collectionSettings?.isBusy() || collectionSettings?.hasUnconfirmedChange()
+            || accountUI?.hasUnfinishedChange() || savedArtifactUI?.hasUnfinishedChange()
             || recorderUI?.hasUnfinishedChange() || deletionUI?.hasUnfinishedChange() || reread?.busy || reread?.needsReceipt || reread?.hasReceipt
             || sourcePending || refresh.sourceUnknown || refresh.sourceBlocked || artifactRefreshRequired || collection?.assessment?.pendingCleanup
             || fresh.busy() || collectionBusy) {

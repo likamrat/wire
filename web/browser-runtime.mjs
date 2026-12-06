@@ -69,9 +69,7 @@ import { createChartReferenceState } from "./chart-reference-state.mjs";
 import { mountAnalyzeControls } from "./analyze-controls.mjs";
 import { mountAccountSettingsPresentation } from "./account-settings-presentation.mjs";
 import { createAccountProfile } from "./account-profile.mjs";
-import { createNativeConfigurationState } from "./native-configuration-state.mjs";
 import { createSourceCollectionState } from "./source-collection-state.mjs";
-import { mountSourceCollectionSettings } from "./source-collection-settings.mjs";
 import { createArtifactEligibilityState } from "./artifact-eligibility-state.mjs";
 import { createMessageMarkdown } from "./message-markdown.mjs";
 import { marked } from "marked";
@@ -102,8 +100,8 @@ function factories() {
         mountAnalyzeHomepage: options => mountAnalyzeHomepage({ ...options, standard: pageDefaultSpecs.analyzeLayout.initial, rowsFor: homepageRows, pack: mountDashboardLayout }),
         bindPageDefaults: (prefs, sync) => bindPageDefaults(prefs, pageDefaultSpecs, sync, homepageRows),
         mountAccountSettings: mountAccountSettingsPresentation,
-        createAccountProfile, createMessageMarkdown: () => createMessageMarkdown({ marked }), activityPage, createNativeConfigurationState,
-        createSourceCollectionState, mountSourceCollectionSettings,
+        createAccountProfile, createMessageMarkdown: () => createMessageMarkdown({ marked }), activityPage,
+        createSourceCollectionState,
         savedFilePreview: createSavedFilePreview, preparedFileInspection: createPreparedFileInspection, createReportDraftPicker, normalizeSearchText,
         createReportSaveIdentity, reportWorkspacePresentation, reportFileChoices, createDateRangeCalendar,
         mountTrends: options => mountTrends({ ...options, createCalendar: createDateRangeCalendar, mountChart: mountTrendsChart, createTrendPairModel, mountTrendPair }),

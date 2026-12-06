@@ -236,22 +236,15 @@ test("every registered setting and old route reaches its control or explains its
         await page.locator("#settingsSearch").fill(entry.title);
         const result = page.locator(`#settingsSearchResults a[data-setting="${entry.id}"]`);
         let target = entry.target;
-        if (entry.id === "global-collection") {
-            await expect(result).toHaveCount(0);
-            await route(`#settings?setting=${entry.id}`);
-            await expect(page.locator("#settingsRouteNotice")).toContainText("not available");
+        await result.click();
+        if (entry.id === "save-preferences") {
+            await expect(page.locator("#preferenceActions")).toBeHidden();
+            await expect(page.locator("#sourceCommit")).toBeHidden();
             target = "connectionTitle";
-        } else {
-            await result.click();
-            if (entry.id === "save-preferences") {
-                await expect(page.locator("#preferenceActions")).toBeHidden();
-                await expect(page.locator("#sourceCommit")).toBeHidden();
-                target = "connectionTitle";
-            } else if (["cli-windows-deleted-chats", "cli-wsl-deleted-chats"].includes(entry.id)) {
-                // A CLI source's switch appears once it's approved; until then, its box is where to connect it.
-                await expect(result).toContainText("Connect this CLI source first");
-                target = entry.id === "cli-wsl-deleted-chats" ? "cliWslSourceToggle" : "cliWindowsSourceToggle";
-            }
+        } else if (["cli-windows-deleted-chats", "cli-wsl-deleted-chats"].includes(entry.id)) {
+            // A CLI source's switch appears once it's approved; until then, its box is where to connect it.
+            await expect(result).toContainText("Connect this CLI source first");
+            target = entry.id === "cli-wsl-deleted-chats" ? "cliWslSourceToggle" : "cliWindowsSourceToggle";
         }
         if (await page.locator("#" + target).evaluate(node => node instanceof HTMLSelectElement)) target += "-control";
         const node = page.locator(`#${target}`);

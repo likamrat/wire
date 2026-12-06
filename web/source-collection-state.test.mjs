@@ -14,7 +14,7 @@ const status = () => ({
         deletionVersion: 0, artifactRevision: 0 }, actions: ["configure"] },
 });
 
-test("Copilot-only controls admit only GitHub and preserved global policy, never Microsoft routes or injected grants", () => {
+test("Copilot-only controls admit only GitHub and preserved global policy, never Microsoft or cross-source pause routes or injected grants", () => {
     const model = create(bootstrap), value = status();
     assert.equal(model.controlsActive, true);
     assert.equal(model.copilotOnly, true);
@@ -24,6 +24,8 @@ test("Copilot-only controls admit only GitHub and preserved global policy, never
     for (const endpoint of ["enroll", "configure", "enabled", "now"]) {
         assert.throws(() => model.authorize("/api/collection/microsoft/" + endpoint, {}, access));
     }
+    assert.throws(() => model.authorize("/api/collection/global/enabled",
+        { schemaVersion: 1, enabled: false, generation: 2, authorizationRevision: 4, expectedRevision: null }, access), TypeError);
     assert.throws(() => model.receive({ ...value, microsoft: { status: {}, configurationOffer: {}, actions: [] } }, access));
     assert.equal(model.view(access).current, false);
     model.receive(value, access);
@@ -125,19 +127,6 @@ test("global Pause and GitHub interval Pause do not remove explicitly advertised
     const other = serialized({ bootstrap });
     other.receive(input, access);
     assert.deepEqual(other.view(access), model.view(access));
-});
-
-test("global commands require deliberate advertised intent and the current nullable original stamp", () => {
-    const model = create(bootstrap);
-    model.receive(status(), access);
-    const command = { schemaVersion: 1, enabled: false, generation: 2, authorizationRevision: 4, expectedRevision: null };
-    assert.doesNotThrow(() => model.authorize("/api/collection/global/enabled", command, access));
-    for (const changed of [{ ...command, expectedRevision: 1 }, { ...command, enabled: 0 },
-        { ...command, generation: 3 }, { ...command, authorizationRevision: 3 }, { ...command, paused: true }]) {
-        assert.throws(() => model.authorize("/api/collection/global/enabled", changed, access), TypeError);
-    }
-    model.withdraw();
-    assert.throws(() => model.authorize("/api/collection/global/enabled", command, access), TypeError);
 });
 
 test("a newly transport-verified runtime requires fresh status and has independent counters", () => {

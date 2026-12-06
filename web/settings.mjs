@@ -1,5 +1,4 @@
 import { searchFieldMarkup } from "./search-field.mjs";
-import { sourceCollectionMarkup } from "./source-collection-settings.mjs";
 import { cliSourceMarkup } from "./cli-source-settings.mjs";
 import { upcomingSourceMarkup } from "./upcoming-source-settings.mjs";
 import { currentPaletteSwatches, paletteGallery, palettePreview } from "./palette-gallery.mjs";
@@ -123,7 +122,6 @@ export const settingsMarkup = `
           <div id="approvedConnection" hidden><div class="settings-actions"><label class="settings-switch collection-run"><input id="pauseCollection" type="checkbox" role="switch" aria-label="Collection" aria-describedby="connectionStatus" disabled><span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span></label><button id="collectNow" type="button" class="quiet" hidden disabled>Refresh</button></div></div></div>
       </div>
       <div id="settingsRefreshSlot"></div>
-      <div id="microsoftConnectionHost" hidden></div>
       <div id="sourceFoldControls" class="source-list-heading">
         <h3 id="sourceListTitle">Local sources</h3>
         <button id="toggleAllSources" type="button" class="quiet" data-state="expanded">${uxIcons["collapse-sections"]}<span>Collapse all</span></button>
@@ -169,12 +167,10 @@ export const settingsMarkup = `
       </section>
       ${cliSourceMarkup}
       ${upcomingSourceMarkup}
-      <p id="registeredSourceNotice" hidden>Local Copilot source paths are not available in this runtime. <a href="/settings" data-settings-link>Open collection</a></p>
       <section id="connectionPreferences" class="settings-group" aria-labelledby="preferencesTitle">
       <h3 id="preferencesTitle" class="settings-subheading" tabindex="-1">Schedule</h3>
       <p id="preferencesHelp" class="settings-help" hidden></p>
       <div id="collectionPreferenceFields" class="settings-preferences">
-        <div id="nativeCollectionSourceField" class="settings-field" hidden><label for="nativeCollectionSurfaces">Microsoft sources</label><select id="nativeCollectionSurfaces" disabled></select></div>
         <div class="settings-field"><label for="collectionWindow">History to include</label><select id="collectionWindow"><option value="7">7 days</option><option value="30" selected>30 days</option><option value="90">90 days</option><option value="120">120 days</option></select></div>
         <div class="settings-field"><label for="collectionCadence">Check frequency</label><select id="collectionCadence"><option value="5" selected>Every 5 seconds</option><option value="15">Every 15 seconds</option><option value="30">Every 30 seconds</option><option value="60">Every 60 seconds</option></select></div>
       </div>
@@ -189,7 +185,6 @@ export const settingsMarkup = `
         <div class="settings-actions"><button id="connectCollection" type="button" class="primary">Approve source and start collection</button><button id="cancelSource" type="button" class="quiet">Cancel</button></div>
         <p id="firstCollectionWait" class="settings-help" hidden>The first read may take a few minutes.</p>
       </section>
-      ${sourceCollectionMarkup}
       <dialog id="usageCountDialog" class="deletion-dialog decision-frame" aria-labelledby="usageCountTitle" aria-describedby="usageCountBoundary">
         <div class="delete-heading"><span id="usageCountIcon" class="delete-warning-icon" aria-hidden="true"></span><h2 id="usageCountTitle">Count tokens in chats already read</h2></div>
         <div class="decision-body">
@@ -334,7 +329,7 @@ export function mountDisplayTimeSettings({ time, onChange }) {
 }
 
 // Serialized into the local shell. Polls update status, never the in-progress form.
-export function mountCollectionSettings({ api, ux, write, read, invalidate, onDraftChange, collectionStatus, createNativeConfigurationState, sourceCollection, onCommitted, validBookmark }) {
+export function mountCollectionSettings({ api, ux, write, read, invalidate, onDraftChange, sourceCollection, onCommitted, validBookmark }) {
     if (typeof api?.publicationToken !== "function" || typeof api?.isCurrent !== "function") {
         throw new TypeError("Collection Settings requires the shared publication interface.");
     }
@@ -644,11 +639,7 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
     const usageRecordsFile = database => database.replace(/[^\\/]*$/, "session-store.db");
     const fields = ["sourceDatabase", "sourceSessions", "sourceUsageRecords", "collectionWindow", "collectionCadence", "collectionArchivedChats", "collectionDeletedChats"];
     const pathFields = [["sourceDatabase", "appDbPath"], ["sourceSessions", "sessionRoot"]];
-    const nativeConfiguration = typeof createNativeConfigurationState === "function" ? createNativeConfigurationState() : null;
-    const nativeView = () => nativeConfiguration?.view(api.accessState?.().state);
     const sourceView = () => sourceCollection?.controlsActive ? sourceCollection.view(api.accessState()) : null;
-    const legacyWindows = [...$("collectionWindow").options].map(option => option.cloneNode(true));
-    let nativeWindows = false, nativeGesture = null;
     const explanations = new Map();
     let latest, baseline, initialized = false, busy = false, stale = false, uncertain = false, readError = "", pendingAction = "", checking = false, visibleSection, visibleSetting;
     let sharedRecovery = false, recoveryHidden = true;
@@ -668,14 +659,8 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
     function paintCollectionSwitch(on, name) {
         $("pauseCollection").checked = on;
         $("pauseCollection").setAttribute("aria-label", name);
-    }    function native(status = latest) {
-        if (status?.nativeControl === undefined) return null;
-        if (typeof collectionStatus?.native !== "function" || typeof collectionStatus.page !== "function") {
-            throw new TypeError("Microsoft read controls require the shared collection status presentation.");
-        }
-        return collectionStatus.native(status);
     }
-    function version(status) { return native(status)?.revision ?? status?.configVersion ?? JSON.stringify(status?.config ?? null); }
+    function version(status) { return status?.configVersion ?? JSON.stringify(status?.config ?? null); }
     function values() {
         return { appDbPath: $("sourceDatabase").value.trim(), sessionRoot: $("sourceSessions").value.trim(),
             usageRecords: $("sourceUsageRecords").checked,
@@ -689,29 +674,7 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
             windowDays: source?.windowDays ?? 30, pollSeconds: source?.pollSeconds ?? 5,
             archivedChats: status?.config?.archivedChats === true, deletedChats: status?.config?.deletedChats === true };
     }
-    function dirty() { return initialized && (native() ? Boolean(nativeView()?.dirty)
-        : JSON.stringify(values()) !== JSON.stringify(sourceValues(baseline))); }
-    function windowOptions(isNative) {
-        if (nativeWindows === isNative) return;
-        nativeWindows = isNative;
-        $("collectionWindow").replaceChildren(...(isNative ? Array.from({ length: 90 }, (_, index) => {
-            const option = document.createElement("option"), days = index + 1;
-            option.value = String(days); option.textContent = `${days} ${days === 1 ? "day" : "days"}`; return option;
-        }) : legacyWindows.map(option => option.cloneNode(true))));
-    }
-    function syncNativeValues() {
-        const configuration = nativeView();
-        windowOptions(Boolean(configuration?.present));
-        for (const id of ["sourceDatabase", "sourceSessions", "collectionCadence"]) { $(id).value = ""; clearAttribute($(id), "value"); }
-        if (!$("nativeCollectionSurfaces").options.length) {
-            for (const [value, label] of [["chat,cowork", "Chat and Cowork"], ["chat", "Chat"], ["cowork", "Cowork"]]) {
-                const option = document.createElement("option"); option.value = value; option.textContent = label;
-                $("nativeCollectionSurfaces").append(option);
-            }
-        }
-        $("nativeCollectionSurfaces").value = configuration?.values?.surfaces.join(",") ?? "";
-        $("collectionWindow").value = configuration?.values ? String(configuration.values.windowDays) : "";
-    }
+    function dirty() { return initialized && JSON.stringify(values()) !== JSON.stringify(sourceValues(baseline)); }
     function clearText(element) {
         const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
         while (walker.nextNode()) walker.currentNode.data = "";
@@ -740,12 +703,6 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
     function reset() {
         baseline = latest;
         guidedReview = false;
-        if (native()) {
-            nativeConfiguration?.cancel(); syncNativeValues();
-            initialized = true; stale = false;
-            return;
-        }
-        windowOptions(false);
         const next = sourceValues(latest);
         for (const [id, key] of [["sourceDatabase", "appDbPath"], ["sourceSessions", "sessionRoot"], ["collectionWindow", "windowDays"], ["collectionCadence", "pollSeconds"]]) $(id).value = String(next[key]);
         $("sourceUsageRecords").checked = next.usageRecords;
@@ -754,126 +711,11 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
         $("sourceDatabase").classList.remove("settings-target");
         initialized = true; stale = false;
     }
-    function paintNative(control) {
-        const stamp = capture();
-        if (!current(stamp)) return;
-        const working = busy || checking, state = collectionStatus.page(latest), saved = collectionStatus.persistence(latest);
-        const allowed = control.enabled ? control.canPause : control.canResume;
-        const reason = working ? "Wait for the current Microsoft read setting to finish."
-            : uncertain || readError ? "Read the current connection before another change."
-            : !control.retained ? "Current WIRE access is required."
-            : !allowed ? control.connected ? "This Microsoft read action is not available."
-                : "Microsoft reads cannot resume while the connection is unavailable." : "";
-        for (const id of ["sourceFoldControls", "sourceCommit",
-            "connectionPreferences", "preferenceActions", "collectNow"]) $(id).hidden = true;
-        $("approvedConnection").hidden = false;
-        collectionSwitch.hidden = false;
-        for (const id of fields.concat(["collectNow", "connectCollection", "saveCollection", "cancelPreferences", "cancelSource"])) $(id).disabled = true;
-        for (const id of ["sourceUsageRecordsFile", "sourceUsageRecordsAccount", "sourceUsageRecordsState", "connectionSourceSummary", "sourceChangeImpact",
-            "sourceSuggestion", "settingsDraftStatus"]) setText(id, "");
-        $("approvalScope").replaceChildren();
-        if ($("settingsDraftStatus").parentElement !== $("connectionPreferences")) $("connectionPreferences").append($("settingsDraftStatus"));
-        setText("connectionSourceTitle", "Microsoft 365 activity");
-        $("connectionSource").hidden = true;
-        for (const id of ["cliWindowsSource", "cliWslSource"]) $(id).hidden = true;
-        $("registeredSourceNotice").hidden = false;
-        setText("connectionSourceHelp", "");
-        $("connectionSourceHelp").hidden = true;
-        setText("connectionStatus", readError ? "Last known: " + state.label : state.label);
-        paintCollectionSwitch(control.enabled, "Microsoft reads");
-        $("pauseCollection").disabled = working || uncertain || Boolean(readError) || !control.retained || !allowed;
-        setText("settingsConnectionError", readError ? "Microsoft settings could not be read." : "");
-        $("settingsConnectionError").hidden = !readError || !inConfiguration();
-        hideRecovery(!uncertain && (!readError || !inConfiguration()));
-        $("reloadSettings").disabled = working;
-        explanations.set("pauseCollection", reason);
-        explanations.set("collectNow", saved ? working ? "Update in progress."
-            : uncertain || readError ? "Read current settings."
-            : collectionStatus.persistenceReason(latest) || (saved.actions.includes("collect-now")
-                ? "" : "Collection unavailable.")
-            : "Collection unavailable.");
-        ux.tooltip($("pauseCollection"), reason);
-        if (!current(stamp)) return;
-        ux.explainDisabled($("pauseCollection"), reason, { compact: true });
-        if (!current(stamp)) return;
-        ux.tooltip($("reloadSettings"), working ? reason : "");
-        if (!current(stamp)) return;
-        ux.explainDisabled($("reloadSettings"), working ? reason : "", { compact: true });
-        if (!current(stamp)) return;
-        ux.pending($("settingsDraftStatus"), false);
-        if (!current(stamp)) return;
-        paintNativeConfiguration(control, stamp);
-    }
-    function paintNativeConfiguration(control, stamp) {
-        const configuration = nativeView(), present = configuration?.present === true;
-        $("nativeCollectionSourceField").hidden = !present;
-        $("nativeCollectionSurfaces").disabled = true;
-        $("collectionCadence").closest(".settings-field").hidden = true;
-        if (!present) { onDraftChange(false); return; }
-        const working = busy || checking;
-        const blocker = {
-            NATIVE_CONFIGURATION_ACCOUNT_REQUIRED: "Connect Microsoft 365 first.",
-            NATIVE_CONFIGURATION_IDENTITY_REQUIRED: "Connect Microsoft 365 first.",
-            NATIVE_CONFIGURATION_ACCESS_UNAVAILABLE: "Microsoft access is required.",
-        };
-        const reason = working ? "Update in progress."
-            : uncertain || readError || configuration.needsRead ? "Read current settings."
-            : configuration.stale ? "Settings changed. Cancel edits to reload."
-            : configuration.blockers.length ? blocker[configuration.blockers[0]]
-            : configuration.validation || "";
-        $("connectionPreferences").hidden = $("preferenceActions").hidden = false;
-        setText("preferencesTitle", "Microsoft collection");
-        setText("preferencesHelp", configuration.intent === "enable" ? "Save prompts, replies and tool activity locally. Microsoft may cache activity during sign-in."
-            : configuration.values?.windowDays < latest?.nativePersistence?.configuration?.settings.windowDays ? "Saved activity is kept." : "");
-        $("preferencesHelp").hidden = !$("preferencesHelp").textContent;
-        setText("saveCollection", configuration.intent === "enable" ? "Enable Microsoft collection" : "Save Microsoft preferences");
-        if (configuration.intent === "enable" && !readError && !collectionStatus.persistence(latest)?.configured) {
-            setText("connectionStatus", "Not enabled");
-        }
-        $("saveCollection").disabled = working || uncertain || Boolean(readError) || !configuration.canSubmit;
-        $("cancelPreferences").disabled = working || !(configuration.dirty || configuration.stale);
-        $("nativeCollectionSurfaces").disabled = $("collectionWindow").disabled =
-            working || uncertain || Boolean(readError) || !configuration.canEdit;
-        collectionSwitch.hidden = configuration.intent === "enable";
-        if (configuration.dirty || configuration.stale) {
-            $("pauseCollection").disabled = true;
-            const hold = reason || "Save or cancel your Microsoft preferences before another collection action.";
-            explanations.set("pauseCollection", hold); explanations.set("collectNow", hold);
-            ux.tooltip($("pauseCollection"), hold);
-            if (!current(stamp)) return;
-            ux.explainDisabled($("pauseCollection"), hold, { compact: true });
-            if (!current(stamp)) return;
-        }
-        const guidance = configuration.stale ? "Settings changed. Cancel edits to reload."
-            : uncertain ? "Change unconfirmed."
-            : working ? "Saving..." : configuration.validation || (configuration.dirty ? "Unsaved changes." : "");
-        setText("settingsDraftStatus", guidance); $("settingsDraftStatus").hidden = !guidance;
-        hideRecovery(!uncertain && !readError && !configuration.needsRead);
-        $("reloadSettings").disabled = working;
-        explanations.set("saveCollection", reason);
-        explanations.set("nativeCollectionSurfaces", reason);
-        explanations.set("collectionWindow", reason);
-        for (const id of ["saveCollection", "cancelPreferences"]) {
-            const help = id === "saveCollection" ? explanations.get(id)
-                : working ? reason : "";
-            ux.tooltip($(id), $(id).disabled ? help : "");
-            if (!current(stamp)) return;
-            ux.explainDisabled($(id), help, { compact: true });
-            if (!current(stamp)) return;
-        }
-        ux.pending($("settingsDraftStatus"), working);
-        if (current(stamp)) onDraftChange(configuration.dirty || configuration.stale);
-    }
     function paint() {
         if (!current(capture())) return;
         const sources = sourceView();
         if (sources && !sources.current && initialized) readError ||= "Collection settings could not be read.";
-        const control = native();
         paintCount();
-        if (control) { paintNative(control); return; }
-        $("nativeCollectionSourceField").hidden = true;
-        $("nativeCollectionSurfaces").disabled = true;
-        $("collectionCadence").closest(".settings-field").hidden = false;
         collectionSwitch.hidden = sourceCollection?.copilotOnly && sources?.status?.global.paused === true;
         setText("preferencesTitle", "Schedule");
         setText("preferencesHelp", "");
@@ -891,7 +733,6 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
         const recordsOnly = approved && recordsChanged && !pathsChanged;
         $("approvedConnection").hidden = !approved;
         $("connectionSource").hidden = false;
-        $("registeredSourceNotice").hidden = true;
         $("sourceFoldControls").hidden = false;
         $("connectionSourceBody").hidden = !sourceExpanded;
         $("connectionSourceToggle").setAttribute("aria-expanded", String(sourceExpanded));
@@ -1055,22 +896,9 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
     }
     function receive(status, token) {
         if (!delivered(token)) return false;
-        const control = native(status);
-        const saved = collectionStatus?.persistence?.(status), previousSaved = collectionStatus?.persistence?.(latest);
-        if (saved && previousSaved?.accountRef === saved.accountRef && previousSaved.generation === saved.generation
-            && previousSaved.revision > saved.revision) return false;
-        if (control && native()?.revision > control.revision) return false;
-        if (status.nativeConfigurationOffer !== undefined && (!control || !nativeConfiguration || typeof api.accessState !== "function")) {
-            throw new TypeError("Microsoft collection configuration requires its native Settings interface.");
-        }
-        if (nativeConfiguration && !nativeConfiguration.receive(control ? status.nativeConfigurationOffer : undefined)) return false;
         readError = "";
         latest = status;
-        if (control) {
-            safeDraft = null; baseline = latest; syncNativeValues();
-            initialized = true; stale = false;
-        }
-        else if (safeDraft) {
+        if (safeDraft) {
             const saved = safeDraft;
             reset();
             if (saved.changed) {
@@ -1101,7 +929,6 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
         paint();
         if (!current(stamp)) return;
         let target = visibleSection !== "connection" ? document.querySelector("[data-settings-section]:not([hidden]) h2")
-            : nativeView()?.present ? $("nativeCollectionSurfaces-control")
             : $("connectionSourceBody").contains($(changedControl)) && !sourceExpanded ? $("connectionSourceToggle") : $(changedControl);
         ux.restoreFocus(target?.disabled ? target.closest(".ux-disabled-help") : target);
         if (current(stamp) && !uncertain) returnToOrigin?.();
@@ -1116,7 +943,7 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
         try {
             message("");
             if (!current(stamp)) return;
-            if (!(native() && endpoint === "/api/collection/enabled")) invalidate();
+            invalidate();
             if (!current(stamp)) return;
             paint();
             if (!current(stamp)) return;
@@ -1125,10 +952,6 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
             input = null;
             const status = await request;
             if (!current(stamp)) { uncertain = true; revokedWrite = true; return; }
-            const updated = native(status);
-            if (updated && native()?.revision > updated.revision) {
-                throw new Error("Microsoft read settings changed again. Read the current connection.");
-            }
             latest = status;
             reset();
             message(typeof success === "function" ? success(latest) : success, false, origin);
@@ -1160,33 +983,6 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
         if (oneTimeChoice) {
             if (!inConfiguration() || !sourceExpanded || picker || !canReviewSource() || !baseline?.usageRecordsReview || dirty()) return;
         } else if (reviewingSource ? $("connectCollection").disabled : $("saveCollection").disabled) return;
-        if (native()) {
-            const configuration = nativeView();
-            if (reviewingSource || !configuration?.canSubmit) {
-                message("Read current Microsoft settings before saving.", true); paint(); return;
-            }
-            const command = nativeConfiguration.command(api.accessState().state);
-            const gesture = nativeGesture;
-            nativeGesture = null;
-            if (gesture && (!current(gesture.stamp) || JSON.stringify(gesture.command) !== JSON.stringify(command))) {
-                message("Microsoft settings changed before activation. Review current settings and try again.", true);
-                paint(); return;
-            }
-            const paused = collectionStatus.persistence(latest)?.configuration?.settings.paused;
-            if (command.intent === "save" && typeof paused !== "boolean") {
-                message("The committed Microsoft collection state is unavailable. Read current Settings.", true); return;
-            }
-            act("/api/collection/configure", command, status => {
-                const saved = collectionStatus.persistence(status), result = saved?.configuration;
-                if (!saved?.configured || !result || result.settings.windowDays !== command.windowDays
-                    || JSON.stringify([...result.surfaces].sort()) !== JSON.stringify([...command.surfaces].sort())
-                    || result.settings.paused !== (command.intent === "enable" ? false : paused)) {
-                    throw new Error("The Microsoft settings change was not confirmed.");
-                }
-                return command.intent === "enable" ? "Microsoft collection enabled." : "Preferences saved.";
-            });
-            return;
-        }
         const next = values();
         if (oneTimeChoice) next.usageRecords = tokenChoice;
         const pathsDiffer = next.appDbPath !== baseline?.config?.appDbPath || next.sessionRoot !== baseline?.config?.sessionRoot;
@@ -1214,19 +1010,15 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
     $("collectionForm").addEventListener("submit", event => event.preventDefault());
     $("approveUsageRecords").addEventListener("click", () => configure(true, true));
     $("declineUsageRecords").addEventListener("click", () => configure(true, false));
-    for (const id of [...fields, "nativeCollectionSurfaces"]) $(id).addEventListener("input", () => {
+    for (const id of fields) $(id).addEventListener("input", () => {
         if (!current(capture())) return;
-        if (native() && nativeView()?.present && ["nativeCollectionSurfaces", "collectionWindow"].includes(id)) {
-            nativeConfiguration.edit({ surfaces: $("nativeCollectionSurfaces").value.split(",").filter(Boolean),
-                windowDays: Number($("collectionWindow").value) });
-        }
         // Token records are approved for one database location; a changed path asks again.
         if (pathFields.some(([input]) => id === input) && baseline?.config?.approved === true) {
             if (baseline.usageRecordsReview || values().appDbPath !== baseline.config.appDbPath || values().sessionRoot !== baseline.config.sessionRoot) $("sourceUsageRecords").checked = false;
         }
         message(""); paint();
     });
-    const canReviewSource = () => current(capture()) && Boolean(latest) && initialized && !native() && !busy && !checking && !uncertain && !readError
+    const canReviewSource = () => current(capture()) && Boolean(latest) && initialized && !busy && !checking && !uncertain && !readError
         && (!sourceView() || sourceView().actions.github.includes("configure"));
     cliSources = mountCliSources({ ux, act, guard, latest: () => latest,
         globalPaused: () => latest?.config?.enabled === false || Boolean(sourceCollection?.copilotOnly && sourceView()?.status?.global.paused),
@@ -1290,31 +1082,11 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
     $("cancelSource").addEventListener("click", cancel);
     $("cancelPreferences").addEventListener("click", cancel);
     $("connectCollection").addEventListener("click", () => configure(true));
-    const captureNativeGesture = () => {
-        if (!nativeView()?.present) return;
-        const stamp = capture();
-        nativeGesture = { stamp, command: current(stamp) && nativeView().canSubmit
-            ? nativeConfiguration.command(api.accessState().state) : null };
-    };
-    $("saveCollection").addEventListener("pointerdown", event => { if (event.button === 0) captureNativeGesture(); });
-    $("saveCollection").addEventListener("keydown", event => {
-        if (["Enter", " "].includes(event.key) && !event.repeat) captureNativeGesture();
-    });
     $("saveCollection").addEventListener("click", () => configure(false));
     // The switch shows the last confirmed setting; it moves when the saved change is read back.
     $("pauseCollection").addEventListener("click", event => {
         event.preventDefault();
         if (!current(capture()) || $("pauseCollection").disabled) return;
-        const control = native();
-        if (control) {
-            const enabled = !control.enabled;
-            act("/api/collection/enabled", { enabled, expectedNativeRevision: control.revision }, status => {
-                const updated = native(status);
-                if (!updated || updated.enabled !== enabled) throw new Error("The Microsoft read change was not confirmed.");
-                return enabled ? "Microsoft reads resumed." : "Microsoft reads paused.";
-            });
-            return;
-        }
         act("/api/collection/enabled", { enabled: !latest.config.enabled, ...guard() }, latest.config.enabled ? "Collection paused." : "Collection resumed.");
     });
     $("collectNow").addEventListener("click", () => {
@@ -1325,7 +1097,6 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
         if (!current(stamp) || busy) return;
         const origin = visibleSection;
         const wasUncertain = uncertain;
-        const recoveringNative = uncertain && nativeView()?.present === true;
         const operation = { kind: "read" };
         pendingOperation = operation;
         busy = true; pendingAction = "/api/collection/status";
@@ -1337,9 +1108,6 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
             uncertain = false; revokedWrite = false;
             receive(status, stamp.token);
             if (!current(stamp)) return;
-            if (recoveringNative && nativeView()?.present) {
-                reset();
-            }
             message(wasUncertain ? "Current settings shown; earlier change unconfirmed." : "", false, origin);
         } catch (error) {
             if (!current(stamp)) return;
@@ -1412,7 +1180,7 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
     function countAvailable(chat = Boolean(count.target), origin = chat ? count.origin : "app") {
         const sources = sourceView();
         const sourceOn = origin === "app" ? latest?.config?.appPaused !== true : latest?.config?.cliSources?.[origin]?.paused === false;
-        return !withdrawn && !native() && latest?.config?.approved === true && latest.config.enabled === true && sourceOn && (chat || latest.usageRecords === "on")
+        return !withdrawn && latest?.config?.approved === true && latest.config.enabled === true && sourceOn && (chat || latest.usageRecords === "on")
             && latest.recollection?.available === true && !(sourceCollection?.copilotOnly && sources?.status?.global.paused === true);
     }
     const unreadableCountReceipt = Symbol("unreadable count receipt");
@@ -1734,8 +1502,7 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
         withdrawCount();
         if (!withdrawn) {
             const original = sourceValues(baseline);
-            if (native()) safeDraft = null;
-            else if (!safeDraft || initialized) safeDraft = {
+            if (!safeDraft || initialized) safeDraft = {
                 window: $("collectionWindow").value, cadence: $("collectionCadence").value,
                 changed: initialized && ($("collectionWindow").value !== String(original.windowDays)
                     || $("collectionCadence").value !== String(original.pollSeconds)),
@@ -1750,8 +1517,6 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
         reviewReturn = null;
         guidedReview = firstApprovalConfirmed = false;
         sharedRecovery = false; recoveryHidden = true;
-        nativeConfiguration?.withdraw();
-        $("nativeCollectionSurfaces").value = "";
         // A dispatched change stays uncertain; withdrawal is not proof of cancellation.
         uncertain ||= pendingOperation?.kind === "write" && pendingOperation.dispatched;
         revokedWrite ||= uncertain;
@@ -1773,13 +1538,13 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
             "connectionSourceTitle", "connectionSourceHelp", "pauseCollection"]) {
             clearText($(id)); $(id).replaceChildren();
         }
-        for (const id of ["approvedConnection", "sourceCommit", "registeredSourceNotice",
+        for (const id of ["approvedConnection", "sourceCommit",
             "settingsMessage", "settingsConnectionError", "sourceChangeImpact", "sourceSuggestion", "approvalScope",
             "settingsDraftStatus", "reloadSettings", "firstCollectionWait", "firstCollectionActivity"]) $(id).hidden = true;
-        for (const id of [...fields, "nativeCollectionSurfaces", "collectNow", "pauseCollection", "connectCollection",
+        for (const id of [...fields, "collectNow", "pauseCollection", "connectCollection",
             "saveCollection", "cancelPreferences", "cancelSource", "reloadSettings"]) {
             $(id).disabled = true;
-            if (id !== "collectNow" && id !== "nativeCollectionSurfaces" && !fields.includes(id)) {
+            if (id !== "collectNow" && !fields.includes(id)) {
                 ux.tooltip($(id), "Connection access is unavailable.");
                 ux.explainDisabled($(id), "Connection access is unavailable.", { compact: true });
             }
@@ -1828,19 +1593,13 @@ export function mountCollectionSettings({ api, ux, write, read, invalidate, onDr
             if (current(capture())) hideRecovery(recoveryHidden);
         },
         receiveAccess() { if (latest && current(capture())) paint(); },
-        hasNativeConfiguration: () => nativeView()?.present === true,
-        nativeConfigurationIntent: () => nativeView()?.intent ?? null,
-        hasDraft: () => Boolean(safeDraft?.changed) || dirty() || nativeView()?.stale === true, isBusy: () => busy,
+        hasDraft: () => Boolean(safeDraft?.changed) || dirty(), isBusy: () => busy,
         hasUnconfirmedChange: () => uncertain || Boolean(pendingOperation) || checking,
         explain: id => current(capture()) ? explanations.get(id) || "" : "",
         canRefresh() {
             if (!current(capture())) return false;
             if (sourceCollection?.controlsActive && !sourceView().actions.github.includes("collect-now")) return false;
-            const control = native();
-            return (!control || control.enabled && control.retained && control.connected
-                && collectionStatus.persistence(latest)?.actions.includes("collect-now") === true)
-                && initialized && !busy && !uncertain && !readError && !stale && !dirty()
-                && !nativeView()?.stale && !nativeView()?.needsRead;
+            return initialized && !busy && !uncertain && !readError && !stale && !dirty();
         },
         unavailable(error, token) { if (!delivered(token)) return false; readError = error; paint(); return delivered(token); },
         setSection(section, setting) {

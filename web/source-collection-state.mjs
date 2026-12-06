@@ -73,13 +73,7 @@ export function createSourceCollectionState({ bootstrap }) {
         authorize(endpoint, input, observed) {
             if (!matches(observed)) { latest = null; throw unavailable(); }
             let valid = false;
-            if (endpoint === "/api/collection/global/enabled") {
-                valid = exact(input, ["schemaVersion", "enabled", "generation", "authorizationRevision", "expectedRevision"])
-                    && input.schemaVersion === 1 && typeof input.enabled === "boolean"
-                    && input.generation === latest.generation && input.authorizationRevision === latest.authorizationRevision
-                    && input.expectedRevision === latest.global.revision
-                    && latest.global.actions.includes(input.enabled ? "resume" : "pause");
-            } else if (endpoint === "/api/collection/now") {
+            if (endpoint === "/api/collection/now") {
                 const hasBasis = input && Object.hasOwn(input, "expectedBasis"), basis = input?.expectedBasis;
                 valid = exact(input, hasBasis ? ["expectedBasis"] : []) && latest.github.actions.includes("collect-now")
                     && (!hasBasis || exact(basis, ["generation", "configVersion"])

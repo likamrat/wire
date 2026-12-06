@@ -13,7 +13,6 @@ import { contrast } from "../support/color-measurements.mjs";
 const proofDir = process.env.WIRE_SETTINGS_SEARCH_PROOFS;
 const navigation = createSettingsNavigation(createLocalSearch(), { updates: false });
 const queries = ["reco", "record", "Theme", "city", "purge", "permission", "history", "display", "TIME-zone"];
-const unavailableHere = new Set(["microsoft-collection", "microsoft-collection-state", "microsoft-collect-now", "global-collection"]);
 const ready = page => expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
 
 async function setup(t) {
@@ -81,7 +80,7 @@ test("Settings search reference layouts use the normal renderer and invented act
     for (const query of queries) {
         await page.locator("#settingsSearch").fill(query);
         matches[query] = await page.locator("#settingsSearchResults a[data-setting]").evaluateAll(nodes => nodes.map(node => node.dataset.setting));
-        assert.deepEqual(matches[query], navigation.find(query).filter(entry => !unavailableHere.has(entry.id)).map(entry => entry.id), query);
+        assert.deepEqual(matches[query], navigation.find(query).map(entry => entry.id), query);
     }
     if (proofDir) {
         await mkdir(proofDir, { recursive: true });
@@ -165,7 +164,7 @@ test("Settings search groups all existing title, description and keyword matches
     const { page, requests } = await setup(t);
     for (const query of queries) {
         await page.locator("#settingsSearch").fill(query);
-        const expected = navigation.find(query).filter(entry => !unavailableHere.has(entry.id));
+        const expected = navigation.find(query);
         await expect(page.locator("#settingsSearchResults a[data-setting]")).toHaveCount(expected.length);
         assert.deepEqual(await page.locator(".settings-search-heading>span").allTextContents(), [...new Set(expected.map(entry => entry.category))]);
         for (const entry of expected) {
@@ -215,7 +214,7 @@ test("Settings results reveal every available destination without changing data 
         "cli-windows-deleted-chats": "cliWindowsSourceToggle",
         "cli-wsl-deleted-chats": "cliWslSourceToggle",
     };
-    for (const entry of navigation.entries.filter(entry => !unavailableHere.has(entry.id))) {
+    for (const entry of navigation.entries) {
         await navigateMain(page, "settings");
         await page.locator("#settingsSearch").fill(entry.title);
         const result = page.locator(`#settingsSearchResults a[data-setting="${entry.id}"]`);

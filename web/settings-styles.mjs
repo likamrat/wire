@@ -370,7 +370,6 @@ button.app-update-action {--pill-fill:var(--update-fill);--pill-ink:var(--update
 .settings-section-heading p,.settings-help {color:var(--muted)}
 .settings-section p {margin-top:8px;max-width:70ch}
 .settings-section .settings-help {font-size:var(--type-small);line-height:var(--leading-ui)}
-#sourceMicrosoftProgress {white-space:pre-line}
 .settings-view .settings-section-heading p {font-size:var(--type-reading);line-height:var(--leading-reading)}
 .connection-status {font-weight:var(--weight-medium);color:var(--ink);overflow-wrap:anywhere}
 .settings-source-state {display:flex;flex-wrap:wrap;gap:4px 8px;align-items:baseline}

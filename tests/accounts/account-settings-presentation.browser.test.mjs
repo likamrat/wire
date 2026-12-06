@@ -89,9 +89,9 @@ test("unqualified real-shell presentation is neutral and all account operations 
     await expect(page.locator("#workspace")).toBeVisible();
     assert.equal(await page.locator("#wireAccountEntry").evaluate(node => node.parentElement.id), "navigationFooter");
     assert.deepEqual(await page.locator('[data-settings-section="connection"]').evaluate(section =>
-        [...section.querySelectorAll(":scope > :is(#settingsRefreshSlot, #microsoftConnectionHost, #sourceFoldControls, #connectionSource, #connectionPreferences)")]
+        [...section.querySelectorAll(":scope > :is(#settingsRefreshSlot, #sourceFoldControls, #connectionSource, #connectionPreferences)")]
             .map(node => node.id)),
-    ["settingsRefreshSlot", "microsoftConnectionHost", "sourceFoldControls", "connectionSource", "connectionPreferences"]);
+    ["settingsRefreshSlot", "sourceFoldControls", "connectionSource", "connectionPreferences"]);
     assert.deepEqual(await page.evaluate(() => window.fixtureWrites), []);
 });
 
