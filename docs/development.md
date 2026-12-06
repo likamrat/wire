@@ -1045,6 +1045,9 @@ second test captures the first-connection welcome and the new-source review in
 CLI detection in place of this computer's profile and WSL. It never approves
 a source, and it shows an ordinary Copilot home in place of the temporary
 fixture paths.
+A third test captures the WIRE panel and its **Ask the WIRE agent** rows for the
+plugin guide. The plugin's own panel server frames WIRE on the invented activity;
+Ask is answered locally and never reaches a chat.
 
 1. Set `WIRE_DOC_OUTPUT` to an owned image directory and `WIRE_DOC_PROOF` to a
    separate private evidence directory. Set `WIRE_DOC_DAY=2026-11-27` to keep
@@ -1068,6 +1071,7 @@ To capture a subset, set `WIRE_DOC_CAPTURE`:
 | `reports` | Report choices, reading, prompt sizes, copy inspection, file views and Save/Open, without recapturing Analyze, comparisons or Settings. |
 | `analyze` | Analyze, an interaction row and its reader, the token breakdown and the README overview, without creating saved-report fixtures or visiting unrelated destinations. |
 | `cards` | The `analyze` views plus the maximized reader, the draft picker, Search, and the **Hidden** tab with its restore actions. |
+| `plugin` | Only the WIRE panel and the Ask rows for the plugin guide. |
 
 The capture uses the feature checkout's compiled React renderer and needs
 committed product source. It uses an available loopback port with collection

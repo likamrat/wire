@@ -61,7 +61,7 @@ running on Windows. If you installed the plugin from a checkout, run
 Choose **WIRE** in the app's Canvas picker. Analyze opens in the panel; if WIRE
 is stopped, the panel starts it first.
 
-<img src="images/copilot-panel.png" alt="The WIRE panel inside Copilot shows Analyze with 5 Work IQ tool calls on one day, 2 of them failed." width="480">
+<img src="images/copilot-panel.png" alt="The WIRE panel shows Analyze, with 20 Work IQ tool calls over the past week." width="480">
 
 On a computer without WIRE, choose **Set up and start WIRE** (Windows) or
 **Use WSL instead**. Setup needs Git, installs Node.js 24 if it's missing, and
@@ -74,7 +74,7 @@ takes a few minutes. Then [connect your history](user-guide.md#connect-local-his
 - **Ask about a row.** In the WIRE panel, choose **Ask the WIRE agent** under a
   row's outcome. On a row with failed calls, it asks about all of them.
 
-  <img src="images/copilot-ask-agent.png" alt="Two Analyze rows in the Copilot panel, each with Ask the WIRE agent under its outcome: one where 2 tool calls completed and one where 3 of 4 tool calls failed." width="560">
+  <img src="images/copilot-ask-agent.png" alt="Two Analyze rows in the WIRE panel, each with Ask the WIRE agent under its outcome: one where 1 of 2 tool calls failed and one where 1 tool call completed." width="560">
 - **Say "this".** The agent reads the row open in the WIRE panel.
 
 Answers open with how the agent read your question, give WIRE's numbers

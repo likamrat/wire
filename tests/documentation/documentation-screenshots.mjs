@@ -13,6 +13,7 @@ import { loadBoardState } from "../../lib/store.mjs";
 import { createCopilotRuntimeAccess } from "../../lib/runtime-access.mjs";
 import { startServer } from "../../lib/server.mjs";
 import { createExportController } from "../../lib/export.mjs";
+import { createPanelServer } from "../../plugin/com.github.copilot/extensions/wire/panel.mjs";
 
 const output = process.env.WIRE_DOC_OUTPUT;
 const proof = process.env.WIRE_DOC_PROOF;
@@ -20,6 +21,7 @@ const widgetsOnly = process.env.WIRE_DOC_CAPTURE === "widgets";
 const reportsOnly = process.env.WIRE_DOC_CAPTURE === "reports";
 const analyzeOnly = process.env.WIRE_DOC_CAPTURE === "analyze";
 const cardsOnly = process.env.WIRE_DOC_CAPTURE === "cards";
+const pluginOnly = process.env.WIRE_DOC_CAPTURE === "plugin";
 // Guide images are captured at twice their CSS size so they stay sharp on high-density screens.
 const scale = 2;
 const sha256 = value => createHash("sha256").update(value).digest("hex");
@@ -127,7 +129,7 @@ function documentationRecords() {
 }
 
 test("capture documentation through the normal renderer with isolated light-theme data", {
-    skip: !output || !proof,
+    skip: !output || !proof || pluginOnly,
     timeout: 240000,
 }, async t => {
     await mkdir(output, { recursive: true });
@@ -294,7 +296,15 @@ test("capture documentation through the normal renderer with isolated light-them
         await capture("wire-overview", { top: true, region: "viewport", pad: 0 });
         await page.setViewportSize({ width: 1440, height: 1000 });
         await page.locator("#contextSidebarBody").evaluate(n => n.scrollTo({ top: 0, behavior: "instant" }));
-        await card.evaluate(n => scrollBy(0, n.getBoundingClientRect().top - document.querySelector(".app-header").getBoundingClientRect().bottom - 64));
+        // The list may settle after the reader opens; place the row below the header once it holds still.
+        const rowTop = () => card.evaluate(n => Math.round(n.getBoundingClientRect().top - document.querySelector(".app-header").getBoundingClientRect().bottom));
+        for (const settle of [0, 1200]) {
+            await page.waitForTimeout(settle);
+            await expect.poll(async () => {
+                await card.evaluate(n => scrollBy(0, n.getBoundingClientRect().top - document.querySelector(".app-header").getBoundingClientRect().bottom - 64));
+                return rowTop();
+            }).toBe(64);
+        }
         await capture("interaction", { region: "workspace", pad: 0 });
         // The reader's Tokens section holds the token breakdown.
         await page.locator("#requestContent .reader-section-jumps").getByRole("button", { name: "Tokens", exact: true }).click();
@@ -535,7 +545,7 @@ test("capture documentation through the normal renderer with isolated light-them
 });
 
 test("capture first connection and the new-source review with an invented, unapproved Copilot app and CLI", {
-    skip: !output || !proof,
+    skip: !output || !proof || pluginOnly,
     timeout: 120000,
 }, async t => {
     await mkdir(output, { recursive: true });
@@ -627,5 +637,71 @@ test("capture first connection and the new-source review with an invented, unapp
     await writeFile(path.join(proof, "connection-receipt.json"), JSON.stringify({
         sourceCommit: git("rev-parse", "HEAD"), fixture: "tests/documentation/documentation-screenshots.mjs",
         deviceScaleFactor: scale, theme: "light", profile: "Invented source-profile fixture; displayed paths replaced with an ordinary Copilot home.",
+        images, browserVersion: browser.version(), nodeVersion: process.version }, null, 2));
+});
+
+test("capture the WIRE panel and Ask the WIRE agent inside a stand-in Copilot host with invented activity", {
+    skip: !output || !proof || (process.env.WIRE_DOC_CAPTURE && !pluginOnly),
+    timeout: 120000,
+}, async t => {
+    await mkdir(output, { recursive: true });
+    await mkdir(proof, { recursive: true });
+    const cleanups = [], errors = [], outside = [], asked = [];
+    let browser, panels;
+    t.after(async () => {
+        await browser?.close(); await panels?.close();
+        for (const cleanup of cleanups.reverse()) await cleanup();
+    });
+    const app = await searchFixture({ after: cleanup => cleanups.push(cleanup) }, { records: documentationRecords(), reply: false, frontend: "react", copilotAccess: true,
+        cliDetection: { "cli-windows": { sessionRoot: null, available: false, reason: "not-found" }, "cli-wsl": { sessionRoot: null, available: false, reason: "not-found" } } });
+    // The plugin's own panel server frames WIRE, as in the Copilot app; Ask is answered here and never reaches a chat.
+    panels = createPanelServer({ status: async () => ({ stage: "ready" }), wireUrl: async () => app.runtime.url,
+        ask: async request => { asked.push(request); return { ok: true }; } });
+    browser = await chromium.launch();
+    // About the width of the Copilot app's canvas panel.
+    const page = await browser.newPage({ viewport: { width: 960, height: 680 }, deviceScaleFactor: scale,
+        colorScheme: "light", timezoneId: "UTC", locale: "en-US", reducedMotion: "reduce" });
+    await pinClock(page);
+    page.setDefaultTimeout(15000);
+    page.on("pageerror", error => errors.push(error.message));
+    const allowed = [new URL(app.runtime.url).origin];
+    await page.route(url => !allowed.includes(url.origin) && !url.origin.startsWith("http://127.0.0.1") && !["blob:", "data:"].includes(url.protocol),
+        route => { outside.push(route.request().url()); return route.abort(); });
+    const images = [];
+    async function capture(name, options) {
+        await page.evaluate(() => document.fonts.ready);
+        await page.mouse.move(2, 2);
+        await wire.locator("body").evaluate(() => document.fonts.ready);
+        const file = path.join(output, name + ".png");
+        const bytes = await page.screenshot({ path: file, ...options });
+        const width = bytes.readUInt32BE(16), height = bytes.readUInt32BE(20);
+        images.push({ name, sha256: sha256(bytes), bytes: bytes.length, width, height, cssWidth: width / scale, cssHeight: height / scale });
+    }
+
+    await page.goto(await panels.panelUrl(null, { ready: true }));
+    const wire = page.frameLocator("#wire");
+    await expect(wire.locator("#workspace")).toHaveAttribute("aria-busy", "false");
+    await expect(wire.locator("html")).toHaveAttribute("data-evidence-theme", "light");
+    await expect(wire.locator("#activityListSummary")).toContainText("16 interactions · 20 matching tool calls");
+    await capture("copilot-panel", {});
+
+    // One row with a failed call and the clean row below it, each with its Ask control.
+    const failed = wire.locator("#activityList article").filter({ hasText: "jordan@example.invalid" });
+    const clean = wire.locator("#activityList article").filter({ hasText: "Read the service review notes" });
+    for (const row of [failed, clean]) await expect(row.getByRole("button", { name: /Ask the WIRE agent/ })).toHaveCount(1);
+    await failed.evaluate(n => n.scrollIntoView({ block: "center", behavior: "instant" }));
+    const boxes = [await failed.boundingBox(), await clean.boundingBox()], pad = 12;
+    const x = Math.floor(Math.min(...boxes.map(b => b.x)) - pad), y = Math.floor(Math.min(...boxes.map(b => b.y)) - pad);
+    const clip = { x, y, width: Math.ceil(Math.max(...boxes.map(b => b.x + b.width)) + pad) - x,
+        height: Math.ceil(Math.max(...boxes.map(b => b.y + b.height)) + pad) - y };
+    assert.ok(clip.y >= 0 && clip.y + clip.height <= page.viewportSize().height, "Both rows fit on screen");
+    await capture("copilot-ask-agent", { clip });
+
+    assert.deepEqual(asked, [], "Capturing never asks the agent");
+    assert.deepEqual(errors, []);
+    assert.deepEqual(outside, []);
+    await writeFile(path.join(proof, "plugin-receipt.json"), JSON.stringify({
+        sourceCommit: git("rev-parse", "HEAD"), fixture: "tests/documentation/documentation-screenshots.mjs", fixtureDay: day,
+        host: "plugin/com.github.copilot/extensions/wire/panel.mjs", deviceScaleFactor: scale, theme: "light",
         images, browserVersion: browser.version(), nodeVersion: process.version }, null, 2));
 });
