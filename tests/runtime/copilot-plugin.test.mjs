@@ -632,4 +632,6 @@ test("the plugin's version and marketplace pin follow the WIRE release", async (
     assert.deepEqual(pluginReleaseProblems("v9.9.9", manifest, marketplace).length, 3);
     assert.deepEqual(marketplaceFor("v1.2.3", "d").plugins[0].source, { source: "github", repo: "likamrat/wire", ref: "v1.2.3", path: "plugin" });
     assert.throws(() => marketplaceFor("main", "d"), /release tag/);
+    assert.equal(marketplaceFor("v1.2.4-plugin.1", "d").plugins[0].version, "1.2.4-plugin.1");
+    assert.throws(() => marketplaceFor("v1.2.4-beta.1", "d"), /release tag/);
 });
