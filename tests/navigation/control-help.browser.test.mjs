@@ -221,7 +221,7 @@ test("Settings choices stay concise with field-level limitations and explicit ti
     assert.equal(await page.locator("#collectionPreferenceDetails").count(), 0);
     await navigateSettings(page, "regional");
     await triggerFor(page, "displayTimeZone").click();
-    const automatic = page.getByRole("option", { name: "Device default (America/Los_Angeles)", exact: true });
+    const automatic = page.getByRole("option", { name: "Device default (Los Angeles time)", exact: true });
     assert.equal(await automatic.locator(".select-option-detail").count(), 0);
     const names = await page.locator("#displayTimeZone option").evaluateAll(nodes => nodes.map(node => node.label));
     assert.deepEqual(await page.locator(".select-option-label").allTextContents(), names);

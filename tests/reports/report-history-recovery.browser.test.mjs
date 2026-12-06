@@ -173,6 +173,8 @@ test("UX-002 seventh actual saved report is descriptive and on first history pag
     assert.deepEqual(await hashes(state.exports.slice(0, 6)), bytes, "Old artifact bytes remain frozen");
     const first = page.locator("#bundleList .saved-library-row").first();
     assert.match(await page.locator(".saved-inspector-facts").textContent(), /Interactions:?\s*1/i, "Exact membership remains in the details");
+    assert.match(await page.locator(".saved-inspector-facts").textContent(), /Time zone:?\s*Los Angeles time/, "The saved zone reads as its name, not its ID");
+    assert.doesNotMatch(await page.locator(".saved-inspector-facts").textContent(), /America\/Los_Angeles/);
     await page.locator("#closeContextSidebar").focus();
     await page.keyboard.press("Enter");
     await page.locator("#contextSidebar").waitFor({ state: "hidden" });

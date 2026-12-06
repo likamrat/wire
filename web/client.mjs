@@ -8704,7 +8704,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             add("Report period", savedPeriodLabel(bundle));
             add("Purpose", ({ all: "All activity", errors: "Errors & failures", completed: "Completed calls",
                 mine: "Human prompts", agent: "Agent prompts", custom: "Activity report" })[bundle.reportPurpose]);
-            if (bundle.timeContext) add("Timezone", time.label(bundle.timeContext));
+            if (bundle.timeContext) add("Time zone", (() => { try { return time.displayLabel(bundle.timeContext); } catch { return time.label(bundle.timeContext); } })());
             body.append(facts);
             if (bundle.kind !== "comparison" && !savedPeriodLabel(bundle)) body.append(el("p", "saved-period-availability",
                 "Activity period not listed in this saved entry. The report itself may include its dates. Preparation time is separate from the activity period."));

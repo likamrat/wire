@@ -153,7 +153,7 @@ test("unknown, empty and code-only evidence stay distinct, including a pending t
         });
         await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "true");
         assert.equal(await page.locator("#displayTimeZone").inputValue(), "UTC");
-        assert.match(await page.locator("#displayTimeEffective").textContent(), /Updating time zone\. Still using America\/Los_Angeles/);
+        assert.match(await page.locator("#displayTimeEffective").textContent(), /Updating time zone\. Still using Los Angeles time/);
         assert.match(await page.locator("#collectionEvidenceDetails").textContent(), /5:00:00 AM GMT-7/);
         assert.doesNotMatch(await page.locator("#activityCoverageGap").innerText(), /GMT|UTC/);
     } finally { release(); }

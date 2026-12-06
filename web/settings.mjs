@@ -269,7 +269,7 @@ export function mountDisplayTimeSettings({ time, onChange }) {
         if (signature !== choicesKey) {
             const select = $("displayTimeZone"), automatic = document.createElement("option");
             automatic.value = "";
-            automatic.textContent = `Device default (${time.label(device)})`;
+            automatic.textContent = `Device default (${time.displayLabel(device)})`;
             select.replaceChildren(automatic);
             try {
                 const choices = time.zoneChoices(device, preference);
@@ -296,11 +296,11 @@ export function mountDisplayTimeSettings({ time, onChange }) {
         $("displayTimeZone").value = preference ?? "";
         $("displayTimeZone").disabled = busy;
         const changingZone = context.timeZone !== resolve().timeZone;
-        $("generalTimeValue").textContent = changingZone ? `Still using ${time.label(context)}`
-            : preference === null && !context.timeZoneFallback ? `Device default (${time.displayLabel(context)})` : time.label(context);
+        $("generalTimeValue").textContent = changingZone ? `Still using ${time.displayLabel(context)}`
+            : preference === null && !context.timeZoneFallback ? `Device default (${time.displayLabel(context)})` : time.displayLabel(context);
         $("displayTimeEffective").textContent = changingZone && stale
-            ? `The selected zone has not loaded. Still using ${time.label(context)}; retry the view update.`
-            : changingZone && state.pending ? `Updating time zone. Still using ${time.label(context)}.` : "";
+            ? `The selected zone has not loaded. Still using ${time.displayLabel(context)}; retry the view update.`
+            : changingZone && state.pending ? `Updating time zone. Still using ${time.displayLabel(context)}.` : "";
         $("displayTimeEffective").hidden = !$("displayTimeEffective").textContent;
     }
     $("displayTimeZone").addEventListener("change", () => {

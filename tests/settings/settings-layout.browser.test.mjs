@@ -170,10 +170,10 @@ test("healthy Display exposes familiar controls without explanatory prose or ext
         await page.evaluate(() => document.fonts.ready);
         await expect(pane.locator("#displayTimeEffective")).toBeHidden();
         const control = page.locator("#displayTimeZone-control");
-        await expect(control).toContainText("Device default (America/Los_Angeles)");
+        await expect(control).toContainText("Device default (Los Angeles time)");
         await control.focus();
         await page.keyboard.press("Enter");
-        await expect(page.getByRole("option", { name: "Device default (America/Los_Angeles)", exact: true })).toBeVisible();
+        await expect(page.getByRole("option", { name: "Device default (Los Angeles time)", exact: true })).toBeVisible();
         await page.keyboard.press("Escape");
         await expect(control).toBeFocused();
         assertGeometry(await geometry(page, "[data-settings-section=regional]"), scale);
@@ -266,7 +266,7 @@ test("simplified Display preserves typeahead, exact override context, pending/fa
         await chooseTheme(page, theme);
         await trigger.focus();
         await page.keyboard.press("ArrowDown");
-        await expect(page.getByRole("option", { name: "Device default (America/Los_Angeles)", exact: true })).toBeVisible();
+        await expect(page.getByRole("option", { name: "Device default (Los Angeles time)", exact: true })).toBeVisible();
         await page.keyboard.type("UTC"); await page.keyboard.press("Enter"); await ready(page);
         await expect(page.locator("#displayTimeZone")).toHaveValue("UTC");
         await expect(page.locator("#displayTimeEffective")).toBeHidden();
@@ -285,9 +285,9 @@ test("simplified Display preserves typeahead, exact override context, pending/fa
         await route.fulfill({ status: 503, contentType: "application/json", body: '{"error":"Synthetic unavailable snapshot"}' });
     });
     await selectActivityOption(page, "displayTimeZone", "UTC");
-    await expect(page.locator("#displayTimeEffective")).toHaveText("Updating time zone. Still using America/Los_Angeles.");
+    await expect(page.locator("#displayTimeEffective")).toHaveText("Updating time zone. Still using Los Angeles time.");
     release(); await ready(page);
-    await expect(page.locator("#displayTimeEffective")).toHaveText("The selected zone has not loaded. Still using America/Los_Angeles; retry the view update.");
+    await expect(page.locator("#displayTimeEffective")).toHaveText("The selected zone has not loaded. Still using Los Angeles time; retry the view update.");
     await expect(page.locator("#displayTimeEffective")).toBeVisible();
     await page.unroute("**/api/snapshot");
     await (await revealStoredRefresh(page)).click(); await ready(page);
@@ -320,7 +320,7 @@ test("fallback, unavailable options and storage errors stay visible outside Disp
         };
     });
     await expect(page.locator("#timeZoneNotice")).toContainText("invalid or unavailable");
-    await expect(page.locator("#displayTimeZone-control")).toContainText("Device default (America/Los_Angeles)");
+    await expect(page.locator("#displayTimeZone-control")).toContainText("Device default (Los Angeles time)");
     await expect(page.locator("#displayTimeHelp")).toContainText("full time zone list");
     await selectActivityOption(page, "displayTimeZone", "UTC"); await ready(page);
     await expect(page.locator("#timeZoneNotice")).toContainText("this panel only until reload");
