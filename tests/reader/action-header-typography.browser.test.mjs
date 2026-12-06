@@ -141,8 +141,13 @@ test("the reader uses one type scale: 16 px prose, 14 px body and 16 px semibold
     await expect(page.locator("#requestContent")).toHaveAttribute("data-view-key", `request:${record.scenarioId}`);
     const show = page.getByRole("link", { name: "Show full activity" }).filter({ visible: true });
     if (await show.count()) await show.click();
+    // The retained reply is read either on its own or with Read response, whichever the reader offers first.
     const read = page.locator("#requestContent").getByRole("button", { name: /Read response/i }).filter({ visible: true });
-    if (await read.count()) await read.first().click();
+    const reply = page.locator("#requestContent").getByText("The lab results show a steady recovery.");
+    await expect(async () => {
+        if (!await reply.isVisible()) await read.first().click({ timeout: 1000 });
+        await expect(reply).toBeVisible({ timeout: 1000 });
+    }).toPass({ timeout: 15000 });
     await expect(page.locator("#requestContent .call-reason-text")).toContainText("InternalError");
     for (const [width, scale] of [[1200, 1], [390, 2]]) {
         await page.setViewportSize({ width, height: 1000 });
