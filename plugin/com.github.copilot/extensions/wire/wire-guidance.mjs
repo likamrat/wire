@@ -270,5 +270,24 @@ export function guide(tool, input, result) {
     const extra = responseType === "value" ? guides[tool]?.(input ?? {}, result) ?? {} : {};
     const suggestions = (extra.suggestions ?? []).filter(Boolean);
     const chart = responseType === "value" ? charts[tool]?.(input ?? {}, result) ?? null : null;
-    return { responseType, ...result, ...(extra.reading && { reading: extra.reading }), ...(suggestions.length && { suggestions }), ...(extra.present && { present: extra.present }), ...(chart && { chart }) };
+    const say = responseType === "value" ? rates(result) : null;
+    return { responseType, ...result, ...(extra.reading && { reading: extra.reading }), ...(suggestions.length && { suggestions }), ...(extra.present && { present: extra.present }),
+        ...(say && { say }), ...(chart && { chart }) };
+}
+
+// Success rates written once, percentage first, so the answer quotes them instead of composing "13 of 19 (68.4%)".
+function rates(result) {
+    const unit = result.countUnit ?? "Work IQ tool calls";
+    const phrase = totals => {
+        if (!totals?.calls || !Number.isFinite(totals.succeeded)) return null;
+        const percent = totals.successPercent ?? Math.round(totals.succeeded / totals.calls * 1000) / 10;
+        return `${percent}% (${totals.succeeded} of ${totals.calls} ${totals.calls === 1 ? unit.replace(/s$/, "") : unit}) succeeded`;
+    };
+    const sides = [["a", result.a], ["b", result.b], ["baseline", result.baseline], ["later", result.later]]
+        .filter(([, side]) => side?.totals).map(([key, side]) => [side.label ?? key, phrase(side.totals)]);
+    const lines = [...(result.visibleOnly ? [["overall", phrase(result.visibleOnly.totals)]] : result.totals?.calls && !sides.length ? [["overall", phrase(result.totals)]] : []),
+        ...sides, ...(result.visibleOnly ? [] : result.groups ?? []).map(group => [group.label, phrase(group)])].filter(([, text]) => text);
+    if (!lines.length) return null;
+    return { rule: "Required: write every rate as these phrases do, percentage first, then the count in parentheses, in prose, bullets, tables and titles alike. Never lead a line with a count such as \"13 successful calls\" or write \"13 of 19 (68.4%)\".",
+        phrases: Object.fromEntries(lines) };
 }
