@@ -1,6 +1,6 @@
 ---
 name: wire-reports
-description: WIRE Reports. Use when the user wants a report of Work IQ activity, either a WIRE report draft of chosen interactions (adding or removing interactions in a draft, or which drafts they have) or a structured report in the chat for filing bugs, opening tickets or improving Work IQ evals.
+description: WIRE Reports. Load whenever the user asks for a report of Work IQ activity, including a report of failures or problems that another agent or a person could use to file bugs, open tickets or improve Work IQ evals (a structured report in the chat), or a WIRE report draft of chosen interactions (adding or removing interactions in a draft, or which drafts they have).
 ---
 
 # WIRE Reports
@@ -32,7 +32,7 @@ Never say a report was created or saved. Say the draft is ready to prepare.
 
 ## 5. Engineering report in the chat
 
-Follow [engineering-report.md](references/engineering-report.md): a short summary, one section per finding, then one `json` block in the `wire.engineering-report` schema. Build it from WIRE results already in the conversation, adding only the calls the findings need (usually `wire_find_failures` for the period). Ask before including any prompt text. Say that it lives in the chat; for a frozen report the user can save, offer a WIRE draft.
+Follow [engineering-report.md](references/engineering-report.md): a short summary, one section per finding, then one `json` block in the `wire.engineering-report` schema as the report's last part. Build it from WIRE results already in the conversation, adding only the calls the findings need (usually `wire_find_failures` for the period). Ask before including any prompt text. Say plainly that it lives in the chat and nothing was saved in WIRE; for a frozen report the user can save, offer a WIRE draft.
 
 **Hidden activity:** an interaction the user hid can't go into a draft; WIRE skips it with reason `hidden`. When a result carries `hidden`, draft counts cover visible members only. Say some activity is hidden, without describing it or saying how much, and never suggest restoring it.
 

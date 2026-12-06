@@ -368,6 +368,29 @@ test("WIRE trends split into one series per tool, service or outcome, per day or
     }
 });
 
+test("WIRE's tool results put the chart in the reply, name a donut's Other slice and say what a partial collection check proves", async () => {
+    const { guide } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+    const group = (label, calls) => ({ label, calls, succeeded: calls, failed: 0 });
+    const query = guide("wire_query", {}, { period: { from: "2026-12-01", to: "2026-12-06", timeZone: "UTC" }, groupBy: "tool", totals: { calls: 20 },
+        groups: [group("workiq-retrieve", 13), group("workiq-fetch", 4), group("workiq-search_paths", 2), group("workiq-fetch_blob", 1)], otherGroup: null });
+    assert.match(query.chart, /in your reply to the user.*completion summary or the WIRE panel never replaces it/, "a completion summary is never where the chart goes");
+    assert.match(query.chart, /Mention a chart only when that block is in your reply/);
+    assert.match(query.chart, /slices.*: workiq-retrieve 65% \(13\); workiq-fetch 20% \(4\); workiq-search_paths 10% \(2\); Other 5% \(1\), holding workiq-fetch_blob\./,
+        "the smallest tool goes into Other, counted by the plugin rather than the model");
+    const services = guide("wire_query", {}, { period: { from: "2026-12-01", to: "2026-12-06", timeZone: "UTC" }, groupBy: "workload", totals: { calls: 20 },
+        groups: [group("Search", 13), group("Files", 7)] });
+    assert.doesNotMatch(services.chart, /Pie Chart/, "overlapping groups never become a donut");
+    const weekly = guide("wire_trends", { splitBy: "tool", bucket: "week" }, { period: { from: "2026-11-07", to: "2026-12-06", timeZone: "UTC" }, splitBy: "tool", bucket: "week",
+        countUnit: "Work IQ tool calls", series: [{ label: "workiq-fetch", points: [{ failed: 3 }] }, { label: "workiq-update_entity", points: [{ failed: 0 }] }] });
+    assert.match(weekly.chart, /Keep every series given, including one with 0 in every bucket/);
+    const collection = guide("wire_collection_status", {}, { status: { lastNewDataAt: "2026-12-06T15:41:10Z",
+        lastCheck: { outcome: "partial", coverage: { eligible: 1062, unavailable: 18, limited: 105 } },
+        lastFailure: { code: "COLLECTION_SOURCE_CHANGED", stage: "source-read", nextCompletedAt: "2026-12-06T15:41:11Z" } } });
+    assert.equal(collection.reading.interpretation, "WIRE's last saved check result is partial: of the 1,062 chats it checks, 18 couldn't be read and 105 were only partly read, "
+        + "so activity in them may be missing. Its last failure was COLLECTION_SOURCE_CHANGED (source-read); a check completed after it, which shows collection carried on, "
+        + "not that the check read everything or that nothing was missed.");
+});
+
 test("every plugin skill loads: its frontmatter is plain YAML and its references exist", async () => {
     const root = new URL("../../plugin/skills/", import.meta.url);
     const names = (await readdir(root, { withFileTypes: true })).filter(entry => entry.isDirectory()).map(entry => entry.name);

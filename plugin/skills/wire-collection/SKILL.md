@@ -25,6 +25,8 @@ Whether WIRE has the activity the user expects, and if not, why. WIRE reports it
 
 Give WIRE's own values and its time zone. Say what each state means for the user's question, for example "paused: WIRE isn't checking for new activity until collection is turned back on in WIRE".
 
+**Say only what the status proves.** Open with the result's `reading.interpretation`. When the last check result is `partial`, say so and name what it couldn't read (WIRE's `unavailable` and `limited` counts and reasons). A failure followed by a completed check means collection carried on, not that the check succeeded in full or that nothing was missed. Never say "nothing is lost", "fully up to date" or "resolved" unless WIRE's status says it; say instead what the user can check or do on the Collection status page.
+
 ## 3. What the user can do
 
 You can't start, pause, resume or change collection, sources or settings. Point to WIRE's **Collection status** page (`wireUrl`) and say which control there answers their need. Archived chats are left out unless **Include archived chats** is on in WIRE.
