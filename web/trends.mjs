@@ -1423,6 +1423,8 @@ export const trendsStyles = `
 #trendsView .trends-guide{display:grid;grid-template-columns:minmax(10rem,15rem) minmax(0,1fr);max-width:none;gap:1.5rem}
 .trends-guide nav{display:grid;align-content:start}.trends-guide nav button{justify-content:start;text-align:start}.trends-guide nav [aria-current=page]{background:var(--accent-soft);color:var(--ink)}.trends-guide article{max-width:64ch}
 @container(max-width:48rem){.trends-landing-grid,.trend-pair-grid{grid-template-columns:minmax(0,1fr)}#trendsView .trends-guide{grid-template-columns:minmax(0,1fr)}.trends-guide nav{display:flex;flex-wrap:wrap}.trend-pair-picks label{width:100%}}
+/* Two measures side by side need room for "Response" and its arrow; enlarged text gets one column instead of overflow. */
+@container(max-width:18rem){.trends-discover>.trends-explore{grid-template-columns:minmax(0,1fr)}}
 .trends-landing-head{display:flex;align-items:center;justify-content:space-between;gap:1em;min-height:44px}.trends-landing-head h2,.trends-guide h2{margin:0;font-size:var(--type-section)}
 .trends-landing-head:has(>.trends-head-actions){flex-wrap:wrap;row-gap:var(--space-xs)}
 .trends-landing-head>h2{min-width:0;overflow-wrap:anywhere}
