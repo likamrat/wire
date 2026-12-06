@@ -822,6 +822,8 @@ ${textAction}.quiet:disabled::before {border-color:transparent}
 .card-glance[data-detail-active] .card-glance-row {background:var(--accent-soft)}
 .card-glance-when {display:grid;justify-items:start;gap:2px;min-width:0;padding-block-start:var(--space-sm);color:var(--muted);font:var(--type-small)/1.5 var(--font)}
 .card-glance-when>* {white-space:nowrap}
+.card-glance-when>.request-card-time {white-space:normal}
+.card-glance-when .request-card-moment {white-space:nowrap}
 .card-glance-when .request-card-time {color:var(--ink);font-weight:var(--weight-medium)}
 .card-glance-when :is(.request-card-author,.request-card-source) {display:inline-flex;align-items:flex-start;gap:6px}
 .card-glance-when .request-card-author {color:var(--ink)}

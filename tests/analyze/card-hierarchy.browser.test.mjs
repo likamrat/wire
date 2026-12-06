@@ -243,7 +243,7 @@ test("reader Source keeps recorded, conflicting, missing and tool-only models di
             await expect(fact("Chat")).toContainText("Copilot chat name not recorded");
             await expect(fact("Project")).toHaveText("No project associated");
             await expect(page.locator('[data-reader-section="prompt"] .reader-interaction-time').first()).toHaveText("Request time: Not recorded");
-            await expect(card.locator(".card-glance-when .request-card-time")).toHaveText("Not recorded");
+            await expect(card.locator(".card-glance-when .request-card-time")).toHaveText("Request time: Not recorded");
             await expect(page.locator('[data-tool-call-id="missing-0"] .reader-call-services')).toContainText("Service target not recorded");
             await expect(card).toContainText("No result recorded");
             await expect(page.locator('[data-tool-call-id="missing-0"] .reader-call-duration')).toContainText("Not recorded");

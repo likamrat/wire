@@ -13,6 +13,11 @@ export function createRequestTiming(time, authorship) {
         const earliest = starts.reduce((first, value) => Date.parse(value) < Date.parse(first) ? value : first);
         return { label: "First timed action", value: time.formatMoment(earliest, context) };
     }
+    // Rows and the reader show one time line: a recorded message time stands alone; anything else keeps its qualifier.
+    function caption(scenario, context) {
+        const result = entry(scenario, context);
+        return result.label === "Message recorded" ? result.value : `${result.label}: ${result.value}`;
+    }
     function summary(scenario, context) {
         const result = entry(scenario, context);
         return result.label === "Request time" ? "Request time not recorded" : `${result.label}: ${result.value}`;
@@ -47,5 +52,5 @@ export function createRequestTiming(time, authorship) {
         if (source.status === "partial" || source.status === "truncated") return "Partial text; missing text is not reconstructed";
         return source.status === "full" ? "Complete recorded text" : "Text completeness not verified";
     }
-    return { entry, summary, response, origin, coverage };
+    return { entry, caption, summary, response, origin, coverage };
 }

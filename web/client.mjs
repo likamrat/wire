@@ -6476,7 +6476,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     function hiddenIdentity(scenario) {
         const description = textAccess.describePrompt(scenario.userPrompt);
         const actor = authorship.read(scenario.userPrompt).actor;
-        const moment = requestTiming.entry(scenario, workspaceState.scope.timeContext);
+        const moment = requestTiming.caption(scenario, workspaceState.scope.timeContext);
         const author = el("span", "request-card-author", description.label);
         author.dataset.promptActor = actor; author.prepend(ux.icon("author-" + actor));
         const rows = rowsFor(scenario.scenarioId) ?? fullRowsFor(scenario.scenarioId, "tool") ?? [];
@@ -6489,7 +6489,14 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         }
         const summary = results.summarize(fullRowsFor(scenario.scenarioId, "tool") ?? rows);
         const outcome = summary?.count ? results.toolCardOutcome(summary) : null;
-        return { when: el("span", "request-card-time", moment.value), author, source, badge: outcome ? ux.cardOutcome(outcome) : null };
+        return { when: cardTime(moment), author, source, badge: outcome ? ux.cardOutcome(outcome) : null };
+    }
+    // A qualified time ("First timed action: …") wraps after its label, never inside the date.
+    function cardTime(text) {
+        const node = el("span", "request-card-time"), split = text.indexOf(": ");
+        if (split < 0) node.textContent = text;
+        else node.append(el("span", "", text.slice(0, split + 2)), el("span", "request-card-moment", text.slice(split + 2)));
+        return node;
     }
     // Restore mirrors Hide: the same icon-only utility in the same place at the end of the row.
     function restoreButton(ref, focus) {
@@ -7235,7 +7242,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const description = textAccess.describePrompt(scenario.userPrompt);
         const actor = authorship.read(scenario.userPrompt).actor;
         const authorLabel = description.label;
-        const moment = requestTiming.entry(scenario, workspaceState.scope.timeContext);
+        const moment = requestTiming.caption(scenario, workspaceState.scope.timeContext);
         const openPrompt = text => open(text, "prompt", target, "request-card-open recognition-row");
         const prompt = description.hasText ? textAccess.renderCardPreview(scenario.userPrompt, { openPrompt, home: !reportPicker }) : el("p", "request-card-prompt");
         if (!description.hasText) {
@@ -7296,10 +7303,10 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             const failedFirst = outcome?.key === "failure" && statusTarget;
             // One failed call opens on that call itself; several open the failed-calls view.
             const opener = open("", failedFirst && statusTarget.call !== undefined ? "record" : "activity", failedFirst ? statusTarget : target, "");
-            opener.setAttribute("aria-label", `Open interaction: ${moment.value}, ${shorten(excerpt(scenario), 80)}`
+            opener.setAttribute("aria-label", `Open interaction: ${moment}, ${shorten(excerpt(scenario), 80)}`
                 + (failedFirst ? `. Opens on its ${summary.failure === 1 ? "failed call" : "failed calls"}` : ""));
             row.append(ux.glanceRow({ opener, signal,
-                when: [el("span", "request-card-time", moment.value), author, chatState, source],
+                when: [cardTime(moment), author, chatState, source],
                 prompt: [actor === "unknown" ? senderProblemNote("request-card-origin-reason", scenario.userPrompt, scenario) : null,
                     prompt, ...facts.querySelectorAll(".request-card-availability")],
                 outcome: [badge, ask], tail: [hide] }));
@@ -7312,7 +7319,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         if (!reportPicker && actor === "unknown") context.append(senderProblemNote("request-card-origin-reason", scenario.userPrompt, scenario));
         context.append(prompt, ...facts.childElementCount ? [facts] : [], orientation);
         const identities = activityIdentities(rows, layer, {});
-        const recorded = el("span", "request-card-time", moment.value);
+        const entry = requestTiming.entry(scenario, workspaceState.scope.timeContext), recorded = el("span", "request-card-time", entry.value);
         const lead = [];
         if (origin || sourceIdentity) {
             const value = el("span", "request-card-source");
@@ -7320,7 +7327,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             value.append(el("span", "", origin ? originName(origin) : sourceIdentity.label));
             lead.push(cardIdentity("Source", value));
         }
-        lead.push(cardIdentity(moment.label === "Message recorded" ? "Recorded" : moment.label, recorded));
+        lead.push(cardIdentity(entry.label === "Message recorded" ? "Recorded" : entry.label, recorded));
         identities.prepend(...lead);
         const foot = el("div", "card-reading-actions");
         const exact = (row, layer) => ({ ...target, layer, call: row.id, ...(layer === "reported-api" ? { callRevision: workspaceState.evidence.revision } : {}) });
