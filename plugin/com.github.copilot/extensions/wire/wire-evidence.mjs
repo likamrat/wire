@@ -249,7 +249,7 @@ const RESULT_BUDGET = 14 * 1024, GUIDANCE_ROOM = 4 * 1024;
 
 // Each group's kind of failure as WIRE classified it on the card (for example "delivery": Copilot couldn't deliver the call,
 // so Work IQ never ran it) and one example's evidence link. The meanings of the kinds present are listed once.
-function kindsOf(groups, data, origin) {
+function kindsOf(groups, data, origin, full = 10) {
     const facts = new Map(), cards = new Map();
     for (const scenario of data?.scenarios ?? []) for (const entry of scenario.failureFacts?.failures ?? []) for (const id of entry.toolCallIds ?? []) {
         facts.set(id, entry); cards.set(id, scenario);
@@ -261,9 +261,9 @@ function kindsOf(groups, data, origin) {
         if (entry?.kind && entry.limit) meanings[entry.kind] ??= entry.limit;
         return { ...group, ...(entry?.kind && { kind: entry.kind }), ...(id && { evidenceUrl: evidenceUrl(origin, cards.get(id)) }) };
     });
-    // The largest groups in full; every other group in brief, so no group (or its kind) is ever dropped.
-    const brief = named.slice(10).map(({ tool, operation, kind, count, when }) => ({ tool, ...(operation && { operation }), ...(kind && { kind }), count, ...(when && { when }) }));
-    return { groups: named.slice(0, 10), ...(brief.length && { otherGroups: brief }), ...(Object.keys(meanings).length && { kinds: meanings }) };
+    // The largest groups in full (`full` of them); every other group in brief, so no group (or its kind) is ever dropped.
+    const brief = named.slice(full).map(({ tool, operation, kind, count, when }) => ({ tool, ...(operation && { operation }), ...(kind && { kind }), count, ...(when && { when }) }));
+    return { groups: named.slice(0, full), ...(brief.length && { otherGroups: brief }), ...(Object.keys(meanings).length && { kinds: meanings }) };
 }
 
 function groupFailures(calls, timeZone = "UTC") {
@@ -513,8 +513,9 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 return { failures: shown, omitted: failed.length - shown.length, interactions };
             };
             // Whatever the groups and the guidance around them leave of the budget, at least a little.
-            const grouped = kindsOf(groupFailures(failed, context.timeZone), snapshot.data, snapshot.origin);
-            const room = Math.max(2 * 1024, RESULT_BUDGET - GUIDANCE_ROOM - 2 * JSON.stringify(grouped).length);
+            // With details, fewer groups in full, so the calls have room.
+            const grouped = kindsOf(groupFailures(failed, context.timeZone), snapshot.data, snapshot.origin, details ? 5 : 10);
+            const room = Math.max(1024, RESULT_BUDGET - GUIDANCE_ROOM - 2 * JSON.stringify(grouped).length);
             let detail = null;
             if (details) for (let count = Math.min(Math.max(limit, 1), 100); count >= 1; count--) {
                 detail = detailFor(count);
