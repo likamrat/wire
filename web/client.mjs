@@ -140,6 +140,8 @@ export function createAnalysisSlice(localSearch, projection, typedText = prompt 
                 ...projection.project(rows, { ...options, timeContext: base.timeContext, dateRange: base.dateRange }, snapshot.scenarios),
                 ...(population ? { population: projection.narrowPopulation(base.population, scenarioIds, rows, snapshot.scenarios) } : {}),
                 resultFacet: { ...base.resultFacet, rows: facetRows, totals: projection.summarize(facetRows) },
+                // The server's uncounted total doesn't know this refinement, so don't offer it.
+                uncounted: null,
                 apiCoverage: base.layer === "reported-api"
                     ? projection.apiCoverage(parentCalls, rows) : base.apiCoverage,
                 httpCoverage: base.layer === "http" ? {
@@ -5068,7 +5070,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const unbound = semanticQuery !== null && !semanticBound;
         $("periodResult").hidden = unbound;
         $("periodHint").hidden = unbound;
-        if (unbound) { $("periodCoverage").hidden = true; return renderAnalyzeScope(); }
+        if (unbound) { $("periodCoverage").hidden = $("periodUncounted").hidden = true; return renderAnalyzeScope(); }
         const rows = selectionRows();
         const model = acceptedAnalyzePeriod();
         setText(homeCount, count(rows.length));
@@ -5084,10 +5086,20 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         analyzeControls.scopeCaption($("periodHint"), { text: hint,
             parts: !workspaceState.stale && model.requests ? model.countParts : [hint] });
         $("periodHint").hidden = !rows.length && !workspaceState.stale;
+        renderUncounted();
         setText($("periodCoverageText"), model.warning);
         $("periodCoverage").hidden = !model.warning;
         $("periodHistoryLink").hidden = !model.historyLink;
         return renderAnalyzeScope(model);
+    }
+    // Current activity leaves out chats WIRE no longer collects; say so with the live count, rather than differing from Trends silently.
+    function renderUncounted() {
+        const host = $("periodUncounted"), missing = !workspaceState.stale && workspaceState.analytics?.uncounted;
+        host.hidden = !missing;
+        if (!missing) { host.replaceChildren(); return; }
+        const { count: calls, interactions } = missing;
+        host.replaceChildren(`Not counted: ${count(calls)} ${results.unit(workspaceState.scope.layer, calls)} in ${count(interactions)} ${interactions === 1 ? "interaction" : "interactions"} from chats WIRE no longer collects. `,
+            link("Show them", "analyze", { scope: "all", page: undefined }, "text-link"));
     }
     function acceptedAnalyzePeriod() {
         if (!workspaceState.evidence || !workspaceState.scope || !workspaceState.analytics || !workspaceState.acceptedRoute) return null;

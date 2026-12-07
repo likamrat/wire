@@ -122,6 +122,8 @@ export const analyzeLayoutStyles = `
 #analyzePopulation .fresh-help-body>p {max-width:80ch}
 #analyzePopulation #collectionNotice {margin:0;padding:0;gap:4px 12px;background:none;border:0}
 #analyzePopulation #collectionNotice:not([data-severity=error]) p {font-size:var(--type-small)}
+/* Reads like the collection notice above it: what Current activity leaves out, and a way to include it. */
+#workspace #periodUncounted {margin:0 0 16px;font-size:var(--type-small);line-height:1.5;color:var(--muted)}
 #homeView {container:analyze-view / inline-size}
 .analyze-dashboard {min-width:0}
 .analyze-dashboard,#frontendBreakdowns {--widget-heading-inset:16px;--day-label-gap:var(--space-md)}

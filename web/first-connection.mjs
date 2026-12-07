@@ -32,7 +32,7 @@ export const firstConnectionStyles = `
 #firstConnectionProgress {margin-block:0 20px}
 #workspace[data-first-connection]>.page-heading {margin-bottom:24px}
 #workspace[data-first-connection]>.page-heading>div:first-child {position:static!important;width:auto;height:auto;overflow:visible;clip-path:none;white-space:normal}
-#workspace[data-first-connection] :is(#homeView,#activityView,#analyzeTools,#analyzeToolbar,#analyzePopulation,#appliedFilters,#filterChips,#filters,#periodResult,#periodHint,#periodCoverage,#coverage,#coverageNotice,#collectionNotice,#pagePrimaryActions,#viewingContext,#serviceEvidenceSummary,#serviceFocus,#sessionAnalysis) {display:none!important}
+#workspace[data-first-connection] :is(#homeView,#activityView,#analyzeTools,#analyzeToolbar,#analyzePopulation,#appliedFilters,#filterChips,#filters,#periodResult,#periodHint,#periodUncounted,#periodCoverage,#coverage,#coverageNotice,#collectionNotice,#pagePrimaryActions,#viewingContext,#serviceEvidenceSummary,#serviceFocus,#sessionAnalysis) {display:none!important}
 @media(max-width:600px) {
  .first-connection {padding:24px 20px}
  .first-connection-welcome {padding:20px}

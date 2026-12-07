@@ -52,6 +52,27 @@ async function setup(t) {
     return { page, context, runtime, source, posts };
 }
 
+test("Analyze says how many calls from chats WIRE no longer collects it isn't counting, and shows them on request", async t => {
+    const { page, context, source, runtime } = await setup(t);
+    const roster = [
+        { sessionId: "session-a", name: "Moments access recovery", eligible: true, scanned: true },
+        // Copilot no longer links this chat to a workspace, so WIRE stopped collecting it; its activity is kept.
+        { sessionId: "session-b", name: "Moments access recovery", eligible: false, disposition: "unmapped-workspace-session", scanned: true },
+    ];
+    await replaceEvidence(context, () => ({ records: source, importCoverage: { dynamic: {}, counts: {}, roster } }));
+    await page.goto(runtime.url); await ready(page);
+    const note = page.locator("#periodUncounted");
+    await expect(page.locator("#activityCount")).toHaveText("19");
+    await expect(note).toHaveText("Not counted: 1 Work IQ tool call in 1 interaction from chats WIRE no longer collects. Show them");
+    await note.getByRole("link", { name: "Show them", exact: true }).click(); await ready(page);
+    // Both collections add exactly the calls the note named; the early-WIRE copy of a counted call adds none.
+    await expect(page.locator("#activityCount")).toHaveText("20");
+    await expect(note).toBeHidden();
+    await page.goBack(); await ready(page);
+    await expect(page.locator("#activityCount")).toHaveText("19");
+    await expect(note).toBeVisible();
+});
+
 test("same-name chats stay separate through an exact failure filter, mixed reader and Back", async t => {
     const { page, posts } = await setup(t);
     await selectActivityOption(page, "chatFilter", "session-a"); await ready(page);

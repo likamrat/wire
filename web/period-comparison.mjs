@@ -1550,7 +1550,7 @@ export function mountPeriodComparison({ root, setup = root, toggle, api, time, s
 
 export const periodComparisonStyles = `
 .period-comparing #homeView,.period-comparing #activityView,
-.period-comparing :is(#periodResult,#periodHint,#periodCoverage),
+.period-comparing :is(#periodResult,#periodHint,#periodUncounted,#periodCoverage),
 .period-comparing #viewingContext,.period-comparing #serviceEvidenceSummary,.period-comparing #sessionAnalysis,
 .period-comparing #createSessionReport,.period-comparing #reportSelectionBar,
 .period-comparing #filters .filter-field:has(#dateFilter),
