@@ -395,7 +395,8 @@ const guides = {
             `${result.charts?.length ? "It opens with charts of the problem kinds and the cases by severity, then the patterns the cases rest on. " : ""}Every case is a suggestion. `
                 + "Nothing was saved in WIRE: its own records weren't changed."].join("\n");
         return { answerBlock, mustContain: [result.file, "Nothing was saved in WIRE"],
-            answer: "Required: write the reply yourself: the full path (`file`), what the file opens with, that every case is a suggestion, and that nothing was saved in WIRE (its own records weren't changed); add only what the user asked beyond it." };
+            answer: "Required: write the reply yourself: the full path (`file`), what the file opens with, that every case is a suggestion, and that nothing was saved in WIRE (its own records weren't changed); add only what the user asked beyond it. "
+                + "Wherever the reply shows the cases (a list or a json block), each case's patternIds are exactly its `casePatterns` entry, as saved: never pair a case with a pattern by its evidence link, since cases from different patterns can share an interaction." };
     },
 };
 

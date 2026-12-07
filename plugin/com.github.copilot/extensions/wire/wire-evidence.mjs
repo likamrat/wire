@@ -923,6 +923,8 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             }
             for (const chart of written.filter(chart => !chart.line)) await writeFile(chart.full, svgBars(chart));
             return { saved: true, file, charts: written.filter(chart => !chart.line).map(chart => chart.full), cases: document.cases.length, savedInWire: false,
+                // Each saved case with its own patterns, so a reply that shows the cases pairs them as saved, not by a shared evidence link.
+                casePatterns: document.cases.map(item => ({ id: item.id, title: item.title, patternIds: item.evidence?.patternIds ?? [] })),
                 note: "Give the full file path, say it opens with charts of problem kinds, cases by severity and the patterns the cases rest on, say every case is suggested, and say nothing was saved in WIRE." };
         },
         async promptText({ interactionId }) {

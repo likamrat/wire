@@ -11,6 +11,19 @@ const LINK = /\[[^\]]+\]\((https?:[^)\s]+)\)/g;
 const POINTER = /\babove\b|\bearlier\b|\bin (the|my|this) (reply|answer|message|response)\b|\b(see|in) (the|my) (reply|answer)\b|\b(provided|given|shown|listed|included) in (the )?chat\b/i;
 // A sentence about the work rather than its finding ("Completed the analysis.", "I searched WIRE…").
 const PROCESS = /^\s*(I\b|I'|Completed|Delivered|Answered|Provided|Searched|Finished|Done|Here)/i;
+// A correction the model makes to its own reply ("C3 comes from P7, not P1") is the summary's most important line: never dropped.
+const CORRECTION = /\b(correction|corrected|should (be|read|say)|instead of|mislabel\w*|mistake|typo|wrong(ly)?)\b|,\s*not\s+[^,.;!?]+[.!?]?\s*$/i;
+// A sentence carrying WIRE's figure (percentage first, count in parentheses) is a finding, even when it opens with "I".
+const FIGURE = /\d+(\.\d+)?% \(\d/;
+// Sentences a summary keeps: a dropped sentence takes any next one that only refers back to it ("The file already has this right.").
+const keepSentences = (sentences, drop) => {
+    let dropped = false;
+    return sentences.filter(sentence => {
+        const out = CORRECTION.test(sentence) ? false : drop(sentence) && !FIGURE.test(sentence) ? true : dropped && /\b(it|this|that|these|those|they|them)\b/i.test(sentence);
+        dropped = out;
+        return !out;
+    });
+};
 // WIRE's evidence links: a retyped one with a dropped character is dead, so every one in the reply must match a tool result's.
 // Hidden guidance after a WIRE result that hands over an answer: some models write the whole answer into task_complete and no reply.
 // A refusal would show as a failed step, so this is the only nudge; the summary still carries the answer if it's ignored.
@@ -238,13 +251,13 @@ export function createCompletionGuard() {
                 fixes.length && fixes.map(url => `- Evidence link: [Open in WIRE](${url})`).join("\n"), ...evalParts].filter(Boolean);
             // A summary that narrates the agent's own work ("; I verified four requests") keeps only its finding.
             const told = summary.replace(/;\s+(?:I|I've|I'm|we)\b[^.;!?\n]*/gi, "").split("\n")
-                .map(line => line.split(/(?<=[.!?])\s+/).filter(sentence => !PROCESS.test(sentence)).join(" ")).join("\n").trim().replace(/[;,]$/, ".");
+                .map(line => keepSentences(line.split(/(?<=[.!?])\s+/), sentence => PROCESS.test(sentence)).join(" ")).join("\n").trim().replace(/[;,]$/, ".");
             const narrated = !pointer && told !== summary.trim() && told.length >= 20 && /\d/.test(told);
             const reworded = voice(summary.trim()) !== summary.trim();
             if (!extra.length && !pointer && !narrated && !reworded) return undefined;
             const drawnTitle = [...replies.matchAll(/```chart\n[\s\S]*?\n```/g)].map(match => title(match[0])).filter(Boolean).pop();
             // A pointer sentence is dropped and the summary's own finding kept; with nothing left, WIRE's chart title or the reply's finding.
-            const kept = summary.split(/(?<=[.!?])\s+/).filter(sentence => !POINTER.test(sentence) && !PROCESS.test(sentence)).join(" ").trim();
+            const kept = keepSentences(summary.split(/(?<=[.!?])\s+/), sentence => POINTER.test(sentence) || PROCESS.test(sentence)).join(" ").trim();
             // An eval answer falls back on its overall line (or, for an author question, the author line), which names the figures asked about.
             const fallback = byAuthor ?? evals?.overall ?? drawnTitle ?? hint.title ?? finding(replies) ?? hint.reading ?? "";
             // What's left is the takeaway when it states a finding; a bare caveat ("Nothing was saved.") follows WIRE's finding instead.

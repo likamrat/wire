@@ -746,6 +746,18 @@ test("an eval answer is never refused: WIRE's own parts join the closing summary
     drill.assistantMessage("Work IQ tool calls with a problem: 12.6% (22 of 174 Work IQ tool calls). Would you like me to save the eval cases to a file?");
     assert.equal(finish(drill, "WIRE recorded a follow-up after 81.8% (9 of 11 interactions) with a problem; I verified four requests and proposed four eval cases.")?.modifiedArgs?.summary,
         "WIRE recorded a follow-up after 81.8% (9 of 11 interactions) with a problem.");
+    // A summary that corrects the reply keeps the correction, and a sentence that refers back to it stays with it; a
+    // first-person sentence with WIRE's figure is a finding, not narration. WIRE's overall line never takes their place.
+    const corrected = createCompletionGuard();
+    corrected.userMessage({ content: "Make eval cases from my failed calls and save them to a file." });
+    corrected.toolResult(JSON.stringify({ responseType: "value", evalAnswer: true, overall: "Work IQ tool calls with a problem: 46.2% (6 of 13 workiq-ask calls).", mustContain: ["46.2% (6 of 13 workiq-ask calls)"] }), "wire_eval_patterns");
+    corrected.toolResult(JSON.stringify({ responseType: "value", saved: true, file: "C:\\x\\cases.md" }), "wire_save_eval_cases");
+    corrected.assistantMessage("Work IQ tool calls with a problem: 46.2% (6 of 13 workiq-ask calls).\n\nSaved to C:\\x\\cases.md. Nothing was saved in WIRE.");
+    const fix = "I saved 3 suggested eval cases to C:\\x\\cases.md, and the strongest covers timeouts, 23.1% (3 of 13 workiq-ask calls). "
+        + "One correction to the JSON in my reply: case C3 comes from pattern P7, not P1. The saved file already has this right.";
+    assert.equal(finish(corrected, fix), undefined, "the model's own correction and its finding stay as written");
+    const pointed = finish(corrected, "Everything is in my reply above. That covers it. Timeouts led the problems.")?.modifiedArgs?.summary;
+    assert.doesNotMatch(pointed, /That covers it/, "a sentence that only refers back to a dropped one goes with it");
     // A pattern without dates of its own (as WIRE sends many) asks about the period, never "on undefined"; a failure group
     // without a latest time does the same.
     const undated = guide("wire_eval_patterns", { days: 90 }, { period: { from: "2026-09-09", to: "2026-12-07", timeZone: "America/Los_Angeles" }, calls: 27, overall: "x",
@@ -1670,6 +1682,8 @@ test("suggested eval cases save only after the user agrees, take WIRE's facts fr
         assert.doesNotMatch(markdown, /quarterly planning|summarize every message/, "but never the prompt excerpt, in a file meant for others");
         assert.ok(markdown.includes(`${wire.origin}/request?record=${BOOKMARK}`));
         const json = JSON.parse(/```json\n([\s\S]*)\n```/.exec(markdown)[1]);
+        assert.deepEqual(saved.casePatterns, json.cases.map(item => ({ id: item.id, title: item.title, patternIds: item.evidence.patternIds })),
+            "the save result pairs each case with its patterns as saved, so the reply never pairs them by a shared evidence link");
         assert.deepEqual(json.cases[0].evidence.patterns[0].service, null, "no invented service");
         assert.deepEqual(json.cases[0].observedFailure, { recorded: [wire.TIMEOUT], derived: { summary: "Timed out after about 90 seconds.",
             note: "Written by the agent from WIRE's evidence; only recorded holds WIRE's own words." } }, "the agent's words are marked derived");
