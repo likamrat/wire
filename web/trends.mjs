@@ -939,15 +939,22 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
         card.indexScope.textContent = captions.join(" · ");
         card.indexScope.hidden = allCharts || collapsed || !captions.length;
         paintPoint(card);
-        if (section === "charts" && !pairActive && !panel.hidden && !collapsed && !unavailable) {
-            const encoding = JSON.stringify([mode, card.type, [...hidden].sort(), allCharts, family === id]);
+        return section === "charts" && !pairActive && !panel.hidden && !collapsed && !unavailable
+            ? { card, source, encoding: JSON.stringify([mode, card.type, [...hidden].sort(), allCharts, family === id]) } : null;
+    }
+    // Every card's text is written before any chart size is read, so a repaint lays the page out once rather than once per chart.
+    function drawCards(draws) {
+        const sizes = draws.map(({ card }) => [card.plot.clientWidth, card.plot.clientHeight]);
+        for (const [index, { card, source, encoding }] of draws.entries()) {
+            let [width, height] = sizes[index];
             if (source !== card.drawing?.source || encoding !== card.drawing.encoding) {
-                card.chart.render(source, id, mode, hidden, card.selection, card.type, !allCharts);
+                card.chart.render(source, card.id, card.mode, card.hidden, card.selection, card.type, !allCharts);
                 card.drawing = { source, encoding };
-            } else if (card.width !== card.plot.clientWidth || card.height !== card.plot.clientHeight) {
-                card.chart.resize({ width: card.plot.clientWidth, height: card.plot.clientHeight });
+                [width, height] = [card.plot.clientWidth, card.plot.clientHeight];
+            } else if (card.width !== width || card.height !== height) {
+                card.chart.resize({ width, height });
             }
-            card.width = Math.round(card.plot.clientWidth); card.height = Math.round(card.plot.clientHeight);
+            card.width = Math.round(width); card.height = Math.round(height);
         }
     }
     function paintStable(card) {
@@ -1268,7 +1275,7 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
             const panel = cards.get(id).panel;
             if (overview.children[i] !== panel) overview.insertBefore(panel, overview.children[i]);
         }
-        for (const card of cards.values()) paintCard(card, dateRange);
+        drawCards([...cards.values()].map(card => paintCard(card, dateRange)).filter(Boolean));
         const feedbackHost = section === "overview" ? landing : inPair ? pairHost : cards.get(family ?? (allCharts ? order[0] : activeMeasure)).panel;
         if (feedback.parentElement !== feedbackHost) feedbackHost.append(feedback);
         if (section === "overview") {
