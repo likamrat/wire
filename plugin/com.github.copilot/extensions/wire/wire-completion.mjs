@@ -15,9 +15,9 @@ const PROCESS = /^\s*(I\b|I'|Completed|Delivered|Answered|Provided|Searched|Fini
 // A refusal would show as a failed step, so this is the only nudge; the summary still carries the answer if it's ignored.
 export const POST_FIRST = "Your next step is an ordinary message to the user with the whole answer, starting with this result's block as written. "
     + "Don't call task_complete until that message is posted, then give task_complete one sentence: the main finding. An answer written only into task_complete isn't a reply.";
-// Hidden context on the user's own turn in a WIRE conversation (the WIRE agent selected, or WIRE already used in this chat). Some
-// models weigh guidance inside a tool result, or a refused step, as untrusted and answer a simple question in one sentence; the
-// user's turn is where they take the shape of the answer from. Generic: it names the result fields, never a question.
+// Hidden context on the user's own turn in a WIRE conversation (the WIRE agent selected, or WIRE already used in this chat). The
+// extension starts on its first tool request (extension.json), so this reaches later turns only; the first question relies on the
+// same rules at the top of the WIRE agent's own instructions (wire.agent.md). Generic: it names the result fields, never a question.
 export const ANSWER_IN_REPLY = "About answers from WIRE's tools in this chat: when a WIRE result hands you a ready block (answerBlock, listBlock, chartBlock or shareBlock), "
     + "your reply message to the user contains that block as written, with its links and recorded text, plus anything else they asked; a sentence that sums the block up isn't the answer, "
     + "however short the question. A yes-or-no question's reply starts with the block's Yes or No, and every link the block has stays a link in the reply. "
