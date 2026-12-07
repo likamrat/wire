@@ -12,7 +12,7 @@ a skill by name, or let it select one that matches the task.
 | Which interactions a draft or report includes, what Save writes, or how a frozen file reopens | [wire-report-integrity](wire-report-integrity/SKILL.md) |
 | What happened to an interrupted operation, or whether missing retained activity can be restored | [wire-safe-recovery](wire-safe-recovery/SKILL.md) |
 | How approved source events reach the store, including after a restart or account change | [wire-source-integration](wire-source-integration/SKILL.md) |
-| How a control reads, moves or returns focus in the rendered application | [wire-ux-finish](wire-ux-finish/SKILL.md) |
+| How a control reads, moves or returns focus in the rendered application, or how a document diagram or guide reads | [wire-ux-finish](wire-ux-finish/SKILL.md) |
 
 If a personal copy differs, use the skill in this checkout and the contracts
 it links to for the revision you're changing. Skills do not grant permission

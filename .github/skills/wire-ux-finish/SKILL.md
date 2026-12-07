@@ -1,6 +1,6 @@
 ---
 name: wire-ux-finish
-description: Reviews WIRE screens through the user's actual journey. Use for control layout, wording, repeated design feedback, hover, motion, focus or return-position changes.
+description: Reviews WIRE screens and documentation visuals through the reader's actual journey. Use for control layout, wording, repeated design feedback, hover, motion, focus or return-position changes, and for document diagrams, guide structure and contents lists.
 license: MIT
 ---
 
@@ -95,7 +95,29 @@ controls. Follow one visible summary or chart value to its exact authorized
 evidence and back when that is part of the task. Changing what is visible must
 remain distinguishable from changing the measured population.
 
-## 4. Finish honestly
+## 4. Documentation visuals
+
+Diagrams and guides follow the same finish standard as screens. Change the
+generator, then inspect the result at reading size in Light, Dark and phone
+width, as GitHub and WIRE's Documentation view show it.
+
+- One style, type scale, icon set and arrow for every document diagram. A
+  change to one diagram's shared element applies to all of them.
+- Boxes in one column share an icon start and a text start. Side-by-side outer
+  boxes share their bottom edge; stacked boxes share their side edges. A
+  full-width band spans exactly from the leftmost box edge to the rightmost.
+- Name a component the same way in every diagram and in the text around it.
+- Contents lists name the top-level sections only, one per line, in page order.
+- Guides explain what the reader does. Keep build steps, generator notes and
+  version or test-run detail out of reader-facing guides; put contributor
+  detail in the contributor references.
+- After a structural change, open the guides in WIRE's Documentation view and
+  check that links reach their sections and images load.
+
+**Ready:** every diagram reads as one family at a glance, with no element a
+few pixels off its neighbors.
+
+## 5. Finish honestly
 
 The worker self-reviews; an active coordinator inspects the combined experience
 before presenting a combined build. Reuse candidate-matched proof and existing
