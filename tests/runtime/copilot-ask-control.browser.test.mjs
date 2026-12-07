@@ -89,7 +89,7 @@ test("inside Copilot, one control on each row and the reader heading asks about 
     await expect(ask).toHaveText("Sent to your chat");
     await expect(ask).toBeFocused();
     assert.equal(asked.length, 1);
-    assert.match(asked[0].record, /^interaction-bookmark-v1-[0-9a-f]{32}$/);
+    assert.match(asked[0].record, /^interaction-bookmark-v2-[0-9a-f]{32}$/);
     assert.deepEqual(asked[0].calls.map(call => [call.number, call.tool, call.toolCallId]),
         [[1, "workiq-retrieve", "slow-search"], [2, "workiq-ask", "slow-ask"], [3, "workiq-fetch", "proxy"]]);
     assert.doesNotMatch(JSON.stringify(asked), /invented core identity|took too long/i, "only references leave WIRE");
@@ -184,7 +184,7 @@ test("the WIRE panel tells the agent which cards are on screen and which one the
     const card = wire.locator("#activityList article").filter({ hasText: "Find the invented core identity link." });
     await expect(card).toBeVisible();
     const record = await card.getAttribute("data-interaction-record");
-    assert.match(record, /^interaction-bookmark-v1-[0-9a-f]{32}$/);
+    assert.match(record, /^interaction-bookmark-v2-[0-9a-f]{32}$/);
     // Analyze opens on its charts with the cards below them: before any scroll, the agent already knows the page's cards.
     await expect.poll(() => views.at(-1)?.[2]?.listed?.includes(record)).toBe(true);
     assert.deepEqual(views.at(-1)[2].cards, [], "the panel opens above the cards");

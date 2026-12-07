@@ -2,7 +2,7 @@
 // says so with a message from its own loopback origin; browser WIRE never receives one,
 // so Copilot-only actions stay hidden there. WIRE sends only references the plugin
 // can re-read from WIRE itself: no prompt text and no recorded results.
-const BOOKMARK = /^interaction-bookmark-v1-[0-9a-f]{32}$/;
+const BOOKMARK = /^interaction-bookmark-v2-[0-9a-f]{32}$/;
 // WIRE's hidden-card storage (web/card-visibility.mjs): `${HIDDEN_PREFIX}<owner>.<ref>`.
 const HIDDEN_PREFIX = "wire.hidden-card.v1.";
 const HIDDEN_REF = /^card-[a-f0-9]{32}$/;

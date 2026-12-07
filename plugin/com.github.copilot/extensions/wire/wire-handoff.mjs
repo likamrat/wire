@@ -1,6 +1,7 @@
 // Hands the problems the user picked in the WIRE panel to the WIRE agent in their
 // current conversation. Only references travel: the agent re-reads the evidence from WIRE.
-const BOOKMARK = /^interaction-bookmark-v1-[0-9a-f]{32}$/;
+// v2 links survive WIRE restarts; a v1 link from an earlier WIRE still opens WIRE, which explains it.
+const BOOKMARK = /^interaction-bookmark-v[12]-[0-9a-f]{32}$/;
 const ID = /^[A-Za-z0-9._:-]{1,300}$/;
 const TOOL = /^[A-Za-z0-9_.:-]{1,100}$/;
 

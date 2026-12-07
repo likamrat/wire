@@ -404,7 +404,7 @@ for (const frontend of ["react", "bundled"]) test(`one interaction checks its ap
         await expect(page.locator("#usageCountTitle")).toHaveText("Result not yet confirmed");
         const retainedReceipt = await page.evaluate(() => JSON.parse(sessionStorage.getItem("workiq-evidence.chat-log-count-operation")));
         assert.deepEqual(Object.keys(retainedReceipt).sort(), ["bookmark", "operationId", "receiptToken"]);
-        assert.match(retainedReceipt.bookmark, /^interaction-bookmark-v1-[0-9a-f]{32}$/);
+        assert.match(retainedReceipt.bookmark, /^interaction-bookmark-v2-[0-9a-f]{32}$/);
         await page.unroute(confirmPath);
         await page.goto(runtime.url); await ready(page);
         const reopened = await open(text);

@@ -1,7 +1,8 @@
 // WIRE page addresses the agent can open, built from the same filters it queried.
 // Only known pages and parameters are produced; WIRE re-validates every address it loads.
 export const TREND_MEASURES = ["rhythm", "problems", "tools", "services", "timing", "authors", "prompt-size", "models", "usage"];
-const BOOKMARK = /^interaction-bookmark-v1-[0-9a-f]{32}$/;
+// v2 links survive WIRE restarts; a v1 link from an earlier WIRE still opens WIRE, which explains it.
+const BOOKMARK = /^interaction-bookmark-v[12]-[0-9a-f]{32}$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const PAGES = new Set(["analyze", "trends", "compare", "reports", "request", "collection-status"]);
 const PARAMS = new Set(["layer", "bucket", "from", "to", "source", "origins", "chatStates", "tool", "service", "services", "result",

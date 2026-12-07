@@ -266,3 +266,62 @@ test("an open page keeps its activity while another client reads a store with ma
     assert.equal(await page.evaluate(() => window.blanked), 0, "The open page dropped to 'Checking WIRE access' while another client read.");
     await expect(page.locator("#activityList .card-glance-open").first()).toBeVisible();
 });
+
+test("an interaction link opens its card after a real restart, but not after a new sign-in, in another store, or from before the update", { timeout: 60000 }, async t => {
+    const cleanup = [], errors = [];
+    let access, runtime, browser;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        await browser?.close(); await runtime?.close(); await access?.close();
+        for (const work of cleanup) await work();
+        assert.deepEqual(errors, []);
+    });
+    const restart = async context => {
+        await runtime?.close(); await access?.close();
+        access = await createCopilotRuntimeAccess(context);
+        runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false }, access });
+        return new URL(runtime.url).origin;
+    };
+    const { context } = await privateFixture({ after: work => cleanup.push(work) });
+    let origin = await restart(context);
+    browser = await chromium.launch();
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" });
+    page.on("pageerror", error => errors.push(error.message));
+    const reader = page.locator("#requestContent");
+    const open = async address => { await page.goto(origin + address); await expect(reader).not.toBeEmpty(); };
+    const gate = async label => {
+        if (await page.locator("#wireAccountTrigger").getAttribute("aria-expanded") !== "true") await page.locator("#wireAccountTrigger").click();
+        await expect(page.locator("#wireAccountGate")).toHaveText(label);
+        await page.locator("#wireAccountGate").click();
+    };
+    await page.goto(origin + "/");
+    const card = page.locator('.card-glance-open[href*="record="]').first();
+    const href = new URL(await card.getAttribute("href"), origin), link = href.pathname + href.search;
+    assert.match(href.searchParams.get("record"), /^interaction-bookmark-v2-[0-9a-f]{32}$/);
+    await open(link);
+    await expect(reader).toContainText("SYNTHETIC_PRIVATE_PROMPT");
+
+    // A restart starts a new access generation, which v1 links were bound to.
+    origin = await restart(context);
+    await open(link);
+    await expect(reader).toContainText("SYNTHETIC_PRIVATE_PROMPT");
+
+    await open("/request?record=interaction-bookmark-v1-" + "0".repeat(32));
+    await expect(reader).toContainText("This link was made before a WIRE update");
+    await expect(reader).not.toContainText("SYNTHETIC_PRIVATE_PROMPT");
+
+    await page.goto(origin + "/");
+    await gate("Sign out of this instance");
+    await expect(page.locator("#message")).toContainText("signed out");
+    await gate("Sign in to WIRE");
+    await expect(page.locator(".card-glance-open").first()).toBeVisible();
+    await open(link);
+    await expect(reader).toContainText("This interaction is unavailable");
+    await expect(reader).not.toContainText("SYNTHETIC_PRIVATE_PROMPT");
+
+    const other = await privateFixture({ after: work => cleanup.push(work) });
+    origin = await restart(other.context);
+    await open(link);
+    await expect(reader).toContainText("This interaction is unavailable");
+    await expect(reader).not.toContainText("SYNTHETIC_PRIVATE_PROMPT");
+});

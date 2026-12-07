@@ -2814,7 +2814,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             const index = bookmarkIndex(snapshot);
             const ref = next.bookmark ?? index?.byId.get(next.request);
             if (next.bookmark !== undefined || paths.validBookmark(ref) && index.byRef.get(ref) === next.request) {
-                bookmark = paths.validBookmark(ref) ? ref : "unavailable";
+                bookmark = paths.validBookmark(ref) || paths.legacyBookmark(ref) ? ref : "unavailable";
                 params.set("record", bookmark);
                 delete privateFields.request;
             }
@@ -6564,7 +6564,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const statusTarget = countedCallTarget(rows, target, outcome?.key);
         const row = viewKey(el("article", "request-row activity-card read-in-place"), "request:" + scenario.scenarioId);
         // Lets the Copilot panel tell the WIRE agent which cards are on screen, by reference only.
-        if (/^interaction-bookmark-v1-[0-9a-f]{32}$/.test(scenario.interactionBookmark ?? "")) row.dataset.interactionRecord = scenario.interactionBookmark;
+        if (paths.validBookmark(scenario.interactionBookmark)) row.dataset.interactionRecord = scenario.interactionBookmark;
         const events = new AbortController();
         const signal = eventSignal ? AbortSignal.any([events.signal, eventSignal]) : events.signal;
         function open(label, focus, exact = target, cls = "card-evidence-link") {
@@ -6923,7 +6923,9 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         renderReportInspectionReturn();
         body.replaceChildren();
         if (workspaceState.route.bookmark && !workspaceState.route.request) {
-            body.append(empty("This interaction is unavailable", "Open a current interaction from Analyze."));
+            body.append(paths.legacyBookmark(workspaceState.route.bookmark)
+                ? empty("This link was made before a WIRE update", "Links from earlier versions stopped working when WIRE restarted. Open the interaction from Analyze; links WIRE makes now keep working after restarts and updates.")
+                : empty("This interaction is unavailable", "It may have been deleted, or the link was made in another WIRE store or before you signed in again. Open a current interaction from Analyze."));
             $("contextSidebarFooter").replaceChildren();
             return;
         }

@@ -191,7 +191,7 @@ test("a WIRE already on the port, started any way, is waited for and never start
     }
     assert.equal(await portListening(port), false);
 });
-const BOOKMARK = "interaction-bookmark-v1-0123456789abcdef0123456789abcdef";
+const BOOKMARK = "interaction-bookmark-v2-0123456789abcdef0123456789abcdef";
 const CAPABILITY = "a".repeat(64);
 const failedCall = (id, call, startedAt, message) => ({
     row: { scenarioId: id, sourceSessionId: `chat-${id}`, toolCallId: call, startedAt, tool: "workiq-fetch", endpoint: { path: "/shares/{id}/driveItem", queryShape: [] },

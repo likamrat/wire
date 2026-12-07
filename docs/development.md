@@ -881,13 +881,20 @@ a modified-click handoff live only in the authorized page; copying the marker
 can't recover them. An ordinary saved report link names the saved bundle, not
 permission to read it.
 
-An ordinary retained interaction may use `/request?record=…`. Its locator is a
-purpose-separated HMAC using the store's existing pseudonym key, access
-generation, source binding, deletion epoch and exact record identity.
+An ordinary retained interaction may use `/request?record=…`. Its locator
+(`interaction-bookmark-v2-…`) is a purpose-separated HMAC using the store's
+existing pseudonym key, the WIRE sign-in that read it, source binding, deletion
+epoch and exact record identity. The sign-in part is the last completed WIRE
+sign-in's operation ID, which survives restarts and updates. So a link keeps
+opening the same card for the same signed-in user on the same store, and stops
+after any deletion, a new sign-in or in another store.
 
 - Resolve it only in the currently admitted snapshot, with no lookup API,
   separate registry or write.
 - A missing or ambiguous match is unavailable.
+- An `interaction-bookmark-v1-…` link came from WIRE before v0.2.13 and was bound
+  to the access generation, which every start advanced. It never resolves; the
+  page says it was made before an update and to open the card from Analyze.
 - Search-owned reads, exact calls and other private scopes don't become ordinary
   bookmarks.
 
