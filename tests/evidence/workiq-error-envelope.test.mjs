@@ -527,7 +527,20 @@ test("a 502 or 503 quoted in the error is a service the call couldn't reach, eve
         messageStatus: "text-excluded", messageSignal: null, diagnostic: { version: 1, source: "completion-error", status: "recorded", code: "failure", message } } });
     const gateway = results.failureGuide(failed("MCP server 'workiq': MCP request failed: Transport send error: Transport [x] error: unexpected server response: "
         + "HTTP 503 Service Unavailable: upstream connect error or disconnect/reset before headers. reset reason: connection timeout"));
-    assert.deepEqual([gateway.kind, gateway.title], ["unavailable", "Service unreachable"]);
+    assert.deepEqual([gateway.kind, gateway.title], ["unavailable", "Service unavailable (HTTP 503)"]);
+    assert.match(gateway.why, /^Copilot reported “MCP request failed: .*HTTP 503 Service Unavailable.*”\.? Work IQ’s service was unavailable \(HTTP 503\) when the call ran/);
+    const downstream = { ...failed("Schema fetch failed with status 503."), tool: "workiq-get_schema" };
+    downstream.failureEvidence.diagnostic = { version: 1, source: "workiq-error-json", status: "recorded", message: "Schema fetch failed with status 503." };
+    const schema = results.failureGuide(downstream);
+    assert.deepEqual([schema.kind, schema.title, schema.meaning], ["unavailable", "Service unavailable (HTTP 503)",
+        "A service Work IQ relies on was unavailable (HTTP 503) when the call ran."]);
     assert.equal(results.failureGuide(failed("MCP error 1004: Work IQ took too long to respond")).kind, "timeout");
     assert.equal(results.failureGuide(failed("unexpected server response: HTTP 504 Gateway Timeout")).kind, "timeout");
+});
+
+test("Call details show Work IQ's request ID for any failure that kept one", () => {
+    const results = createRecordedResults({ screen: true });
+    const id = "bcf59f45-cdb9-4b6e-beaf-c683abd022da";
+    assert.deepEqual(results.diagnosticDetails({ version: 1, source: "workiq-error-json", status: "recorded", message: "Not found", requestId: id })
+        .find(([label]) => label === "Work IQ request ID"), ["Work IQ request ID", id]);
 });

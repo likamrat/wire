@@ -50,9 +50,12 @@ test("timeout interpretation requires recorded timeout evidence, never a numeric
 test("specific upstream evidence explains the failed stage without assigning a downstream API or hidden duration", () => {
     const call = errorCall("MCP server 'workiq': MCP request failed: Transport send error: Transport [InventedTransport] error: unexpected server response: HTTP 503 Service Unavailable: upstream connect error or disconnect/reset before headers. reset reason: connection timeout");
     const value = explain(call);
-    assert.equal(value.items[0].kind, "upstream-connection-timeout");
-    assert.match(value.items[0].text, /before response headers/);
-    assert.match(value.items[0].text, /which upstream service/);
+    assert.equal(value.items[0].kind, "upstream-unavailable");
+    assert.equal(value.version, 3);
+    assert.match(value.items[0].text, /unavailable \(HTTP 503\)/);
+    assert.match(value.items[0].text, /never reached that service/);
+    assert.match(value.items[0].text, /which service or network hop/);
+    assert.doesNotMatch(value.items[0].text, /timed out/);
     assert.equal(value.items.length, 1);
     assert.equal(explain(errorCall(undefined, "failure", 503)).items[0].kind, "http-503");
     assert.doesNotMatch(JSON.stringify(explain(errorCall(undefined, "failure", 503))), /connection timed out|maintenance caused/);
@@ -116,7 +119,7 @@ test("new frozen interpretations carry readable text, retain original facts and 
     assert.match(JSON.stringify(createReportComparison().resultComparisonContent(comparison)), /WIRE interpretation.*allowed waiting interval/);
     assert.equal(JSON.stringify(old), bytes);
     for (const change of [
-        value => { value.version = 3; },
+        value => { value.version = 4; },
         value => { value.items[0].text = "The server was slow."; },
         value => { value.items[0].entryIndex = 17; },
         value => { value.items[0].privateBody = "private"; },

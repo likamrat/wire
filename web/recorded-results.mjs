@@ -293,15 +293,20 @@ export function createRecordedResults({ screen = false } = {}) {
         "cause-not-retained": "The call is recorded as failed, but its completion-error details are missing from this saved view. That gap alone does not identify the failed step within the call.",
         "cause-not-supplied": "The source's failure marker supplies no detailed reason. That marker alone does not identify the failed step within the call.",
     };
+    // Version 3 adds one kind; it is used only when an interpretation contains it, so other frozen interpretations keep version 2.
+    const interpretationTextV3 = {
+        ...interpretationTextV2,
+        "upstream-unavailable": "The service was unavailable (HTTP 503). The gateway in front of it couldn't connect to the service behind it, and gave up connecting before any reply arrived, so the request never reached that service. The message doesn't say which service or network hop failed.",
+    };
     function validateInterpretation(value) {
         const fail = () => { throw new TypeError("Invalid recorded-error interpretation."); };
         const shape = (object, fields) => object && Object.getPrototypeOf(object) === Object.prototype
             && Object.keys(object).length === fields.length && fields.every(field => Object.hasOwn(object, field));
-        if (!shape(value, ["version", "items"]) || ![1, 2].includes(value.version) || !Array.isArray(value.items) || value.items.length > 800) fail();
-        const wording = value.version === 1 ? interpretationText : interpretationTextV2;
+        if (!shape(value, ["version", "items"]) || ![1, 2, 3].includes(value.version) || !Array.isArray(value.items) || value.items.length > 800) fail();
+        const wording = [interpretationText, interpretationTextV2, interpretationTextV3][value.version - 1];
         const seen = new Set();
         for (const item of value.items) {
-            if (!shape(item, ["kind", "channel", "entryIndex", "text"]) || !Object.hasOwn(interpretationText, item.kind)
+            if (!shape(item, ["kind", "channel", "entryIndex", "text"]) || !Object.hasOwn(wording, item.kind)
                 || item.text !== wording[item.kind]
                 || !["call", "result", "returned-entry"].includes(item.channel)
                 || (item.channel === "returned-entry" ? !Number.isSafeInteger(item.entryIndex) || item.entryIndex < 0 : item.entryIndex !== null)) fail();
@@ -315,7 +320,7 @@ export function createRecordedResults({ screen = false } = {}) {
         const items = [], seen = new Set();
         const add = (kind, channel = "call", entryIndex = null) => {
             const key = JSON.stringify([kind, channel, entryIndex]);
-            if (!seen.has(key)) { seen.add(key); items.push({ kind, channel, entryIndex, text: interpretationTextV2[kind] }); }
+            if (!seen.has(key)) { seen.add(key); items.push({ kind, channel, entryIndex, text: interpretationTextV3[kind] }); }
         };
         const simple = text => !text || /^(?:error[: ]*)?(?:failure|access[ _-]?denied|forbidden|unauthorized|bad request|invalid request|not found|service unavailable|internal server error|gateway timeout|too many requests|precondition failed|conflict)[.!]?$/i.test(text);
         function diagnostic(value, fallbackCode, fallbackStatus, channel, entryIndex = null) {
@@ -338,7 +343,8 @@ export function createRecordedResults({ screen = false } = {}) {
                     || partCode === -32001 && /^Request timed out[.!]?$/i.test(message)) {
                     add("request-timeout", channel, entryIndex); specific = true;
                 } else if (/^MCP server ['"]workiq['"]: MCP request failed: Transport send error: Transport \[[^\r\n]+\] error: unexpected server response: HTTP 503 Service Unavailable: upstream connect error or disconnect\/reset before headers\. reset reason: connection timeout$/.test(message)) {
-                    add("upstream-connection-timeout", channel, entryIndex); specific = true;
+                    // The 503 is the outcome; the gateway's "connection timeout" is why it couldn't connect, not a slow reply.
+                    add("upstream-unavailable", channel, entryIndex); specific = true;
                 } else if (value.source === "workiq-error-json" && partCode === "PolicyUnavailable"
                     && /\bpolicy\b.{0,80}\bunavailable\b/i.test(message) && !/\b(?:not unavailable|example|might|possibly)\b/i.test(message)) {
                     add("policy-unavailable", channel, entryIndex); specific = true;
@@ -378,8 +384,8 @@ export function createRecordedResults({ screen = false } = {}) {
             else if (evidence.diagnostic?.status === "not-supplied" || evidence.reason === "no-structured-error") add("cause-not-supplied");
         }
         // The same diagnostic can be retained on both the completion and result channels.
-        return validateInterpretation({ version: 2, items: items.filter(item =>
-            item.channel !== "result" || !items.some(other => other.channel === "call" && other.kind === item.kind)) });
+        const kept = items.filter(item => item.channel !== "result" || !items.some(other => other.channel === "call" && other.kind === item.kind));
+        return validateInterpretation({ version: kept.some(item => item.kind === "upstream-unavailable") ? 3 : 2, items: kept });
     }
     // The chat's read counters say where WIRE's evidence ends; they don't say which entry held this result.
     function historyRead(call) {
@@ -723,14 +729,17 @@ export function createRecordedResults({ screen = false } = {}) {
         const messages = [diagnostic, ...diagnostic?.details ?? [], result?.diagnostic].map(part => part?.message)
             .filter(message => typeof message === "string" && message.trim() && message.trim().toLowerCase() !== "failure");
         const text = messages.join("\n"), mcp = /\bMCP error (-?\d+)\b/i.exec(text)?.[1] ?? null;
-        // A status the service answered with, quoted in the message (for example "HTTP 503 Service Unavailable"), is recorded evidence too.
-        const status = typedStatus ?? (Number(/\bHTTP ([1-5]\d\d)\b/.exec(text)?.[1] ?? NaN) || null);
+        // A status the service answered with, quoted in the message ("HTTP 503 Service Unavailable", "failed with status 503"), is recorded evidence too.
+        const status = typedStatus ?? (Number(/\b(?:HTTP|status)\s+([1-5]\d\d)\b/i.exec(text)?.[1] ?? NaN) || null);
         const codes = new Set([evidence.code, diagnostic?.code, ...(diagnostic?.details ?? []).map(part => part.code)]
             .filter(code => code != null && code !== "failure").map(String));
         const signal = evidence.messageStatus === "text-excluded" ? evidence.messageSignal : null;
         const has = pattern => pattern.test(text), code = (...names) => names.some(name => codes.has(name));
         // Copilot's MCP client reported this, before Work IQ received the call: the connector's address answered an HTTP client error.
         const delivery = diagnostic?.source === "completion-error" && /^MCP request failed: Transport send error: Client error: HTTP 4\d\d\b/.test(messages[0] ?? "");
+        // Copilot's MCP client wrote a transport error; the status inside it is what the connector's address answered.
+        const transport = diagnostic?.source === "completion-error"
+            && /^(?:MCP server ['"][^'"]*['"]:\s*)?MCP request failed: Transport send error\b/.test(messages[0] ?? "");
         const kind = delivery ? "delivery"
             : signal === "workiq-sign-in-required" || has(/re-?authenticat|sign[ -]?in (?:again|required)/i) || status === 401 ? "sign-in"
             : signal === "access-denial" || has(/access (?:is )?denied|required permissions|not authori[sz]ed|forbidden/i) || status === 403
@@ -748,7 +757,10 @@ export function createRecordedResults({ screen = false } = {}) {
             : ["response-processing-error", "retrieval-stopped-error"].includes(signal) || status === 500
                 || has(/an error occurred invoking|could not be completed|contact support|internal (?:server )?error/i)
                 || code("InternalError", "InternalServerError", "PolicyUnavailable") ? "service" : "unknown";
-        const subject = delivery ? "Copilot" : call.tool?.startsWith("workiq-") ? "Work IQ" : "The tool", it = calls === 1 ? "the call" : "the calls";
+        const subject = delivery || transport ? "Copilot" : call.tool?.startsWith("workiq-") ? "Work IQ" : "The tool", it = calls === 1 ? "the call" : "the calls";
+        // Through Copilot's transport a 503 came from Work IQ's own address; in Work IQ's own error it came from a service Work IQ called.
+        const workiq = call.tool?.startsWith("workiq-");
+        const unavailable503 = transport ? (workiq ? "Work IQ’s service" : "The service") : `A service ${workiq ? "Work IQ" : "the tool"} relies on`;
         // Work IQ's own words without the transport prefix; codes and statuses it doesn't already say follow in parentheses.
         const first = messages[0]?.replace(/\s+/g, " ").trim();
         const plain = first?.replace(/^MCP server ['"][^'"]*['"]:\s*/i, "").replace(/^McpError:\s*/i, "")
@@ -774,7 +786,8 @@ export function createRecordedResults({ screen = false } = {}) {
                 `Nothing in WIRE can change access. If you need it, ask the item’s owner or your administrator, then ${again}.`],
             timeout: [`${subject} stopped waiting for the service to answer${after}.`,
                 `Nothing in WIRE can run ${it} again. To retry, ${again}; a narrower request, such as fewer items or a shorter period, is more likely to finish in time.`],
-            unavailable: [`A service ${subject} relies on couldn’t be reached when ${it} ran.`,
+            unavailable: [status === 503 ? `${unavailable503} was unavailable (HTTP 503) when ${it} ran.`
+                : `A service ${subject === "Copilot" ? "Work IQ" : subject} relies on couldn’t be reached when ${it} ran.`,
                 `Nothing in WIRE can fix this. To retry, ${again} later.`],
             "too-large": [`What ${it} asked for was larger than the service returns.`,
                 `Nothing in WIRE can get it. In that chat, ask Copilot for a smaller item or part of it.`],
@@ -795,7 +808,7 @@ export function createRecordedResults({ screen = false } = {}) {
             "sign-in": ["Sign-in needed", `Sign in to Work IQ when Copilot asks, then ${again}.`],
             access: ["Access refused", "Ask the item’s owner or your administrator for access, then ask Copilot again."],
             timeout: ["Timed out", `Ask Copilot again in that chat; a narrower request is more likely to finish.`],
-            unavailable: ["Service unreachable", `Ask Copilot again in that chat later.`],
+            unavailable: [status === 503 ? "Service unavailable (HTTP 503)" : "Service unreachable", `Ask Copilot again in that chat later.`],
             "too-large": ["Too large to return", "In that chat, ask Copilot for a smaller item or part of it."],
             throttled: ["Throttled", `Wait a few minutes, then ${again}.`],
             "not-found": ["Not found", "Check that the item still exists, then ask Copilot again and name it precisely."],
@@ -870,6 +883,8 @@ export function createRecordedResults({ screen = false } = {}) {
         if (!codeShown && value.code != null && value.code !== "failure") rows.push(["Recorded error code", String(value.code)]);
         if (!statusShown && value.statusCode != null) rows.push(["Tool-reported status", String(value.statusCode)]);
         if (value.message) rows.push(["Recorded error", value.message]);
+        // Work IQ support asks for this ID whatever the failure, so Call details always shows it.
+        if (typeof value.requestId === "string") rows.push(["Work IQ request ID", value.requestId]);
         for (const detail of value.details ?? []) {
             if (detail.code != null) rows.push(["Error detail code", String(detail.code)]);
             if (detail.statusCode != null) rows.push(["Tool-reported status", String(detail.statusCode)]);
