@@ -86,6 +86,16 @@ const carrying = (text, needs) => {
     return out.join("\n").trim();
 };
 
+// Copilot handed the question to the WIRE agent: hidden context for Copilot's own reply, never shown to the user.
+export const HANDED_BACK = "The WIRE agent's answer above is already shown to the user. Don't restate it or add your own counts, causes or next steps; "
+    + "reply only with what it leaves out, speaking to the user as \"you\", and with any rate percentage first, then the count in parentheses.";
+export const HANDED_CHART = "Its chart didn't draw: the app draws a chart only in your reply. Post this chart block in your reply exactly as written:";
+// A WIRE summary speaks to the user ("you"), and a count with its percentage after it reads percentage first.
+const voice = text => String(text)
+    .replace(/\bthe user's\b/g, "your").replace(/\bThe user's\b/g, "Your")
+    .replace(/\bthe user\b/g, "you").replace(/\bThe user\b/g, "You")
+    .replace(/\b(\d[\d,]*) of (your |the )?(\d[\d,]*) ([A-Za-z][\w -]*?) (succeeded|failed|worked|completed) \((\d+(?:\.\d+)?)%\)/g, "$6% ($1 of $3 $4) $5");
+
 // Follows which agent answers in this chat: live selection events, and the history the chat had before the plugin joined.
 export function followAgent(session, guard) {
     for (const type of ["subagent.selected", "subagent.deselected"]) session.on(type, event => guard.agentEvent(event));
@@ -122,11 +132,15 @@ export function createCompletionGuard() {
             asked = null; drawn = listed = false; looked = pending = false; replies = ""; hint = { title: null, reading: null }; question = String(data?.content ?? "");
             evals = saved = null; counted = askedUser = false; handed = [];
         },
-        // A sub-agent's message (agentId: WIRE handed a question by Copilot) goes back to Copilot: the user never sees it and the
-        // app never draws its chart, so it neither answers the question nor draws the chart.
+        // A sub-agent's message (WIRE handed a question by Copilot) shows in the chat, so its text counts as given, but the app
+        // never draws its chart: that chart's figures still reach the summary unless Copilot's own reply draws one.
         assistantMessage(content, event = null) {
             if (typeof content !== "string" || !content.trim()) return;
-            if (event?.agentId) { handed = [...content.matchAll(/```chart\n[\s\S]*?\n```/g)].map(match => match[0]); return; }
+            if (event?.agentId) {
+                handed = [...content.matchAll(/```chart\n[\s\S]*?\n```/g)].map(match => match[0]);
+                replies += "\n" + content.replace(/```chart\n[\s\S]*?\n```/g, "");
+                return;
+            }
             replies += "\n" + content;
             pending = false;
             if (DRAWN.test(content)) drawn = true;
@@ -164,10 +178,12 @@ export function createCompletionGuard() {
         },
         // After any tool, the hidden nudge while a WIRE result's answer, list or chart waits to be posted: it follows the last tool
         // the agent ran (a reference read, a program) until a reply is posted, so it's never buried under later results.
-        postToolUse({ toolName, toolResult }) {
+        postToolUse({ toolName, toolArgs, toolResult }) {
             if (/^wire_/.test(toolName ?? "")) {
                 try { const sent = resultData(toolResult?.textResultForLlm); if (sent?.reply || String(toolResult?.textResultForLlm ?? "").startsWith(ANSWER_LEAD)) pending = true; } catch {}
             }
+            // Copilot handed the question to the WIRE agent, whose answer already shows; only its chart doesn't draw.
+            if (toolName === "task" && isWireAgent({ name: toolArgs?.agent_type })) return { additionalContext: HANDED_BACK + (handed.length ? ` ${HANDED_CHART}\n\n${handed.join("\n\n")}` : "") };
             return pending && toolName !== "task_complete" ? { additionalContext: POST_FIRST } : undefined;
         },
         preToolUse({ toolName, toolArgs }) {
@@ -209,9 +225,11 @@ export function createCompletionGuard() {
             const extra = [needs.length && (brief ? whole : carrying(whole, needs)), chart,
                 fixes.length && fixes.map(url => `- Evidence link: [Open in WIRE](${url})`).join("\n"), ...evalParts].filter(Boolean);
             // A summary that narrates the agent's own work ("; I verified four requests") keeps only its finding.
-            const told = summary.replace(/;\s+(?:I|I've|I'm|we)\b[^.;!?]*/gi, "").split(/(?<=[.!?])\s+/).filter(sentence => !PROCESS.test(sentence)).join(" ").trim().replace(/[;,]$/, ".");
+            const told = summary.replace(/;\s+(?:I|I've|I'm|we)\b[^.;!?\n]*/gi, "").split("\n")
+                .map(line => line.split(/(?<=[.!?])\s+/).filter(sentence => !PROCESS.test(sentence)).join(" ")).join("\n").trim().replace(/[;,]$/, ".");
             const narrated = !pointer && told !== summary.trim() && told.length >= 20 && /\d/.test(told);
-            if (!extra.length && !pointer && !narrated) return undefined;
+            const reworded = voice(summary.trim()) !== summary.trim();
+            if (!extra.length && !pointer && !narrated && !reworded) return undefined;
             const drawnTitle = [...replies.matchAll(/```chart\n[\s\S]*?\n```/g)].map(match => title(match[0])).filter(Boolean).pop();
             // A pointer sentence is dropped and the summary's own finding kept; with nothing left, WIRE's chart title or the reply's finding.
             const kept = summary.split(/(?<=[.!?])\s+/).filter(sentence => !POINTER.test(sentence) && !PROCESS.test(sentence)).join(" ").trim();
@@ -219,8 +237,8 @@ export function createCompletionGuard() {
             const fallback = byAuthor ?? evals?.overall ?? drawnTitle ?? hint.title ?? finding(replies) ?? hint.reading ?? "";
             // What's left is the takeaway when it states a finding; a bare caveat ("Nothing was saved.") follows WIRE's finding instead.
             const states = /\d|\b(no|none|never|failed|succeeded|matched|found|cannot|can't|led|most|largest)\b/i.test(kept);
-            const takeaway = !pointer ? (narrated ? told : summary.trim()) : kept.length >= 20 && states ? kept : (kept ? [fallback && fallback.replace(/[.!?]?$/, "."), kept] : [fallback]).filter(Boolean).join(" ");
-            if (!extra.length && !takeaway) return undefined;
+            const takeaway = voice(!pointer ? (narrated ? told : summary.trim()) : kept.length >= 20 && states ? kept : (kept ? [fallback && fallback.replace(/[.!?]?$/, "."), kept] : [fallback]).filter(Boolean).join(" "));
+            if (!extra.length && takeaway === summary.trim()) return undefined;
             return { modifiedArgs: { ...toolArgs, summary: [takeaway, ...extra.filter(part => !takeaway.includes(part))].filter(Boolean).join("\n\n") } };
         },
     };

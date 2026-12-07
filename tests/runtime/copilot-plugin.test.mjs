@@ -849,6 +849,16 @@ test("the completion check never refuses: a one-line or chartless reply's summar
         + "- workiq-ask · MCP error 1004: 13.6% (3 of 22) of failed Work IQ tool calls\n- workiq-fetch · HTTP 404: 9.1% (2 of 22) of failed Work IQ tool calls");
     handover.assistantMessage(`Here it is:\n\n${top}`);
     assert.equal(handover.preToolUse({ toolName: "task_complete", toolArgs: { summary: "Failures are spread out." } }), undefined, "a chart drawn in Copilot's own reply needs nothing more");
+    // Copilot's reply after the handover gets hidden context with the chart to post, and its summary speaks to "you", percentage first.
+    const { HANDED_BACK } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
+    const back = createCompletionGuard();
+    back.userMessage({ content: "Where do most failures come from?" });
+    back.assistantMessage(`The full answer…\n\n${top}`, { agentId: "wire-sub-agent" });
+    const hint = back.postToolUse({ toolName: "task", toolArgs: { agent_type: "wire:wire" }, toolResult: { textResultForLlm: "done" } });
+    assert.ok(hint.additionalContext.startsWith(HANDED_BACK) && hint.additionalContext.includes(top), "the hidden context carries the chart to post");
+    assert.equal(back.postToolUse({ toolName: "task", toolArgs: { agent_type: "explore" }, toolResult: { textResultForLlm: "done" } }), undefined);
+    assert.match(back.preToolUse({ toolName: "task_complete", toolArgs: { summary: "152 of the user's 174 Work IQ tool calls succeeded (87%)." } }).modifiedArgs.summary,
+        /^87% \(152 of 174 Work IQ tool calls\) succeeded\./);
     // Optional charts (collection status, one request) never hold completion.
     const status = guide("wire_collection_status", {}, { status: { lastNewDataAt: "2026-12-06T17:20:34Z",
         lastCheck: { outcome: "partial", coverage: { eligible: 1011, readable: 993, unavailable: 18, limited: 89 } } } });
