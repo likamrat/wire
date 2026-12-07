@@ -29,7 +29,7 @@ const READING = "Required: the answer's first line states this reading. If you c
     + "or \"errors\" as failed calls or interactions with a problem), that line names your choice, and one plain sentence names the other reading(s), not only as follow-up prompts. End the answer with the alternatives and suggestions as prompts the user can paste.";
 const DIAGNOSIS = "Required, when explaining why something failed: what WIRE recorded (tool, when, the error word for word); what it likely means, labelled as your reading "
     + "and only as far as the recorded error and WIRE's counts support it (never a cause WIRE didn't record, such as \"temporary\", \"an outage\" or \"your prompt\"; when the evidence doesn't say why, say so); "
-    + "later calls only as `laterInChat` states them, and recurrence only from its numbers (never \"a one-off\" by impression); what the user can do next, never left out: one concrete step for every failure or failure group, even when the cause is unknown (follow the recorded message's advice, retry, open the card in WIRE, or report it with its evidence link); and, in that step's line, what the record can't tell (such as why the service failed), never as its own heading or a generic line.";
+    + "later calls only as `laterInChat` states them, and recurrence only from its numbers (never \"a one-off\" by impression); what the user can do next, never left out: one concrete step for every failure or failure group, even when the cause is unknown (follow the recorded message's advice, retry, open the card in WIRE, or report it with its evidence link); and a failure's `limit` only when it's present, as WIRE's note on the step; no section on what WIRE can't tell.";
 const TOKENS = "Required: give token figures from `tokens` and prompt sizes from `promptSizes`, with numbers written in full (\"126,408,285 tokens\"), and shares from say.phrases. "
     + "Say once, plainly, that an interaction's tokens are its whole model usage, not tokens Work IQ itself used, with the \"tokens counted\" phrase. "
     + "For input or output, give tokens.inputParts (read from cache, written to cache, fresh) and say plainly that most input is the conversation re-read from cache on each model request. "
@@ -212,11 +212,14 @@ const guides = {
         // The answer to post: a plain verdict with both times first, then one line on unread chats with where to look. Its times must stay.
         const times = result.times ?? {}, clock = text => /\d{1,2}:\d{2}\s?[AP]M/.exec(text ?? "")?.[0];
         const seen = `it last checked on ${times.lastChecked ?? "a time WIRE didn't record"} and last found new Work IQ activity on ${times.lastNewActivity ?? "a date WIRE didn't record"}`;
-        const halted = ["paused", "stopped"].includes(status.state) ? `No. Collection is ${status.state} in WIRE, so new activity isn't being picked up; ${seen}.`
+        const halted = status.state === "stopped" ? `No. Collection is stopped in WIRE, so new activity isn't being picked up; ${seen}.`
+            : status.state === "paused" ? `Collecting only when you choose Refresh in WIRE; ${seen}.`
             : status.error || failure?.code && !failure.nextCompletedAt ? `No. ${failure?.code ? plainFailure(failure) : "WIRE reports a collection error."} ${seen[0].toUpperCase()}${seen.slice(1)}.` : null;
-        const verdict = halted ?? `Yes. WIRE is collecting on schedule; ${seen}.`;
+        const verdict = halted ?? `Yes. Collecting on schedule; ${seen}.`;
         const link = `[Collection status](${result.wireUrl ?? ""})`;
-        const unread = check?.outcome === "partial" && coverage
+        // WIRE's own gap line when it serves one (null: nothing to say); else the plugin's count from the last check.
+        const unread = "historyGap" in status ? status.historyGap ? `${status.historyGap} ${link} shows which and why.` : `Details are on WIRE's ${link} page.`
+            : check?.outcome === "partial" && coverage
             ? `${n(coverage.unavailable ?? 0)} of your ${n(coverage.eligible)} saved chats couldn't be read and ${n(coverage.limited ?? 0)} were only partly read; ${link} shows which and why.`
             : `Details are on WIRE's ${link} page.`;
         const answerBlock = [verdict, "", unread].join("\n");
@@ -518,32 +521,32 @@ const VARIANTS = {
     wire_compare: () => " For how long calls take, draw instead a Grouped Bar Chart of each side's median and p95 in seconds, in chart-format's shape, and write times as each side's `durations`.",
 };
 
-// By WIRE's failure kind: one concrete next step, and what this failure's record can't tell (never a generic line about
-// what WIRE doesn't record in general). A message that gives its own advice is followed instead.
+// By WIRE's failure kind: one concrete next step. A message that gives its own advice is followed instead, and a service error
+// quotes Work IQ's request ID for support when WIRE recorded one.
 const KIND_STEPS = {
-    delivery: ["Retry the request; if it keeps failing, reconnect the Work IQ connection.", "why the Work IQ connector's address refused the call"],
-    service: ["Retry the request; if it fails again, report it with the card's link.", "why the service failed"],
-    timeout: ["Retry later, or split the request into smaller questions.", "why Work IQ was slow, or whether the work finished anyway"],
-    access: ["Check that you can open the item yourself; if you should have access, report it with the card's link.", "which permission was missing"],
-    "sign-in": ["Sign in to the Work IQ connection again, then retry.", "why the sign-in expired"],
-    invalid: ["Report it with the card's link: the service didn't accept the request Work IQ sent.", "which part of the request the service rejected"],
+    delivery: "Retry the request; if it keeps failing, reconnect the Work IQ connection.",
+    service: "Retry the request; if it fails again, report it with the card's link.",
+    timeout: "Retry later, or split the request into smaller questions.",
+    access: "Check that you can open the item yourself; if you should have access, report it with the card's link.",
+    "sign-in": "Sign in to the Work IQ connection again, then retry.",
+    invalid: "Report it with the card's link: the service didn't accept the request Work IQ sent.",
 };
-const stepFor = (kind, recorded) => /contact support/i.test(recorded ?? "") ? "Retry once; if it fails again, contact support with the card's link, as the message says."
-    : KIND_STEPS[kind]?.[0] ?? "Open the card in WIRE and retry; if it keeps failing, report it with the card's link.";
-const cantTell = kinds => [...new Set(kinds.map(kind => KIND_STEPS[kind]?.[1] ?? "why it failed"))].join("; ");
+const stepFor = item => (/contact support/i.test(item.recorded ?? "") ? "Retry once; if it fails again, contact support with the card's link, as the message says."
+    : KIND_STEPS[item.kind] ?? "Open the card in WIRE and retry; if it keeps failing, report it with the card's link.")
+    + (item.requestId ? ` Work IQ request ID for support: ${item.requestId}.` : "");
 
 // A failure answer to post as written: the reading, each failure's recorded error word for word with WIRE's meaning, a next
-// step and its evidence link, what this record can't tell, and the prompts. `mustContain` lists what the reply has to keep.
+// step and its evidence link, WIRE's note when it changes the step, and the prompts. `mustContain` lists what the reply has to keep.
 function failureAnswer(result, reading, suggestions) {
     const failures = (result.groups ?? []).slice(0, 4).map(group => ({ head: `${group.tool}${group.operation ? ` ${group.operation}` : ""}${group.when ? `, ${group.when}` : ""}${group.count > 1 ? ` (${group.count} calls)` : ""}`,
-        recorded: group.message ?? group.summary ?? group.recorded ?? null, meaning: result.kinds?.[group.kind] ?? null, kind: group.kind ?? null, link: group.evidenceUrl ?? null }))
+        recorded: group.message ?? group.summary ?? group.recorded ?? null, meaning: result.kinds?.[group.kind] ?? null, kind: group.kind ?? null, requestId: group.requestId ?? null, link: group.evidenceUrl ?? null }))
         .concat((result.failureFacts?.failures ?? []).slice(0, 4).map(entry => ({ head: `${entry.tool}${entry.operation ? ` ${entry.operation}` : ""}`,
-            recorded: entry.message ?? (entry.codes?.length ? `code ${entry.codes.join(", ")}; no message recorded` : null), meaning: entry.limit ?? null, kind: entry.kind ?? null, link: result.evidenceUrl ?? null })));
+            recorded: entry.message ?? (entry.codes?.length ? `code ${entry.codes.join(", ")}; no message recorded` : null), meaning: entry.limit ?? null, kind: entry.kind ?? null, requestId: entry.requestId ?? null, link: result.evidenceUrl ?? null })));
     if (!failures.length) return null;
     const block = [reading ? `${reading}` : "<how you read the question>", "",
         ...failures.flatMap(item => [`**${item.head}**`, item.recorded ? `- Recorded: "${item.recorded}"` : "- Recorded: no message recorded",
-            ...(item.meaning ? [`- What WIRE says it means: ${item.meaning}`] : []),
-            `- What you can do: ${stepFor(item.kind, item.recorded)}${item.link ? ` [Open in WIRE](${item.link})` : ""} WIRE doesn't record ${cantTell([item.kind])}, so the card is the evidence to share.`, ""]),
+            ...(item.meaning ? [`- WIRE's note: ${item.meaning}`] : []),
+            `- What you can do: ${stepFor(item)}${item.link ? ` [Open in WIRE](${item.link})` : ""}`, ""]),
         ...(suggestions.length ? ["**You could ask next:**", ...suggestions.map(prompt => `- "${prompt}"`)] : [])].join("\n").trim();
     const snippet = text => text.length <= 40 ? text : text.slice(0, 40).replace(/\s+\S*$/, "");
     const mustContain = failures.slice(0, 2).flatMap(item => [item.recorded && item.recorded !== "no message recorded" ? snippet(item.recorded) : null, item.link]).filter(Boolean);

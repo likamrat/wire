@@ -77,6 +77,7 @@ export function failureDetail(call, row = {}) {
         codes,
         ...(reading?.summary && { summary: reading.summary }),
         ...(reading?.mcpError && { mcpError: reading.mcpError }),
+        ...(reading?.requestId && { requestId: reading.requestId }),
         signal: reading ? reading.signalText ?? null : failure?.messageSignal ?? null,
         message: reading ? reading.message ?? null : diagnostic && SHOWN_MESSAGE.has(diagnostic.status) ? diagnostic.message : null,
         messageStatus: reading?.messageStatus ?? diagnostic?.status ?? failure?.messageStatus ?? null,
@@ -288,14 +289,15 @@ const caveats = analytics => (analytics.warnings ?? []).map(warning => warning.m
 // Text Search couldn't read matters only when nothing matched, and then as one line the user can act on: the switch that
 // brings the text in, or else how much had nothing to search. By WIRE's reason code.
 const SEARCH_GAPS = {
-    unauthorized: n => `Search skipped ${n} saved ${n === 1 ? "reply" : "replies"} from archived or deleted chats; turn on Include archived chats or Include deleted chats in WIRE's Settings to search them.`,
     "not-authorized": () => "Search couldn't read Copilot's replies because WIRE isn't keeping them; turn on keeping replies in WIRE's Settings to search them.",
     revoked: () => "Search couldn't read Copilot's replies because keeping them is off; turn it back on in WIRE's Settings to search them.",
 };
-function searchGap(unreadable) {
+export function searchGap(unreadable) {
     const counts = Object.entries(unreadable).reduce((all, [key, n]) => all.set(key.split(":")[0], (all.get(key.split(":")[0]) ?? 0) + n), new Map());
     const fixable = [...counts].filter(([reason]) => SEARCH_GAPS[reason]).sort((a, b) => b[1] - a[1])[0];
     if (fixable) return SEARCH_GAPS[fixable[0]](fixable[1]);
+    const unmatched = counts.get("reply-unmatched");
+    if (unmatched) return `${unmatched} saved ${unmatched === 1 ? "reply no longer matches its interaction" : "replies no longer match their interactions"}, so Search can't include ${unmatched === 1 ? "it" : "them"}.`;
     const rest = [...counts.values()].reduce((sum, n) => sum + n, 0);
     return rest ? `${rest} saved ${rest === 1 ? "item had" : "items had"} no text WIRE could search, so this isn't proof the text never appeared.` : null;
 }
@@ -362,7 +364,7 @@ function groupFailures(calls, timeZone = "UTC") {
         const key = [call.tool, call.operation, reasonKey(call) ?? "unrecorded"].join("\n");
         const group = groups.get(key) ?? { tool: call.tool, operation: call.operation, httpStatus: call.httpStatus,
             ...(call.failure?.signal && { signal: call.failure.signal }), codes: call.failure?.codes ?? [], ...(call.failure?.summary && { summary: call.failure.summary }),
-            message: call.failure?.message ?? null, count: 0, earliest: null, latest: null, callIds: [] };
+            message: call.failure?.message ?? null, ...(call.failure?.requestId && { requestId: call.failure.requestId }), count: 0, earliest: null, latest: null, callIds: [] };
         if (call.toolCallId) group.callIds.push(call.toolCallId);
         group.count += 1;
         if (call.startedAt && (!group.latest || call.startedAt > group.latest)) group.latest = call.startedAt;
@@ -835,7 +837,10 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                     ...(usageBy && chosen.includes("usage") && { usageBy }),
                     ...(chosen.includes("usage") && tokensOf(value.totals?.usagePopulation, members, session.origin, session.context) && { tokens: tokensOf(value.totals?.usagePopulation, members, session.origin, session.context) }),
                     ...(chosen.includes("prompt-size") && promptSizesOf(members, periodCalls, session.origin, session.context) && { promptSizes: promptSizesOf(members, periodCalls, session.origin, session.context) }),
-                    ...withUnread(snapshot, session.origin, snapshot.analytics?.calls ?? [], { ranges: [period], timeZone: session.context.timeZone }),
+                    // WIRE's own note on chats behind these numbers, when it serves one (null: nothing that changes them); else the plugin's count.
+                    ...(value.coverage && "historyNote" in value.coverage
+                        ? value.coverage.historyNote?.text ? { unreadChats: `${value.coverage.historyNote.text}${value.coverage.historyNote.action?.href ? ` [${value.coverage.historyNote.action.label ?? "Collection status"}](${session.origin}${value.coverage.historyNote.action.href})` : ""}` } : {}
+                        : withUnread(snapshot, session.origin, snapshot.analytics?.calls ?? [], { ranges: [period], timeZone: session.context.timeZone })),
                     wireViews: Object.fromEntries(chosen.map(measure => [measure, views.trends(measure, period)])),
                     wireUrl: `${session.origin}${views.trends(chosen.length === 1 ? chosen[0] : undefined, period)}`,
                 };
@@ -1078,7 +1083,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         async collectionStatus() {
             return withSession(async session => {
                 const status = await session.call("/api/collection/status", {}, "WIRE couldn't read collection status.");
-                const keep = ["state", "connected", "lastCheckedAt", "lastNewDataAt", "checkedWindow", "lastCheck", "lastCheckWarning", "lastFailure", "error", "sources"];
+                const keep = ["state", "connected", "lastCheckedAt", "lastNewDataAt", "checkedWindow", "lastCheck", "lastCheckWarning", "lastFailure", "error", "sources", "historyGap"];
                 // The times a person reads, on WIRE's clock and named as WIRE's screens name its time zone.
                 const { timeZone, locale } = session.context;
                 const zone = timeZoneName(timeZone);

@@ -88,7 +88,6 @@ export function createCompletionGuard({ limit = LIMIT } = {}) {
                     asked.block ? `${asked.block}\n\n${asked.share ? `(If the question was each one's share of the whole, paste this donut instead:\n${asked.share}\n)\n\n` : ""}`
                         : "<the chart exactly as the WIRE result's `chart` asks>\n\n",
                     asked.list && !listed ? `${asked.list}\n\n` : "",
-                    "<what WIRE can't show, in one line>",
                     asked.suggestions.length ? `\n\n${asked.suggestions.map(prompt => `- "${prompt}"`).join("\n")}` : "",
                     "\n\nThen call task_complete with the answer's one-line takeaway (its main finding), not a pointer to the reply. Never mention this check, task_complete or finishing to the user.",
                 ].join("") };

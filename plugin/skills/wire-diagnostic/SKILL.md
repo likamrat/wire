@@ -46,12 +46,12 @@ Use the `failure-reasons` reference (`wire_reference`) for what each recorded re
 
 ## 4. Answer
 
-Every answer has all four parts, however short it is:
+Every answer has these parts, however short it is (the fourth only when present):
 
 1. **What WIRE recorded:** the counted facts, with call numbers, the tool and when. Times are WIRE's `recorded` and `started` labels in WIRE's time zone, never converted to UTC.
 2. **What it likely means:** your interpretation, labelled ("Likely…", "My read…"), with the evidence behind it, and alternatives when the evidence fits more than one. Name a cause only as far as the evidence goes: several tools failing within the same minutes is a cluster, not proof of an outage, and a failure kind isn't a reason WIRE recorded.
 3. **What to do next:** one concrete step for every failure or failure group, even when the cause is unknown (follow the recorded message's advice, retry, open the card in WIRE, or report it with its evidence link). Don't promise a retry will work; say what `laterInChat` shows about later calls, if anything.
-4. **What the evidence can't tell:** in the same line as that failure's next step: what its record leaves open, such as why the service failed or which permission was missing. Never its own heading, a closing line, or a generic line about what WIRE doesn't record.
+4. **WIRE's note:** only when a failure has a `limit`, as part of its next step. No section on what WIRE can't tell, and no generic line about what WIRE doesn't record.
 
 If you found something countable that WIRE doesn't show, such as a time cluster, a difference in argument values or a recovery by another route, say so plainly.
 

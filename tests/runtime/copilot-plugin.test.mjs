@@ -464,13 +464,19 @@ test("WIRE's tool results put the chart in the reply, name a donut's Other slice
         lastCheck: { outcome: "partial", coverage: { eligible: 1062, unavailable: 18, limited: 105 } },
         lastFailure: { code: "COLLECTION_SOURCE_CHANGED", stage: "source-read", nextCompletedAt: "2026-12-06T15:41:11Z" } },
         times: { lastChecked: "Dec 6, 7:10 PM Los Angeles time", lastNewActivity: "Dec 6, 9:20 AM Los Angeles time" }, wireUrl: "http://127.0.0.1:4000/collection-status" });
-    assert.equal(collection.answerBlock, "Yes. WIRE is collecting on schedule; it last checked on Dec 6, 7:10 PM Los Angeles time and last found new Work IQ activity on Dec 6, 9:20 AM Los Angeles time.\n\n"
+    assert.equal(collection.answerBlock, "Yes. Collecting on schedule; it last checked on Dec 6, 7:10 PM Los Angeles time and last found new Work IQ activity on Dec 6, 9:20 AM Los Angeles time.\n\n"
         + "18 of your 1,062 saved chats couldn't be read and 105 were only partly read; [Collection status](http://127.0.0.1:4000/collection-status) shows which and why.",
         "a collection answer leads with a plain verdict and both times, then one line on unread chats, with no closing hedge");
     const halted = guide("wire_collection_status", {}, { status: { lastFailure: { code: "COLLECTION_SOURCE_CHANGED", stage: "source-read" } },
         times: { lastChecked: "Dec 6, 7:10 PM Los Angeles time", lastNewActivity: "Dec 6, 9:20 AM Los Angeles time" }, wireUrl: "http://127.0.0.1:4000/collection-status" });
     assert.match(halted.answerBlock, /^No\. Its last recorded failure: a chat's history changed while WIRE was reading it, so that check stopped\. It last checked on Dec 6, 7:10 PM/);
     assert.doesNotMatch(JSON.stringify([collection, halted].map(({ answerBlock, reading }) => [answerBlock, reading])), /COLLECTION_|source-read/, "collection answers say what happened, not its codes");
+    const gapLine = guide("wire_collection_status", {}, { status: { state: "paused", historyGap: "Of your 1,011 saved chats, 89 were only partly read and 18 have no history file WIRE can find, so some of their activity may be missing.",
+        lastCheck: { outcome: "partial", coverage: { eligible: 1011, unavailable: 18, limited: 89 } } }, times: { lastChecked: "Dec 6, 7:10 PM Los Angeles time", lastNewActivity: "Dec 6, 9:20 AM Los Angeles time" }, wireUrl: "http://127.0.0.1:4000/collection-status" });
+    assert.equal(gapLine.answerBlock, "Collecting only when you choose Refresh in WIRE; it last checked on Dec 6, 7:10 PM Los Angeles time and last found new Work IQ activity on Dec 6, 9:20 AM Los Angeles time.\n\n"
+        + "Of your 1,011 saved chats, 89 were only partly read and 18 have no history file WIRE can find, so some of their activity may be missing. [Collection status](http://127.0.0.1:4000/collection-status) shows which and why.",
+        "WIRE's own gap line and its Refresh-only state");
+    assert.match(guide("wire_collection_status", {}, { status: { historyGap: null }, times: {}, wireUrl: "http://x/collection-status" }).answerBlock, /\n\nDetails are on WIRE's/, "a null gap adds no unread line");
     const oneFailure = guide("wire_find_failures", { from: "2026-11-23", to: "2026-11-29" }, { period: { from: "2026-11-23", to: "2026-11-29", timeZone: "America/Los_Angeles" },
         totals: { calls: 76, succeeded: 75, failed: 1 }, groups: [{ tool: "workiq-ask", codes: [], message: "Work IQ took too long to respond", count: 1 }] });
     assert.deepEqual(spec(oneFailure).field_display_names, { k: "Result", n: "Work IQ tool calls", result: "Result" }, "a period with one failure still gets a chart with WIRE's names");
@@ -570,9 +576,11 @@ test("the completion check keeps the answer whole without visible refusals, and 
     assert.deepEqual(single.mustContain, ["The retrieval request could not be", "http://127.0.0.1:4000/request?record=x"], "the recorded message and link must stay");
     assert.doesNotMatch(single.answerBlock, /<[^>]+>/, "a one-request failure answer is filled, ready to post as the reply");
     assert.match(single.answerBlock, /What you can do:\*?\*? ?Retry once; if it fails again, contact support/);
-    assert.match(single.answerBlock, /\[Open in WIRE\]\(http:\/\/127\.0\.0\.1:4000\/request\?record=x\) WIRE doesn't record why the service failed, so the card is the evidence to share\.$/m,
-        "what the record leaves open sits with its next step, never as a separate line");
-    assert.doesNotMatch(single.answerBlock, /What WIRE can't tell/);
+    assert.doesNotMatch(single.answerBlock, /can't tell|doesn't record/, "no always-on section on what WIRE can't tell");
+    assert.match(single.answerBlock, /- WIRE's note: The service hit an error of its own/, "WIRE's note appears when the failure has one");
+    const withId = guide("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, { period: { from: "2026-12-03", to: "2026-12-03", timeZone: "UTC" }, totals: { calls: 1, succeeded: 0, failed: 1 },
+        groups: [{ tool: "workiq-retrieve", kind: "service", requestId: "req-123", message: "Internal error.", count: 1, evidenceUrl: "http://127.0.0.1:4000/request?record=y" }] });
+    assert.match(withId.answerBlock, /What you can do: Retry the request; if it fails again, report it with the card's link\. Work IQ request ID for support: req-123\./);
     assert.doesNotMatch(JSON.stringify(single), /Graph traffic/);
     // Trend words come from the period's two halves, never from sparse daily counts by eye.
     const day = (date, count, eligible) => ({ date, values: [{ count, eligible }] });
@@ -588,7 +596,7 @@ test("the completion check keeps the answer whole without visible refusals, and 
     const terse = complete("One workiq-retrieve call failed on Dec 3 with a service error; retry it, then report it with its card.");
     assert.equal(terse?.permissionDecision, undefined, "no refusal for a missing message or link");
     assert.equal(terse?.modifiedArgs?.summary, "One workiq-retrieve call failed on Dec 3 with a service error; retry it, then report it with its card.\n\n**workiq-retrieve, Dec 3**\n"
-        + "- Recorded: \"The retrieval request could not be completed. Contact support if the problem persists.\"\n- What you can do: Retry once; if it fails again, contact support with the card's link, as the message says. [Open in WIRE](http://127.0.0.1:4000/request?record=x) WIRE doesn't record why the service failed, so the card is the evidence to share.");
+        + "- Recorded: \"The retrieval request could not be completed. Contact support if the problem persists.\"\n- What you can do: Retry once; if it fails again, contact support with the card's link, as the message says. [Open in WIRE](http://127.0.0.1:4000/request?record=x)");
     guard.assistantMessage(single.answerBlock.replace(/<[^>]+>/g, "filled"));
     assert.equal(complete("One workiq-retrieve call failed with a service error on Dec 3."), undefined, "a reply with the recorded message and link completes as written");
     // Search: a reply without the list gets the list in its summary, with no refusal.
@@ -620,7 +628,7 @@ test("the completion check keeps the answer whole without visible refusals, and 
     guard.assistantMessage("WIRE's last check was only partial: 18 chats couldn't be read and 89 were partly read.");
     assert.equal(complete("I answered in my reply above.")?.modifiedArgs?.summary,
         "WIRE's last check was only partial: 18 chats couldn't be read and 89 were partly read.\n\n"
-        + "Yes. WIRE is collecting on schedule; it last checked on Dec 6, 4:37 PM Los Angeles time and last found new Work IQ activity on Dec 6, 9:20 AM Los Angeles time.\n"
+        + "Yes. Collecting on schedule; it last checked on Dec 6, 4:37 PM Los Angeles time and last found new Work IQ activity on Dec 6, 9:20 AM Los Angeles time.\n"
         + "18 of your 1,011 saved chats couldn't be read and 89 were only partly read; [Collection status](http://127.0.0.1:4000/collection-status) shows which and why.");
     guard.userMessage({ content: "Is WIRE up to date?" });
     guard.toolResult(JSON.stringify(upToDate));
@@ -851,13 +859,15 @@ test("WIRE agent token answers give the period's input and output, grouped total
             "s-2": { usage: usage(50, 900, 0, 50), promptSize: { state: "measured", characters: 4000 } }, "s-3": { promptSize: { state: "measured", characters: 300 } } },
         trends: { revision: 7, totals: { calls: 3, interactions: 3, usagePopulation: { eligible: 3, metered: 2, total: 11000, cacheReadShare: 0.89 },
             values: { usage: [{ id: "model:gpt-x", label: "gpt-x", total: 9000, metered: 1, eligible: 1, meteredRows: ["call:[1]"] }, { id: "model:gpt-y", label: "gpt-y", total: 2000, metered: 1, eligible: 1 }] } },
-            days: [], members: [{ scenarioId: "s-1" }, { scenarioId: "s-2" }, { scenarioId: "s-3" }] },
+            days: [], members: [{ scenarioId: "s-1" }, { scenarioId: "s-2" }, { scenarioId: "s-3" }],
+            coverage: { historyNote: { text: "1 of the 3 chats behind these numbers wasn't fully read.", action: { label: "See affected chats", href: "/collection-status?setting=issues" } } } },
     });
     try {
         const result = await wire.evidence.trends({ days: 14, measures: ["usage"], usageBy: "model" });
         assert.equal(wire.seen.find(item => item.url === "/api/trends").body.usageQuestion, "model", "the grouping is WIRE's own");
         assert.deepEqual(result.measures.usage.overall.map(value => [value.label, value.total, value.meteredRows]), [["gpt-x", 9000, undefined], ["gpt-y", 2000, undefined]]);
         assert.equal(result.measures.usage.daily, null, "grouped tokens give period totals only");
+        assert.equal(result.unreadChats, `1 of the 3 chats behind these numbers wasn't fully read. [See affected chats](${wire.origin}/collection-status?setting=issues)`, "WIRE's own history note replaces the plugin's count");
         assert.deepEqual([result.tokens.total, result.tokens.withTokens, result.tokens.input, result.tokens.output, result.tokens.inputParts],
             [11000, 2, 9950, 1050, { fresh: 150, cacheRead: 8900, cacheWrite: 900 }], "input and output add up to WIRE's own total");
         assert.deepEqual(result.tokens.largest.map(item => item.tokens), [10000, 1000]);
@@ -947,6 +957,9 @@ test("WIRE agent Search runs WIRE's own literal search and says what it couldn't
         assert.deepEqual(seen.find(item => item.url === "/api/search/query").body, { schemaVersion: 3, purpose: "navigation", query: "review", requestId: 1 });
         assert.equal(result.total, 3);
         assert.equal(result.unsearched, undefined, "with matches, nothing about text Search couldn't read");
+        const { searchGap } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
+        assert.equal(searchGap({ "reply-unmatched:reply": 111 }), "111 saved replies no longer match their interactions, so Search can't include them.");
+        assert.doesNotMatch(String(searchGap({ "unauthorized:reply": 3 })), /Include archived/, "no advice to turn on archived chats for a gap they don't cause");
         assert.equal(result.coverage, undefined);
         assert.deepEqual([result.matches.length, result.matches[0].count, result.matches[0].recorded, result.matches[0].evidenceUrl],
             [2, 2, "Dec 3, 5:01 PM", `${server.origin}/request?record=${BOOKMARK}`], "the same text twice in one interaction is one line, with its time and link");

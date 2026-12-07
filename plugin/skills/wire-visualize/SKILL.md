@@ -12,7 +12,7 @@ Every WIRE answer has these parts, in this order (wording in the `answer-pattern
 1. **How WIRE read the question:** the result's `reading`, in one line, when it has one.
 2. **Highlights:** 2–4 bullets with WIRE's numbers, the period and the time zone.
 3. **A chart** (below). Always.
-4. **Explanation, evidence links and limits:** what WIRE can't show.
+4. **Explanation and evidence links:** a limit only when it changes how the answer reads or what to do.
 5. **Next:** the `reading` alternatives and the `suggestions`, as prompts the user can paste.
 
 ## Always include a chart
