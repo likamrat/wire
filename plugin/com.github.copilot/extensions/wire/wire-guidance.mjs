@@ -29,7 +29,7 @@ const rolling = (input, period) => !input.from && !input.to ? ` ("last ${input.d
 // Readings the model chose itself (for example turning "last week" into dates) are invisible to WIRE, so the rule travels with every reading.
 const READING = "Required: the answer's first line states this reading. If you chose between readings of the user's words without asking (\"last week\" as the last 7 days or the previous calendar week; "
     + "\"errors\" as failed calls or interactions with a problem), that line names your choice, and one plain sentence names the other reading(s), not only as follow-up prompts. "
-    + "End with the alternatives and suggestions as prompts the user can paste, each one WIRE can answer: never again a question WIRE can't (a cost becomes token totals).";
+    + "End with `nextBlock` as written and no sentence of your own about it; any prompt you add is one WIRE can answer: never again a question WIRE can't (a cost becomes token totals).";
 const DIAGNOSIS = "Required, when explaining why something failed: what WIRE recorded (tool, when, the error word for word); what it likely means, labelled as your reading "
     + "and only as far as the recorded error and WIRE's counts support it (never a cause WIRE didn't record, such as \"temporary\", \"an outage\" or \"your prompt\"; when the evidence doesn't say why, say so); "
     + "later calls only as `laterInChat` states them, and recurrence only from its numbers (never \"a one-off\" by impression); what the user can do next, never left out: one concrete step for every failure or failure group, even when the cause is unknown (follow the recorded message's advice, retry, open the card in WIRE, or report it with its evidence link); and a failure's `limit` only when it's present, as WIRE's note on the step; no section on what WIRE can't tell.";
@@ -46,7 +46,7 @@ const MODEL_RESULTS = "Required: open with WIRE's attribution in one plain line 
     + "Keep Several models and Model not recorded as their own rows. Say this shows how calls went under each model, not why, and not answer quality.";
 const COMPARISON = "Required: give each side's success rate and the change in percentage points (say.phrases.change) in the bullets and the chart title. Give the counts; don't call a sample small, unstable or unreliable unless the user asks. "
     + "Say what differs between the sides, not why: WIRE doesn't measure causes, so never attribute the gap to tools, prompts, authors or anything else; "
-    + "say plainly that the comparison shows the difference but not its cause. End with the result's suggestions as prompts the user can paste.";
+    + "say plainly that the comparison shows the difference but not its cause. End with `nextBlock` as written.";
 const MODELS = "Required: open with the limit in one line: WIRE records which model answered each interaction, but it can't compare how models did (no success rate or quality per model). "
     + "Only then give these numbers, labelled as usage (how often each model answered), not performance: no ranking words such as \"best\", \"led\" or \"did most\", "
     + "and a chart title and subtitle that say \"usage\" or \"interactions answered\".";
@@ -125,7 +125,14 @@ const COMPOSE_FIRST = "Required, in autopilot too: your next message is the whol
     + "with every link, time and recorded text exactly as given, and any chart block pasted as written. The user sees only your messages, never this result. "
     + "Send that message with no tool call in the same response; in autopilot, call task_complete on the next turn with one sentence, the main finding.";
 const IN_PARTS = "(in parts)";
-export function forAgent(tool, guided) {
+// The next prompts reach the agent once, as nextBlock: the suggestion list and the other readings' prompts it's built from aren't repeated.
+const nextOnce = guided => {
+    if (!guided?.nextBlock) return guided;
+    const { suggestions, ...rest } = guided;
+    return { ...rest, ...(rest.reading && { reading: { ...rest.reading, alternatives: (rest.reading.alternatives ?? []).map(item => item && typeof item === "object" ? { reading: item.reading } : item) } }) };
+};
+export function forAgent(tool, full) {
+    const guided = nextOnce(full);
     if (!COMPOSE.has(tool) || !guided || !(guided.answerBlock || guided.listBlock)) return guided;
     const { answerBlock, listBlock, ...sent } = guided;
     // A group's request or recorded error already in `parts` isn't sent twice.
@@ -771,11 +778,22 @@ function failureAnswer(result, reading, suggestions) {
     return { answerBlock: block, parts, ...(more && { more: { groups: more, link: result.wireUrl } }), mustContain: [...new Set(mustContain)] };
 }
 
+// The prompts an answer ends with, ready to paste. Its heading says what they are, so the agent writes no lead-in of its own
+// that could promise more than the prompts do; another reading of the user's words says which reading it asks for.
+const NEXT_HEADING = "**You could ask WIRE next:**";
+function nextBlock(reading, suggestions) {
+    const other = (reading?.alternatives ?? []).filter(item => item && typeof item === "object" && item.prompt);
+    const lines = [...other.map(item => `- "${item.prompt}" (other reading: ${item.reading})`),
+        ...suggestions.filter(prompt => !other.some(item => item.prompt === prompt)).map(prompt => `- "${prompt}"`)];
+    return lines.length ? [NEXT_HEADING, ...lines].join("\n") : null;
+}
+
 export function guide(tool, input, result) {
     if (!result || typeof result !== "object" || Array.isArray(result)) return result;
     const responseType = result.responseType ?? "value";
     const extra = responseType === "value" ? guides[tool]?.(input ?? {}, result) ?? {} : {};
     const suggestions = (extra.suggestions ?? []).filter(Boolean);
+    const next = nextBlock(extra.reading, suggestions);
     const chart = responseType === "value" ? charts[tool]?.(input ?? {}, result) ?? null : null;
     const say = responseType === "value" ? rates(result) : null;
     const groups = responseType === "value" && tool === "wire_find_failures" && Array.isArray(result.groups) ? result.groups.map(recordedOf) : null;
@@ -791,14 +809,14 @@ export function guide(tool, input, result) {
     const shown = chartBlock ? PASTE + (VARIANTS[tool]?.({ ...result, shareBlock }) ?? "") : chart;
     const chartRequired = Boolean(shown) && !CHART_OPTIONAL.has(tool);
     const handsOver = Boolean(chartBlock || extra.listBlock || extra.answerBlock || failed?.answerBlock);
-    return { ...(handsOver && { reply: REPLY_FIRST }), responseType, ...result, ...(groups && { groups }), ...(extra.reading && { reading: { ...extra.reading, rule: READING } }), ...(suggestions.length && { suggestions }), ...(extra.present && { present: extra.present }), ...(extra.listBlock && { listBlock: extra.listBlock, listMark: extra.listMark }),
+    return { ...(handsOver && { reply: REPLY_FIRST }), responseType, ...result, ...(groups && { groups }), ...(extra.reading && { reading: { ...extra.reading, rule: READING } }), ...(suggestions.length && { suggestions }), ...(next && { nextBlock: next }), ...(extra.present && { present: extra.present }), ...(extra.listBlock && { listBlock: extra.listBlock, listMark: extra.listMark }),
         ...(say && { say }), ...(shown && { chart: shown, chartRequired }), ...(chartBlock && { chartBlock }), ...(shareBlock && { shareBlock }),
         ...(extra.answerBlock && { answerBlock: extra.answerBlock, mustContain: extra.mustContain, answer: extra.answer }),
         ...(extra.coverageLine && { coverageLine: extra.coverageLine, coverage: extra.coverage }), ...(extra.verdict && { verdict: extra.verdict }),
         ...(failed && { answerBlock: failed.answerBlock, parts: failed.parts, ...(failed.more && { more: failed.more }), mustContain: failed.mustContain,
             answer: "Required when explaining failures: write the reply yourself, opening with the reading line. For each entry in `parts`, in order: a bold heading (its `head`); \"Request:\" its `request` as written, when it has one (what was asked, who wrote it, the model and the chat); "
                 + "\"Recorded:\" its `recorded` word for word in quotes; \"WIRE's note:\" its `note` when it has one; and \"What you can do:\" its `nextStep`, then [Open in WIRE](its `link`). With `more`, one line: how many more failure groups, with [Open in WIRE](its `link`). "
-                + "Then the suggestions as prompts. Add no cause of your own: the recorded error is all WIRE knows about why." }),
+                + "Then `nextBlock` as written. Add no cause of your own: the recorded error is all WIRE knows about why." }),
         // An eval-case answer, which the completion check also holds to its JSON and a save offer.
         ...(tool === "wire_eval_patterns" && responseType === "value" && !result.details && result.overall && { evalAnswer: true }) };
 }

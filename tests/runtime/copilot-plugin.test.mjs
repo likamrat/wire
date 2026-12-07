@@ -651,7 +651,7 @@ test("WIRE's tool results put the chart in the reply, name a donut's Other slice
         change: "Agent prompts: 31.6 percentage points higher than Your prompts (100% against 68.4%)" },
         "rates and their point change come ready-made, percentage first");
     assert.match(compared.present, /never attribute the gap/, "a comparison never claims a cause WIRE didn't measure");
-    assert.match(compared.present, /End with the result's suggestions/, "a comparison ends with WIRE's next prompts");
+    assert.match(compared.present, /End with `nextBlock` as written/, "a comparison ends with WIRE's next prompts");
     const periods = guide("wire_compare_periods", {}, { timeZone: "UTC", baseline: { from: "2026-11-23", to: "2026-11-29", totals: { calls: 76, succeeded: 75, successPercent: 98.7 } },
         later: { from: "2026-11-30", to: "2026-12-06", totals: { calls: 20, succeeded: 14, successPercent: 70 } } });
     assert.equal(periods.say.phrases.change, "Nov 30 to Dec 6: 28.7 percentage points lower than Nov 23 to Nov 29 (70% against 98.7%)");
@@ -1102,16 +1102,14 @@ test("WIRE agent results stay well under the app's 20 KB read limit, with every 
             timeSeries: { bucket: "day", points: Array.from({ length: 30 }, (_, d) => ({ from: `2026-11-${String(4 + d).padStart(2, "0")}`, to: `2026-11-${String(4 + d).padStart(2, "0")}`, total: 8, success: 6, failure: 2 })) } } }));
     });
     try {
-        const { guide, toolResult } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+        const { guide, toolResult, forAgent } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
         const evidence = createWireEvidence({ findWire: async () => ({ origin: server.origin }), now: () => new Date("2026-12-03T12:00:00Z"),
             timeContext: () => ({ timeZone: "America/Los_Angeles", locale: "en-US" }) });
-        const size = value => JSON.stringify(value).length;
         for (const [name, tool, input, run] of [["failures, 30 days", "wire_find_failures", { days: 30 }, () => evidence.findFailures({ days: 30 })],
             ["failures, limit 1", "wire_find_failures", { days: 30, limit: 1 }, () => evidence.findFailures({ days: 30, limit: 1 })],
             ["Analyze, 30 days by tool", "wire_query", { days: 30 }, () => evidence.query({ days: 30 })]]) {
             // What the agent reads: the ready answer, then the data it rests on.
             const text = (await toolResult(tool, input, run)).textResultForLlm, sent = text.length;
-            { const at = text.indexOf("WIRE's data behind"); const d = at < 0 ? JSON.parse(text) : JSON.parse(text.slice(text.indexOf("{", at))); console.log("SIZE", name, "lead", at, Object.entries(d).map(([k, v]) => `${k}=${JSON.stringify(v)?.length}`).sort((a, b) => +b.split("=")[1] - +a.split("=")[1]).slice(0, 10).join(" ")); }
             assert.ok(sent <= 14 * 1024, `${name}: ${sent} bytes is over the 14 KB budget`);
         }
         const limited = guide("wire_find_failures", { days: 30, limit: 1 }, await evidence.findFailures({ days: 30, limit: 1 }));
@@ -1123,7 +1121,17 @@ test("WIRE agent results stay well under the app's 20 KB read limit, with every 
         assert.ok(detailed.failures.length >= 1 && !("omitted" in detailed), "details lists the most recent calls, with no count of what the budget left out for the answer to report");
         assert.equal([...detailed.groups, ...(detailed.otherGroups ?? [])].reduce((sum, group) => sum + group.count, 0), 40, "every failure is still in a group");
         assert.match(detailed.present, /never say which groups have more detail/);
-        assert.ok(size(detailed) <= 14 * 1024, `details: ${size(detailed)} bytes is over the 14 KB budget`);
+        // Measured as sent to the agent: the next prompts go once, as nextBlock.
+        const detailedSent = (await toolResult("wire_find_failures", { days: 30, details: true }, () => evidence.findFailures({ days: 30, details: true }))).textResultForLlm.length;
+        assert.ok(detailedSent <= 14 * 1024, `details: ${detailedSent} bytes is over the 14 KB budget`);
+        // The prompts that close an answer come as one block whose heading says what they are, so the agent has no lead-in to
+        // write that could promise more than they do; the other reading says which reading it is, and isn't sent twice.
+        const week = guide("wire_find_failures", { days: 7 }, await evidence.findFailures({ days: 7 }));
+        assert.match(week.nextBlock, /^\*\*You could ask WIRE next:\*\*\n/);
+        assert.match(week.nextBlock, /^- "What failed in Work IQ from [^"]+\?" \(other reading: the calendar week [^)]+\)$/m);
+        assert.match(week.reading.rule, /End with `nextBlock` as written and no sentence of your own about it/);
+        const weekSent = forAgent("wire_find_failures", week);
+        assert.deepEqual([weekSent.suggestions, weekSent.reading.alternatives.some(item => item.prompt)], [undefined, false], "each prompt reaches the agent once, in nextBlock");
     } finally {
         await server.close();
     }

@@ -7,6 +7,7 @@ A report the agent writes in the conversation, structured so another agent or a 
 1. A title line and two or three sentences: what was examined, the period, the time zone by WIRE's name for it (its ID goes only in the JSON).
 2. One short Markdown section per finding, for people.
 3. One fenced block with the language `json` holding the findings in the schema below, for agents: one entry per finding, each with its tool, recorded error word for word, counts and `suggestedAction.type`. It's the last thing in the report, and it's valid JSON.
+4. After the report, at most: one sentence offering a WIRE draft for a report the user can save, then the result's `nextBlock` as written. Nothing introduces or describes the prompts: they ask WIRE questions, they don't file bugs or make drafts.
 
 Write the report as ordinary Markdown in your reply, not inside another code block, so the `json` block stays its own block. Just before the report, say in one line that it lives in this chat only and nothing was saved in WIRE.
 

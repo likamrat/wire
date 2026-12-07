@@ -15,11 +15,12 @@ Every WIRE tool result carries `responseType`:
 
 ## Assume, expose, recover
 
-When a result has `reading`, open with its interpretation in one short line, then answer. Close with its `alternatives` on one line as prompts the user can paste, for example:
+When a result has `reading`, open with its interpretation in one short line, then answer. Close with the result's `nextBlock` as written: its heading says what the prompts are, and each other reading says which reading it asks for, so add no sentence of your own about them, for example:
 
-> Reading this as failed Work IQ tool calls over the last 7 days. Also possible: "How did my Work IQ problems trend over the last 7 days?"
+> **You could ask WIRE next:**
+> - "How did my Work IQ problems trend over the last 7 days?" (other reading: interactions with a problem)
 
-Keep this even in a short answer. Offer only the alternatives WIRE returned. Every prompt you offer is one WIRE can answer: when part of the question was something WIRE can't give, such as a cost, the prompt asks for what WIRE gave instead (token totals), never the same question for another period.
+Keep this even in a short answer. Offer only the prompts WIRE returned. Every prompt you offer is one WIRE can answer: when part of the question was something WIRE can't give, such as a cost, the prompt asks for what WIRE gave instead (token totals), never the same question for another period.
 
 ## "What did you mean?"
 
@@ -37,7 +38,7 @@ Otherwise, don't ask: assume, expose and recover.
 
 ## Suggested next prompts
 
-End a `value` answer with up to three prompts from `suggestions`, as a short list of quoted questions the user can paste. Use only WIRE's suggestions, not your own; they're answerable by WIRE. Leave the list out when there are none. Never suggest restoring hidden activity.
+End a `value` answer with its `nextBlock` as written: the other readings and up to three `suggestions`, under a heading that says what they are. Use only WIRE's prompts, not your own; they're answerable by WIRE. Write no lead-in or closing line about them (what they'll do, or other help on offer): an offer such as a WIRE draft is its own sentence before the block. Leave it out when there is none. Never suggest restoring hidden activity.
 
 ## Bounded exploration
 
