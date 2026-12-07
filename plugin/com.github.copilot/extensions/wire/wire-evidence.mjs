@@ -243,6 +243,10 @@ const SEARCH_GAPS = {
     missing: "These saved files are gone; nothing to fix unless the user restores them.",
 };
 
+// A result the agent can read whole: the app spills anything over about 20 KB to a file the agent can't open. The guidance
+// added around a failure list (reading, layout, phrases, chart block) takes about 4 KB, and the phrases and chart repeat the groups.
+const RESULT_BUDGET = 14 * 1024, GUIDANCE_ROOM = 4 * 1024;
+
 // Each group's kind of failure as WIRE classified it on the card (for example "delivery": Copilot couldn't deliver the call,
 // so Work IQ never ran it) and one example's evidence link. The meanings of the kinds present are listed once.
 function kindsOf(groups, data, origin) {
@@ -490,25 +494,40 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             const hiding = anyHidden(), hidden = hiddenIds(snapshot.data);
             const all = calls(snapshot), visible = all.filter(call => !hidden.has(call.interactionId));
             const failed = visible.filter(call => call.outcome === "failure").sort(newestFirst);
-            const shown = details ? failed.slice(0, Math.min(Math.max(limit, 1), 100)) : [];
-            // WIRE's own facts for each request these failures belong to, as its card shows them.
-            const shownIds = new Set(shown.map(call => call.interactionId)), shownCalls = new Set(shown.map(call => call.toolCallId));
-            // Each request's facts for the calls listed here only, so details stay readable in one result.
-            const onlyShown = facts => facts && { ...facts, failures: (facts.failures ?? []).filter(entry => entry.toolCallIds?.some(id => shownCalls.has(id))),
-                ...(facts.shown && { shown: { ...facts.shown, failures: (facts.shown.failures ?? []).filter(entry => entry.toolCallIds?.some(id => shownCalls.has(id))) } }) };
-            const interactions = (snapshot.data.scenarios ?? []).filter(scenario => shownIds.has(scenario.scenarioId)).map(scenario => {
-                const own = all.filter(call => call.interactionId === scenario.scenarioId);
-                return { interactionId: scenario.scenarioId, ...cardTime(snapshot, scenario, own), failureFacts: onlyShown(visibleFacts(scenario.failureFacts, hiding)),
-                    evidenceUrl: evidenceUrl(snapshot.origin, scenario) };
-            });
+            // Per-call details for the most recent calls, as many as fit the size budget (WIRE's agent can't read a result over
+            // about 20 KB), each with its request's facts for those calls only: the card's sentences plus each failure's kind and meaning.
+            const slim = ({ durationMs, method, queryFields, applicationError, ...call }) => ({ ...call, ...(method && { method }),
+                ...(queryFields?.length && { queryFields }), ...(applicationError && { applicationError }) });
+            const detailFor = count => {
+                const shown = failed.slice(0, count).map(slim);
+                const shownIds = new Set(shown.map(call => call.interactionId)), shownCalls = new Set(shown.map(call => call.toolCallId));
+                const mine = entry => entry.toolCallIds?.some(id => shownCalls.has(id));
+                const onlyShown = facts => facts && { ...facts, failures: (facts.failures ?? []).filter(mine)
+                        .map(({ toolCallIds, kind, limit: meaning, codes, status, message }) => ({ toolCallIds, kind, limit: meaning, ...(codes?.length && { codes }), ...(status && { status }), ...(message && { message }) })),
+                    ...(facts.shown && { shown: { ...facts.shown, failures: (facts.shown.failures ?? []).filter(mine) } }) };
+                const interactions = (snapshot.data.scenarios ?? []).filter(scenario => shownIds.has(scenario.scenarioId)).map(scenario => {
+                    const own = all.filter(call => call.interactionId === scenario.scenarioId);
+                    return { interactionId: scenario.scenarioId, ...cardTime(snapshot, scenario, own), failureFacts: onlyShown(visibleFacts(scenario.failureFacts, hiding)),
+                        evidenceUrl: evidenceUrl(snapshot.origin, scenario) };
+                });
+                return { failures: shown, omitted: failed.length - shown.length, interactions };
+            };
+            // Whatever the groups and the guidance around them leave of the budget, at least a little.
+            const grouped = kindsOf(groupFailures(failed, context.timeZone), snapshot.data, snapshot.origin);
+            const room = Math.max(2 * 1024, RESULT_BUDGET - GUIDANCE_ROOM - 2 * JSON.stringify(grouped).length);
+            let detail = null;
+            if (details) for (let count = Math.min(Math.max(limit, 1), 100); count >= 1; count--) {
+                detail = detailFor(count);
+                if (JSON.stringify(detail).length <= room) break;
+            }
             return {
                 period: { ...period, timeZone: context.timeZone },
                 filters: { tool: tool ?? null, service: service ?? null },
                 // While any card is hidden, totals are counted over visible calls only, so the list can't be subtracted from them.
                 totals: hiding ? visibleTotals(visible) : totals(snapshot.data.analytics?.totals),
                 countUnit: snapshot.data.analytics?.unit ?? "Work IQ tool calls",
-                ...kindsOf(groupFailures(failed, context.timeZone), snapshot.data, snapshot.origin),
-                ...(details ? { failures: shown, omitted: failed.length - shown.length, interactions }
+                ...grouped,
+                ...(details ? detail
                     : { details: "Per-call details and each request's facts are left out to keep this short; ask again with details: true (and a tool, service or date) for them." }),
                 ...(chatsCounted(snapshot.data) && { chats: chatsCounted(snapshot.data) }),
                 ...withheld(hiding),
