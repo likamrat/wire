@@ -9,6 +9,8 @@ Change over days or weeks, as WIRE's Trends page measures it. One `wire_trends` 
 
 Use `wire_trends` for change over time. Don't rebuild a trend by splitting a period into halves with `wire_compare_periods`; that's a different question, so use it only when the user names two periods.
 
+**Your reply is the answer.** Post it as a message before anything else ends the turn, in autopilot too. When the WIRE result hands you a ready block (`answerBlock`, `listBlock`, `chartBlock` or `shareBlock`), the message is that block as written, with its links and recorded text, then anything else the user asked. The block is already the shortest complete answer, so no brevity default turns it into a sentence. A chart draws only in that message: the `task_complete` summary never draws one, and neither does a message you return to another agent. In autopilot, `task_complete` then gets one sentence, the main finding. Call WIRE's tools without announcing them or narrating each step, and never answer through an app tool that publishes or shares messages. Follow the result's own `reading`, `present`, `say` and `chart`; wording is in the `answer-patterns` reference (`wire_reference`).
+
 ## Map the question to measures
 
 | The user says… | Measure |
@@ -57,5 +59,3 @@ Every answer from this skill includes a chart; only a single number goes without
 A cost, price or dollar question: the reply's first line says WIRE keeps token counts, not prices, so it can't give a cost; then the token totals.
 
 Call a trend better or worse only when the result's `present` gives that comparison (first half of the period against the second), never from the daily counts by eye.
-
-**Every answer** follows the WIRE agent's rules and the result's own `reading`, `present`, `say` and `chart`; wording in the `answer-patterns` reference (`wire_reference`). Call WIRE's tools without announcing them or narrating each step, then reply once with the whole answer. In autopilot that reply is an ordinary message posted before `task_complete`, which then gets one sentence, the main finding; an answer written only into `task_complete` isn't a reply. The reply holds every part the result hands you (its blocks pasted as written, links, next step), however long; no word limit or brevity habit applies. Answer in the reply itself, never through an app tool that publishes or shares messages.

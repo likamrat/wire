@@ -132,7 +132,7 @@ export function createCompletionGuard() {
                 // Only a chart the result requires is enforced; an optional one (collection status, one failed request) never is.
                 const required = result?.chartRequired ?? Boolean(result?.chart && /^Required/.test(result.chart));
                 // The first result with parts to keep answers the question; a later side lookup (collection status, say) adds none.
-                if (result?.mustContain?.length && !asked?.answer) (asked ??= { chart: false, suggestions: result.suggestions ?? [], reading: result.reading?.interpretation ?? null, optional: result.chartBlock ?? null }).answer = { block: result.answerBlock ?? null, must: result.mustContain };
+                if (result?.mustContain?.length && !asked?.answer) (asked ??= { chart: false, suggestions: result.suggestions ?? [], reading: result.reading?.interpretation ?? null }).answer = { block: result.answerBlock ?? null, must: result.mustContain };
                 if (required || result?.listBlock) {
                     asked = { ...(asked?.answer && { answer: asked.answer }), chart: required, block: result.chartBlock ?? null, share: result.shareBlock ?? null,
                         list: result.listBlock ?? null, listMark: result.listMark ?? null, reading: result.reading?.interpretation ?? null, suggestions: result.suggestions ?? [] };
@@ -176,8 +176,9 @@ export function createCompletionGuard() {
             ].filter(Boolean);
             // A reply that's only a line or two next to the answer WIRE handed over gets that whole answer; otherwise just the missing parts.
             const whole = filled(asked ?? {}), brief = needs.length && whole && replies.trim().length < whole.length * 0.4;
-            // A one-line reply's summary also gets the result's ready chart, even an optional one, when the reply drew none.
-            const chart = noChart && asked.block ? `${asked.block}${asked.share ? `\n\nEach one's share of the whole:\n\n${asked.share}` : ""}` : brief && !drawn && !DRAWN.test(summary) ? asked.optional : null;
+            // A chart never draws in the completion summary (the app draws charts only in a reply message), so a reply that skipped
+            // a required chart gets the chart's finding, its percentage-first title, as text instead of a block shown as code.
+            const chart = noChart ? [title(asked.block), asked.share && title(asked.share)].filter(line => line && !summary.includes(line) && !replies.includes(line)).join("\n") || null : null;
             const extra = [needs.length && (brief ? whole : carrying(whole, needs)), chart,
                 fixes.length && fixes.map(url => `- Evidence link: [Open in WIRE](${url})`).join("\n"), ...evalParts].filter(Boolean);
             if (!extra.length && !pointer) return undefined;

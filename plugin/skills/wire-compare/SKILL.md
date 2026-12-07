@@ -7,6 +7,8 @@ description: WIRE Compare. Use when the user wants two things side by side in th
 
 Anything against anything the user asks for, counted by WIRE. One comparison call answers the question; don't build a comparison from several queries.
 
+**Your reply is the answer.** Post it as a message before anything else ends the turn, in autopilot too. When the WIRE result hands you a ready block (`answerBlock`, `listBlock`, `chartBlock` or `shareBlock`), the message is that block as written, with its links and recorded text, then anything else the user asked. The block is already the shortest complete answer, so no brevity default turns it into a sentence. A chart draws only in that message: the `task_complete` summary never draws one, and neither does a message you return to another agent. In autopilot, `task_complete` then gets one sentence, the main finding. Call WIRE's tools without announcing them or narrating each step, and never answer through an app tool that publishes or shares messages. Follow the result's own `reading`, `present`, `say` and `chart`; wording is in the `answer-patterns` reference (`wire_reference`).
+
 ## 1. Pick the tool by what's compared
 
 | The user compares… | Tool | Each side |
@@ -43,5 +45,3 @@ See the `reading-comparisons` reference (`wire_reference`). Key rules:
 Every comparison answer includes a chart, with the two sides next to each other in one unit. Draw the result's `chart` exactly as given (or pick one with `wire-visualize` when there's none), in the chat, before any canvas or link. Bullets alone or the WIRE canvas alone isn't an answer. Each `wire_compare` side has its own `wireView`; `wire_compare_periods` has one Compare view, which you may link after the chart.
 
 **Hidden activity:** when a result carries `hidden`, each side counts visible activity only. Say so and that some activity is hidden, without saying how much or when, and never suggest restoring it.
-
-**Every answer** follows the WIRE agent's rules and the result's own `reading`, `present`, `say` and `chart`; wording in the `answer-patterns` reference (`wire_reference`). Call WIRE's tools without announcing them or narrating each step, then reply once with the whole answer. In autopilot that reply is an ordinary message posted before `task_complete`, which then gets one sentence, the main finding; an answer written only into `task_complete` isn't a reply. The reply holds every part the result hands you (its blocks pasted as written, links, next step), however long; no word limit or brevity habit applies. Answer in the reply itself, never through an app tool that publishes or shares messages.

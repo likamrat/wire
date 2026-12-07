@@ -685,12 +685,13 @@ test("an eval answer is never refused: WIRE's own parts join the closing summary
     empty.assistantMessage("WIRE recorded 1 Work IQ tool call on Dec 5 and none had a problem, so there's nothing to build a case from.");
     assert.equal(finish(empty, "WIRE recorded 1 Work IQ tool call on Dec 5 and none had a problem."), undefined);
 });
-test("the completion check never refuses: a one-line or chartless reply's summary carries the whole answer and its chart", async () => {
+test("the completion check never refuses: a one-line or chartless reply's summary carries the whole answer, and a skipped chart's finding as text", async () => {
     const { createCompletionGuard } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
     const { guide } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
     const guard = createCompletionGuard();
     const complete = summary => guard.preToolUse({ toolName: "task_complete", toolArgs: { summary } });
-    // A comparison whose reply skipped its chart: no refusal (it shows as a failed step); the summary carries the chart.
+    // A comparison whose reply skipped its chart: no refusal (it shows as a failed step). The app never draws a chart in the
+    // summary, so the summary carries the chart's percentage-first finding as text, never the block.
     const result = guide("wire_compare_periods", {}, { timeZone: "America/Los_Angeles",
         baseline: { from: "2026-11-23", to: "2026-11-29", totals: { calls: 76, succeeded: 75, failed: 1, successPercent: 98.7 } },
         later: { from: "2026-11-30", to: "2026-12-06", totals: { calls: 20, succeeded: 14, failed: 6, successPercent: 70 } } });
@@ -700,11 +701,11 @@ test("the completion check never refuses: a one-line or chartless reply's summar
     guard.assistantMessage("Work IQ success dropped this week to 70% (14 of 20 calls) from 98.7% last week.");
     const first = complete("Work IQ success fell 28.7 points this week, to 70%.");
     assert.equal(first?.permissionDecision, undefined, "never a refusal");
-    assert.equal(first?.modifiedArgs?.summary, `Work IQ success fell 28.7 points this week, to 70%.\n\n${result.chartBlock}`);
+    assert.equal(first?.modifiedArgs?.summary, "Work IQ success fell 28.7 points this week, to 70%.\n\n70% (14 of 20) succeeded, against 98.7% (75 of 76): 28.7 points lower");
     // A pointer summary is led by the chart's finding instead of the pointer.
     const second = complete("The full answer and chart are in the reply above.");
     assert.equal(second?.permissionDecision, undefined);
-    assert.equal(second?.modifiedArgs?.summary, `70% (14 of 20) succeeded, against 98.7% (75 of 76): 28.7 points lower\n\n${result.chartBlock}`);
+    assert.equal(second?.modifiedArgs?.summary, "70% (14 of 20) succeeded, against 98.7% (75 of 76): 28.7 points lower");
     // A reply that drew the chart, or a recoloured copy of it, completes at once; so does a question that asked for no chart.
     guard.userMessage();
     guard.toolResult(JSON.stringify(result));
@@ -754,7 +755,7 @@ test("the completion check never refuses: a one-line or chartless reply's summar
     guard.toolResult(JSON.stringify({ responseType: "value", mustContain: ["Can you dig up the Teams links for", "http://127.0.0.1:4000/request?record=a"] }), "wire_find_failures");
     assert.equal(complete("workiq-fetch accounted for 40.9% (9 of 22) of failures.")?.modifiedArgs?.summary,
         "workiq-fetch accounted for 40.9% (9 of 22) of failures.\n\n- [Open in WIRE](http://127.0.0.1:4000/request?record=a)");
-    // A share result's summary carries the donut too, for a share question.
+    // A share result's skipped charts become their findings as text: the bars' title and the donut's.
     const share = guide("wire_query", {}, { period: { from: "2026-12-01", to: "2026-12-06", timeZone: "America/Los_Angeles" }, groupBy: "tool", totals: { calls: 20 },
         groups: [{ label: "workiq-retrieve", calls: 13, succeeded: 11, failed: 2 }, { label: "workiq-fetch", calls: 4, succeeded: 1, failed: 3 },
             { label: "workiq-search_paths", calls: 2, succeeded: 1, failed: 1 }, { label: "workiq-fetch_blob", calls: 1, succeeded: 1, failed: 0 }] });
@@ -765,7 +766,8 @@ test("the completion check never refuses: a one-line or chartless reply's summar
     guard.assistantMessage("13 to workiq-retrieve, 4 to workiq-fetch.");
     const shared = complete("Done.");
     assert.equal(shared?.permissionDecision, undefined);
-    assert.ok(shared.modifiedArgs.summary.includes(share.chartBlock) && shared.modifiedArgs.summary.includes(share.shareBlock), "the summary carries the bars and the donut");
+    assert.match(shared.modifiedArgs.summary, /workiq-retrieve: 65% \(13 of 20\) of Work IQ tool calls/);
+    assert.doesNotMatch(shared.modifiedArgs.summary, /```chart/, "no chart block in a summary, where it would only show as code");
     // Optional charts (collection status, one request) never hold completion.
     const status = guide("wire_collection_status", {}, { status: { lastNewDataAt: "2026-12-06T17:20:34Z",
         lastCheck: { outcome: "partial", coverage: { eligible: 1011, readable: 993, unavailable: 18, limited: 89 } } } });
@@ -821,8 +823,8 @@ test("the completion check never refuses: a one-line or chartless reply's summar
     guard.assistantMessage("The Dec 3 request failed because the retrieval service hit an internal error. Retry it later.");
     const terse = complete("One workiq-retrieve call failed on Dec 3 with a service error; retry it, then report it with its card.");
     assert.equal(terse?.permissionDecision, undefined, "no refusal for a one-line reply");
-    assert.equal(terse?.modifiedArgs?.summary, `One workiq-retrieve call failed on Dec 3 with a service error; retry it, then report it with its card.\n\n${single.answerBlock}\n\n${single.chartBlock}`,
-        "the summary carries the whole filled answer and the result's chart, even an optional one");
+    assert.equal(terse?.modifiedArgs?.summary, `One workiq-retrieve call failed on Dec 3 with a service error; retry it, then report it with its card.\n\n${single.answerBlock}`,
+        "the summary carries the whole filled answer; an optional chart, which never draws there, stays out");
     // A fuller reply that left out only the recorded message gets just that part, under the failure's heading.
     guard.userMessage();
     guard.toolResult(JSON.stringify(single));

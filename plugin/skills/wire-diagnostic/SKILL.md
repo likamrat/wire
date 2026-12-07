@@ -7,6 +7,8 @@ description: WIRE Diagnostic. Load first, before any other wire_ tool, when the 
 
 Why a recorded Work IQ call or request failed, and what the user can do. WIRE has already counted the facts about every failure; start from them.
 
+**Your reply is the answer.** Post it as a message before anything else ends the turn, in autopilot too. When the WIRE result hands you a ready block (`answerBlock`, `listBlock`, `chartBlock` or `shareBlock`), the message is that block as written, with its links and recorded text, then anything else the user asked. The block is already the shortest complete answer, so no brevity default turns it into a sentence. A chart draws only in that message: the `task_complete` summary never draws one, and neither does a message you return to another agent. In autopilot, `task_complete` then gets one sentence, the main finding. Call WIRE's tools without announcing them or narrating each step, and never answer through an app tool that publishes or shares messages. Follow the result's own `reading`, `present`, `say` and `chart`; wording is in the `answer-patterns` reference (`wire_reference`).
+
 ## 1. Find the failure
 
 - "This", "here", "on the canvas", "on the card", with nothing named: `wire_current_view`, then `wire_get_interaction` for the card it names.
@@ -62,5 +64,3 @@ Present with `wire-visualize`: percentage first, then the count in parentheses. 
 **A report to act on:** when the user asks for a report of failures for filing bugs, tickets or evals, also load `wire-reports` and write it in its engineering-report format, ending with the `json` block.
 
 **Hidden activity:** when a result carries `hidden`, its counts cover visible activity only. Say so, without saying how much or when, never describe a hidden interaction, and never suggest restoring it. `interaction_hidden` means the user hid that card: say only that it's hidden.
-
-**Every answer** follows the WIRE agent's rules and the result's own `reading`, `present`, `say` and `chart`; wording in the `answer-patterns` reference (`wire_reference`). Call WIRE's tools without announcing them or narrating each step, then reply once with the whole answer. In autopilot that reply is an ordinary message posted before `task_complete`, which then gets one sentence, the main finding; an answer written only into `task_complete` isn't a reply. The reply holds every part the result hands you (its blocks pasted as written, links, next step), however long; no word limit or brevity habit applies. Answer in the reply itself, never through an app tool that publishes or shares messages.

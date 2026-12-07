@@ -7,6 +7,8 @@ description: WIRE Evals. Load when the user wants Work IQ eval cases, eval candi
 
 Turns patterns in failed Work IQ interactions into **suggested** eval cases: generalized scenarios another eval system can run, never the user's own prompts. WIRE counts; you generalize.
 
+**Your reply is the answer.** Post it as a message before anything else ends the turn, in autopilot too. When the WIRE result hands you a ready block (`answerBlock`, `listBlock`, `chartBlock` or `shareBlock`), the message is that block as written, with its links and recorded text, then anything else the user asked. The block is already the shortest complete answer, so no brevity default turns it into a sentence. A chart draws only in that message: the `task_complete` summary never draws one, and neither does a message you return to another agent. In autopilot, `task_complete` then gets one sentence, the main finding. Call WIRE's tools without announcing them or narrating each step, and never answer through an app tool that publishes or shares messages. Follow the result's own `reading`, `present`, `say` and `chart`; wording is in the `answer-patterns` reference (`wire_reference`).
+
 ## 1. Find the patterns
 
 Call `wire_eval_patterns` once for the period meant (default: the last 30 days). It returns a compact summary of every kind of failed interaction WIRE records:
