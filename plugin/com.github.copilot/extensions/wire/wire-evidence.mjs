@@ -746,7 +746,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 detail = detailFor(count);
                 if (JSON.stringify(detail).length <= room) break;
             }
-            return {
+            const result = {
                 period: { ...period, timeZone: context.timeZone },
                 filters: { tool: tool ?? null, service: service ?? null },
                 // While any card is hidden, totals are counted over visible calls only, so the list can't be subtracted from them.
@@ -761,6 +761,22 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 wireView: views.analyze({ ...filters, outcomes: ["failure"] }),
                 wireUrl: `${snapshot.origin}${views.analyze({ ...filters, outcomes: ["failure"] })}`,
             };
+            // A short calendar period ("this week" on a Monday, "today") with almost no calls: WIRE's figures for the last 7 days
+            // too, so the answer can give the other reading of the user's words instead of only "nothing happened".
+            const short = days === undefined && period.from && period.to && (Date.parse(period.to) - Date.parse(period.from)) / 86400000 < 6;
+            if (short && visible.length <= 2) {
+                const week = periodFilters({ days: 7 }, { now: now(), timeZone: context.timeZone });
+                if (week.from < period.from || week.to !== period.to) {
+                    const wide = await read({ ...week, ...(tool && { tools: [tool] }), ...(service && { workloads: [service] }) });
+                    const hiddenWide = hiddenIds(wide.data), wideCalls = calls(wide).filter(call => !hiddenWide.has(call.interactionId));
+                    const wideFailed = wideCalls.filter(call => call.outcome === "failure");
+                    result.lastSevenDays = { from: week.from, to: week.to, calls: wideCalls.length, failed: wideFailed.length,
+                        ...(wideCalls.length && { failedPhrase: `${Math.round(wideFailed.length / wideCalls.length * 1000) / 10}% (${wideFailed.length} of ${wideCalls.length} Work IQ tool calls) failed` }),
+                        byTool: [...groupFailures(wideFailed, context.timeZone).reduce((tools, group) => tools.set(group.tool, (tools.get(group.tool) ?? 0) + group.count), new Map())]
+                            .sort((a, b) => b[1] - a[1]).slice(0, 3).map(([name, count]) => ({ tool: name, failed: count })) };
+                }
+            }
+            return result;
         },
 
         // What each card on screen holds, by its record reference: when it was recorded, its calls and

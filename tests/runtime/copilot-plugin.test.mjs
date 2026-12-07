@@ -207,7 +207,7 @@ const FACTS = { version: 1, unit: "Work IQ tool calls", retainedFrom: "2026-09-0
 
 // A WIRE stand-in that records what the plugin asked for.
 const cardRef = id => `card-${id.replace(/\D/g, "").padStart(32, "0")}`;
-async function fakeWire({ conflicts = 0, timeZone = "UTC", hidden = () => ({ refs: new Set(), unknown: false }), sessions = null, trends = null, extra = {}, historyNote, responseModels, rejectModels = false, response = {} } = {}) {
+async function fakeWire({ conflicts = 0, timeZone = "UTC", hidden = () => ({ refs: new Set(), unknown: false }), sessions = null, trends = null, extra = {}, historyNote, responseModels, rejectModels = false, response = {}, byPeriod = false } = {}) {
     const seen = [];
     const a = failedCall("s-1", "c-1", "2026-12-02T10:00:00Z", "No permission to access it.");
     const b = failedCall("s-2", "c-2", "2026-12-03T10:00:00Z", "No permission to access it.");
@@ -228,13 +228,16 @@ async function fakeWire({ conflicts = 0, timeZone = "UTC", hidden = () => ({ ref
         // An older WIRE refuses a model filter.
         if (rejectModels && body && JSON.parse(body).filters?.models) { res.statusCode = 400; return res.end(JSON.stringify({ error: "Invalid analytics filters. Choose a supported layer/grouping and bounded filter values." })); }
         if (trends && req.url === "/api/trends") return res.end(JSON.stringify(trends));
+        // byPeriod: only the calls inside the requested dates, as WIRE counts them.
+        const filters = body ? JSON.parse(body).filters ?? {} : {}, inside = row => !byPeriod || ((!filters.from || row.startedAt.slice(0, 10) >= filters.from) && (!filters.to || row.startedAt.slice(0, 10) <= filters.to));
+        const rows = [a.row, b.row, ok].filter(inside);
         res.end(JSON.stringify({
             revision: 7,
             chatVisibility: { archived: true, deleted: false },
             ...(sessions && { sessions }), ...response,
             scenarios: [scenario("s-1", a.call), scenario("s-2", b.call), scenario("s-3", { toolCallId: "c-3" })],
-            analytics: { unit: "Work IQ tool calls", totals: { total: 3, success: 1, failure: 2, unknown: 0, successRate: { percent: 33.333 } },
-                ...(historyNote !== undefined && { historyNote }), ...(responseModels && { responseModels }), calls: [a.row, b.row, ok], serviceReadings: { Copilot: { category: "Copilot", label: "Asked Copilot", description: "Calls that asked Copilot a question." } },
+            analytics: { unit: "Work IQ tool calls", totals: { total: rows.length, success: rows.filter(row => row.outcome === "success").length, failure: rows.filter(row => row.outcome === "failure").length, unknown: 0, successRate: { percent: rows.length ? Math.round(rows.filter(row => row.outcome === "success").length / rows.length * 100000) / 1000 : null } },
+                ...(historyNote !== undefined && { historyNote }), ...(responseModels && { responseModels }), calls: rows, serviceReadings: { Copilot: { category: "Copilot", label: "Asked Copilot", description: "Calls that asked Copilot a question." } },
                 outcomeReadings: { success: { label: "Succeeded" }, failure: { label: "Failed" } } },
         }));
     });
@@ -242,6 +245,27 @@ async function fakeWire({ conflicts = 0, timeZone = "UTC", hidden = () => ({ ref
         timeContext: () => ({ timeZone, locale: "en-US" }), hiddenCards: hidden });
     return { evidence, seen, close: server.close, origin: server.origin };
 }
+
+test("a short period with almost no calls also gets WIRE's last 7 days, offered as the other reading", async () => {
+    const wire = await fakeWire({ byPeriod: true });
+    try {
+        const today = await wire.evidence.findFailures({ from: "2026-12-03", to: "2026-12-03" });
+        assert.equal(today.totals.calls, 1);
+        assert.deepEqual(today.lastSevenDays, { from: "2026-11-27", to: "2026-12-03", calls: 3, failed: 2, failedPhrase: "66.7% (2 of 3 Work IQ tool calls) failed",
+            byTool: [{ tool: "workiq-fetch", failed: 2 }] }, "WIRE's own counts for the rolling week");
+        assert.deepEqual(wire.seen.filter(item => item.url === "/api/snapshot").map(item => [item.body.filters.from, item.body.filters.to]),
+            [["2026-12-03", "2026-12-03"], ["2026-11-27", "2026-12-03"]]);
+        const { guide } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+        const said = guide("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, today);
+        assert.equal(said.suggestions[0], "What failed in Work IQ from Nov 27 to Dec 3?");
+        assert.match(said.reading.alternatives[0].reading, /^the last 7 days, including today/);
+        assert.match(said.present, /how you read the user's words.*66\.7% \(2 of 3 Work IQ tool calls\) failed, most from workiq-fetch \(2\)/s);
+        const week = await wire.evidence.findFailures({ days: 7 });
+        assert.equal(week.lastSevenDays, undefined, "a rolling period is already the last 7 days");
+    } finally {
+        await wire.close();
+    }
+});
 
 test("WIRE agent tools report WIRE's counts and recorded reasons, with only a short excerpt of the prompt", async () => {
     const wire = await fakeWire();
@@ -890,7 +914,8 @@ test("the completion check never refuses: a one-line or chartless reply's summar
         times: { lastChecked: "Dec 6, 4:37 PM Los Angeles time" }, wireUrl: "http://127.0.0.1:4000/collection-status" });
     assert.deepEqual([aside.answerBlock, aside.reply, aside.mustContain, aside.reading, aside.chart], [undefined, undefined, undefined, undefined, undefined], "no verdict, reading or chart to lead with");
     assert.match(aside.present, /supporting check.*Don't say whether WIRE is up to date/s);
-    assert.equal(aside.coverageLine, upToDate.coverageLine);
+    assert.equal(aside.coverageLine, undefined, "the store-wide coverage line isn't offered for another question's period");
+    assert.match(aside.present, /Leave chat coverage out/);
     guard.userMessage({ content: "Is WIRE up to date? When did it last pick up new activity?" });
     guard.toolResult(JSON.stringify(upToDate));
     guard.assistantMessage("WIRE's last check was only partial: 18 chats couldn't be read and 89 were partly read.");

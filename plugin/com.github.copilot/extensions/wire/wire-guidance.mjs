@@ -164,10 +164,16 @@ const guides = {
         ].filter(Boolean);
         const top = result.groups?.[0];
         const n = span(period);
+        // A short period with almost no calls: WIRE's last 7 days are the other reading of the user's words.
+        const week = result.lastSevenDays, weekPrompt = week && `What failed in Work IQ ${when(week.from, week.to)}?`;
+        if (week) alternatives.unshift({ reading: `the last 7 days, including today (${range(week)})`, prompt: weekPrompt });
+        const weekLine = !week ? "" : ` This period had ${result.totals?.calls ?? 0} Work IQ tool call${result.totals?.calls === 1 ? "" : "s"}: the first line says how you read the user's words (for example "this week" as the calendar week so far), `
+            + `then give WIRE's last 7 days (${range(week)}) as the other reading, from \`lastSevenDays\`: ${week.calls ? `${week.failedPhrase}${week.byTool.length ? `, most from ${week.byTool.map(item => `${item.tool} (${item.failed})`).join(", ")}` : ""}` : "no Work IQ tool calls either"}, with its prompt.`;
         return {
-            present: `${DIAGNOSIS} Give every failure group its date or date range (its \`when\`), and if the result has \`chats\`, say which chats were counted. ${result.otherGroups ? "The smaller groups in otherGroups go in one short list, each with its tool, when, recorded error and link; never an unnamed \"Other\"." : ""}`,
+            present: `${DIAGNOSIS} Give every failure group its date or date range (its \`when\`), and if the result has \`chats\`, say which chats were counted. ${result.otherGroups ? "The smaller groups in otherGroups go in one short list, each with its tool, when, recorded error and link; never an unnamed \"Other\"." : ""}${weekLine}`,
             reading: { interpretation: `Failed Work IQ tool calls, ${range(period)}, ${timeZoneName(period.timeZone)}${rolling(input, period)}.`, alternatives },
             suggestions: take([
+                weekPrompt,
                 top && `Why did ${top.tool} fail ${label(dayOf(top.latest, period.timeZone)) ? `on ${label(dayOf(top.latest, period.timeZone))}` : when(period.from, period.to)}?`,
                 n && `Compare my Work IQ reliability ${n === 1 ? `on ${label(shift(period.from, -1))} with ${label(period.from)}` : `from ${label(shift(period.from, -n))} to ${label(shift(period.from, -1))} with ${label(period.from)} to ${label(period.to)}`}.`,
                 !top && `Which Work IQ tools did I use most ${when(period.from, period.to)}, and how well did each work?`,
@@ -302,8 +308,7 @@ const guides = {
         if (input.supporting) return {
             present: "This is a supporting check for the question you're already answering, not its answer. Don't say whether WIRE is up to date, don't open with it, and don't quote its times "
                 + `unless the answer depends on how current the data is (an empty or very recent period); then one clause, after the answer: "WIRE last looked for new activity on ${times.lastChecked ?? "a time WIRE didn't record"}". `
-                + (counted ? "If the answer's own result had no unreadChats line and the result is empty or small, you may add coverageLine as written, once, after the answer; otherwise leave chat coverage out." : "Leave chat coverage out."),
-            ...(counted && { coverageLine: unread }),
+                + "Leave chat coverage out: the store-wide counts here aren't scoped to the period you're answering; that period's own result says when its chats weren't fully read.",
             suggestions: [],
         };
         return {

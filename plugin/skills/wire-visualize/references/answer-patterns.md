@@ -29,6 +29,7 @@ Ask before querying only when the user's words map to WIRE answers that differ i
 |---|---|
 | errors, failures, problems | failed tool calls (`wire_find_failures`) · interactions with a problem (`wire_trends` `problems`) · calls with no recorded result (`wire_query` outcome `unknown`) |
 | last week | the last 7 days, including today · the previous calendar week |
+| this week, this month, today | the calendar period so far (WIRE's own "This week" starts on Monday) · the last 7 or 30 days, including today; when the calendar period has almost no activity, give both |
 | slow | tool call duration (`timing`) · the time to the final answer |
 | usage | tool calls (`rhythm`) · tokens (`usage`) |
 
