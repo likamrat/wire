@@ -27,8 +27,9 @@ function calendarWeek(input, period, ask) {
 }
 const rolling = (input, period) => !input.from && !input.to ? ` ("last ${input.days ?? 7} days" counts today as one of them)` : "";
 // Readings the model chose itself (for example turning "last week" into dates) are invisible to WIRE, so the rule travels with every reading.
-const READING = "Required: the answer's first line states this reading. If you chose between readings of the user's words without asking (for example \"last week\" as the last 7 days or the previous calendar week, "
-    + "or \"errors\" as failed calls or interactions with a problem), that line names your choice, and one plain sentence names the other reading(s), not only as follow-up prompts. End the answer with the alternatives and suggestions as prompts the user can paste.";
+const READING = "Required: the answer's first line states this reading. If you chose between readings of the user's words without asking (\"last week\" as the last 7 days or the previous calendar week; "
+    + "\"errors\" as failed calls or interactions with a problem), that line names your choice, and one plain sentence names the other reading(s), not only as follow-up prompts. "
+    + "End with the alternatives and suggestions as prompts the user can paste, each one WIRE can answer: never again a question WIRE can't (a cost becomes token totals).";
 const DIAGNOSIS = "Required, when explaining why something failed: what WIRE recorded (tool, when, the error word for word); what it likely means, labelled as your reading "
     + "and only as far as the recorded error and WIRE's counts support it (never a cause WIRE didn't record, such as \"temporary\", \"an outage\" or \"your prompt\"; when the evidence doesn't say why, say so); "
     + "later calls only as `laterInChat` states them, and recurrence only from its numbers (never \"a one-off\" by impression); what the user can do next, never left out: one concrete step for every failure or failure group, even when the cause is unknown (follow the recorded message's advice, retry, open the card in WIRE, or report it with its evidence link); and a failure's `limit` only when it's present, as WIRE's note on the step; no section on what WIRE can't tell.";
@@ -38,7 +39,7 @@ const TOKENS = "Required: give token figures from `tokens` and prompt sizes from
     + "With usageBy tool, say each tool's figure is the whole interactions that used it, so tools overlap and don't add up to the total. "
     + "Name the largest interaction or prompt with its time and evidence link, even when not asked. For largest items, give each one's time, author as given (\"author not recorded\" stays that) and evidence link. "
     + "Give the median size for each author (yours and agents') from say.phrases, and the largest prompts with their author, unless the user asked about one author. Whether bigger prompts fail more often comes from promptSizes.bySize, in its say.phrases, with its own caution: never a yes or no from medians alone, and never a cause; a caution about few interactions names how many. "
-    + "Mention prices only when the user asked about cost; then the reply's first line says WIRE keeps token counts, not prices, so it can't give a cost, before any figure or chart, and the token totals follow. "
+    + "Mention prices only when the user asked about cost; then the reply's first line says WIRE keeps token counts, not prices, so it can't give a cost, before any figure or chart, and the token totals follow; any prompt you offer asks for token totals, never a cost. "
     + "Copy every link exactly as the result gives it, character for character.";
 const MODEL_RESULTS = "Required: open with WIRE's attribution in one plain line (the result's `attribution`: a call counts under the model that answered its interaction, or its turn when the interaction used several; otherwise Several models). "
     + "Then each model's success rate from say.phrases, percentage first with counts, and its typical time when given; a model with few calls keeps its counts, never called reliable or unreliable. "
@@ -403,7 +404,7 @@ function plainFailure(failure) {
 }
 
 // Rejections are WIRE correctly refusing something; errors are something that broke.
-const REJECTED = "Say plainly what WIRE can't do and offer the alternatives as prompts. Stop there: don't estimate or rebuild it from other WIRE results (for example days, periods or filters where one value happened to dominate), because those numbers would be your estimate, not WIRE's count.";
+const REJECTED = "Say plainly what WIRE can't do and offer the alternatives as prompts for what WIRE can do, never the refused request again. Stop there: don't estimate or rebuild it from other WIRE results (for example days, periods or filters where one value happened to dominate), because those numbers would be your estimate, not WIRE's count.";
 const REJECTIONS = {
     interaction_hidden: [],
     compare_unsupported_dimension: ["See how each response model's interactions changed over time with WIRE Trends' models measure (wire_trends, measures [\"models\"])",

@@ -10,7 +10,7 @@ Every WIRE tool result carries `responseType`:
 |---|---|---|
 | `value` | WIRE answered. | The answer, with its `reading` and `suggestions`. |
 | `clarification` | WIRE has several matching choices (`options`). | Ask once with `ask_user`, offering exactly those options. Don't pick one yourself. |
-| `rejection` | WIRE correctly can't do this (`code`, `alternatives`). | "WIRE can't …; it can …" with the alternatives as prompts. It isn't an error: don't apologize or call it a failure. Stop there: don't work around it with other tools or rebuild it from other results (for example by picking days or filters where one value dominated). |
+| `rejection` | WIRE correctly can't do this (`code`, `alternatives`). | "WIRE can't …; it can …" with the alternatives as prompts for what it can do, never the refused request again. It isn't an error: don't apologize or call it a failure. Stop there: don't work around it with other tools or rebuild it from other results (for example by picking days or filters where one value dominated). |
 | `error` | Something broke, such as WIRE not running. | What broke in one sentence and what the user can do. One retry is fine. |
 
 ## Assume, expose, recover
@@ -19,7 +19,7 @@ When a result has `reading`, open with its interpretation in one short line, the
 
 > Reading this as failed Work IQ tool calls over the last 7 days. Also possible: "How did my Work IQ problems trend over the last 7 days?"
 
-Keep this even in a short answer. Offer only the alternatives WIRE returned.
+Keep this even in a short answer. Offer only the alternatives WIRE returned. Every prompt you offer is one WIRE can answer: when part of the question was something WIRE can't give, such as a cost, the prompt asks for what WIRE gave instead (token totals), never the same question for another period.
 
 ## "What did you mean?"
 

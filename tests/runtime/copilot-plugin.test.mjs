@@ -516,6 +516,7 @@ test("WIRE's tool results say how WIRE read the question and offer next prompts 
             "one day reads \"on Dec 3\", and a trend over one day isn't offered");
         assert.doesNotMatch(JSON.stringify([oneDay.reading, oneDay.suggestions]), /from Dec 3 to Dec 3/);
         assert.match(dated.reading.rule, /names your choice, and one plain sentence names the other reading/, "a reading the agent chose itself is stated, with the other readings");
+        assert.match(dated.reading.rule, /never again a question WIRE can't \(a cost becomes token totals\)/, "the other reading's prompt never asks again for what WIRE can't give");
         assert.equal(guide("wire_report_drafts", {}, { drafts: [] }).suggestions, undefined, "no invented suggestions");
     } finally {
         await wire.close();

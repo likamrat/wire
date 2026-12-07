@@ -56,6 +56,6 @@ Every answer from this skill includes a chart; only a single number goes without
 
 "My prompts" or "my requests" means all prompts in the user's activity, theirs and agents', each labelled; filter to one author only when the user says so ("my own prompts", "prompts I wrote", "agent prompts"). Give each author's median, and list the largest prompts with their author.
 
-A cost, price or dollar question: the reply's first line says WIRE keeps token counts, not prices, so it can't give a cost; then the token totals.
+A cost, price or dollar question: the reply's first line says WIRE keeps token counts, not prices, so it can't give a cost; then the token totals. A prompt you offer next asks for token totals, never a cost for another period.
 
 Call a trend better or worse only when the result's `present` gives that comparison (first half of the period against the second), never from the daily counts by eye.
