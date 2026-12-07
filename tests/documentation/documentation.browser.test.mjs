@@ -381,3 +381,35 @@ test("Documentation panels independently give their space to the current guide",
     await left.press("Enter"); await right.press("Enter");
     await expect.poll(width).toBeCloseTo(initial, 0);
 });
+
+test("every repository guide opens with its own contents list folded into the outline, its links and images intact", { timeout: 180000 }, async t => {
+    const app = await searchFixture(t, { frontend: "react", copilotAccess: true, reply: false, documentation: { sourceOptions: { fixtureRemote: null } } });
+    const browser = await chromium.launch(); t.after(() => browser.close());
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+    const errors = []; page.on("pageerror", error => errors.push(error.message));
+    await page.goto(new URL("/documentation", app.runtime.url).href);
+    await expect(page.locator("a[href^='/documentation?guide=']").first()).toBeAttached();
+    const guides = await page.evaluate(() => [...new Set([...document.querySelectorAll("a[href^='/documentation?guide=']")]
+        .map(a => new URL(a.href).searchParams.get("guide")))]);
+    assert.ok(guides.length >= 10, "the guide list includes the repository guides");
+    for (const guide of guides) {
+        await page.goto(new URL(`/documentation?guide=${guide}`, app.runtime.url).href);
+        await expect(page.locator("#documentationView h1")).toBeVisible();
+        const result = await page.evaluate(async () => {
+            const view = document.querySelector("#documentationView");
+            const label = [...view.querySelectorAll("article > p > strong")].find(node => node.textContent.trim() === "Contents");
+            const list = label?.closest("p").nextElementSibling?.matches("ul") ? label.closest("p").nextElementSibling : null;
+            const missing = [...(list?.querySelectorAll("a") ?? [])].map(a => a.dataset.fragment).filter(id => !id || !view.querySelector(`[id="user-content-${id}"], [id="${id}"]`));
+            const images = [];
+            for (const image of view.querySelectorAll("article img")) {
+                const response = await fetch(image.currentSrc || image.src);
+                if (!response.ok || !response.headers.get("content-type")?.startsWith("image/")) images.push(image.getAttribute("src"));
+            }
+            return { listed: Boolean(label), shown: Boolean(label?.checkVisibility() || list?.checkVisibility()), missing, images };
+        });
+        assert.equal(result.shown, false, `${guide}: the outline replaces the guide's own contents list`);
+        assert.deepEqual(result.missing, [], `${guide}: every contents link has its section`);
+        assert.deepEqual(result.images, [], `${guide}: every image loads`);
+    }
+    assert.deepEqual(errors, []);
+});
