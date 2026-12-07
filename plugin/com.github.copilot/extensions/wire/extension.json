@@ -356,7 +356,7 @@
         {
             "name": "wire_trends",
             "title": "Read WIRE Trends",
-            "description": "Load the wire-trends skill first. Read WIRE Trends for a period: per measure, the overall values and a daily series. Measures: rhythm, problems (errors and failures), tools, services, timing, authors, prompt-size, models, usage. Returns the matching WIRE Trends views. Defaults to the last 30 days and the rhythm and problems measures; name other measures to get them. With splitBy, returns several series side by side instead of one combined trend. Read-only.",
+            "description": "Load the wire-trends skill first. Read WIRE Trends for a period: per measure, the overall values and a daily series. Measures: rhythm, problems (errors and failures), tools, services, timing, authors, prompt-size, models, usage. Returns the matching WIRE Trends views. Defaults to the last 30 days and the rhythm and problems measures; name other measures to get them. usage adds the period's token totals (input and output) and its largest interactions; prompt-size adds the largest prompts and sizes with and without a failed call. With splitBy, returns several series side by side instead of one combined trend. Read-only.",
             "parameters": {
                 "type": "object",
                 "additionalProperties": false,
@@ -457,6 +457,14 @@
                             "week"
                         ],
                         "description": "With splitBy: points per day (default) or per week starting Monday."
+                    },
+                    "usageBy": {
+                        "enum": [
+                            "model",
+                            "author",
+                            "tool"
+                        ],
+                        "description": "With the usage measure: tokens per model, per prompt author, or per Work IQ tool among interactions of 30,000 tokens or more (a tool's figure is the whole interactions that used it, so tools overlap)."
                     }
                 }
             },

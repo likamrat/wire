@@ -30,6 +30,11 @@ const READING = "Required: the answer's first line states this reading. If you c
 const DIAGNOSIS = "Required, when explaining why something failed: what WIRE recorded (tool, when, the error word for word); what it likely means, labelled as your reading "
     + "and only as far as the recorded error and WIRE's counts support it (never a cause WIRE didn't record, such as \"temporary\", \"an outage\" or \"your prompt\"; when the evidence doesn't say why, say so); "
     + "what the user can do next, never left out: one concrete step for every failure or failure group, even when the cause is unknown (follow the recorded message's advice, retry, open the card in WIRE, or report it with its evidence link); and what the evidence can't tell.";
+const TOKENS = "Required: give token figures from `tokens` and prompt sizes from `promptSizes`, with numbers written in full (\"126,408,285 tokens\"), and shares from say.phrases. "
+    + "Say once, plainly, that an interaction's tokens are its whole model usage, not tokens Work IQ itself used, and how many interactions had no token count. "
+    + "With usageBy tool, say each tool's figure is the whole interactions that used it, so tools overlap and don't add up to the total. "
+    + "For largest items, give each one's time and evidence link. Comparing sizes with and without a failed call shows a difference, not a cause; say so. "
+    + "WIRE keeps no prices: for a cost question, say so and offer the token totals instead.";
 const COMPARISON = "Required: give each side's success rate and the change in percentage points (say.phrases.change) in the bullets and the chart title. "
     + "Say what differs between the sides, not why: WIRE doesn't measure causes, so never attribute the gap to tools, prompts, authors or anything else; "
     + "say plainly that the comparison shows the difference but not its cause. End with the result's suggestions as prompts the user can paste.";
@@ -94,11 +99,13 @@ const guides = {
         const problemDays = result.visibleOnly?.daily?.map(day => ({ date: day.date, count: day.failedCalls }))
             ?? (result.measures?.problems?.daily ?? []).map(day => ({ date: day.date, count: day.values?.[0]?.count ?? 0 }));
         const worst = [...problemDays].sort((a, b) => (b.count ?? 0) - (a.count ?? 0))[0];
-        const units = { problems: "interactions with a problem", rhythm: "tool calls per day", usage: "tokens per interaction", models: "interactions answered by each model (usage, not performance)" };
+        const units = { problems: "interactions with a problem", rhythm: "tool calls per day", models: "interactions answered by each model (usage, not performance)", "prompt-size": "prompt size in characters",
+            usage: result.usageBy === "tool" ? "tokens of interactions of 30,000 tokens or more, by the Work IQ tools they used (tools overlap)" : `tokens used by interactions that called Work IQ${result.usageBy ? `, by ${result.usageBy === "author" ? "prompt author" : result.usageBy}` : ""}` };
         const chosen = Object.keys(result.measures ?? {});
         const partial = Object.values(result.measures ?? {}).some(measure => measure.daily?.at(-1)?.complete === false);
         return {
             ...(chosen.includes("models") && { present: MODELS }),
+            ...(!chosen.includes("models") && (result.tokens || result.promptSizes) && { present: TOKENS }),
             reading: { interpretation: `${chosen.length ? chosen.map(measure => units[measure] ? `${measure}: ${units[measure]}` : measure).join("; ") : "Calls, failed calls and interactions per day"}, ${range(period)}, ${timeZoneName(period.timeZone)}.${partial ? " The last day isn't complete yet." : ""}`,
                 alternatives: chosen.includes("problems") ? [{ reading: "failed calls rather than interactions", prompt: `What failed in Work IQ ${when(period.from, period.to)}?` }] : [] },
             suggestions: take([
@@ -155,23 +162,23 @@ const guides = {
         const last = status.lastNewDataAt?.slice(0, 10);
         const check = status.lastCheck, coverage = check?.coverage, failure = status.lastFailure;
         const n = value => Number.isFinite(value) ? value.toLocaleString("en-US") : null;
-        const parts = [
-            check?.outcome === "partial" && `WIRE's last saved check result is partial${coverage ? `: of the ${n(coverage.eligible)} chats it checks, ${n(coverage.unavailable ?? 0)} couldn't be read and ${n(coverage.limited ?? 0)} were only partly read, so activity in them may be missing` : ""}.`,
-            check?.outcome === "complete" && "WIRE's last saved check result is complete.",
-            failure?.code && `${plainFailure(failure)}${failure.nextCompletedAt
-                ? " A check completed after it, which shows collection carried on, not that the check read everything or that nothing was missed."
-                : " No check has completed since."}`,
-        ].filter(Boolean);
-        // The answer to paste and fill: the state, the two times the user asks about, and where to look. Its times must stay.
+        // The answer to post: a plain verdict with both times first, then one line on unread chats with where to look. Its times must stay.
         const times = result.times ?? {}, clock = text => /\d{1,2}:\d{2}\s?[AP]M/.exec(text ?? "")?.[0];
-        const answerBlock = [parts.join(" ") || "<WIRE's collection state in one line>", "",
-            `- **Last checked:** ${times.lastChecked ?? "not recorded"}`, `- **Last new activity:** ${times.lastNewActivity ?? "not recorded"}`, "", `Details are on WIRE's [Collection status](${result.wireUrl ?? ""}) page.`].join("\n");
+        const seen = `it last checked on ${times.lastChecked ?? "a time WIRE didn't record"} and last found new Work IQ activity on ${times.lastNewActivity ?? "a date WIRE didn't record"}`;
+        const halted = ["paused", "stopped"].includes(status.state) ? `No. Collection is ${status.state} in WIRE, so new activity isn't being picked up; ${seen}.`
+            : status.error || failure?.code && !failure.nextCompletedAt ? `No. ${failure?.code ? plainFailure(failure) : "WIRE reports a collection error."} ${seen[0].toUpperCase()}${seen.slice(1)}.` : null;
+        const verdict = halted ?? `Yes. WIRE is collecting on schedule; ${seen}.`;
+        const link = `[Collection status](${result.wireUrl ?? ""})`;
+        const unread = check?.outcome === "partial" && coverage
+            ? `${n(coverage.unavailable ?? 0)} of your ${n(coverage.eligible)} saved chats couldn't be read and ${n(coverage.limited ?? 0)} were only partly read; ${link} shows which and why.`
+            : `Details are on WIRE's ${link} page.`;
+        const answerBlock = [verdict, "", unread].join("\n");
         const mustContain = [clock(times.lastChecked), clock(times.lastNewActivity), result.wireUrl].filter(Boolean);
         return {
-            answerBlock, mustContain, answer: "Required: start your reply with answerBlock exactly as written, with both times and the link; add anything else after it.",
-            ...(parts.length && { reading: { interpretation: parts.join(" "), alternatives: [] } }),
-            present: "Required: give times as the result's `times`, in WIRE's time zone as WIRE's screens name it, never UTC or ISO timestamps. Say what went wrong in plain words, as the reading does; "
-                + "leave error codes, stage names and field names out unless the user asks for them. Point to WIRE's Collection status page for the details.",
+            answerBlock, mustContain, answer: "Required: your reply is answerBlock as written, with both times and the link; add only what the user asked beyond it, and no closing caveat.",
+            reading: { interpretation: verdict, alternatives: [] },
+            present: "Required: answer the question first with the verdict; give times as the result's `times`, in WIRE's time zone as WIRE's screens name it, never UTC or ISO timestamps. "
+                + "Say what went wrong in plain words; leave error codes, stage names and field names out unless the user asks for them. One line about unread chats with the Collection status link is the only caveat.",
             suggestions: take([DAY.test(last ?? "") && `Which Work IQ tools did I use most from ${label(shift(last, -6))} to ${label(last)}, and how well did each work?`]),
         };
     },
@@ -187,7 +194,7 @@ const guides = {
         const line = match => `- ${[match.title, match.recorded, match.field && `in the ${match.field}`, match.count > 1 && `${match.count} matches`].filter(Boolean).join(" · ")}`
             + (match.evidenceUrl ?? match.wireUrl ? ` · [Open in WIRE](${match.evidenceUrl ?? match.wireUrl})` : "");
         const listBlock = [...byCategory].map(([category, list]) => `**${category} (${list.reduce((sum, match) => sum + (match.count ?? 1), 0)})**\n${list.map(line).join("\n")}`).join("\n\n");
-        return { listBlock, listMark: [...byCategory.keys()][0], present: `Required: paste listBlock as written; it lists the matches under these category headings, with their counts, in this order, even when there's only one: ${groups.join("; ")}. `
+        return { listBlock, listMark: [...byCategory.keys()][0], present: `Required: your reply opens with one line on what was found, then listBlock as written, before you complete; it lists the matches under these category headings, with their counts, in this order, even when there's only one: ${groups.join("; ")}. `
             + "Under each heading, one line per match: its title, when (its `recorded`), where the text appears, `count` when the same text matched several times in that interaction, and its evidence link." };
     },
 };
@@ -328,9 +335,13 @@ const charts = {
                 + "Keep every series given, including one with 0 in every bucket, so the chart shows which ones had none; say which those are. "
                 + `Keep the labels as given; they mark partial ${result.bucket}s. Name the unit (${result.countUnit}) and time zone in the subtitle. ${readable(result, { category: { tool: "Tool", workload: "Service", outcome: "Result" }[result.splitBy] ?? "Series", measure: "Work IQ tool calls" })}`;
         }
+        const grouped = result.usageBy && result.measures?.usage?.overall?.filter(value => Number.isSafeInteger(value.total));
+        if (grouped?.length > 1) return `${REQUIRED} Bar Chart with horizontal bars: y = each ${result.usageBy === "author" ? "prompt author" : result.usageBy}, largest first (sortBy x descending); x = its \`total\` tokens from zero, value axis "Tokens". `
+            + (result.usageBy === "tool" ? "Subtitle: \"Interactions of 30,000 tokens or more; tools overlap, so bars don't add up to the total\". " : "")
+            + valueLabels(grouped.length) + readable(result, { category: { model: "Model", author: "Prompt author", tool: "Tool" }[result.usageBy], measure: "Tokens" });
         const daily = result.visibleOnly?.daily ?? Object.values(result.measures ?? {}).find(measure => measure.daily?.length)?.daily;
         if (!daily?.length) return null;
-        return `${REQUIRED} Line Chart: x = date, oldest on the left; y = the measure's count from zero, in its own unit (problems counts interactions, rhythm counts calls); `
+        return `${REQUIRED} Line Chart: x = date, oldest on the left; y = the measure's count from zero, in its own unit (problems counts interactions, rhythm counts calls; usage plots each day's \`total\` tokens, prompt-size each author's \`characters.median\`); `
             + "color = the value's label when a measure has several (for example one line per model). Plot each measure in its own unit, one chart per unit. "
             + "Mark a day whose complete is false as incomplete in the subtitle; days missing from daily had 0. " + readable(result, { category: "Date", measure: "Interactions or Work IQ tool calls, as the measure counts" });
     },
@@ -511,6 +522,7 @@ function recordedOf(group) {
     return { ...group, recorded: group.message ?? group.summary ?? `${parts.length ? `${parts.join(", ")}; ` : ""}no message recorded`, ...(inMessage && { statusInMessage: inMessage }) };
 }
 
+const tenth = value => Math.round(value * 10) / 10;
 // Success rates written once, percentage first, so the answer quotes them instead of composing "13 of 19 (68.4%)".
 function rates(result) {
     const unit = result.countUnit ?? "Work IQ tool calls";
@@ -531,6 +543,19 @@ function rates(result) {
     if (Array.isArray(result.groups) && result.totals?.failed && result.groups[0]?.tool) {
         for (const group of failureLabels(result.groups)) lines.push([group.label, of(group.count, result.totals.failed, "failed Work IQ tool calls", "")?.trim()]);
     }
+    // Tokens and prompt sizes: how much of the period has a count, and each share of the total, percentage first.
+    const tokens = result.tokens, n = value => value.toLocaleString("en-US");
+    if (tokens?.interactions) lines.push(["tokens counted", of(tokens.withTokens, tokens.interactions, "interactions", "had a token count")]);
+    if (tokens?.total && Number.isSafeInteger(tokens.output)) {
+        lines.push(["output", `${tokens.outputPercent}% (${n(tokens.output)} of ${n(tokens.total)} tokens) were output`]);
+        lines.push(["input", `${tenth(tokens.input / tokens.total * 100)}% (${n(tokens.input)} of ${n(tokens.total)} tokens) were input`]);
+    }
+    if (tokens?.inputFromCachePercent != null) lines.push(["input from cache", `${tokens.inputFromCachePercent}% of input tokens were read from cache`]);
+    // Tool groups overlap (one interaction counts under each tool it used), so they get no share of the total.
+    for (const value of ["model", "author"].includes(result.usageBy) ? result.measures?.usage?.overall ?? [] : []) if (tokens?.total && Number.isSafeInteger(value.total))
+        lines.push([value.label, `${tenth(value.total / tokens.total * 100)}% (${n(value.total)} of ${n(tokens.total)} tokens)`]);
+    const sizes = result.promptSizes;
+    if (sizes?.of) lines.push(["prompts measured", of(sizes.measured, sizes.of, "interactions", "had a measured prompt size")]);
     const request = result.failureFacts?.calls;
     if (request?.total) lines.push(["this request", of(request.completed, request.total, request.total === 1 ? "Work IQ tool call" : "Work IQ tool calls", "completed")]);
     // Trend splits: each series' own failure rate over the period, so per-tool sentences start with the percentage.

@@ -16,6 +16,7 @@ WIRE's own Search: literal, case-insensitive text on this computer. No AI, no sy
 ## 2. Read the result
 
 - Group matches under their `category` names with counts, such as "Recorded actions (3)", even when there's only one category; follow the result's `present`. Quote excerpts only as far as needed to show where the text appears.
+- Reply with the answer itself: one line on what was found, then the result's `listBlock` as written. No line about searching first.
 - Text Search couldn't read: say nothing about it when there are matches. With no match, give the result's `unsearched` line as written, if there is one.
 - No match: say so plainly. Don't look for it outside WIRE (chat or session history, files, other tools).
 

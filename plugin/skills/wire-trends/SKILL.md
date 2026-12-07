@@ -19,9 +19,9 @@ Use `wire_trends` for change over time. Don't rebuild a trend by splitting a per
 | which services, Mail, Calendar, Files… | `services` |
 | slow, latency, duration | `timing` |
 | me versus agents, who asked | `authors` |
-| prompt length | `prompt-size` |
+| prompt length, largest prompts, prompt size against failures | `prompt-size` |
 | models | `models` |
-| tokens, cost, usage | `usage` |
+| tokens, input against output, cost | `usage` (add `usageBy` `model`, `author` or `tool` for tokens per model, prompt author or tool) |
 
 Request only the measures the question needs; several are fine. Without `measures`, WIRE returns `rhythm` and `problems`. A measure with too many daily entries returns its overall values and `dailyOmitted`: answer from those, or ask for a shorter period. Measures don't all share a unit. Read [measures.md](references/measures.md) before you state a number from one, because `problems` counts **interactions**, not calls.
 

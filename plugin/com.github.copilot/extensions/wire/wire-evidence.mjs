@@ -148,7 +148,7 @@ function cardTime(snapshot, scenario, own) {
 }
 
 // Drops WIRE's internal row identifier lists, which are long and meaningless to a reader.
-const HIDDEN = new Set(["rowIds", "drilldownIds", "issueRowIds", "members", "scenarioIds", "memberIds", "callIds"]);
+const HIDDEN = new Set(["rowIds", "drilldownIds", "issueRowIds", "members", "scenarioIds", "memberIds", "callIds", "meteredRows"]);
 
 const CARD_REF = /^card-[a-f0-9]{32}$/;
 const HIDDEN_ONE = "The user hid this interaction in WIRE. Don't show, quote, summarize or guess at anything about it, and don't suggest restoring it. Say only that it's hidden.";
@@ -188,6 +188,52 @@ function visibleFacts(facts, hiding) {
     const shown = facts.shown && { ...facts.shown, failures: (facts.shown.failures ?? []).map(item => ({ toolCallIds: item.toolCallIds, sentences: [] })) };
     return { ...facts, failures, ...(shown && { shown }),
         historyWithheld: "Some activity is hidden in WIRE, so WIRE's history counts for these tools are withheld. Use only this request's own counts." };
+}
+// What WIRE recorded about the period's tokens and prompt sizes, from the interactions with a visible call in it.
+const tenths = value => value == null ? null : Math.round(value * 10) / 10;
+// Membership is the one WIRE's Trends counted, so these figures sit beside its totals.
+function membersOf(data, hidden, trendMembers) {
+    const calls = (data.analytics?.calls ?? []).filter(row => !hidden.has(row.scenarioId));
+    const ids = new Set(trendMembers?.length ? trendMembers.map(member => member.scenarioId) : calls.map(row => row.scenarioId));
+    return { calls, members: (data.scenarios ?? []).filter(scenario => ids.has(scenario.scenarioId) && !hidden.has(scenario.scenarioId)) };
+}
+function tokensOf(population, members, origin, context) {
+    if (!population?.eligible) return null;
+    const metered = members.filter(scenario => Number.isSafeInteger(scenario.usage?.total));
+    const sum = key => metered.every(scenario => Number.isSafeInteger(scenario.usage.tokens?.[key])) ? metered.reduce((n, scenario) => n + scenario.usage.tokens[key], 0) : null;
+    // The split is given only when these interactions add up to WIRE's own total.
+    const whole = population.total > 0 && metered.reduce((n, scenario) => n + scenario.usage.total, 0) === population.total;
+    const [fresh, cacheRead, cacheWrite, output] = whole ? ["freshInput", "cacheRead", "cacheWrite", "output"].map(sum) : [];
+    const input = [fresh, cacheRead, cacheWrite].every(Number.isSafeInteger) ? fresh + cacheRead + cacheWrite : null;
+    return {
+        total: population.total, interactions: population.eligible, withTokens: population.metered,
+        ...(input != null && Number.isSafeInteger(output) && { input, output, inputParts: { fresh, cacheRead, cacheWrite },
+            outputPercent: tenths(output / population.total * 100) }),
+        ...(population.cacheReadShare != null && { inputFromCachePercent: tenths(population.cacheReadShare * 100) }),
+        largest: [...metered].sort((a, b) => b.usage.total - a.usage.total).slice(0, 3)
+            .map(scenario => ({ tokens: scenario.usage.total, ...cardTime({ context }, scenario, []), evidenceUrl: evidenceUrl(origin, scenario) })),
+        scope: "Each interaction's tokens are its whole model usage (every model request in the turn that called Work IQ), not tokens Work IQ itself used. WIRE keeps token counts, not prices or billing.",
+    };
+}
+function promptSizesOf(members, calls, origin, context) {
+    const sized = members.filter(scenario => scenario.promptSize?.state === "measured" && Number.isFinite(scenario.promptSize.characters));
+    if (!sized.length) return null;
+    const failed = new Set([...calls.filter(row => row.outcome === "failure").map(row => row.scenarioId),
+        ...members.filter(scenario => scenario.toolCalls?.some(call => call.toolSucceeded === false)).map(scenario => scenario.scenarioId)]);
+    const median = list => { const values = list.map(scenario => scenario.promptSize.characters).sort((a, b) => a - b), mid = values.length / 2;
+        return values.length ? values.length % 2 ? values[Math.floor(mid)] : (values[mid - 1] + values[mid]) / 2 : null; };
+    const own = scenario => calls.filter(row => row.scenarioId === scenario.scenarioId);
+    const side = list => ({ interactions: list.length, medianCharacters: median(list) });
+    return {
+        measured: sized.length, of: members.length, unit: "characters",
+        largest: [...sized].sort((a, b) => b.promptSize.characters - a.promptSize.characters).slice(0, 5).map(scenario => ({
+            characters: scenario.promptSize.characters, author: { user: "you", agent: "an agent" }[own(scenario)[0]?.promptAuthor] ?? "not recorded",
+            tools: [...new Set([...own(scenario), ...(scenario.toolCalls ?? [])].map(row => row.tool).filter(Boolean))], hadFailedCall: failed.has(scenario.scenarioId),
+            ...cardTime({ context }, scenario, own(scenario)), evidenceUrl: evidenceUrl(origin, scenario) })),
+        withFailedCall: side(sized.filter(scenario => failed.has(scenario.scenarioId))),
+        withoutFailedCall: side(sized.filter(scenario => !failed.has(scenario.scenarioId))),
+        scope: "Size counts the original prompt's characters, including spaces and Markdown; attachments and text the host adds aren't included. A size difference alone doesn't show that size caused a failure.",
+    };
 }
 const withUnread = (data, origin, rows) => { const line = unreadChats(data, origin, rows); return line ? { unreadChats: line } : {}; };
 function strip(value) {
@@ -704,7 +750,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         },
 
         // Trends: WIRE's measures over a period, as totals and a daily series.
-        async trends({ days = 30, from, to, measures, filters = {}, splitBy, bucket = "day" } = {}) {
+        async trends({ days = 30, from, to, measures, filters = {}, splitBy, bucket = "day", usageBy } = {}) {
             const period = periodFilters({ days, from, to }, { now: now(), timeZone: timeContext().timeZone });
             if (!period.from || !period.to) throw new WireToolError("invalid_period", "Trends needs both a start and an end date.");
             if (splitBy) return splitTrends({ period, filters, splitBy, bucket });
@@ -713,6 +759,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             if (chosen.some(measure => !TREND_MEASURES.includes(measure))) {
                 throw new WireToolError("invalid_measure", `Use these trend measures: ${TREND_MEASURES.join(", ")}.`);
             }
+            if (usageBy && !["model", "author", "tool"].includes(usageBy)) throw new WireToolError("invalid_measure", "Group token usage by model, author or tool.");
             return withSession(async session => {
                 // One read of the whole period gives the revision Trends must match and the hidden interactions it counted.
                 const scope = { from: period.from, to: period.to, ...(filters.tool && { tools: [filters.tool] }), ...(filters.service && { workloads: [filters.service] }),
@@ -742,7 +789,8 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                     };
                 }
                 const value = await session.call("/api/trends", { expectedRevision: snapshot.revision, from: period.from, to: period.to,
-                    timeContext: session.context, filters }, "WIRE couldn't read Trends.");
+                    timeContext: session.context, filters, ...(usageBy && chosen.includes("usage") && { usageQuestion: usageBy }) }, "WIRE couldn't read Trends.");
+                const { calls: periodCalls, members } = membersOf(snapshot, hidden, value.members);
                 return {
                     period: { ...period, timeZone: session.context.timeZone },
                     filters,
@@ -754,13 +802,18 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                         const several = overall.length > 1;
                         const daily = (value.days ?? []).map(day => ({ date: day.date, ...(day.complete === false && { complete: false }),
                             values: (day.values?.[measure] ?? []).map(compactValue).filter(entry => entry.count !== 0 || entry.calls)
-                                .map(({ id, label, ...entry }) => several ? { label, ...entry } : entry) }))
+                                .map(({ id, label, context, ...entry }) => several ? { label, ...entry } : entry) }))
                             .filter(day => day.values.length || day.complete === false);
+                        // Tokens grouped by model, author or tool answer with the period's totals; their day-by-day split is left out.
+                        if (usageBy && measure === "usage") return [measure, { overall, daily: null, dailyOmitted: "Grouped token usage gives period totals; ask without the grouping for a day-by-day series." }];
                         return [measure, JSON.stringify(daily).length > 12000
                             ? { overall, daily: null, dailyOmitted: "Too many daily entries to list for this period. Give the overall values, or ask for a shorter period." }
                             : { overall, daily }];
                     })),
                     note: "Each day lists only entries that occurred; a day missing from daily had 0.",
+                    ...(usageBy && chosen.includes("usage") && { usageBy }),
+                    ...(chosen.includes("usage") && tokensOf(value.totals?.usagePopulation, members, session.origin, session.context) && { tokens: tokensOf(value.totals?.usagePopulation, members, session.origin, session.context) }),
+                    ...(chosen.includes("prompt-size") && promptSizesOf(members, periodCalls, session.origin, session.context) && { promptSizes: promptSizesOf(members, periodCalls, session.origin, session.context) }),
                     ...withUnread(snapshot, session.origin, snapshot.analytics?.calls ?? []),
                     wireViews: Object.fromEntries(chosen.map(measure => [measure, views.trends(measure, period)])),
                     wireUrl: `${session.origin}${views.trends(chosen.length === 1 ? chosen[0] : undefined, period)}`,

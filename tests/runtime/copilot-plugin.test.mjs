@@ -184,7 +184,7 @@ const FACTS = { version: 1, unit: "Work IQ tool calls", retainedFrom: "2026-09-0
 
 // A WIRE stand-in that records what the plugin asked for.
 const cardRef = id => `card-${id.replace(/\D/g, "").padStart(32, "0")}`;
-async function fakeWire({ conflicts = 0, timeZone = "UTC", hidden = () => ({ refs: new Set(), unknown: false }), sessions = null } = {}) {
+async function fakeWire({ conflicts = 0, timeZone = "UTC", hidden = () => ({ refs: new Set(), unknown: false }), sessions = null, trends = null, extra = {} } = {}) {
     const seen = [];
     const a = failedCall("s-1", "c-1", "2026-12-02T10:00:00Z", "No permission to access it.");
     const b = failedCall("s-2", "c-2", "2026-12-03T10:00:00Z", "No permission to access it.");
@@ -193,7 +193,7 @@ async function fakeWire({ conflicts = 0, timeZone = "UTC", hidden = () => ({ ref
         endpoint: { path: "/shares/{id}/driveItem" }, outcome: "success", status: 200, workload: "Copilot",
         serviceReading: { category: "Copilot", label: "Asked Copilot", nextStep: "Open the call to read the question Copilot was asked." } };
     const scenario = (id, call) => ({ scenarioId: id, interactionBookmark: BOOKMARK, toolCalls: [call], cardVisibilityRef: cardRef(id),
-        userPrompt: { text: "secret prompt", provenance: "human-authored" }, ...(id === "s-2" && { failureFacts: FACTS }) });
+        userPrompt: { text: "secret prompt", provenance: "human-authored" }, ...(id === "s-2" && { failureFacts: FACTS }), ...extra[id] });
     const server = await listen(async (req, res) => {
         let body = "";
         for await (const chunk of req) body += chunk;
@@ -202,6 +202,7 @@ async function fakeWire({ conflicts = 0, timeZone = "UTC", hidden = () => ({ ref
         if (req.url === "/api/session") return res.end(JSON.stringify({ capability: CAPABILITY }));
         if (req.url === "/api/session/release") return res.end("{}");
         if (conflicts-- > 0) { res.statusCode = 409; return res.end(JSON.stringify({ error: "The report draft source changed." })); }
+        if (trends && req.url === "/api/trends") return res.end(JSON.stringify(trends));
         res.end(JSON.stringify({
             revision: 7,
             chatVisibility: { archived: true, deleted: false },
@@ -456,11 +457,15 @@ test("WIRE's tool results put the chart in the reply, name a donut's Other slice
     assert.match(weekly.chart, /Keep every series given, including one with 0 in every bucket/);
     const collection = guide("wire_collection_status", {}, { status: { lastNewDataAt: "2026-12-06T15:41:10Z",
         lastCheck: { outcome: "partial", coverage: { eligible: 1062, unavailable: 18, limited: 105 } },
-        lastFailure: { code: "COLLECTION_SOURCE_CHANGED", stage: "source-read", nextCompletedAt: "2026-12-06T15:41:11Z" } } });
-    assert.equal(collection.reading.interpretation, "WIRE's last saved check result is partial: of the 1,062 chats it checks, 18 couldn't be read and 105 were only partly read, "
-        + "so activity in them may be missing. Its last recorded failure: a chat's history changed while WIRE was reading it, so that check stopped. "
-        + "A check completed after it, which shows collection carried on, not that the check read everything or that nothing was missed.");
-    assert.doesNotMatch(JSON.stringify(collection.reading), /COLLECTION_|source-read/, "collection answers say what happened, not its codes");
+        lastFailure: { code: "COLLECTION_SOURCE_CHANGED", stage: "source-read", nextCompletedAt: "2026-12-06T15:41:11Z" } },
+        times: { lastChecked: "Dec 6, 7:10 PM Los Angeles time", lastNewActivity: "Dec 6, 9:20 AM Los Angeles time" }, wireUrl: "http://127.0.0.1:4000/collection-status" });
+    assert.equal(collection.answerBlock, "Yes. WIRE is collecting on schedule; it last checked on Dec 6, 7:10 PM Los Angeles time and last found new Work IQ activity on Dec 6, 9:20 AM Los Angeles time.\n\n"
+        + "18 of your 1,062 saved chats couldn't be read and 105 were only partly read; [Collection status](http://127.0.0.1:4000/collection-status) shows which and why.",
+        "a collection answer leads with a plain verdict and both times, then one line on unread chats, with no closing hedge");
+    const halted = guide("wire_collection_status", {}, { status: { lastFailure: { code: "COLLECTION_SOURCE_CHANGED", stage: "source-read" } },
+        times: { lastChecked: "Dec 6, 7:10 PM Los Angeles time", lastNewActivity: "Dec 6, 9:20 AM Los Angeles time" }, wireUrl: "http://127.0.0.1:4000/collection-status" });
+    assert.match(halted.answerBlock, /^No\. Its last recorded failure: a chat's history changed while WIRE was reading it, so that check stopped\. It last checked on Dec 6, 7:10 PM/);
+    assert.doesNotMatch(JSON.stringify([collection, halted].map(({ answerBlock, reading }) => [answerBlock, reading])), /COLLECTION_|source-read/, "collection answers say what happened, not its codes");
     const oneFailure = guide("wire_find_failures", { from: "2026-11-23", to: "2026-11-29" }, { period: { from: "2026-11-23", to: "2026-11-29", timeZone: "America/Los_Angeles" },
         totals: { calls: 76, succeeded: 75, failed: 1 }, groups: [{ tool: "workiq-ask", codes: [], message: "Work IQ took too long to respond", count: 1 }] });
     assert.deepEqual(spec(oneFailure).field_display_names, { k: "Result", n: "Work IQ tool calls", result: "Result" }, "a period with one failure still gets a chart with WIRE's names");
@@ -595,8 +600,9 @@ test("the completion check keeps the answer whole without visible refusals, and 
     guard.toolResult(JSON.stringify(upToDate));
     guard.assistantMessage("WIRE's last check was only partial: 18 chats couldn't be read and 89 were partly read.");
     assert.equal(complete("I answered in my reply above.")?.modifiedArgs?.summary,
-        "WIRE's last check was only partial: 18 chats couldn't be read and 89 were partly read.\n\n- **Last checked:** Dec 6, 4:37 PM Los Angeles time\n"
-        + "- **Last new activity:** Dec 6, 9:20 AM Los Angeles time\nDetails are on WIRE's [Collection status](http://127.0.0.1:4000/collection-status) page.");
+        "WIRE's last check was only partial: 18 chats couldn't be read and 89 were partly read.\n\n"
+        + "Yes. WIRE is collecting on schedule; it last checked on Dec 6, 4:37 PM Los Angeles time and last found new Work IQ activity on Dec 6, 9:20 AM Los Angeles time.\n"
+        + "18 of your 1,011 saved chats couldn't be read and 89 were only partly read; [Collection status](http://127.0.0.1:4000/collection-status) shows which and why.");
     guard.userMessage({ content: "Is WIRE up to date?" });
     guard.toolResult(JSON.stringify(upToDate));
     guard.assistantMessage("WIRE's last check was only partial.");
@@ -799,6 +805,38 @@ test("WIRE agent trends are read at the revision WIRE just reported", async () =
         assert.equal(trends.body.from, "2026-11-20");
         assert.equal(trends.body.to, "2026-12-03");
         await assert.rejects(wire.evidence.trends({ measures: ["made-up"] }), { code: "invalid_measure" });
+    } finally {
+        await wire.close();
+    }
+});
+
+test("WIRE agent token answers give the period's input and output, grouped totals and the largest prompts", async () => {
+    const usage = (fresh, cacheRead, cacheWrite, output) => ({ tokens: { freshInput: fresh, cacheRead, cacheWrite, output }, total: fresh + cacheRead + cacheWrite + output });
+    const wire = await fakeWire({
+        extra: { "s-1": { usage: usage(100, 8000, 900, 1000), promptSize: { state: "measured", characters: 120 } },
+            "s-2": { usage: usage(50, 900, 0, 50), promptSize: { state: "measured", characters: 4000 } }, "s-3": { promptSize: { state: "measured", characters: 300 } } },
+        trends: { revision: 7, totals: { calls: 3, interactions: 3, usagePopulation: { eligible: 3, metered: 2, total: 11000, cacheReadShare: 0.89 },
+            values: { usage: [{ id: "model:gpt-x", label: "gpt-x", total: 9000, metered: 1, eligible: 1, meteredRows: ["call:[1]"] }, { id: "model:gpt-y", label: "gpt-y", total: 2000, metered: 1, eligible: 1 }] } },
+            days: [], members: [{ scenarioId: "s-1" }, { scenarioId: "s-2" }, { scenarioId: "s-3" }] },
+    });
+    try {
+        const result = await wire.evidence.trends({ days: 14, measures: ["usage"], usageBy: "model" });
+        assert.equal(wire.seen.find(item => item.url === "/api/trends").body.usageQuestion, "model", "the grouping is WIRE's own");
+        assert.deepEqual(result.measures.usage.overall.map(value => [value.label, value.total, value.meteredRows]), [["gpt-x", 9000, undefined], ["gpt-y", 2000, undefined]]);
+        assert.equal(result.measures.usage.daily, null, "grouped tokens give period totals only");
+        assert.deepEqual([result.tokens.total, result.tokens.withTokens, result.tokens.input, result.tokens.output, result.tokens.inputParts],
+            [11000, 2, 9950, 1050, { fresh: 150, cacheRead: 8900, cacheWrite: 900 }], "input and output add up to WIRE's own total");
+        assert.deepEqual(result.tokens.largest.map(item => item.tokens), [10000, 1000]);
+        const { guide } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+        const said = guide("wire_trends", { days: 14, measures: ["usage"], usageBy: "model" }, result);
+        assert.equal(said.say.phrases.output, "9.5% (1,050 of 11,000 tokens) were output");
+        assert.equal(said.say.phrases["gpt-x"], "81.8% (9,000 of 11,000 tokens)");
+        assert.match(said.chart, /Bar Chart with horizontal bars.*"Tokens"/s);
+        assert.match(said.present, /not tokens Work IQ itself used.*no prices/s);
+        const sizes = (await wire.evidence.trends({ days: 14, measures: ["prompt-size"] })).promptSizes;
+        assert.deepEqual(sizes.largest.map(item => [item.characters, item.hadFailedCall]), [[4000, true], [300, false], [120, true]]);
+        assert.deepEqual([sizes.withFailedCall, sizes.withoutFailedCall], [{ interactions: 2, medianCharacters: 2060 }, { interactions: 1, medianCharacters: 300 }]);
+        await assert.rejects(wire.evidence.trends({ measures: ["usage"], usageBy: "price" }), { code: "invalid_measure" });
     } finally {
         await wire.close();
     }
