@@ -15,13 +15,19 @@ test("only valid defaults survive reload; an unavailable write applies to this p
     prefs.set("reportFormats", ["markdown", "pdf"]);
     assert.deepEqual(load().get("reportFormats"), ["pdf", "markdown"]);
     const original = pageDefaultSpecs.analyzeLayout.initial, reverse = original.toReversed();
+    assert.equal(original[0], "interactions");
     prefs.set("analyzeLayout", reverse);
     assert.deepEqual(load().get("analyzeLayout"), reverse);
-    for (const previous of [original.filter(k => k !== "usage"),reverse.filter(k => k !== "usage")]) {
+    // A stored copy of an earlier default is still the default, so it moves with it.
+    for (const previous of pageDefaultSpecs.analyzeLayout.previousDefaults) {
         values.set("wire.page-defaults.v1.analyzeLayout", JSON.stringify(previous));
-        assert.deepEqual(load().get("analyzeLayout"), previous[0] === "time" ? original : [...previous,"usage"]);
+        assert.deepEqual(load().get("analyzeLayout"), original);
         assert.equal(load().message("analyzeLayout"), "");
     }
+    const olderChoice = reverse.filter(k => k !== "usage");
+    values.set("wire.page-defaults.v1.analyzeLayout", JSON.stringify(olderChoice));
+    assert.deepEqual(load().get("analyzeLayout"), [...olderChoice, "usage"]);
+    assert.equal(load().message("analyzeLayout"), "");
     for (const invalid of [reverse.slice(1), [...reverse, "unknown"], reverse.map(() => "time")]) {
         values.set("wire.page-defaults.v1.analyzeLayout", JSON.stringify(invalid));
         assert.deepEqual(load().get("analyzeLayout"), original);

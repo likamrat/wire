@@ -552,7 +552,7 @@ for (const [frontend,width] of [["react",1360],["bundled",390]]) test(`${fronten
     const settings=await context.newPage();
     await settings.goto(new URL("/settings?section=analyze",runtime.url).href);
     await expect(settings.locator("#defaultAnalyzeSort-control")).toHaveText("Most recent");
-    await settings.locator("#analyzeLayout").getByRole("button",{name:"Move Interactions up",exact:true}).click();
+    await settings.locator("#analyzeLayout").getByRole("button",{name:"Move Interactions down",exact:true}).click();
     const day=n=>new Date(Date.now()-n*86400000).toISOString().slice(0,10);
     const page=await context.newPage();
     await page.goto(new URL(`/?range=custom&from=${day(4)}&to=${day(1)}`,runtime.url).href);

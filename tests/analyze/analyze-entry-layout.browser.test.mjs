@@ -63,7 +63,9 @@ async function geometry(page, compare = false) {
                 overflow: node.scrollWidth - node.clientWidth,
                 icon: icon ? box(icon) : null, label: label ? box(label) : null };
         };
-        const anchor = document.querySelector(compare ? "#comparisonOptionsSlot" : ".analyze-dashboard");
+        // The command row belongs to the first widget: the figures above the list when they show, else the dashboard.
+        const anchor = compare ? document.querySelector("#comparisonOptionsSlot")
+            : document.querySelector("#analyzeFigures:not([hidden])") ?? document.querySelector(".analyze-dashboard");
         return { guide: control(guide), filters: control(filters), anchor: box(anchor),
             results: control(document.getElementById("analyzeResultsSection")), refresh: control(document.getElementById("analyzeRefresh")),
             strip: box(document.getElementById("analyzeReferenceEntry")), commands: box(document.getElementById("analyzeResultCommands")),

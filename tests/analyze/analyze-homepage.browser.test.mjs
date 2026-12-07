@@ -103,7 +103,8 @@ for (const frontend of ["react", "bundled"]) test(`download a populated chart as
     await download(tools, tools.locator(".trends-chart-body"), "tool-usage");
 });
 for (const frontend of ["bundled", "react"]) test(`ordinary Analyze entry paints intermediate counts and an accessible responsive donut (${frontend})`, async t => {
-    const {page,url,snapshots,total} = await setup(t, frontend, {reducedMotion:"no-preference", viewport:{width:638,height:1200}});
+    // Interactions opens Analyze, so the ring starts below the list; a tall window keeps it in view while it builds.
+    const {page,url,snapshots,total} = await setup(t, frontend, {reducedMotion:"no-preference", viewport:{width:638,height:3600}});
     await sampleEntry(page,total); await page.goto(url);
     const result = page.locator("#outcomeChart"), center = result.locator(".percentage-total-value");
     await expect(result.locator(".percentage-total-link")).toHaveAccessibleName(`View all ${total} Work IQ tool calls`);
@@ -236,6 +237,10 @@ test(`Analyze paints the Settings layout on entry, reorder, reload and Restore (
     await samplePreview("standard");
     const reads = snapshots.length;
     const down = field.getByRole("button",{name:"Move Tool call results down",exact:true});
+    // Interactions opens the standard layout, so Tool call results needs two moves to lead.
+    assert.deepEqual(standard.slice(0,3),["interactions","time","outcomes"]);
+    await up("Tool call results").press("Enter");
+    await expect(up("Tool call results")).toBeFocused();
     await steadyMove("move-to-first",up("Tool call results"), control => control.press("Enter"));
     await expect(down).toBeFocused();
     const intermediate = await samplePreview("one-move");
@@ -245,7 +250,7 @@ test(`Analyze paints the Settings layout on entry, reorder, reload and Restore (
     await observe("one-move");
     await page.goto(settings);
     if (width===390) await page.evaluate(() => {document.documentElement.style.fontSize = "200%";});
-    await steadyMove("past-time",down,control=>control.press("Enter"));
+    await steadyMove("past-interactions",down,control=>control.press("Enter"));
     await expect(down).toBeFocused();
     if (width===390) {
         assert.ok(await field.evaluate(node => [...node.querySelectorAll("button,a,[data-tile]")].every(item => {
@@ -254,10 +259,10 @@ test(`Analyze paints the Settings layout on entry, reorder, reload and Restore (
         })),"enlarged labels, tiles and actions must fit");
         await page.evaluate(() => document.documentElement.style.removeProperty("font-size"));
     }
-    await steadyMove("past-usage",down,control=>control.tap());
+    await steadyMove("past-time",down,control=>control.tap());
     await down.tap(); await down.tap();
     const chosen = await settingsOrder();
-    assert.deepEqual(chosen.slice(0,6),["time","usage","interactions","tools","outcomes","services"]);
+    assert.deepEqual(chosen.slice(0,6),["interactions","time","usage","tools","outcomes","services"]);
     await samplePreview("chosen");
     if (width===1440) await chooseTheme(page,"dark");
     await page.reload(); await samplePreview("persisted");

@@ -80,3 +80,27 @@ test("undated and empty outcome slices reconcile without fabricated timeline rec
     assert.equal(empty.totals.count, 0);
     reconcile(empty);
 });
+
+function failedCall(id, failureEvidence) {
+    const record = fixture(id);
+    Object.assign(record.toolCalls[0], { toolSucceeded: false, reportedOutcome: "failed", apiResults: [], failureEvidence });
+    return record;
+}
+
+test("failure reasons group failed calls by tool and the card's own reason, and filter to exactly those calls", () => {
+    const access = { version: 1, reason: "error-code-recorded", code: "E_ACCESSDENIED", messageStatus: "text-excluded", messageSignal: "access-denial" };
+    const records = [failedCall("denied-a", access), failedCall("denied-b", access), failedCall("silent", undefined), fixture("completed")];
+    const options = { filters: { scope: "all" }, timeContext: { timeZone: "UTC", locale: "en-US" } };
+    const all = buildActivityAnalytics(records, options);
+    assert.deepEqual(all.failureReasons.map(({ id, title, calls, interactions }) => ({ id, title, calls, interactions })), [
+        { id: "workiq-fetch|access", title: "Access refused", calls: 2, interactions: 2 },
+        { id: "workiq-fetch|not-recorded", title: "No reason recorded", calls: 1, interactions: 1 },
+    ]);
+    assert.equal(all.failureReasons.reduce((sum, group) => sum + group.calls, 0), all.totals.failure);
+    const chosen = buildActivityAnalytics(records, { ...options, filters: { scope: "all", failureReasons: ["workiq-fetch|access"] } });
+    assert.deepEqual(chosen.rows.map(row => row.scenarioId).sort(), ["denied-a", "denied-b"]);
+    // Choosing one reason keeps the others listed, so the choice can change without clearing it first.
+    assert.deepEqual(chosen.failureReasons.map(group => group.id), all.failureReasons.map(group => group.id));
+    assert.throws(() => buildActivityAnalytics(records, { ...options, filters: { failureReasons: ["workiq-fetch|guessed"] } }), /failure reasons/);
+    assert.throws(() => buildActivityAnalytics(records, { ...options, layer: "reported-api", filters: { failureReasons: ["workiq-fetch|access"] } }), /only to Work IQ tool calls/);
+});

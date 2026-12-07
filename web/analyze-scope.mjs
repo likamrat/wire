@@ -52,6 +52,11 @@ export function createAnalyzeScope(results, authorship, serviceLabel, sourceLabe
         if (applied.layer === "code-reference") {
             add("Previous outcome", filters.outcomes?.map(value => `${results.labels("tool")[value]} (execution not observed)`));
         } else add("Outcome", filters.outcomes?.map(value => results.labels(applied.layer)[value]));
+        // A failure reason is "<tool>|<kind>"; name it the way the figure does.
+        add("Failure reason", filters.failureReasons?.map(id => {
+            const split = id.lastIndexOf("|"), group = paired ? null : analytics.failureReasons?.find(item => item.id === id);
+            return `${group?.tool ?? id.slice(0, split)} · ${group?.title ?? results.failureKindTitle(id.slice(split + 1)) ?? "Failed"}`;
+        }));
         if (authorship.filterValue(filters.promptAuthors)) add("Author", [authorship.selectionLabel(filters.promptAuthors)]);
         add(singleSource || caption?.githubOnly ? "Project" : "Copilot project", filters.projectIds?.map(id => id === null ? "Project not recorded"
             : (paired ? pairedScope.projects.find(entry => entry.id === id)?.name : snapshot.scenarios.find(scenario => scenario.projectId === id)?.project) || "Project unavailable"));

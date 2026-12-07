@@ -13,7 +13,10 @@ export const pageDefaultSpecs = {
         choices: [["outcomes", "Recorded outcomes"], ["last", "Last topic read in this tab"]] },
     analyzeLayout: { id: "analyzeLayout", ordered: true, label: "Homepage layout",
         help: "Move a section to see where it will appear in Analyze.",
-        initial: ["time", "outcomes", "usage", "interactions", "tools", "services", "models", "authors"],
+        initial: ["interactions", "time", "outcomes", "usage", "tools", "services", "models", "authors"],
+        // Earlier defaults; a stored copy of one is still the default, not a choice.
+        previousDefaults: [["time", "outcomes", "usage", "interactions", "tools", "services", "models", "authors"],
+            ["time", "outcomes", "interactions", "tools", "services", "models", "authors"]],
         choices: [["time", "Work IQ tool calls over time"], ["outcomes", "Tool call results"], ["usage", "Token usage"], ["interactions", "Interactions"],
             ["tools", "Work IQ tool calls"], ["services", "Services and operations"], ["models", "Response models"], ["authors", "Prompt authors"]] },
     trendChart: { id: "defaultTrendChart", label: "Default trend chart", help: "Choose the chart to show on a fresh visit.", initial: "problems",
@@ -50,11 +53,13 @@ export function createPageDefaults(specs, host = window) {
         if (raw !== null) {
             try {
                 const stored = JSON.parse(raw);
-                if (key === "analyzeLayout" && Array.isArray(stored) && !stored.includes("usage")) {
+                const same = (a, b) => Array.isArray(a) && a.length === b.length && a.every((id, i) => id === b[i]);
+                if (key === "analyzeLayout" && specs[key].previousDefaults?.some(order => same(stored, order))) value = [...specs[key].initial];
+                else if (key === "analyzeLayout" && Array.isArray(stored) && !stored.includes("usage")) {
                     const previous = specs[key].initial.filter(id => id !== "usage");
                     // Only extend a complete older layout; malformed preferences still get the normal warning.
                     if (stored.length === previous.length && previous.every(id => stored.includes(id)))
-                        value = stored.every((id, i) => id === previous[i]) ? [...specs[key].initial] : [...stored, "usage"];
+                        value = [...stored, "usage"];
                 }
                 value ??= valid(key, key === "guideStart" && stored === "index" ? "outcomes" : key === "analyzeSort" && stored === "cost" ? "tokens" : stored);
             }

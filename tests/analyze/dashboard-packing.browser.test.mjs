@@ -135,8 +135,8 @@ function assertPacking(value, key) {
     }
     for (const { key: name, gap } of value.gaps) assert.ok(gap >= -.1 && gap <= 18,
         `${key}: ${name} follows the actual card above, not a taller neighboring row (${gap}px)`);
-    for (const card of value.cards) assert.ok(["time","outcomes","usage"].includes(card.key)
-        ? card.bottom <= value.list.top : card.top >= value.list.bottom, `${key}: Interactions separates the charts from the breakdowns`);
+    // Interactions opens the standard layout: every chart and breakdown follows the list.
+    for (const card of value.cards) assert.ok(card.top >= value.list.bottom, `${key}: Interactions comes before ${card.key}`);
 }
 
 test("whole dashboard packs sparse, populated and long-label widgets without reserved empty bands", async () => {

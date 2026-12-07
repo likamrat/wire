@@ -719,6 +719,13 @@ export function createRecordedResults({ screen = false } = {}) {
     }
     // What a recorded failure means and what the person can do. Known signals, codes, statuses and messages get their
     // own words; any other recorded reason is quoted as recorded, with what is still possible. Screen only.
+    // The short name of each failure kind: the card's row, Analyze's failure reasons and their filter chip.
+    const failureKindTitles = {
+        delivery: "Not delivered to Work IQ", "sign-in": "Sign-in needed", access: "Access refused", timeout: "Timed out",
+        unavailable: "Service unreachable", "too-large": "Too large to return", throttled: "Throttled", "not-found": "Not found",
+        invalid: "Rejected as invalid", service: "Service error", unknown: "Unrecognized error", "not-recorded": "No reason recorded",
+    };
+    function failureKindTitle(kind) { return Object.hasOwn(failureKindTitles, kind) ? failureKindTitles[kind] : null; }
     function failureGuide(call, calls = 1) {
         const evidence = call?.failureEvidence;
         if (!screen || evidence?.version !== 1) return null;
@@ -803,18 +810,18 @@ export function createRecordedResults({ screen = false } = {}) {
                 `Nothing in WIRE can run ${it} again. To retry, ${again}. The full error is in Call details.`],
         }[kind];
         // The card's row: what happened, and the one thing to try. The reader keeps the full sentences above.
-        const [title, step] = {
-            delivery: ["Not delivered to Work IQ", `Check the Work IQ connector in the Copilot app, then ${again}.`],
-            "sign-in": ["Sign-in needed", `Sign in to Work IQ when Copilot asks, then ${again}.`],
-            access: ["Access refused", "Ask the item’s owner or your administrator for access, then ask Copilot again."],
-            timeout: ["Timed out", `Ask Copilot again in that chat; a narrower request is more likely to finish.`],
-            unavailable: [status === 503 ? "Service unavailable (HTTP 503)" : "Service unreachable", `Ask Copilot again in that chat later.`],
-            "too-large": ["Too large to return", "In that chat, ask Copilot for a smaller item or part of it."],
-            throttled: ["Throttled", `Wait a few minutes, then ${again}.`],
-            "not-found": ["Not found", "Check that the item still exists, then ask Copilot again and name it precisely."],
-            invalid: ["Rejected as invalid", `Ask Copilot again in that chat, rephrased if needed.`],
-            service: ["Service error", `Ask Copilot again in that chat. If it keeps failing, report it to Work IQ support${reference ? ` with request ID ${reference}` : ""}.`],
-            unknown: ["Unrecognized error", `Ask Copilot again in that chat. The full error is in Call details.`],
+        const title = kind === "unavailable" && status === 503 ? "Service unavailable (HTTP 503)" : failureKindTitles[kind], step = {
+            delivery: `Check the Work IQ connector in the Copilot app, then ${again}.`,
+            "sign-in": `Sign in to Work IQ when Copilot asks, then ${again}.`,
+            access: "Ask the item’s owner or your administrator for access, then ask Copilot again.",
+            timeout: `Ask Copilot again in that chat; a narrower request is more likely to finish.`,
+            unavailable: `Ask Copilot again in that chat later.`,
+            "too-large": "In that chat, ask Copilot for a smaller item or part of it.",
+            throttled: `Wait a few minutes, then ${again}.`,
+            "not-found": "Check that the item still exists, then ask Copilot again and name it precisely.",
+            invalid: `Ask Copilot again in that chat, rephrased if needed.`,
+            service: `Ask Copilot again in that chat. If it keeps failing, report it to Work IQ support${reference ? ` with request ID ${reference}` : ""}.`,
+            unknown: `Ask Copilot again in that chat. The full error is in Call details.`,
         }[kind];
         const end = /[.!?]”$/.test(reported) ? "" : ".";
         // What the record can't show, only where it changes what to do next; otherwise nothing.
@@ -1196,5 +1203,5 @@ export function createRecordedResults({ screen = false } = {}) {
         return { codes, status, returned, mcpError, requestId, signal, signalText: failureSignals[signal] ?? null, message,
             messageStatus: diagnostic?.status ?? evidence.messageStatus ?? null, codeRecorded: codes.length > 0, summary };
     }
-    return { labels, icon, selection, filterValue, summarize, valid, entries, countedExecution, toolCardOutcome, failureReason, recordedFailure, failureGuide, runCompletion, failureFacts, failureInsights, missingResultKind, missingResultReason, missingResultAction, historyCheck, checkRejection, unreadableReasons, failureMessage, recordedCallCause, diagnosticDetails, resultDetails, explainedEntries, callLabel, callGroupLabel, callReasonItems, cardIssues, entryCue, callOperation, returnedErrorGroups, returnedCoverage, interpretation, interpretationItems, validateInterpretation, unit, columnUnit, canInspect, countLabel, heading, outcomeTitle, pathText, callPaths, returnedResult, returnedEntryLabel, returnedPath, inheritsCallService, layers: Object.keys(units) };
+    return { labels, icon, selection, filterValue, summarize, valid, entries, countedExecution, toolCardOutcome, failureReason, recordedFailure, failureGuide, failureKindTitle, runCompletion, failureFacts, failureInsights, missingResultKind, missingResultReason, missingResultAction, historyCheck, checkRejection, unreadableReasons, failureMessage, recordedCallCause, diagnosticDetails, resultDetails, explainedEntries, callLabel, callGroupLabel, callReasonItems, cardIssues, entryCue, callOperation, returnedErrorGroups, returnedCoverage, interpretation, interpretationItems, validateInterpretation, unit, columnUnit, canInspect, countLabel, heading, outcomeTitle, pathText, callPaths, returnedResult, returnedEntryLabel, returnedPath, inheritsCallService, layers: Object.keys(units) };
 }

@@ -115,7 +115,8 @@ export function mountAnalyzeHomepage({ prefs, standard, isCurrent, rowsFor, icon
         for (const node of scrolls) if (!current.has(node)) { scrollSize.unobserve(node); scrolls.delete(node); }
         for (const node of current) if (!scrolls.has(node)) { scrolls.add(node); scrollSize.observe(node); }
     }
-    let applied = "", entered = false, frame, stopMotion, ordinary = false;
+    // The order also holds while the reader is open over Analyze, so the page behind it does not rearrange.
+    let applied = "", entered = false, frame, stopMotion, ordinary = false, placed = false;
     function move(parent, node, before = null) {
         if (parent.moveBefore) parent.moveBefore(node, before);
         else parent.insertBefore(node, before);
@@ -127,8 +128,8 @@ export function mountAnalyzeHomepage({ prefs, standard, isCurrent, rowsFor, icon
     function layout() {
         const order = prefs.get("analyzeLayout");
         const custom = order.some((key, i) => key !== standard[i]);
-        const signature = ordinary && !dashboard.hidden && !home.hidden && home.dataset.empty !== "true"
-            && (custom || packedBreakdowns) ? order.join(",") : "";
+        const signature = placed && !dashboard.hidden && !home.hidden && home.dataset.empty !== "true"
+            && (custom || packedBreakdowns || order[0] === "interactions") ? order.join(",") : "";
         if (signature === applied) return;
         for (const { node, marker } of slots.values()) {
             move(marker.parentNode, node, marker);
@@ -136,11 +137,12 @@ export function mountAnalyzeHomepage({ prefs, standard, isCurrent, rowsFor, icon
         }
         slots.clear(); grid.remove(); delete dashboard.dataset.customOrder;
         if (signature && !custom) {
-            // React already puts the list between charts and breakdowns. In the
-            // packed renderer the list shares that grid only on ordinary Results.
+            // The default order opens on Interactions. In the packed renderer the list joins the dashboard grid
+            // above the charts; the React renderer keeps it beside the dashboard, just above it.
             const list = document.getElementById("activityView");
             mark("interactions", list);
-            move(dashboard, list, packedBreakdowns);
+            if (order[0] === "interactions") move(packedBreakdowns ? dashboard : dashboard.parentNode, list, packedBreakdowns ? dashboard.firstChild : dashboard);
+            else move(dashboard, list, packedBreakdowns);
         } else if (signature) {
             for (const key of standard) {
                 const node = key === "time" ? dashboard.querySelector(".analyze-chart-main") :
@@ -221,7 +223,7 @@ export function mountAnalyzeHomepage({ prefs, standard, isCurrent, rowsFor, icon
     prefs.subscribe(key => { if (key === "analyzeLayout") layout(); });
     return {
         present(active, token, readerOpen) {
-            ordinary = active; publication = token;
+            ordinary = active; placed = active || Boolean(readerOpen); publication = token;
             layout();
             syncWidgets(active);
             syncPacking();
@@ -233,7 +235,7 @@ export function mountAnalyzeHomepage({ prefs, standard, isCurrent, rowsFor, icon
             if (!readerOpen && !reduced.matches) start(token);
         },
         leave() {
-            ordinary = entered = false; publication = null; finish(); layout();
+            ordinary = entered = placed = false; publication = null; finish(); layout();
             toggleAll.hidden = true;
             for (const { card, toggle, bodies } of widgets.values()) {
                 card.dataset.collapsed = "false"; toggle.hidden = true;

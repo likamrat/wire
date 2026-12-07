@@ -136,6 +136,12 @@ async function shot(page, name, card) {
     await writeFile(path.join(proofs, `${name}.txt`), await page.locator("#activityView").ariaSnapshot());
 }
 const interaction = (page, id) => page.locator(`.request-row[data-view-key="request:hierarchy-${id}"]`);
+// The day heading the row is filed under: the nearest heading before it in the list.
+const dayHeading = card => card.evaluate(row => {
+    for (let node = row.previousElementSibling; node; node = node.previousElementSibling)
+        if (node.matches(".activity-day-heading")) return node.textContent;
+    return null;
+});
 
 test("tool and target labels stay with their values without overlapping or clipping", async t => {
     const data = records();
@@ -147,8 +153,10 @@ test("tool and target labels stay with their values without overlapping or clipp
         await page.evaluate(size => { document.documentElement.style.fontSize = `${size}%`; }, size);
         const card = interaction(page, "multiple");
         // The row keeps where and when; the reader keeps the tools, targets, prompt size, tokens and Add to report.
+        // Rows sit under their day's heading, so the row shows the time of day and the heading the date.
         await expect(card.locator(".card-glance-when .request-card-source")).toHaveText("GitHub Copilot app");
-        await expect(card.locator(".card-glance-when .request-card-time")).toHaveText(/Oct 10, 2026/);
+        await expect(card.locator(".card-glance-when .request-card-time")).toHaveText(/^\d{1,2}:\d\d\s?[AP]M$/);
+        assert.match(await dayHeading(card), /Oct 10/);
         await card.locator(".card-glance-open").press("Enter");
         await expect(page.locator("#contextSidebar")).toBeVisible();
         const content = page.locator("#requestContent");
@@ -401,7 +409,8 @@ test("each row names its source and recorded time in its when column, and the op
         await expect(when.locator(".request-card-source")).toHaveText(name);
         // The same source mark as Settings > Sources, whichever GitHub Copilot source recorded it.
         await expect(when.locator('.request-card-source svg[data-lucide-icon="github"]')).toHaveCount(1);
-        await expect(when.locator(".request-card-time")).toHaveText(/Oct 10, 2026/);
+        await expect(when.locator(".request-card-time")).toHaveText(/^\d{1,2}:\d\d\s?[AP]M$/);
+        assert.match(await dayHeading(card), /Oct 10/);
         await expect(card.locator(".request-card-time")).toHaveCount(1);
     }
     // One when column, at the same place on every row, beside the prompt.

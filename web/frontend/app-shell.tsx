@@ -217,7 +217,11 @@ function AppShell({ ports, workspace, navigate, refresh, closeReader, activity }
             <span id="analyzeRefreshStatus" className="visually-hidden" role="status" aria-live="polite" />
         </>, ports.toolbar)}
         {createPortal(<>
-            <NativeHost node={ports.emptyScope} /><Analyze />
+            <NativeHost node={ports.emptyScope} />
+            <section id="analyzeFigures" className="analyze-figures" aria-labelledby="analyzeFiguresTitle" hidden>
+                <h2 id="analyzeFiguresTitle" className="visually-hidden">At a glance</h2><div id="analyzeFiguresContent" className="analyze-figure-grid" />
+            </section>
+            <Analyze />
             <div className="chart-actions"><a id="exploreLink" className="text-link" href="/" hidden>Explore the requests behind this chart</a></div>
         </>, ports.home)}
         {createPortal(<Activity />, ports.activity)}

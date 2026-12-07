@@ -617,4 +617,43 @@ ${breakdownContent}:has(>.percentage-tool-list):not(:has(.percentage-bar-track))
 .source-found-notice>.source-found-actions {display:flex;flex:0 1 auto;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:var(--space-xs);min-width:0;margin-inline-start:auto}
 .source-found-actions>button {max-width:100%;white-space:normal;overflow-wrap:anywhere}
 @media (prefers-reduced-motion:reduce) {.source-found-notice {transition:none}}
-@media (forced-colors:active) {.source-found-notice {border-color:CanvasText;box-shadow:none}}`;
+@media (forced-colors:active) {.source-found-notice {border-color:CanvasText;box-shadow:none}}
+/* Four figures above the list: one surface, divided by its own edge colour, reflowing 4 > 2 > 1 with the workspace. */
+#analyzeFigures {container:analyze-figures / inline-size;margin:0 0 var(--space-lg)}
+/* React keeps the list beside the dashboard; give it the dashboard's own 16px gutter. */
+#homeView>#activityView+.analyze-dashboard {margin-top:16px}
+[data-hidden-tab] #analyzeFigures {display:none}
+.analyze-figure-grid {display:grid;grid-template-columns:minmax(0,1fr);gap:1px;background:var(--surface-edge);border:1px solid var(--surface-edge);border-radius:var(--radius-small);overflow:hidden}
+@container analyze-figures (min-width:38rem) {.analyze-figure-grid {grid-template-columns:repeat(2,minmax(0,1fr))}}
+@container analyze-figures (min-width:68rem) {.analyze-figure-grid {grid-template-columns:repeat(4,minmax(0,1fr))}}
+.analyze-figure {display:flex;flex-direction:column;gap:2px;min-width:0;padding:var(--space-lg) var(--space-md) var(--space-md);background:var(--screen-plot)}
+.analyze-figure-head {display:flex;align-items:center;justify-content:space-between;gap:var(--space-md);min-height:40px;padding:0 var(--space-sm) var(--space-xs)}
+.analyze-figure-head h3 {margin:0;font-size:var(--type-reading);line-height:24px;font-weight:var(--weight-medium);color:var(--ink)}
+.analyze-figure-value {font-size:var(--type-title);line-height:32px;font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--ink)}
+.analyze-figure-strip {display:flex;gap:2px;height:8px;margin:0 var(--space-sm) var(--space-xs);border-radius:2px;overflow:hidden}
+.analyze-figure-strip>span {min-width:2px;background:var(--unknown)}
+.analyze-figure-strip>.result-tone-success {background:var(--tool-positive-mark)}
+.analyze-figure-strip>.result-tone-failure {background:var(--tool-negative-mark)}
+.analyze-figure-strip>.result-tone-partial {background:var(--warning)}
+.analyze-figure-row {display:flex;align-items:center;justify-content:space-between;gap:var(--space-md);min-height:40px;padding:6px var(--space-sm);border-radius:var(--radius-small);color:var(--ink);text-decoration:none;transition:var(--control-paint-transition)}
+.analyze-figure-row:hover {background:color-mix(in srgb,var(--ink) 6%,transparent)}
+.analyze-figure-row[aria-current=true] {background:color-mix(in srgb,var(--accent) 13%,transparent)}
+.analyze-figure-row:focus-visible {outline:2px solid var(--focus);outline-offset:-2px}
+.analyze-figure-name {display:flex;align-items:center;gap:var(--space-sm);min-width:0}
+.analyze-figure-name>.wire-icon {flex:none;width:16px;height:16px;color:var(--accent)}
+.analyze-figure-label {min-width:0;overflow-wrap:anywhere}
+.analyze-figure-cue {display:inline-flex;flex:none}
+.analyze-figure-cue .wire-icon {width:16px;height:16px}
+.analyze-figure-cue.result-tone-success {color:var(--tool-positive)}
+.analyze-figure-cue.result-tone-failure {color:var(--tool-negative)}
+.analyze-figure-tool {display:block}
+.analyze-figure-reason {display:block;color:var(--muted)}
+.analyze-figure-amount {flex:none;white-space:nowrap;font-variant-numeric:tabular-nums;color:var(--ink)}
+.analyze-figure-amount .percentage-value strong {font-weight:var(--weight-medium)}
+.analyze-figure-amount .percentage-value>span {color:var(--muted)}
+.analyze-figure-line {display:flex;align-items:center;justify-content:space-between;gap:var(--space-md);min-height:40px;margin:0;padding:6px var(--space-sm);color:var(--muted)}
+.analyze-figure-note {margin:var(--space-xs) var(--space-sm);color:var(--muted)}
+.analyze-figure .analyze-figure-more {align-self:flex-start;margin-top:2px}
+.activity-day-heading {margin:var(--space-lg) var(--space-xs) var(--space-xs);font-size:var(--type-body);line-height:20px;font-weight:var(--weight-strong);color:var(--muted)}
+#activityList>.activity-day-heading:first-child {margin-top:0}
+@media (forced-colors:active) {.analyze-figure-grid {background:CanvasText;border-color:CanvasText} .analyze-figure-row[aria-current=true] {outline:2px solid Highlight;outline-offset:-2px}}`;

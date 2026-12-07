@@ -18,6 +18,12 @@ export function createRequestTiming(time, authorship) {
         const result = entry(scenario, context);
         return result.label === "Message recorded" ? result.value : `${result.label}: ${result.value}`;
     }
+    // A row filed under its day: the recorded message's civil day and time of day. Other times keep their qualified caption.
+    function dated(scenario, context) {
+        const message = scenario.userPrompt?.sourceTimestamp;
+        if (!valid(message)) return null;
+        return { day: time.day(message, context.timeZone), clock: time.formatClock(message, context) };
+    }
     function summary(scenario, context) {
         const result = entry(scenario, context);
         return result.label === "Request time" ? "Request time not recorded" : `${result.label}: ${result.value}`;
@@ -52,5 +58,5 @@ export function createRequestTiming(time, authorship) {
         if (source.status === "partial" || source.status === "truncated") return "Partial text; missing text is not reconstructed";
         return source.status === "full" ? "Complete recorded text" : "Text completeness not verified";
     }
-    return { entry, caption, summary, response, origin, coverage };
+    return { entry, caption, dated, summary, response, origin, coverage };
 }
