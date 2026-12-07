@@ -207,7 +207,7 @@ const FACTS = { version: 1, unit: "Work IQ tool calls", retainedFrom: "2026-09-0
 
 // A WIRE stand-in that records what the plugin asked for.
 const cardRef = id => `card-${id.replace(/\D/g, "").padStart(32, "0")}`;
-async function fakeWire({ conflicts = 0, timeZone = "UTC", hidden = () => ({ refs: new Set(), unknown: false }), sessions = null, trends = null, extra = {}, historyNote, responseModels, rejectModels = false } = {}) {
+async function fakeWire({ conflicts = 0, timeZone = "UTC", hidden = () => ({ refs: new Set(), unknown: false }), sessions = null, trends = null, extra = {}, historyNote, responseModels, rejectModels = false, response = {} } = {}) {
     const seen = [];
     const a = failedCall("s-1", "c-1", "2026-12-02T10:00:00Z", "No permission to access it.");
     const b = failedCall("s-2", "c-2", "2026-12-03T10:00:00Z", "No permission to access it.");
@@ -231,7 +231,7 @@ async function fakeWire({ conflicts = 0, timeZone = "UTC", hidden = () => ({ ref
         res.end(JSON.stringify({
             revision: 7,
             chatVisibility: { archived: true, deleted: false },
-            ...(sessions && { sessions }),
+            ...(sessions && { sessions }), ...response,
             scenarios: [scenario("s-1", a.call), scenario("s-2", b.call), scenario("s-3", { toolCallId: "c-3" })],
             analytics: { unit: "Work IQ tool calls", totals: { total: 3, success: 1, failure: 2, unknown: 0, successRate: { percent: 33.333 } },
                 ...(historyNote !== undefined && { historyNote }), ...(responseModels && { responseModels }), calls: [a.row, b.row, ok], serviceReadings: { Copilot: { category: "Copilot", label: "Asked Copilot", description: "Calls that asked Copilot a question." } },
@@ -331,6 +331,24 @@ test("WIRE's own history note replaces the plugin's unread-chats count when WIRE
         } finally {
             await wire.close();
         }
+    }
+    // Per-period notes for a period comparison, each over its own rows.
+    const periods = await fakeWire({ sessions, historyNote: note, response: { periods: { baseline: { historyNote: note }, later: { historyNote: null } } } });
+    try {
+        assert.equal((await periods.evidence.comparePeriods({ baseline: { from: "2026-11-23", to: "2026-11-29" }, later: { from: "2026-11-30", to: "2026-12-06" } })).unreadChats,
+            `Nov 23 to Nov 29: ${note.text} [See affected chats](${periods.origin}/collection-status?setting=issues)`);
+    } finally {
+        await periods.close();
+    }
+    // With WIRE's readGap per chat, a hidden-card read counts with WIRE's own rule and wording.
+    const marked = await fakeWire({ historyNote: note, hidden: () => ({ refs: new Set([cardRef("s-3")]), unknown: false }),
+        sessions: [{ sessionId: "chat-s-1", eligible: true, reasons: ["context"], readGap: null }, { sessionId: "chat-s-2", eligible: true, reasons: ["oversized"], readGap: "partial" },
+            { sessionId: "gone", eligible: true, reasons: ["missing"], unavailable: true, readGap: "unreadable" }] });
+    try {
+        assert.equal((await marked.evidence.query({ days: 7 })).unreadChats,
+            `1 of the 2 chats behind these numbers wasn't fully read, so these counts may be low. [See which chats and why](${marked.origin}/collection-status?setting=issues)`);
+    } finally {
+        await marked.close();
     }
     // While a card is hidden, WIRE's note could count hidden chats, so the plugin counts visible rows instead.
     const hidden = await fakeWire({ sessions, historyNote: note, hidden: () => ({ refs: new Set([cardRef("s-3")]), unknown: false }) });

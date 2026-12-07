@@ -350,13 +350,15 @@ export function searchGap(unreadable) {
 // behind the answer's activity, or, when none of those was affected, the chats WIRE couldn't read at all that were active in
 // the question's period (a chat's span from creation to last update overlaps it) or whose dates WIRE doesn't know. A chat
 // dated outside the period can't change the answer. Nothing when every chat that could matter was read in full.
+// A WIRE that marks each chat's readGap decides which gaps can change the numbers, and its wording is used.
 function unreadChats(data, origin, rows, { ranges = [], timeZone } = {}) {
     const chats = (data?.sessions ?? []).filter(chat => chat.eligible);
-    const affected = new Map(chats.filter(chat => chat.unavailable || chat.reasons?.length).map(chat => [chat.sessionId, chat]));
+    const marked = chats.some(chat => "readGap" in chat);
+    const affected = new Map(chats.filter(chat => marked ? chat.readGap != null : chat.unavailable || chat.reasons?.length).map(chat => [chat.sessionId, chat]));
     if (!affected.size) return null;
     const active = new Set(rows.map(row => row.sourceSessionId).filter(Boolean));
     const touched = [...active].filter(id => affected.has(id)).length;
-    const unread = [...affected.values()].filter(chat => chat.unavailable && !active.has(chat.sessionId));
+    const unread = [...affected.values()].filter(chat => (marked ? chat.readGap === "unreadable" : chat.unavailable) && !active.has(chat.sessionId));
     const day = iso => typeof iso === "string" && !Number.isNaN(Date.parse(iso)) ? civilDay(new Date(iso), timeZone) : null;
     const spans = unread.map(chat => [day(chat.createdAt), day(chat.updatedAt)]);
     const undated = spans.filter(([start, end]) => !start && !end).length;
@@ -364,6 +366,12 @@ function unreadChats(data, origin, rows, { ranges = [], timeZone } = {}) {
         && ranges.some(range => (start ?? end) <= (range.to ?? "9999-12-31") && (end ?? start) >= (range.from ?? "0000-01-01"))).length;
     const where = `[Collection status](${origin}${views.collection()}?setting=issues) shows which and why`;
     const chatsWord = count => `${count} saved ${count === 1 ? "chat" : "chats"}`;
+    if (marked) {
+        const see = `[See which chats and why](${origin}${views.collection()}?setting=issues)`;
+        if (touched) return `${touched} of the ${active.size} chats behind these numbers ${touched === 1 ? "wasn't" : "weren't"} fully read, so these counts may be low. ${see}`;
+        const missing = inPeriod + undated;
+        return missing ? `WIRE couldn't read ${chatsWord(missing)} at all, so any activity in ${missing === 1 ? "it" : "them"} is missing here. ${see}` : null;
+    }
     if (touched) return `${touched} of the ${active.size} chats behind these numbers ${touched === 1 ? "wasn't" : "weren't"} fully read, so their counts may be low; ${where}.`;
     if (inPeriod) return `WIRE couldn't read ${chatsWord(inPeriod)}${ranges.length ? " active in this period" : ""}${undated ? `, or ${undated} more whose dates are unknown,` : ""} at all; ${where}.`;
     const days = ranges.reduce((most, range) => Math.max(most, range.from && range.to ? (Date.parse(`${range.to}T00:00:00Z`) - Date.parse(`${range.from}T00:00:00Z`)) / 86400000 + 1 : 7), 0);
@@ -1067,7 +1075,13 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 return {
                     baseline: side(baseline, value.periods?.baseline),
                     later: side(later, value.periods?.later),
-                    ...withUnread(snapshot, session.origin, inPeriods, { ranges: [baseline, later], timeZone: session.context.timeZone, note: false }),
+                    // WIRE's note for each period's own rows, when served; otherwise the plugin's count over both periods.
+                    ...(value.periods?.baseline && "historyNote" in value.periods.baseline
+                        ? (() => { const notes = [[baseline, value.periods.baseline.historyNote], [later, value.periods.later?.historyNote]].filter(([, note]) => note?.text);
+                            const link = notes.find(([, note]) => note.action?.href)?.[1].action;
+                            return notes.length ? { unreadChats: notes.map(([range, note]) => `${[range.from, range.to].map(day => new Date(`${day}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })).join(" to ")}: ${note.text}`).join(" ")
+                                + (link ? ` [${link.label ?? "Collection status"}](${session.origin}${link.href})` : "") } : {}; })()
+                        : withUnread(snapshot, session.origin, inPeriods, { ranges: [baseline, later], timeZone: session.context.timeZone, note: false })),
                     ...withheld(anyHidden()),
                     timeZone: session.context.timeZone,
                     countUnit: value.comparison?.outcomes?.unit ?? null,
