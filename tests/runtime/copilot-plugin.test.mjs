@@ -718,6 +718,10 @@ test("the completion check keeps the answer whole without visible refusals, and 
     guard.userMessage({ content: "", transformedContent: "You have not yet marked the task as complete using the task_complete tool." });
     assert.equal(complete("Delivered the Work IQ breakdown by tool, with the chart, in the reply above.")?.modifiedArgs?.summary, "workiq-retrieve: 65% (13 of 20) of Work IQ tool calls");
     assert.equal(complete("workiq-retrieve took 65% (13 of 20) of Work IQ tool calls."), undefined, "a takeaway summary stays as written");
+    assert.equal(complete("Content fetching accounts for the largest share of recorded failures. The breakdown, evidence links and chart are above.")?.modifiedArgs?.summary,
+        "Content fetching accounts for the largest share of recorded failures.", "a pointer sentence is dropped and the finding kept");
+    assert.equal(complete("Completed the month-long failure trend analysis. The answer above includes the daily chart.")?.modifiedArgs?.summary, "workiq-retrieve: 65% (13 of 20) of Work IQ tool calls",
+        "a sentence about the work isn't a finding, so the chart's finding is used");
     // A retyped evidence link with a dropped character is corrected in the summary with the one WIRE gave.
     const good = "http://127.0.0.1:4000/request?record=interaction-bookmark-v1-2b2629bed8bd2b46e7cf318516896b8c";
     guard.userMessage({ content: "How much did my Work IQ usage cost me last month?" });

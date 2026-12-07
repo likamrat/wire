@@ -7,8 +7,10 @@
 const DRAWN = /```chart\b|^\s*\|[\s:|-]*-{3}/m;
 const LINK = /\[[^\]]+\]\((https?:[^)\s]+)\)/g;
 // A summary that only points at the reply says nothing of its own.
-const POINTER = /\babove\b|\b(see|in) (the|my) (reply|answer)\b|\b(provided|given|shown|listed|included) in (the )?chat\b/i;
+const POINTER = /\babove\b|\bearlier\b|\bin (the|my|this) (reply|answer|message|response)\b|\b(see|in) (the|my) (reply|answer)\b|\b(provided|given|shown|listed|included) in (the )?chat\b/i;
 const LIMIT = 1;
+// A sentence about the work rather than its finding ("Completed the analysis.", "I searched WIRE…").
+const PROCESS = /^\s*(I\b|I'|Completed|Delivered|Answered|Provided|Searched|Finished|Done|Here)/i;
 // WIRE's evidence links: a retyped one with a dropped character is dead, so every one in the reply must match a tool result's.
 const RECORD = /https?:\/\/[^\s"'()<>\\]+\/request\?record=[A-Za-z0-9-]+/g;
 const common = (a, b) => { let i = 0; while (i < a.length && a[i] === b[i]) i++; return i; };
@@ -108,7 +110,12 @@ export function createCompletionGuard({ limit = LIMIT } = {}) {
                 fixes.length && fixes.map(url => `- Evidence link: [Open in WIRE](${url})`).join("\n")].filter(Boolean);
             if (!extra.length && !pointer) return undefined;
             const drawnTitle = [...replies.matchAll(/```chart\n[\s\S]*?\n```/g)].map(match => title(match[0])).filter(Boolean).pop();
-            const takeaway = pointer ? drawnTitle ?? hint.title ?? finding(replies) ?? hint.reading ?? "" : summary.trim();
+            // A pointer sentence is dropped and the summary's own finding kept; with nothing left, WIRE's chart title or the reply's finding.
+            const kept = summary.split(/(?<=[.!?])\s+/).filter(sentence => !POINTER.test(sentence) && !PROCESS.test(sentence)).join(" ").trim();
+            const fallback = drawnTitle ?? hint.title ?? finding(replies) ?? hint.reading ?? "";
+            // What's left is the takeaway when it states a finding; a bare caveat ("Nothing was saved.") follows WIRE's finding instead.
+            const states = /\d|\b(no|none|never|failed|succeeded|matched|found|cannot|can't|led|most|largest)\b/i.test(kept);
+            const takeaway = !pointer ? summary.trim() : kept.length >= 20 && states ? kept : (kept ? [fallback && fallback.replace(/[.!?]?$/, "."), kept] : [fallback]).filter(Boolean).join(" ");
             if (!extra.length && !takeaway) return undefined;
             return { modifiedArgs: { ...toolArgs, summary: [takeaway, ...extra].filter(Boolean).join("\n\n") } };
         },
