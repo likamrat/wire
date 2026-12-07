@@ -92,7 +92,10 @@ const carrying = (text, needs) => {
 // Copilot handed the question to the WIRE agent: hidden context for Copilot's own reply, never shown to the user.
 export const HANDED_BACK = "The WIRE agent's answer above is already shown to the user. Don't restate it or add your own counts, causes or next steps; "
     + "reply only with what it leaves out, speaking to the user as \"you\", and with any rate percentage first, then the count in parentheses.";
-export const HANDED_CHART = "Its chart didn't draw: the app draws a chart only in your reply. Post this chart block in your reply exactly as written:";
+export const HANDED_CHART = "Its chart didn't draw: the app draws a chart only in a message of yours, never in task_complete. Return a Markdown message with this chart block exactly as written:";
+// The same separation as ANSWER_TURN: the chart's message gets a response of its own, and the completion call comes a turn later.
+export const HANDED_TURN = "Send that message with no tool calls in that response. End the response there. "
+    + "In autopilot, the app will prompt you again to finish. On that next turn, call task_complete with the one-sentence finding, without repeating the answer or the chart.";
 // A WIRE summary speaks to the user ("you"), and a count with its percentage after it reads percentage first.
 const voice = text => String(text)
     .replace(/\bthe user's\b/g, "your").replace(/\bThe user's\b/g, "Your")
@@ -190,7 +193,7 @@ export function createCompletionGuard() {
                 }
             }
             // Copilot handed the question to the WIRE agent, whose answer already shows; only its chart doesn't draw.
-            if (toolName === "task" && isWireAgent({ name: toolArgs?.agent_type })) return { additionalContext: HANDED_BACK + (handed.length ? ` ${HANDED_CHART}\n\n${handed.join("\n\n")}` : "") };
+            if (toolName === "task" && isWireAgent({ name: toolArgs?.agent_type })) return { additionalContext: HANDED_BACK + (handed.length ? ` ${HANDED_CHART}\n\n${handed.join("\n\n")}\n\n${HANDED_TURN}` : "") };
             return pending && toolName !== "task_complete" ? { additionalContext: pending } : undefined;
         },
         preToolUse({ toolName, toolArgs }) {
