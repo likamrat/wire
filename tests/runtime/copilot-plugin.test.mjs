@@ -521,7 +521,28 @@ test("a completion summary can't stand in for a chart the reply never drew", asy
     guard.assistantMessage("14 of the 20 succeeded. A pie chart of the split is attached; I'm charting that breakdown next.");
     assert.match(complete("Answered with a pie chart.").permissionDecisionReason, /Not yet \(2 of 3\).*never promise or mention a chart that isn't in the reply/s);
     guard.assistantMessage(`Reading this as Work IQ tool calls by tool, Dec 1 to Dec 6.\n\n${share.shareBlock}`);
-    assert.equal(complete("Answered above."), undefined, "pasting the block lets the agent finish");    // Search: a ready match list, and a reply without it is sent back like a missing chart.
+    assert.equal(complete("Answered above."), undefined, "pasting the block lets the agent finish");    // A collection-status answer offers a chart but never requires one: its completion is never held, and the check never asks to be mentioned.
+    const status = guide("wire_collection_status", {}, { status: { lastNewDataAt: "2026-12-06T17:20:34Z",
+        lastCheck: { outcome: "partial", coverage: { eligible: 1011, readable: 993, unavailable: 18, limited: 89 } } } });
+    assert.equal(status.chartRequired, false);
+    guard.userMessage();
+    guard.toolResult(JSON.stringify(status));
+    guard.assistantMessage("WIRE's last saved check was partial: 18 of the 1,011 chats couldn't be read and 89 were only partly read.");
+    assert.equal(complete("WIRE is collecting; its last saved check was partial."), undefined, "an optional chart never holds completion");
+    // A failure list answering about one request doesn't require its chart either; a period answer's refusal says never to mention the check.
+    const oneRequest = guide("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, { period: { from: "2026-12-03", to: "2026-12-03", timeZone: "UTC" },
+        totals: { calls: 3, succeeded: 2, failed: 1 }, groups: [{ tool: "workiq-retrieve", codes: ["InternalError"], count: 1 }] });
+    assert.equal(oneRequest.chartRequired, false);
+    assert.match(oneRequest.chart, /an answer about one request goes without a chart/);
+    guard.userMessage();
+    guard.toolResult(JSON.stringify(result));
+    guard.assistantMessage("Work IQ success dropped.");
+    assert.match(complete("Done.").permissionDecisionReason, /Never mention this check, task_complete or finishing to the user/);
+    // Side-sentence rates come ready-made too.
+    assert.equal(oneRequest.say.phrases["workiq-retrieve · InternalError"], "100% (1 of 1 failed Work IQ tool call)");
+    const problems = guide("wire_trends", { measures: ["problems"] }, { period: { from: "2026-11-07", to: "2026-12-06", timeZone: "UTC" }, totals: { calls: 176, interactions: 47 },
+        measures: { problems: { overall: [{ count: 11, eligible: 47, percent: 23.4 }], daily: [{ date: "2026-12-06", complete: false, values: [] }] } } });
+    assert.equal(problems.say.phrases.problems, "23.4% (11 of 47 interactions) had a problem");    // Search: a ready match list, and a reply without it is sent back like a missing chart.
     const found = guide("wire_search", { query: "took too long" }, { total: 3, matches: [
         { category: "Recorded actions", title: "workiq-ask", recorded: "Nov 9, 4:16 PM", count: 2, evidenceUrl: "http://127.0.0.1:4000/request?record=a" },
         { category: "Recorded actions", title: "workiq-ask", recorded: "Nov 23, 2:38 PM", evidenceUrl: "http://127.0.0.1:4000/request?record=b" }] });

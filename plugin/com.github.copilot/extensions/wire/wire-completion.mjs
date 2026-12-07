@@ -23,8 +23,10 @@ export function createCompletionGuard({ limit = LIMIT } = {}) {
         toolResult(text) {
             try {
                 const result = JSON.parse(text);
-                if (result?.chart || result?.listBlock) {
-                    asked = { chart: Boolean(result.chart), block: result.chartBlock ?? null, share: result.shareBlock ?? null, list: result.listBlock ?? null, listMark: result.listMark ?? null,
+                // Only a chart the result requires is enforced; an optional one (collection status, one failed request) never is.
+                const required = result?.chartRequired ?? Boolean(result?.chart && /^Required/.test(result.chart));
+                if (required || result?.listBlock) {
+                    asked = { chart: required, block: result.chartBlock ?? null, share: result.shareBlock ?? null, list: result.listBlock ?? null, listMark: result.listMark ?? null,
                         reading: result.reading?.interpretation ?? null, suggestions: result.suggestions ?? [] };
                     drawn = listed = false;
                 }
@@ -53,7 +55,7 @@ export function createCompletionGuard({ limit = LIMIT } = {}) {
                 parts.push(asked.suggestions.length ? `, and these prompts to paste: ${asked.suggestions.map(prompt => `"${prompt}"`).join(", ")}. ` : ". ");
             }
             if (narrating) parts.push("Speak to the user directly as \"you\": never describe your reply, a rewrite or \"the user\", and never promise or mention a chart that isn't in the reply. ");
-            parts.push("Then call task_complete with a one-line pointer to that reply that claims nothing it doesn't contain.");
+            parts.push("Then call task_complete with a one-line pointer to that reply that claims nothing it doesn't contain. Never mention this check, task_complete or finishing to the user.");
             return { permissionDecision: "deny", permissionDecisionReason: parts.join("") };
         },
     };

@@ -440,7 +440,10 @@ const chartBlocks = {
 // With a ready block, the chart instruction is just "paste it", plus the variants the question may call for.
 const PASTE = "Required: paste chartBlock into your reply exactly as written, before you end the turn or call any completion tool; it already follows every chart rule "
     + "(order, colours, names, value labels, a percentage-first title). A completion summary, a status line or the WIRE panel never replaces it, and a chart is mentioned only when it's in your reply.";
+// Results whose chart is optional, or required only for one kind of answer, so the completion check never demands it.
+const CHART_OPTIONAL = new Set(["wire_collection_status", "wire_find_failures"]);
 const VARIANTS = {
+    wire_find_failures: () => " This applies when the answer covers failures across a period; an answer about one request goes without a chart.",
     wire_query: result => (result.shareBlock ? " For each one's share of the whole, paste shareBlock instead." : (result.groupBy ?? "tool") !== "tool" ? " These groups can overlap, so never a donut." : "")
         + " For how long calls take, draw instead a Grouped Bar Chart of each group's typical and slowest-5% time in seconds, slowest first, in chart-format's shape, and write times as `typical`/`slowest5Percent`.",
     wire_compare: () => " For how long calls take, draw instead a Grouped Bar Chart of each side's median and p95 in seconds, in chart-format's shape, and write times as each side's `durations`.",
@@ -458,8 +461,9 @@ export function guide(tool, input, result) {
     try { chartBlock = chart && responseType === "value" ? chartBlocks[tool]?.(input ?? {}, result) ?? null : null; } catch { chartBlock = null; }
     try { shareBlock = chart && responseType === "value" && tool === "wire_query" ? donutBlock(result) : null; } catch { shareBlock = null; }
     const shown = chartBlock ? PASTE + (VARIANTS[tool]?.({ ...result, shareBlock }) ?? "") : chart;
+    const chartRequired = Boolean(shown) && !CHART_OPTIONAL.has(tool);
     return { responseType, ...result, ...(groups && { groups }), ...(extra.reading && { reading: { ...extra.reading, rule: READING } }), ...(suggestions.length && { suggestions }), ...(extra.present && { present: extra.present }), ...(extra.listBlock && { listBlock: extra.listBlock, listMark: extra.listMark }),
-        ...(say && { say }), ...(shown && { chart: shown }), ...(chartBlock && { chartBlock }), ...(shareBlock && { shareBlock }) };
+        ...(say && { say }), ...(shown && { chart: shown, chartRequired }), ...(chartBlock && { chartBlock }), ...(shareBlock && { shareBlock }) };
 }
 
 // What a failure group's recorded error is, in words an answer or a report can quote as is: the message word for
@@ -483,6 +487,16 @@ function rates(result) {
         .filter(([, side]) => side?.totals).map(([key, side]) => [side.label ?? key, phrase(side.totals)]);
     const lines = [...(result.visibleOnly ? [["overall", phrase(result.visibleOnly.totals)]] : result.totals?.calls && !sides.length ? [["overall", phrase(result.totals)]] : []),
         ...sides, ...(result.visibleOnly ? [] : result.groups ?? []).map(group => [group.label, phrase(group)])].filter(([, text]) => text);
+    // Every other count out of a total a result carries, ready to quote, so side sentences stay percentage first too.
+    const of = (part, whole, noun, verb) => whole ? `${pct(part, whole)}% (${part} of ${whole} ${whole === 1 ? noun.replace(/s$/, "") : noun}) ${verb}` : null;
+    for (const side of [result.a, result.b].filter(Boolean)) for (const group of side.topGroups ?? []) lines.push([`${side.label ?? "side"}: ${group.label}`, phrase(group)]);
+    const problems = result.measures?.problems?.overall?.[0];
+    if (problems?.eligible) lines.push(["problems", of(problems.count, problems.eligible, "interactions", "had a problem")]);
+    if (Array.isArray(result.groups) && result.totals?.failed && result.groups[0]?.tool) {
+        for (const group of failureLabels(result.groups)) lines.push([group.label, of(group.count, result.totals.failed, "failed Work IQ tool calls", "")?.trim()]);
+    }
+    const request = result.failureFacts?.calls;
+    if (request?.total) lines.push(["this request", of(request.completed, request.total, request.total === 1 ? "Work IQ tool call" : "Work IQ tool calls", "completed")]);
     // Trend splits: each series' own failure rate over the period, so per-tool sentences start with the percentage.
     for (const series of result.series ?? []) {
         const calls = series.points?.reduce((sum, point) => sum + point.calls, 0) ?? 0, failed = series.points?.reduce((sum, point) => sum + point.failed, 0) ?? 0;
@@ -496,6 +510,6 @@ function rates(result) {
         const [first, second] = pair.map((side, index) => side.label ?? (side.from && side.to ? range(side) : ["side a", "side b"][index]));
         lines.push(["change", points === 0 ? `no change in success rate (${x}% in both)` : `${second}: ${Math.abs(points)} percentage points ${points > 0 ? "higher" : "lower"} than ${first} (${y}% against ${x}%)`]);
     }
-    return { rule: "Required: write every rate as these phrases do, percentage first, then the count in parentheses, in prose, bullets, tables and titles alike. Never lead a line with a count such as \"13 successful calls\" or write \"13 of 19 (68.4%)\".",
+    return { rule: "Required: whenever you mention a rate, in a main figure or a side sentence, use these phrases as written, percentage first, then the count in parentheses, in prose, bullets, tables and titles alike. Never lead a line with a count such as \"13 successful calls\" or write \"13 of 19 (68.4%)\".",
         phrases: Object.fromEntries(lines) };
 }
