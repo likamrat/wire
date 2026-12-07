@@ -123,7 +123,7 @@ addEventListener("message", async event => {
   const data = event.data;
   if (data.type === "wire-copilot-hello") frame.contentWindow.postMessage(hello, wireOrigin);
   else if (data.type === "wire-copilot-view" && typeof data.path === "string") relay("/view", { path: data.path, record: data.record ?? null,
-    cards: Array.isArray(data.cards) ? data.cards.slice(0, 20) : [], focused: data.focused ?? null,
+    cards: Array.isArray(data.cards) ? data.cards.slice(0, 20) : [], listed: Array.isArray(data.listed) ? data.listed.slice(0, 20) : [], focused: data.focused ?? null,
     ...(Array.isArray(data.hidden) && { hidden: data.hidden.slice(0, 2000), hiddenUnknown: data.hiddenUnknown === true }) });
   else if (data.type === "wire-copilot-ask" && typeof data.id === "string") {
     const result = await relay("/ask", data.request ?? {});
@@ -149,7 +149,7 @@ async function readJson(req, limit = 65536) {
  * One loopback server for every WIRE panel in this session.
  * - status(view): { stage, url?, message? } while WIRE starts; install(target) begins a user-approved setup.
  * - wireUrl(view): the WIRE address for a panel, or null while WIRE isn't answering.
- * - ask(request): hands a card's problems to the WIRE agent; onView(path, record, { cards, focused }): the page WIRE shows now.
+ * - ask(request): hands a card's problems to the WIRE agent; onView(path, record, { cards, listed, focused }): the page WIRE shows now.
  */
 export function createPanelServer({ status, wireUrl, ask = null, onView = () => {}, install = null }) {
     let started;
@@ -179,7 +179,7 @@ export function createPanelServer({ status, wireUrl, ask = null, onView = () => 
                         // A view report can list up to 2,000 hidden-card references.
                         const body = await readJson(req, url.pathname === "/view" ? 262144 : 65536);
                         if (url.pathname === "/view") {
-                            onView(body.path, body.record, { cards: body.cards, focused: body.focused,
+                            onView(body.path, body.record, { cards: body.cards, listed: body.listed, focused: body.focused,
                                 ...(Array.isArray(body.hidden) && { hidden: body.hidden, hiddenUnknown: body.hiddenUnknown === true }) });
                             return json(200, { ok: true });
                         }

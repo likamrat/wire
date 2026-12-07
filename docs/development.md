@@ -698,7 +698,8 @@ separate approval and a fresh verification.
   without problems. The plugin selects the WIRE agent in the current
   conversation and asks it to analyze all the problems in one answer, or the
   interaction itself. WIRE
-  also reports which page is open, so `wire_current_view` can resolve "this" or
+  also reports which page is open and its cards (those in view, and the page's
+  first cards for a page opened above them), so `wire_current_view` can resolve "this" or
   "what I'm looking at", and which cards are hidden (as opaque references). The
   plugin keeps the latest hidden list in its data folder for every conversation;
   its tools never list, read or quote a hidden interaction. While any card is

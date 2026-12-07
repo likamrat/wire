@@ -185,10 +185,16 @@ test("the WIRE panel tells the agent which cards are on screen and which one the
     await expect(card).toBeVisible();
     const record = await card.getAttribute("data-interaction-record");
     assert.match(record, /^interaction-bookmark-v1-[0-9a-f]{32}$/);
+    // Analyze opens on its charts with the cards below them: before any scroll, the agent already knows the page's cards.
+    await expect.poll(() => views.at(-1)?.[2]?.listed?.includes(record)).toBe(true);
+    assert.deepEqual(views.at(-1)[2].cards, [], "the panel opens above the cards");
+    let seen = await current.describe();
+    assert.equal(seen.cardsWithProblems, 1);
+    assert.match(seen.note, /^One card further down this page \(none is scrolled into view yet\) has problems/);
     await card.scrollIntoViewIfNeeded();
     await expect.poll(() => views.at(-1)?.[2]?.cards?.includes(record)).toBe(true);
     assert.ok(views.every(([path]) => !/invented/i.test(path)), "the panel receives addresses, not recorded text");
-    let seen = await current.describe();
+    seen = await current.describe();
     assert.equal(seen.page, "Analyze");
     assert.equal(seen.cardsWithProblems, 1);
     assert.deepEqual(seen.cards.find(item => item.record === record) && { problems: seen.cards.find(item => item.record === record).problems,

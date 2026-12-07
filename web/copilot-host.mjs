@@ -19,15 +19,18 @@ function loopback(origin) {
 export function createCopilotHost({ win = window, doc = document, timeoutMs = 20000, viewMs = 1000 } = {}) {
     let host = null, lastView = null, onHost = () => {}, record = null, focused = null;
     const pending = new Map();
-    // The cards in view and the one the user last touched, as opaque record references only.
+    // The cards in view, and the page's first cards in list order (Analyze opens on its charts, with
+    // the cards below them), as opaque record references only.
     function cards() {
-        const height = win.innerHeight || doc.documentElement.clientHeight, seen = [];
+        const height = win.innerHeight || doc.documentElement.clientHeight, seen = [], listed = [];
         for (const card of doc.querySelectorAll("[data-interaction-record]")) {
             const value = card.dataset.interactionRecord, box = card.getBoundingClientRect();
-            if (BOOKMARK.test(value) && box.bottom > 0 && box.top < height && box.height > 0 && !seen.includes(value)) seen.push(value);
-            if (seen.length >= 20) break;
+            if (!BOOKMARK.test(value) || box.height <= 0) continue;
+            if (listed.length < 20 && !listed.includes(value)) listed.push(value);
+            if (seen.length < 20 && box.bottom > 0 && box.top < height && !seen.includes(value)) seen.push(value);
+            if (seen.length >= 20 && listed.length >= 20) break;
         }
-        return seen;
+        return { seen, listed };
     }
     function touched(event) {
         const value = event.target?.closest?.("[data-interaction-record]")?.dataset.interactionRecord;
@@ -55,13 +58,13 @@ export function createCopilotHost({ win = window, doc = document, timeoutMs = 20
         if (!host?.features.has("current-view")) return;
         const path = win.location.pathname + win.location.search;
         const reading = path.startsWith("/request") && BOOKMARK.test(record ?? "") ? record : null;
-        const visible = cards(), last = reading ?? (focused && doc.querySelector(`[data-interaction-record="${focused}"]`) ? focused : null);
+        const { seen, listed } = cards(), last = reading ?? (focused && doc.querySelector(`[data-interaction-record="${focused}"]`) ? focused : null);
         const hidden = hiddenCards();
-        const key = JSON.stringify([path, reading, visible, last, hidden]);
+        const key = JSON.stringify([path, reading, seen, listed, last, hidden]);
         if (key === lastView) return;
         lastView = key;
         win.parent.postMessage({ type: "wire-copilot-view", version: 1, path, ...(reading && { record: reading }),
-            cards: visible, ...(last && { focused: last }), ...hidden }, host.origin);
+            cards: seen, listed, ...(last && { focused: last }), ...hidden }, host.origin);
     }
     function watchView() {
         doc.addEventListener("focusin", touched);
