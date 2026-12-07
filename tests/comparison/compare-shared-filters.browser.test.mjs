@@ -240,7 +240,7 @@ test("real shared filter gestures preserve date drafts, both accepted periods an
     await closeAnalyzeFilters(page);
     await capture(page, "accepted-shared-filters", { top: true });
     await page.locator("#openAnalyzeFilters").click();
-    await expect(page.locator('#outcomeFilter option[value="success"]')).toContainText("A: 0; B: 1");
+    await expect(page.locator('#outcomeFilter option[value="success"]')).toContainText("A: 1; B: 1");
     await expect(page.locator('#outcomeFilter option[value="failure"]')).toContainText("A: 1; B: 1");
     await expect(page.locator("#comparisonMissingService")).toHaveValue("true");
     await noOrdinaryAuthority(page, 5);
@@ -390,7 +390,7 @@ test("accepted restrictions stay visible with Filters closed and are withdrawn w
     await closeAnalyzeFilters(page);
     assert.ok(Object.values(value.periods).every(side => side.analytics.totals.count > 0
         && side.analytics.totals.failure === side.analytics.totals.count));
-    await expect(page.locator(".comparison-outcome-values")).toContainText("20.00%");
+    await expect(page.locator(".comparison-outcome-values")).toContainText("16.67%");
     await expect(page.locator(".comparison-outcome-values")).toContainText("25.00%");
     const caption = page.locator("#comparisonAcceptedScope");
     await expect(caption).toBeVisible();

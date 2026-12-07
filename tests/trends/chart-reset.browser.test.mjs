@@ -131,13 +131,13 @@ for (const multiple of [false,true]) test(`${multiple ? "unequal columns and a g
 });
 
 test("Reset clears applied filters and private Search without publishing the text or adding a history step", async t => {
-    const { page, snapshot } = await setup(t,[["14",17],["17",3]],"/?bucket=month&scope=all&result=failure&range=custom&from=2026-09-14&to=2026-09-17");
+    const { page, snapshot } = await setup(t,[["14",17],["17",3]],"/?bucket=month&scope=history&result=failure&range=custom&from=2026-09-14&to=2026-09-17");
     await chooseTheme(page,"dark");
     const query = "Synthetic chart request 14";
     await restoreLegacySearch(page,query);
     const before = page.url(), length = await page.evaluate(() => history.length); assert.ok(!decodeURI(before).includes(query));
     await reset(page);
-    assert.deepEqual(snapshot().filters, { scope:"history", includeMetadata:false });
+    assert.deepEqual(snapshot().filters, { scope:"all", includeMetadata:false });
     assert.equal(snapshot().bucket,"month");
     await expect(page.locator("#activitySearch")).toHaveValue("");
     await expect(page.locator("#activityCount")).toHaveText("20");
@@ -147,12 +147,12 @@ test("Reset clears applied filters and private Search without publishing the tex
     await expect(page.locator("html")).toHaveAttribute("data-evidence-theme","dark");
 });
 
-test("Resetting Both collections returns to the saved collection in place", async t => {
+test("Resetting a narrower collection returns to all activity in place", async t => {
     const { page,snapshot } = await setup(t,[["14",17]]);
-    await selectActivityOption(page,"scopeFilter","all"); await ready(page);
-    assert.equal(snapshot().filters.scope,"all"); const before = page.url();
-    await reset(page); assert.equal(snapshot().filters.scope,"history");
-    assert.equal(page.url(),before); await expect(page.locator("#scopeFilter")).toHaveValue("history");
+    await selectActivityOption(page,"scopeFilter","history"); await ready(page);
+    assert.equal(snapshot().filters.scope,"history"); const before = page.url();
+    await reset(page); assert.equal(snapshot().filters.scope,"all");
+    assert.equal(page.url(),before); await expect(page.locator("#scopeFilter")).toHaveValue("all");
 });
 
 test("empty evidence has no invented time column or active filter", async t => {
@@ -226,7 +226,7 @@ test("a pending slice cannot replace reset scope with stale results", async t =>
         const late = page.waitForResponse(r => r.url().endsWith("/api/snapshot") && r.request().postDataJSON().filters.from === "2026-09-14");
         release.resolve(); await (await late).finished();
         await expect(page.locator("#activityCount")).toHaveText("20");
-        assert.deepEqual(snapshot().filters,{scope:"history",includeMetadata:false});
+        assert.deepEqual(snapshot().filters,{scope:"all",includeMetadata:false});
         await expect(page.locator("#activityListSummary")).toHaveText("20 interactions · 20 matching tool calls");
     } finally { release.resolve(); }
 });

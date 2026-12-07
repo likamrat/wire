@@ -42,7 +42,7 @@ export function createFilterState(results, authorship) {
         return next;
     }
     function query(route) {
-        const filters = { scope: route.scope || "history", includeMetadata: route.layer === "http" };
+        const filters = { scope: route.scope || "all", includeMetadata: route.layer === "http" };
         if (route.source) filters.sources = [route.source];
         if (route.origins) filters.origins = route.origins.split(",");
         if (route.chatStates) filters.chatStates = route.chatStates.split(",");
@@ -602,7 +602,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     const reviewLabels = { captured: "Not reviewed", reviewing: "In review", ready_to_export: "Ready for report", exported: "Previously exported" };
     const nextReview = { captured: "reviewing", reviewing: "ready_to_export" };
     const nextReviewLabel = { captured: "Start review", reviewing: "Mark ready" };
-    const scopeLabels = { history: "Current activity", legacy: "Preserved earlier snapshot", all: "Both collections" };
+    const scopeLabels = { all: "All activity", history: "Chats WIRE still collects", legacy: "Chats WIRE no longer collects" };
     const selected = new Set();
     let slice, activePreview = null, clearPreviewPayload = null, pendingSaveResult = null, pendingSaveOwner = null;
     let deferredDataNotice = false;
@@ -4234,7 +4234,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             layerFilter: workspaceState.route.layer || "tool", dateFilter: dateSelection().range, sourceFilter: workspaceState.route.source || "all",
             toolFilter: workspaceState.route.tool || "all", modelFilter: workspaceState.route.model || "all", serviceAssociationFilter: workspaceState.route.services || "all", chatFilter: workspaceState.route.session || "all",
             serviceFilter: workspaceState.route.service || "all",
-            projectFilter: workspaceState.route.project || "all", scopeFilter: workspaceState.route.scope || "history",
+            projectFilter: workspaceState.route.project || "all", scopeFilter: workspaceState.route.scope || "all",
         };
         for (const [id, value] of Object.entries(values)) {
             const control = $(id);
@@ -4339,7 +4339,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         setText($("promptAuthorFilterHelp"), `${authorship.selectionLabel(accepted)}. Calls stay with their originating prompt.${workspaceState.loading ? " Updating view..." : ""}`);
     }
     function viewChanged() {
-        const defaults = { view: "analyze", chart: "time", range: "capture", layer: "tool", scope: "history", page: "0" };
+        const defaults = { view: "analyze", chart: "time", range: "capture", layer: "tool", scope: "all", page: "0" };
         const presentation = ["localSearch", "settingsWarning", "bucket", "timelineFrom", "entryDefault",
             ...(workspaceState.route.compare === "periods" ? ["compare", "aFrom", "aTo", "bFrom", "bTo", "comparisonView", "chart"] : [])];
         return Object.entries(workspaceState.route).some(([key, value]) => !presentation.includes(key) && value !== undefined && value !== null && value !== "" && !(value === "all" && ["project", "service", "result"].includes(key)) && String(value) !== defaults[key]);
@@ -5030,7 +5030,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         for (const [key, label] of Object.entries(labels)) {
             const selectedValue = key === "authors" && workspaceState.scope ? authorship.filterValue(workspaceState.scope.filters.promptAuthors) : workspaceState.route[key];
             if (key === "source" && !showSourceChoice()) continue;
-            if (!selectedValue || key === "scope" && selectedValue === "history" || key === "layer" && selectedValue === "tool") continue;
+            if (!selectedValue || key === "scope" && selectedValue === "all" || key === "layer" && selectedValue === "tool") continue;
             const value = key === "origins" ? originSelectionLabel(selectedValue.split(",")) : key === "chatStates" ? chatStateSelectionLabel(selectedValue.split(",")) : key === "authors" ? authorship.selectionLabel(selectedValue) : key === "result" ? resultNames(resultSelection(selectedValue))
                 : key === "source" ? selectedLabel("sourceFilter") : key === "scope" ? scopeLabels[selectedValue] : key === "project" ? selectedLabel("projectFilter")
                     : key === "session" ? selectedLabel("chatFilter") : key === "layer" ? selectedLabel("layerFilter")
@@ -5048,7 +5048,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             chip.append(ux.icon("close"));
             host.append(chip);
         }
-        const activeMore = ["model", "service", "project", "session", "layer", "scope"].filter(key => workspaceState.route[key] && workspaceState.route[key] !== ({ layer: "tool", scope: "history" })[key]).length;
+        const activeMore = ["model", "service", "project", "session", "layer", "scope"].filter(key => workspaceState.route[key] && workspaceState.route[key] !== ({ layer: "tool", scope: "all" })[key]).length;
         setText($("moreFilters").querySelector("summary"), `More filters${activeMore ? ` (${activeMore} active)` : ""}`);
         const focus = workspaceState.analytics.serviceInvolvement?.selection;
         const focused = Boolean(workspaceState.scope.filters.services?.length);
@@ -5101,7 +5101,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         if (!missing) { host.replaceChildren(); return; }
         const { count: calls, interactions } = missing;
         host.replaceChildren(`Not counted: ${count(calls)} ${results.unit(workspaceState.scope.layer, calls)} in ${count(interactions)} ${interactions === 1 ? "interaction" : "interactions"} from chats WIRE no longer collects. `,
-            link("Show them", "analyze", { scope: "all", page: undefined }, "text-link"));
+            link("Show them", "analyze", { scope: undefined, page: undefined }, "text-link"));
     }
     function acceptedAnalyzePeriod() {
         if (!workspaceState.evidence || !workspaceState.scope || !workspaceState.analytics || !workspaceState.acceptedRoute) return null;
@@ -5162,7 +5162,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         }
         // Defaults are already described by the global Dates and collection controls.
         const parts = description?.parts.filter((part, index) => index === 0
-            ? Boolean(workspaceState.scope.filters.from || workspaceState.scope.filters.to) : index !== 1 || workspaceState.scope.filters.scope !== "history") ?? [];
+            ? Boolean(workspaceState.scope.filters.from || workspaceState.scope.filters.to) : index !== 1 || workspaceState.scope.filters.scope !== "all") ?? [];
         analyzeControls.scopeCaption(host, description ? { ...description, parts, text: parts.join("; ") } : null);
         host.hidden = !parts.length;
         if (description) host.dataset.revision = String(workspaceState.evidence.revision);
@@ -5641,7 +5641,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const coverage = source.missing ? "No retained records identify this source."
             : source.unavailable ? "Saved history is unavailable. Previously collected evidence is shown; reports may omit unread history."
             : source.chatState === "deleted" ? chatStateCopy("deleted", null, /^(cli-windows|cli-wsl)\./.exec(source.sessionId ?? "")?.[1]).note
-            : source.eligible === false ? "This source is no longer in Current activity. Previously collected evidence is preserved."
+            : source.eligible === false ? "WIRE no longer collects this chat. The activity it already collected is kept and counted."
             : source.pending ? "History is still being collected. This analysis may be incomplete."
             : reasons.length ? "Partial history: " + reasons.join("; ") + "."
             : !source.coverageKnown ? "History coverage has not been verified for this Copilot chat."
@@ -5655,7 +5655,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             for (const layer of layers.filter(layer => layer !== workspaceState.scope.layer && layer !== "reported-api" && layer !== "recorded-http")) {
                 options.append(link(`Inspect ${results.unit(layer, 2)}`, "activity", { layer, result: undefined, endpoint: undefined, search: undefined, page: undefined }, "text-link"));
             }
-            if (source.eligible === false) options.append(link("Inspect preserved activity", "activity", { scope: "all", result: undefined, page: undefined }, "text-link"));
+            if (source.eligible === false && workspaceState.scope.filters.scope === "history") options.append(link("Include chats WIRE no longer collects", "activity", { scope: undefined, result: undefined, page: undefined }, "text-link"));
             host.append(options);
         }
         if (source.unavailable || source.pending || reasons.length || !summary?.count) {

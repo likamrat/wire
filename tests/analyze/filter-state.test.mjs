@@ -24,7 +24,7 @@ test("one source choice composes with existing filters and survives exact reader
     for (const { id, label } of filters.sources) {
         const route = { view: "analyze", source: id, from: "2026-10-01", to: "2026-10-02",
             tool: "native.literal.tool", result: "unknown", services: "Files", includeMissingService: true };
-        const expected = { scope: "history", includeMetadata: false, sources: [id],
+        const expected = { scope: "all", includeMetadata: false, sources: [id],
             from: route.from, to: route.to, tools: [route.tool], outcomes: ["unknown"], services: ["Files"], includeMissingService: true };
         assert.deepEqual(filters.query(route), expected);
         assert.equal(filters.sourceLabel(id), label);
@@ -36,7 +36,7 @@ test("one source choice composes with existing filters and survives exact reader
         assert.deepEqual(journey.underlying(reader), route);
     }
     assert.equal(filters.canonical({ source: "all" }).source, undefined);
-    assert.deepEqual(filters.query(filters.canonical({ source: "all" })), { scope: "history", includeMetadata: false });
+    assert.deepEqual(filters.query(filters.canonical({ source: "all" })), { scope: "all", includeMetadata: false });
     assert.deepEqual(filters.query({ source: "unknown-source" }).sources, ["unknown-source"], "Invalid intent must reach backend validation, not silently broaden.");
     assert.throws(() => filters.sourceLabel("unknown-source"), /source.*unavailable/i);
 });
@@ -54,7 +54,7 @@ test("Analyze defaults to individual days without coarsening unbounded or long r
         assert.equal(filters.bucket({ range: "custom", from: "2026-03-01", to: "2026-03-31", bucket }), bucket);
     }
     assert.deepEqual(filters.query({ range: "week", from: "2026-03-02", to: "2026-03-08" }),
-        { scope: "history", includeMetadata: false, from: "2026-03-02", to: "2026-03-08" });
+        { scope: "all", includeMetadata: false, from: "2026-03-02", to: "2026-03-08" });
 });
 
 test("timeline retirement follows canonical population selectors rather than a second filter-field list", () => {
@@ -85,12 +85,12 @@ test("timeline retirement follows canonical population selectors rather than a s
 });
 
 test("association routes stay distinct from legacy categories and preserve explicit strict scope", () => {
-    assert.deepEqual(filters.query({ service: "Files" }), { scope: "history", includeMetadata: false, workloads: ["Files"] });
+    assert.deepEqual(filters.query({ service: "Files" }), { scope: "all", includeMetadata: false, workloads: ["Files"] });
     assert.deepEqual(filters.query(filters.canonical({ services: "Mail,Files,Mail", includeMissingService: "false", tool: "workiq-fetch" })), {
-        scope: "history", includeMetadata: false, tools: ["workiq-fetch"], services: ["Files", "Mail"], includeMissingService: false,
+        scope: "all", includeMetadata: false, tools: ["workiq-fetch"], services: ["Files", "Mail"], includeMissingService: false,
     });
 
-    assert.deepEqual(filters.query({ services: "Files" }), { scope: "history", includeMetadata: false, services: ["Files"] });
+    assert.deepEqual(filters.query({ services: "Files" }), { scope: "all", includeMetadata: false, services: ["Files"] });
     assert.equal(filters.query(filters.canonical({ services: "Files", includeMissingService: "true" })).includeMissingService, true);
     assert.equal(filters.canonical({ includeMissingService: "true" }).includeMissingService, undefined);
     assert.equal(filters.query(filters.canonical({ services: "Files", includeMissingService: "invalid" })).includeMissingService, "invalid",
@@ -115,7 +115,7 @@ test("scoped chat navigation retains all analytical filters but not paging or pr
 test("service chart refinements canonicalize separately from server OR filters and survive scoped navigation", () => {
     const route = filters.canonical({ services: "Mail,Files", includeMissingService: true, withinServices: "Mail,Calendar,Mail" });
     assert.equal(route.withinServices, "Calendar,Mail");
-    assert.deepEqual(filters.query(route), { scope: "history", includeMetadata: false, services: ["Files", "Mail"], includeMissingService: true });
+    assert.deepEqual(filters.query(route), { scope: "all", includeMetadata: false, services: ["Files", "Mail"], includeMissingService: true });
     assert.equal(filters.scope(route, { view: "analyze", session: "invented" }).withinServices, "Calendar,Mail");
     assert.equal(filters.canonical({ withinServices: ",," }).withinServices, undefined);
 });

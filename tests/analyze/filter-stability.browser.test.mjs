@@ -209,7 +209,7 @@ for (const [id, value, expected, width] of [
     ["outcomeFilter", ["failure"], keys([1, 3, 5, 7]), 375],
     ["serviceFilter", "Calendar", evenRows, 1200],
     ["layerFilter", "reported-api", allRows, 1200],
-    ["scopeFilter", "all", allRows, 1200],
+    ["scopeFilter", "history", allRows, 1200],
 ]) test(`${id} keeps its anchor and publishes only the accepted rows`, { timeout: 20000 }, async t => {
     const { page } = await setup(t, { width });
     await openAnalyzeFilters(page);

@@ -1,6 +1,6 @@
 // Serialized with the shell. Read accepted state only; this module owns no filters.
 export function createAnalyzeScope(results, authorship, serviceLabel, sourceLabel, originLabel = id => id) {
-    const collections = { history: "Saved collection", legacy: "Earlier snapshot", all: "Both collections" };
+    const collections = { all: "All activity", history: "Chats WIRE still collects", legacy: "Chats WIRE no longer collects" };
     function format({ applied, acceptedRoute, period, analytics, snapshot, hasSearch = false, singleSource = false }, pairedScope, caption) {
         const paired = pairedScope !== undefined;
         const filters = applied.filters;
@@ -11,7 +11,7 @@ export function createAnalyzeScope(results, authorship, serviceLabel, sourceLabe
         const parts = paired ? [] : [period, collections[filters.scope]];
         const restrictions = [];
         if (!paired && (filters.from || filters.to)) restrictions.push(period);
-        if (filters.scope !== "history" && !(caption && filters.scope === "all")) {
+        if (filters.scope !== "all") {
             restrictions.push(collections[filters.scope]);
             if (paired) parts.push(collections[filters.scope]);
         }

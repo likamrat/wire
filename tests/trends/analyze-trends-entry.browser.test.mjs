@@ -115,7 +115,7 @@ test("page defaults: direct Analyze and sidebar Trends use real scopes; selectio
     const count = reads.length;
     await page.locator("#analyze-trend-tools").click();
     await expect(visiblePanel(page)).toHaveAttribute("data-family", "tools");
-    assert.deepEqual(reads.slice(count).map(read => read.filters), [{ author: "user", collection:"history" }]);
+    assert.deepEqual(reads.slice(count).map(read => read.filters), [{ author: "user" }]);
     await page.getByRole("button", { name: "Back to Analyze" }).click();
     await expect(page).toHaveURL(url + "/");
     await expect(page.locator("#promptAuthorFilter")).toHaveValues(["user"]);
@@ -200,7 +200,7 @@ for (const frontend of ["react", "bundled"]) {
         await expect(visiblePanel(page)).toHaveAttribute("data-family", "tools");
         assert.equal(page.url(), url + privateTrends);
         assert.equal(reads.length - count, 1, "no intermediate default read");
-        assert.deepEqual(reads.at(-1).filters, { tool: "workiq-fetch", author: "user", service: "Calendar", collection:"history" });
+        assert.deepEqual(reads.at(-1).filters, { tool: "workiq-fetch", author: "user", service: "Calendar" });
         assert.equal(reads.at(-1).from, day); assert.equal(reads.at(-1).to, day);
         assert.equal(reads.at(-1).timeContext.timeZone, "America/Los_Angeles");
         assert.doesNotMatch(await page.evaluate(() => JSON.stringify(history.state)), /workiq-fetch|Calendar|2026-09-30|invented-trend-origin/);
@@ -295,7 +295,7 @@ test("qualified outcome transition cancels in place, accepts only supported scop
     assert.equal(page.url(), original); assert.equal(reads.length, 0);
     await link.click(); await decision.getByRole("button", { name: "Open trend" }).click();
     await expect(visiblePanel(page)).toHaveAttribute("data-family", "problems");
-    assert.deepEqual(reads.at(-1).filters, {collection:"history", author:"user"}); assert.equal(page.url(), url + privateTrends);
+    assert.deepEqual(reads.at(-1).filters, {author:"user"}); assert.equal(page.url(), url + privateTrends);
     const beforeReload = reads.length;
     await page.reload(); await ready(page);
     assert.equal(reads.length, beforeReload, "reload cannot replace a bound home scope with all calls");

@@ -10,10 +10,10 @@ const scope = createAnalyzeScope(createRecordedResults(), createPromptAuthorship
 
 test("source captions share one accepted selection across ordinary and paired scopes", () => {
     for (const { id, label } of filters.sources) {
-        const options = { layer: "tool", filters: { scope: "history", sources: [id] } };
+        const options = { layer: "tool", filters: { scope: "all", sources: [id] } };
         const ordinary = scope.describe({ applied: options, acceptedRoute: {}, snapshot: { scenarios: [], sessions: [] },
             analytics: {}, period: "All dates", requested: { source: "another-source" } });
-        assert.equal(ordinary.text, `All dates; Saved collection; Source: ${label}`);
+        assert.equal(ordinary.text, `All dates; All activity; Source: ${label}`);
         assert.deepEqual(ordinary.restrictions, [`Source: ${label}`]);
         assert.equal(ordinary.activeCount, 1);
         const paired = scope.describePair({ key: "pair", revision: 1,
@@ -22,7 +22,7 @@ test("source captions share one accepted selection across ordinary and paired sc
         assert.equal(paired.text, ordinary.restrictionText);
         assert.equal(paired.activeCount, 1);
     }
-    assert.throws(() => scope.describe({ applied: { layer: "tool", filters: { scope: "history", sources: ["unknown"] } },
+    assert.throws(() => scope.describe({ applied: { layer: "tool", filters: { scope: "all", sources: ["unknown"] } },
         acceptedRoute: {}, snapshot: {}, analytics: {}, period: "All dates" }), /source.*unavailable/i);
 });
 
@@ -30,7 +30,7 @@ test("paired captions describe only accepted common restrictions, without dates,
     const pair = {
         key: "period:7", revision: 3,
         comparison: { kind: "retained-period-comparison", schemaVersion: 1, revision: 3,
-            options: { layer: "tool", filters: { scope: "history", outcomes: ["failure"] } }, selection: { withinServices: [] } },
+            options: { layer: "tool", filters: { scope: "all", outcomes: ["failure"] } }, selection: { withinServices: [] } },
         scope: { hasSearch: false, projects: [], sessions: [], endpoints: [] },
     };
     Object.defineProperty(pair.comparison, "periods", { get() { throw Error("Do not pool period facts for a common caption."); } });
@@ -48,14 +48,14 @@ test("compact Compare scope omits unrestricted collections but keeps meaningful 
     assert.equal(scope.describePair(pair, { githubOnly: true }).text, "");
     assert.equal(scope.describePair(pair, { githubOnly: false }).text, "GitHub Copilot only");
     Object.assign(pair.comparison.options.filters, { scope: "legacy", tools: ["workiq-fetch"] });
-    assert.equal(scope.describePair(pair, { githubOnly: true }).text, "Earlier snapshot; Tool: workiq-fetch");
+    assert.equal(scope.describePair(pair, { githubOnly: true }).text, "Chats WIRE no longer collects; Tool: workiq-fetch");
 });
 
 test("paired restrictions reuse canonical labels and captured names without inventing shared service counts", () => {
     const pair = {
         key: "period:8", revision: 4,
         comparison: { kind: "retained-period-comparison", schemaVersion: 1, revision: 4,
-            options: { layer: "http", filters: { scope: "all", tools: ["fetch"], services: ["Files"], includeMissingService: true,
+            options: { layer: "http", filters: { scope: "history", tools: ["fetch"], services: ["Files"], includeMissingService: true,
                 workloads: ["Files"], outcomes: ["failure"], promptAuthors: ["user", "agent"],
                 projectIds: ["project", null, "missing"], sourceSessionIds: ["source", "missing"], endpoints: ["path", "missing"] } },
             selection: { withinServices: ["Files", "Mail"] } },
@@ -66,7 +66,7 @@ test("paired restrictions reuse canonical labels and captured names without inve
     Object.defineProperty(pair.comparison, "periods", { get() { throw Error("A and B counts have no shared denominator."); } });
     Object.defineProperty(pair, "requested", { get() { throw Error("Do not read newer controls."); } });
     const value = scope.describePair(pair);
-    assert.equal(value.text, "Both collections; Tool: fetch; Service: Files; Missing-service context allowed"
+    assert.equal(value.text, "Chats WIRE still collects; Tool: fetch; Service: Files; Missing-service context allowed"
         + "; Category: Files; Outcome: HTTP 4xx/5xx; Author: Human and agent prompts"
         + "; Copilot project: Accepted project, Project not recorded, Project unavailable"
         + "; Recorder source: Accepted recorder, Source unavailable; API path: Accepted path, Selected path unavailable"
@@ -87,7 +87,7 @@ test("malformed or mismatched paired authority cannot become an unrestricted cap
     const pair = {
         key: "period:9", revision: 5,
         comparison: { kind: "retained-period-comparison", schemaVersion: 1, revision: 5,
-            options: { layer: "tool", filters: { scope: "history" } }, selection: { withinServices: [] } },
+            options: { layer: "tool", filters: { scope: "all" } }, selection: { withinServices: [] } },
         scope: { hasSearch: false, projects: [], sessions: [], endpoints: [] },
     };
     for (const change of [
@@ -108,7 +108,7 @@ test("paired outcome wording keeps returned results and unobserved code referenc
         ["code-reference", "Previous outcome: Tool failed (execution not observed)"]]) {
         const pair = { key: "period:10", revision: 6,
             comparison: { kind: "retained-period-comparison", schemaVersion: 1, revision: 6,
-                options: { layer, filters: { scope: "history", outcomes: ["failure"] } }, selection: { withinServices: [] } },
+                options: { layer, filters: { scope: "all", outcomes: ["failure"] } }, selection: { withinServices: [] } },
             scope: { hasSearch: false, projects: [], sessions: [], endpoints: [] } };
         assert.deepEqual(scope.describePair(pair), { text: label, parts: [label], restrictions: [label],
             restrictionText: label, activeCount: 1 });
@@ -117,23 +117,23 @@ test("paired outcome wording keeps returned results and unobserved code referenc
 
 test("dashboard captions describe accepted filters, never newer requested intent", () => {
     const value = scope.describe({
-        applied: { layer: "tool", filters: { scope: "history", tools: ["workiq-fetch"] } },
+        applied: { layer: "tool", filters: { scope: "all", tools: ["workiq-fetch"] } },
         acceptedRoute: {}, snapshot: { scenarios: [], sessions: [] }, analytics: {},
         period: "All dates",
-        requested: { layer: "tool", filters: { scope: "all", tools: ["workiq-ask"], services: ["Files"] } },
+        requested: { layer: "tool", filters: { scope: "history", tools: ["workiq-ask"], services: ["Files"] } },
     });
 
-    assert.equal(value.text, "All dates; Saved collection; Tool: workiq-fetch");
-    assert.deepEqual(value.parts, ["All dates", "Saved collection", "Tool: workiq-fetch"]);
+    assert.equal(value.text, "All dates; All activity; Tool: workiq-fetch");
+    assert.deepEqual(value.parts, ["All dates", "All activity", "Tool: workiq-fetch"]);
     assert.equal(value.restrictionText, "Tool: workiq-fetch");
     assert.equal(value.activeCount, 1);
     assert.deepEqual(value.restrictions, ["Tool: workiq-fetch"]);
-    assert.doesNotMatch(value.text, /workiq-ask|Files|Both collections/);
+    assert.doesNotMatch(value.text, /workiq-ask|Files|Chats WIRE still collects/);
 });
 
 test("accepted captions retain non-date restrictions and known versus context-only service membership", () => {
     const value = scope.describe({
-        applied: { layer: "tool", filters: { scope: "all", from: "2026-01-12", to: "2026-01-26",
+        applied: { layer: "tool", filters: { scope: "history", from: "2026-01-12", to: "2026-01-26",
             tools: ["workiq-fetch"], services: ["Files"], includeMissingService: true, workloads: ["Multiple workloads"],
             outcomes: ["failure"], promptAuthors: ["user", "agent"], projectIds: ["project-a"],
             sourceSessionIds: ["chat-a"], endpoints: ["operation:workiq-fetch"] } },
@@ -145,13 +145,13 @@ test("accepted captions retain non-date restrictions and known versus context-on
             serviceInvolvement: { selection: { knownMatchIds: ["a", "b", "c"], contextOnlyIds: ["d"], includeMissingService: true } },
         },
     });
-    assert.equal(value.text, "Jan 12 - Jan 26; Both collections; Tool: workiq-fetch; Service: Files"
+    assert.equal(value.text, "Jan 12 - Jan 26; Chats WIRE still collects; Tool: workiq-fetch; Service: Files"
         + "; Includes missing-service context: 3 known matches; 1 context-only; Category: Multiple workloads"
         + "; Outcome: Tool failed; Author: Human and agent prompts; Copilot project: Invented project"
         + "; Copilot chat: Invented chat; API path: workiq-fetch; Search applied");
     assert.equal(value.activeCount, 12);
     assert.deepEqual(value.restrictions, [
-        "Jan 12 - Jan 26", "Both collections", "Tool: workiq-fetch", "Service: Files",
+        "Jan 12 - Jan 26", "Chats WIRE still collects", "Tool: workiq-fetch", "Service: Files",
         "Includes missing-service context: 3 known matches; 1 context-only", "Category: Multiple workloads",
         "Outcome: Tool failed", "Author: Human and agent prompts", "Copilot project: Invented project",
         "Copilot chat: Invented chat", "API path: workiq-fetch", "Search applied",
@@ -168,19 +168,19 @@ test("layer, strict service scope and accepted chart refinements stay explicit w
         snapshot: { scenarios: [], sessions: [] },
         analytics: { serviceInvolvement: { selection: { knownMatchIds: ["a", "b"], contextOnlyIds: [], includeMissingService: false } } },
     });
-    assert.equal(value.text, "All dates; Earlier snapshot; Activity: owned HTTP records"
+    assert.equal(value.text, "All dates; Chats WIRE no longer collects; Activity: owned HTTP records"
         + "; Service: Files only (2 known matches); Recorder source: Source unavailable; Files within current scope");
     assert.equal(value.activeCount, 4);
-    assert.deepEqual(value.restrictions, ["Earlier snapshot", "Service: Files only (2 known matches)",
+    assert.deepEqual(value.restrictions, ["Chats WIRE no longer collects", "Service: Files only (2 known matches)",
         "Recorder source: Source unavailable", "Files within current scope"]);
 });
 
 test("retained outcome restrictions on code references never imply observed execution", () => {
     const value = scope.describe({
-        applied: { layer: "code-reference", filters: { scope: "history", outcomes: ["failure"] } },
+        applied: { layer: "code-reference", filters: { scope: "all", outcomes: ["failure"] } },
         acceptedRoute: {}, period: "All dates", analytics: {}, snapshot: { scenarios: [], sessions: [] },
     });
-    assert.equal(value.text, "All dates; Saved collection; Activity: Graph code references"
+    assert.equal(value.text, "All dates; All activity; Activity: Graph code references"
         + "; Previous outcome: Tool failed (execution not observed)");
     assert.equal(value.activeCount, 1);
     assert.deepEqual(value.restrictions, ["Previous outcome: Tool failed (execution not observed)"]);
@@ -188,41 +188,41 @@ test("retained outcome restrictions on code references never imply observed exec
 
 test("default scope adds no recap when the evidence unit is already labeled", () => {
     for (const layer of ["tool", "reported-api", "code-reference"]) {
-        const value = scope.describe({ applied: { layer, filters: { scope: "history" } },
+        const value = scope.describe({ applied: { layer, filters: { scope: "all" } },
             acceptedRoute: {}, period: "All dates", analytics: {}, snapshot: { scenarios: [], sessions: [] } });
         assert.deepEqual(value.restrictions, []);
-        assert.match(value.text, /All dates; Saved collection/);
-        assert.deepEqual(value.parts.slice(0, 2), ["All dates", "Saved collection"]);
+        assert.match(value.text, /All dates; All activity/);
+        assert.deepEqual(value.parts.slice(0, 2), ["All dates", "All activity"]);
         assert.equal(value.parts.join("; "), value.text);
         assert.equal(value.restrictionText, "");
     }
 });
 
 test("malformed accepted scope cannot silently look like an unrestricted view", () => {
-    const input = { applied: { layer: "tool", filters: { scope: "history" } },
+    const input = { applied: { layer: "tool", filters: { scope: "all" } },
         acceptedRoute: {}, period: "All dates", analytics: {}, snapshot: { scenarios: [], sessions: [] } };
     assert.throws(() => scope.describe({ ...input, applied: { ...input.applied, filters: { scope: "invalid" } } }), /collection/i);
-    assert.throws(() => scope.describe({ ...input, applied: { ...input.applied, filters: { scope: "history", services: ["Files"] } } }), /service selection/i);
-    assert.throws(() => scope.describe({ ...input, applied: { ...input.applied, filters: { scope: "history", outcomes: ["invalid"] } } }), /outcome/i);
+    assert.throws(() => scope.describe({ ...input, applied: { ...input.applied, filters: { scope: "all", services: ["Files"] } } }), /service selection/i);
+    assert.throws(() => scope.describe({ ...input, applied: { ...input.applied, filters: { scope: "all", outcomes: ["invalid"] } } }), /outcome/i);
 });
 
 test("complete structured parts preserve source punctuation and default facts without parsing text", () => {
     const name = "Invented A \u00b7 B; C: source name";
     const value = scope.describe({
-        applied: { layer: "tool", filters: { scope: "history", projectIds: ["project"] } },
+        applied: { layer: "tool", filters: { scope: "all", projectIds: ["project"] } },
         acceptedRoute: {}, period: "All dates", analytics: {},
         snapshot: { scenarios: [{ projectId: "project", project: name }], sessions: [] },
     });
-    assert.deepEqual(value.parts, ["All dates", "Saved collection", `Copilot project: ${name}`]);
+    assert.deepEqual(value.parts, ["All dates", "All activity", `Copilot project: ${name}`]);
     assert.deepEqual(value.restrictions, [`Copilot project: ${name}`]);
-    assert.equal(value.text, `All dates; Saved collection; Copilot project: ${name}`);
+    assert.equal(value.text, `All dates; All activity; Copilot project: ${name}`);
     assert.equal(value.restrictionText, `Copilot project: ${name}`);
     assert.equal(value.activeCount, 1);
 });
 
 test("a GitHub Copilot source choice counts as one active filter in Analyze and in both compared periods", () => {
     const sourced = createAnalyzeScope(createRecordedResults(), createPromptAuthorship(), value => value, filters.sourceLabel, filters.originLabel);
-    const options = { layer: "tool", filters: { scope: "history", sources: ["github-copilot"], origins: ["cli-wsl"] } };
+    const options = { layer: "tool", filters: { scope: "all", sources: ["github-copilot"], origins: ["cli-wsl"] } };
     const paired = sourced.describePair({ key: "pair", revision: 1,
         comparison: { kind: "retained-period-comparison", schemaVersion: 1, revision: 1, options, selection: { withinServices: [] } },
         scope: { hasSearch: false, projects: [], sessions: [], endpoints: [] } }, { githubOnly: true });

@@ -296,6 +296,9 @@ for (const frontend of ["bundled","react"]) test(`${frontend}: outcome scope, ho
     await selectActivityOption(page, "outcomeFilter", "all"); await ready(page);
     await selectActivityOption(page, "scopeFilter", "all"); await closeAnalyzeFilters(page); await ready(page);
     await expect(page.locator("#outcomeChart .percentage-total-value")).toHaveText("239");
-    await expect(page.locator("#analyzeScopeCaption")).toHaveText("Both collections");
+    // All activity is the default and adds no caption; the narrower collection is named.
+    await expect(page.locator("#analyzeScopeCaption")).toHaveText("");
+    await selectActivityOption(page, "scopeFilter", "history"); await closeAnalyzeFilters(page); await ready(page);
+    await expect(page.locator("#analyzeScopeCaption")).toHaveText("Chats WIRE still collects");
     await expect(page.locator("#analyzeScopeSummary")).toBeVisible();
 });

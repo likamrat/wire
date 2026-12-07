@@ -721,7 +721,7 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
         // A model counts its Work IQ tool calls by the model that answered them, as in Analyze.
         const model = select("Response model", [["", "All models"], ...data.definitions.models.map(row => [row.id, row.label])], () => {});
         const service = select("Service", [["", "All services"], ...data.definitions.services.map(row => [row.id, row.label]), ["Discovery", "Discovery / preparation"], ["missing", "Missing service detail"]], () => {});
-        const collection = filters.collection ? select("Collection",[["","Both collections"],["history","Current history"],["legacy","Earlier collection"]],()=>{}) : null;
+        const collection = filters.collection ? select("Collection",[["","All activity"],["history","Chats WIRE still collects"],["legacy","Chats WIRE no longer collects"]],()=>{}) : null;
         // A narrowed set from Analyze stays choosable as it came; otherwise one source or all.
         const sourceChoices = (data.origins ?? []).map(id => [id, sourceName(id)]);
         if (filters.origins?.length > 1) sourceChoices.unshift([filters.origins.join(","), filters.origins.map(sourceName).join(" and ")]);
@@ -1238,7 +1238,7 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
         datePicker.sync();
         const dateRange = formatRange();
         datePicker.showRange(`${period === "latest" ? "Latest activity · " : ""}${time.formatCivilRange(range.from,range.to,data.timeContext)}`);
-        const filterName = (key, value) => key === "origins" ? value.map(sourceName).join(" and ") : key === "chatStates" ? value.map(chatStateName).join(" and ") : key === "collection" ? value === "history" ? "Current history" : "Earlier collection" : (data.definitions[key === "author" ? "authors" : key === "tool" ? "tools" : key === "model" ? "models" : "services"].find(row => row.id === value)?.label
+        const filterName = (key, value) => key === "origins" ? value.map(sourceName).join(" and ") : key === "chatStates" ? value.map(chatStateName).join(" and ") : key === "collection" ? value === "history" ? "Chats WIRE still collects" : "Chats WIRE no longer collects" : (data.definitions[key === "author" ? "authors" : key === "tool" ? "tools" : key === "model" ? "models" : "services"].find(row => row.id === value)?.label
             ?? ({ Discovery: "Discovery / preparation", missing: "Missing service detail" }[value]) ?? value);
         restrictionText.textContent = Object.entries(filters).map(([key, value]) =>
             `${({author:"Prompt author",tool:"Tool",service:"Service",model:"Model",collection:"Collection",origins:"Source",chatStates:"Chats"})[key]}: ${filterName(key,value)}`).join(" · ");

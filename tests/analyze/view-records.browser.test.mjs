@@ -362,7 +362,7 @@ for (const complete of [true, false]) for (const match of [true, false]) test(
     await ready(page);
     const filterEntry = page.locator("#openAnalyzeFilters");
     const initialSummary = await page.locator("#activityListSummary").textContent();
-    await expect(filterEntry).toHaveAccessibleDescription(/Saved collection/);
+    await expect(filterEntry).toHaveAccessibleDescription(/All activity/);
     const query = match ? "physician" : "UNMATCHED_VIEW_RECORDS_PHRASE";
     await page.locator("#wireSearch").fill(query);
     await selectActivityOption(page, "wireSearchScope", "analysis");
@@ -406,7 +406,7 @@ for (const complete of [true, false]) for (const match of [true, false]) test(
         try {
             await pending;
             await expect(page.locator("#activityView")).toBeHidden();
-            await expect(filterEntry).not.toHaveAccessibleDescription(/Saved collection|Search applied/);
+            await expect(filterEntry).not.toHaveAccessibleDescription(/All activity|Search applied/);
             await expect(filterEntry).toHaveAccessibleName("Filters and view");
             await expect(filterEntry).toHaveText("Filters");
         } finally { release(); }
@@ -428,7 +428,7 @@ for (const complete of [true, false]) for (const match of [true, false]) test(
         await expect(page.locator("#homeView")).toBeHidden();
         const filters = page.locator("#openAnalyzeFilters");
         if (await filters.count()) {
-            await expect(filters).not.toHaveAccessibleDescription(/Saved collection|Search applied/);
+            await expect(filters).not.toHaveAccessibleDescription(/All activity|Search applied/);
         }
         await expect(filterEntry).toHaveAccessibleName("Filters and view");
         await expect(filterEntry).toHaveText("Filters");
@@ -436,7 +436,7 @@ for (const complete of [true, false]) for (const match of [true, false]) test(
     await page.locator("#wireSearch").fill("");
     await expect(page.locator("#activityListSummary")).toHaveText(initialSummary);
     await expect(page.locator("#activityView")).toBeVisible();
-    await expect(filterEntry).toHaveAccessibleDescription(/Saved collection/);
+    await expect(filterEntry).toHaveAccessibleDescription(/All activity/);
     await expect(filterEntry).not.toHaveAccessibleDescription(/Search applied/);
     await expect(filterEntry).toHaveAccessibleName("Filters and view");
     await expect(filterEntry).toHaveText("Filters");

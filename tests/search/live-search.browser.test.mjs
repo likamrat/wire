@@ -365,7 +365,7 @@ test("scope is explicit, selection is retained, narrow text remains usable", { t
     await expect(page.locator("#requestReportToggle")).toHaveText("Remove from report");
     await page.locator("#closeContextSidebar").click();
     const changedScope = page.waitForResponse(response => response.url().endsWith("/api/snapshot"));
-    await selectActivityOption(page, "scopeFilter", "all");
+    await selectActivityOption(page, "scopeFilter", "history");
     await changedScope;
     await expect(page.locator("#homeView")).toBeVisible();
     await expect(page.locator("#activityCount")).toHaveText("1");

@@ -217,6 +217,11 @@ measures from a change to the measured population.
 The count, scope caption, charts, rows and current-view report membership use
 one accepted population.
 
+- By default Analyze, Trends, Compare and the plugin count all activity,
+  including activity already collected from chats WIRE no longer collects, so
+  the same dates give the same totals everywhere. Collection narrows to chats
+  WIRE still collects or no longer collects only as an explicit, named filter.
+
 - Pending or failed ordinary reads keep its prior scope rather than relabel it
   with requested filters.
 - Partial or unbound analytical Search withholds measures instead of inventing

@@ -110,7 +110,7 @@ test("Filters and view discloses the same controls without querying, resetting o
     await expect(page.locator("#filters")).not.toBeVisible();
     await expect(page.locator("#analyzeScopeCaption")).toBeEmpty();
     await expect(page.locator("#analyzeResultCommands #analyzeScopeSummary #periodResult")).toBeVisible();
-    await expect(page.locator("#openAnalyzeFilters")).toHaveAccessibleDescription(/All dates; Saved collection/);
+    await expect(page.locator("#openAnalyzeFilters")).toHaveAccessibleDescription(/All dates; All activity/);
     await expect(page.locator("#outcomeChart .percentage-total-value")).toHaveText("15");
     await page.evaluate(() => {
         window.originalAnalyzeFields = [...document.querySelectorAll("#filters select")];
@@ -193,7 +193,7 @@ test("Reset filters is visibly named beside the applied chips and keeps its actu
         await writeFile(path.join(output, "filter-geometry.json"), JSON.stringify(measurements, null, 2));
     }
     await page.keyboard.press("Enter"); await ready(page);
-    assert.deepEqual(snapshots.at(-1).filters, { scope: "history", includeMetadata: false });
+    assert.deepEqual(snapshots.at(-1).filters, { scope: "all", includeMetadata: false });
     await expect(page.locator("#filterChips")).toBeEmpty();
     await closeAnalyzeFilters(page);
     await expect(page.locator("#openAnalyzeFilters")).toBeFocused();
@@ -214,7 +214,7 @@ test("closed-panel captions keep accepted membership through pending and failed 
     await closeAnalyzeFilters(page);
     await expect(page.locator("#activityCount")).toHaveText("15");
     await expect(page.locator("#analyzeScopeCaption")).not.toContainText("Files");
-    await expect(page.locator("#openAnalyzeFilters")).toHaveAccessibleDescription(/Saved collection/);
+    await expect(page.locator("#openAnalyzeFilters")).toHaveAccessibleDescription(/All activity/);
     await expect(page.locator("#openAnalyzeFilters")).not.toHaveAccessibleDescription(/Service: Files/);
     await expect(page.locator("#analyzeScopeStatus")).not.toBeVisible();
     await expect(page.locator("#analyzeResultCommands #analyzeScopeSummary #periodResult")).toBeVisible();
@@ -413,7 +413,7 @@ test("nested draft dismissal and custom dates preserve the native commit and res
     await expect(page.locator("#analyzeScopeCaption")).toBeEmpty();
     await expect(page.locator("#analyzeResultCommands #analyzeScopeSummary #periodResult")).toBeVisible();
     await expect(page.locator("#periodResult")).toContainText("All dates");
-    await expect(page.locator("#openAnalyzeFilters")).toHaveAccessibleDescription(/All dates; Saved collection/);
+    await expect(page.locator("#openAnalyzeFilters")).toHaveAccessibleDescription(/All dates; All activity/);
     await expect(page.locator("#openAnalyzeFilters")).toHaveText("Filters");
     await expect(page.locator("#activitySelectionSummary")).toHaveText(selection);
     assert.ok(await page.locator("#activityList").evaluate(list => {

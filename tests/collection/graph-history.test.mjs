@@ -268,9 +268,10 @@ test("synthetic: time charts include zero gaps and unknown dates without invente
 test("synthetic: scope/result/workload/date/project filters and Other preserve denominator", () => {
     const records = [scenario([work("a", "/me/messages"), work("b", "/me/events", { toolSucceeded: false })]), scenario([work("c", "/me/messages")], { scenarioId: "legacy", isLegacy: true })];
     for (const options of [{ limit: 1 }, { filters: { workloads: ["Mail"] } }, { filters: { services: ["Calendar"], outcomes: ["failure"] } }, { filters: { from: "2026-10-01", projectIds: [source.projectId] } }]) invariant(buildActivityAnalytics(records, options));
-    assert.equal(buildActivityAnalytics(records).totals.count, 2);
-    assert.equal(buildActivityAnalytics(records, { filters: { scope: "all" } }).totals.count, 3);
-    assert.equal(buildActivityAnalytics(records, { filters: { workloads: ["Mail"] } }).totals.count, 1);
+    assert.equal(buildActivityAnalytics(records).totals.count, 3);
+    assert.equal(buildActivityAnalytics(records, { filters: { scope: "history" } }).totals.count, 2);
+    assert.equal(buildActivityAnalytics(records, { filters: { workloads: ["Mail"] } }).totals.count, 2);
+    assert.equal(buildActivityAnalytics(records, { filters: { workloads: ["Mail"], scope: "history" } }).totals.count, 1);
     for (const options of [{ bucket: "year" }, { filters: { activityTypes: ["bad"] } }, { filters: { scope: "bad" } }, { filters: { from: "bad" } }]) assert.throws(() => buildActivityAnalytics([], options), TypeError);
 });
 

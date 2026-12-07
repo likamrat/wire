@@ -52,7 +52,7 @@ async function setup(t) {
     return { page, context, runtime, source, posts };
 }
 
-test("Analyze says how many calls from chats WIRE no longer collects it isn't counting, and shows them on request", async t => {
+test("choosing only chats WIRE still collects says what it leaves out, and Show them returns to all activity", async t => {
     const { page, context, source, runtime } = await setup(t);
     const roster = [
         { sessionId: "session-a", name: "Moments access recovery", eligible: true, scanned: true },
@@ -62,6 +62,10 @@ test("Analyze says how many calls from chats WIRE no longer collects it isn't co
     await replaceEvidence(context, () => ({ records: source, importCoverage: { dynamic: {}, counts: {}, roster } }));
     await page.goto(runtime.url); await ready(page);
     const note = page.locator("#periodUncounted");
+    // All activity is the default and counts the chat WIRE no longer collects.
+    await expect(page.locator("#activityCount")).toHaveText("20");
+    await expect(note).toBeHidden();
+    await selectActivityOption(page, "scopeFilter", "history"); await ready(page); await closeAnalyzeFilters(page);
     await expect(page.locator("#activityCount")).toHaveText("19");
     await expect(note).toHaveText("Not counted: 1 Work IQ tool call in 1 interaction from chats WIRE no longer collects. Show them");
     await note.getByRole("link", { name: "Show them", exact: true }).click(); await ready(page);
@@ -129,9 +133,13 @@ test("scope, history gaps, code-only and unavailable summaries never manufacture
     await replaceEvidence(context, () => ({ records: [...source, code], importCoverage: { dynamic: {}, counts: {}, roster } }));
     await page.goto(runtime.url + "#analyze?session=session-a"); await ready(page);
     await openAnalyzeFilters(page);
-    await expect(page.locator(".session-coverage")).toHaveText(/no longer in Current activity/);
+    await expect(page.locator(".session-coverage")).toHaveText(/WIRE no longer collects this chat\. The activity it already collected is kept and counted\./);
+    // Its activity is already counted; only the narrower collection offers to add it back.
+    await expect(page.getByRole("link", { name: "Include chats WIRE no longer collects", exact: true })).toHaveCount(0);
+    await page.goto(runtime.url + "#analyze?session=session-a&scope=history"); await ready(page);
+    await openAnalyzeFilters(page);
     assert.equal(await page.locator("#sessionAnalysis a.result-link").count(), 0);
-    await page.getByRole("link", { name: "Inspect preserved activity", exact: true }).click(); await ready(page);
+    await page.getByRole("link", { name: "Include chats WIRE no longer collects", exact: true }).click(); await ready(page);
     assert.match(await page.locator("#sessionAnalysis").innerText(), /request groups with 19 Work IQ tool calls/);
     await page.route("**/api/snapshot", async route => {
         const response = await route.fetch(), data = await response.json();
