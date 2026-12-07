@@ -13,6 +13,8 @@ const PROCESS = /^\s*(I\b|I'|Completed|Delivered|Answered|Provided|Searched|Fini
 // A refusal would show as a failed step, so this is the only nudge; the summary still carries the answer if it's ignored.
 export const POST_FIRST = "Your next step is an ordinary message to the user with the whole answer, starting with this result's block as written. "
     + "Don't call task_complete until that message is posted, then give task_complete one sentence: the main finding. An answer written only into task_complete isn't a reply.";
+// Lookups that don't answer a question on their own.
+const SIDE = new Set(["wire_status", "wire_current_view", "wire_reference", "wire_collection_status"]);
 const RECORD = /https?:\/\/[^\s"'()<>\\]+\/request\?record=[A-Za-z0-9-]+/g;
 const common = (a, b) => { let i = 0; while (i < a.length && a[i] === b[i]) i++; return i; };
 // Eval answers (wire-evals): the parts WIRE can fill are its overall line, evidence links, and the saved path or save line.
@@ -52,7 +54,7 @@ const carrying = (text, needs) => {
 };
 
 export function createCompletionGuard() {
-    let asked = null, drawn = false, listed = false, replies = "", hint = { title: null, reading: null };
+    let asked = null, drawn = false, listed = false, looked = false, replies = "", hint = { title: null, reading: null };
     const links = new Set();
     let evals = null, counted = false, saved = null, askedUser = false, question = "";
     return {
@@ -60,7 +62,7 @@ export function createCompletionGuard() {
         // user message with no content of the user's; it continues the same question, so nothing is forgotten.
         userMessage(data) {
             if (data && !String(data.content ?? "").trim()) return;
-            asked = null; drawn = listed = false; replies = ""; hint = { title: null, reading: null }; question = String(data?.content ?? "");
+            asked = null; drawn = listed = false; looked = false; replies = ""; hint = { title: null, reading: null }; question = String(data?.content ?? "");
             evals = saved = null; counted = askedUser = false;
         },
         assistantMessage(content) {
@@ -70,7 +72,10 @@ export function createCompletionGuard() {
             if (asked?.listMark && content.includes(`${asked.listMark} (`) && /\]\(https?:/.test(content)) listed = true;
         },
         // The JSON a WIRE tool returned to the model; the newest chart or list a result asked for is the one that counts.
-        toolResult(text) {
+        // Collection status looked up after another WIRE result in the same question only supports that answer.
+        supporting(toolName) { return toolName === "wire_collection_status" && looked; },
+        toolResult(text, toolName) {
+            if (toolName && !SIDE.has(toolName)) looked = true;
             for (const [url] of String(text ?? "").matchAll(RECORD)) links.add(url);
             try {
                 const result = JSON.parse(text);

@@ -798,6 +798,18 @@ test("the completion check never refuses: a one-line or chartless reply's summar
     assert.equal(upToDate.coverageLine, "18 of your 1,011 saved chats couldn't be read and 89 were only partly read; [Collection status](http://127.0.0.1:4000/collection-status) shows which and why.",
         "a caveat about unread chats has WIRE's counts to quote, never \"some chats\"");
     assert.doesNotMatch(upToDate.answerBlock, /</, "the collection answer is filled, with nothing left to write");
+    // Asked on its own, collection status answers; looked up after another WIRE result, it only supports that answer.
+    guard.userMessage({ content: "Is WIRE up to date?" });
+    guard.toolResult(JSON.stringify({ responseType: "value", running: true }), "wire_status");
+    assert.equal(guard.supporting("wire_collection_status"), false, "its own question keeps its verdict");
+    guard.userMessage({ content: "What failed in Work IQ this week?" });
+    guard.toolResult(JSON.stringify({ responseType: "value", totals: { calls: 0 } }), "wire_find_failures");
+    assert.equal(guard.supporting("wire_collection_status"), true);
+    const aside = guide("wire_collection_status", { supporting: true }, { status: { lastNewDataAt: "2026-12-06T17:20:34Z", lastCheck: { outcome: "partial", coverage: { eligible: 1011, unavailable: 18, limited: 89 } } },
+        times: { lastChecked: "Dec 6, 4:37 PM Los Angeles time" }, wireUrl: "http://127.0.0.1:4000/collection-status" });
+    assert.deepEqual([aside.answerBlock, aside.reply, aside.mustContain, aside.reading, aside.chart], [undefined, undefined, undefined, undefined, undefined], "no verdict, reading or chart to lead with");
+    assert.match(aside.present, /supporting check.*Don't say whether WIRE is up to date/s);
+    assert.equal(aside.coverageLine, upToDate.coverageLine);
     guard.userMessage({ content: "Is WIRE up to date? When did it last pick up new activity?" });
     guard.toolResult(JSON.stringify(upToDate));
     guard.assistantMessage("WIRE's last check was only partial: 18 chats couldn't be read and 89 were partly read.");

@@ -274,6 +274,14 @@ const guides = {
         const answerBlock = [verdict, "", unread].join("\n");
         const mustContain = [clock(times.lastChecked), clock(times.lastNewActivity), result.wireUrl].filter(Boolean);
         const counted = /\d/.test(unread) && !/^Details are on/.test(unread);
+        // Collection status looked up to support another question's answer: no verdict to lead with, at most one line.
+        if (input.supporting) return {
+            present: "This is a supporting check for the question you're already answering, not its answer. Don't say whether WIRE is up to date, don't open with it, and don't quote its times "
+                + `unless the answer depends on how current the data is (an empty or very recent period); then one clause, after the answer: "WIRE last looked for new activity on ${times.lastChecked ?? "a time WIRE didn't record"}". `
+                + (counted ? "If the answer's own result had no unreadChats line and the result is empty or small, you may add coverageLine as written, once, after the answer; otherwise leave chat coverage out." : "Leave chat coverage out."),
+            ...(counted && { coverageLine: unread }),
+            suggestions: [],
+        };
         return {
             answerBlock, mustContain,
             // The same counted line, for an answer that only uses collection status as a caveat (a report, an empty result).
@@ -490,7 +498,7 @@ const charts = {
     // Optional for a status answer; when drawn, it uses WIRE's words, not field names.
     wire_collection_status(input, result) {
         const coverage = result.status?.lastCheck?.coverage;
-        if (!coverage?.eligible || !(coverage.unavailable || coverage.limited)) return null;
+        if (input.supporting || !coverage?.eligible || !(coverage.unavailable || coverage.limited)) return null;
         const full = (coverage.readable ?? 0) - (coverage.limited ?? 0);
         return "A short list is usually enough. If you draw a chart, it follows these rules. " + REQUIRED.replace(/^Required: include this chart/, "Include it")
             + ` Bar Chart: category axis "Chats" with exactly these rows: Read in full ${full}, Partly read ${coverage.limited ?? 0}, Couldn't be read ${coverage.unavailable ?? 0}; `
