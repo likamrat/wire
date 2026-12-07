@@ -188,6 +188,8 @@ For a request with failed calls, the reader shows:
   often that tool failed the same way across everything WIRE kept. For example:
   "Of the workiq-ask calls WIRE kept since Sep 8, 9.3% (5 of 54) timed out, in
   3 requests from Nov 9 to Dec 3." These are counts, not a diagnosis.
+- For a service error, the next step names Work IQ's request ID when the call
+  recorded one. Give it to Work IQ support if the error keeps happening.
 - Up to three more counted lines, each only when WIRE has the fact:
   - **Later in this chat**: whether a later call to the same tool and operation
     in that chat completed, and how soon. For example: "100% (3 of 3) of the
