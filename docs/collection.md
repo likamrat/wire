@@ -262,6 +262,12 @@ position.
 
 The display association neither grants access nor assigns ownership of history.
 
+Each Copilot app chat on the roster keeps when the app created it and last
+updated it (`createdAt`, `updatedAt`, UTC), as of that roster check. The
+snapshot's chat coverage (`sessions`) serves them, so a chat WIRE couldn't read
+can still be placed in a date range. They're null for CLI chats, for older app
+versions without these times and for a value that isn't one exact instant.
+
 ### Native metadata reads
 
 Native metadata access uses the local read-only SQLite projection. For

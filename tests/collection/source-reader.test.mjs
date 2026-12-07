@@ -13,7 +13,9 @@ import { fileURLToPath } from "node:url";
 import { readMetadataProjection, readMetadataSnapshot, validateMetadataProjection, metadataReadVersion,
     SOURCE_METADATA_MAX_BYTES, SOURCE_METADATA_READER_VERSION } from "../../lib/source-metadata.mjs";
 import { readCollectionMetadata, readSourceMetadata, sourceMetadataStamp, observeSourceMetadataSelection } from "../../lib/source-reader.mjs";
-import { BoardError } from "../../lib/store.mjs";
+import { BoardError, replaceEvidence } from "../../lib/store.mjs";
+import { currentStatePayload } from "../../lib/server.mjs";
+import { privateFixture } from "../support/helpers.mjs";
 
 test("missing required metadata is qualified consistently by stamp, native read and helper snapshot", async t => {
     const app = await fixture(t);
@@ -422,4 +424,38 @@ test("native and helper projections share the exact output-byte limit", async t 
     assert.equal(validateMetadataProjection(projection), projection);
     projection.roster[0].name += "x";
     assert.throws(() => validateMetadataProjection(projection), { code: "source_metadata_invalid" });
+});
+
+test("each app chat keeps when it was created and last updated, through the roster to the snapshot's chat coverage", async t => {
+    const root = await mkdtemp(path.join(os.tmpdir(), "wire-source-times-"));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const file = path.join(root, "data.db"), db = new DatabaseSync(file);
+    db.exec("PRAGMA user_version=233; CREATE TABLE sessions(id TEXT PRIMARY KEY,title TEXT,session_type TEXT,archived_at TEXT,execution_location TEXT,created_at TEXT,updated_at TEXT); CREATE TABLE projects(id TEXT PRIMARY KEY,name TEXT); CREATE TABLE workspaces(id TEXT PRIMARY KEY,session_id TEXT,project_id TEXT,name TEXT,archived_at TEXT,host_id TEXT,workspace_type TEXT)");
+    const insert = db.prepare("INSERT INTO sessions VALUES(?,?,'chat',NULL,'local',?,?)");
+    insert.run("00000000-0000-4000-8000-000000000001", "SQLite times", "2026-08-27 13:45:53.808", "2026-08-27 13:45:53");
+    insert.run("00000000-0000-4000-8000-000000000002", "ISO times", "2026-08-26T10:20:53.867-07:00", "2026-08-26T17:20:53Z");
+    insert.run("00000000-0000-4000-8000-000000000003", "Unreadable times", "yesterday", "2026-08-27");
+    db.close();
+    const times = projection => projection.roster.map(row => [row.name, row.createdAt, row.updatedAt]);
+    const projection = validateMetadataProjection(readMetadataProjection(file));
+    assert.deepEqual(times(projection), [
+        ["SQLite times", "2026-08-27T13:45:53.808Z", "2026-08-27T13:45:53.000Z"],
+        ["ISO times", "2026-08-26T17:20:53.867Z", "2026-08-26T17:20:53.000Z"],
+        ["Unreadable times", null, null],
+    ]);
+    const invalid = structuredClone(projection);
+    invalid.roster[0].createdAt = "2026-08-27 13:45:53";
+    assert.throws(() => validateMetadataProjection(invalid), { code: "source_metadata_invalid" });
+
+    const older = path.join(root, "older.db"), legacy = new DatabaseSync(older);
+    legacy.exec("PRAGMA user_version=156; CREATE TABLE sessions(id TEXT PRIMARY KEY,title TEXT,session_type TEXT,archived_at TEXT,execution_location TEXT); CREATE TABLE projects(id TEXT PRIMARY KEY,name TEXT); CREATE TABLE workspaces(id TEXT PRIMARY KEY,session_id TEXT,project_id TEXT,name TEXT,archived_at TEXT,host_id TEXT,workspace_type TEXT)");
+    legacy.exec("INSERT INTO sessions VALUES('00000000-0000-4000-8000-000000000004','Older app','chat',NULL,'local')");
+    legacy.close();
+    assert.deepEqual(times(validateMetadataProjection(readMetadataProjection(older))), [["Older app", null, null]]);
+
+    const { context } = await privateFixture(t, []);
+    await replaceEvidence(context, () => ({ records: [], importCoverage: { counts: { includedSessions: 0, includedProjects: 0 },
+        roster: projection.roster.map(row => ({ ...row, scanned: false, error: "Invented missing history" })) } }));
+    const sessions = (await currentStatePayload(context)).sessions;
+    assert.deepEqual(sessions.map(row => [row.name, row.createdAt, row.updatedAt]), times(projection));
 });
