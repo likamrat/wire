@@ -11425,8 +11425,14 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             return $("pageTitle");
         },
         onDeleted: async artifact => {
-            for (const item of artifact.artifacts ?? [artifact]) {
-                reportJourney.invalidateSavedReport(item.artifactId);
+            const deleted = new Set((artifact.artifacts ?? [artifact]).map(item => item.artifactId));
+            for (const id of deleted) reportJourney.invalidateSavedReport(id);
+            // The receipt confirms these files are gone: take them off the open library now; the reload confirms the rest.
+            const accepted = workspaceState.evidence;
+            if (accepted?.exports?.some(entry => deleted.has(entry.bundleId))) {
+                workspaceState.evidence = { ...accepted, exports: accepted.exports.filter(entry => !deleted.has(entry.bundleId)) };
+                syncSavedReportPresence(() => workspaceState.evidence?.exports !== accepted.exports);
+                renderReports();
             }
             return load({ background: true });
         },

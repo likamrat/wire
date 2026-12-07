@@ -361,8 +361,21 @@ test("saved native autofocus does not steal newer focus after replacement, refre
 test("UX-003 deleting the displayed saved report removes its ready result", { timeout: 60000 }, async t => {
     const { page, context } = await setup(t);
     const saved = await save(page);
-    const dialog = await deleteReport(page, saved.bundleId);
+    // Hold the library's follow-up reload: the confirmed deletion alone takes the report off the open list.
+    const reload = Promise.withResolvers();
+    t.after(() => reload.resolve());
+    await history(page);
+    await page.locator("#savedReportSearch").fill(saved.bundleId);
+    await button(page.locator(`#bundleList [data-bundle-id="${saved.bundleId}"]`), "Delete report").click();
+    const dialog = page.locator("dialog[open]").filter({ has: page.locator("#savedArtifactDeleteTitle") });
+    const confirm = dialog.getByRole("button", { name: "Delete report", exact: true });
+    await expect(confirm).toBeEnabled();
+    await page.route("**/api/snapshot", async route => { await reload.promise; await route.continue().catch(() => {}); });
+    await confirm.click();
     await dialog.getByRole("heading", { name: "Saved report deleted", exact: true }).waitFor();
+    await expect(page.locator(`#bundleList [data-bundle-id="${saved.bundleId}"]`)).toHaveCount(0);
+    await expect(page.locator("#savedLibraryTitle")).toHaveText("Saved reports");
+    reload.resolve(); await page.unroute("**/api/snapshot");
     await dialog.getByRole("button", { name: "Close", exact: true }).click();
     assert.equal((await loadBoardState(context)).exports.length, 0);
     assert.equal(await page.locator("#reportStage3 .report-save-success").count(), 0, "A deleted report must not still be claimed ready");
