@@ -8,7 +8,7 @@ import { buildSanitizedBundle } from "../../lib/export.mjs";
 import { serviceCategories, createServiceCategories } from "../../lib/service-categories.mjs";
 import { classifyWorkload } from "../../lib/graph-history.mjs";
 import { executeAction } from "../../lib/server.mjs";
-import { loadBoardState } from "../../lib/store.mjs";
+import { loadBoardState, replaceEvidence } from "../../lib/store.mjs";
 import { privateFixture } from "../support/helpers.mjs";
 import { serviceEvidenceFixture } from "./service-evidence-fixtures.mjs";
 import { normalizeEndpoint } from "../../lib/analytics.mjs";
@@ -429,4 +429,19 @@ test("a failed call's recorded code is what the service returned, never Copilot'
     assert.deepEqual(row.failureReading.codes, ["InternalError"], "analytics carries the same codes as the card");
     const serialized = Function(`return (${createRecordedResults.toString()})()`)();
     assert.deepEqual(serialized.recordedFailure(cases[0][0]), results.recordedFailure(cases[0][0]));
+});
+
+test("snapshot and analytics carry the view-scoped history note Trends shows, ignoring link-only gaps", async t => {
+    const record = serviceEvidenceFixture();
+    const { context } = await privateFixture(t, [record]);
+    const chat = record.sourceSessionId, read = { scanned: true, eligible: true };
+    const withRoster = roster => replaceEvidence(context, records => ({ records, importCoverage: { counts: { includedSessions: 1, includedProjects: 1 }, roster } }));
+    const read2 = async () => [(await executeAction(context, null, null, "get_snapshot", {})).analytics.historyNote,
+        (await executeAction(context, null, null, "get_analytics", {})).historyNote];
+    await withRoster([{ ...read, sessionId: chat, diagnostics: { contextEvictions: 3 } }]);
+    assert.deepEqual(await read2(), [null, null], "a link-only gap keeps every call, so it can't change these counts");
+    await withRoster([{ ...read, sessionId: chat, cursor: { oversizedLines: 1 } }]);
+    const [snapshot, analytics] = await read2();
+    assert.equal(snapshot.text, "1 of the 1 chat behind these numbers wasn’t fully read, so these counts may be low.");
+    assert.deepEqual(analytics, snapshot);
 });
