@@ -4,7 +4,7 @@ What `wire_search` matches, and how to read its result.
 
 ## Matching
 
-- Literal and case-insensitive substring: "Accelerator" doesn't match "Accelator", and "sign in" doesn't match "sign-in". "budget" does match "Budgets".
+- Literal and case-insensitive substring: "colour" doesn't match "color", and "sign in" doesn't match "sign-in". "budget" does match "Budgets".
 - No stemming, synonyms or meaning. Two words match only as the exact phrase given.
 - It searches what WIRE kept on this computer: prompts, recorded results and replies it's allowed to read, report text, tool and service names, and WIRE's settings.
 
