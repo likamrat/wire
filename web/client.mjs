@@ -431,7 +431,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         mirrorLink: (target, source) => linkTargets.set(target, linkTargets.get(source)) });
     const live = createLiveState();
     const sourceCheckKey = "workiq-evidence.source-check.v1";
-    let sourcePending = false, sourceStorageWarning = "";
+    let sourcePending = false, sourceStorageWarning = "", refreshNotRun = "";
     try {
         const stored = sessionStorage.getItem(sourceCheckKey);
         sourcePending = stored !== null;
@@ -9594,7 +9594,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         $("freshHeading").hidden = !contextual;
         setText($("freshHeading"), connection ? "One-time check" : "Recorded activity");
         const globalRecovery = !$("message").hidden && $("message").querySelector("[data-stored-refresh-retry]");
-        const attention = ["checking", "applying", "waiting"].includes(model.phase) || model.recovery
+        const attention = ["checking", "applying", "waiting", "not-run"].includes(model.phase) || model.recovery
             || refreshOwnsReadFailure() || !globalRecovery && (["error", "unconfirmed"].includes(model.phase) || collectionReadError || workspaceState.stale && !workspaceState.loading);
         host.hidden = !contextual || connection && !approved && sourceCollection.copilotOnly
             && model.phase === "idle" && !attention;
@@ -9614,6 +9614,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             : model.phase === "checking" ? " Checking approved history."
             : model.phase === "applying" ? " Reading stored activity."
             : model.phase === "waiting" ? " Waiting until the current review or edits finish."
+            : model.phase === "not-run" ? " " + model.message
             : model.phase === "error" || model.sourceFailure ? " " + model.message : " Stored activity or its status could not be verified.");
         host.dataset.phase = model.phase;
         host.dataset.checkId = model.check?.id || "";
@@ -9727,7 +9728,19 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             if (!api.isCurrent(publication)) return false;
             return { ...result, checkMessage: fresh.snapshot().message };
         } catch (error) {
-            if (!api.isCurrent(publication)) return false;
+            if (!api.isCurrent(publication)) {
+                // WIRE refused this Refresh before starting it, then the tab reconnected: nothing ran, so the pending
+                // marker is settled and the tab says so instead of reporting an unknown outcome.
+                if (checkSource && error.code === "request_rejected" && error.outcome !== "unknown") {
+                    clearSourceCheckMarker();
+                    if (!sourcePending) {
+                        refreshNotRun = "The local connection had expired, so WIRE didn't check local history. Choose Refresh to check it now.";
+                        fresh = createFreshActivity({ sourceWarning: sourceStorageWarning, notRun: refreshNotRun });
+                        if (!api.accessState().readable) showAccessUnavailable(api.accessState());
+                    }
+                }
+                return false;
+            }
             if (sourceCollection.controlsActive) collectionUnavailable(error.message, error.reason, publication);
             // A generic 422 can follow dispatch; only a specific pre-read source code settles it.
             const failed = fresh.fail(token, error.message, { rejected: error.code === "request_rejected" && error.status !== 422, reason: error.reason, ...sourceIdentity });
@@ -11733,6 +11746,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             ? "WIRE is signed out. Collection is stopped and saved activity is hidden. Use WIRE account to sign in."
             : value.reason === "connection-unavailable"
                 ? `${awaitingUpdate ? "Waiting for WIRE to reconnect." : "WIRE is not responding."} Saved activity is hidden until access can be checked.`
+                    + (refreshNotRun ? " Refresh didn't run because the local connection had expired; nothing was repeated." : "")
                 : "Checking WIRE access before showing saved activity.";
         $("message").hidden = false;
         $("message").setAttribute("role", "status");
@@ -11820,6 +11834,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         }
         accountUI?.receiveAccess(value);
         void accountProfile?.receiveAccess();
+        refreshNotRun = "";
         collectionSettings?.receiveAccess?.();
         savedArtifactUI?.observeEligibility();
         const current = api.publicationToken();

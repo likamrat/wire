@@ -1,5 +1,6 @@
 // Serialized with the client. Source completion needs its receipt AND an applied snapshot.
-export function createFreshActivity({ sourceUnknown = false, sourceWarning = "" } = {}) {
+// `notRun` explains a Refresh WIRE refused before starting it; Refresh stays available.
+export function createFreshActivity({ sourceUnknown = false, sourceWarning = "", notRun = "" } = {}) {
     let sequence = 0, phase = "idle", check = null, message = "", context = "", coverage = "", details = "";
     let sourceFailure = null, readFailed = false;
     let withdrawn = false;
@@ -20,6 +21,10 @@ export function createFreshActivity({ sourceUnknown = false, sourceWarning = "" 
         phase = "unconfirmed";
         message = "Earlier source check unconfirmed.";
         context = "Only stored activity can be refreshed; the earlier check will not be repeated.";
+    } else if (notRun) {
+        phase = "not-run";
+        message = "Refresh didn't run. Nothing was repeated.";
+        context = notRun;
     }
     return {
         releaseSnapshot: erase,
@@ -45,6 +50,7 @@ export function createFreshActivity({ sourceUnknown = false, sourceWarning = "" 
             return {
                 label: phase === "checking" ? "Checking local history..." : phase === "applying" ? "Reading stored activity..."
                     : phase === "waiting" ? "Activity update waiting"
+                    : phase === "not-run" ? "Refresh didn't run"
                     : readFailed || stale ? "Stored view not updated"
                     : readError ? "Update status unavailable"
                     : sourceUnknown ? "Local check unconfirmed"

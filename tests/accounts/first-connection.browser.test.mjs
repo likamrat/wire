@@ -1475,6 +1475,29 @@ test("footer Help opens the one help destination without collecting and returns 
     assert.equal(mutations.length, 0);
 });
 
+for (const renewal of ["renews", "fails, then renews"]) test(`a Refresh refused because the connection expired says it didn't run, and Refresh works again (connection ${renewal})`, { timeout: 60000 }, async t => {
+    const { page, runtime } = await setup(t, { legacySource: true, beforeStart: async ctx => {
+        const collector = await createCollector(ctx, { timers: false });
+        try { await collector.collectNow(); } finally { await collector.close(); }
+    } });
+    await page.goto(runtime.url); await ready(page);
+    let failSession = renewal !== "renews";
+    await page.route("**/api/collection/now", route => route.fulfill({ status: 403,
+        json: { code: "session_expired", error: "Local panel connection expired. No action was replayed." } }), { times: 1 });
+    await page.route("**/api/session", route => failSession ? route.abort("connectionreset") : route.continue());
+    await page.locator("#analyzeRefresh").click();
+    if (failSession) {
+        await expect(page.locator("#message")).toContainText("Refresh didn't run because the local connection had expired; nothing was repeated.");
+        failSession = false;
+    }
+    await expect(page.locator("#freshAwayNotice")).toContainText("Refresh didn't run. Nothing was repeated.");
+    await expect(page.locator("#freshAwayNotice")).not.toContainText("unknown");
+    assert.equal(await page.evaluate(() => sessionStorage.getItem("workiq-evidence.source-check.v1")), null);
+    const checked = page.waitForResponse(r => new URL(r.url()).pathname === "/api/collection/now" && r.ok());
+    await page.locator("#analyzeRefresh").click(); await checked;
+    await expect(page.locator("#analyzeRefreshStatus")).toHaveText(/No additional activity in this check/);
+});
+
 test("approved empty, pending and failed history stay distinct without replaying collection", { timeout: 45000 }, async t => {
     const { page, runtime, mutations } = await setup(t, { activity: false });
     await page.goto(runtime.url); await ready(page);
