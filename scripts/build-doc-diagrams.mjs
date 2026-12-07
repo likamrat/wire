@@ -1,4 +1,4 @@
-// Builds the README overview, architecture and user-journey diagrams in one style: the Work IQ keynote look,
+// Builds every document diagram (README overview, Architecture and plugin guide) in one style: the Work IQ keynote look,
 // without textures, with one type scale.
 // Usage: node scripts/build-doc-diagrams.mjs [--out=<dir>]
 import { readFile, writeFile, mkdir } from "node:fs/promises";
@@ -132,9 +132,9 @@ function kit(theme, id) {
             `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="10" fill="${fill}" stroke="${tone ? `url(#${id}-rim-${tone})` : c.rowEdge}" stroke-width="1.25"/>`,
         group: (x, y, w, h, caption) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="10" fill="none" stroke="${c.rule}" stroke-width="1"/>`
             + k.text(x + w / 2, y + 26, caption.toUpperCase(), "caps", { anchor: "middle", color: c.muted }),
-        heading: (cx, y, mark, label) => {
+        heading: (cx, y, mark, label, color = rim.copilot[0]) => {
             const text = label.toUpperCase(), size = 20, gap = 10, x = cx - (size + gap + measure(text, "caps")) / 2;
-            const glyph = mark === "wire" ? k.wire(x, y - size / 2, size) : k.icon(mark, x, y - size / 2, size, rim.copilot[0]);
+            const glyph = mark === "wire" ? k.wire(x, y - size / 2, size) : k.icon(mark, x, y - size / 2, size, color);
             return glyph + k.text(x + size + gap, y + 4.5, text, "caps");
         },
         // An icon beside a name and optional secondary lines, with the icon centered on the text block.
@@ -325,74 +325,47 @@ function runtime(theme, narrow) {
     return shell(id, W, H, "WIRE local runtime", runtimeDesc, k, body);
 }
 
-const journeyDesc = "A person refreshes activity in the browser. The local server reads each approved Copilot history source and updates evidence and collection state in the WIRE store as needed. Separately, the person opens Analyze, Search or a report; the browser asks the server for a view, the server reads retained evidence, and the browser presents the result. Preparing a report and saving it are separate actions.";
+// The same four parts in both paths, named as the runtime diagram names them. Refresh reads Copilot history; opening
+// a view reads only what WIRE kept.
+const JOURNEY = [
+    { glyph: "refresh-cw", title: "Refresh", both: false, labels: [null, "Local HTTP", "Commit"], rows: [
+        ["user-round", "You", ["Choose Refresh"]],
+        ["monitor", "Browser UI", ["Asks the server to check now"]],
+        ["layers", "Local Node server", ["Reads approved Copilot history"]],
+        ["database", "Evidence + state", ["New calls, results and cursors"]],
+    ] },
+    { glyph: "panels-top-left", title: "Open a view", both: true, labels: [null, "Local HTTP", "Read"], rows: [
+        ["user-round", "You", ["Open Analyze, Trends or Compare"]],
+        ["monitor", "Browser UI", ["Shows the result"]],
+        ["layers", "Local Node server", ["Reads only what WIRE kept"]],
+        ["database", "Evidence + state", ["Read, not changed"]],
+    ] },
+];
+const journeyDesc = "Two paths through a WIRE instance. Refresh: you choose Refresh, the browser UI asks the local Node server over local HTTP, the server reads approved Copilot history and commits the new calls and results to WIRE's evidence and state. Open a view: you open Analyze, Trends or Compare, the browser UI asks the server over local HTTP, the server reads only what WIRE kept, and the result comes back to you. Reading leaves evidence and state unchanged.";
 
 function journey(theme, narrow) {
-    const id = `wire-journey${narrow ? "-narrow" : ""}-${theme}`, k = kit(theme, id), { c } = k;
-    const W = narrow ? 460 : 982, H = narrow ? 780 : 714;
+    const id = `wire-journey${narrow ? "-narrow" : ""}-${theme}`, k = kit(theme, id);
+    const RH = 64, AG = 48, W = narrow ? 460 : 982;
+    const h = 60 + JOURNEY[0].rows.length * RH + (JOURNEY[0].rows.length - 1) * AG + 24;
+    const panels = narrow
+        ? [{ x: 28, y: 16, w: W - 44, h }, { x: 28, y: 16 + h + 28, w: W - 44, h }]
+        : [{ x: 32, y: 24, w: 443, h }, { x: 507, y: 24, w: 443, h }];
+    const H = panels[1].y + h + (narrow ? 16 : 24);
+    // One column start for every row in both paths.
+    const span = k.span(...JOURNEY.flatMap(path => path.rows));
     const body = [k.background(W, H)];
-    if (narrow) {
-        const phases = [
-            { title: "1. Refresh approved history", y: 60, rows: [
-                ["Person → browser", "Choose Refresh"],
-                ["Browser → local server", "Start collection"],
-                ["Server reads Copilot history", "From each approved source"],
-                ["Server → WIRE store", "Update evidence and cursors"],
-            ] },
-            { title: "2. Read a view", y: 490, rows: [
-                ["Person → browser", "Open Analyze, Search or a report"],
-                ["Server reads WIRE store", "Retained evidence and status"],
-                ["Browser → person", "Show the resulting view or report"],
-            ] },
-        ];
-        for (const phase of phases) {
-            body.push(k.text(24, phase.y - 20, phase.title.toUpperCase(), "caps", { color: c.muted }));
-            phase.rows.forEach(([name, detail], i) => {
-                const y = phase.y + i * 100;
-                body.push(k.row(24, y, W - 48, 64),
-                    k.text(44, y + 26, name, "name"),
-                    k.text(44, y + 49, detail, "body", { color: c.muted }));
-                if (i < phase.rows.length - 1) body.push(k.arrow([[W / 2, y + 68], [W / 2, y + 94]]));
-            });
-        }
-    } else {
-        const actors = [
-            [96, "Person"], [293, "Browser"], [490, "Node server"],
-            [687, "Copilot history"], [884, "WIRE store"],
-        ];
-        for (const [x, label] of actors) {
-            body.push(`<line x1="${x}" y1="84" x2="${x}" y2="672" stroke="${c.rule}" stroke-width="1.5" stroke-dasharray="5 6"/>`,
-                k.row(x - 86, 24, 172, 60), k.text(x, 61, label, "name", { anchor: "middle" }));
-        }
-        body.push(k.text(24, 118, "1. REFRESH APPROVED HISTORY", "caps", { color: c.muted }),
-            k.text(24, 385, "2. READ A VIEW", "caps", { color: c.muted }));
-        const messages = [
-            [0, 1, 156, "Refresh activity"],
-            [1, 2, 199, "Start collection"],
-            [2, 3, 242, "Read approved sources"],
-            [3, 2, 285, "Recorded calls + results", true],
-            [2, 4, 328, "Update evidence + cursors"],
-            [0, 1, 423, "Analyze, Search, or report"],
-            [1, 2, 466, "Request a view"],
-            [2, 4, 509, "Read retained evidence"],
-            [4, 2, 552, "Evidence + status", true],
-            [2, 1, 595, "View or report preview", true],
-            [1, 0, 638, "Inspect results", true],
-        ];
-        for (const [from, to, y, label, reply] of messages) {
-            const x1 = actors[from][0], x2 = actors[to][0], center = (x1 + x2) / 2;
-            const width = measure(label, "item") + 16;
-            const arrow = reply
-                ? `<line x1="${x1}" y1="${y}" x2="${x2}" y2="${y}" stroke="${c.arrow}" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#${id}-head)"/>`
-                : k.arrow([[x1, y], [x2, y]]);
-            body.push(arrow, `<rect x="${center - width / 2}" y="${y - 28}" width="${width}" height="20" rx="4" fill="${c.panel}"/>`,
-                k.text(center, y - 12, label, "item", { anchor: "middle" }));
-        }
-        body.push(k.text(24, 696, "Dashed arrows return data.", "body", { color: c.muted }));
-    }
-    return shell(id, W, H, "From a user action back to the user", journeyDesc, k, body);
+    JOURNEY.forEach((path, p) => {
+        const panel = panels[p], rx = panel.x + 24, rw = panel.w - 48, cx = panel.x + panel.w / 2;
+        const ry = path.rows.map((_, i) => panel.y + 60 + i * (RH + AG));
+        body.push(k.panel(panel.x, panel.y, panel.w, panel.h, "wire"),
+            k.heading(cx, panel.y + 30, path.glyph, path.title, k.c.ink),
+            ...path.rows.map((row, i) => k.row(rx, ry[i], rw, RH) + k.unit(rx, ry[i], rw, RH, ...row, span)),
+            ...path.labels.map((label, i) => k.arrow([[cx, ry[i] + RH + 4], [cx, ry[i + 1] - 6]], { both: path.both })
+                + (label ? k.label(cx + 14, ry[i] + RH + AG / 2 + 4.5, label, "start") : "")));
+    });
+    aligned(id, panels[0], panels[1], null, narrow);
+    return shell(id, W, H, "Refresh and opening a view", journeyDesc, k, body);
 }
-
 // The plugin's parts as the plugin guide names them. Refresh these labels when the plugin changes.
 const PLUGIN = {
     chat: ["message-square", "Your chat", ["Copilot app or CLI"]],

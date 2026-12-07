@@ -9,13 +9,16 @@ your WIRE instance and where the WIRE plugin fits.
 **Contents**
 
 - [Local runtime](#local-runtime)
+- [Refresh and opening a view](#refresh-and-opening-a-view)
 - [Evidence boundaries](#evidence-boundaries)
 
 ## Local runtime
 
 A WIRE instance is one local Node server that your browser talks to.
 Collection, analysis, literal Search and report preparation are modules in that
-server, not independently deployed services. Arrows point from each component to the resource it accesses.
+server, not independently deployed services. The WIRE plugin in GitHub Copilot
+reaches the same server over local HTTP. Arrows point from each component to
+the resource it accesses.
 
 <a href="images/wire-runtime-dark.svg#gh-dark-mode-only">
   <picture>
@@ -42,20 +45,48 @@ directory has one writer. Concurrent WIRE instances need distinct data directori
 and reachable ports; each WIRE instance's writable state and saved reports remain separate.
 See [store ownership](collection.md#store-ownership).
 
-Trends and Compare, like Analyze, read WIRE's retained evidence without
-starting collection or calling Work IQ.
-
 When WSL reads Windows-owned live metadata, a bounded, short-lived Windows
 Node process runs the same fixed read-only metadata projection. History files
 still use the bounded file reader. This helper is not a second WIRE instance
 or a persistent bridge; see [source reading](collection.md#source-mapping-and-bounded-reads).
 
+## Refresh and opening a view
+
+**Refresh** and scheduled collection read Copilot history. A page you open reads
+what WIRE has already kept.
+
+<a href="images/wire-journey-dark.svg#gh-dark-mode-only">
+  <picture>
+    <source media="(max-width: 767px)" srcset="images/wire-journey-narrow-dark.svg">
+    <img src="images/wire-journey-dark.svg" alt="Refresh: you choose Refresh, the browser UI asks the local Node server over local HTTP, and the server reads approved Copilot history and commits the new calls, results and cursors to evidence and state. Open a view: you open Analyze, Trends or Compare, the browser UI asks the server, the server reads only what WIRE kept and the result comes back to you, with evidence and state unchanged." width="982">
+  </picture>
+</a>
+<a href="images/wire-journey.svg#gh-light-mode-only">
+  <picture>
+    <source media="(max-width: 767px)" srcset="images/wire-journey-narrow.svg">
+    <img src="images/wire-journey.svg" alt="Refresh: you choose Refresh, the browser UI asks the local Node server over local HTTP, and the server reads approved Copilot history and commits the new calls, results and cursors to evidence and state. Open a view: you open Analyze, Trends or Compare, the browser UI asks the server, the server reads only what WIRE kept and the result comes back to you, with evidence and state unchanged." width="982">
+  </picture>
+</a>
+
+- **Refresh** reads approved Copilot app and CLI history now and commits what's
+  new, even while collection is paused. While collection is on, the same read
+  also runs on its schedule.
+- **Opening a view** (Analyze, Trends, Compare, Search, a report or the WIRE
+  agent's answers) reads what WIRE kept, including saved reports. It doesn't
+  read Copilot history or call Work IQ, so a view shows what the last read
+  found. A check you choose on a page, such as **Check this chat log**, reads
+  only that chat.
 ## Evidence boundaries
 
 - **Recorded, not inferred.** Prompts, authors, calls, results and timing retain
   their qualified source associations. Missing, partial and unknown evidence
-  are not zero or failure. WIRE does not judge answer quality or generate
-  evaluations. See [evidence and membership](report-contract.md#evidence-and-membership).
+  are not zero or failure. A completed call means Copilot recorded completion,
+  not that the answer was right. WIRE does not judge answer quality. See
+  [evidence and membership](report-contract.md#evidence-and-membership).
+- **Separate units.** Interactions, tool calls and returned API entries are
+  counted separately; don't add one to another. A call counts under the model
+  that answered its turn. When the records can't place it, WIRE doesn't guess,
+  and Compare lists it under **Several models**.
 - **Search stays on-device.** Deterministic literal matching reads authorized
   retained content and verified saved files, without AI or provider queries.
   Its index is process-private, not a new collection source. See
