@@ -684,6 +684,15 @@ test("an eval answer is never refused: WIRE's own parts join the closing summary
     const empty = createCompletionGuard(); empty.userMessage({ content: "Eval cases from Dec 5?" }); empty.toolResult(JSON.stringify(quiet));
     empty.assistantMessage("WIRE recorded 1 Work IQ tool call on Dec 5 and none had a problem, so there's nothing to build a case from.");
     assert.equal(finish(empty, "WIRE recorded 1 Work IQ tool call on Dec 5 and none had a problem."), undefined);
+    // A pattern without dates of its own (as WIRE sends many) asks about the period, never "on undefined"; a failure group
+    // without a latest time does the same.
+    const undated = guide("wire_eval_patterns", { days: 90 }, { period: { from: "2026-09-09", to: "2026-12-07", timeZone: "America/Los_Angeles" }, calls: 27, overall: "x",
+        patterns: [{ id: "P1", label: "workiq-ask · Timed out (MCP error 1004)", kind: "timeout", recorded: "MCP error 1004: Work IQ took too long to respond" }] });
+    assert.equal(undated.suggestions[0], "Why did workiq-ask fail from Sep 9 to Dec 7?");
+    const timeless = guide("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, { period: { from: "2026-12-03", to: "2026-12-03", timeZone: "UTC" },
+        totals: { calls: 2, succeeded: 1, failed: 1 }, groups: [{ tool: "workiq-retrieve", kind: "service", message: "Internal error.", count: 1 }] });
+    assert.equal(timeless.suggestions[0], "Why did workiq-retrieve fail on Dec 3?");
+    assert.ok([undated, timeless].every(item => !/\b(undefined|null|NaN)\b/.test(JSON.stringify([item.suggestions, item.answerBlock ?? ""]))), "no prompt or answer offers a missing value");
 });
 test("the completion check never refuses: a one-line or chartless reply's summary carries the whole answer, and a skipped chart's finding as text", async () => {
     const { createCompletionGuard } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");

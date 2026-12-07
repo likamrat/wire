@@ -14,7 +14,9 @@ const range = period => period?.from && period?.to ? (period.from === period.to 
 const dayOf = (iso, timeZone) => iso && timeZone ? new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(iso)) : null;
 // "on Dec 3" for one day, "from Dec 1 to Dec 3" otherwise, so no prompt reads "from Dec 3 to Dec 3".
 const when = (from, to) => from === to ? `on ${label(from)}` : `from ${label(from)} to ${label(to)}`;
-const take = list => list.filter(Boolean).slice(0, 3);
+// A prompt with a value it didn't have ("on undefined", "on null") is never offered.
+const MISSING = /\b(undefined|null|NaN)\b/;
+const take = list => list.filter(prompt => prompt && !MISSING.test(prompt)).slice(0, 3);
 
 // "The last N days" can also mean the previous calendar week; offer it when the request was a rolling 7 days.
 function calendarWeek(input, period, ask) {
@@ -166,7 +168,7 @@ const guides = {
             present: `${DIAGNOSIS} Give every failure group its date or date range (its \`when\`), and if the result has \`chats\`, say which chats were counted. ${result.otherGroups ? "The smaller groups in otherGroups go in one short list, each with its tool, when, recorded error and link; never an unnamed \"Other\"." : ""}`,
             reading: { interpretation: `Failed Work IQ tool calls, ${range(period)}, ${timeZoneName(period.timeZone)}${rolling(input, period)}.`, alternatives },
             suggestions: take([
-                top && `Why did ${top.tool} fail on ${label(dayOf(top.latest, period.timeZone))}?`,
+                top && `Why did ${top.tool} fail ${label(dayOf(top.latest, period.timeZone)) ? `on ${label(dayOf(top.latest, period.timeZone))}` : when(period.from, period.to)}?`,
                 n && `Compare my Work IQ reliability ${n === 1 ? `on ${label(shift(period.from, -1))} with ${label(period.from)}` : `from ${label(shift(period.from, -n))} to ${label(shift(period.from, -1))} with ${label(period.from)} to ${label(period.to)}`}.`,
                 !top && `Which Work IQ tools did I use most ${when(period.from, period.to)}, and how well did each work?`,
             ]).filter(prompt => prompt !== failures),
@@ -345,7 +347,8 @@ const guides = {
             reading: { interpretation: `Work IQ tool calls WIRE recorded as failed, with no result, incomplete or with an empty read result, grouped into patterns, ${range(period)}, ${timeZoneName(period.timeZone)}${rolling({ ...input, days: input.days ?? 30 }, period)}. A completed call isn't necessarily a correct answer.`,
                 alternatives: [{ reading: "only the calls Work IQ recorded as failed, with each call's details", prompt: `What failed in Work IQ ${when(period.from, period.to)}?` }] },
             suggestions: take([
-                top && `Why did ${top.label.split(" · ")[0]} fail ${top.when?.includes(" to ") ? `from ${top.when}` : `on ${top.when}`}?`,
+                // A pattern names its own dates only sometimes; without them the question covers the period it came from.
+                top && `Why did ${top.label.split(" · ")[0]} fail ${top.when ? (top.when.includes(" to ") ? `from ${top.when}` : `on ${top.when}`) : when(period.from, period.to)}?`,
                 period.from !== period.to && `How did my Work IQ problems trend ${when(period.from, period.to)}?`,
             ]),
             present: EVAL_ANSWER,
