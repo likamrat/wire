@@ -388,7 +388,7 @@ test("Search erases held generated Text and private Attr handles before replacem
     const input = page.locator("#wireSearch");
     await input.fill("subsequent medical");
     await expect(page.locator("#wireSearchPaging")).toContainText("Page 1 of");
-    await expect(page.locator("#wireSearchCoverage")).toHaveText("Saved replies aren't available and 1 saved report or comparison couldn't be read, so Search can't include them.");
+    await expect(page.locator("#wireSearchCoverage")).toHaveText("1 saved report or comparison couldn't be read, so Search can't include it. Copilot's replies aren't searched because Save Copilot replies locally is off in Settings.");
     const hold = () => page.evaluateHandle(() => {
         const texts = [], attrs = [];
         for (const id of ["wireSearchResults", "wireSearchPaging", "wireSearchStatus", "wireSearchCount", "wireSearchCoverage"]) {

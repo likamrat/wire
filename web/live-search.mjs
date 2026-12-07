@@ -380,10 +380,16 @@ export function mountLiveSearch({ api, createState, navigate, presentDocument, g
     function coverageMessage(corpus, requestedTypes) {
         const issues = corpus?.issues?.filter(issue => !Array.isArray(issue.types)
             || issue.types.some(type => requestedTypes.includes(type))) ?? [];
-        if (issues.length && issues.every(issue => issue.types?.length === 1 && issue.types[0] === "reply"
-            && ["not-authorized", "revoked", "not-retained", "source-unavailable"].includes(issue.code))) {
-            return "Saved replies are unavailable for Search.";
-        }
+        // Why Copilot's replies aren't in Search, and what brings them in.
+        const replySource = issues.find(issue => issue.types?.length === 1 && issue.types[0] === "reply"
+            && ["not-authorized", "revoked", "not-retained", "source-unavailable"].includes(issue.code));
+        const replyText = replySource && {
+            "not-authorized": "Copilot's replies aren't searched because Save Copilot replies locally is off in Settings",
+            revoked: "Copilot's replies aren't searched because Save Copilot replies locally was turned off in Settings",
+            "not-retained": "No Copilot replies are saved yet, so only prompts, calls and reports were searched",
+            "source-unavailable": "WIRE couldn't open its saved replies this time, so Search left them out; search again to include them",
+        }[replySource.code];
+        if (replyText && issues.every(issue => issue === replySource)) return `${replyText}.`;
         const reports = issues.length && issues.every(issue => issue.types?.length === 1 && issue.types[0] === "report");
         if (reports && issues.every(issue => issue.code === "missing")) {
             return issues.length === 1 ? "A saved report file is missing." : "Some saved report files are missing.";
@@ -395,7 +401,9 @@ export function mountLiveSearch({ api, createState, navigate, presentDocument, g
             ["prompt", "prompt has", "prompts have", "no saved text", issue => issue.code === "text-unavailable"],
             ["call", "recorded call", "recorded calls", "couldn't be linked to its interaction", issue => issue.code === "invalid-target"
                 && issue.types?.some(type => ["action", "tool", "service"].includes(type)), "couldn't be linked to their interactions"],
-            ["reply", "", "", "", issue => issue.types?.includes("reply")],
+            ["reply", "", "", "", issue => issue === replySource],
+            ["unmatched", "saved reply no longer matches its interaction", "saved replies no longer match their interactions", "",
+                issue => issue.code === "reply-unmatched"],
             ["missing", "saved report file is", "saved report files are", "missing", issue => issue.code === "missing"
                 && issue.types?.some(type => ["report", "comparison"].includes(type))],
             ["report", "saved report or comparison", "saved reports or comparisons", "couldn't be read",
@@ -407,16 +415,17 @@ export function mountLiveSearch({ api, createState, navigate, presentDocument, g
             const kind = kinds.find(([, , , , matches]) => matches(issue));
             if (kind) counts.set(kind[0], (counts.get(kind[0]) ?? 0) + 1); else other++;
         }
-        const parts = kinds.filter(([key]) => counts.has(key)).map(([key, one, many, oneTail, , manyTail = oneTail]) => {
+        const parts = kinds.filter(([key]) => key !== "reply" && counts.has(key)).map(([key, one, many, oneTail, , manyTail = oneTail]) => {
             // One reply issue covers the whole reply source, so it has no meaningful count.
-            if (key === "reply") return "saved replies aren't available";
+            if (key === "unmatched") return `${counts.get(key) === 1 ? "1" : counts.get(key).toLocaleString()} ${counts.get(key) === 1 ? one : many}`;
             const count = counts.get(key);
             return count === 1 ? `1 ${one} ${oneTail}` : `${count} ${many} ${manyTail}`;
         });
         if (other) parts.push(other === 1 ? "1 saved item couldn't be read" : `${other} saved items couldn't be read`);
-        if (!parts.length) return "Some saved content could not be searched.";
+        if (!parts.length) return replyText ? `${replyText}.` : "Some saved content could not be searched.";
         const sentence = new Intl.ListFormat("en", { type: "conjunction" }).format(parts);
-        return `${sentence[0].toUpperCase()}${sentence.slice(1)}, so Search can't include ${parts.length === 1 && /^1 /.test(parts[0]) ? "it" : "them"}.`;
+        return `${sentence[0].toUpperCase()}${sentence.slice(1)}, so Search can't include ${parts.length === 1 && /^1 /.test(parts[0]) ? "it" : "them"}.`
+            + (replyText ? ` ${replyText}.` : "");
     }
     function show() {
         if (!publication()) return;

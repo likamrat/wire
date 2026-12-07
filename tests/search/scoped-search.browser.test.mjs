@@ -202,8 +202,8 @@ test("Collection status keeps unchecked, paused, pending, zero and failed states
         [{ config: null, discovery: null, historyCoverage: null }, "Not connected", /not available until a check completes/],
         [{ discovery: null, historyCoverage: null, lastCheckedAt: null }, "Checking history", /not available until a check completes/],
         [{ state: "paused", config: { ...initial.config, enabled: false }, historyCoverage: zero }, "Collection paused", /0 of 0 eligible chats/],
-        [{ historyCoverage: { ...zero, eligible: 2, pending: 2 } }, "Collection active", /0 of 2 eligible chats/],
-        [{ historyCoverage: zero }, "Collection active", /0 of 0 eligible chats/],
+        [{ historyCoverage: { ...zero, eligible: 2, pending: 2 } }, "Collecting on schedule", /0 of 2 eligible chats/],
+        [{ historyCoverage: zero }, "Collecting on schedule", /0 of 0 eligible chats/],
         [{ error: "Synthetic file-access failure " + "x".repeat(100), historyCoverage: zero }, "Collection cannot check history", /Last known coverage: 0 of 0 eligible chats/],
     ]) {
         setStatus({ ...initial, lastCheckedAt: "2026-10-05T12:00:00Z", historyIssues: [], error: "", ...patch });

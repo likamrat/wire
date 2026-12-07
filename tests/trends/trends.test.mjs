@@ -152,20 +152,22 @@ test("model provenance, missing names and overlapping models reuse the existing 
     assert.doesNotMatch(JSON.stringify(result.definitions.models), /not-an-original-model|current-default|conflicting-model/);
 });
 
-test("saved-chat coverage stays source-wide and does not invent affected dates or leak diagnostics", () => {
+test("the history note counts only chat gaps that can change these numbers, in plain words with where to look", () => {
     const completeRows = run();
-    assert.equal(completeRows.coverage.historySummary, null);
-    const roster = [{ sessionId: "outside-selected-population", eligible: true, error: "PRIVATE_ERROR", errorCode: "ENOENT",
-        lastAttemptAt: "2025-01-01T00:00:00Z" }];
-    const result = run(data(), {}, { importCoverage: { roster } });
+    assert.equal(completeRows.coverage.historyNote, null);
+    const read = { scanned: true, eligible: true };
+    const note = roster => run(data(), {}, { importCoverage: { roster } }).coverage.historyNote;
+    // A chat with no history file holds nothing WIRE could read, and a chat with only incomplete links keeps every call.
+    assert.equal(note([{ sessionId: "gone", eligible: true, error: "PRIVATE_ERROR", errorCode: "ENOENT" }]), null);
+    assert.equal(note([{ ...read, sessionId: "test-session", diagnostics: { contextEvictions: 2 } }]), null);
+    const behind = note([{ ...read, sessionId: "test-session", cursor: { oversizedLines: 1 } }, { ...read, sessionId: "elsewhere", cursor: { droppedBytes: 9 } }]);
+    assert.equal(behind.text, "1 of the 1 chat behind these numbers wasn’t fully read, so these counts may be low.");
+    assert.deepEqual([behind.chats, behind.affectedChats, behind.action.href], [1, 1, "/collection-status?setting=issues"]);
+    const unread = note([{ sessionId: "outside-selected-population", eligible: true, error: "PRIVATE_ERROR", errorCode: "EACCES" }]);
+    assert.equal(unread.text, "WIRE couldn’t read 1 saved chat at all, so any activity in it is missing here.");
+    assert.equal(note([{ sessionId: "unread", eligible: true }]).text, "WIRE is still reading 1 chat, so recent activity may not appear yet.");
+    const result = run(data(), {}, { importCoverage: { roster: [{ sessionId: "outside-selected-population", eligible: true, error: "PRIVATE_ERROR", errorCode: "EACCES" }] } });
     assert.deepEqual(result.totals, completeRows.totals);
     assert.deepEqual(result.days, completeRows.days);
-    assert.deepEqual(result.coverage.historySummary, { scope: "saved-chats", affectedDates: "unknown",
-        unreadableChats: 1, limitedChats: 0, pendingChats: 0, reasons: { missing: 1 } });
-    const filtered = run(data(), { filters: { author: "agent" } }, { importCoverage: { roster } });
-    assert.deepEqual(filtered.coverage.historySummary, result.coverage.historySummary);
-    const pending = run(data(), {}, { importCoverage: { roster: [{ sessionId: "unread", eligible: true }] } });
-    assert.equal(pending.coverage.historySummary.pendingChats, 1);
-    assert.equal(pending.coverage.historySummary.unreadableChats, 0);
-    assert.doesNotMatch(JSON.stringify(result.coverage), /PRIVATE_ERROR|outside-selected-population/);
+    assert.doesNotMatch(JSON.stringify(result.coverage), /PRIVATE_ERROR|outside-selected-population|affectedDates|unknown/);
 });

@@ -467,3 +467,25 @@ test("every supported action layer and cross-layer tool/service destination reso
         assert.ok(rows.length > 0, `${item.type} ${item.title} must open an actual supported retained slice`);
     }
 });
+
+test("Search leaves a hidden chat's saved reply out with its chat, and names a reply its interaction outgrew", async t => {
+    const chat = "aaaaaaaa-0000-4000-8000-000000000001";
+    const record = { ...fixture("hidden-reply"), sourceSessionId: chat };
+    const { context } = await privateFixture(t, [record]);
+    await seedRetainedReply(context);
+    const roster = archivedAt => ({ importCoverage: { dynamic: { counts: { skippedByLimit: 0 } }, counts: { includedSessions: 1, includedProjects: 1 },
+        roster: [{ sessionId: chat, eligible: true, disposition: "included", archivedAt }] } });
+    const scan = async () => createCorpusSources(context, { source: inventedSource }).scan();
+    await replaceEvidence(context, records => ({ records, ...roster("2026-10-05T09:00:00.000Z") }));
+    await updateBoardState(context, state => { state.chatVisibility = { archived: false, deleted: false }; state.evidenceRevision++; });
+    const hidden = await scan();
+    assert.equal(hidden.entries.filter(entry => entry.type === "reply").length, 0);
+    assert.deepEqual(hidden.issues.filter(issue => issue.types.includes("reply")), [], "a hidden chat is not a Search gap");
+    await updateBoardState(context, state => { state.chatVisibility = { archived: true, deleted: false }; state.evidenceRevision++; });
+    assert.equal((await scan()).entries.filter(entry => entry.type === "reply").length, 1);
+    // The interaction gained a record after the reply was saved, so the saved reply no longer matches it.
+    await replaceEvidence(context, records => ({ records: [{ ...records[0], toolCalls: [...records[0].toolCalls,
+        { ...structuredClone(records[0].toolCalls[0]), toolCallId: "later-call", startEventId: "later-start" }] }], ...roster("2026-10-05T09:00:00.000Z") }));
+    const outgrown = await scan();
+    assert.deepEqual(outgrown.issues.filter(issue => issue.types.includes("reply")).map(issue => issue.code), ["reply-unmatched"]);
+});

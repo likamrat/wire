@@ -758,14 +758,17 @@ export function createRecordedResults({ screen = false } = {}) {
         const seconds = calls === 1 && Number.isFinite(call.durationMs) ? Math.round(call.durationMs / 1000) : null;
         const after = seconds ? ` after ${seconds.toLocaleString()} ${seconds === 1 ? "second" : "seconds"}` : "";
         const again = "ask Copilot again in that chat";
+        // Work IQ's own request ID is what its support asks for; without one, the call's start time is the next best reference.
+        const reference = [diagnostic?.requestId, result?.diagnostic?.requestId].find(value => typeof value === "string");
+        const support = reference ? `request ID ${reference}` : `the time ${it} started, shown in Call details`;
         const copy = {
             delivery: [`Copilot couldn’t deliver ${it} to Work IQ, so Work IQ never ran ${calls === 1 ? "it" : "them"}. The address Copilot uses for the Work IQ connector answered with this error.`,
                 `Nothing in WIRE can resend ${it}. Check that the Work IQ connector is still set up in the Copilot app, then ${again}.`],
-            "sign-in": [`${subject} needed you to sign in again when ${it} ran. That doesn’t show whether you’re signed in now.`,
+            "sign-in": [`${subject} needed you to sign in again when ${it} ran.`,
                 `Sign in to Work IQ again when Copilot asks, then ${again}. WIRE can’t sign in for you.`],
-            access: [`The service refused access to what ${it} asked for. The error doesn’t say which permission was missing.`,
+            access: [`The service refused access to what ${it} asked for.`,
                 `Nothing in WIRE can change access. If you need it, ask the item’s owner or your administrator, then ${again}.`],
-            timeout: [`${subject} stopped waiting for the service to answer${after}. It doesn’t say why the service was slow or whether the work finished.`,
+            timeout: [`${subject} stopped waiting for the service to answer${after}.`,
                 `Nothing in WIRE can run ${it} again. To retry, ${again}; a narrower request, such as fewer items or a shorter period, is more likely to finish in time.`],
             unavailable: [`A service ${subject} relies on couldn’t be reached when ${it} ran.`,
                 `Nothing in WIRE can fix this. To retry, ${again} later.`],
@@ -778,8 +781,8 @@ export function createRecordedResults({ screen = false } = {}) {
             invalid: [`The service rejected the request Copilot sent as invalid.`,
                 `Nothing in WIRE can correct the request. To retry, ${again}, rephrased if needed.`],
             service: [`The service hit an error of its own while handling ${it}.`,
-                `Nothing in WIRE can fix this. To retry, ${again}; if it keeps failing, report it to Work IQ support with the time ${it} started, shown in Call details.`],
-            unknown: [`WIRE doesn’t recognize this error, so it can’t say more about the cause.`,
+                `Nothing in WIRE can fix this. To retry, ${again}; if it keeps failing, report it to Work IQ support with ${support}.`],
+            unknown: [`WIRE doesn’t recognize this error.`,
                 `Nothing in WIRE can run ${it} again. To retry, ${again}. The full error is in Call details.`],
         }[kind];
         // The card's row: what happened, and the one thing to try. The reader keeps the full sentences above.
@@ -793,12 +796,17 @@ export function createRecordedResults({ screen = false } = {}) {
             throttled: ["Throttled", `Wait a few minutes, then ${again}.`],
             "not-found": ["Not found", "Check that the item still exists, then ask Copilot again and name it precisely."],
             invalid: ["Rejected as invalid", `Ask Copilot again in that chat, rephrased if needed.`],
-            service: ["Service error", `Ask Copilot again in that chat. If it keeps failing, report it to Work IQ support.`],
+            service: ["Service error", `Ask Copilot again in that chat. If it keeps failing, report it to Work IQ support${reference ? ` with request ID ${reference}` : ""}.`],
             unknown: ["Unrecognized error", `Ask Copilot again in that chat. The full error is in Call details.`],
         }[kind];
         const end = /[.!?]”$/.test(reported) ? "" : ".";
+        // What the record can't show, only where it changes what to do next; otherwise nothing.
+        const writes = ["workiq-do_action", "workiq-create_entity", "workiq-update_entity", "workiq-delete_entity"].includes(call.tool);
+        const unknown = kind === "access" ? "The error doesn’t say which permission was missing, so ask for access to the item itself."
+            : kind === "timeout" && writes ? `It doesn’t show whether the change was made before the wait ended, so check the item before asking again.`
+            : null;
         return { kind, title, step, subject, quote: reported.startsWith(`${subject} reported “`) ? quoted : null, refs,
-            reported: reported + end, meaning: copy[0], why: `${reported}${end} ${copy[0]}`, next: copy[1] };
+            reported: reported + end, meaning: copy[0], unknown, why: `${reported}${end} ${copy[0]}`, next: copy[1] };
     }
     // Failures whose reason WIRE didn't keep, and failures whose recorded reason it can explain or at least quote.
     function failureMessage(call, name = "This call", calls = 1) {
@@ -1160,11 +1168,13 @@ export function createRecordedResults({ screen = false } = {}) {
         const parts = [codes.length && `error code ${codes.join(", ")}`, mcpError && `MCP error ${mcpError}`, status != null && `HTTP ${status}`,
             ...returned.filter(entry => !(entry.code && codes.includes(entry.code)) && entry.status !== status)
                 .map(entry => `a returned entry with ${[entry.code, entry.status != null && `HTTP ${entry.status}`].filter(Boolean).join(", ")}`)].filter(Boolean);
-        const summary = parts.length ? `Recorded ${parts.join("; ")}.`
+        const requestId = [diagnostic?.requestId, result?.diagnostic?.requestId].find(value => typeof value === "string") ?? null;
+        const summary = (parts.length ? `Recorded ${parts.join("; ")}.`
             : failureSignals[signal] ? `${failureSignals[signal]}. No error code was recorded.`
             : message ? "No error code was recorded; the recorded message is the only detail."
-            : "No error code or message was recorded. The source only marked the call as failed.";
-        return { codes, status, returned, mcpError, signal, signalText: failureSignals[signal] ?? null, message,
+            : "No error code or message was recorded. The source only marked the call as failed.")
+            + (requestId ? ` Work IQ request ID for support: ${requestId}.` : "");
+        return { codes, status, returned, mcpError, requestId, signal, signalText: failureSignals[signal] ?? null, message,
             messageStatus: diagnostic?.status ?? evidence.messageStatus ?? null, codeRecorded: codes.length > 0, summary };
     }
     return { labels, icon, selection, filterValue, summarize, valid, entries, countedExecution, toolCardOutcome, failureReason, recordedFailure, failureGuide, runCompletion, failureFacts, failureInsights, missingResultKind, missingResultReason, missingResultAction, historyCheck, checkRejection, unreadableReasons, failureMessage, recordedCallCause, diagnosticDetails, resultDetails, explainedEntries, callLabel, callGroupLabel, callReasonItems, cardIssues, entryCue, callOperation, returnedErrorGroups, returnedCoverage, interpretation, interpretationItems, validateInterpretation, unit, columnUnit, canInspect, countLabel, heading, outcomeTitle, pathText, callPaths, returnedResult, returnedEntryLabel, returnedPath, inheritsCallService, layers: Object.keys(units) };

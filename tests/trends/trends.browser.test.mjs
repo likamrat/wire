@@ -1413,22 +1413,23 @@ test("Trends charts use ordinary solid lines and solid activity bars rather than
     assert.deepEqual(marks, { dashed: 0, shapes: 0, hatch: false });
 });
 
-test("source-wide read metadata remains separate from the selected Trends period", { timeout: 30000 }, async t => {
+test("Trends says plainly when a saved chat couldn't be read, with where to see which and why", { timeout: 30000 }, async t => {
     const { page } = await setupAllCharts(t, false, { records: currentRecords(), roster: [
-        { sessionId: "older-chat-outside-selected-members", eligible: true, error: "PRIVATE_RETAINED_ERROR", errorCode: "ENOENT",
+        { sessionId: "older-chat-outside-selected-members", eligible: true, error: "PRIVATE_RETAINED_ERROR", errorCode: "EACCES",
             lastAttemptAt: "2025-01-01T12:00:00Z" },
     ] });
     const qualification = page.locator(".trends-qualification");
     await expect(page.locator('[data-family=models] .trends-limits')).toContainText("interactions with a verified model");
-    await expect(qualification).toBeHidden();
+    await expect(qualification).toHaveText("WIRE couldn’t read 1 saved chat at all, so any activity in it is missing here. See which chats and why.");
+    await expect(qualification.getByRole("link", { name: "See which chats and why" })).toHaveAttribute("href", "/collection-status?setting=issues");
     await expect(page.locator("#trendsView")).not.toContainText("PRIVATE_RETAINED_ERROR");
     await capture(page, "responsive-history");
     const data = await dates(page, "2026-03-01", "2026-03-02");
-    assert.equal(data.coverage.historySummary.scope, "saved-chats");
-    assert.equal(data.coverage.historySummary.affectedDates, "unknown");
-    assert.equal(data.coverage.historySummary.unreadableChats, 1);
+    assert.equal(data.coverage.historyNote.unreadableChats, 1);
+    assert.equal(Object.hasOwn(data.coverage, "historySummary"), false);
     await expect(page.locator(".trends-panel:visible .trends-no-activity").first()).toContainText("No matching calls");
-    await expect(qualification).not.toContainText("dates unknown");
+    await qualification.getByRole("link").click();
+    await expect(page).toHaveURL(/\/collection-status\?setting=issues$/);
 });
 
 test("wide populated Trends stays readable through resizing, zoom, chart sizing and filtering", { timeout: 60000 }, async t => {
@@ -1799,10 +1800,9 @@ test("Trends controls open each chart's selected calls across preset and custom 
     }
 });
 
-test("mixed saved-chat read gaps do not become a Trends scope warning", { timeout: 30000 }, async t => {
+test("a chat whose history file is gone, outside these numbers, doesn't become a Trends warning", { timeout: 30000 }, async t => {
     const { page } = await setupAllCharts(t, false, { records: currentRecords(), roster: [
         { sessionId: "missing", eligible: true, error: "PRIVATE_MISSING", errorCode: "ENOENT" },
-        { sessionId: "permission", eligible: true, error: "PRIVATE_PERMISSION", errorCode: "EACCES" },
     ] });
     await expect(page.locator('[data-family=models] .trends-limits')).toContainText("interactions with a verified model");
     await expect(page.locator(".trends-qualification")).toBeHidden();

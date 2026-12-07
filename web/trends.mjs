@@ -1,4 +1,4 @@
-export function mountTrends({ root, api, time, ux, authorship, modelName, questionControls, createCalendar, mountChart, createTrendPairModel, mountTrendPair, chartDownload, getContext, recordLink, reload, returnToAnalyze, onScopeChange, onSectionChange, onComparePeriods, onUsageReport, hiddenInteraction = () => false }) {
+export function mountTrends({ root, api, time, ux, authorship, modelName, questionControls, createCalendar, mountChart, createTrendPairModel, mountTrendPair, chartDownload, getContext, recordLink, reload, returnToAnalyze, onScopeChange, onSectionChange, onComparePeriods, onUsageReport, onCollectionIssues, hiddenInteraction = () => false }) {
     const doc = root.ownerDocument, ns = "http://www.w3.org/2000/svg";
     const order = ["problems", "rhythm", "tools", "services", "timing", "authors", "prompt-size", "models", "usage"];
     const modelDetails = [
@@ -594,7 +594,7 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
     function notice(message) { status.textContent = message; status.hidden = !message; }
     function clearPending() { clearTimeout(pendingTimer); pendingTimer = 0; scrub(pendingNotice); }
     function validate(value, request) {
-        const history = value?.coverage?.historySummary;
+        const history = value?.coverage?.historyNote;
         if (value?.kind !== "retained-trends" || value.schemaVersion !== 1 || value.revision !== request.expectedRevision
             || value.from !== request.from || value.to !== request.to || JSON.stringify(value.filters) !== JSON.stringify(request.filters)
             || (value.usageQuestion ?? "all") !== (request.usageQuestion ?? "all") || (value.usageThreshold ?? 30000) !== (request.usageThreshold ?? 30000)
@@ -604,9 +604,8 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
                 || !Number.isSafeInteger(day.interactions) || Object.keys(families).some(id => !Array.isArray(day.values?.[id])))
             || !Array.isArray(value.members) || Object.keys(families).some(id => !Array.isArray(value.definitions[id]))
             || value.coverage?.latestMatchingDate != null && !/^\d{4}-\d\d-\d\d$/.test(value.coverage.latestMatchingDate)
-            || history && (history.scope !== "saved-chats" || history.affectedDates !== "unknown"
-                || ["unreadableChats", "limitedChats", "pendingChats"].some(key => !Number.isSafeInteger(history[key]) || history[key] < 0)
-                || !history.reasons || Object.values(history.reasons).some(count => !Number.isSafeInteger(count) || count < 0))) {
+            || history && (typeof history.text !== "string" || !history.text || history.action?.href !== "/collection-status?setting=issues"
+                || ["chats", "affectedChats", "unreadableChats", "pendingChats"].some(key => !Number.isSafeInteger(history[key]) || history[key] < 0))) {
             throw new Error("Trends returned an invalid or mismatched population. No values were inferred.");
         }
     }
@@ -1250,7 +1249,19 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
         clearFilters.hidden = restrictions.hidden;
         const limits = [];
         if (allCharts && data.coverage.undatedCalls) limits.push(`${number(data.coverage.undatedCalls)} calls have no start date and are left out.`);
-        qualification.textContent = limits.join(" "); qualification.hidden = !limits.length;
+        qualification.textContent = limits.join(" ");
+        // Chats WIRE couldn't read in full, only those behind these numbers, with where to see which and why.
+        const history = data.coverage.historyNote;
+        if (history) {
+            const link = el("a", "text-link", history.action.label);
+            link.href = history.action.href;
+            link.addEventListener("click", event => {
+                if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || !onCollectionIssues) return;
+                event.preventDefault(); onCollectionIssues();
+            });
+            qualification.append(doc.createTextNode(`${limits.length ? " " : ""}${history.text} `), link, doc.createTextNode("."));
+        }
+        qualification.hidden = !limits.length && !history;
         // Keep keyboard and screen-reader order identical to the visible stack.
         const stack = allCharts ? order : [activeMeasure, ...order.filter(id => id !== activeMeasure)];
         for (const [i,id] of stack.entries()) {
@@ -1495,7 +1506,7 @@ export const trendsStyles = `
 .trends-panel:is([data-family=authors],[data-family=services]) .trends-series-label{white-space:nowrap;overflow-wrap:normal}
 .trends-panel:is([data-family=authors],[data-family=models],[data-family=timing]) .trends-legend-row>.trends-value-track{display:none}
 .trends-limits,.trends-qualification{font-size:var(--type-small);color:var(--muted);margin:12px 0 0}
-.trends-qualification{margin:0 0 16px}.trends-limits:empty{display:none}
+.trends-qualification{margin:0 0 16px}.trends-qualification a{color:var(--accent)}.trends-qualification a:hover{color:var(--ink)}.trends-limits:empty{display:none}
 .trends-panel[data-maximized=true]{--trends-plot-height:clamp(22rem,48vh,34rem)}
 .trends-point{display:grid;grid-template-columns:6rem minmax(0,1fr) auto;align-items:center;gap:4px 12px;margin:12px 0;min-height:44px}
 .trends-point h3{margin:0;font-size:var(--type-body);font-weight:var(--weight-medium)}

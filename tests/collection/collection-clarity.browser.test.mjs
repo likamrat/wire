@@ -178,7 +178,7 @@ test("collection page has measured compact controls, responsive states and local
     await expect(page.locator("#collectionIssueLabel")).toHaveText("88 chats with history gaps");
     await expect(page.locator("#collectionIssueCounts")).toContainText("19 unavailable");
     await expect(page.locator("#collectionIssueCounts")).toContainText("69 limited");
-    await expect(page.locator("#collectionStatusGuidance")).toContainText("activity or links between prompts and actions may be missing");
+    await expect(page.locator("#collectionStatusGuidance")).toContainText("were only partly read and 19 have no history file WIRE can find, so some of their activity may be missing");
     await expect(page.locator("#collectionIssueImpact")).toContainText("Analyze, Search and new reports");
     await expect(page.locator("#collectionIssueImpact")).toContainText("does not rewrite saved reports");
     await page.locator(".history-reason>summary").first().click();
@@ -233,7 +233,7 @@ test("collection guidance distinguishes active, paused, unavailable, unchecked a
     const { page, initial, sessions, setStatus, ready } = await setup(t);
     const healthy = { ...initial.historyCoverage, readable: 971, unavailable: 0, limited: 0, affected: 0, groups: {} };
     const cases = [
-        ["healthy", { historyCoverage: healthy, historyIssues: [] }, "Collection active", "No action is needed", "No history gaps reported"],
+        ["healthy", { historyCoverage: healthy, historyIssues: [] }, "Collecting on schedule", "Every saved chat was read in full", "No history gaps reported"],
         ["paused", { state: "paused", config: { ...initial.config, enabled: false } }, "Collection paused", "Resume in Settings", "88 chats with history gaps"],
         ["paused-no-gaps", { state: "paused", config: { ...initial.config, enabled: false }, historyCoverage: healthy, historyIssues: [] }, "Collection paused", "Resume in Settings", "No history gaps reported at last check"],
         ["not-connected", { state: "disconnected", config: null, connected: false, discovery: null, historyCoverage: null, historyIssues: [], lastCheckedAt: null }, "Not connected", "Collection is optional", "History not checked"],
@@ -244,12 +244,12 @@ test("collection guidance distinguishes active, paused, unavailable, unchecked a
         ["stopped", { state: "stopped" }, "Collection stopped", "Collection is not running", "88 chats with history gaps"],
         ["first-check", { discovery: null, historyCoverage: null, historyIssues: [], lastCheckedAt: null }, "Checking history", "first check", "History not checked"],
         ["checking", { state: "collecting" }, "Checking history", "You can keep browsing", "88 chats with history gaps"],
-        ["importing", { historyCoverage: { ...healthy, pending: 2 }, historyIssues: [] }, "Collection active", "Automatic checks will continue", "History is still importing"],
-        ["empty-source", { historyCoverage: { ...healthy, eligible: 0, readable: 0 }, historyIssues: [] }, "Collection active", "No eligible local chats", "No eligible chats to check"],
+        ["importing", { historyCoverage: { ...healthy, pending: 2 }, historyIssues: [] }, "Collecting on schedule", "Automatic checks will continue", "History is still importing"],
+        ["empty-source", { historyCoverage: { ...healthy, eligible: 0, readable: 0 }, historyIssues: [] }, "Collecting on schedule", "No eligible local chats", "No eligible chats to check"],
         ["all-unavailable", { historyCoverage: { ...initial.historyCoverage, readable: 0, unavailable: 971, limited: 0, affected: 971, groups: { missing: 971 } },
             historyIssues: sessions.map(row => ({ ...row, reasons: ["missing"], unavailable: true, hasPriorEvidence: false })) }, "Chat history couldn't be read", "cannot be collected yet", "971 chats with history gaps"],
-        ["no-new-evidence", { historyCoverage: healthy, historyIssues: [], lastNewDataAt: null }, "Collection active", "No action is needed", "No history gaps reported"],
-        ["new-evidence", { historyCoverage: healthy, historyIssues: [], lastNewDataAt: checked }, "Collection active", "No action is needed", "No history gaps reported"],
+        ["no-new-evidence", { historyCoverage: healthy, historyIssues: [], lastNewDataAt: null }, "Collecting on schedule", "Every saved chat was read in full", "No history gaps reported"],
+        ["new-evidence", { historyCoverage: healthy, historyIssues: [], lastNewDataAt: checked }, "Collecting on schedule", "Every saved chat was read in full", "No history gaps reported"],
     ];
     for (const [name, patch, label, guidance, issues] of cases) {
         setStatus(patch);
@@ -332,7 +332,7 @@ test("loading and failed status reads stay explicit, retry is read-only and sear
     await capture(page, "state-status-read-failed");
     failSummary(false);
     await page.locator("#collectionRetry").click();
-    await expect(page.locator("#collectionStatus")).toHaveText("Collection active");
+    await expect(page.locator("#collectionStatus")).toHaveText("Collecting on schedule");
     await expect(page.locator("#collectionRetry")).toBeHidden();
     await expect(page.locator("#issueSearch")).toHaveValue("unavailable");
 });

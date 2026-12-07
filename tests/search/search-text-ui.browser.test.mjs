@@ -449,5 +449,5 @@ test("zero matches from an incomplete authorized corpus are not an unqualified n
     await page.locator("#wireSearch").fill("ZXQ_NO_CORPUS_MATCH_714");
     await expect(page.locator("#wireSearchPanel")).toHaveAttribute("data-search-state", /^(partial|incomplete|unavailable)$/);
     assert.equal(await page.locator(".wire-search-hit").count(), 0);
-    await expect(page.locator("#wireSearchStatus")).toHaveText("No matches in the items WIRE could search. Saved replies aren't available and 1 saved report file is missing, so Search can't include them.");
+    await expect(page.locator("#wireSearchStatus")).toHaveText("No matches in the items WIRE could search. 1 saved report file is missing, so Search can't include it. Copilot's replies aren't searched because Save Copilot replies locally is off in Settings.");
 });

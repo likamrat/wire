@@ -212,7 +212,7 @@ test("Analyze stays quiet for one changed metadata check, explains repeated chan
             assert.ok(Date.parse(lastFailure.failedAt) <= Date.parse(lastFailure.nextCompletedAt));
             await page.goForward();
             await expect(page).toHaveURL(new URL("/collection-status", runtime.url).href);
-            await expect(page.locator("#collectionStatus")).toHaveText("Collection active");
+            await expect(page.locator("#collectionStatus")).toHaveText("Collecting on schedule");
         } finally {
             await browser?.close(); await runtime?.close();
             for (const work of cleanup) await work();
@@ -282,7 +282,7 @@ for (const late of ["failure", "success", "transport-error", "composite-failure"
         await (await secondResponse).finished();
         await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
         const latestFailed = late === "success";
-        await expect(page.locator("#collectionStatus")).toHaveText(latestFailed ? "Collection cannot check history" : "Collection active");
+        await expect(page.locator("#collectionStatus")).toHaveText(latestFailed ? "Collection cannot check history" : "Collecting on schedule");
         const position = await page.evaluate(() => ({ x: scrollX, y: scrollY }));
         assert.equal(firstFrame.workspace, true);
         assert.equal(firstFrame.checking, false);
@@ -295,7 +295,7 @@ for (const late of ["failure", "success", "transport-error", "composite-failure"
         await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
         assert.equal(await page.locator("#collectionNotice").isVisible(), latestFailed,
             "An old status must neither restore a recovered error nor hide the current failure.");
-        await expect(page.locator("#collectionStatus")).toHaveText(latestFailed ? "Collection cannot check history" : "Collection active");
+        await expect(page.locator("#collectionStatus")).toHaveText(latestFailed ? "Collection cannot check history" : "Collecting on schedule");
         assert.equal(await card.evaluate(node => node.isConnected), true);
         assert.equal(await card.evaluate(node => node === document.activeElement), true);
         assert.deepEqual(await page.evaluate(() => ({ x: scrollX, y: scrollY })), position);
@@ -337,7 +337,7 @@ test("a failed Settings write restores ordinary polling after retiring a held po
         await page.waitForFunction(() => window.collectionReads.pending === 0);
         assert.equal(summaryReads, 1, "The original poll was already pending when the write failed.");
         await expect.poll(() => summaryReads, { timeout: 6500 }).toBeGreaterThan(1);
-        await expect(page.locator("#collectionStatus")).toHaveText("Collection active");
+        await expect(page.locator("#collectionStatus")).toHaveText("Collecting on schedule");
         await expect(page.locator("#settingsMessage")).toContainText("Change unconfirmed.");
         const automaticReads = summaryReads;
         await page.locator("#reloadSettings").click();
@@ -371,7 +371,7 @@ for (const oldFailure of [true, false]) test(`a late route-entry detail ${oldFai
         await held.promise;
         assert.equal(summaryReads, 0, "This detailed read belongs to route entry, not a poll.");
         await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
-        const label = oldFailure ? "Collection active" : "Collection cannot check history";
+        const label = oldFailure ? "Collecting on schedule" : "Collection cannot check history";
         await expect.poll(() => summaryReads).toBe(1);
         await page.waitForFunction(() => window.collectionReads.decoded >= 2 && window.collectionReads.pending === 1);
         await expect(page.locator("#collectionStatus")).toHaveText(label);
@@ -427,7 +427,7 @@ test("history issues are scoped, bounded and stable during polling in touch layo
     });
     await page.goto(runtime.url);
     await page.waitForFunction(() => document.querySelector("#workspace").getAttribute("aria-busy") === "false");
-    assert.equal(await page.locator("#collectionStatus").textContent(), "Collection active");
+    assert.equal(await page.locator("#collectionStatus").textContent(), "Collecting on schedule");
     assert.match(await page.locator("#collectionIssueLabel").textContent(), /16 chats with history gaps/);
     assert.equal(await page.locator("#collectionNotice").isVisible(), false);
     assert.equal(await page.locator("#collectionStrip").isVisible(), false);

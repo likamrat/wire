@@ -487,3 +487,36 @@ test("Work IQ error-envelope results survive retention, storage and reader expla
             "Returned entry 1: Error while processing response. (InternalServerError; status 500)");
     }
 });
+
+test("a Work IQ error keeps its own request ID for support, and only a UUID", async () => {
+    const { failureMetadata } = await import("../../lib/history.mjs");
+    const server = "cc-invented", requestId = "85FAF28C-7CA7-46A2-9892-0AFEC750A5E7";
+    const failed = id => ({ success: false, error: { code: "failure", message: `MCP server '${server}': ${JSON.stringify({
+        "application/vnd.ms-workiq.retrieval": { results: [], resultCount: 0, stoppedReason: "error",
+            error: "The retrieval request could not be completed. Contact support if the problem persists.", errorCode: "InternalError", recoveryAction: "None" },
+        sessionId: "e42562aa-bc01-446b-80c0-e4ee02fc43a6", requestId: id })}` } });
+    const evidence = failureMetadata(failed(requestId), server);
+    assert.equal(evidence.diagnostic.code, "InternalError");
+    assert.equal(evidence.diagnostic.requestId, requestId.toLowerCase());
+    assert.equal(failureMetadata(failed("not a request id, maybe private text"), server).diagnostic.requestId, undefined);
+    const results = createRecordedResults({ screen: true }), call = { tool: "workiq-retrieve", failureEvidence: evidence };
+    assert.match(results.recordedFailure(call).summary, /Work IQ request ID for support: 85faf28c-7ca7-46a2-9892-0afec750a5e7\./);
+    assert.match(results.failureGuide(call).next, /report it to Work IQ support with request ID 85faf28c/);
+    assert.doesNotMatch(results.failureGuide({ ...call, failureEvidence: { ...evidence, diagnostic: { ...evidence.diagnostic, requestId: undefined } } }).next,
+        /request ID/);
+});
+
+test("a failure says what the record can't show only when it changes the next step", () => {
+    const results = createRecordedResults({ screen: true });
+    const failed = (tool, message) => ({ tool, durationMs: 90308, failureEvidence: { version: 1, reason: "error-code-recorded", code: "failure",
+        messageStatus: "text-excluded", messageSignal: null, diagnostic: { version: 1, source: "completion-error", status: "recorded", code: "failure", message } } });
+    const read = results.failureGuide(failed("workiq-ask", "MCP server 'x': McpError: MCP error 1004: Work IQ took too long to respond"));
+    assert.equal(read.kind, "timeout");
+    assert.equal(read.meaning, "Work IQ stopped waiting for the service to answer after 90 seconds.");
+    assert.equal(read.unknown, null, "a timed-out read has nothing more to say: asking again is the step");
+    assert.match(results.failureGuide(failed("workiq-update_entity", "MCP error 1004: Work IQ took too long to respond")).unknown,
+        /doesn’t show whether the change was made.*check the item before asking again/);
+    assert.match(results.failureGuide(failed("workiq-fetch", "Access denied")).unknown, /doesn’t say which permission/);
+    for (const kind of ["sign-in", "unknown"]) assert.doesNotMatch(JSON.stringify(results.failureGuide(failed("workiq-fetch",
+        kind === "sign-in" ? "Re-authentication required" : "Something unusual happened"))), /doesn’t show whether you’re signed in|can’t say more/);
+});

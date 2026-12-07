@@ -2528,6 +2528,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             routeScope: trendRouteScope(underlyingRoute()),
             timeContext: viewerTime, publication: api.publicationToken(), stale: workspaceState.stale || workspaceState.loading }),
         onScopeChange: rememberTrendScope,
+        onCollectionIssues: () => navigate({ view: "collection-status", setting: "issues" }),
         onComparePeriods: (dates, filters, usageChoice) => {
             const publication = api.publicationToken();
             if (workspaceState.route.view !== "trends" || !publication || workspaceState.stale || workspaceState.loading) return;
@@ -9763,7 +9764,10 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         if (Array.isArray(status.historyIssues)) issuesStatus = status;
         // Keep counts, source coverage and rows on the same detailed response while it is visible.
         const detail = workspaceState.route.view === "collection-status" && issuesStatus ? issuesStatus : status;
-        const c = detail.historyCoverage, view = historyStatus.page({ ...status, historyCoverage: c });
+        const c = detail.historyCoverage, view = historyStatus.page({ ...status, historyCoverage: c }, { when: value => {
+            const context = workspaceState.scope?.timeContext || viewerTime;
+            return new Intl.DateTimeFormat(context.locale, { timeZone: context.timeZone, month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(value));
+        } });
         setText($("collectionStatus"), view.label);
         $("collectionStatus").dataset.severity = view.severity || "normal";
         setText($("collectionStatusGuidance"), view.guidance);

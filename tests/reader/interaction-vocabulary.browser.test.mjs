@@ -67,7 +67,7 @@ test("one source needs no picker, reader badge, or source prefix on every chart 
     await capture("reader");
     await page.keyboard.press("Escape");
     await page.locator("#wireSearch").fill("nonexistent invented phrase");
-    await expect(page.locator("#wireSearchStatus")).toHaveText("No matches in the items WIRE could search. Saved replies are unavailable for Search.");
+    await expect(page.locator("#wireSearchStatus")).toHaveText("No matches in the items WIRE could search. Copilot's replies aren't searched because Save Copilot replies locally is off in Settings.");
     await page.locator("#wireSearchClear").click(); await navigateMain(page, "trends");
     await page.locator("#trendsComparePeriods").click();
     await expect(page.getByRole("dialog", {name:"Compare periods"})).not.toContainText("GitHub Copilot");

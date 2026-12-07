@@ -86,9 +86,16 @@ test("every reason names the history object, impact and next step without claimi
 test("page health separates running collection from gaps and offers navigation rather than repair", () => {
     const active = { state: "collecting-on-interval", config: { approved: true, enabled: true }, discovery: {},
         lastCheckedAt: "2026-10-09T12:00:00Z", historyCoverage: { eligible: 10, readable: 8, unavailable: 2, limited: 3, affected: 5, pending: 0 } };
-    assert.equal(model.page(active).label, "Collection active");
-    assert.match(model.page(active).guidance, /activity may be missing.*useful next step/);
-    assert.equal(model.page(active).action, undefined);
+    // A plain verdict first, then the chats WIRE couldn't read in full and where to see them.
+    const healthy = model.page({ ...active, lastNewDataAt: "2026-10-09T16:20:00Z" }, { when: () => "Oct 9, 9:20 AM" });
+    assert.equal(healthy.label, "Collecting on schedule");
+    assert.equal(healthy.guidance, "Last new activity Oct 9, 9:20 AM. Of your 10 saved chats, 2 couldn’t be read and 3 were only partly read, so some of their activity may be missing.");
+    assert.equal(healthy.action.href, "/collection-status?setting=issues");
+    assert.equal(model.page({ ...active, historyCoverage: { eligible: 10, unavailable: 2, limited: 0, groups: { missing: 2 } } }).guidance,
+        "Of your 10 saved chats, 2 have no history file WIRE can find, so some of their activity may be missing.");
+    const clean = model.page({ ...active, historyCoverage: { eligible: 10, unavailable: 0, limited: 0 } });
+    assert.deepEqual([clean.guidance, clean.action], ["Every saved chat was read in full.", undefined]);
+    assert.equal(model.page({ ...active, config: { approved: true, enabled: false } }).label, "Collecting only when you choose Refresh");
     const unreadable = model.page({ ...active, historyCoverage: { eligible: 10, unavailable: 10 } });
     assert.equal(unreadable.label, "Chat history couldn't be read");
     assert.equal(unreadable.severity, "error");

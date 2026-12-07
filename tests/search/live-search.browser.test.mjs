@@ -427,7 +427,7 @@ test("two visible panels clear on revocation, artifact deletion and source repla
         await expect(current.locator("#wireSearchStatus")).toHaveText("Your saved activity changed after this search. Choose Retry search for current results.");
         await find(current, "lab results", "reply");
         await expect(current.locator("#wireSearchResults button")).toHaveCount(0);
-        await expect(current.locator("#wireSearchStatus")).toHaveText("No matches in the items WIRE could search. Saved replies are unavailable for Search.");
+        await expect(current.locator("#wireSearchStatus")).toHaveText("No matches in the items WIRE could search. Copilot's replies aren't searched because Save Copilot replies locally was turned off in Settings.");
         await find(current, "physician", "report");
         await expect(current.locator("#wireSearchResults button")).toHaveCount(1);
     }
