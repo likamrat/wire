@@ -568,13 +568,27 @@ test("the completion check keeps the answer whole without visible refusals, and 
         groups: [{ tool: "workiq-retrieve", codes: ["InternalError"], kind: "service", when: "Dec 3", count: 1, evidenceUrl: "http://127.0.0.1:4000/request?record=x",
             message: "The retrieval request could not be completed. Contact support if the problem persists." }] });
     assert.deepEqual(single.mustContain, ["The retrieval request could not be", "http://127.0.0.1:4000/request?record=x"], "the recorded message and link must stay");
+    assert.doesNotMatch(single.answerBlock, /<[^>]+>/, "a one-request failure answer is filled, ready to post as the reply");
+    assert.match(single.answerBlock, /What you can do:\*?\*? ?Retry once; if it fails again, contact support/);
+    assert.match(single.answerBlock, /\[Open in WIRE\]\(http:\/\/127\.0\.0\.1:4000\/request\?record=x\) WIRE doesn't record why the service failed, so the card is the evidence to share\.$/m,
+        "what the record leaves open sits with its next step, never as a separate line");
+    assert.doesNotMatch(single.answerBlock, /What WIRE can't tell/);
+    assert.doesNotMatch(JSON.stringify(single), /Graph traffic/);
+    // Trend words come from the period's two halves, never from sparse daily counts by eye.
+    const day = (date, count, eligible) => ({ date, values: [{ count, eligible }] });
+    const trend = guide("wire_trends", { days: 30, measures: ["problems"] }, { period: { from: "2026-11-07", to: "2026-12-06", timeZone: "UTC" },
+        measures: { problems: { overall: [{ count: 11, eligible: 47 }], daily: [day("2026-11-09", 3, 3), day("2026-11-10", 3, 5), day("2026-11-12", 0, 6), day("2026-11-25", 1, 8), day("2026-12-01", 2, 4), day("2026-12-03", 1, 6)] } } });
+    assert.match(trend.present, /Nov 7 to Nov 21 42.9% \(6 of 14 interactions\) had a problem; Nov 22 to Dec 6 22.2% \(4 of 18 interactions\) had a problem; 20.7 percentage points lower \(better\)/);
+    const sparse = guide("wire_trends", { days: 7, measures: ["problems"] }, { period: { from: "2026-11-30", to: "2026-12-06", timeZone: "UTC" },
+        measures: { problems: { overall: [], daily: [day("2026-12-01", 2, 4)] } } });
+    assert.match(sparse.present, /don't call the trend better or worse/);
     guard.userMessage();
     guard.toolResult(JSON.stringify(single));
     guard.assistantMessage("The Dec 3 request failed because the retrieval service hit an internal error. Retry it later.");
     const terse = complete("One workiq-retrieve call failed on Dec 3 with a service error; retry it, then report it with its card.");
     assert.equal(terse?.permissionDecision, undefined, "no refusal for a missing message or link");
     assert.equal(terse?.modifiedArgs?.summary, "One workiq-retrieve call failed on Dec 3 with a service error; retry it, then report it with its card.\n\n**workiq-retrieve, Dec 3**\n"
-        + "- Recorded: \"The retrieval request could not be completed. Contact support if the problem persists.\"\n- [Open in WIRE](http://127.0.0.1:4000/request?record=x)");
+        + "- Recorded: \"The retrieval request could not be completed. Contact support if the problem persists.\"\n- What you can do: Retry once; if it fails again, contact support with the card's link, as the message says. [Open in WIRE](http://127.0.0.1:4000/request?record=x) WIRE doesn't record why the service failed, so the card is the evidence to share.");
     guard.assistantMessage(single.answerBlock.replace(/<[^>]+>/g, "filled"));
     assert.equal(complete("One workiq-retrieve call failed with a service error on Dec 3."), undefined, "a reply with the recorded message and link completes as written");
     // Search: a reply without the list gets the list in its summary, with no refusal.
@@ -853,6 +867,10 @@ test("WIRE agent token answers give the period's input and output, grouped total
         assert.equal(said.say.phrases["gpt-x"], "81.8% (9,000 of 11,000 tokens)");
         assert.match(said.chart, /Bar Chart with horizontal bars.*"Tokens"/s);
         assert.match(said.present, /not tokens Work IQ itself used.*Mention prices only when the user asked about cost/s);
+        const plain = guide("wire_trends", { days: 14, measures: ["usage"] }, { ...result, usageBy: undefined });
+        assert.match(plain.answerBlock, /^\*\*11,000 tokens\*\*.*\n\n- \*\*Input:\*\* 90.5% \(9,950 of 11,000 tokens\): 8,900 read from cache, 900 written to cache and 150 fresh\..*\n- \*\*Output:\*\* 9.5%.*\n- \*\*Counted:\*\* 66.7% \(2 of 3 interactions\).*\n- \*\*Largest:\*\* 10,000 tokens/s,
+            "a token answer is filled, with the input split and the largest interaction");
+        assert.equal(plain.reply.startsWith("Required: post the whole answer as your next message"), true, "results that hand over an answer say first that the reply carries it");
         assert.doesNotMatch(JSON.stringify(result.tokens), /price/i, "a token result never volunteers a price line");
         const sizes = (await wire.evidence.trends({ days: 14, measures: ["prompt-size"] })).promptSizes;
         assert.deepEqual(sizes.largest.map(item => [item.characters, item.hadFailedCall]), [[4000, true], [300, false], [120, true]]);

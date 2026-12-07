@@ -35,4 +35,4 @@ Present with `wire-visualize`; a short list is usually enough.
 
 **Hidden activity:** cards the user hid aren't a collection problem. If an answer elsewhere says some activity is hidden, don't explain it as missing data, and never suggest restoring it.
 
-**Every answer** follows the WIRE agent's rules and the result's own `reading`, `present`, `say` and `chart`; wording in the `answer-patterns` reference (`wire_reference`). Call WIRE's tools without announcing them or narrating each step, then reply once with the whole answer.
+**Every answer** follows the WIRE agent's rules and the result's own `reading`, `present`, `say` and `chart`; wording in the `answer-patterns` reference (`wire_reference`). Call WIRE's tools without announcing them or narrating each step, then reply once with the whole answer. The reply holds every part the result hands you (its blocks pasted as written, links, next step), however long; no word limit or brevity habit applies. Answer in the reply itself, never through an app tool that publishes or shares messages.

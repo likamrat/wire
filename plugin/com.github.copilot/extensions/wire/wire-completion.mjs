@@ -7,7 +7,7 @@
 const DRAWN = /```chart\b|^\s*\|[\s:|-]*-{3}/m;
 const LINK = /\[[^\]]+\]\((https?:[^)\s]+)\)/g;
 // A summary that only points at the reply says nothing of its own.
-const POINTER = /\babove\b|\b(see|in) (the|my) (reply|answer)\b/i;
+const POINTER = /\babove\b|\b(see|in) (the|my) (reply|answer)\b|\b(provided|given|shown|listed|included) in (the )?chat\b/i;
 const LIMIT = 1;
 const title = block => { try { return JSON.parse(String(block).replace(/^```chart\n|\n```$/g, "")).chart_spec?.title ?? null; } catch { return null; } };
 // The reply's first sentence of substance: not its reading line, a heading, a table, a quote or a fenced block.
@@ -63,7 +63,8 @@ export function createCompletionGuard({ limit = LIMIT } = {}) {
                 hint = { title: title(result?.chartBlock) ?? hint.title, reading: result?.reading?.interpretation ?? hint.reading };
                 // Only a chart the result requires is enforced; an optional one (collection status, one failed request) never is.
                 const required = result?.chartRequired ?? Boolean(result?.chart && /^Required/.test(result.chart));
-                if (result?.mustContain?.length) (asked ??= { chart: false, suggestions: result.suggestions ?? [], reading: result.reading?.interpretation ?? null }).answer = { block: result.answerBlock ?? null, must: result.mustContain };
+                // The first result with parts to keep answers the question; a later side lookup (collection status, say) adds none.
+                if (result?.mustContain?.length && !asked?.answer) (asked ??= { chart: false, suggestions: result.suggestions ?? [], reading: result.reading?.interpretation ?? null }).answer = { block: result.answerBlock ?? null, must: result.mustContain };
                 if (required || result?.listBlock) {
                     asked = { ...(asked?.answer && { answer: asked.answer }), chart: required, block: result.chartBlock ?? null, share: result.shareBlock ?? null,
                         list: result.listBlock ?? null, listMark: result.listMark ?? null, reading: result.reading?.interpretation ?? null, suggestions: result.suggestions ?? [] };

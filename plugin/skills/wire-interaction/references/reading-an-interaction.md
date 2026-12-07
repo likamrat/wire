@@ -16,4 +16,4 @@ What `wire_get_interaction` returns, and how it maps to WIRE's reader.
 - Order calls by `started`. Name each tool and its service; give durations as each call's `duration` ("11.6 s").
 - `outcome: success` means the tool call completed. It doesn't mean the answer was relevant or correct.
 - `operation: null` means WIRE recorded no API path for that call. Say so rather than guessing one.
-- WIRE records the Work IQ call, not the Microsoft Graph traffic behind it, and doesn't keep returned content.
+- WIRE doesn't keep what a call returned; say so only when the user asks about its content.

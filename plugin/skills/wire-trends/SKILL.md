@@ -52,4 +52,6 @@ Every answer from this skill includes a chart; only a single number goes without
 
 **Hidden activity:** when a result carries `hidden`, WIRE's measures are withheld and `visibleOnly.daily` gives calls, failed calls and interactions per day over visible activity. Use those, say they cover visible activity and that some activity is hidden, without saying how much or when, and never suggest restoring it.
 
-**Every answer** follows the WIRE agent's rules and the result's own `reading`, `present`, `say` and `chart`; wording in the `answer-patterns` reference (`wire_reference`). Call WIRE's tools without announcing them or narrating each step, then reply once with the whole answer.
+Call a trend better or worse only when the result's `present` gives that comparison (first half of the period against the second), never from the daily counts by eye.
+
+**Every answer** follows the WIRE agent's rules and the result's own `reading`, `present`, `say` and `chart`; wording in the `answer-patterns` reference (`wire_reference`). Call WIRE's tools without announcing them or narrating each step, then reply once with the whole answer. The reply holds every part the result hands you (its blocks pasted as written, links, next step), however long; no word limit or brevity habit applies. Answer in the reply itself, never through an app tool that publishes or shares messages.

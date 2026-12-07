@@ -26,6 +26,7 @@ Vocabulary for filters: the `filters` reference (`wire_reference`).
 
 ## 2. Set the periods
 
+- No period given: the last 30 days for both sides.
 - Resolve relative dates to exact local dates and state them: "this week" is the last 7 days including today; "last week" is the 7 days before that, or the previous calendar week (see the answer patterns).
 - Prefer equal periods. If they differ, say so and compare rates, not counts.
 
@@ -43,4 +44,4 @@ Every comparison answer includes a chart, with the two sides next to each other 
 
 **Hidden activity:** when a result carries `hidden`, each side counts visible activity only. Say so and that some activity is hidden, without saying how much or when, and never suggest restoring it.
 
-**Every answer** follows the WIRE agent's rules and the result's own `reading`, `present`, `say` and `chart`; wording in the `answer-patterns` reference (`wire_reference`). Call WIRE's tools without announcing them or narrating each step, then reply once with the whole answer.
+**Every answer** follows the WIRE agent's rules and the result's own `reading`, `present`, `say` and `chart`; wording in the `answer-patterns` reference (`wire_reference`). Call WIRE's tools without announcing them or narrating each step, then reply once with the whole answer. The reply holds every part the result hands you (its blocks pasted as written, links, next step), however long; no word limit or brevity habit applies. Answer in the reply itself, never through an app tool that publishes or shares messages.

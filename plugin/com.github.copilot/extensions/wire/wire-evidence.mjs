@@ -347,7 +347,7 @@ function kindsOf(groups, data, origin, full = 10) {
     // month), so the answer can list them instead of an unnamed "Other"; past that, a group keeps its tool, kind, count and dates.
     const short = text => typeof text === "string" && text.length > 80 ? `${text.slice(0, 77).replace(/\s+\S*$/, "")}…` : text;
     const brief = named.slice(full).map(({ tool, operation, kind, count, when }) => ({ tool, ...(operation && { operation }), ...(kind && { kind }), count, ...(when && { when }) }));
-    let room = 1200;
+    let room = 1100;
     named.slice(full).forEach(({ message, summary, codes, evidenceUrl: link }, index) => {
         const more = { recorded: short(message ?? summary ?? (codes?.length ? `code ${codes.join(", ")}; no message recorded` : "no message recorded")), ...(link && { evidenceUrl: link }) };
         const cost = JSON.stringify(more).length;
@@ -662,7 +662,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 capturedAt: scenario.capturedAt ?? null,
                 sourceHost: scenario.sourceHost ?? null,
                 evidenceLayer: scenario.evidenceLayer ?? null,
-                ...(scenario.coverageNote && { limit: "WIRE recorded the Work IQ calls, not the Microsoft 365 traffic behind them, and doesn't keep what they returned." }),
+                ...(scenario.coverageNote && { limit: "WIRE doesn't keep what these calls returned." }),
                 promptAvailable: Boolean(scenario.userPrompt?.text),
                 failureFacts: visibleFacts(scenario.failureFacts, anyHidden()),
                 calls: own,
@@ -831,7 +831,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                             ? { overall, daily: null, dailyOmitted: "Too many daily entries to list for this period. Give the overall values, or ask for a shorter period." }
                             : { overall, daily }];
                     })),
-                    note: "Each day lists only entries that occurred; a day missing from daily had 0.",
+                    note: "Each day lists only entries that occurred; a day missing from daily had no activity, so charts leave it out.",
                     ...(usageBy && chosen.includes("usage") && { usageBy }),
                     ...(chosen.includes("usage") && tokensOf(value.totals?.usagePopulation, members, session.origin, session.context) && { tokens: tokensOf(value.totals?.usagePopulation, members, session.origin, session.context) }),
                     ...(chosen.includes("prompt-size") && promptSizesOf(members, periodCalls, session.origin, session.context) && { promptSizes: promptSizesOf(members, periodCalls, session.origin, session.context) }),

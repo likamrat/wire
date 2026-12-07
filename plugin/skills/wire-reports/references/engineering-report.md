@@ -4,7 +4,7 @@ A report the agent writes in the conversation, structured so another agent or a 
 
 ## Shape
 
-1. A title line and two or three sentences: what was examined, the period, the time zone by name and ID (WIRE's name for it, then its ID in parentheses).
+1. A title line and two or three sentences: what was examined, the period, the time zone by WIRE's name for it (its ID goes only in the JSON).
 2. One short Markdown section per finding, for people.
 3. One fenced block with the language `json` holding the findings in the schema below, for agents: one entry per finding, each with its tool, recorded error word for word, counts and `suggestedAction.type`. It's the last thing in the report, and it's valid JSON.
 
@@ -35,7 +35,7 @@ Write the report as ordinary Markdown in your reply, not inside another code blo
       "suggestedAction": { "type": "bug | eval | docs | none", "summary": "One line on what the action should achieve." }
     }
   ],
-  "limits": [ "WIRE records the Work IQ call, not the Microsoft Graph traffic behind it." ]
+  "limits": [ "<what these records leave open about the findings, such as why the service failed>" ]
 }
 ```
 
@@ -48,4 +48,5 @@ Write the report as ordinary Markdown in your reply, not inside another code blo
 - **suggestedAction.type**: `bug` for a Work IQ or connector defect, `eval` for a case Work IQ should be tested on, `docs` for a behaviour users need explained, `none` when nothing should change.
 - **Prompt text** goes in only if the user agrees. Ask first, then read it with `wire_get_prompt_text` (Copilot asks permission too), and include only the part that matters, in a `prompt` field on that finding.
 - **Hidden activity** is never included. When a result carried `hidden`, set `source.basis` to "visible activity only" and add a limit saying some activity was hidden. Never describe it or say how much.
+- Keep it tight: a finding's section is its facts, meaning and action in a few lines. Limits go once, in `limits` and one closing line, never a hedge in every section.
 - One report per request. Don't call more WIRE tools than the findings need.

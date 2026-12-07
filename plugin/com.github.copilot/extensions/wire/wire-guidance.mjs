@@ -29,19 +29,59 @@ const READING = "Required: the answer's first line states this reading. If you c
     + "or \"errors\" as failed calls or interactions with a problem), that line names your choice, and one plain sentence names the other reading(s), not only as follow-up prompts. End the answer with the alternatives and suggestions as prompts the user can paste.";
 const DIAGNOSIS = "Required, when explaining why something failed: what WIRE recorded (tool, when, the error word for word); what it likely means, labelled as your reading "
     + "and only as far as the recorded error and WIRE's counts support it (never a cause WIRE didn't record, such as \"temporary\", \"an outage\" or \"your prompt\"; when the evidence doesn't say why, say so); "
-    + "what the user can do next, never left out: one concrete step for every failure or failure group, even when the cause is unknown (follow the recorded message's advice, retry, open the card in WIRE, or report it with its evidence link); and what the evidence can't tell.";
+    + "later calls only as `laterInChat` states them, and recurrence only from its numbers (never \"a one-off\" by impression); what the user can do next, never left out: one concrete step for every failure or failure group, even when the cause is unknown (follow the recorded message's advice, retry, open the card in WIRE, or report it with its evidence link); and, in that step's line, what the record can't tell (such as why the service failed), never as its own heading or a generic line.";
 const TOKENS = "Required: give token figures from `tokens` and prompt sizes from `promptSizes`, with numbers written in full (\"126,408,285 tokens\"), and shares from say.phrases. "
-    + "Say once, plainly, that an interaction's tokens are its whole model usage, not tokens Work IQ itself used, and how many interactions had no token count. "
+    + "Say once, plainly, that an interaction's tokens are its whole model usage, not tokens Work IQ itself used, with the \"tokens counted\" phrase. "
+    + "For input or output, give tokens.inputParts (read from cache, written to cache, fresh) and say plainly that most input is the conversation re-read from cache on each model request. "
     + "With usageBy tool, say each tool's figure is the whole interactions that used it, so tools overlap and don't add up to the total. "
-    + "For largest items, give each one's time, author as given (\"author not recorded\" stays that) and evidence link. "
-    + "Whether bigger prompts fail more often comes from promptSizes.bySize, in its say.phrases, with its own caution: never a yes or no from medians alone, and never a cause. "
+    + "Name the largest interaction or prompt with its time and evidence link, even when not asked. For largest items, give each one's time, author as given (\"author not recorded\" stays that) and evidence link. "
+    + "Give the median size per author from say.phrases. Whether bigger prompts fail more often comes from promptSizes.bySize, in its say.phrases, with its own caution: never a yes or no from medians alone, and never a cause; a caution about few interactions names how many. "
     + "Mention prices only when the user asked about cost: then say WIRE keeps token counts, not prices, and offer the token totals.";
-const COMPARISON = "Required: give each side's success rate and the change in percentage points (say.phrases.change) in the bullets and the chart title. "
+const COMPARISON = "Required: give each side's success rate and the change in percentage points (say.phrases.change) in the bullets and the chart title. Give the counts; don't call a sample small, unstable or unreliable unless the user asks. "
     + "Say what differs between the sides, not why: WIRE doesn't measure causes, so never attribute the gap to tools, prompts, authors or anything else; "
     + "say plainly that the comparison shows the difference but not its cause. End with the result's suggestions as prompts the user can paste.";
 const MODELS = "Required: open with the limit in one line: WIRE records which model answered each interaction, but it can't compare how models did (no success rate or quality per model). "
     + "Only then give these numbers, labelled as usage (how often each model answered), not performance: no ranking words such as \"best\", \"led\" or \"did most\", "
     + "and a chart title and subtitle that say \"usage\" or \"interactions answered\".";
+
+// Whether problems went up or down: the period's first half against its second, from WIRE's daily counts. Trend words come
+// only from this, and only when each half has enough interactions to say anything.
+// The token answer to post: the period total, the input and output split with where input came from, how much of the period
+// had a token count, and the largest interaction with its link.
+function tokenAnswer(result) {
+    const tokens = result.tokens, n = value => value.toLocaleString("en-US");
+    if (!tokens?.total) return null;
+    const share = (part, whole) => `${tenth(part / whole * 100)}%`;
+    const top = tokens.largest?.[0];
+    const lines = [`**${n(tokens.total)} tokens**, ${range(result.period)}, ${timeZoneName(result.period.timeZone)}, across interactions that called Work IQ. That's each interaction's whole model usage, not tokens Work IQ itself used.`, "",
+        ...(Number.isSafeInteger(tokens.output) ? [
+            `- **Input:** ${share(tokens.input, tokens.total)} (${n(tokens.input)} of ${n(tokens.total)} tokens): ${n(tokens.inputParts.cacheRead)} read from cache, ${n(tokens.inputParts.cacheWrite)} written to cache and ${n(tokens.inputParts.fresh)} fresh. Most input is the conversation re-read from cache on each model request.`,
+            `- **Output:** ${share(tokens.output, tokens.total)} (${n(tokens.output)} of ${n(tokens.total)} tokens).`] : []),
+        `- **Counted:** ${share(tokens.withTokens, tokens.interactions)} (${tokens.withTokens} of ${tokens.interactions} interactions) had a token count.`,
+        ...(top ? [`- **Largest:** ${n(top.tokens)} tokens, ${top.recorded} [Open in WIRE](${top.evidenceUrl})`] : [])];
+    return { answerBlock: lines.join("\n"), mustContain: [n(tokens.total), ...(top?.evidenceUrl ? [top.evidenceUrl] : [])],
+        answer: "Required: your reply starts with answerBlock as written, then the chart; add only what the user asked beyond it." };
+}
+
+function trendOf(result) {
+    const period = result.period;
+    const days = result.visibleOnly?.daily?.map(day => ({ date: day.date, count: day.interactionsWithProblems, eligible: day.interactions }))
+        ?? result.measures?.problems?.daily?.map(day => ({ date: day.date, count: day.values?.[0]?.count ?? 0, eligible: day.values?.[0]?.eligible ?? 0 }));
+    const n = span(period);
+    if (!days || !n || n < 6) return null;
+    const cut = shift(period.from, Math.floor(n / 2));
+    const half = (from, to) => { const list = days.filter(day => day.date >= from && day.date <= to);
+        const count = list.reduce((s, day) => s + day.count, 0), eligible = list.reduce((s, day) => s + day.eligible, 0);
+        return { from, to, count, eligible, percent: eligible ? Math.round(count / eligible * 1000) / 10 : null }; };
+    const [a, b] = [half(period.from, shift(cut, -1)), half(cut, period.to)];
+    const phrase = side => `${range(side)} ${side.percent}% (${side.count} of ${side.eligible} interactions) had a problem`;
+    if (a.eligible < 10 || b.eligible < 10) return `Required: don't call the trend better or worse; each half of the period had too few interactions to tell (${a.eligible} and ${b.eligible}). Describe the days as the counts show them.`;
+    const points = Math.round((b.percent - a.percent) * 10) / 10;
+    return `Required: say whether it got better or worse only from this comparison of the period's two halves, never from your impression of the daily counts: ${phrase(a)}; ${phrase(b)}; `
+        + (points === 0 ? "no change." : `${Math.abs(points)} percentage points ${points < 0 ? "lower (better)" : "higher (worse)"}.`) + " Say it's a difference between the halves, not why.";
+}
+
+const REPLY_FIRST = "Required: post the whole answer as your next message, each block below pasted as written; a completion summary is one line, never the answer.";
 
 const guides = {
     wire_find_failures(input, result) {
@@ -104,14 +144,20 @@ const guides = {
             usage: result.usageBy === "tool" ? "tokens of interactions of 30,000 tokens or more, by the Work IQ tools they used (tools overlap)" : `tokens used by interactions that called Work IQ${result.usageBy ? `, by ${result.usageBy === "author" ? "prompt author" : result.usageBy}` : ""}` };
         const chosen = Object.keys(result.measures ?? {});
         const partial = Object.values(result.measures ?? {}).some(measure => measure.daily?.at(-1)?.complete === false);
+        const direction = trendOf(result);
+        const tokens = chosen.includes("usage") && !result.usageBy ? tokenAnswer(result) : null;
         return {
+            ...(tokens ?? {}),
             ...(chosen.includes("models") && { present: MODELS }),
             ...(!chosen.includes("models") && (result.tokens || result.promptSizes) && { present: TOKENS }),
+            ...(!chosen.includes("models") && !result.tokens && !result.promptSizes && direction && { present: direction }),
             reading: { interpretation: `${chosen.length ? chosen.map(measure => units[measure] ? `${measure}: ${units[measure]}` : measure).join("; ") : "Calls, failed calls and interactions per day"}, ${range(period)}, ${timeZoneName(period.timeZone)}.${partial ? " The last day isn't complete yet." : ""}`,
                 alternatives: chosen.includes("problems") ? [{ reading: "failed calls rather than interactions", prompt: `What failed in Work IQ ${when(period.from, period.to)}?` }] : [] },
+            // Next prompts that follow from this question only.
             suggestions: take([
-                worst?.count > 0 && `What failed in Work IQ on ${label(worst.date)}?`,
-                `Which Work IQ tools did I use most ${when(period.from, period.to)}, and how well did each work?`,
+                chosen.includes("problems") && worst?.count > 0 && `What failed in Work IQ on ${label(worst.date)}?`,
+                chosen.includes("usage") && !result.usageBy && `Which models used the most tokens in my Work IQ requests ${when(period.from, period.to)}?`,
+                chosen.includes("prompt-size") && `What were my largest prompts ${when(period.from, period.to)}?`,
             ]),
         };
     },
@@ -180,7 +226,7 @@ const guides = {
             reading: { interpretation: verdict, alternatives: [] },
             present: "Required: answer the question first with the verdict; give times as the result's `times`, in WIRE's time zone as WIRE's screens name it, never UTC or ISO timestamps. "
                 + "Say what went wrong in plain words; leave error codes, stage names and field names out unless the user asks for them. One line about unread chats with the Collection status link is the only caveat.",
-            suggestions: take([DAY.test(last ?? "") && `Which Work IQ tools did I use most from ${label(shift(last, -6))} to ${label(last)}, and how well did each work?`]),
+            suggestions: [],
         };
     },
 
@@ -342,9 +388,9 @@ const charts = {
             + valueLabels(grouped.length) + readable(result, { category: { model: "Model", author: "Prompt author", tool: "Tool" }[result.usageBy], measure: "Tokens" });
         const daily = result.visibleOnly?.daily ?? Object.values(result.measures ?? {}).find(measure => measure.daily?.length)?.daily;
         if (!daily?.length) return null;
-        return `${REQUIRED} Line Chart: x = date, oldest on the left; y = the measure's count from zero, in its own unit (problems counts interactions, rhythm counts calls; usage plots each day's \`total\` tokens, prompt-size each author's \`characters.median\`); `
+        return `${REQUIRED} Line Chart: x = date, oldest on the left; y = the measure's count from zero, in its own unit (problems counts interactions, rhythm counts calls; usage plots each day's \`total\` tokens, prompt-size each author's \`characters.median\`); the title states what the plotted values show, and a figure the chart doesn't plot (such as the input share of tokens) goes in the text, never the title; `
             + "color = the value's label when a measure has several (for example one line per model). Plot each measure in its own unit, one chart per unit. "
-            + "Mark a day whose complete is false as incomplete in the subtitle; days missing from daily had 0. " + readable(result, { category: "Date", measure: "Interactions or Work IQ tool calls, as the measure counts" });
+            + "Mark a day whose complete is false as incomplete in the subtitle. Plot only the days listed in daily, never a missing day as 0 (it had no activity, or no count); the subtitle says days without activity are left out. " + readable(result, { category: "Date", measure: "Interactions or Work IQ tool calls, as the measure counts" });
     },
     wire_compare_periods(input, result) {
         if (!result.baseline?.totals || !result.later?.totals) return null;
@@ -472,20 +518,33 @@ const VARIANTS = {
     wire_compare: () => " For how long calls take, draw instead a Grouped Bar Chart of each side's median and p95 in seconds, in chart-format's shape, and write times as each side's `durations`.",
 };
 
-// A failure answer to paste and fill: the reading, each failure's recorded error word for word with WIRE's meaning, a next
-// step and its evidence link, what WIRE can't tell, and the prompts. `mustContain` lists what the reply has to keep.
+// By WIRE's failure kind: one concrete next step, and what this failure's record can't tell (never a generic line about
+// what WIRE doesn't record in general). A message that gives its own advice is followed instead.
+const KIND_STEPS = {
+    delivery: ["Retry the request; if it keeps failing, reconnect the Work IQ connection.", "why the Work IQ connector's address refused the call"],
+    service: ["Retry the request; if it fails again, report it with the card's link.", "why the service failed"],
+    timeout: ["Retry later, or split the request into smaller questions.", "why Work IQ was slow, or whether the work finished anyway"],
+    access: ["Check that you can open the item yourself; if you should have access, report it with the card's link.", "which permission was missing"],
+    "sign-in": ["Sign in to the Work IQ connection again, then retry.", "why the sign-in expired"],
+    invalid: ["Report it with the card's link: the service didn't accept the request Work IQ sent.", "which part of the request the service rejected"],
+};
+const stepFor = (kind, recorded) => /contact support/i.test(recorded ?? "") ? "Retry once; if it fails again, contact support with the card's link, as the message says."
+    : KIND_STEPS[kind]?.[0] ?? "Open the card in WIRE and retry; if it keeps failing, report it with the card's link.";
+const cantTell = kinds => [...new Set(kinds.map(kind => KIND_STEPS[kind]?.[1] ?? "why it failed"))].join("; ");
+
+// A failure answer to post as written: the reading, each failure's recorded error word for word with WIRE's meaning, a next
+// step and its evidence link, what this record can't tell, and the prompts. `mustContain` lists what the reply has to keep.
 function failureAnswer(result, reading, suggestions) {
     const failures = (result.groups ?? []).slice(0, 4).map(group => ({ head: `${group.tool}${group.operation ? ` ${group.operation}` : ""}${group.when ? `, ${group.when}` : ""}${group.count > 1 ? ` (${group.count} calls)` : ""}`,
-        recorded: group.message ?? group.summary ?? group.recorded ?? null, meaning: result.kinds?.[group.kind] ?? null, link: group.evidenceUrl ?? null }))
+        recorded: group.message ?? group.summary ?? group.recorded ?? null, meaning: result.kinds?.[group.kind] ?? null, kind: group.kind ?? null, link: group.evidenceUrl ?? null }))
         .concat((result.failureFacts?.failures ?? []).slice(0, 4).map(entry => ({ head: `${entry.tool}${entry.operation ? ` ${entry.operation}` : ""}`,
-            recorded: entry.message ?? (entry.codes?.length ? `code ${entry.codes.join(", ")}; no message recorded` : null), meaning: entry.limit ?? null, link: result.evidenceUrl ?? null })));
+            recorded: entry.message ?? (entry.codes?.length ? `code ${entry.codes.join(", ")}; no message recorded` : null), meaning: entry.limit ?? null, kind: entry.kind ?? null, link: result.evidenceUrl ?? null })));
     if (!failures.length) return null;
     const block = [reading ? `${reading}` : "<how you read the question>", "",
         ...failures.flatMap(item => [`**${item.head}**`, item.recorded ? `- Recorded: "${item.recorded}"` : "- Recorded: no message recorded",
-            item.meaning ? `- What WIRE says it means: ${item.meaning}` : "- What it likely means: <your reading, only as far as the record goes>",
-            `- What you can do: <one concrete step>${item.link ? ` · [Open in WIRE](${item.link})` : ""}`, ""]),
-        "**What WIRE can't tell:** <from each failure's meaning: what the record doesn't show>",
-        ...(suggestions.length ? ["", "**You could ask next:**", ...suggestions.map(prompt => `- "${prompt}"`)] : [])].join("\n");
+            ...(item.meaning ? [`- What WIRE says it means: ${item.meaning}`] : []),
+            `- What you can do: ${stepFor(item.kind, item.recorded)}${item.link ? ` [Open in WIRE](${item.link})` : ""} WIRE doesn't record ${cantTell([item.kind])}, so the card is the evidence to share.`, ""]),
+        ...(suggestions.length ? ["**You could ask next:**", ...suggestions.map(prompt => `- "${prompt}"`)] : [])].join("\n").trim();
     const snippet = text => text.length <= 40 ? text : text.slice(0, 40).replace(/\s+\S*$/, "");
     const mustContain = failures.slice(0, 2).flatMap(item => [item.recorded && item.recorded !== "no message recorded" ? snippet(item.recorded) : null, item.link]).filter(Boolean);
     // A few failures get the whole skeleton; a long list already has its chart and groups, so only the parts to keep.
@@ -507,11 +566,12 @@ export function guide(tool, input, result) {
         ? failureAnswer({ ...result, ...(groups && { groups }) }, extra.reading?.interpretation, suggestions) : null;
     const shown = chartBlock ? PASTE + (VARIANTS[tool]?.({ ...result, shareBlock }) ?? "") : chart;
     const chartRequired = Boolean(shown) && !CHART_OPTIONAL.has(tool);
-    return { responseType, ...result, ...(groups && { groups }), ...(extra.reading && { reading: { ...extra.reading, rule: READING } }), ...(suggestions.length && { suggestions }), ...(extra.present && { present: extra.present }), ...(extra.listBlock && { listBlock: extra.listBlock, listMark: extra.listMark }),
+    const handsOver = Boolean(chartBlock || extra.listBlock || extra.answerBlock || failed?.answerBlock);
+    return { ...(handsOver && { reply: REPLY_FIRST }), responseType, ...result, ...(groups && { groups }), ...(extra.reading && { reading: { ...extra.reading, rule: READING } }), ...(suggestions.length && { suggestions }), ...(extra.present && { present: extra.present }), ...(extra.listBlock && { listBlock: extra.listBlock, listMark: extra.listMark }),
         ...(say && { say }), ...(shown && { chart: shown, chartRequired }), ...(chartBlock && { chartBlock }), ...(shareBlock && { shareBlock }),
         ...(extra.answerBlock && { answerBlock: extra.answerBlock, mustContain: extra.mustContain, answer: extra.answer }),
         ...(failed && { ...(failed.answerBlock && { answerBlock: failed.answerBlock }), mustContain: failed.mustContain,
-            answer: "Required when explaining failures: " + (failed.answerBlock ? "write your reply from answerBlock, filling each <…> and keeping every " : "for each failure group, keep its ") + "recorded message word for word and its link." }) };
+            answer: "Required when explaining failures: " + (failed.answerBlock ? "your reply is answerBlock as written, in the reply itself (never only in a completion summary), with every " : "for each failure group, keep its ") + "recorded message word for word and its link; add only what the user asked beyond it." }) };
 }
 
 // What a failure group's recorded error is, in words an answer or a report can quote as is: the message word for
