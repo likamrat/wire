@@ -695,7 +695,13 @@ test("the completion check never refuses: a one-line or chartless reply's summar
     assert.equal(complete("No match for that text."), undefined);
     assert.equal(guard.preToolUse({ toolName: "wire_query", toolArgs: {} }), undefined, "other tools are never held");
     // A result that hands over an answer gets hidden guidance to post it as a message first; others get none.
-    const { POST_FIRST } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
+    const { POST_FIRST, ANSWER_IN_REPLY, createCompletionGuard: freshGuard } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
+    // The user's own turn says where a WIRE answer goes, in WIRE conversations only.
+    const other = freshGuard();
+    assert.equal(other.userPrompt({ wireAgent: false }), undefined, "a chat that never used WIRE gets nothing");
+    assert.deepEqual(other.userPrompt({ wireAgent: true }), { additionalContext: ANSWER_IN_REPLY }, "the WIRE agent's chat");
+    other.toolResult(JSON.stringify({ responseType: "value" }), "wire_status");
+    assert.deepEqual(other.userPrompt(), { additionalContext: ANSWER_IN_REPLY }, "a chat that has used WIRE, with any agent");
     const after = (toolName, value) => guard.postToolUse({ toolName, toolResult: { textResultForLlm: JSON.stringify(value) } });
     guard.userMessage({ content: "Where do most failures come from?" });
     assert.equal(after("wire_reference", { name: "x", text: "y" }), undefined, "nothing to post yet");

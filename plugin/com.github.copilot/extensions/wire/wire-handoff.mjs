@@ -52,6 +52,9 @@ export function askPrompts(ask, { recorded = null } = {}) {
     };
 }
 
+// The WIRE plugin's own agent, however the app names it.
+export const isWireAgent = agent => Boolean(agent) && (/(^|:)wire$/i.test(agent.name ?? "") || (agent.displayName === "WIRE" && /wire/i.test(agent.pluginId ?? "")));
+
 export function createAgentHandoff({ session, cardTime = async () => null, waitMs = 3000 }) {
     // Labels the chat message with the card's own time; a slow or failed read never holds up the question.
     async function recordedTime(record) {
@@ -64,7 +67,7 @@ export function createAgentHandoff({ session, cardTime = async () => null, waitM
     async function selectWireAgent(current) {
         try {
             const { agents } = await current.rpc.agent.list();
-            const wire = agents.find(agent => /(^|:)wire$/i.test(agent.name) || (agent.displayName === "WIRE" && /wire/i.test(agent.pluginId ?? "")));
+            const wire = agents.find(isWireAgent);
             if (!wire) return false;
             await current.rpc.agent.select({ name: wire.name });
             return true;

@@ -7,7 +7,7 @@ import { safeView } from "./wire-views.mjs";
 import { createCurrentView } from "./wire-current-view.mjs";
 import { createWireFetch } from "./wire-transport.mjs";
 import { createLauncher, portListening } from "./wire-launcher.mjs";
-import { createAgentHandoff } from "./wire-handoff.mjs";
+import { createAgentHandoff, isWireAgent } from "./wire-handoff.mjs";
 import { createHiddenCards } from "./wire-hidden.mjs";
 import { toolResult } from "./wire-guidance.mjs";
 import { createCompletionGuard } from "./wire-completion.mjs";
@@ -49,6 +49,10 @@ const evidence = createWireEvidence({ findWire: wireForTools, fetchImpl, hiddenC
 const handoff = createAgentHandoff({ session: () => session, cardTime: async record => (await evidence.cards([record]))[0]?.recorded ?? null });
 const currentView = createCurrentView({ evidence, findWire, hiddenCards });
 const completion = createCompletionGuard();
+// Whether the WIRE agent is the one answering in this chat; an app without the call reads as no.
+const wireAgentSelected = async () => {
+    try { return isWireAgent((await session?.rpc?.agent?.getCurrent?.())?.agent); } catch { return false; }
+};
 
 const panels = createPanelServer({
     // Opening the canvas is the start action; status never retries a failed start.
@@ -107,8 +111,10 @@ function tool(definition) {
 
 session = await joinSession({
     tools: { definitions: manifest.tools.map(tool) },
-    // A completion summary never stands in for a chart the reply doesn't have (wire-completion.mjs).
-    hooks: { handlers: { onPreToolUse: input => completion.preToolUse(input), onPostToolUse: input => completion.postToolUse(input) } },
+    // A completion summary never stands in for a chart the reply doesn't have (wire-completion.mjs); in a WIRE conversation the
+    // user's turn says where the answer goes.
+    hooks: { handlers: { onPreToolUse: input => completion.preToolUse(input), onPostToolUse: input => completion.postToolUse(input),
+        onUserPromptSubmitted: async () => completion.userPrompt({ wireAgent: await wireAgentSelected() }) } },
     canvases: {
         definitions: [createCanvas({
             ...declaration,

@@ -13,6 +13,12 @@ const PROCESS = /^\s*(I\b|I'|Completed|Delivered|Answered|Provided|Searched|Fini
 // A refusal would show as a failed step, so this is the only nudge; the summary still carries the answer if it's ignored.
 export const POST_FIRST = "Your next step is an ordinary message to the user with the whole answer, starting with this result's block as written. "
     + "Don't call task_complete until that message is posted, then give task_complete one sentence: the main finding. An answer written only into task_complete isn't a reply.";
+// Hidden context on the user's own turn in a WIRE conversation (the WIRE agent selected, or WIRE already used in this chat). Some
+// models weigh guidance inside a tool result, or a refused step, as untrusted and answer a simple question in one sentence; the
+// user's turn is where they take the shape of the answer from. Generic: it names the result fields, never a question.
+export const ANSWER_IN_REPLY = "About answers from WIRE's tools in this chat: when a WIRE result hands you a ready block (answerBlock, listBlock, chartBlock or shareBlock), "
+    + "your reply message to the user contains that block as written, with its links and recorded text, plus anything else they asked; a sentence that sums the block up isn't the answer, "
+    + "however short the question. Post that message before any task_complete, which then gets one sentence: the main finding.";
 // Lookups that don't answer a question on their own.
 const SIDE = new Set(["wire_status", "wire_current_view", "wire_reference", "wire_collection_status"]);
 const RECORD = /https?:\/\/[^\s"'()<>\\]+\/request\?record=[A-Za-z0-9-]+/g;
@@ -57,8 +63,10 @@ const carrying = (text, needs) => {
 export function createCompletionGuard() {
     let asked = null, drawn = false, listed = false, looked = false, pending = false, replies = "", hint = { title: null, reading: null };
     const links = new Set();
-    let evals = null, counted = false, saved = null, askedUser = false, question = "";
+    let evals = null, counted = false, saved = null, askedUser = false, question = "", used = false;
     return {
+        // The user's turn in a WIRE conversation carries the answer's shape (ANSWER_IN_REPLY); other chats get nothing.
+        userPrompt({ wireAgent = false } = {}) { return wireAgent || used ? { additionalContext: ANSWER_IN_REPLY } : undefined; },
         // A new question starts a new turn. Autopilot's own nudge ("You have not yet marked the task as complete…") arrives as a
         // user message with no content of the user's; it continues the same question, so nothing is forgotten.
         userMessage(data) {
@@ -77,6 +85,7 @@ export function createCompletionGuard() {
         // Collection status looked up after another WIRE result in the same question only supports that answer.
         supporting(toolName) { return toolName === "wire_collection_status" && looked; },
         toolResult(text, toolName) {
+            used = true;
             if (toolName && !SIDE.has(toolName)) looked = true;
             for (const [url] of String(text ?? "").matchAll(RECORD)) links.add(url);
             try {
