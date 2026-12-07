@@ -1142,6 +1142,18 @@ ID, the reference Work IQ's errors ask you to give support. The repair adds only
 that ID (UUID only). Any other difference refuses the target, and counts must
 not change.
 
+With WIRE stopped, `scripts/plan-request-id-restoration.mjs` finds those
+failures and writes the plan without changing the store:
+
+```text
+node scripts/plan-request-id-restoration.mjs --data-dir "<absolute store>" --work "<absolute empty folder outside the store and checkout>" --stopped-pid <stopped WIRE PID>
+```
+
+It prints what it skipped and why, and `planSha256`, `sourceIdentity` and the
+file paths for Prepare and Apply. `"plan": null` means there's nothing left to
+restore. Managed-connector calls are left out, as the policy keeps them
+check-only.
+
 `scripts/maintain-retained-errors.mjs` uses this policy through the existing
 maintenance protocol. `inspectRetainedErrorRepair` is a read-only projection
 check, not Prepare, approval or permission to apply it.
