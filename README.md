@@ -12,8 +12,7 @@
 **Contents**
 
 - [How WIRE fits](#how-wire-fits)
-- [Getting started](#getting-started): [add the WIRE plugin](#add-the-wire-plugin),
-  [install and start WIRE](#install-and-start-wire), [connect your history](#connect-your-history)
+- [Getting started](#getting-started)
 - [Trends](#trends)
 - [Reports](#reports)
 - [Compare](#compare)

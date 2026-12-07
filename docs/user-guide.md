@@ -9,26 +9,14 @@ Windows, see [platform setup](development.md#windows-wsl-and-linux).
 **Contents**
 
 - [Pages and addresses](#pages-and-addresses)
-- [Connect local history](#connect-local-history): [Copilot CLI](#connect-a-copilot-cli)
-- [Analyze](#analyze): [charts](#read-the-charts), [prompt authors](#prompt-authors),
-  [failed calls](#failed-calls-and-returned-entries),
-  [calls without a result](#calls-without-a-result), [filters and dates](#filters-and-dates),
-  [services](#services-and-operations), [activity over time](#activity-over-time),
-  [token usage](#token-usage), [Guide](#analyze-guide), [homepage layout](#homepage-layout)
-- [Inspect an interaction](#inspect-an-interaction): [calls and results](#calls-and-results),
-  [tokens](#tokens-and-returned-text), [token numbers](#how-to-read-token-numbers),
-  [prompt sender](#prompt-sender), [archived and deleted chats](#archived-and-deleted-chats),
-  [reader size](#resize-or-maximize-the-reader),
-  [hide and restore interactions](#hide-and-restore-interactions)
-- [Trends](#trends): [period and activity](#choose-the-period-and-activity),
-  [measures](#read-the-measures), [compare two measures](#compare-two-measures),
-  [what each chart measures](#what-each-chart-measures), [inspect a change](#inspect-a-change),
-  [several charts](#show-several-charts)
+- [Connect local history](#connect-local-history)
+- [Analyze](#analyze)
+- [Inspect an interaction](#inspect-an-interaction)
+- [Trends](#trends)
 - [Compare](#compare)
 - [Make a report](#make-a-report)
 - [Find saved text](#find-saved-text)
-- [Settings](#settings): [search settings](#search-settings), [update WIRE](#update-wire),
-  [themes](#themes), [defaults](#wire-defaults)
+- [Settings](#settings)
 - [Collection, privacy and account](#collection-privacy-and-account)
 - [Help, Feedback and the sidebar](#help-feedback-and-the-sidebar)
 - [Documentation](#documentation)

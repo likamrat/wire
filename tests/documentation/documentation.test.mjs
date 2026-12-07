@@ -142,6 +142,6 @@ test("guide images load only through a live panel's ticket from the same origin"
     await assert.rejects(get(page.assetBase + "docs/images/trends-overview.png"), { status: 404 }, "tickets end with the panel");
 });
 
-test("every guide's contents list uses the one bulleted format and follows its sections", () => {
+test("every guide's contents list names its top-level sections, one bullet each, in order", () => {
     execFileSync(process.execPath, ["scripts/build-doc-contents.mjs", "--check"], { cwd: new URL("../..", import.meta.url), stdio: "pipe" });
 });

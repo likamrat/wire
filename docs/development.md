@@ -6,19 +6,12 @@ on the source, checking a change and troubleshooting a local installation.
 
 **Contents**
 
-- [Run locally](#run-locally): [updating WIRE](#updating-wire), [update manually](#update-manually),
-  [interrupted managed writer](#recover-an-interrupted-managed-writer),
-  [test the updater](#test-the-updater)
-- [Windows, WSL and Linux](#windows-wsl-and-linux):
-  [second instance in WSL](#run-a-second-instance-in-wsl)
+- [Run locally](#run-locally)
+- [Windows, WSL and Linux](#windows-wsl-and-linux)
 - [Changing the local port](#changing-the-local-port)
-- [Keep development data separate](#keep-development-data-separate):
-  [preview documentation changes](#preview-documentation-changes)
-- [Check a change](#check-a-change): [focused checks](#focused-qualification-checks),
-  [journal formats](#changing-a-copilot-journal-format),
-  [browser build and React evaluation](#browser-build-and-react-evaluation)
-- [PDF and browser tools](#pdf-and-browser-tools):
-  [documentation screenshots](#capture-documentation-screenshots)
+- [Keep development data separate](#keep-development-data-separate)
+- [Check a change](#check-a-change)
+- [PDF and browser tools](#pdf-and-browser-tools)
 - [Troubleshoot a local run](#troubleshoot-a-local-run)
 - [WIRE development skills](#wire-development-skills)
 - [Find the owning code](#find-the-owning-code)

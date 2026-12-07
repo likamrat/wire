@@ -16,8 +16,7 @@ Collector changes also need the [writer-admission contract](#collector-and-write
 
 - [Authority and operation effects](#authority-and-operation-effects)
 - [Bootstrap and capabilities](#bootstrap-and-capabilities)
-- [One latest-state watch](#one-latest-state-watch):
-  [check a background return](#check-a-background-return)
+- [One latest-state watch](#one-latest-state-watch)
 - [Client publication and withdrawal](#client-publication-and-withdrawal)
 - [Local WIRE account commands](#local-wire-account-commands)
 - [Collector and writer admission](#collector-and-writer-admission)

@@ -8,21 +8,11 @@ For setup, see [Connect local history](user-guide.md#connect-local-history).
 
 - [Operations and permissions](#operations-and-permissions)
 - [Store ownership](#store-ownership)
-- [Source mapping and bounded reads](#source-mapping-and-bounded-reads):
-  [approved paths](#approved-paths), [account profile](#account-profile),
-  [native metadata reads](#native-metadata-reads), [read bounds](#schema-and-read-bounds),
-  [committed progress](#event-reading-and-committed-progress)
-- [Evidence fidelity](#evidence-fidelity): [token usage](#token-usage),
-  [services and diagnostics](#services-paths-and-diagnostics),
-  [retained-error restoration](#guarded-retained-error-restoration),
-  [prompt authorship](#prompt-authorship),
-  [reader compatibility](#prompt-origin-reader-compatibility),
-  [review older authors](#review-older-unverified-authors-as-a-group)
+- [Source mapping and bounded reads](#source-mapping-and-bounded-reads)
+- [Evidence fidelity](#evidence-fidelity)
 - [Optional replies](#optional-replies)
 - [Deletion](#deletion)
-- [Explicit recollection](#explicit-recollection): [steps](#steps),
-  [corrections to saved calls](#corrections-to-saved-calls), [large chats](#large-chats),
-  [verified records only](#verified-records-only)
+- [Explicit recollection](#explicit-recollection)
 - [Refresh and uncertain outcomes](#refresh-and-uncertain-outcomes)
 
 Collection does not rerun Work IQ requests or read remote-only chats through a

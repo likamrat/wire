@@ -13,19 +13,11 @@ and [comparison](#comparisons) requirements.
 
 - [Report facts](#report-facts)
 - [Evidence and membership](#evidence-and-membership)
-- [Service, outcome and time meaning](#service-outcome-and-time-meaning):
-  [result extensions](#result-extensions), [interpretation rules](#interpretation-rules),
-  [report presets and notes](#report-presets-and-notes)
-- [Preparation, disclosure and Save](#preparation-disclosure-and-save):
-  [frozen preparation](#frozen-preparation), [report text choices](#report-text-choices),
-  [Save authorization](#save-authorization),
-  [prepared bytes and recovery](#prepared-bytes-and-recovery)
+- [Service, outcome and time meaning](#service-outcome-and-time-meaning)
+- [Preparation, disclosure and Save](#preparation-disclosure-and-save)
 - [Bounded linked context](#bounded-linked-context)
-- [Frozen files and saved reading](#frozen-files-and-saved-reading): [usage facts](#usage-facts),
-  [formats](#formats), [branding](#report-branding), [verified Open](#verified-open),
-  [Brief](#brief)
-- [Comparisons](#comparisons): [existing saved comparisons](#existing-saved-comparisons),
-  [retained-period comparison](#report-a-retained-period-comparison)
+- [Frozen files and saved reading](#frozen-files-and-saved-reading)
+- [Comparisons](#comparisons)
 - [Saved-artifact deletion](#saved-artifact-deletion)
 - [Validation pointers](#validation-pointers)
 

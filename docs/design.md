@@ -12,12 +12,9 @@ Evidence definitions and frozen-file requirements remain in the
 **Contents**
 
 - [Find a screen's behavior](#find-a-screens-behavior)
-- [One coherent workspace](#one-coherent-workspace): [dates](#dates)
-- [Reading hierarchy](#reading-hierarchy): [problem messages](#problem-messages),
-  [interaction cards](#interaction-cards), [surfaces and color](#surfaces-and-color),
-  [icons and controls](#icons-and-controls), [brand assets](#brand-assets)
-- [Chart reading](#chart-reading): [Trends layout](#trends-layout),
-  [workspace toolbar](#workspace-toolbar), [count and share rows](#count-and-share-rows)
+- [One coherent workspace](#one-coherent-workspace)
+- [Reading hierarchy](#reading-hierarchy)
+- [Chart reading](#chart-reading)
 - [Motion, focus and text](#motion-focus-and-text)
 - [Check a screen change](#check-a-screen-change)
 

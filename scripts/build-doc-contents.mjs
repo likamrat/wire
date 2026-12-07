@@ -10,7 +10,6 @@ if (process.argv.slice(2).some(value => value !== "--check")) throw new TypeErro
 
 const files = ["README.md", "CONTRIBUTING.md", "SECURITY.md",
     ...(await readdir(new URL("docs/", root))).filter(name => name.endsWith(".md")).sort().map(name => `docs/${name}`)];
-const width = 100;
 
 // A contents block starts with a line that opens with **Contents and ends at the blank line after its links.
 function findBlock(lines) {
@@ -24,19 +23,6 @@ function findBlock(lines) {
     return { start, end };
 }
 
-function wrap(items) {
-    const out = [];
-    let line = "";
-    for (const [i, item] of items.entries()) {
-        const piece = i === 0 ? `- ${item}` : i === 1 ? `: ${item}` : `, ${item}`;
-        if (line && i > 0 && (line + piece).length > width) {
-            out.push(line + (i === 1 ? ":" : ","));
-            line = `  ${item}`;
-        } else line += piece;
-    }
-    out.push(line);
-    return out;
-}
 
 let stale = 0;
 for (const file of files) {
@@ -50,13 +36,10 @@ for (const file of files) {
     }
     const links = block ? [...lines.slice(block.start, block.end).join("\n").matchAll(/\[([^\]]+)\]\(#([^)]+)\)/g)].map(m => ({ label: m[1], id: m[2] })) : [];
     for (const link of links) if (!anchors.has(link.id)) throw new Error(`${file}: contents link #${link.id} has no heading`);
-    const ids = new Set(sections.map(section => section.id));
     const bullets = sections.map(section => {
         const at = links.findIndex(link => link.id === section.id);
-        const next = at < 0 ? at : links.findIndex((link, i) => i > at && ids.has(link.id));
-        const subs = at < 0 ? [] : links.slice(at + 1, next < 0 ? links.length : next);
         const label = at < 0 ? section.text : links[at].label;
-        return wrap([`[${label}](#${section.id})`, ...subs.map(sub => `[${sub.label}](#${sub.id})`)]).join("\n");
+        return `- [${label}](#${section.id})`;
     });
     const contents = ["**Contents**", "", ...bullets];
     let next;

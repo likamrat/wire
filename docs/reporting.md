@@ -7,17 +7,11 @@ generate evals or rate answer quality.
 
 **Contents**
 
-- [Open a report](#open-a-report): [report choices](#report-choices),
-  [dates and activity](#dates-and-activity), [named drafts](#keep-interactions-in-a-draft)
+- [Open a report](#open-a-report)
 - [Read the findings](#read-the-findings)
-- [Read and adjust](#read-and-adjust): [usage and tokens](#usage-and-tokens),
-  [notes and copies](#notes-and-copies), [report text and privacy](#report-text-and-privacy),
-  [formats and viewing](#formats-and-viewing)
-- [Save and reopen](#save-and-reopen): [open a saved report](#open-a-saved-report),
-  [what it keeps](#what-a-saved-report-keeps), [find a saved report](#find-a-saved-report)
-- [Compare](#compare): [periods](#choose-the-periods), [activity](#choose-the-activity),
-  [read the changes](#read-the-changes), [token usage](#token-usage),
-  [report on a comparison](#report-on-a-comparison)
+- [Read and adjust](#read-and-adjust)
+- [Save and reopen](#save-and-reopen)
+- [Compare](#compare)
 - [Remove a saved copy](#remove-a-saved-copy)
 
 Contributors changing report behavior should also read the
