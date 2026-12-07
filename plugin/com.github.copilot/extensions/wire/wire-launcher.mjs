@@ -6,6 +6,7 @@
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { open, readdir, readFile, stat } from "node:fs/promises";
+import net from "node:net";
 import path from "node:path";
 import { promisify } from "node:util";
 import { isWsl } from "./wire-transport.mjs";
@@ -79,6 +80,18 @@ export async function launchDetached(commandLine, { exec = run } = {}) {
     if (code !== 0) throw new Error(`Windows refused to start WIRE (code ${code}).`);
 }
 
+// True when something accepts connections on the port. A WIRE busy with another request can miss the health check while
+// still accepting connections; starting another WIRE then only fails on the taken port, so the launcher waits for it instead.
+export function portListening(port, { host = "127.0.0.1", timeoutMs = 1000 } = {}) {
+    return new Promise(resolve => {
+        const socket = net.connect({ port, host });
+        const done = value => { socket.destroy(); resolve(value); };
+        socket.setTimeout(timeoutMs, () => done(false));
+        socket.once("connect", () => done(true));
+        socket.once("error", () => done(false));
+    });
+}
+
 /**
  * Tracks one start per plugin process. stage: idle | starting | waiting | ready | failed | missing.
  * WIRE.exe itself refuses a second launcher, so concurrent sessions can't start two.
@@ -94,18 +107,20 @@ export async function wslSetUp({ exec = run } = {}) {
     }
 }
 
-export function createLauncher({ port, findWire, appData = () => localAppData(), launch = launchDetached, now = Date.now, wsl = wslSetUp,
+export function createLauncher({ port, findWire, appData = () => localAppData(), launch = launchDetached, now = Date.now, wsl = wslSetUp, listening = () => portListening(port),
     pollMs = 750, timeoutMs = 180000, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
     let current = null;
     let status = { stage: "idle" };
     const set = next => { status = { ...next, at: now() }; return status; };
 
     async function attempt() {
-        const host = await findWindowsHost({ port, appData: await appData() });
-        const inWsl = !host && await wsl();
-        if (!host && !inWsl) return set({ stage: "missing" });
+        // A WIRE already on the port, however it was started, is waited for and never started again.
+        const running = await listening();
+        const host = running ? null : await findWindowsHost({ port, appData: await appData() });
+        const inWsl = !running && !host && await wsl();
+        if (!running && !host && !inWsl) return set({ stage: "missing" });
         const started = now();
-        if (host && await hostOwned(host.home)) set({ stage: "waiting" });
+        if (running || host && await hostOwned(host.home)) set({ stage: "waiting" });
         else {
             set({ stage: "starting" });
             try { await launch(host ? `"${host.exe}"` : WSL_START); }

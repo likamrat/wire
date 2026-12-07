@@ -628,6 +628,8 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
     }
     function scenarioOf(snapshot, interactionId, record) {
         const scenario = snapshot.data.scenarios?.find(item => interactionId ? item.scenarioId === interactionId : item.interactionBookmark === record);
+        // A v1 link was tied to one WIRE run, so it stops opening once WIRE restarts or updates.
+        if (!scenario && !interactionId && /^interaction-bookmark-v1-/.test(record ?? "")) throw new WireToolError("interaction_not_found", "That link was made before WIRE last restarted or updated, so it no longer opens a card. Find the request by its date or tool.");
         if (!scenario || (!interactionId && !record)) throw new WireToolError("interaction_not_found", "WIRE has no recorded interaction with that reference in your current activity.");
         return scenario;
     }

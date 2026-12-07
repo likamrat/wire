@@ -455,7 +455,7 @@ const charts = {
 };
 
 // A complete `chart` block for the common shapes, built from WIRE's numbers with every chart rule already applied,
-// so the agent can paste it as is (and the completion check can hand it back when a reply left it out).
+// so the agent can paste it as is (and the completion summary can carry it when a reply left it out).
 const OUTCOME_ROWS = [["Succeeded", "succeeded"], ["Failed", "failed"], ["No result", "noResultRecorded"], ["Partial", "partial"], ["Transport", "transport"]];
 function outcomeRows(key, totals) {
     return OUTCOME_ROWS.filter(([name, field]) => ["Succeeded", "Failed"].includes(name) || totals?.[field] > 0)

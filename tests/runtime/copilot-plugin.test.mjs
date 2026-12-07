@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
 import { mkdir, mkdtemp, open, readdir, rm, writeFile } from "node:fs/promises";
@@ -8,7 +9,7 @@ import path from "node:path";
 import { probeWire } from "../../plugin/com.github.copilot/extensions/wire/wire-runtime.mjs";
 import { createPanelServer } from "../../plugin/com.github.copilot/extensions/wire/panel.mjs";
 import { askPrompts, createAgentHandoff, validateAsk } from "../../plugin/com.github.copilot/extensions/wire/wire-handoff.mjs";
-import { createLauncher } from "../../plugin/com.github.copilot/extensions/wire/wire-launcher.mjs";
+import { createLauncher, portListening } from "../../plugin/com.github.copilot/extensions/wire/wire-launcher.mjs";
 import { createWireEvidence } from "../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs";
 import { safeView, views } from "../../plugin/com.github.copilot/extensions/wire/wire-views.mjs";
 import { createCurrentView } from "../../plugin/com.github.copilot/extensions/wire/wire-current-view.mjs";
@@ -132,7 +133,7 @@ async function fakeHost(port, { owned = false } = {}) {
 test("the plugin starts WIRE once through its Windows host and waits for it", async () => {
     const host = await fakeHost(4000);
     let up = false, launches = [];
-    const launcher = createLauncher({ port: 4000, appData: async () => host.appData, pollMs: 1, sleep: async () => {}, wsl: async () => false,
+    const launcher = createLauncher({ port: 4000, listening: async () => false, appData: async () => host.appData, pollMs: 1, sleep: async () => {}, wsl: async () => false,
         findWire: async () => up ? { origin: "http://127.0.0.1:4000" } : null,
         launch: async exe => { launches.push(exe); setTimeout(() => { up = true; }, 5); } });
     try {
@@ -148,7 +149,7 @@ test("the plugin starts WIRE once through its Windows host and waits for it", as
 test("the plugin never starts WIRE for another port, and reports a failed start instead of retrying", async () => {
     const other = await fakeHost(4100);
     try {
-        const launcher = createLauncher({ port: 4000, appData: async () => other.appData, wsl: async () => false, findWire: async () => null, launch: async () => assert.fail("launched") });
+        const launcher = createLauncher({ port: 4000, listening: async () => false, appData: async () => other.appData, wsl: async () => false, findWire: async () => null, launch: async () => assert.fail("launched") });
         assert.equal((await launcher.ensure()).stage, "missing");
     } finally {
         await other.close();
@@ -156,7 +157,7 @@ test("the plugin never starts WIRE for another port, and reports a failed start 
     const host = await fakeHost(4000);
     try {
         let launches = 0;
-        const launcher = createLauncher({ port: 4000, appData: async () => host.appData, pollMs: 1, sleep: async () => {}, wsl: async () => false,
+        const launcher = createLauncher({ port: 4000, listening: async () => false, appData: async () => host.appData, pollMs: 1, sleep: async () => {}, wsl: async () => false,
             findWire: async () => null,
             launch: async () => { launches++; await writeFile(path.join(host.home, "last-error.txt"), "The data folder is in use."); } });
         const result = await launcher.ensure();
@@ -167,6 +168,28 @@ test("the plugin never starts WIRE for another port, and reports a failed start 
     } finally {
         await host.close();
     }
+});
+test("a WIRE already on the port, started any way, is waited for and never started again", async () => {
+    const host = await fakeHost(4000);
+    try {
+        let probes = 0;
+        // Busy for two health checks, with a host error left by some other start; the tool still gets this WIRE.
+        await writeFile(path.join(host.home, "last-error.txt"), "The owned WIRE runtime did not confirm the requested operation.");
+        const launcher = createLauncher({ port: 4000, listening: async () => true, appData: async () => host.appData, pollMs: 1, sleep: async () => {}, wsl: async () => false,
+            findWire: async () => ++probes > 2 ? { origin: "http://127.0.0.1:4000" } : null, launch: async () => assert.fail("launched") });
+        assert.deepEqual(await launcher.ensure(), { stage: "ready", url: "http://127.0.0.1:4000/", at: launcher.status().at });
+    } finally {
+        await host.close();
+    }
+    const server = createServer().listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const { port } = server.address();
+    try {
+        assert.equal(await portListening(port), true);
+    } finally {
+        await new Promise(resolve => server.close(resolve));
+    }
+    assert.equal(await portListening(port), false);
 });
 const BOOKMARK = "interaction-bookmark-v1-0123456789abcdef0123456789abcdef";
 const CAPABILITY = "a".repeat(64);
@@ -255,6 +278,8 @@ test("WIRE agent tools report WIRE's counts and recorded reasons without prompt 
         assert.doesNotMatch(JSON.stringify(await wire.evidence.getInteraction({ interactionId: "s-1" })), /secret prompt/);
         assert.equal((await wire.evidence.promptText({ interactionId: "s-1" })).prompt.text, "secret prompt");
         await assert.rejects(wire.evidence.getInteraction({ interactionId: "missing" }), { code: "interaction_not_found" });
+        await assert.rejects(wire.evidence.getInteraction({ record: `interaction-bookmark-v1-${"f".repeat(32)}` }),
+            { code: "interaction_not_found", message: /made before WIRE last restarted or updated.*by its date or tool/ }, "a link from an earlier WIRE run says so");
     } finally {
         await wire.close();
     }
@@ -581,12 +606,12 @@ test("WIRE's tool results put the chart in the reply, name a donut's Other slice
     assert.deepEqual([transport.groups[0].httpStatus, transport.groups[0].statusInMessage], [null, 404], "a status read from the message is labelled as such, never as WIRE's httpStatus");
 });
 
-test("the completion check keeps the answer whole without visible refusals, and refuses only a missing chart, once", async () => {
+test("the completion check keeps the answer whole without ever refusing, adding a missing chart to the summary", async () => {
     const { createCompletionGuard } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
     const { guide } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
     const guard = createCompletionGuard();
     const complete = summary => guard.preToolUse({ toolName: "task_complete", toolArgs: { summary } });
-    // A comparison whose reply skipped its chart: one refusal that opens with the reading and the exact block to post.
+    // A comparison whose reply skipped its chart: no refusal (it shows as a failed step); the summary carries the chart.
     const result = guide("wire_compare_periods", {}, { timeZone: "America/Los_Angeles",
         baseline: { from: "2026-11-23", to: "2026-11-29", totals: { calls: 76, succeeded: 75, failed: 1, successPercent: 98.7 } },
         later: { from: "2026-11-30", to: "2026-12-06", totals: { calls: 20, succeeded: 14, failed: 6, successPercent: 70 } } });
@@ -594,16 +619,12 @@ test("the completion check keeps the answer whole without visible refusals, and 
     guard.userMessage();
     guard.toolResult(JSON.stringify(result));
     guard.assistantMessage("Work IQ success dropped this week to 70% (14 of 20 calls) from 98.7% last week.");
-    const first = complete("The reply has the full answer and a chart comparing the two weeks.");
-    assert.equal(first?.permissionDecision, "deny");
-    assert.match(first.permissionDecisionReason, /^Post exactly this as your reply/);
-    assert.ok(first.permissionDecisionReason.includes(result.chartBlock), "the refusal hands over the exact chart block");
-    assert.ok(first.permissionDecisionReason.includes(result.reading.interpretation), "and the reading line");
-    assert.match(first.permissionDecisionReason, /one-line takeaway.*not a pointer to the reply.*Never mention this check/s);
-    // Still no chart: no second refusal. The summary carries the chart, led by its finding instead of the pointer.
-    guard.assistantMessage("Work IQ success fell from 98.7% to 70%.");
+    const first = complete("Work IQ success fell 28.7 points this week, to 70%.");
+    assert.equal(first?.permissionDecision, undefined, "never a refusal");
+    assert.equal(first?.modifiedArgs?.summary, `Work IQ success fell 28.7 points this week, to 70%.\n\n${result.chartBlock}`);
+    // A pointer summary is led by the chart's finding instead of the pointer.
     const second = complete("The full answer and chart are in the reply above.");
-    assert.equal(second?.permissionDecision, undefined, "one refusal at most");
+    assert.equal(second?.permissionDecision, undefined);
     assert.equal(second?.modifiedArgs?.summary, `70% (14 of 20) succeeded, against 98.7% (75 of 76): 28.7 points lower\n\n${result.chartBlock}`);
     // A reply that drew the chart, or a recoloured copy of it, completes at once; so does a question that asked for no chart.
     guard.userMessage();
@@ -614,7 +635,7 @@ test("the completion check keeps the answer whole without visible refusals, and 
     guard.toolResult(JSON.stringify({ responseType: "value", matches: [] }));
     assert.equal(complete("No match for that text."), undefined);
     assert.equal(guard.preToolUse({ toolName: "wire_query", toolArgs: {} }), undefined, "other tools are never held");
-    // A share question gets the donut in its one refusal.
+    // A share result's summary carries the donut too, for a share question.
     const share = guide("wire_query", {}, { period: { from: "2026-12-01", to: "2026-12-06", timeZone: "America/Los_Angeles" }, groupBy: "tool", totals: { calls: 20 },
         groups: [{ label: "workiq-retrieve", calls: 13, succeeded: 11, failed: 2 }, { label: "workiq-fetch", calls: 4, succeeded: 1, failed: 3 },
             { label: "workiq-search_paths", calls: 2, succeeded: 1, failed: 1 }, { label: "workiq-fetch_blob", calls: 1, succeeded: 1, failed: 0 }] });
@@ -623,7 +644,9 @@ test("the completion check keeps the answer whole without visible refusals, and 
     guard.userMessage();
     guard.toolResult(JSON.stringify(share));
     guard.assistantMessage("13 to workiq-retrieve, 4 to workiq-fetch.");
-    assert.ok(complete("Done.").permissionDecisionReason.includes(share.shareBlock), "the refusal hands over the donut for a share question");
+    const shared = complete("Done.");
+    assert.equal(shared?.permissionDecision, undefined);
+    assert.ok(shared.modifiedArgs.summary.includes(share.chartBlock) && shared.modifiedArgs.summary.includes(share.shareBlock), "the summary carries the bars and the donut");
     // Optional charts (collection status, one request) never hold completion.
     const status = guide("wire_collection_status", {}, { status: { lastNewDataAt: "2026-12-06T17:20:34Z",
         lastCheck: { outcome: "partial", coverage: { eligible: 1011, readable: 993, unavailable: 18, limited: 89 } } } });

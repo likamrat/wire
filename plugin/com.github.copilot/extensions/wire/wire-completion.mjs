@@ -1,14 +1,11 @@
-// Keeps the user's answer whole without sending the agent back, since every refusal shows in the chat and makes the agent
-// write its answer again. When the reply lacks what a WIRE result handed over to paste (times, recorded messages, links, a
-// match list), the completion summary, which the app shows as the closing message, carries just those parts in place of a
-// pointer to the reply. Only a required chart the reply never drew is sent back, once, with the exact block to paste; if
-// it's still missing, the summary carries the chart. A summary that only points at the reply becomes the answer's finding:
+// Keeps the user's answer whole without ever sending the agent back: a refusal shows in the chat as a failed step. When the
+// reply lacks what a WIRE result handed over to paste (a chart, times, recorded messages, links, a match list), the
+// completion summary, which the app shows as the closing message, carries just those parts in place of a pointer to the reply. A summary that only points at the reply becomes the answer's finding:
 // the WIRE chart's title, else the reply's first sentence of substance, else WIRE's reading.
 const DRAWN = /```chart\b|^\s*\|[\s:|-]*-{3}/m;
 const LINK = /\[[^\]]+\]\((https?:[^)\s]+)\)/g;
 // A summary that only points at the reply says nothing of its own.
 const POINTER = /\babove\b|\bearlier\b|\bin (the|my|this) (reply|answer|message|response)\b|\b(see|in) (the|my) (reply|answer)\b|\b(provided|given|shown|listed|included) in (the )?chat\b/i;
-const LIMIT = 1;
 // A sentence about the work rather than its finding ("Completed the analysis.", "I searched WIRE…").
 const PROCESS = /^\s*(I\b|I'|Completed|Delivered|Answered|Provided|Searched|Finished|Done|Here)/i;
 // WIRE's evidence links: a retyped one with a dropped character is dead, so every one in the reply must match a tool result's.
@@ -46,15 +43,15 @@ const carrying = (text, needs) => {
     return out.join("\n").trim();
 };
 
-export function createCompletionGuard({ limit = LIMIT } = {}) {
-    let asked = null, drawn = false, listed = false, refusals = 0, replies = "", hint = { title: null, reading: null };
+export function createCompletionGuard() {
+    let asked = null, drawn = false, listed = false, replies = "", hint = { title: null, reading: null };
     const links = new Set();
     return {
         // A new question starts a new turn. Autopilot's own nudge ("You have not yet marked the task as complete…") arrives as a
         // user message with no content of the user's; it continues the same question, so nothing is forgotten.
         userMessage(data) {
             if (data && !String(data.content ?? "").trim()) return;
-            asked = null; drawn = listed = false; refusals = 0; replies = ""; hint = { title: null, reading: null };
+            asked = null; drawn = listed = false; replies = ""; hint = { title: null, reading: null };
         },
         assistantMessage(content) {
             if (typeof content !== "string" || !content.trim()) return;
@@ -86,19 +83,6 @@ export function createCompletionGuard({ limit = LIMIT } = {}) {
             const noChart = Boolean(asked?.chart) && !drawn && !DRAWN.test(summary);
             const needs = !asked ? [] : [...(asked.answer?.must ?? []).filter(part => !replies.includes(part)),
                 ...(asked.list && !listed ? [...asked.list.matchAll(LINK)].map(match => match[1]) : [])].filter(part => !summary.includes(part));
-            if (noChart && refusals < limit) {
-                refusals++;
-                return { permissionDecision: "deny", permissionDecisionReason: [
-                    "Post exactly this as your reply, in this order, then complete:\n\n",
-                    asked.reading ? `${asked.reading}\n\n` : "<how you read the question, in one line>\n\n",
-                    "<2–4 highlights, percentages first>\n\n",
-                    asked.block ? `${asked.block}\n\n${asked.share ? `(If the question was each one's share of the whole, paste this donut instead:\n${asked.share}\n)\n\n` : ""}`
-                        : "<the chart exactly as the WIRE result's `chart` asks>\n\n",
-                    asked.list && !listed ? `${asked.list}\n\n` : "",
-                    asked.suggestions.length ? `\n\n${asked.suggestions.map(prompt => `- "${prompt}"`).join("\n")}` : "",
-                    "\n\nThen call task_complete with the answer's one-line takeaway (its main finding), not a pointer to the reply. Never mention this check, task_complete or finishing to the user.",
-                ].join("") };
-            }
             // A link in the reply that no tool result gave is corrected in the summary with the nearest one WIRE gave.
             const fixes = !links.size ? [] : [...new Set([...replies.matchAll(RECORD)].map(match => match[0]).filter(url => !links.has(url)))]
                 // Matched on the record ID, so a mistyped host or a dropped character in the ID both find the link WIRE gave.
@@ -106,7 +90,7 @@ export function createCompletionGuard({ limit = LIMIT } = {}) {
                     return [...links].map(known => [known, common(id, known.split("record=")[1] ?? "")]).sort((a, b) => b[1] - a[1])[0]; })
                 .filter(best => best && best[1] >= 30).map(([known]) => known)
                 .filter(known => !summary.includes(known));
-            const extra = [noChart && asked.block, needs.length && carrying(filled(asked), needs),
+            const extra = [noChart && asked.block && `${asked.block}${asked.share ? `\n\nEach one's share of the whole:\n\n${asked.share}` : ""}`, needs.length && carrying(filled(asked), needs),
                 fixes.length && fixes.map(url => `- Evidence link: [Open in WIRE](${url})`).join("\n")].filter(Boolean);
             if (!extra.length && !pointer) return undefined;
             const drawnTitle = [...replies.matchAll(/```chart\n[\s\S]*?\n```/g)].map(match => title(match[0])).filter(Boolean).pop();

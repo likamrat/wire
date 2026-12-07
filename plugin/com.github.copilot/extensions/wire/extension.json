@@ -15,7 +15,7 @@
                         "type": "string",
                         "maxLength": 4000,
                         "pattern": "^/(analyze|trends|compare|reports|request|collection-status)(\\?.*)?$",
-                        "description": "A wireView path from a WIRE tool result, for example /request?record=interaction-bookmark-v1-…"
+                        "description": "A wireView path from a WIRE tool result, for example /request?record=interaction-bookmark-…"
                     }
                 }
             }
@@ -299,7 +299,7 @@
         {
             "name": "wire_get_interaction",
             "title": "Read a WIRE interaction",
-            "description": "Load the wire-interaction (one card) or wire-diagnostic (a failure) skill first. Read every Work IQ tool call in one recorded interaction with its outcome, operation, HTTP status, recorded error and evidence link. Pass interactionId, or record (the interaction-bookmark-v1-… reference in a WIRE /request?record= address). Says whether prompt text exists but never returns it. Read-only.",
+            "description": "Load the wire-interaction (one card) or wire-diagnostic (a failure) skill first. Read every Work IQ tool call in one recorded interaction with its outcome, operation, HTTP status, recorded error and evidence link. Pass interactionId, or record (the interaction-bookmark-… reference in a WIRE /request?record= address). Says whether prompt text exists but never returns it. Read-only.",
             "parameters": {
                 "type": "object",
                 "additionalProperties": false,
@@ -311,7 +311,7 @@
                     },
                     "record": {
                         "type": "string",
-                        "pattern": "^interaction-bookmark-v1-[0-9a-f]{32}$",
+                        "pattern": "^interaction-bookmark-v[12]-[0-9a-f]{32}$",
                         "description": "Record reference from a WIRE /request?record= address."
                     }
                 }
