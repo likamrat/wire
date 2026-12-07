@@ -520,3 +520,14 @@ test("a failure says what the record can't show only when it changes the next st
     for (const kind of ["sign-in", "unknown"]) assert.doesNotMatch(JSON.stringify(results.failureGuide(failed("workiq-fetch",
         kind === "sign-in" ? "Re-authentication required" : "Something unusual happened"))), /doesn’t show whether you’re signed in|can’t say more/);
 });
+
+test("a 502 or 503 quoted in the error is a service the call couldn't reach, even when its text says connection timeout", () => {
+    const results = createRecordedResults({ screen: true });
+    const failed = message => ({ tool: "workiq-search_paths", durationMs: 11800, failureEvidence: { version: 1, reason: "error-code-recorded", code: "failure",
+        messageStatus: "text-excluded", messageSignal: null, diagnostic: { version: 1, source: "completion-error", status: "recorded", code: "failure", message } } });
+    const gateway = results.failureGuide(failed("MCP server 'workiq': MCP request failed: Transport send error: Transport [x] error: unexpected server response: "
+        + "HTTP 503 Service Unavailable: upstream connect error or disconnect/reset before headers. reset reason: connection timeout"));
+    assert.deepEqual([gateway.kind, gateway.title], ["unavailable", "Service unreachable"]);
+    assert.equal(results.failureGuide(failed("MCP error 1004: Work IQ took too long to respond")).kind, "timeout");
+    assert.equal(results.failureGuide(failed("unexpected server response: HTTP 504 Gateway Timeout")).kind, "timeout");
+});

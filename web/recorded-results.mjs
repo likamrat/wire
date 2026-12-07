@@ -718,11 +718,13 @@ export function createRecordedResults({ screen = false } = {}) {
         if (!screen || evidence?.version !== 1) return null;
         const cause = failureCause(call, true, false), result = call?.resultEvidence?.version === 1 ? call.resultEvidence : null;
         const diagnostic = evidence.diagnostic?.version === 1 ? evidence.diagnostic : null;
-        const status = [diagnostic?.statusCode, result?.statusConflict ? null : result?.statusCode].find(Number.isInteger) ?? null;
-        if (!cause && status == null) return null;
+        const typedStatus = [diagnostic?.statusCode, result?.statusConflict ? null : result?.statusCode].find(Number.isInteger) ?? null;
+        if (!cause && typedStatus == null) return null;
         const messages = [diagnostic, ...diagnostic?.details ?? [], result?.diagnostic].map(part => part?.message)
             .filter(message => typeof message === "string" && message.trim() && message.trim().toLowerCase() !== "failure");
         const text = messages.join("\n"), mcp = /\bMCP error (-?\d+)\b/i.exec(text)?.[1] ?? null;
+        // A status the service answered with, quoted in the message (for example "HTTP 503 Service Unavailable"), is recorded evidence too.
+        const status = typedStatus ?? (Number(/\bHTTP ([1-5]\d\d)\b/.exec(text)?.[1] ?? NaN) || null);
         const codes = new Set([evidence.code, diagnostic?.code, ...(diagnostic?.details ?? []).map(part => part.code)]
             .filter(code => code != null && code !== "failure").map(String));
         const signal = evidence.messageStatus === "text-excluded" ? evidence.messageSignal : null;
@@ -733,9 +735,11 @@ export function createRecordedResults({ screen = false } = {}) {
             : signal === "workiq-sign-in-required" || has(/re-?authenticat|sign[ -]?in (?:again|required)/i) || status === 401 ? "sign-in"
             : signal === "access-denial" || has(/access (?:is )?denied|required permissions|not authori[sz]ed|forbidden/i) || status === 403
                 || code("AccessDenied", "accessDenied", "ErrorAccessDenied", "Authorization_RequestDenied") ? "access"
-            : signal === "request-timeout" || mcp === "-32001" || has(/took too long|timed? ?out\b|deadline exceeded/i) || [408, 504].includes(status) ? "timeout"
-            : has(/proxy unavailable|service unavailable|transport send error|upstream connect|connection (?:refused|reset)|status 50[23]\b/i)
-                || [502, 503].includes(status) ? "unavailable"
+            : signal === "request-timeout" || mcp === "-32001" || [408, 504].includes(status) ? "timeout"
+            // A 502 or 503 answer says the service couldn't be reached, even when its text mentions a connection timeout.
+            : [502, 503].includes(status) ? "unavailable"
+            : has(/took too long|timed? ?out\b|deadline exceeded/i) ? "timeout"
+            : has(/proxy unavailable|service unavailable|transport send error|upstream connect|connection (?:refused|reset)|status 50[23]\b/i) ? "unavailable"
             : has(/too large|limited to \d+\s?[KMG]B/i) || status === 413 ? "too-large"
             : has(/too many requests|throttl|rate limit/i) || status === 429 ? "throttled"
             : signal === "mcp-server-path-not-found" || has(/not found|unknown path|no mcp server was found/i) || status === 404 ? "not-found"
