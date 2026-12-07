@@ -1136,6 +1136,12 @@ finalization needs no new original-history read. If release is interrupted, the
 same operation must finish it before collection can restart. There's no generic
 rollback command.
 
+A version 2 plan can also name `requestIdTargets`: saved failures whose
+diagnostic already matches the original in every fact except Work IQ's request
+ID, the reference Work IQ's errors ask you to give support. The repair adds only
+that ID (UUID only). Any other difference refuses the target, and counts must
+not change.
+
 `scripts/maintain-retained-errors.mjs` uses this policy through the existing
 maintenance protocol. `inspectRetainedErrorRepair` is a read-only projection
 check, not Prepare, approval or permission to apply it.

@@ -42,7 +42,10 @@ async function sourceManifest(directory) {
     await writeFile(file, JSON.stringify({ root, files, sourceIdentity }));
     return { sourceManifestFile: file, sourceIdentity };
 }
-async function fixture(t, { formats = ["json"], taggedFetches = false } = {}) {
+const REQUEST_IDS = { "repair-28": "1b1b2c3d-0000-4000-8000-000000000028", "repair-29": "1b1b2c3d-0000-4000-8000-000000000029" };
+const withoutRequestIds = value => JSON.parse(JSON.stringify(value, (key, item) => key === "requestId" ? undefined : item));
+// requestIds: only the two ask failures are damaged, and only by a missing request ID, as calls saved before WIRE kept it.
+async function fixture(t, { formats = ["json"], taggedFetches = false, requestIds = false } = {}) {
     const owned = await privateFixture(t, []);
     const appDbPath = path.join(owned.root, "data.db"), sessionRoot = path.join(owned.root, "session-state");
     const sources = [randomUUID(), randomUUID()], files = [], originals = new Map(), pins = new Map(), starts = new Map();
@@ -75,13 +78,15 @@ async function fixture(t, { formats = ["json"], taggedFetches = false } = {}) {
         else if ([5, 6, 7].includes(n)) { tool = "workiq-fetch"; message = envelope({ ...(taggedFetches ? { sessionId: "EXCLUDED_SESSION" } : {}), results: [
             { statusCode: 400, error: { code: "BadRequest", message: `Invented returned error ${n}.` } },
         ] }); }
-        else if (n >= 28) { tool = "workiq-ask"; message = envelope({ response: null, errorCode: "PolicyUnavailable", error: message }); }
+        else if (n >= 28) { tool = "workiq-ask"; message = envelope({ response: null, errorCode: "PolicyUnavailable", error: message,
+            ...(requestIds ? { requestId: REQUEST_IDS["repair-" + n] } : {}) }); }
         messages.set(n, { tool, message });
     }
     function legacy(events) {
         const managedWorkIqEventIds = new Set(taggedFetches ? ["start-5", "start-6", "start-7"] : []);
         return events.map(event => retainEvent(event, { credentialExclusions: 0 }, { managedWorkIqEventIds })).filter(Boolean).map(event => {
             if (event.type !== "tool.execution_complete" || !event.data.toolCallId.startsWith("repair-")) return event;
+            if (requestIds) return REQUEST_IDS[event.data.toolCallId] ? withoutRequestIds(event) : event;
             const copy = structuredClone(event);
             copy.data.wireFailureEvidence = priorFailure(event.data.toolCallId);
             if (unreadableFetch(event.data.toolCallId)) copy.data.wireResultEvidence = priorResult;
@@ -146,7 +151,9 @@ async function fixture(t, { formats = ["json"], taggedFetches = false } = {}) {
         saved.events = legacy(eventSets[i]);
         await atomicJson(file, saved); checkpointFiles.push(file);
     }
-    const damaged = good.map(record => ({ ...record, toolCalls: record.toolCalls.map(call => call.toolCallId.startsWith("repair-")
+    const damaged = requestIds ? good.map(record => ({ ...record, toolCalls: record.toolCalls.map(call => REQUEST_IDS[call.toolCallId]
+        ? { ...call, ...withoutRequestIds(errorCarriers(call)) } : call) }))
+        : good.map(record => ({ ...record, toolCalls: record.toolCalls.map(call => call.toolCallId.startsWith("repair-")
         ? (() => { const { resultEvidence, ...rest } = call; return { ...rest, failureEvidence: priorFailure(call.toolCallId),
             ...(unreadableFetch(call.toolCallId) ? { resultEvidence: priorResult } : {}), apiResults: [] }; })() : call) }));
     const aliasSource = damaged.find(record => record.toolCalls.some(call => call.toolCallId === "repair-4"));
@@ -165,6 +172,7 @@ async function fixture(t, { formats = ["json"], taggedFetches = false } = {}) {
     await collector.close();
     const state = await loadBoardState(owned.context), targets = [];
     for (const [callId, original] of originals) {
+        if (requestIds && !REQUEST_IDS[callId]) continue;
         const canonical = good.flatMap(record => record.toolCalls).find(call => call.toolCallId === callId);
         const aliases = state.evidence.filter(record => record.sourceSessionId === original.source && record.toolCalls.some(call => call.toolCallId === callId))
             .map(record => ({ scenarioId: record.scenarioId, recordSha256: digest(record), prompt: {
@@ -191,7 +199,9 @@ async function fixture(t, { formats = ["json"], taggedFetches = false } = {}) {
         stateGuardSha256: maintenanceStateGuard(state),
         preservedFiles: await Promise.all(state.exports.flatMap(entry => Object.values(entry.files)).map(async file =>
             ({ path: path.relative(owned.context.dataDir, file), sha256: hash(await readFile(file)) }))),
-        targets, retainedErrorRepair: { version: 1, occurrences: 31,
+        targets, retainedErrorRepair: requestIds ? { version: 2, occurrences: 2, olderRetainedTargets: [], referenceTargets: [],
+            readableTargets: [], noCauseTargets: [], requestIdTargets: targets.map(retainedErrorTargetKey),
+            before: summarize(state.evidence), after: summarize(expected) } : { version: 1, occurrences: 31,
             olderRetainedTargets: targets.filter(target => Number(target.call.toolCallId.slice(7)) < 25).map(retainedErrorTargetKey),
             referenceTargets: targets.filter(target => ["repair-0", "repair-1", "repair-3"].includes(target.call.toolCallId)).map(retainedErrorTargetKey),
             readableTargets: targets.filter(target => Number(target.call.toolCallId.slice(7)) >= 3).map(retainedErrorTargetKey),
@@ -545,4 +555,44 @@ test("revoked normal HTTP capability cannot acquire or expose referenced complet
         assert.deepEqual((await loadBoardState(f.context)).evidence, before.evidence);
         assert.deepEqual(await readFile(f.checkpointFiles[0]), checkpoint);
     } finally { await runtime.close(); }
+});
+
+test("a saved failure gains only Work IQ's request ID from its original, and nothing else may change", { timeout: 60000 }, async t => {
+    const f = await fixture(t, { requestIds: true, formats: ["json"] });
+    const saved = id => f.state.evidence.flatMap(record => record.toolCalls).find(call => call.toolCallId === id);
+    assert.equal(saved("repair-28").failureEvidence.diagnostic.code, "PolicyUnavailable");
+    assert.equal(saved("repair-28").failureEvidence.diagnostic.requestId, undefined);
+    const inspection = await inspectRetainedErrorRepair({ dataDir: f.context.dataDir, targets: f.plan.targets, retainedErrorRepair: f.plan.retainedErrorRepair });
+    assert.deepEqual([inspection.requestIdRestorations, inspection.readableRecoveries, inspection.noCauseCorrections], [2, 0, 0]);
+    assert.deepEqual(inspection.before, inspection.after);
+    // A plan that would change any other fact is refused before anything is written.
+    const bad = structuredClone(f.state.evidence);
+    for (const record of bad) for (const call of record.toolCalls) if (call.toolCallId === "repair-28") call.failureEvidence.diagnostic.message = "Changed";
+    const live = await loadBoardState(f.context);
+    await replaceEvidence(f.context, () => ({ records: bad, importCoverage: live.importCoverage }));
+    const tampered = await loadBoardState(f.context);
+    const target = f.plan.targets.find(value => value.call.toolCallId === "repair-28");
+    const resealed = { ...target, aliases: target.aliases.map(alias => ({ ...alias,
+        recordSha256: digest(tampered.evidence.find(record => record.scenarioId === alias.scenarioId)) })) };
+    await assert.rejects(inspectRetainedErrorRepair({ dataDir: f.context.dataDir, targets: [resealed],
+        retainedErrorRepair: { ...f.plan.retainedErrorRepair, occurrences: resealed.aliases.length, requestIdTargets: [retainedErrorTargetKey(resealed)] } }),
+    /differs from the original beyond its request ID/);
+    await replaceEvidence(f.context, () => ({ records: f.state.evidence, importCoverage: live.importCoverage }));
+    f.plan.stateGuardSha256 = maintenanceStateGuard(await loadBoardState(f.context)); await f.reseal();
+    const prepared = await runRetainedErrorRepair({ ...f.options, mode: "prepare" });
+    const applied = await runRetainedErrorRepair({ ...f.options, mode: "apply", reviewSha256: prepared.reviewSha256 });
+    assert.equal(applied.status, "complete");
+    const after = await loadBoardState(f.context);
+    for (const id of ["repair-28", "repair-29"]) {
+        const call = after.evidence.flatMap(record => record.toolCalls).find(value => value.toolCallId === id);
+        assert.equal(call.failureEvidence.diagnostic.requestId, REQUEST_IDS[id]);
+        assert.deepEqual(withoutRequestIds(errorCarriers(call)), withoutRequestIds(errorCarriers(saved(id))));
+    }
+    const untouched = calls => calls.flatMap(record => record.toolCalls).filter(call => !REQUEST_IDS[call.toolCallId]);
+    assert.deepEqual(untouched(after.evidence), untouched(f.state.evidence));
+    for (const file of f.plan.preservedFiles) assert.equal(hash(await readFile(path.join(f.context.dataDir, file.path))), file.sha256);
+    await f.restart(); await f.collector.collectNow();
+    const later = await loadBoardState(f.context);
+    assert.equal(later.evidence.flatMap(record => record.toolCalls).find(call => call.toolCallId === "repair-28").failureEvidence.diagnostic.requestId,
+        REQUEST_IDS["repair-28"], "The restored request ID survives a restart and the next collection.");
 });
