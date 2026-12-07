@@ -97,8 +97,8 @@ current collector source. Persisted authorization cannot replace an unavailable
 current source. Missing/malformed callback results fail; unavailable reply
 authority does not block independently authorized saved artifacts.
 
-The corpus starts uninitialized with no disk index. Every rebuild/index read/
-delivery revalidates retained inputs. Artifact checks run inside the existing
+The corpus starts uninitialized with no disk index. Every rebuild and index
+read revalidates retained inputs. Artifact checks run inside the existing
 board serialization boundary; up to eight reply payload reads share a before/after
 state and source check outside the writer queue. A changed grant or cancellation
 discards the group before delivery and prevents the next group from starting.
@@ -106,12 +106,15 @@ Each check rereads the store. For file-backed evidence it uses the SHA-256
 verified against those bytes by that read, rather than serializing all parsed
 records again. Inline evidence still compares the records themselves.
 A final state/source stamp check linearizes publication
-against owned changes.
+against owned changes. Delivery for the generation an index was built from
+reuses that accepted read: its final check rereads the store, compares the
+state/source stamp and reverifies saved files. Any change makes the delivery
+stale, and the next index reads every retained input again.
 
 | Method | Contract |
 | --- | --- |
 | `rebuild()` | Construct current entries and return content-free status. |
-| `index(build,publish)` | Run local-only computation under cancellation; reread sources and allow synchronous publication only for the same current generation. |
+| `index(build,publish)` | Run local-only computation under cancellation; allow synchronous publication only while the state/source stamp and generation are unchanged. |
 | `deliver(ticket,disclose)` | Recheck every ID/revision and authority before synchronous disclosure. |
 | `invalidate()` | Abort owned work, drop derived content and synchronously notify consumers. |
 | `close()` | Permanently invalidate and drain owned operations. |
