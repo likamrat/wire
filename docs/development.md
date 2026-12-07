@@ -115,8 +115,8 @@ with the usual port and data folder, without development flags.
 
 #### Update manually
 
-Use the manual path for a clean official `main` clone on macOS or standalone
-Linux, or if the installed version predates the updater.
+Use the manual path for a clean official `main` clone on standalone Linux, or
+if the installed version predates the updater.
 
 1. Finish open work and stop only that clone's own WIRE process.
 2. In that same clone, run `git pull --ff-only origin main`, `npm ci`,
@@ -394,8 +394,8 @@ saved-report vocabulary before a manual transition or author repair; see
 
 #### Installations that stay manual
 
-One-click activation is qualified on Windows and WSL. Standalone Linux and macOS
-use the same-folder manual path.
+One-click activation is qualified on Windows and WSL. Standalone Linux uses the
+same-folder manual path.
 
 - Archives without `.git`, contributor worktrees, forks, modified clones and
   special development launch modes stay manual.

@@ -60,7 +60,7 @@ Start with the WIRE plugin for GitHub Copilot. In the Copilot app, WIRE opens
 beside your chat, and in the app or the CLI the **WIRE** agent answers
 questions with WIRE's own numbers and turns recurring failures into suggested
 Work IQ eval cases. WIRE itself runs on your computer (Windows,
-WSL, Linux or macOS), reads the Copilot app or CLI history stored there, and
+WSL or Linux), reads the Copilot app or CLI history stored there, and
 also opens in your browser.
 
 ### Add the WIRE plugin
@@ -85,7 +85,7 @@ See [Use WIRE in GitHub Copilot](docs/copilot-plugin.md) for what you can ask.
 Canvas picker, then **Set up and start WIRE**, or **Use WSL instead**. Setup
 needs Git and installs Node.js 24 if it's missing.
 
-**By hand (any platform, Node.js 24 or newer):**
+**By hand (Windows, WSL or Linux, Node.js 24 or newer):**
 
 ```sh
 git clone https://github.com/likamrat/wire.git

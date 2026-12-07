@@ -616,7 +616,7 @@ rings it. Ask and Hide sit above that link with their own focus and hover cues.
   with **Undo** for six seconds, and X (**Dismiss**) closes only the notice. Hides
   made while it shows join it (**Moved 2
   interactions to the Hidden tab**) and Undo restores them all, back in their
-  places, focusing the first. Ctrl+Z (Command+Z on a Mac) does the same outside
+  places, focusing the first. Ctrl+Z does the same outside
   text fields. Undo also clears the WIRE agent's hidden list, which reads the
   same saved choice. Once it leaves, the **Hidden** tab's Restore is the way back.
 - While anything is hidden, a **Hidden (N)** tab sits with **Results** and

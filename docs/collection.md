@@ -44,7 +44,7 @@ The default data folder follows the environment running Node.js:
 | Environment | Default data folder |
 | --- | --- |
 | Windows with `LOCALAPPDATA` set | `%LOCALAPPDATA%\WorkIQEvidence\data` |
-| Linux, macOS or Linux Node in WSL, with `LOCALAPPDATA` unset | `~/.local/share/WorkIQEvidence/data` |
+| Linux or Linux Node in WSL, with `LOCALAPPDATA` unset | `~/.local/share/WorkIQEvidence/data` |
 
 WIRE uses `LOCALAPPDATA` when set; otherwise it uses `.local/share` under the
 current user's home directory. In WSL, that's the Linux user's home, not the
@@ -104,9 +104,9 @@ home directory of the user running WIRE: `data.db` and `session-state`.
 - **Browse** asks the WIRE host to open its own chooser: a file for **Metadata
   database**, filtered to `data.db` on Windows, and a folder for **Chat history
   folder**. The browser sends only which field to fill, never a path to list.
-  WIRE uses the Windows dialogs, `osascript` on macOS and Zenity on Linux (WSL
-  included) when a graphical display is available. The macOS and Linux
-  choosers haven't been verified interactively yet. Without a usable chooser,
+  WIRE uses the Windows dialogs, and Zenity on Linux (WSL included) when a
+  graphical display is available. The Linux chooser hasn't been verified
+  interactively yet. Without a usable chooser,
   Settings says so and the typed path still works. A chosen path fills the
   draft; it doesn't approve or read anything until **Approve and switch
   source**.

@@ -536,7 +536,7 @@ the picker again to add it to another draft or remove it. See
 Choose **Hide this interaction**, the crossed-out eye at the end of a row. The
 row leaves the list and a notice at the lower right says it moved to the
 **Hidden** tab. To bring it straight back, choose **Undo** there within a few
-seconds, or press Ctrl+Z (Command+Z on a Mac). The notice stays while you point
+seconds, or press Ctrl+Z. The notice stays while you point
 at it or tab to it.
 
 Everything you've hidden is in the **Hidden** tab, next to **Results** and
