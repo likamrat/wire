@@ -598,6 +598,9 @@ Period breakdowns cover the whole range; a dated point covers that day.
   hidden series.
 - A dash means a measurement is unavailable. A blank date has no matching
   calls. Missing history and undated calls stay distinct from zero.
+- If WIRE couldn't fully read some of the chats behind the numbers, a line under
+  the chart says how many and that the counts may be low. **See which chats and
+  why** opens Collection status.
 - For an even number of values, the median is the average of the two middle
   values, rounded. Compare and saved reports keep the lower middle value, so
   their readings don't change.
@@ -868,7 +871,10 @@ Changing the source's paths turns them off until you approve again.
 
 - **Refresh** checks approved local history now. Paused collection stays
   paused. **Read stored activity** only rereads what WIRE already saved.
-- **Collection status** explains missing files, partial reads and other gaps.
+- **Collection status** opens with **Collecting on schedule**, or **Collecting
+  only when you choose Refresh** while collection is paused, and when WIRE last
+  found new activity. One line counts the saved chats it couldn't read in full;
+  **See which chats and why** explains each gap, such as a missing history file.
 - **Collection cannot check history** means a check failed; open **Collection
   status** for the reason. Your saved activity stays available, and the next
   check resumes where WIRE stopped.
