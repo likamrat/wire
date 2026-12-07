@@ -6,7 +6,7 @@ import { createWireEvidence, WireToolError } from "./wire-evidence.mjs";
 import { safeView } from "./wire-views.mjs";
 import { createCurrentView } from "./wire-current-view.mjs";
 import { createWireFetch } from "./wire-transport.mjs";
-import { createLauncher } from "./wire-launcher.mjs";
+import { createLauncher, portListening } from "./wire-launcher.mjs";
 import { createAgentHandoff } from "./wire-handoff.mjs";
 import { createHiddenCards } from "./wire-hidden.mjs";
 import { toolResult } from "./wire-guidance.mjs";
@@ -16,7 +16,10 @@ import { setupWindows, setupWsl } from "./wire-setup.mjs";
 
 const [declaration] = manifest.canvases;
 const fetchImpl = createWireFetch();
-const findWire = () => probeWire(wireOrigin(), { fetchImpl });
+// A WIRE busy with another request can miss the quick check while it still holds its port; that one gets longer to answer
+// before anything calls it missing or starts another.
+const findWire = async () => await probeWire(wireOrigin(), { fetchImpl })
+    ?? (await portListening(DEFAULT_WIRE_PORT) ? probeWire(wireOrigin(), { fetchImpl, timeoutMs: 20000 }) : null);
 const launcher = createLauncher({ port: DEFAULT_WIRE_PORT, findWire });
 let session;
 let setup = null;
