@@ -184,7 +184,7 @@ const FACTS = { version: 1, unit: "Work IQ tool calls", retainedFrom: "2026-09-0
 
 // A WIRE stand-in that records what the plugin asked for.
 const cardRef = id => `card-${id.replace(/\D/g, "").padStart(32, "0")}`;
-async function fakeWire({ conflicts = 0, timeZone = "UTC", hidden = () => ({ refs: new Set(), unknown: false }), sessions = null, trends = null, extra = {} } = {}) {
+async function fakeWire({ conflicts = 0, timeZone = "UTC", hidden = () => ({ refs: new Set(), unknown: false }), sessions = null, trends = null, extra = {}, historyNote } = {}) {
     const seen = [];
     const a = failedCall("s-1", "c-1", "2026-12-02T10:00:00Z", "No permission to access it.");
     const b = failedCall("s-2", "c-2", "2026-12-03T10:00:00Z", "No permission to access it.");
@@ -209,7 +209,7 @@ async function fakeWire({ conflicts = 0, timeZone = "UTC", hidden = () => ({ ref
             ...(sessions && { sessions }),
             scenarios: [scenario("s-1", a.call), scenario("s-2", b.call), scenario("s-3", { toolCallId: "c-3" })],
             analytics: { unit: "Work IQ tool calls", totals: { total: 3, success: 1, failure: 2, unknown: 0, successRate: { percent: 33.333 } },
-                calls: [a.row, b.row, ok], serviceReadings: { Copilot: { category: "Copilot", label: "Asked Copilot", description: "Calls that asked Copilot a question." } },
+                ...(historyNote !== undefined && { historyNote }), calls: [a.row, b.row, ok], serviceReadings: { Copilot: { category: "Copilot", label: "Asked Copilot", description: "Calls that asked Copilot a question." } },
                 outcomeReadings: { success: { label: "Succeeded" }, failure: { label: "Failed" } } },
         }));
     });
@@ -280,6 +280,27 @@ test("a note about chats WIRE couldn't read appears only when it can change the 
         } finally {
             await wire.close();
         }
+    }
+});
+
+test("WIRE's own history note replaces the plugin's unread-chats count when WIRE serves one", async () => {
+    const note = { text: "1 of the 3 chats behind these numbers wasn't fully read.", action: { label: "See affected chats", href: "/collection-status?setting=issues" } };
+    const sessions = [{ sessionId: "chat-s-1", eligible: true, reasons: ["context"], unavailable: false }, { sessionId: "chat-s-2", eligible: true, reasons: ["oversized"], unavailable: false }];
+    for (const [served, expected] of [[note, origin => `${note.text} [See affected chats](${origin}/collection-status?setting=issues)`], [null, () => undefined]]) {
+        const wire = await fakeWire({ sessions, historyNote: served });
+        try {
+            assert.equal((await wire.evidence.findFailures({ days: 7 })).unreadChats, expected(wire.origin));
+            assert.equal((await wire.evidence.query({ days: 7 })).unreadChats, expected(wire.origin));
+        } finally {
+            await wire.close();
+        }
+    }
+    // While a card is hidden, WIRE's note could count hidden chats, so the plugin counts visible rows instead.
+    const hidden = await fakeWire({ sessions, historyNote: note, hidden: () => ({ refs: new Set([cardRef("s-3")]), unknown: false }) });
+    try {
+        assert.match((await hidden.evidence.query({ days: 7 })).unreadChats, /^2 of the 2 chats behind these numbers weren't fully read/);
+    } finally {
+        await hidden.close();
     }
 });
 

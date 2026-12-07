@@ -240,7 +240,14 @@ function promptSizesOf(members, calls, origin, context) {
             + "it shows whether failures were more common among bigger prompts in this period, not that size caused them, and few interactions make it a weak signal.",
     };
 }
-const withUnread = (data, origin, rows, scope) => { const line = unreadChats(data, origin, rows, scope); return line ? { unreadChats: line } : {}; };
+// WIRE's own note on the chats behind the selected rows (only gaps that can change them), as one line with its link.
+const noteLine = (note, origin) => note?.text ? { unreadChats: `${note.text}${note.action?.href ? ` [${note.action.label ?? "Collection status"}](${origin}${note.action.href})` : ""}` } : {};
+// WIRE's note when the read serves one for exactly these rows (null: nothing that changes them); otherwise the plugin's own count.
+// While cards are hidden, WIRE's note could count hidden chats, so the count over visible rows is used instead.
+const withUnread = (data, origin, rows, scope = {}) => {
+    if (!scope.hiding && scope.note !== false && data?.analytics && "historyNote" in data.analytics) return noteLine(data.analytics.historyNote, origin);
+    const line = unreadChats(data, origin, rows, scope); return line ? { unreadChats: line } : {};
+};
 function strip(value) {
     if (Array.isArray(value)) return value.map(strip);
     if (!value || typeof value !== "object") return value;
@@ -462,7 +469,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                         .map(point => ({ bucket: point.bucket, ...buckets.get(point.bucket), calls: point.calls, succeeded: point.succeeded, failed: point.failed, interactions: point.interactions.size })) }))
                     .sort((x, y) => (x.label === "Other") - (y.label === "Other") || y.calls - x.calls),
                 note: "A bucket missing from a series had no calls of that kind (0). `buckets` lists every bucket in order with its chart label; a partial bucket's label says so. One interaction can appear in several series.",
-                ...withUnread(snapshot, session.origin, rows, { ranges: [period], timeZone: session.context.timeZone }),
+                ...withUnread(snapshot, session.origin, rows, { ranges: [period], timeZone: session.context.timeZone, hiding: anyHidden() }),
                 ...withheld(anyHidden()),
                 wireUrl: `${session.origin}${view}`,
             };
@@ -624,7 +631,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 ...(details ? detail
                     : { details: "Per-call details and each request's facts are left out to keep this short; ask again with details: true (and a tool, service or date) for them." }),
                 ...(chatsCounted(snapshot.data) && { chats: chatsCounted(snapshot.data) }),
-                ...withUnread(snapshot.data, snapshot.origin, (snapshot.data.analytics?.calls ?? []).filter(row => !hidden.has(row.scenarioId)), { ranges: [period], timeZone: context.timeZone }),
+                ...withUnread(snapshot.data, snapshot.origin, (snapshot.data.analytics?.calls ?? []).filter(row => !hidden.has(row.scenarioId)), { ranges: [period], timeZone: context.timeZone, hiding: anyHidden() }),
                 ...withheld(hiding),
                 wireView: views.analyze({ ...filters, outcomes: ["failure"] }),
                 wireUrl: `${snapshot.origin}${views.analyze({ ...filters, outcomes: ["failure"] })}`,
@@ -743,7 +750,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 if (anyHidden()) {
                     const rows = (analytics.calls ?? []).filter(row => !hidden.has(row.scenarioId));
                     return { ...base, visibleOnly: visibleSummary(rows, { service: serviceOf, interaction: row => row.scenarioId, readings: analytics.serviceReadings }),
-                        ...withUnread(snapshot, session.origin, rows, { ranges: [period], timeZone: session.context.timeZone }), ...withheld(true) };
+                        ...withUnread(snapshot, session.origin, rows, { ranges: [period], timeZone: session.context.timeZone, hiding: anyHidden() }), ...withheld(true) };
                 }
                 return {
                     ...base,
@@ -767,7 +774,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                     // Only caveats that change how the numbers read; WIRE's counting notes and its legacy-collection note are for WIRE's own screens.
                     ...(caveats(analytics).length && { caveats: caveats(analytics) }),
                     ...(!merged.chatStates && chatsCounted(snapshot) && { chats: chatsCounted(snapshot) }),
-                    ...withUnread(snapshot, session.origin, analytics.calls ?? [], { ranges: [period], timeZone: session.context.timeZone }),
+                    ...withUnread(snapshot, session.origin, analytics.calls ?? [], { ranges: [period], timeZone: session.context.timeZone, hiding: anyHidden() }),
                 };
             });
         },
@@ -806,7 +813,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                         visibleOnly: { basis: "visible activity only", measuresWithheld: chosen, ...(filters.author && { authorFilterApplied: false }),
                             daily: [...days.values()].sort((a, b) => a.date.localeCompare(b.date)).map(entry => ({ date: entry.date, calls: entry.calls,
                                 failedCalls: entry.failedCalls, interactions: entry.interactions.size, interactionsWithProblems: entry.withProblems.size })) },
-                        ...withUnread(snapshot, session.origin, (snapshot.analytics?.calls ?? []).filter(row => !hidden.has(row.scenarioId)), { ranges: [period], timeZone: session.context.timeZone }),
+                        ...withUnread(snapshot, session.origin, (snapshot.analytics?.calls ?? []).filter(row => !hidden.has(row.scenarioId)), { ranges: [period], timeZone: session.context.timeZone, hiding: anyHidden() }),
                         ...withheld(true),
                         wireUrl: `${session.origin}${views.trends(chosen.length === 1 ? chosen[0] : undefined, period)}`,
                     };
@@ -838,8 +845,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                     ...(chosen.includes("usage") && tokensOf(value.totals?.usagePopulation, members, session.origin, session.context) && { tokens: tokensOf(value.totals?.usagePopulation, members, session.origin, session.context) }),
                     ...(chosen.includes("prompt-size") && promptSizesOf(members, periodCalls, session.origin, session.context) && { promptSizes: promptSizesOf(members, periodCalls, session.origin, session.context) }),
                     // WIRE's own note on chats behind these numbers, when it serves one (null: nothing that changes them); else the plugin's count.
-                    ...(value.coverage && "historyNote" in value.coverage
-                        ? value.coverage.historyNote?.text ? { unreadChats: `${value.coverage.historyNote.text}${value.coverage.historyNote.action?.href ? ` [${value.coverage.historyNote.action.label ?? "Collection status"}](${session.origin}${value.coverage.historyNote.action.href})` : ""}` } : {}
+                    ...(value.coverage && "historyNote" in value.coverage ? noteLine(value.coverage.historyNote, session.origin)
                         : withUnread(snapshot, session.origin, snapshot.analytics?.calls ?? [], { ranges: [period], timeZone: session.context.timeZone })),
                     wireViews: Object.fromEntries(chosen.map(measure => [measure, views.trends(measure, period)])),
                     wireUrl: `${session.origin}${views.trends(chosen.length === 1 ? chosen[0] : undefined, period)}`,
@@ -877,7 +883,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 return {
                     baseline: side(baseline, value.periods?.baseline),
                     later: side(later, value.periods?.later),
-                    ...withUnread(snapshot, session.origin, inPeriods, { ranges: [baseline, later], timeZone: session.context.timeZone }),
+                    ...withUnread(snapshot, session.origin, inPeriods, { ranges: [baseline, later], timeZone: session.context.timeZone, note: false }),
                     ...withheld(anyHidden()),
                     timeZone: session.context.timeZone,
                     countUnit: value.comparison?.outcomes?.unit ?? null,
@@ -924,7 +930,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                         durationMs,
                         topGroups: named.slice(0, 10),
                         ...(Number.isFinite(durationMs.median) && { durations: { typical: readableDuration(durationMs.median), slowest5Percent: readableDuration(durationMs.p95) } }),
-                        ...withUnread(snapshot, session.origin, rows, { ranges: [period], timeZone: context.timeZone }),
+                        ...withUnread(snapshot, session.origin, rows, { ranges: [period], timeZone: context.timeZone, hiding: anyHidden() }),
                         wireView: views.analyze(filters), wireUrl: `${session.origin}${views.analyze(filters)}`,
                     };
                 };
