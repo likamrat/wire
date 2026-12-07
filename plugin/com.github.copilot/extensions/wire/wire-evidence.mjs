@@ -243,8 +243,11 @@ function promptSizesOf(members, calls, origin, context, period) {
         return values.length ? values.length % 2 ? values[Math.floor(mid)] : (values[mid - 1] + values[mid]) / 2 : null; };
     const own = scenario => calls.filter(row => row.scenarioId === scenario.scenarioId);
     const side = list => ({ interactions: list.length, medianCharacters: median(list) });
+    const authorOf = scenario => ({ user: "you", agent: "agents" })[own(scenario)[0]?.promptAuthor] ?? "author not recorded";
     return {
         measured: sized.length, of: members.length, unit: "characters",
+        // Each author's median over the whole period, the same way as the halves (two middle values averaged), so the figures agree.
+        byAuthor: Object.fromEntries(["you", "agents"].map(author => [author, side(sized.filter(scenario => authorOf(scenario) === author))]).filter(([, value]) => value.interactions)),
         largest: [...sized].sort((a, b) => b.promptSize.characters - a.promptSize.characters).slice(0, 5).map(scenario => ({
             characters: scenario.promptSize.characters, author: { user: "you", agent: "an agent" }[own(scenario)[0]?.promptAuthor] ?? "author not recorded",
             tools: [...new Set([...own(scenario), ...(scenario.toolCalls ?? [])].map(row => row.tool).filter(Boolean))], hadFailedCall: failed.has(scenario.scenarioId),
@@ -260,7 +263,6 @@ function promptSizesOf(members, calls, origin, context, period) {
             if (days < 6) return {};
             const cut = shiftDay(period.from, Math.floor(days / 2));
             const dayOf = scenario => { const at = scenario.userPrompt?.sourceTimestamp ?? own(scenario)[0]?.startedAt; return at ? civilDay(new Date(at), context.timeZone) : null; };
-            const authorOf = scenario => ({ user: "you", agent: "agents" })[own(scenario)[0]?.promptAuthor] ?? "author not recorded";
             const half = (from, to) => { const list = sized.filter(scenario => { const day = dayOf(scenario); return day && day >= from && day <= to; });
                 return { from, to, ...Object.fromEntries(["you", "agents"].map(author => [author, side(list.filter(scenario => authorOf(scenario) === author))])) }; };
             return { halves: [half(period.from, shiftDay(cut, -1)), half(cut, period.to)] };
@@ -697,12 +699,15 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             const groups = groupFailures(failed, context.timeZone);
             let grouped = kindsOf(groups, snapshot.data, snapshot.origin, details ? 5 : 7);
             for (let full = 4; details && full >= 1 && RESULT_BUDGET - GUIDANCE_ROOM - 2 * JSON.stringify(grouped).length < 2048; full--) grouped = kindsOf(groups, snapshot.data, snapshot.origin, full);
-            // The groups an answer names one by one (the first three) say what was asked; with details, the listed requests carry it.
-            if (!details) grouped.groups = grouped.groups.map((group, index) => {
-                if (index >= 3) return group;
+            // Every group an answer names says what was asked: always the first three (without details, where they always fit),
+            // then the rest in order while the budget lasts (keeping room for any details).
+            let spare = RESULT_BUDGET - GUIDANCE_ROOM - 2 * JSON.stringify(grouped).length - (details ? 3072 : 0);
+            grouped.groups = grouped.groups.map((group, index) => {
                 const latest = failed.find(call => call.tool === group.tool && call.operation === group.operation && call.startedAt === group.latest);
-                const request = latest && requestFor(snapshot, latest);
-                return request ? { ...group, request } : group;
+                const request = latest && requestFor(snapshot, latest), cost = request ? 2 * (request.length + 16) : 0;
+                if (!request || (cost > spare && (details || index >= 3))) return group;
+                spare -= cost;
+                return { ...group, request };
             });
             const room = Math.max(1024, RESULT_BUDGET - GUIDANCE_ROOM - 2 * JSON.stringify(grouped).length);
             let detail = null;

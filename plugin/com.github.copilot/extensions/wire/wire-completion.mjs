@@ -1,7 +1,6 @@
-// Keeps the user's answer whole. A reply that's only a line next to the answer a WIRE result handed over, or that skipped its
-// required chart, is sent back once, quietly (suppressOutput), with the exact text to post: some models treat the closing
-// summary as the answer and the reply as a teaser. After that, the completion summary, which the app shows as the closing
-// message, carries what the reply still lacks (a chart, times, recorded messages, links, a match list) in place of a pointer. A summary that only points at the reply becomes the answer's finding:
+// Keeps the user's answer whole without ever sending the agent back: a refusal shows in the chat as a failed step. When the
+// reply lacks what a WIRE result handed over to paste (a chart, times, recorded messages, links, a match list), the
+// completion summary, which the app shows as the closing message, carries just those parts in place of a pointer to the reply. A summary that only points at the reply becomes the answer's finding:
 // the WIRE chart's title, else the reply's first sentence of substance, else WIRE's reading.
 const DRAWN = /```chart\b|^\s*\|[\s:|-]*-{3}/m;
 const LINK = /\[[^\]]+\]\((https?:[^)\s]+)\)/g;
@@ -45,14 +44,14 @@ const carrying = (text, needs) => {
 };
 
 export function createCompletionGuard() {
-    let asked = null, drawn = false, listed = false, refusals = 0, replies = "", hint = { title: null, reading: null };
+    let asked = null, drawn = false, listed = false, replies = "", hint = { title: null, reading: null };
     const links = new Set();
     return {
         // A new question starts a new turn. Autopilot's own nudge ("You have not yet marked the task as complete…") arrives as a
         // user message with no content of the user's; it continues the same question, so nothing is forgotten.
         userMessage(data) {
             if (data && !String(data.content ?? "").trim()) return;
-            asked = null; drawn = listed = false; refusals = 0; replies = ""; hint = { title: null, reading: null };
+            asked = null; drawn = listed = false; replies = ""; hint = { title: null, reading: null };
         },
         assistantMessage(content) {
             if (typeof content !== "string" || !content.trim()) return;
@@ -69,7 +68,7 @@ export function createCompletionGuard() {
                 // Only a chart the result requires is enforced; an optional one (collection status, one failed request) never is.
                 const required = result?.chartRequired ?? Boolean(result?.chart && /^Required/.test(result.chart));
                 // The first result with parts to keep answers the question; a later side lookup (collection status, say) adds none.
-                if (result?.mustContain?.length && !asked?.answer) (asked ??= { chart: false, suggestions: result.suggestions ?? [], reading: result.reading?.interpretation ?? null }).answer = { block: result.answerBlock ?? null, must: result.mustContain };
+                if (result?.mustContain?.length && !asked?.answer) (asked ??= { chart: false, suggestions: result.suggestions ?? [], reading: result.reading?.interpretation ?? null, optional: result.chartBlock ?? null }).answer = { block: result.answerBlock ?? null, must: result.mustContain };
                 if (required || result?.listBlock) {
                     asked = { ...(asked?.answer && { answer: asked.answer }), chart: required, block: result.chartBlock ?? null, share: result.shareBlock ?? null,
                         list: result.listBlock ?? null, listMark: result.listMark ?? null, reading: result.reading?.interpretation ?? null, suggestions: result.suggestions ?? [] };
@@ -84,14 +83,6 @@ export function createCompletionGuard() {
             const noChart = Boolean(asked?.chart) && !drawn && !DRAWN.test(summary);
             const needs = !asked ? [] : [...(asked.answer?.must ?? []).filter(part => !replies.includes(part)),
                 ...(asked.list && !listed ? [...asked.list.matchAll(LINK)].map(match => match[1]) : [])].filter(part => !summary.includes(part));
-            // A reply that's only a line or two next to the answer WIRE handed over: the whole answer is still to be posted.
-            const whole = filled(asked ?? {}), brief = needs.length && whole && replies.trim().length < whole.length * 0.4;
-            if ((brief || noChart) && refusals < 1) {
-                refusals++;
-                const post = [brief ? whole : asked.reading, noChart && asked.block].filter(Boolean).join("\n\n");
-                return { permissionDecision: "deny", suppressOutput: true, permissionDecisionReason: "Not finished: the user can't see WIRE's result, only your messages. "
-                    + `Post this as your next message, exactly as written, then call task_complete with one sentence, the main finding. Don't mention this step.\n\n${post}` };
-            }
             // A link in the reply that no tool result gave is corrected in the summary with the nearest one WIRE gave.
             const fixes = !links.size ? [] : [...new Set([...replies.matchAll(RECORD)].map(match => match[0]).filter(url => !links.has(url)))]
                 // Matched on the record ID, so a mistyped host or a dropped character in the ID both find the link WIRE gave.
@@ -99,8 +90,11 @@ export function createCompletionGuard() {
                     return [...links].map(known => [known, common(id, known.split("record=")[1] ?? "")]).sort((a, b) => b[1] - a[1])[0]; })
                 .filter(best => best && best[1] >= 30).map(([known]) => known)
                 .filter(known => !summary.includes(known));
-            // Still only a line: the summary carries that whole answer; otherwise just the missing parts.
-            const extra = [noChart && asked.block && `${asked.block}${asked.share ? `\n\nEach one's share of the whole:\n\n${asked.share}` : ""}`, needs.length && (brief ? whole : carrying(whole, needs)),
+            // A reply that's only a line or two next to the answer WIRE handed over gets that whole answer; otherwise just the missing parts.
+            const whole = filled(asked ?? {}), brief = needs.length && whole && replies.trim().length < whole.length * 0.4;
+            // A one-line reply's summary also gets the result's ready chart, even an optional one, when the reply drew none.
+            const chart = noChart && asked.block ? `${asked.block}${asked.share ? `\n\nEach one's share of the whole:\n\n${asked.share}` : ""}` : brief && !drawn && !DRAWN.test(summary) ? asked.optional : null;
+            const extra = [needs.length && (brief ? whole : carrying(whole, needs)), chart,
                 fixes.length && fixes.map(url => `- Evidence link: [Open in WIRE](${url})`).join("\n")].filter(Boolean);
             if (!extra.length && !pointer) return undefined;
             const drawnTitle = [...replies.matchAll(/```chart\n[\s\S]*?\n```/g)].map(match => title(match[0])).filter(Boolean).pop();

@@ -250,8 +250,11 @@ const guides = {
             : `Details are on WIRE's ${link} page.`;
         const answerBlock = [verdict, "", unread].join("\n");
         const mustContain = [clock(times.lastChecked), clock(times.lastNewActivity), result.wireUrl].filter(Boolean);
+        const counted = /\d/.test(unread) && !/^Details are on/.test(unread);
         return {
-            answerBlock, mustContain, answer: "Required: your reply is answerBlock as written, with both times and the link; add only what the user asked beyond it, and no closing caveat.",
+            answerBlock, mustContain,
+            // The same counted line, for an answer that only uses collection status as a caveat (a report, an empty result).
+            ...(counted && { coverageLine: unread, coverage: "Required whenever you mention chats WIRE couldn't read, in any answer or report: quote coverageLine as written, with its counts and link; never \"some chats\"." }), answer: "Required: your reply is answerBlock as written, with both times and the link; add only what the user asked beyond it, and no closing caveat.",
             reading: { interpretation: verdict, alternatives: [] },
             present: "Required: answer the question first with the verdict; give times as the result's `times`, in WIRE's time zone as WIRE's screens name it, never UTC or ISO timestamps. "
                 + "Say what went wrong in plain words; leave error codes, stage names and field names out unless the user asks for them. One line about unread chats with the Collection status link is the only caveat.",
@@ -604,6 +607,7 @@ export function guide(tool, input, result) {
     return { ...(handsOver && { reply: REPLY_FIRST }), responseType, ...result, ...(groups && { groups }), ...(extra.reading && { reading: { ...extra.reading, rule: READING } }), ...(suggestions.length && { suggestions }), ...(extra.present && { present: extra.present }), ...(extra.listBlock && { listBlock: extra.listBlock, listMark: extra.listMark }),
         ...(say && { say }), ...(shown && { chart: shown, chartRequired }), ...(chartBlock && { chartBlock }), ...(shareBlock && { shareBlock }),
         ...(extra.answerBlock && { answerBlock: extra.answerBlock, mustContain: extra.mustContain, answer: extra.answer }),
+        ...(extra.coverageLine && { coverageLine: extra.coverageLine, coverage: extra.coverage }),
         ...(failed && { ...(failed.answerBlock && { answerBlock: failed.answerBlock }), mustContain: failed.mustContain,
             answer: "Required when explaining failures: " + (failed.answerBlock ? "your reply is answerBlock as written, in the reply itself (never only in a completion summary), with every " : "for each failure group, keep its ") + "recorded message word for word and its link; add only what the user asked beyond it." }) };
 }
@@ -651,8 +655,12 @@ function rates(result) {
         lines.push([value.label, `${tenth(value.total / tokens.total * 100)}% (${n(value.total)} of ${n(tokens.total)} tokens)`]);
     const sizes = result.promptSizes;
     if (sizes?.of) lines.push(["prompts measured", of(sizes.measured, sizes.of, "interactions", "had a measured prompt size")]);
-    for (const value of result.measures?.["prompt-size"]?.overall ?? []) if (Number.isFinite(value.characters?.median))
-        lines.push([`${value.label} prompts`, `median ${value.characters.median.toLocaleString("en-US")} characters (${value.measured ?? value.count} ${(value.measured ?? value.count) === 1 ? "interaction" : "interactions"})`]);
+    // Each author's median from the plugin's own count when it has one (the same as the period's halves); otherwise WIRE's.
+    const authored = Object.entries(sizes?.byAuthor ?? {}).filter(([, side]) => Number.isFinite(side.medianCharacters))
+        .map(([author, side]) => ({ label: author === "you" ? "Human" : "Agent", median: Math.round(side.medianCharacters), count: side.interactions }));
+    for (const value of authored.length ? authored : (result.measures?.["prompt-size"]?.overall ?? []).filter(value => Number.isFinite(value.characters?.median))
+        .map(value => ({ label: value.label, median: value.characters.median, count: value.measured ?? value.count })))
+        lines.push([`${value.label} prompts`, `median ${n(value.median)} characters (${value.count} ${value.count === 1 ? "interaction" : "interactions"})`]);
     for (const [key, side] of Object.entries(sizes?.bySize ?? {})) if (side?.interactions) lines.push([`${key} prompts`, of(side.withFailedCall, side.interactions, `${key} prompts`, "had a failed call")]);
     const request = result.failureFacts?.calls;
     if (request?.total) lines.push(["this request", of(request.completed, request.total, request.total === 1 ? "Work IQ tool call" : "Work IQ tool calls", "completed")]);

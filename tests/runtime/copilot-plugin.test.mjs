@@ -607,12 +607,12 @@ test("WIRE's tool results put the chart in the reply, name a donut's Other slice
     assert.deepEqual([transport.groups[0].httpStatus, transport.groups[0].statusInMessage], [null, 404], "a status read from the message is labelled as such, never as WIRE's httpStatus");
 });
 
-test("the completion check sends a one-line or chartless reply back once, quietly, then keeps the answer whole in the summary", async () => {
+test("the completion check never refuses: a one-line or chartless reply's summary carries the whole answer and its chart", async () => {
     const { createCompletionGuard } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
     const { guide } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
     const guard = createCompletionGuard();
     const complete = summary => guard.preToolUse({ toolName: "task_complete", toolArgs: { summary } });
-    // A comparison whose reply skipped its chart: one quiet refusal with the text to post; after that, the summary carries the chart.
+    // A comparison whose reply skipped its chart: no refusal (it shows as a failed step); the summary carries the chart.
     const result = guide("wire_compare_periods", {}, { timeZone: "America/Los_Angeles",
         baseline: { from: "2026-11-23", to: "2026-11-29", totals: { calls: 76, succeeded: 75, failed: 1, successPercent: 98.7 } },
         later: { from: "2026-11-30", to: "2026-12-06", totals: { calls: 20, succeeded: 14, failed: 6, successPercent: 70 } } });
@@ -620,12 +620,8 @@ test("the completion check sends a one-line or chartless reply back once, quietl
     guard.userMessage();
     guard.toolResult(JSON.stringify(result));
     guard.assistantMessage("Work IQ success dropped this week to 70% (14 of 20 calls) from 98.7% last week.");
-    const refused = complete("Work IQ success fell 28.7 points this week, to 70%.");
-    assert.deepEqual([refused?.permissionDecision, refused?.suppressOutput], ["deny", true], "one refusal, kept out of the chat");
-    assert.ok(refused.permissionDecisionReason.includes(`${result.reading.interpretation}\n\n${result.chartBlock}`), "it hands over the reading and the exact chart to post");
-    assert.match(refused.permissionDecisionReason, /can't see WIRE's result.*one sentence.*Don't mention this step/s);
     const first = complete("Work IQ success fell 28.7 points this week, to 70%.");
-    assert.equal(first?.permissionDecision, undefined, "never a second refusal");
+    assert.equal(first?.permissionDecision, undefined, "never a refusal");
     assert.equal(first?.modifiedArgs?.summary, `Work IQ success fell 28.7 points this week, to 70%.\n\n${result.chartBlock}`);
     // A pointer summary is led by the chart's finding instead of the pointer.
     const second = complete("The full answer and chart are in the reply above.");
@@ -649,7 +645,6 @@ test("the completion check sends a one-line or chartless reply back once, quietl
     guard.userMessage();
     guard.toolResult(JSON.stringify(share));
     guard.assistantMessage("13 to workiq-retrieve, 4 to workiq-fetch.");
-    assert.equal(complete("Done.")?.permissionDecision, "deny");
     const shared = complete("Done.");
     assert.equal(shared?.permissionDecision, undefined);
     assert.ok(shared.modifiedArgs.summary.includes(share.chartBlock) && shared.modifiedArgs.summary.includes(share.shareBlock), "the summary carries the bars and the donut");
@@ -669,6 +664,10 @@ test("the completion check sends a one-line or chartless reply back once, quietl
     const sizesByAuthor = guide("wire_trends", { measures: ["prompt-size"] }, { period: { from: "2026-11-07", to: "2026-12-06", timeZone: "UTC" },
         measures: { "prompt-size": { overall: [{ label: "Human", measured: 44, characters: { median: 111 } }, { label: "Agent", measured: 3, characters: { median: 6582 } }], daily: [] } } });
     assert.deepEqual([sizesByAuthor.say.phrases["Human prompts"], sizesByAuthor.say.phrases["Agent prompts"]], ["median 111 characters (44 interactions)", "median 6,582 characters (3 interactions)"]);
+    const counted = guide("wire_trends", { measures: ["prompt-size"] }, { period: { from: "2026-11-07", to: "2026-12-06", timeZone: "UTC" },
+        measures: { "prompt-size": { overall: [{ label: "Agent", measured: 2, characters: { median: 767 } }], daily: [] } },
+        promptSizes: { measured: 2, of: 2, byAuthor: { agents: { interactions: 2, medianCharacters: 3674.5 } } } });
+    assert.equal(counted.say.phrases["Agent prompts"], "median 3,675 characters (2 interactions)", "each author's median agrees with the halves: the two middle sizes averaged");
     const timeout = guide("wire_find_failures", { days: 30 }, { period: { from: "2026-11-07", to: "2026-12-06", timeZone: "UTC" }, totals: { calls: 20, succeeded: 17, failed: 3 },
         groups: [{ tool: "workiq-ask", codes: [], message: "MCP server 'cc-bEMk-Wo2Cycw97J-': McpError: MCP error 1004: Work IQ took too long to respond", count: 3 }] });
     assert.ok("workiq-ask · MCP error 1004" in timeout.say.phrases, "a failure's label is the tool and a short reason");
@@ -698,12 +697,10 @@ test("the completion check sends a one-line or chartless reply back once, quietl
     guard.userMessage();
     guard.toolResult(JSON.stringify(single));
     guard.assistantMessage("The Dec 3 request failed because the retrieval service hit an internal error. Retry it later.");
-    const back = complete("One workiq-retrieve call failed on Dec 3 with a service error; retry it, then report it with its card.");
-    assert.deepEqual([back?.permissionDecision, back?.suppressOutput], ["deny", true], "a one-line reply is sent back once, quietly");
-    assert.ok(back.permissionDecisionReason.endsWith(`\n\n${single.answerBlock}`), "with the whole filled answer to post");
     const terse = complete("One workiq-retrieve call failed on Dec 3 with a service error; retry it, then report it with its card.");
-    assert.equal(terse?.permissionDecision, undefined, "never twice");
-    assert.equal(terse?.modifiedArgs?.summary, `One workiq-retrieve call failed on Dec 3 with a service error; retry it, then report it with its card.\n\n${single.answerBlock}`);
+    assert.equal(terse?.permissionDecision, undefined, "no refusal for a one-line reply");
+    assert.equal(terse?.modifiedArgs?.summary, `One workiq-retrieve call failed on Dec 3 with a service error; retry it, then report it with its card.\n\n${single.answerBlock}\n\n${single.chartBlock}`,
+        "the summary carries the whole filled answer and the result's chart, even an optional one");
     // A fuller reply that left out only the recorded message gets just that part, under the failure's heading.
     guard.userMessage();
     guard.toolResult(JSON.stringify(single));
@@ -712,7 +709,7 @@ test("the completion check sends a one-line or chartless reply back once, quietl
         "One workiq-retrieve call failed on Dec 3 with a service error.\n\n**workiq-retrieve, Dec 3**\n- Recorded: \"The retrieval request could not be completed. Contact support if the problem persists.\"");
     guard.assistantMessage(single.answerBlock.replace(/<[^>]+>/g, "filled"));
     assert.equal(complete("One workiq-retrieve call failed with a service error on Dec 3."), undefined, "a reply with the recorded message and link completes as written");
-    // Search: a reply without the list is sent the list once; after that, the summary carries it.
+    // Search: a reply without the list gets the list in its summary, with no refusal.
     const found = guide("wire_search", { query: "took too long" }, { total: 3, matches: [
         { category: "Recorded actions", title: "workiq-ask", recorded: "Nov 9, 4:16 PM", count: 2, evidenceUrl: "http://127.0.0.1:4000/request?record=a" },
         { category: "Recorded actions", title: "workiq-ask", recorded: "Nov 23, 2:38 PM", evidenceUrl: "http://127.0.0.1:4000/request?record=b" }] });
@@ -721,7 +718,6 @@ test("the completion check sends a one-line or chartless reply back once, quietl
     guard.userMessage({ content: "Where have I seen \"took too long\"?" });
     guard.toolResult(JSON.stringify(found));
     guard.assistantMessage("Two failed workiq-ask calls, on Nov 9 and Nov 23, both timed out.");
-    assert.ok(complete("The matches and their WIRE links are in the reply above.").permissionDecisionReason.endsWith(found.listBlock), "a reply without the list is sent the list once");
     assert.equal(complete("The matches and their WIRE links are in the reply above.")?.modifiedArgs?.summary,
         "Two failed workiq-ask calls, on Nov 9 and Nov 23, both timed out.\n\n" + found.listBlock, "the list reaches the user, led by the reply's finding instead of the pointer");
     guard.assistantMessage(`Found 3 matches.\n\n${found.listBlock}`);
@@ -736,11 +732,12 @@ test("the completion check sends a one-line or chartless reply back once, quietl
     const upToDate = guide("wire_collection_status", {}, { status: { lastNewDataAt: "2026-12-06T17:20:34Z", lastCheck: { outcome: "partial", coverage: { eligible: 1011, unavailable: 18, limited: 89 } } },
         times: { lastChecked: "Dec 6, 4:37 PM Los Angeles time", lastNewActivity: "Dec 6, 9:20 AM Los Angeles time" }, wireUrl: "http://127.0.0.1:4000/collection-status" });
     assert.deepEqual(upToDate.mustContain, ["4:37 PM", "9:20 AM", "http://127.0.0.1:4000/collection-status"]);
+    assert.equal(upToDate.coverageLine, "18 of your 1,011 saved chats couldn't be read and 89 were only partly read; [Collection status](http://127.0.0.1:4000/collection-status) shows which and why.",
+        "a caveat about unread chats has WIRE's counts to quote, never \"some chats\"");
     assert.doesNotMatch(upToDate.answerBlock, /</, "the collection answer is filled, with nothing left to write");
     guard.userMessage({ content: "Is WIRE up to date? When did it last pick up new activity?" });
     guard.toolResult(JSON.stringify(upToDate));
     guard.assistantMessage("WIRE's last check was only partial: 18 chats couldn't be read and 89 were partly read.");
-    assert.equal(complete("I answered in my reply above.")?.permissionDecision, "deny");
     assert.equal(complete("I answered in my reply above.")?.modifiedArgs?.summary,
         "WIRE's last check was only partial: 18 chats couldn't be read and 89 were partly read.\n\n"
         + "Yes. Collecting on schedule; it last checked on Dec 6, 4:37 PM Los Angeles time and last found new Work IQ activity on Dec 6, 9:20 AM Los Angeles time.\n\n"
