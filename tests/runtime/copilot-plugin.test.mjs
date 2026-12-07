@@ -266,6 +266,11 @@ test("a note about chats WIRE couldn't read appears only when it can change the 
         [[chat("chat-s-1"), chat("chat-s-2"), chat("chat-s-3"), chat("gone", { unavailable: true, reasons: ["missing"] }), chat("elsewhere", { reasons: ["truncated"] })],
             origin => `WIRE couldn't read 1 of your 5 saved chats at all, and its dates are unknown; [Collection status](${origin}/collection-status?setting=issues) shows which and why.`],
         [[chat("chat-s-1"), chat("chat-s-2"), chat("chat-s-3"), chat("elsewhere", { reasons: ["truncated"] }), chat("archived", { eligible: false, unavailable: true })], () => undefined],
+        // With WIRE's chat dates, an unreadable chat counts only when its span overlaps the period (Nov 27 to Dec 3); unknown dates still count.
+        [[chat("chat-s-1"), chat("chat-s-2"), chat("chat-s-3"), chat("old", { unavailable: true, createdAt: "2026-08-25T10:00:00Z", updatedAt: "2026-08-31T10:00:00Z" })], () => undefined],
+        [[chat("chat-s-1"), chat("chat-s-2"), chat("chat-s-3"), chat("old", { unavailable: true, createdAt: "2026-08-25T10:00:00Z", updatedAt: "2026-08-31T10:00:00Z" }),
+            chat("spanning", { unavailable: true, createdAt: "2026-11-20T10:00:00Z", updatedAt: "2026-11-28T10:00:00Z" }), chat("undated", { unavailable: true, createdAt: null, updatedAt: null })],
+            origin => `WIRE couldn't read 1 saved chat active in this period, or 1 more whose dates are unknown, at all; [Collection status](${origin}/collection-status?setting=issues) shows which and why.`],
     ];
     for (const [sessions, expected] of cases) {
         const wire = await fakeWire({ sessions });
