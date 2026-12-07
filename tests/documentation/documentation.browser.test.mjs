@@ -288,20 +288,20 @@ test("the bundled renderer offers the same Documentation entry", async t => {
     const readme = guideLoaded(page, "readme");
     await page.locator('.docs-tree a[data-guide="readme"]').click();
     await readme;
-    const compareImage = page.getByRole("button", { name: /^Enlarge image: Compare with call results/ });
+    const guideImage = page.getByRole("button", { name: /^Enlarge image: Analyze with activity/ });
     await page.setViewportSize({ width: 390, height: 800 });
-    await compareImage.scrollIntoViewIfNeeded();
-    // Images still loading above the Compare image would move scrollY after it's read.
+    await guideImage.scrollIntoViewIfNeeded();
+    // Images still loading above the image would move scrollY after it's read.
     await expect.poll(() => page.evaluate(() => [...document.querySelectorAll(".docs-article img")].filter(i => i.getClientRects().length).every(i => i.complete))).toBe(true);
     const origin = await page.evaluate(() => scrollY);
-    await compareImage.click();
+    await guideImage.click();
     const viewer = page.getByRole("dialog", { name: "Guide image" });
     await expect(viewer).toBeVisible();
-    await expect(viewer.locator("img")).toHaveAttribute("src", /\/docs\/images\/compare-periods\.png$/);
+    await expect(viewer.locator("img")).toHaveAttribute("src", /\/docs\/images\/wire-overview\.png$/);
     await viewer.getByRole("button", { name: "Actual size" }).click();
     await expect.poll(() => viewer.locator("img").evaluate(i => i.clientWidth)).toBeGreaterThan(390);
     await viewer.getByRole("button", { name: "Close image" }).click();
-    await expect(compareImage).toBeFocused();
+    await expect(guideImage).toBeFocused();
     assert.equal(await page.evaluate(() => scrollY), origin);
     const next = page.getByRole("link", { name: "Next: Use WIRE" });
     const guide = guideLoaded(page, "user-guide");

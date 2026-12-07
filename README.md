@@ -52,8 +52,6 @@ where it keeps its data.
 - GitHub Copilot app
 - GitHub Copilot CLI (Windows)
 - GitHub Copilot CLI (WSL)
-- Claude Code (coming soon)
-- Codex (coming soon)
 
 <a id="start"></a>
 
@@ -144,8 +142,6 @@ Follow changes in daily tool use, errors or timing. Select a day to inspect
 the calls behind it, or compare two measures over the same dates.
 See [Trends](docs/user-guide.md#trends) for the nine measures and what each counts.
 
-[![Trends shows a day with two interactions and no recorded errors.](docs/images/trends-overview.png)](docs/user-guide.md#trends)
-
 ## Reports
 
 In Analyze, open an interaction and choose **Add to report** in the reader to
@@ -154,10 +150,6 @@ To report on a pattern instead, open **Reports** and select **Errors & failures*
 under **New report**. [Read the preview](docs/reporting.md) and check its text
 before saving a local copy.
 
-[![Report choices, including Errors & failures and Custom report, beside drafts and recent reports.](docs/images/report-choices.png)](docs/reporting.md)
-
-[![An Errors & failures preview with its finding, text masking and Save report.](docs/images/report-preview.png)](docs/reporting.md)
-
 <a id="comparisons"></a>
 
 ## Compare
@@ -165,8 +157,6 @@ before saving a local copy.
 Compare a selected period with a baseline, including call results and token
 usage. Open either period's count to see the calls it includes. See
 [Compare two periods](docs/reporting.md#compare).
-
-[![Compare with call results for each period: 0 of 4 baseline calls failed, versus 4 of 16 selected calls.](docs/images/compare-periods.png)](docs/images/compare-periods.png)
 
 ## Guides
 

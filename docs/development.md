@@ -302,7 +302,7 @@ complete:
    matching plugin.
 
 A plugin-only update between releases uses the next release's number with a
-`-plugin.N` suffix, for example `v0.2.12-plugin.1`. Build it from the released
+`-plugin.N` suffix, such as `vX.Y.Z-plugin.1`. Build it from the released
 `main` plus plugin changes only, run `node scripts/prepare-plugin-release.mjs`
 with that tag, commit, push `main` and push the tag. No GitHub release is
 needed, and WIRE's own update ignores the tag. The next release sets the
