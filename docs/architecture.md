@@ -52,9 +52,6 @@ or a persistent bridge; see [source reading](collection.md#source-mapping-and-bo
 
 ## Refresh and opening a view
 
-**Refresh** and scheduled collection read Copilot history. A page you open reads
-what WIRE has already kept.
-
 <a href="images/wire-journey-dark.svg#gh-dark-mode-only">
   <picture>
     <source media="(max-width: 767px)" srcset="images/wire-journey-narrow-dark.svg">
@@ -69,7 +66,8 @@ what WIRE has already kept.
 </a>
 
 - **Refresh** reads approved Copilot app and CLI history now, commits what's
-  new and then updates the view you're on. It reads even while collection is
+  new and then updates the view you're on, or shows a notice while you're
+  reading an interaction, reviewing a report or editing Settings. It reads even while collection is
   paused; while collection is on, the same read also runs on its schedule.
   Without an approved source, Refresh only rereads what WIRE kept.
 - **Opening a view** (Analyze, Trends, Compare, Search, a report or the WIRE
@@ -86,9 +84,7 @@ what WIRE has already kept.
   not that the answer was right. WIRE does not judge answer quality. See
   [evidence and membership](report-contract.md#evidence-and-membership).
 - **Separate units.** Interactions, tool calls and returned API entries are
-  counted separately; don't add one to another. A call counts under the model
-  that answered its turn. When the records can't place it, WIRE doesn't guess,
-  and Compare lists it under **Several models**.
+  counted separately; don't add one to another.
 - **Search stays on-device.** Deterministic literal matching reads authorized
   retained content and verified saved files, without AI or provider queries.
   Its index is process-private, not a new collection source. See

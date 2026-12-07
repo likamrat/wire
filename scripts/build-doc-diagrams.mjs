@@ -358,7 +358,8 @@ function journey(theme, narrow) {
     JOURNEY.forEach((path, p) => {
         const panel = panels[p], rx = panel.x + 24, rw = panel.w - 48, cx = panel.x + panel.w / 2;
         const ry = path.rows.map((_, i) => panel.y + 60 + i * (RH + AG));
-        body.push(k.panel(panel.x, panel.y, panel.w, panel.h, "wire"),
+        // A neutral outline: you sit outside the WIRE instance, so the wire rim would wrongly enclose you.
+        body.push(k.group(panel.x, panel.y, panel.w, panel.h, ""),
             k.heading(cx, panel.y + 30, path.glyph, path.title, k.c.ink),
             ...path.rows.map((row, i) => k.row(rx, ry[i], rw, RH) + k.unit(rx, ry[i], rw, RH, ...row, span)),
             ...path.labels.map((label, i) => k.arrow([[cx, ry[i] + RH + 4], [cx, ry[i + 1] - 6]])
