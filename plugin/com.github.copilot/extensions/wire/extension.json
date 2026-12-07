@@ -284,7 +284,11 @@
                         "type": "integer",
                         "minimum": 1,
                         "maximum": 100,
-                        "description": "Most recent failed calls to list in full (default 25). Groups and totals always cover every call."
+                        "description": "With details: most recent failed calls to list in full (default 5). Groups and totals always cover every call."
+                    },
+                    "details": {
+                        "type": "boolean",
+                        "description": "Also list each failed call and its request's facts (bulky; for one tool, service or short period). Default false: groups, kinds and totals only."
                     }
                 }
             },
@@ -652,6 +656,10 @@
                             "recorded-http",
                             "code-reference"
                         ]
+                    },
+                    "details": {
+                        "type": "boolean",
+                        "description": "Also return WIRE's full comparison objects (bulky). Default false."
                     }
                 },
                 "required": [

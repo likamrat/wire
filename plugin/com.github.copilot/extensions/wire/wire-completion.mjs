@@ -9,14 +9,18 @@ const NARRATION = /\b(the user|narration|rewrite|rewrote|my reply|the reply abov
 const LIMIT = 3;
 
 export function createCompletionGuard({ limit = LIMIT } = {}) {
-    let asked = null, drawn = false, listed = false, refusals = 0, lastReply = "";
+    let asked = null, drawn = false, listed = false, recoloured = false, refusals = 0, lastReply = "";
     return {
         // A new question starts a new turn.
-        userMessage() { asked = null; drawn = listed = false; refusals = 0; lastReply = ""; },
+        userMessage() { asked = null; drawn = listed = recoloured = false; refusals = 0; lastReply = ""; },
         assistantMessage(content) {
             if (typeof content !== "string" || !content.trim()) return;
             lastReply = content;
-            if (DRAWN.test(content)) drawn = true;
+            // A chart counts once it keeps the block's outcome colours; a recoloured copy is sent back like a missing one.
+            if (DRAWN.test(content)) {
+                const kept = !asked?.colors?.length || !/"colors"\s*:/.test(content) || asked.colors.every(([name, hex]) => new RegExp(`"${name}"\\s*:\\s*"${hex}"`, "i").test(content));
+                if (kept) drawn = true; else recoloured = true;
+            }
             if (asked?.listMark && content.includes(`${asked.listMark} (`) && /\]\(https?:/.test(content)) listed = true;
         },
         // The JSON a WIRE tool returned to the model; the newest chart a result asked for is the one to draw.
@@ -26,7 +30,7 @@ export function createCompletionGuard({ limit = LIMIT } = {}) {
                 // Only a chart the result requires is enforced; an optional one (collection status, one failed request) never is.
                 const required = result?.chartRequired ?? Boolean(result?.chart && /^Required/.test(result.chart));
                 if (required || result?.listBlock) {
-                    asked = { chart: required, block: result.chartBlock ?? null, share: result.shareBlock ?? null, list: result.listBlock ?? null, listMark: result.listMark ?? null,
+                    asked = { chart: required, block: result.chartBlock ?? null, colors: Object.entries(JSON.parse(result.chartBlock?.replace(/^```chart\n|\n```$/g, "") || "{}").semantic_types?.result?.colors ?? {}).filter(([name]) => (result.chartBlock ?? "").includes(`"result":"${name}"`)), share: result.shareBlock ?? null, list: result.listBlock ?? null, listMark: result.listMark ?? null,
                         reading: result.reading?.interpretation ?? null, suggestions: result.suggestions ?? [] };
                     drawn = listed = false;
                 }
@@ -54,6 +58,7 @@ export function createCompletionGuard({ limit = LIMIT } = {}) {
                 parts.push("then what WIRE can't show");
                 parts.push(asked.suggestions.length ? `, and these prompts to paste: ${asked.suggestions.map(prompt => `"${prompt}"`).join(", ")}. ` : ". ");
             }
+            if (noChart && recoloured) parts.push("Paste the chart block unchanged: your copy changed its outcome colours. ");
             if (narrating) parts.push("Speak to the user directly as \"you\": never describe your reply, a rewrite or \"the user\", and never promise or mention a chart that isn't in the reply. ");
             parts.push("Then call task_complete with a one-line pointer to that reply that claims nothing it doesn't contain. Never mention this check, task_complete or finishing to the user.");
             return { permissionDecision: "deny", permissionDecisionReason: parts.join("") };

@@ -219,7 +219,7 @@ async function fakeWire({ conflicts = 0, timeZone = "UTC", hidden = () => ({ ref
 test("WIRE agent tools report WIRE's counts and recorded reasons without prompt text", async () => {
     const wire = await fakeWire();
     try {
-        const result = await wire.evidence.findFailures({ days: 7 });
+        const result = await wire.evidence.findFailures({ days: 7, details: true });
         const read = wire.seen.find(item => item.url === "/api/snapshot");
         assert.deepEqual(read.body.filters, { scope: "history", from: "2026-11-27", to: "2026-12-03" });
         assert.equal(read.capability, CAPABILITY);
@@ -272,7 +272,7 @@ test("interactions hidden in WIRE never reach the agent, and no count lets anyon
     let state = { refs: new Set([cardRef("s-2")]), unknown: false };
     const wire = await fakeWire({ hidden: () => state });
     try {
-        const failures = await wire.evidence.findFailures({ days: 7 });
+        const failures = await wire.evidence.findFailures({ days: 7, details: true });
         assert.deepEqual(failures.failures.map(call => call.interactionId), ["s-1"]);
         assert.deepEqual(failures.interactions.map(item => item.interactionId), ["s-1"]);
         assert.equal(failures.totals.failed, failures.failures.length, "totals cover visible calls only, so the list can't be subtracted from them");
@@ -287,7 +287,7 @@ test("interactions hidden in WIRE never reach the agent, and no count lets anyon
         assert.equal(comparison.sameFailureReason.count, 0);
         // A card hidden elsewhere changes every answer the same way, so the note never says where hidden activity is.
         state = { refs: new Set([cardRef("s-99")]), unknown: false };
-        const elsewhere = await wire.evidence.findFailures({ days: 7 });
+        const elsewhere = await wire.evidence.findFailures({ days: 7, details: true });
         assert.equal(elsewhere.hidden.some, true);
         assert.equal(elsewhere.totals.failed, 2);
         const withheld = (await wire.evidence.getInteraction({ interactionId: "s-2" })).failureFacts.failures[0];
@@ -354,7 +354,7 @@ test("WIRE agent results name services and outcomes as WIRE does, and keep the I
             "WIRE's label is shown, its category kept for filters, and an older call without a reading keeps its raw name");
         const byOutcome = await wire.evidence.trends({ from: "2026-12-01", to: "2026-12-03", splitBy: "outcome" });
         assert.deepEqual(byOutcome.series.map(series => series.label).sort(), ["Failed", "Succeeded"]);
-        const failures = await wire.evidence.findFailures({ days: 7 });
+        const failures = await wire.evidence.findFailures({ days: 7, details: true });
         assert.equal(failures.failures[0].service, "Files", "a call without a reading keeps its category ID");
         assert.equal(failures.failures[0].serviceReading, undefined);
     } finally {
@@ -520,6 +520,8 @@ test("a completion summary can't stand in for a chart the reply never drew", asy
     assert.ok(complete("Done.").permissionDecisionReason.includes(share.shareBlock), "the refusal hands back the donut for a share question");
     guard.assistantMessage("14 of the 20 succeeded. A pie chart of the split is attached; I'm charting that breakdown next.");
     assert.match(complete("Answered with a pie chart.").permissionDecisionReason, /Not yet \(2 of 3\).*never promise or mention a chart that isn't in the reply/s);
+    guard.assistantMessage(`Reading this as …\n\n${share.chartBlock.replace("#cf222e", "#d29922")}`);
+    assert.match(complete("Answered above.").permissionDecisionReason, /Not yet \(3 of 3\).*your copy changed its outcome colours/s, "a recoloured copy of the block doesn't count");
     guard.assistantMessage(`Reading this as Work IQ tool calls by tool, Dec 1 to Dec 6.\n\n${share.shareBlock}`);
     assert.equal(complete("Answered above."), undefined, "pasting the block lets the agent finish");    // A collection-status answer offers a chart but never requires one: its completion is never held, and the check never asks to be mentioned.
     const status = guide("wire_collection_status", {}, { status: { lastNewDataAt: "2026-12-06T17:20:34Z",
@@ -563,7 +565,7 @@ test("WIRE agent results give times in seconds and leave out WIRE's routine coun
     assert.deepEqual([469, 11631, 75624].map(readableDuration), ["0.5 s", "11.6 s", "1 min 16 s"]);
     const wire = await fakeWire();
     try {
-        const failures = await wire.evidence.findFailures({ days: 7 });
+        const failures = await wire.evidence.findFailures({ days: 7, details: true });
         assert.ok(failures.failures.every(call => call.duration === undefined || / s$/.test(call.duration)));
         const query = await wire.evidence.query({});
         assert.equal(query.notes, undefined, "WIRE's counting notes are for its own screens");
@@ -572,6 +574,59 @@ test("WIRE agent results give times in seconds and leave out WIRE's routine coun
     }
 });
 
+test("WIRE agent results stay well under the app's 20 KB read limit, with every failure group's kind first", async () => {
+    // A live-shaped month: 40 failed calls across 20 requests and 30 days, every one with WIRE's card facts.
+    const tools = ["workiq-fetch", "workiq-retrieve", "workiq-ask", "workiq-search_paths", "workiq-fetch_blob"];
+    const messages = ["MCP request failed: Transport send error: Client error: HTTP 404 Not Found", "The retrieval request could not be completed. Contact support if the problem persists.",
+        "MCP server 'cc-x': McpError: MCP error 1004: Work IQ took too long to respond", null];
+    const rows = [], scenarios = [];
+    for (let i = 0; i < 40; i++) {
+        const id = `s-${i % 20}`, call = `c-${i}`, at = new Date(Date.UTC(2026, 10, 4 + (i % 30), 10)).toISOString();
+        const message = messages[i % messages.length], tool = tools[i % tools.length];
+        rows.push({ scenarioId: id, toolCallId: call, startedAt: at, tool, endpoint: { path: `/op/${i % 7}`, queryShape: ["$select"] }, outcome: "failure",
+            workload: "Files", sourceOrigin: "app", durationMs: 1000 + i * 137 });
+        let scenario = scenarios.find(item => item.scenarioId === id);
+        if (!scenario) scenarios.push(scenario = { scenarioId: id, interactionBookmark: BOOKMARK, cardVisibilityRef: cardRef(id), toolCalls: [],
+            failureFacts: { ...FACTS, failures: [] } });
+        scenario.toolCalls.push({ toolCallId: call, toolSucceeded: false, failureEvidence: { reason: "error-code-recorded", code: message ? "failure" : "accessDenied",
+            diagnostic: { status: message ? "recorded" : "text-excluded", code: "failure", message } } });
+        scenario.failureFacts.failures.push({ ...FACTS.failures[0], toolCallIds: [call], tool, kind: ["delivery", "service", "timeout", "access"][i % 4],
+            limit: "Copilot couldn't deliver the call to Work IQ, so Work IQ never ran it. The address Copilot uses for the Work IQ connector answered with this error." });
+    }
+    for (let i = 0; i < 200; i++) rows.push({ scenarioId: `s-${i % 20}`, toolCallId: `ok-${i}`, startedAt: new Date(Date.UTC(2026, 10, 4 + (i % 30), 12)).toISOString(),
+        tool: tools[i % tools.length], endpoint: { path: `/op/${i % 7}` }, outcome: "success", workload: ["Files", "Search", "Mail"][i % 3], durationMs: 2000 + i });
+    const server = await listen(async (req, res) => {
+        for await (const chunk of req) void chunk;
+        res.setHeader("Content-Type", "application/json");
+        if (req.url === "/api/session") return res.end(JSON.stringify({ capability: CAPABILITY }));
+        const count = outcome => rows.filter(row => row.outcome === outcome).length;
+        res.end(JSON.stringify({ revision: 1, scenarios, analytics: { unit: "Work IQ tool calls", calls: rows,
+            totals: { total: rows.length, success: count("success"), failure: count("failure"), unknown: 0, successRate: { percent: count("success") / rows.length * 100 } },
+            groups: tools.map(tool => ({ label: tool, total: rows.filter(row => row.tool === tool).length, success: rows.filter(row => row.tool === tool && row.outcome === "success").length,
+                failure: rows.filter(row => row.tool === tool && row.outcome === "failure").length, duration: { p50Ms: 2400, p95Ms: 9000 } })),
+            timeSeries: { bucket: "day", points: Array.from({ length: 30 }, (_, d) => ({ from: `2026-11-${String(4 + d).padStart(2, "0")}`, to: `2026-11-${String(4 + d).padStart(2, "0")}`, total: 8, success: 6, failure: 2 })) } } }));
+    });
+    try {
+        const { guide } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+        const evidence = createWireEvidence({ findWire: async () => ({ origin: server.origin }), now: () => new Date("2026-12-03T12:00:00Z"),
+            timeContext: () => ({ timeZone: "America/Los_Angeles", locale: "en-US" }) });
+        const size = value => JSON.stringify(value).length;
+        for (const [name, tool, input, run] of [["failures, 30 days", "wire_find_failures", { days: 30 }, () => evidence.findFailures({ days: 30 })],
+            ["failures, limit 1", "wire_find_failures", { days: 30, limit: 1 }, () => evidence.findFailures({ days: 30, limit: 1 })],
+            ["Analyze, 30 days by tool", "wire_query", { days: 30 }, () => evidence.query({ days: 30 })]]) {
+            const result = guide(tool, input, await run());
+            assert.ok(size(result) <= 14 * 1024, `${name}: ${size(result)} bytes is over the 14 KB budget`);
+        }
+        const limited = guide("wire_find_failures", { days: 30, limit: 1 }, await evidence.findFailures({ days: 30, limit: 1 }));
+        const every = [...limited.groups, ...(limited.otherGroups ?? [])];
+        assert.equal(every.reduce((sum, group) => sum + group.count, 0), 40, "a limited result still lists every failure group");
+        assert.ok(every.every(group => group.kind && limited.kinds[group.kind]), "and each group's kind, with what it means");
+        assert.equal(limited.failures, undefined, "per-call details only when asked for");
+        assert.ok((await evidence.findFailures({ days: 30, details: true, limit: 3 })).failures.length === 3);
+    } finally {
+        await server.close();
+    }
+});
 test("every plugin skill loads: its frontmatter is plain YAML and its references exist", async () => {
     const root = new URL("../../plugin/skills/", import.meta.url);
     const names = (await readdir(root, { withFileTypes: true })).filter(entry => entry.isDirectory()).map(entry => entry.name);

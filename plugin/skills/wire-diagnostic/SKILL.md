@@ -12,7 +12,7 @@ Why a recorded Work IQ call or request failed, and what the user can do. WIRE ha
 - "This", "here", "on the canvas", "on the card", with nothing named: `wire_current_view`, then `wire_get_interaction` for the card it names.
 - A message from WIRE's **Ask the WIRE agent** control ("Analyze all N problems on this WIRE card: …") lists every problem call on the card. Read the interaction once with `wire_get_interaction` and answer all listed calls together: what they share, what differs, which matter most. It's already open beside the chat.
 - A named interaction (an `interactionId`, or a `/request?record=…` link): `wire_get_interaction`.
-- A period or tool with no card named ("what's been failing?"): one `wire_find_failures` call for the period meant (default: the last 7 days), and start from its `groups`.
+- A period or tool with no card named ("what's been failing?"): one `wire_find_failures` call for the period meant (default: the last 7 days), and start from its `groups`: each has its `kind`, whose meaning is in `kinds`, and an `evidenceUrl`. Ask with `details: true` (and a tool or date) only when you need each call's facts.
 - If WIRE can't say which card is meant, ask for its date and time and find it with `wire_find_failures`. Don't ask for a link, and don't guess between candidates.
 
 A card without problems belongs to `wire-interaction`.

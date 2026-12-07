@@ -243,13 +243,33 @@ const SEARCH_GAPS = {
     missing: "These saved files are gone; nothing to fix unless the user restores them.",
 };
 
+// Each group's kind of failure as WIRE classified it on the card (for example "delivery": Copilot couldn't deliver the call,
+// so Work IQ never ran it) and one example's evidence link. The meanings of the kinds present are listed once.
+function kindsOf(groups, data, origin) {
+    const facts = new Map(), cards = new Map();
+    for (const scenario of data?.scenarios ?? []) for (const entry of scenario.failureFacts?.failures ?? []) for (const id of entry.toolCallIds ?? []) {
+        facts.set(id, entry); cards.set(id, scenario);
+    }
+    const meanings = {};
+    const named = groups.map(({ callIds, ...group }) => {
+        const id = callIds.find(item => facts.has(item));
+        const entry = id ? facts.get(id) : null;
+        if (entry?.kind && entry.limit) meanings[entry.kind] ??= entry.limit;
+        return { ...group, ...(entry?.kind && { kind: entry.kind }), ...(id && { evidenceUrl: evidenceUrl(origin, cards.get(id)) }) };
+    });
+    // The largest groups in full; every other group in brief, so no group (or its kind) is ever dropped.
+    const brief = named.slice(10).map(({ tool, operation, kind, count, when }) => ({ tool, ...(operation && { operation }), ...(kind && { kind }), count, ...(when && { when }) }));
+    return { groups: named.slice(0, 10), ...(brief.length && { otherGroups: brief }), ...(Object.keys(meanings).length && { kinds: meanings }) };
+}
+
 function groupFailures(calls, timeZone = "UTC") {
     const groups = new Map();
     for (const call of calls) {
         const key = [call.tool, call.operation, reasonKey(call) ?? "unrecorded"].join("\n");
         const group = groups.get(key) ?? { tool: call.tool, operation: call.operation, httpStatus: call.httpStatus,
-            signal: call.failure?.signal ?? null, codes: call.failure?.codes ?? [], ...(call.failure?.summary && { summary: call.failure.summary }),
-            message: call.failure?.message ?? null, count: 0, earliest: null, latest: null };
+            ...(call.failure?.signal && { signal: call.failure.signal }), codes: call.failure?.codes ?? [], ...(call.failure?.summary && { summary: call.failure.summary }),
+            message: call.failure?.message ?? null, count: 0, earliest: null, latest: null, callIds: [] };
+        if (call.toolCallId) group.callIds.push(call.toolCallId);
         group.count += 1;
         if (call.startedAt && (!group.latest || call.startedAt > group.latest)) group.latest = call.startedAt;
         if (call.startedAt && (!group.earliest || call.startedAt < group.earliest)) group.earliest = call.startedAt;
@@ -258,7 +278,7 @@ function groupFailures(calls, timeZone = "UTC") {
     // The days each group's failures fall on, on WIRE's clock, as an answer can quote them.
     const day = iso => new Intl.DateTimeFormat("en-US", { timeZone, month: "short", day: "numeric" }).format(new Date(iso));
     return [...groups.values()].sort((a, b) => b.count - a.count)
-        .map(group => ({ ...group, ...(group.latest && { when: day(group.earliest) === day(group.latest) ? day(group.latest) : `${day(group.earliest)}–${day(group.latest)}` }) }));
+        .map(({ earliest, ...group }) => ({ ...group, ...(group.latest && { when: day(earliest) === day(group.latest) ? day(group.latest) : `${day(earliest)}–${day(group.latest)}` }) }));
 }
 
 // Archived or deleted chats count only while their Settings switch is on in WIRE; say so, so an answer matches WIRE's own view.
@@ -462,7 +482,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             return wire ? { running: true, url: `${wire.origin}/`, build: wire.build } : { running: false };
         },
 
-        async findFailures({ days, from, to, tool, service, limit = 25 } = {}) {
+        async findFailures({ days, from, to, tool, service, limit = 5, details = false } = {}) {
             const context = timeContext();
             const period = periodFilters({ days, from, to }, { now: now(), timeZone: context.timeZone });
             const filters = { ...period, ...(tool && { tools: [tool] }), ...(service && { workloads: [service] }) };
@@ -470,12 +490,15 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             const hiding = anyHidden(), hidden = hiddenIds(snapshot.data);
             const all = calls(snapshot), visible = all.filter(call => !hidden.has(call.interactionId));
             const failed = visible.filter(call => call.outcome === "failure").sort(newestFirst);
-            const shown = failed.slice(0, Math.min(Math.max(limit, 1), 100));
+            const shown = details ? failed.slice(0, Math.min(Math.max(limit, 1), 100)) : [];
             // WIRE's own facts for each request these failures belong to, as its card shows them.
-            const shownIds = new Set(shown.map(call => call.interactionId));
+            const shownIds = new Set(shown.map(call => call.interactionId)), shownCalls = new Set(shown.map(call => call.toolCallId));
+            // Each request's facts for the calls listed here only, so details stay readable in one result.
+            const onlyShown = facts => facts && { ...facts, failures: (facts.failures ?? []).filter(entry => entry.toolCallIds?.some(id => shownCalls.has(id))),
+                ...(facts.shown && { shown: { ...facts.shown, failures: (facts.shown.failures ?? []).filter(entry => entry.toolCallIds?.some(id => shownCalls.has(id))) } }) };
             const interactions = (snapshot.data.scenarios ?? []).filter(scenario => shownIds.has(scenario.scenarioId)).map(scenario => {
                 const own = all.filter(call => call.interactionId === scenario.scenarioId);
-                return { interactionId: scenario.scenarioId, ...cardTime(snapshot, scenario, own), failureFacts: visibleFacts(scenario.failureFacts, hiding),
+                return { interactionId: scenario.scenarioId, ...cardTime(snapshot, scenario, own), failureFacts: onlyShown(visibleFacts(scenario.failureFacts, hiding)),
                     evidenceUrl: evidenceUrl(snapshot.origin, scenario) };
             });
             return {
@@ -484,10 +507,9 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 // While any card is hidden, totals are counted over visible calls only, so the list can't be subtracted from them.
                 totals: hiding ? visibleTotals(visible) : totals(snapshot.data.analytics?.totals),
                 countUnit: snapshot.data.analytics?.unit ?? "Work IQ tool calls",
-                groups: groupFailures(failed, context.timeZone),
-                failures: shown,
-                omitted: failed.length - shown.length,
-                interactions,
+                ...kindsOf(groupFailures(failed, context.timeZone), snapshot.data, snapshot.origin),
+                ...(details ? { failures: shown, omitted: failed.length - shown.length, interactions }
+                    : { details: "Per-call details and each request's facts are left out to keep this short; ask again with details: true (and a tool, service or date) for them." }),
                 ...(chatsCounted(snapshot.data) && { chats: chatsCounted(snapshot.data) }),
                 ...withheld(hiding),
                 wireView: views.analyze({ ...filters, outcomes: ["failure"] }),
@@ -615,7 +637,8 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                     groups: (analytics.visibleGroups ?? analytics.groups ?? []).map(groupSummary)
                         .map(group => (analytics.groupBy ?? groupBy) === "workload" ? namedService(group, analytics.serviceReadings) : group),
                     otherGroup: analytics.otherGroup ? groupSummary(analytics.otherGroup) : null,
-                    timeSeries: analytics.timeSeries ? {
+                    // A day-by-day series only when asked for, or when there's no grouping for a chart: it's the bulkiest part.
+                    timeSeries: analytics.timeSeries && (bucket || (analytics.visibleGroups ?? analytics.groups ?? []).length < 2) ? {
                         bucket: analytics.timeSeries.bucket,
                         points: (analytics.timeSeries.points ?? []).map(point => {
                             const kind = analytics.timeSeries.bucket;
@@ -680,13 +703,17 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                     measures: Object.fromEntries(chosen.map(measure => {
                         const overall = (value.totals?.values?.[measure] ?? []).map(compactValue);
                         // Days list only the entries that occurred, so a long period stays readable in one result.
-                        const daily = (value.days ?? []).map(day => ({ date: day.date, complete: day.complete,
-                            values: (day.values?.[measure] ?? []).map(compactValue).filter(entry => entry.count !== 0 || entry.calls) }));
+                        // Only days with something to count (and an incomplete day, so its state is known); a missing day was 0.
+                        const several = overall.length > 1;
+                        const daily = (value.days ?? []).map(day => ({ date: day.date, ...(day.complete === false && { complete: false }),
+                            values: (day.values?.[measure] ?? []).map(compactValue).filter(entry => entry.count !== 0 || entry.calls)
+                                .map(({ id, label, ...entry }) => several ? { label, ...entry } : entry) }))
+                            .filter(day => day.values.length || day.complete === false);
                         return [measure, JSON.stringify(daily).length > 12000
                             ? { overall, daily: null, dailyOmitted: "Too many daily entries to list for this period. Give the overall values, or ask for a shorter period." }
                             : { overall, daily }];
                     })),
-                    ...(chosen.length > 1 || (value.days ?? []).length > 31 ? { note: "Each day lists only entries that occurred; a missing entry was 0 that day." } : {}),
+                    note: "Each day lists only entries that occurred; a day missing from daily had 0.",
                     coverage: strip(value.coverage ?? {}),
                     wireViews: Object.fromEntries(chosen.map(measure => [measure, views.trends(measure, period)])),
                     wireUrl: `${session.origin}${views.trends(chosen.length === 1 ? chosen[0] : undefined, period)}`,
@@ -695,7 +722,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         },
 
         // Compare: two periods over the same scope, computed by WIRE's period comparison.
-        async comparePeriods({ baseline, later, filters = {}, layer } = {}) {
+        async comparePeriods({ baseline, later, filters = {}, layer, details = false } = {}) {
             for (const range of [baseline, later]) {
                 if (!range?.from || !range?.to || !DAY.test(range.from) || !DAY.test(range.to) || range.from > range.to) {
                     throw new WireToolError("invalid_period", "Give each period a start and end date as YYYY-MM-DD.");
@@ -726,8 +753,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                     timeZone: session.context.timeZone,
                     countUnit: value.comparison?.outcomes?.unit ?? null,
                     filters: scope,
-                    comparison: strip(value.comparison ?? null),
-                    resultComparison: strip(value.resultComparison ?? null),
+                    ...(details && { comparison: strip(value.comparison ?? null), resultComparison: strip(value.resultComparison ?? null) }),
                     wireView: views.compare(baseline, later, scope, { layer }),
                     wireUrl: `${session.origin}${views.compare(baseline, later, scope, { layer })}`,
                 };
