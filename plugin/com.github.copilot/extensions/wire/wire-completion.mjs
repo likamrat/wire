@@ -37,6 +37,20 @@ const common = (a, b) => { let i = 0; while (i < a.length && a[i] === b[i]) i++;
 const EVAL_LINK = "http://127.0.0.1:4000/request?record=";
 const SAVE_OFFER = /Save the eval cases|\b(save|write)\b[^.\n]*\b(to|in|into)\b[^.\n]*\b(file|Documents)\b/i;
 const title = block => { try { return JSON.parse(String(block).replace(/^```chart\n|\n```$/g, "")).chart_spec?.title ?? null; } catch { return null; } };
+// A chart's finding in words: its title, then each category percentage first. A chart split by result gives each category's success
+// rate; any other gives each category's share of the whole.
+const findingOf = block => {
+    let spec;
+    try { spec = JSON.parse(String(block).replace(/^```chart\n|\n```$/g, "")); } catch { return null; }
+    const rows = spec?.data?.values ?? [], unit = spec?.field_display_names?.n ?? "";
+    if (!rows.length || !rows.every(row => typeof row.k === "string" && Number.isFinite(row.n))) return spec?.chart_spec?.title ?? null;
+    const pct = (part, whole) => `${whole ? Math.round(part / whole * 1000) / 10 : 0}% (${part.toLocaleString("en-US")} of ${whole.toLocaleString("en-US")})`;
+    const groups = new Map();
+    for (const row of rows) { const g = groups.get(row.k) ?? { n: 0, ok: 0 }; g.n += row.n; if (row.result === "Succeeded") g.ok += row.n; groups.set(row.k, g); }
+    const total = [...groups.values()].reduce((sum, g) => sum + g.n, 0), split = rows.some(row => "result" in row);
+    const lines = [...groups].map(([k, g]) => split ? `- ${k}: ${pct(g.ok, g.n)} succeeded` : `- ${k}: ${pct(g.n, total)}${unit ? ` of ${unit}` : ""}`);
+    return [spec.chart_spec?.title && `**${spec.chart_spec.title}**`, ...lines].filter(Boolean).join("\n");
+};
 // The reply's first sentence of substance: not its reading line, a heading, a table, a quote or a fenced block.
 const finding = text => {
     const prose = String(text).replace(/```[\s\S]*?(```|$)/g, "\n").split("\n").map(line => line.trim().replace(/^[-*]\s+/, "").replace(/\*\*/g, ""))
@@ -178,8 +192,8 @@ export function createCompletionGuard() {
             // A reply that's only a line or two next to the answer WIRE handed over gets that whole answer; otherwise just the missing parts.
             const whole = filled(asked ?? {}), brief = needs.length && whole && replies.trim().length < whole.length * 0.4;
             // A chart never draws in the completion summary (the app draws charts only in a reply message), so a reply that skipped
-            // a required chart gets the chart's finding, its percentage-first title, as text instead of a block shown as code.
-            const chart = noChart ? [title(asked.block), asked.share && title(asked.share)].filter(line => line && !summary.includes(line) && !replies.includes(line)).join("\n") || null : null;
+            // a required chart gets the chart's finding as text: its title and each row, percentage first.
+            const chart = noChart ? [findingOf(asked.block), asked.share && findingOf(asked.share)].filter(text => text && !summary.includes(text)).join("\n\n") || null : null;
             const extra = [needs.length && (brief ? whole : carrying(whole, needs)), chart,
                 fixes.length && fixes.map(url => `- Evidence link: [Open in WIRE](${url})`).join("\n"), ...evalParts].filter(Boolean);
             if (!extra.length && !pointer) return undefined;

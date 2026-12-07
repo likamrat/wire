@@ -110,7 +110,7 @@ const leading = result => result && typeof result === "object" && !Array.isArray
 // A result that hands over an answer leads with it as plain Markdown, ready to post, and gives its data after it: a model
 // that paraphrases JSON can copy the answer as it reads, and the same blocks aren't sent twice.
 export const ANSWER_LEAD = "WIRE's answer for the user, ready to post now as your reply message, as written. The user sees only your messages, never this result, and a chart draws only in your reply. "
-    + "Add only what they asked beyond it; in autopilot, task_complete then gets one sentence, the main finding.";
+    + "Add only what they asked beyond it, and no cause of your own: the recorded error is all WIRE knows about why. In autopilot, task_complete then gets one sentence, the main finding.";
 export const DATA_MARK = "WIRE's data behind this answer (JSON, for checking and follow-up questions; never post it):";
 const SHOWN = "(in WIRE's answer above)";
 export function answerText(guided) {
@@ -286,14 +286,16 @@ const guides = {
             : status.error || failure?.code && !failure.nextCompletedAt ? `No. ${failure?.code ? plainFailure(failure) : "WIRE reports a collection error."} ${seen[0].toUpperCase()}${seen.slice(1)}.` : null;
         const verdict = halted ?? `Yes. Collecting on schedule; ${seen}.`;
         const link = `[Collection status](${result.wireUrl ?? ""})`;
+        // The first line carries the verdict and its link, so a reply that keeps only one line still keeps both.
+        const lead = `${verdict} ${link}`;
         // WIRE's own gap line when it serves one (null: nothing to say); else the plugin's count from the last check.
-        const unread = "historyGap" in status ? status.historyGap ? `${status.historyGap} ${link} shows which and why.` : `Details are on WIRE's ${link} page.`
+        const unread = "historyGap" in status ? status.historyGap ? `${status.historyGap} ${link} shows which and why.` : null
             : check?.outcome === "partial" && coverage
             ? `${n(coverage.unavailable ?? 0)} of your ${n(coverage.eligible)} saved chats couldn't be read and ${n(coverage.limited ?? 0)} were only partly read; ${link} shows which and why.`
-            : `Details are on WIRE's ${link} page.`;
-        const answerBlock = [verdict, "", unread].join("\n");
-        const mustContain = [clock(times.lastChecked), clock(times.lastNewActivity), result.wireUrl].filter(Boolean);
-        const counted = /\d/.test(unread) && !/^Details are on/.test(unread);
+            : null;
+        const answerBlock = [lead, ...(unread ? ["", unread.replace(link, "Collection status")] : [])].join("\n");
+        const mustContain = [/^(Yes|No)\b/.exec(verdict)?.[1], clock(times.lastChecked), clock(times.lastNewActivity), result.wireUrl].filter(Boolean);
+        const counted = Boolean(unread) && /\d/.test(unread);
         // Collection status looked up to support another question's answer: no verdict to lead with, at most one line.
         if (input.supporting) return {
             present: "This is a supporting check for the question you're already answering, not its answer. Don't say whether WIRE is up to date, don't open with it, and don't quote its times "
@@ -693,11 +695,11 @@ const stepFor = item => (/contact support/i.test(item.recorded ?? "") ? "Retry o
     : KIND_STEPS[item.kind] ?? "Open the card in WIRE and retry; if it keeps failing, report it with the card's link.")
     + (item.requestId && !String(item.recorded ?? "").includes(item.requestId) ? ` Work IQ request ID for support: ${item.requestId}.` : "");
 
-// A failure answer to post as written: the reading, each failure's recorded error word for word with WIRE's meaning, a next
+// A failure answer to post as written: the reading, each failure's recorded error word for word (no reading of why: WIRE's note only when it changes the step), a next
 // step and its evidence link, WIRE's note when it changes the step, and the prompts. `mustContain` lists what the reply has to keep.
 function failureAnswer(result, reading, suggestions) {
     const failures = (result.groups ?? []).slice(0, 4).map(group => ({ head: `${group.tool}${group.operation ? ` ${group.operation}` : ""}${group.when ? `, ${group.when}` : ""}${group.count > 1 ? ` (${group.count} calls)` : ""}`,
-        recorded: group.message ?? group.summary ?? group.recorded ?? null, meaning: result.kinds?.[group.kind] ?? null, kind: group.kind ?? null, requestId: group.requestId ?? null, link: group.evidenceUrl ?? null,
+        recorded: group.message ?? group.summary ?? group.recorded ?? null, meaning: group.limit ?? null, kind: group.kind ?? null, requestId: group.requestId ?? null, link: group.evidenceUrl ?? null,
         request: group.request ?? result.interactions?.find(entry => group.evidenceUrl && entry.evidenceUrl === group.evidenceUrl)?.request ?? null }))
         .concat((result.failureFacts?.failures ?? []).slice(0, 4).map((entry, index) => ({ head: `${entry.tool}${entry.operation ? ` ${entry.operation}` : ""}`,
             recorded: entry.message ?? (entry.codes?.length ? `code ${entry.codes.join(", ")}; no message recorded` : null), meaning: entry.limit ?? null, kind: entry.kind ?? null, requestId: entry.requestId ?? null, link: result.evidenceUrl ?? null, request: index ? null : result.request ?? null })));

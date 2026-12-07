@@ -579,19 +579,19 @@ test("WIRE's tool results put the chart in the reply, name a donut's Other slice
         lastCheck: { outcome: "partial", coverage: { eligible: 1062, unavailable: 18, limited: 105 } },
         lastFailure: { code: "COLLECTION_SOURCE_CHANGED", stage: "source-read", nextCompletedAt: "2026-12-06T15:41:11Z" } },
         times: { lastChecked: "Dec 6, 7:10 PM Los Angeles time", lastNewActivity: "Dec 6, 9:20 AM Los Angeles time" }, wireUrl: "http://127.0.0.1:4000/collection-status" });
-    assert.equal(collection.answerBlock, "Yes. Collecting on schedule; it last checked on Dec 6, 7:10 PM Los Angeles time and last found new Work IQ activity on Dec 6, 9:20 AM Los Angeles time.\n\n"
-        + "18 of your 1,062 saved chats couldn't be read and 105 were only partly read; [Collection status](http://127.0.0.1:4000/collection-status) shows which and why.",
-        "a collection answer leads with a plain verdict and both times, then one line on unread chats, with no closing hedge");
+    assert.equal(collection.answerBlock, "Yes. Collecting on schedule; it last checked on Dec 6, 7:10 PM Los Angeles time and last found new Work IQ activity on Dec 6, 9:20 AM Los Angeles time. [Collection status](http://127.0.0.1:4000/collection-status)\n\n"
+        + "18 of your 1,062 saved chats couldn't be read and 105 were only partly read; Collection status shows which and why.",
+        "a collection answer leads with a plain verdict, both times and the link, then one line on unread chats, with no closing hedge");
     const halted = guide("wire_collection_status", {}, { status: { lastFailure: { code: "COLLECTION_SOURCE_CHANGED", stage: "source-read" } },
         times: { lastChecked: "Dec 6, 7:10 PM Los Angeles time", lastNewActivity: "Dec 6, 9:20 AM Los Angeles time" }, wireUrl: "http://127.0.0.1:4000/collection-status" });
     assert.match(halted.answerBlock, /^No\. Its last recorded failure: a chat's history changed while WIRE was reading it, so that check stopped\. It last checked on Dec 6, 7:10 PM/);
     assert.doesNotMatch(JSON.stringify([collection, halted].map(({ answerBlock, reading }) => [answerBlock, reading])), /COLLECTION_|source-read/, "collection answers say what happened, not its codes");
     const gapLine = guide("wire_collection_status", {}, { status: { state: "paused", historyGap: "Of your 1,011 saved chats, 89 were only partly read and 18 have no history file WIRE can find, so some of their activity may be missing.",
         lastCheck: { outcome: "partial", coverage: { eligible: 1011, unavailable: 18, limited: 89 } } }, times: { lastChecked: "Dec 6, 7:10 PM Los Angeles time", lastNewActivity: "Dec 6, 9:20 AM Los Angeles time" }, wireUrl: "http://127.0.0.1:4000/collection-status" });
-    assert.equal(gapLine.answerBlock, "Collecting only when you choose Refresh in WIRE; it last checked on Dec 6, 7:10 PM Los Angeles time and last found new Work IQ activity on Dec 6, 9:20 AM Los Angeles time.\n\n"
-        + "Of your 1,011 saved chats, 89 were only partly read and 18 have no history file WIRE can find, so some of their activity may be missing. [Collection status](http://127.0.0.1:4000/collection-status) shows which and why.",
+    assert.equal(gapLine.answerBlock, "Collecting only when you choose Refresh in WIRE; it last checked on Dec 6, 7:10 PM Los Angeles time and last found new Work IQ activity on Dec 6, 9:20 AM Los Angeles time. [Collection status](http://127.0.0.1:4000/collection-status)\n\n"
+            + "Of your 1,011 saved chats, 89 were only partly read and 18 have no history file WIRE can find, so some of their activity may be missing. Collection status shows which and why.",
         "WIRE's own gap line and its Refresh-only state");
-    assert.match(guide("wire_collection_status", {}, { status: { historyGap: null }, times: {}, wireUrl: "http://x/collection-status" }).answerBlock, /\n\nDetails are on WIRE's/, "a null gap adds no unread line");
+    assert.match(guide("wire_collection_status", {}, { status: { historyGap: null }, times: {}, wireUrl: "http://x/collection-status" }).answerBlock, /^Yes\. .*\[Collection status\]\(http:\/\/x\/collection-status\)$/, "a null gap adds no unread line");
     const oneFailure = guide("wire_find_failures", { from: "2026-11-23", to: "2026-11-29" }, { period: { from: "2026-11-23", to: "2026-11-29", timeZone: "America/Los_Angeles" },
         totals: { calls: 76, succeeded: 75, failed: 1 }, groups: [{ tool: "workiq-ask", codes: [], message: "Work IQ took too long to respond", count: 1 }] });
     assert.deepEqual(spec(oneFailure).field_display_names, { k: "Result", n: "Work IQ tool calls", result: "Result" }, "a period with one failure still gets a chart with WIRE's names");
@@ -701,11 +701,11 @@ test("the completion check never refuses: a one-line or chartless reply's summar
     guard.assistantMessage("Work IQ success dropped this week to 70% (14 of 20 calls) from 98.7% last week.");
     const first = complete("Work IQ success fell 28.7 points this week, to 70%.");
     assert.equal(first?.permissionDecision, undefined, "never a refusal");
-    assert.equal(first?.modifiedArgs?.summary, "Work IQ success fell 28.7 points this week, to 70%.\n\n70% (14 of 20) succeeded, against 98.7% (75 of 76): 28.7 points lower");
+    assert.equal(first?.modifiedArgs?.summary, "Work IQ success fell 28.7 points this week, to 70%.\n\n**70% (14 of 20) succeeded, against 98.7% (75 of 76): 28.7 points lower**\n- Nov 23 to Nov 29: 98.7% (75 of 76) succeeded\n- Nov 30 to Dec 6: 70% (14 of 20) succeeded", "the title and each row, percentage first");
     // A pointer summary is led by the chart's finding instead of the pointer.
     const second = complete("The full answer and chart are in the reply above.");
     assert.equal(second?.permissionDecision, undefined);
-    assert.equal(second?.modifiedArgs?.summary, "70% (14 of 20) succeeded, against 98.7% (75 of 76): 28.7 points lower");
+    assert.match(second?.modifiedArgs?.summary, /^70% \(14 of 20\) succeeded, against 98\.7% \(75 of 76\): 28\.7 points lower\n\n\*\*70%/);
     // A reply that drew the chart, or a recoloured copy of it, completes at once; so does a question that asked for no chart.
     guard.userMessage();
     guard.toolResult(JSON.stringify(result));
@@ -766,7 +766,7 @@ test("the completion check never refuses: a one-line or chartless reply's summar
     guard.assistantMessage("13 to workiq-retrieve, 4 to workiq-fetch.");
     const shared = complete("Done.");
     assert.equal(shared?.permissionDecision, undefined);
-    assert.match(shared.modifiedArgs.summary, /workiq-retrieve: 65% \(13 of 20\) of Work IQ tool calls/);
+    assert.match(shared.modifiedArgs.summary, /- workiq-retrieve: 65% \(13 of 20\) of Work IQ tool calls\n- workiq-fetch: 20% \(4 of 20\) of Work IQ tool calls/, "each tool's share, percentage first");
     assert.doesNotMatch(shared.modifiedArgs.summary, /```chart/, "no chart block in a summary, where it would only show as code");
     // Optional charts (collection status, one request) never hold completion.
     const status = guide("wire_collection_status", {}, { status: { lastNewDataAt: "2026-12-06T17:20:34Z",
@@ -801,7 +801,7 @@ test("the completion check never refuses: a one-line or chartless reply's summar
     assert.doesNotMatch(single.answerBlock, /<[^>]+>/, "a one-request failure answer is filled, ready to post as the reply");
     assert.match(single.answerBlock, /What you can do:\*?\*? ?Retry once; if it fails again, contact support/);
     assert.doesNotMatch(single.answerBlock, /can't tell|doesn't record/, "no always-on section on what WIRE can't tell");
-    assert.match(single.answerBlock, /- WIRE's note: The service hit an error of its own/, "WIRE's note appears when the failure has one");
+    assert.doesNotMatch(single.answerBlock, /WIRE's note|error of its own/, "no reading of why a failure happened, only what WIRE recorded");
     const withId = guide("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, { period: { from: "2026-12-03", to: "2026-12-03", timeZone: "UTC" }, totals: { calls: 1, succeeded: 0, failed: 1 },
         groups: [{ tool: "workiq-retrieve", kind: "service", requestId: "req-123", message: "Internal error.", count: 1, evidenceUrl: "http://127.0.0.1:4000/request?record=y" }] });
     assert.match(withId.answerBlock, /What you can do: Retry the request; if it fails again, report it with the card's link\. Work IQ request ID for support: req-123\./);
@@ -855,7 +855,7 @@ test("the completion check never refuses: a one-line or chartless reply's summar
     // A collection answer: filled by WIRE, so a one-line reply without its times gets the whole answer in its summary.
     const upToDate = guide("wire_collection_status", {}, { status: { lastNewDataAt: "2026-12-06T17:20:34Z", lastCheck: { outcome: "partial", coverage: { eligible: 1011, unavailable: 18, limited: 89 } } },
         times: { lastChecked: "Dec 6, 4:37 PM Los Angeles time", lastNewActivity: "Dec 6, 9:20 AM Los Angeles time" }, wireUrl: "http://127.0.0.1:4000/collection-status" });
-    assert.deepEqual(upToDate.mustContain, ["4:37 PM", "9:20 AM", "http://127.0.0.1:4000/collection-status"]);
+    assert.deepEqual(upToDate.mustContain, ["Yes", "4:37 PM", "9:20 AM", "http://127.0.0.1:4000/collection-status"], "the verdict word must reach the reply too");
     assert.equal(upToDate.coverageLine, "18 of your 1,011 saved chats couldn't be read and 89 were only partly read; [Collection status](http://127.0.0.1:4000/collection-status) shows which and why.",
         "a caveat about unread chats has WIRE's counts to quote, never \"some chats\"");
     assert.doesNotMatch(upToDate.answerBlock, /</, "the collection answer is filled, with nothing left to write");
@@ -876,13 +876,13 @@ test("the completion check never refuses: a one-line or chartless reply's summar
     guard.assistantMessage("WIRE's last check was only partial: 18 chats couldn't be read and 89 were partly read.");
     assert.equal(complete("I answered in my reply above.")?.modifiedArgs?.summary,
         "WIRE's last check was only partial: 18 chats couldn't be read and 89 were partly read.\n\n"
-        + "Yes. Collecting on schedule; it last checked on Dec 6, 4:37 PM Los Angeles time and last found new Work IQ activity on Dec 6, 9:20 AM Los Angeles time.\n\n"
-        + "18 of your 1,011 saved chats couldn't be read and 89 were only partly read; [Collection status](http://127.0.0.1:4000/collection-status) shows which and why.");
+        + "Yes. Collecting on schedule; it last checked on Dec 6, 4:37 PM Los Angeles time and last found new Work IQ activity on Dec 6, 9:20 AM Los Angeles time. [Collection status](http://127.0.0.1:4000/collection-status)\n\n"
+        + "18 of your 1,011 saved chats couldn't be read and 89 were only partly read; Collection status shows which and why.");
     guard.userMessage({ content: "Is WIRE up to date?" });
     guard.toolResult(JSON.stringify(upToDate));
     guard.assistantMessage("WIRE's last check was only partial.");
-    assert.equal(complete("WIRE last checked at 4:37 PM and last picked up new activity at 9:20 AM; see [Collection status](http://127.0.0.1:4000/collection-status)."), undefined,
-        "a summary that holds the times and link is kept");
+    assert.equal(complete("Yes: WIRE last checked at 4:37 PM and last picked up new activity at 9:20 AM; see [Collection status](http://127.0.0.1:4000/collection-status)."), undefined,
+        "a summary that holds the verdict, times and link is kept");
     // A pointer summary after a complete reply becomes the chart's finding; autopilot's nudge doesn't reset the question.
     guard.userMessage({ content: "What share of my calls went to each tool?" });
     guard.toolResult(JSON.stringify(share));
