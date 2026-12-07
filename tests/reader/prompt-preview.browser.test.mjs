@@ -86,7 +86,22 @@ const content = page => prompt(page).locator(".full-text-content");
 const promptToggle = page => prompt(page).locator(".reader-section-heading .prompt-preview-toggle");
 const card = (page, id) => page.locator(`#activityList [data-view-key="request:${id}"] .card-glance-open`);
 // The row's time and the reader name the same moment with the same qualifier; a recorded message needs none.
-const cardTime = (page, id) => page.locator(`#activityList [data-view-key="request:${id}"] .card-glance-when .request-card-time`).textContent();
+// A row filed under its day shows only the time; its day heading carries the date, so read both together.
+const cardTime = async (page, id) => {
+    const value = await page.locator(`#activityList [data-view-key="request:${id}"]`).evaluate(row => {
+        const time = row.querySelector(".card-glance-when .request-card-time").textContent;
+        if (!/^\d{1,2}:\d\d\s?[AP]M$/.test(time)) return { text: time };
+        // Headings and rows are siblings in the bundled list and sit in separate slots in React; use document order.
+        const headings = [...row.closest("#activityList").querySelectorAll(".activity-day-heading")]
+            .filter(node => node.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING);
+        const heading = headings.at(-1);
+        if (!heading?.dataset.day) throw new Error(`No dated heading above ${time}`);
+        const date = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })
+            .format(new Date(heading.dataset.day + "T12:00:00Z"));
+        return { pattern: `^${date}, ${time.replace(/\s/g, "\\s")}$` };
+    });
+    return value.pattern ? new RegExp(value.pattern) : value.text;
+};
 // The prompt size line shares the caption role beneath the prompt; the date is the line that is not the size.
 const readerTime = page => prompt(page).locator(".reader-interaction-time").filter({ hasNotText: /^Prompt size:/ });
 

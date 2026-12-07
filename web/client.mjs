@@ -6352,6 +6352,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                         : new Intl.DateTimeFormat(workspaceState.scope.timeContext.locale, { weekday: "long", month: "short", day: "numeric",
                             ...(day.slice(0, 4) !== todayKey.slice(0, 4) ? { year: "numeric" } : {}), timeZone: "UTC" }).format(new Date(day + "T12:00:00Z"))),
                         "day:" + (day ?? "undated"));
+                    if (day) heading.dataset.day = day;
                     host.append(heading);
                 }
             }
@@ -9691,9 +9692,11 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             && collection.revision === model.sourceFailure.revision
             && collection.lastCheck?.id === model.sourceFailure.lastCheckId
             && collection.error === model.sourceFailure.error;
-        host.hidden = ["settings", "help", "documentation", "collection-status"].includes(workspaceState.route.view) || !notice
-            || ["reports", "request", "trends"].includes(workspaceState.route.view) && notice?.severity === "normal"
-            || workspaceState.route.view === "analyze" && notice?.severity === "normal" && collection?.state === "paused" && collection?.config?.approved
+        // The reader opens over its origin; keep the origin's notice so the page behind it doesn't move.
+        const view = workspaceState.route.view === "request" ? underlyingRoute().view : workspaceState.route.view;
+        host.hidden = ["settings", "help", "documentation", "collection-status"].includes(view) || !notice
+            || ["reports", "request", "trends"].includes(view) && notice?.severity === "normal"
+            || view === "analyze" && notice?.severity === "normal" && collection?.state === "paused" && collection?.config?.approved
             || !$("message").hidden && $("message").dataset.connectionFailure === "true"
             || Boolean(collectionReadError) && refreshOwnsReadFailure()
             || recovery && notice?.severity === "normal" && collection?.state === "paused"

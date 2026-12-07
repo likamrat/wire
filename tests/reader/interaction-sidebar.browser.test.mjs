@@ -229,9 +229,14 @@ test("built-in motion never accesses the retired preference even when storage re
 
 for (const replace of [false, true]) test(`sidebar close preserves the current anchor ${replace ? "after an off-screen replacement scroll" : "without a replacement scroll"}`, async t => {
     const { page, records } = await setup(t);
-    const a = page.locator(".card-glance-open").first();
+    // Interactions opens Analyze, so take the first row that ends below the fold: scrolling it to the
+    // window's bottom edge leaves the row after it off-screen, as this check needs.
+    const index = await page.locator(".card-glance-open").evaluateAll(nodes => nodes.findIndex((node, i) =>
+        i < nodes.length - 1 && node.closest(".request-row").getBoundingClientRect().bottom + scrollY > innerHeight + 1));
+    assert.ok(index >= 0, "the list must extend below the fold");
+    const a = page.locator(".card-glance-open").nth(index);
     // A pointer press on a row's visible text opens it without the keyboard's focus scroll.
-    const openA = page.locator(".card-glance-when").first(), openB = page.locator(".card-glance-when").nth(1);
+    const openA = page.locator(".card-glance-when").nth(index), openB = page.locator(".card-glance-when").nth(index + 1);
     await a.evaluate(node => {
         const box = node.getBoundingClientRect();
         window.scrollBy(0, box.bottom - innerHeight);
@@ -243,7 +248,7 @@ for (const replace of [false, true]) test(`sidebar close preserves the current a
     assert.ok(Math.abs(opened.y - before.y) < 3, "Opening preserves the entry anchor");
     if (replace) {
         await openB.click();
-        await expect(page.locator('[data-reader-section="prompt"] .full-text-content')).toHaveText(records[1].userPrompt.text);
+        await expect(page.locator('[data-reader-section="prompt"] .full-text-content')).toHaveText(records[index + 1].userPrompt.text);
     }
     await openA.click();
     const beforeClose = await a.boundingBox(), afterReplaceScroll = await page.evaluate(() => scrollY);

@@ -655,5 +655,5 @@ ${breakdownContent}:has(>.percentage-tool-list):not(:has(.percentage-bar-track))
 .analyze-figure-note {margin:var(--space-xs) var(--space-sm);color:var(--muted)}
 .analyze-figure .analyze-figure-more {align-self:flex-start;margin-top:2px}
 .activity-day-heading {margin:var(--space-lg) var(--space-xs) var(--space-xs);font-size:var(--type-body);line-height:20px;font-weight:var(--weight-strong);color:var(--muted)}
-#activityList>.activity-day-heading:first-child {margin-top:0}
+#activityList>.activity-day-heading:first-child,#activityList>:first-child>.activity-day-heading:first-child {margin-top:0}
 @media (forced-colors:active) {.analyze-figure-grid {background:CanvasText;border-color:CanvasText} .analyze-figure-row[aria-current=true] {outline:2px solid Highlight;outline-offset:-2px}}`;

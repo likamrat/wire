@@ -136,12 +136,9 @@ async function shot(page, name, card) {
     await writeFile(path.join(proofs, `${name}.txt`), await page.locator("#activityView").ariaSnapshot());
 }
 const interaction = (page, id) => page.locator(`.request-row[data-view-key="request:hierarchy-${id}"]`);
-// The day heading the row is filed under: the nearest heading before it in the list.
-const dayHeading = card => card.evaluate(row => {
-    for (let node = row.previousElementSibling; node; node = node.previousElementSibling)
-        if (node.matches(".activity-day-heading")) return node.textContent;
-    return null;
-});
+// The day heading the row is filed under: the nearest heading before it in the list, in document order.
+const dayHeading = card => card.evaluate(row => [...row.closest("#activityList").querySelectorAll(".activity-day-heading")]
+    .filter(node => node.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).at(-1)?.textContent ?? null);
 
 test("tool and target labels stay with their values without overlapping or clipping", async t => {
     const data = records();
