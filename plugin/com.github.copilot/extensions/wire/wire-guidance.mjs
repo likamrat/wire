@@ -120,8 +120,12 @@ export function answerText(guided) {
     const share = guided.shareBlock ? ["For a question about each one's share of the whole, use this chart instead of the one above:", guided.shareBlock] : [];
     const parts = [guided.answerBlock, guided.listBlock, guided.chartRequired && guided.chartBlock, ...(guided.chartRequired ? share : [])].filter(Boolean);
     if (!parts.length) return null;
+    // What a group already says in the answer (its request, its recorded error) isn't sent twice.
+    const SAID = ["request", "message", "summary", "recorded"];
+    const once = value => Array.isArray(value) ? value.map(group => !group || typeof group !== "object" ? group
+        : Object.fromEntries(Object.entries(group).map(([key, text]) => [key, SAID.includes(key) && typeof text === "string" && text.length > 12 && guided.answerBlock?.includes(text) ? SHOWN : text]))) : value;
     const data = Object.fromEntries(Object.entries(guided).filter(([key]) => key !== "reply")
-        .map(([key, value]) => [key, ["answerBlock", "listBlock"].includes(key) || (guided.chartRequired && ["chartBlock", "shareBlock"].includes(key)) ? SHOWN : value]));
+        .map(([key, value]) => [key, ["answerBlock", "listBlock"].includes(key) || (guided.chartRequired && ["chartBlock", "shareBlock"].includes(key)) ? SHOWN : key === "groups" ? once(value) : value]));
     return `${ANSWER_LEAD}\n\n${parts.join("\n\n")}\n\n${DATA_MARK}\n${JSON.stringify(data)}`;
 }
 // The JSON object in a tool's text, whether it's all JSON or a ready answer followed by its data.
@@ -717,21 +721,25 @@ const stepFor = item => (/contact support/i.test(item.recorded ?? "") ? "Retry o
 // A failure answer to post as written: the reading, each failure's recorded error word for word (no reading of why: WIRE's note only when it changes the step), a next
 // step and its evidence link, WIRE's note when it changes the step, and the prompts. `mustContain` lists what the reply has to keep.
 function failureAnswer(result, reading, suggestions) {
-    const failures = (result.groups ?? []).slice(0, 4).map(group => ({ head: `${group.tool}${group.operation ? ` ${group.operation}` : ""}${group.when ? `, ${group.when}` : ""}${group.count > 1 ? ` (${group.count} calls)` : ""}`,
+    const failures = (result.groups ?? []).slice(0, 3).map(group => ({ head: `${group.tool}${group.operation ? ` ${group.operation}` : ""}${group.when ? `, ${group.when}` : ""}${group.count > 1 ? ` (${group.count} calls)` : ""}`,
         recorded: group.message ?? group.summary ?? group.recorded ?? null, meaning: group.limit ?? null, kind: group.kind ?? null, requestId: group.requestId ?? null, link: group.evidenceUrl ?? null,
         request: group.request ?? result.interactions?.find(entry => group.evidenceUrl && entry.evidenceUrl === group.evidenceUrl)?.request ?? null }))
         .concat((result.failureFacts?.failures ?? []).slice(0, 4).map((entry, index) => ({ head: `${entry.tool}${entry.operation ? ` ${entry.operation}` : ""}`,
             recorded: entry.message ?? (entry.codes?.length ? `code ${entry.codes.join(", ")}; no message recorded` : null), meaning: entry.limit ?? null, kind: entry.kind ?? null, requestId: entry.requestId ?? null, link: result.evidenceUrl ?? null, request: index ? null : result.request ?? null })));
     if (!failures.length) return null;
+    // Groups past the first three (and WIRE's smaller otherGroups) are counted, with WIRE's view of them all.
+    const more = Math.max(0, (result.groups?.length ?? 0) - 3) + (result.otherGroups?.length ?? 0);
     const block = [reading ? `${reading}` : "<how you read the question>", "",
         ...failures.flatMap(item => [`**${item.head}**`, ...(item.request ? [`- Request: ${item.request}`] : []), item.recorded ? `- Recorded: "${item.recorded}"` : "- Recorded: no message recorded",
             ...(item.meaning ? [`- WIRE's note: ${item.meaning}`] : []),
             `- What you can do: ${stepFor(item)}${item.link ? ` [Open in WIRE](${item.link})` : ""}`, ""]),
+        ...(more ? [`${more} more failure group${more === 1 ? "" : "s"}: [Open in WIRE](${result.wireUrl})`, ""] : []),
         ...(suggestions.length ? ["**You could ask next:**", ...suggestions.map(prompt => `- "${prompt}"`)] : [])].join("\n").trim();
     const snippet = text => text.length <= 40 ? text : text.slice(0, 40).replace(/\s+\S*$/, "");
-    const mustContain = failures.slice(0, 2).flatMap(item => [item.recorded && item.recorded !== "no message recorded" ? snippet(item.recorded) : null, item.link]).filter(Boolean);
-    // A few failures get the whole skeleton; a long list already has its chart and groups, so only the parts to keep.
-    return { ...(failures.length <= 2 && { answerBlock: block }), mustContain: [...new Set(mustContain)] };
+    const mustContain = failures.slice(0, 2).flatMap(item => [item.recorded && item.recorded !== "no message recorded" ? snippet(item.recorded) : null, item.link,
+        item.request ? snippet(item.request) : null]).filter(Boolean);
+    // Every failure answer is ready to post: what was asked and who wrote it travel with each group, whichever agent writes it.
+    return { answerBlock: block, mustContain: [...new Set(mustContain)] };
 }
 
 export function guide(tool, input, result) {

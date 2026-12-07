@@ -382,7 +382,7 @@ function unreadChats(data, origin, rows, { ranges = [], timeZone } = {}) {
 
 // A result the agent can read whole: the app spills anything over about 20 KB to a file the agent can't open. The guidance
 // added around a failure list (reading, layout, phrases, chart block) takes about 4 KB, and the phrases and chart repeat the groups.
-const RESULT_BUDGET = 14 * 1024, GUIDANCE_ROOM = 4.5 * 1024;
+const RESULT_BUDGET = 14 * 1024, GUIDANCE_ROOM = 4.5 * 1024, ANSWER_ROOM = 3.5 * 1024;
 const EVAL_RESULT_BUDGET = 7400;
 const fitted = summary => { let rows = 5, out = summary(rows); while (rows > 3 && Buffer.byteLength(JSON.stringify(out)) > EVAL_RESULT_BUDGET) out = summary(--rows); return out; };
 
@@ -730,6 +730,8 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             const groups = groupFailures(failed, context.timeZone);
             let grouped = kindsOf(groups, snapshot.data, snapshot.origin, details ? 5 : 7);
             for (let full = 4; details && full >= 1 && RESULT_BUDGET - GUIDANCE_ROOM - 2 * JSON.stringify(grouped).length < 2048; full--) grouped = kindsOf(groups, snapshot.data, snapshot.origin, full);
+            // Without details, the result also carries a ready answer (up to about 3.5 KB with its lead): fewer groups in full when they'd crowd it out.
+            for (let full = 6; !details && full >= 3 && JSON.stringify(grouped).length > RESULT_BUDGET - GUIDANCE_ROOM - ANSWER_ROOM; full--) grouped = kindsOf(groups, snapshot.data, snapshot.origin, full);
             // Every group an answer names says what was asked: always the first three (without details, where they always fit),
             // then the rest in order while the budget lasts (keeping room for any details).
             let spare = RESULT_BUDGET - GUIDANCE_ROOM - 2 * JSON.stringify(grouped).length - (details ? 3072 : 0);

@@ -1020,15 +1020,17 @@ test("WIRE agent results stay well under the app's 20 KB read limit, with every 
             timeSeries: { bucket: "day", points: Array.from({ length: 30 }, (_, d) => ({ from: `2026-11-${String(4 + d).padStart(2, "0")}`, to: `2026-11-${String(4 + d).padStart(2, "0")}`, total: 8, success: 6, failure: 2 })) } } }));
     });
     try {
-        const { guide } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+        const { guide, toolResult } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
         const evidence = createWireEvidence({ findWire: async () => ({ origin: server.origin }), now: () => new Date("2026-12-03T12:00:00Z"),
             timeContext: () => ({ timeZone: "America/Los_Angeles", locale: "en-US" }) });
         const size = value => JSON.stringify(value).length;
         for (const [name, tool, input, run] of [["failures, 30 days", "wire_find_failures", { days: 30 }, () => evidence.findFailures({ days: 30 })],
             ["failures, limit 1", "wire_find_failures", { days: 30, limit: 1 }, () => evidence.findFailures({ days: 30, limit: 1 })],
             ["Analyze, 30 days by tool", "wire_query", { days: 30 }, () => evidence.query({ days: 30 })]]) {
-            const result = guide(tool, input, await run());
-            assert.ok(size(result) <= 14 * 1024, `${name}: ${size(result)} bytes is over the 14 KB budget`);
+            // What the agent reads: the ready answer, then the data it rests on.
+            const text = (await toolResult(tool, input, run)).textResultForLlm, sent = text.length;
+            { const at = text.indexOf("WIRE's data behind"); const d = at < 0 ? JSON.parse(text) : JSON.parse(text.slice(text.indexOf("{", at))); console.log("SIZE", name, "lead", at, Object.entries(d).map(([k, v]) => `${k}=${JSON.stringify(v)?.length}`).sort((a, b) => +b.split("=")[1] - +a.split("=")[1]).slice(0, 10).join(" ")); }
+            assert.ok(sent <= 14 * 1024, `${name}: ${sent} bytes is over the 14 KB budget`);
         }
         const limited = guide("wire_find_failures", { days: 30, limit: 1 }, await evidence.findFailures({ days: 30, limit: 1 }));
         const every = [...limited.groups, ...(limited.otherGroups ?? [])];
