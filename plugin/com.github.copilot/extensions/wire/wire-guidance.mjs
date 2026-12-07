@@ -338,7 +338,10 @@ const guides = {
             answerBlock, mustContain,
             // The same counted line, for an answer that only uses collection status as a caveat (a report, an empty result).
             ...(counted && { coverageLine: unread, coverage: "Required whenever you mention chats WIRE couldn't read, in any answer or report: quote coverageLine as written, with its counts and link; never \"some chats\"." }), verdict: /^(Yes|No)\b/.exec(verdict)?.[1] ?? null,
-            answer: "Required: write the reply yourself: open with `reading.interpretation` as written (it starts with the verdict, Yes or No, and gives both times), then the [Collection status](wireUrl) link, then coverageLine as written when present; add only what the user asked beyond it, and no closing caveat.",
+            // coverageLine carries the Collection status link itself, so the link is given once: in it when present, else after the verdict.
+            answer: "Required: write the reply yourself: open with `reading.interpretation` as written (it starts with the verdict, Yes or No, and gives both times), then "
+                + (counted ? "coverageLine as written, which holds the [Collection status](wireUrl) link; give that link only there, once" : "the [Collection status](wireUrl) link")
+                + "; add only what the user asked beyond it, and no closing caveat.",
             reading: { interpretation: verdict, alternatives: [] },
             present: "Required: answer the question first with the verdict; give times as the result's `times`, in WIRE's time zone as WIRE's screens name it, never UTC or ISO timestamps. "
                 + "Say what went wrong in plain words; leave error codes, stage names and field names out unless the user asks for them. One line about unread chats with the Collection status link is the only caveat.",

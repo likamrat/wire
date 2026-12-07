@@ -985,6 +985,8 @@ test("the completion check never refuses: a one-line or chartless reply's summar
     assert.deepEqual(upToDate.mustContain, ["Yes", "4:37 PM", "9:20 AM", "http://127.0.0.1:4000/collection-status"], "the verdict word must reach the reply too");
     assert.equal(upToDate.coverageLine, "18 of your 1,011 saved chats couldn't be read and 89 were only partly read; [Collection status](http://127.0.0.1:4000/collection-status) shows which and why.",
         "a caveat about unread chats has WIRE's counts to quote, never \"some chats\"");
+    assert.match(upToDate.answer, /coverageLine as written, which holds the \[Collection status\]\(wireUrl\) link; give that link only there, once/, "the Collection status link is written once, not after the verdict and again in the coverage line");
+    assert.doesNotMatch(upToDate.answer, /link, then coverageLine/);
     assert.doesNotMatch(upToDate.answerBlock, /</, "the collection answer is filled, with nothing left to write");
     // Asked on its own, collection status answers; looked up after another WIRE result, it only supports that answer.
     guard.userMessage({ content: "Is WIRE up to date?" });
