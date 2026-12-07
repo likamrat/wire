@@ -248,7 +248,7 @@ test("WIRE agent tools report WIRE's counts and recorded reasons, with only a sh
     try {
         const result = await wire.evidence.findFailures({ days: 7, details: true });
         const read = wire.seen.find(item => item.url === "/api/snapshot");
-        assert.deepEqual(read.body.filters, { scope: "history", from: "2026-11-27", to: "2026-12-03" });
+        assert.deepEqual(read.body.filters, { scope: "all", from: "2026-11-27", to: "2026-12-03" });
         assert.equal(read.capability, CAPABILITY);
         assert.ok(wire.seen.some(item => item.url === "/api/session/release"), "the read session is released");
         assert.equal(result.totals.failed, 2, "totals come from WIRE");
@@ -486,8 +486,8 @@ test("WIRE compares any two scopes, each counted by WIRE with its own filters", 
             b: { label: "ask", days: 3, filters: { tools: ["workiq-ask"] } } });
         const reads = wire.seen.filter(item => item.url === "/api/snapshot");
         assert.deepEqual(reads.map(item => item.body.filters), [
-            { scope: "history", tools: ["workiq-fetch"], from: "2026-12-01", to: "2026-12-03" },
-            { scope: "history", tools: ["workiq-ask"], from: "2026-12-01", to: "2026-12-03" },
+            { scope: "all", tools: ["workiq-fetch"], from: "2026-12-01", to: "2026-12-03" },
+            { scope: "all", tools: ["workiq-ask"], from: "2026-12-01", to: "2026-12-03" },
         ], "one WIRE read per side, each with its own filters");
         assert.equal(result.a.totals.failed, 2, "WIRE's own totals");
         assert.equal(result.difference.successPoints, 0);

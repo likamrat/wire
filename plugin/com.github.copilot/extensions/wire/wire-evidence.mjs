@@ -655,7 +655,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
     }
     function snapshotOf(session, options) {
         const { filters = {}, ...rest } = options;
-        return session.call("/api/snapshot", { timeContext: session.context, ...rest, filters: { scope: "history", ...filters } },
+        return session.call("/api/snapshot", { timeContext: session.context, ...rest, filters: { scope: "all", ...filters } },
             "WIRE couldn't read your recorded activity.");
     }
     async function read(filters = {}) {
@@ -1051,7 +1051,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 const hidden = hiddenIds(snapshot);
                 const value = await session.call("/api/period-comparison", {
                     schemaVersion: 1, expectedRevision: snapshot.revision,
-                    options: { timeContext: session.context, ...(layer && { layer }), filters: { scope: "history", ...scope } },
+                    options: { timeContext: session.context, ...(layer && { layer }), filters: { scope: "all", ...scope } },
                     periods: { baseline, later },
                     scenarioIds: (snapshot.scenarios ?? []).map(record => record.scenarioId).filter(id => !hidden.has(id)).sort(),
                     withinServices: [],
