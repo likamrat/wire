@@ -49,8 +49,8 @@ instance on this computer over local HTTP. The WIRE panel shows WIRE's pages.
 
 To update, choose **Update** next to **wire** in **Settings > Plugins**, or run
 `copilot plugin update wire@wire`. Plugin fixes can arrive between WIRE
-releases, with versions such as `0.2.12-plugin.8`; they don't change your WIRE
-instance.
+releases, with versions ending in `-plugin.` and a number; they don't change
+your WIRE instance.
 
 In WSL, install the plugin in the WSL CLI too. It uses the WIRE instance
 running on Windows. If you installed the plugin from a checkout, run
