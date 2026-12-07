@@ -5,7 +5,8 @@ import { qualityDisplayFixture } from "../evaluation/quality-display-fixtures.mj
 import { buildActivityAnalytics } from "../../lib/activity-analytics.mjs";
 import { validateAnalyticsInput } from "../../lib/analytics-input.mjs";
 import { buildPeriodComparison } from "../../lib/period-comparison.mjs";
-import { periodReportInput } from "../../lib/period-report.mjs";
+import { periodReportInput, validatePeriodReport } from "../../lib/period-report.mjs";
+import { renderPeriodReportHtml } from "../../lib/period-report-output.mjs";
 import { resolveReportView } from "../../lib/report-population.mjs";
 import { createExportController } from "../../lib/export.mjs";
 import { readSavedReportFile } from "../../lib/report-artifacts.mjs";
@@ -57,26 +58,44 @@ test("Compare and Trends read the same per-model results", () => {
     assert.equal(one.totals.calls, 2);
 });
 
-test("a model-filtered comparison saves as a report that names its response model in every format", async t => {
+test("a model-filtered comparison saves as a report with its response models' results in every format", async t => {
     const assessed = qualityDisplayFixture({ records: records(), finalDuration: null }).state;
     const { context } = await privateFixture(t, records());
     await updateBoardState(context, state => { state.pseudonymKey = assessed.pseudonymKey; state.personalEvaluation = assessed.personalEvaluation; });
     const state = await loadBoardState(context);
     const value = buildPeriodComparison(state, { schemaVersion: 1, expectedRevision: state.revision,
-        options: { ...options, filters: { scope: "all", models: ["model-b"] } },
+        options: { ...options, filters: { scope: "all", models: ["model-a", "model-b"] } },
         periods: { baseline: { from: "2026-10-13", to: "2026-10-13" }, later: { from: day, to: day } },
         scenarioIds: state.evidence.map(record => record.scenarioId), withinServices: [] });
-    assert.deepEqual(value.periods.later.analytics.rows.map(row => row.toolCallId).sort(), ["beta-call-0", "switch-call-0"]);
     const controller = createExportController(context);
-    const preview = await controller.preview("owner", undefined, { formats: ["html", "json", "markdown"], promptMode: "masked", timeContext }, undefined, value);
+    const preview = await controller.preview("owner", undefined, { formats: ["html", "json", "markdown"], promptMode: "masked", timeContext }, undefined, value,
+        { modelNames: async ids => ids.has("model-a") ? { "model-a": "Model A" } : {} });
     await controller.review("owner", preview.previewId, true, timeContext);
     const saved = (await controller.confirm("owner", preview.previewId, true, timeContext)).bundle;
     const after = await loadBoardState(context);
     const json = JSON.parse((await readSavedReportFile(context, after, saved.bundleId, "json")).bytes.toString("utf8"));
-    assert.match(JSON.stringify(json), /"models":\["model-b"\]/);
+    assert.match(JSON.stringify(json), /"models":\["model-a","model-b"\]/);
     for (const format of ["html", "markdown"]) {
         const text = (await extractReportFile(await readSavedReportFile(context, after, saved.bundleId, format))).content;
-        assert.match(text, /Response models:?\s+model-b\./, format);
+        // Screens' display names, with the recorded ID kept beside a recognized one; an unrecognized model keeps its ID.
+        assert.match(text, /Response models:?\s+Model A \(recorded as model-a\) or model-b\./, format);
         assert.match(text, /counts under the model that answered its interaction/, format);
+        // Each model's share of succeeded calls, as Compare's Response models panel reads them.
+        assert.match(text, /Model A\W+No calls\W+50% \(1 of 2 Work IQ tool calls; 1 interaction\)\W+Not comparable/, format);
+        assert.match(text, /model-b\W+No calls\W+100% \(2 of 2 Work IQ tool calls; 2 interactions\)\W+Not comparable/, format);
     }
+    // A report saved before WIRE recorded model membership and names reads as it did; altered membership is refused.
+    assert.deepEqual(json.periodComparison.selection.modelNames, { "model-a": "Model A", "model-b": "model-b" });
+    const { responseModels, ...earlier } = json.periodComparison.periods.later;
+    assert.deepEqual(responseModels.models.map(model => [model.id, model.rowRefs.length]), [["model-a", 2], ["model-b", 2]]);
+    const older = structuredClone(json);
+    older.periodComparison.periods.later = earlier;
+    delete older.periodComparison.periods.baseline.responseModels;
+    delete older.periodComparison.selection.modelNames;
+    assert.doesNotMatch(renderPeriodReportHtml(older), /response-models|Model A/);
+    const moved = structuredClone(json.periodComparison);
+    moved.periods.later.responseModels.models[1].rowRefs.push(moved.periods.later.responseModels.models[0].rowRefs.pop());
+    assert.doesNotThrow(() => validatePeriodReport(moved));
+    moved.periods.later.responseModels.models[0].rowRefs.push(moved.periods.later.responseModels.models[1].rowRefs[0]);
+    assert.throws(() => validatePeriodReport(moved), /response model membership differs/);
 });

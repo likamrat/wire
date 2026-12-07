@@ -740,6 +740,9 @@ their documented whole-interaction membership rules.
    retaining Search, source/group and other selectors.
 2. Keep each period's measured cohort and compatible raw timing samples.
    One empty side is valid; two empty sides cannot create a report.
+   With a response-model filter on Work IQ tool calls, each side also keeps
+   which filtered model every matching row counts under; reports saved
+   without that membership read as saved, without a per-model table.
 3. Bind facts in schema-3 `periodComparison` and its matching manifest hash.
    This subtype omits the ordinary single date-range envelope.
 4. Revalidate accepted fields through shared comparison math. Caller hit lists

@@ -678,7 +678,9 @@ Work IQ tool calls)**, their interactions and typical call time. Small counts
 are shown as they are; read the count before the percentage. Calls in an
 interaction that used several models, where WIRE can't tell which model made
 the call, are listed as **Several models**. Select a rate to see its calls.
-A report made with a model filter names that model in its scope.
+A report made with a model filter names that model in its scope and includes
+a **Response models** table: each filtered model's succeeded share, calls and
+interactions in both periods.
 
 ## Make a report
 
