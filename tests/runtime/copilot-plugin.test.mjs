@@ -1150,9 +1150,12 @@ test("WIRE agent token answers give the period's input and output, grouped total
         assert.match(plain.answerBlock, /^\*\*11,000 tokens\*\*.*\n\n- \*\*Input:\*\* 90.5% \(9,950 of 11,000 tokens\): 8,900 read from cache, 900 written to cache and 150 fresh\..*\n- \*\*Output:\*\* 9.5%.*\n- \*\*Counted:\*\* 66.7% \(2 of 3 interactions\).*\n- \*\*Largest:\*\* 10,000 tokens/s,
             "a token answer is filled, with the input split and the largest interaction");
         assert.equal(plain.reply.startsWith("Required, in autopilot too: your next message is the whole answer"), true, "results that hand over an answer say first that the reply carries it");
-        const { toolResult } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
-        const sent = JSON.parse((await toolResult("wire_trends", { days: 14, measures: ["usage"] }, async () => ({ ...result, usageBy: undefined }))).textResultForLlm);
-        assert.deepEqual(Object.keys(sent).slice(0, 2), ["reply", "answerBlock"], "the block to post leads the result");
+        const { toolResult, ANSWER_LEAD, resultData } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+        const text = (await toolResult("wire_trends", { days: 14, measures: ["usage"] }, async () => ({ ...result, usageBy: undefined }))).textResultForLlm;
+        assert.ok(text.startsWith(`${ANSWER_LEAD}\n\n**11,000 tokens**`), "the answer to post leads the result as plain Markdown, not JSON");
+        const data = resultData(text);
+        assert.equal(data.answerBlock, "(in WIRE's answer above)", "the block isn't sent twice");
+        assert.equal(data.tokens.total, 11000, "the data still follows for checking and follow-ups");
         assert.match(guide("wire_trends", { days: 14, measures: ["problems"] }, { period: { from: "2026-11-20", to: "2026-12-03", timeZone: "UTC" }, measures: { problems: { overall: [], daily: [{ date: "2026-11-21", values: [{ count: 1, eligible: 2 }] }] } } }).chart,
             /Counts and totals .* plot every day of the period, a day missing from daily as 0.*medians and rates .* plot only the days listed/s, "quiet days are 0 for counts, absent for medians");
         assert.doesNotMatch(JSON.stringify(result.tokens), /price/i, "a token result never volunteers a price line");

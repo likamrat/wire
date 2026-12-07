@@ -1,4 +1,5 @@
 import { isWireAgent } from "./wire-handoff.mjs";
+import { ANSWER_LEAD, resultData } from "./wire-guidance.mjs";
 
 // Keeps the user's answer whole without ever sending the agent back: a refusal shows in the chat as a failed step. When the
 // reply lacks what a WIRE result handed over to paste (a chart, times, recorded messages, links, a match list), the
@@ -144,7 +145,7 @@ export function createCompletionGuard() {
         // the agent ran (a reference read, a program) until a reply is posted, so it's never buried under later results.
         postToolUse({ toolName, toolResult }) {
             if (/^wire_/.test(toolName ?? "")) {
-                try { if (JSON.parse(toolResult?.textResultForLlm ?? "")?.reply) pending = true; } catch {}
+                try { if (resultData(toolResult?.textResultForLlm)?.reply || String(toolResult?.textResultForLlm ?? "").startsWith(ANSWER_LEAD)) pending = true; } catch {}
             }
             return pending && toolName !== "task_complete" ? { additionalContext: POST_FIRST } : undefined;
         },

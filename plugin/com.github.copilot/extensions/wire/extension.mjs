@@ -99,7 +99,7 @@ function tool(definition) {
         handler: async input => {
             const supporting = completion.supporting(definition.name);
             const result = await toolResult(definition.name, supporting ? { ...input, supporting: true } : input, () => handlers[definition.name](input ?? {}));
-            completion.toolResult(result.textResultForLlm, definition.name);
+            completion.toolResult(result.guided ? JSON.stringify(result.guided) : result.textResultForLlm, definition.name);
             return result;
         },
     };

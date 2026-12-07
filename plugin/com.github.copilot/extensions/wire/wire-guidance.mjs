@@ -107,6 +107,26 @@ const REPLY_FIRST = "Required, in autopilot too: your next message is the whole 
 const LEAD = ["reply", "answerBlock", "listBlock", "chartBlock", "shareBlock"];
 const leading = result => result && typeof result === "object" && !Array.isArray(result)
     ? Object.fromEntries([...LEAD.filter(key => key in result).map(key => [key, result[key]]), ...Object.entries(result).filter(([key]) => !LEAD.includes(key))]) : result;
+// A result that hands over an answer leads with it as plain Markdown, ready to post, and gives its data after it: a model
+// that paraphrases JSON can copy the answer as it reads, and the same blocks aren't sent twice.
+export const ANSWER_LEAD = "WIRE's answer for the user, ready to post now as your reply message, as written. The user sees only your messages, never this result, and a chart draws only in your reply. "
+    + "Add only what they asked beyond it; in autopilot, task_complete then gets one sentence, the main finding.";
+export const DATA_MARK = "WIRE's data behind this answer (JSON, for checking and follow-up questions; never post it):";
+const SHOWN = "(in WIRE's answer above)";
+export function answerText(guided) {
+    if (!guided?.reply) return null;
+    const share = guided.shareBlock ? ["For a question about each one's share of the whole, use this chart instead of the one above:", guided.shareBlock] : [];
+    const parts = [guided.answerBlock, guided.listBlock, guided.chartRequired && guided.chartBlock, ...(guided.chartRequired ? share : [])].filter(Boolean);
+    if (!parts.length) return null;
+    const data = Object.fromEntries(Object.entries(guided).filter(([key]) => key !== "reply")
+        .map(([key, value]) => [key, ["answerBlock", "listBlock"].includes(key) || (guided.chartRequired && ["chartBlock", "shareBlock"].includes(key)) ? SHOWN : value]));
+    return `${ANSWER_LEAD}\n\n${parts.join("\n\n")}\n\n${DATA_MARK}\n${JSON.stringify(data)}`;
+}
+// The JSON object in a tool's text, whether it's all JSON or a ready answer followed by its data.
+export function resultData(text) {
+    const value = String(text ?? ""), at = value.indexOf(DATA_MARK);
+    try { return JSON.parse(at < 0 ? value : value.slice(at + DATA_MARK.length)); } catch { return null; }
+}
 // How a wire-evals answer uses WIRE's numbers and when it saves, decided here so it holds whether or not the skill loaded.
 const EVAL_ANSWER = "Required: call WIRE's tools without announcing them: no \"I'll inspect…\" or \"I'll keep…\" lines before or between calls; the reply's first line is the reading. "
     + "Build cases from the strongest patterns (WIRE ranks all of them: strength and why) and write the result's `ranking` line as written; add nothing else about how they were chosen or what they leave out. "
@@ -365,7 +385,11 @@ export function rejectionOf(error) {
 // word for word and what the user can do, instead of a generic error.
 export async function toolResult(tool, input, run) {
     try {
-        return { textResultForLlm: JSON.stringify(leading(guide(tool, input, await run()))), resultType: "success" };
+        const guided = leading(guide(tool, input, await run()));
+        const result = { textResultForLlm: answerText(guided) ?? JSON.stringify(guided), resultType: "success" };
+        // The whole guided result for the completion check, which isn't sent to the app.
+        Object.defineProperty(result, "guided", { value: guided, enumerable: false });
+        return result;
     } catch (error) {
         // A rejection is WIRE correctly refusing; it isn't presented as a failed tool call.
         const rejection = rejectionOf(error);
