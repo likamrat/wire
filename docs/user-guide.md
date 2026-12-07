@@ -598,6 +598,9 @@ Period breakdowns cover the whole range; a dated point covers that day.
   hidden series.
 - A dash means a measurement is unavailable. A blank date has no matching
   calls. Missing history and undated calls stay distinct from zero.
+- For an even number of values, the median is the average of the two middle
+  values, rounded. Compare and saved reports keep the lower middle value, so
+  their readings don't change.
 
 **Token usage** shows how many tokens the counted interactions used. Each
 interaction counts once, on its first matching date, even when several tools
