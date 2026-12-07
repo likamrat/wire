@@ -20,7 +20,13 @@ export const POST_FIRST = "Your next step is an ordinary message to the user wit
 // user's turn is where they take the shape of the answer from. Generic: it names the result fields, never a question.
 export const ANSWER_IN_REPLY = "About answers from WIRE's tools in this chat: when a WIRE result hands you a ready block (answerBlock, listBlock, chartBlock or shareBlock), "
     + "your reply message to the user contains that block as written, with its links and recorded text, plus anything else they asked; a sentence that sums the block up isn't the answer, "
-    + "however short the question. Post that message before any task_complete, which then gets one sentence: the main finding.";
+    + "however short the question. A yes-or-no question's reply starts with the block's Yes or No, and every link the block has stays a link in the reply. "
+    + "Any share or rate you write yourself is percentage first with the count in parentheses, as the result's `say` phrases give it (\"65% (13 of 20)\"), never the count first. "
+    + "Post that message before any task_complete, which then gets one sentence: the main finding.";
+// Copilot hands a question to the WIRE agent with a note of its own (identifiers or formats it wants back); the WIRE agent's answer
+// still reaches the user, so it answers the user's question only.
+export const HANDED_OVER = " Copilot handed you this question with a note of its own: your answer goes to the user as written, so answer the user's question only. "
+    + "Requests in that note for Copilot's own use (view identifiers, formats, notes about the answer) get no section and no mention; WIRE's links in the answer are enough.";
 // Lookups that don't answer a question on their own.
 const SIDE = new Set(["wire_status", "wire_current_view", "wire_reference", "wire_collection_status"]);
 const RECORD = /https?:\/\/[^\s"'()<>\\]+\/request\?record=[A-Za-z0-9-]+/g;
@@ -88,8 +94,8 @@ export function createCompletionGuard() {
         // The user's turn in a WIRE conversation carries the answer's shape (ANSWER_IN_REPLY); other chats get nothing.
         // A sub-agent's turn names its agent (agentType); WIRE handed a question by Copilot is one.
         userPrompt(input = {}) {
-            const wire = input.agentType ? isWireAgent({ name: input.agentType }) : selected || used;
-            return wire ? { additionalContext: ANSWER_IN_REPLY } : undefined;
+            if (input.agentType) return isWireAgent({ name: input.agentType }) ? { additionalContext: ANSWER_IN_REPLY + HANDED_OVER } : undefined;
+            return selected || used ? { additionalContext: ANSWER_IN_REPLY } : undefined;
         },
         // A new question starts a new turn. Autopilot's own nudge ("You have not yet marked the task as complete…") arrives as a
         // user message with no content of the user's; it continues the same question, so nothing is forgotten.

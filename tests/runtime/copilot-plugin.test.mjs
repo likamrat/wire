@@ -695,7 +695,7 @@ test("the completion check never refuses: a one-line or chartless reply's summar
     assert.equal(complete("No match for that text."), undefined);
     assert.equal(guard.preToolUse({ toolName: "wire_query", toolArgs: {} }), undefined, "other tools are never held");
     // A result that hands over an answer gets hidden guidance to post it as a message first; others get none.
-    const { POST_FIRST, ANSWER_IN_REPLY, createCompletionGuard: freshGuard, followAgent } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
+    const { POST_FIRST, ANSWER_IN_REPLY, HANDED_OVER, createCompletionGuard: freshGuard, followAgent } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
     // The user's own turn says where a WIRE answer goes, in WIRE conversations only. Replayed in the app's recorded shapes: the
     // chat's agent picked before the plugin joined is only in the history; a sub-agent's selection carries its agentId; a
     // question Copilot hands to WIRE is a sub-agent turn whose hook input names agentType.
@@ -715,7 +715,7 @@ test("the completion check never refuses: a one-line or chartless reply's summar
     emit({ ...picked, agentId: "s-child" });
     assert.equal(chat.userPrompt(turn), undefined, "a sub-agent's selection isn't the chat's agent");
     assert.deepEqual(chat.userPrompt({ sessionId: "s-child", prompt: "User question (verbatim): …", agentId: "s-child", agentType: "wire:wire", parentAgentId: "s-root" }),
-        { additionalContext: ANSWER_IN_REPLY }, "WIRE handed the question by Copilot");
+        { additionalContext: ANSWER_IN_REPLY + HANDED_OVER }, "WIRE handed the question by Copilot answers the user, not Copilot's note");
     assert.equal(chat.userPrompt({ sessionId: "s-other", agentType: "explore" }), undefined, "another sub-agent gets nothing");
     emit(picked);
     assert.deepEqual(chat.userPrompt(turn), { additionalContext: ANSWER_IN_REPLY }, "the WIRE agent picked during the chat");
