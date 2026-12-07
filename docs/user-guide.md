@@ -686,6 +686,26 @@ save files; read the finding, then choose **Save report**. Saved reports are in
 See [Create and read reports](reporting.md) for scope, text masking, files and
 deletion.
 
+### Suggest Work IQ eval cases
+
+The WIRE agent in GitHub Copilot can turn recurring failures into suggested
+Work IQ eval cases: general test scenarios another eval system can run. Each
+case describes the kind of request, never your own words.
+
+1. Ask the WIRE agent, for example: "Which of last month's failures would make
+   good eval cases?"
+2. Read the suggested cases in the chat, with WIRE's counts and links to the
+   failures behind each one. A JSON block in the
+   [`wire.eval-cases` format](../plugin/skills/wire-evals/references/eval-case-format.md)
+   follows for eval tools to read.
+3. To keep them, say yes when the agent offers to save. Copilot asks your
+   permission first. WIRE writes a Markdown file to the **WIRE eval cases**
+   folder in your Documents, with the cases as JSON at the end.
+
+WIRE records outcomes, not whether an answer was right, so it can't point to
+wrong answers; it suggests cases from requests you asked again instead. To add
+the agent, see [Use WIRE in GitHub Copilot](copilot-plugin.md).
+
 ## Find saved text
 
 Type in **Search**. Results appear as you type.

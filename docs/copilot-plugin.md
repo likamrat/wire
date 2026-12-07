@@ -78,14 +78,17 @@ takes a few minutes. Then [connect your history](user-guide.md#connect-local-his
 
 Answers open with how the agent read your question, give WIRE's numbers
 percentage first, and include a chart when they count across many
-interactions. For a failure, you get the recorded message word for word and a
-next step. Try:
+interactions. For a failure, you get what was asked (who wrote it, the model and
+the chat), the recorded message word for word and a next step. Ask "What can
+you do?" for a short list. Try:
 
 > What failed in Work IQ from Dec 1 to Dec 3?
 
 > Compare workiq-ask with workiq-retrieve over the last 30 days.
 
 > Where have I seen "took too long"?
+
+> Which of last month's failures would make good eval cases?
 
 ## Skills
 

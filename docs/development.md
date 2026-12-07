@@ -710,8 +710,11 @@ separate approval and a fresh verification.
   from the result's shape in `wire-guidance.mjs`, and trend buckets carry their
   own labels with partial weeks marked.
   Prompt text and Search excerpts have tools that ask for permission. The only
-  change the agent can make is to a named report draft (`wire_edit_report_draft`,
-  also permission-gated). Preparing and saving stay in WIRE's Reports page.
+  change the agent can make in WIRE is to a named report draft
+  (`wire_edit_report_draft`, also permission-gated). Preparing and saving stay in
+  WIRE's Reports page. Outside WIRE, `wire_save_eval_cases` writes suggested eval
+  cases to a Markdown file in `Documents\WIRE eval cases`, only after the user
+  agrees.
 - The **WIRE** agent (`com.github.copilot/agents/wire.agent.md`), the single home
   for the rules every answer follows.
 - One skill per area under `skills/`, each with its own `references/`. A new skill

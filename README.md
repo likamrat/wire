@@ -58,7 +58,8 @@ where it keeps its data.
 
 Start with the WIRE plugin for GitHub Copilot. In the Copilot app, WIRE opens
 beside your chat, and in the app or the CLI the **WIRE** agent answers
-questions with WIRE's own numbers. WIRE itself runs on your computer (Windows,
+questions with WIRE's own numbers and turns recurring failures into suggested
+Work IQ eval cases. WIRE itself runs on your computer (Windows,
 WSL, Linux or macOS), reads the Copilot app or CLI history stored there, and
 also opens in your browser.
 
