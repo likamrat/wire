@@ -2,6 +2,9 @@
 // chart and no reply since has drawn one (or a table, where charts can't render), task_complete is sent back with
 // the ready chart block and reading line to write. Up to three times per question; after that the agent may finish,
 // but its summary can't claim a chart. A reply that talks about itself or "the user" is sent back the same way.
+// An answer WIRE fills completely (times and link, a match list) gets one refusal that opens with it to post; one the agent
+// still has to finish (a next step) gets the usual three. If the reply then still lacks its times, recorded messages or
+// links, the summary carries them: kept when it already holds them, otherwise replaced by WIRE's filled answer.
 const DRAWN = /```chart\b|^\s*\|[\s:|-]*-{3}/m;
 const CLAIMS = /\b(chart|donut|graph|plot)s?\b/i;
 // Talking about the reply instead of answering: describing it, promising a chart later, or saying one is attached.
@@ -9,6 +12,16 @@ const CLAIMS = /\b(chart|donut|graph|plot)s?\b/i;
 // text are left alone.
 const NARRATION = /\b((so|tell|show|give) the user|narration|rewrite|rewrote|my reply|the reply above|is attached|I'm (charting|drawing|adding)|I'll (chart|draw|add) (a|the|that))\b/i;
 const LIMIT = 3;
+
+const LINK = /\[[^\]]+\]\((https?:[^)\s]+)\)/g;
+// The answer filled from the result, with nothing left to write: the match list under its reading, or the answer block with
+// any <…> line dropped (a line that also carries a link keeps the link).
+const filled = asked => {
+    if (asked?.list && !asked.chart) return [asked.reading, asked.list].filter(Boolean).join("\n\n");
+    const block = asked?.answer?.block;
+    return block ? block.split("\n").map(line => !line.includes("<") ? line : line.match(LINK) ? `- ${line.match(LINK).join(" · ")}` : null)
+        .filter(line => line !== null).join("\n").replace(/\n{3,}/g, "\n\n").trim() : null;
+};
 
 const prose = text => String(text ?? "").replace(/```[\s\S]*?(```|$)/g, " ").replace(/"[^"\n]*"|“[^”\n]*”/g, " ");
 
@@ -53,15 +66,24 @@ export function createCompletionGuard({ limit = LIMIT } = {}) {
             const summaryOnly = !replies.trim() && summary.replace(/\s+/g, " ").length > 120;
             const missing = noChart || noList || lacking.length > 0 || summaryOnly, narrating = NARRATION.test(prose(lastReply));
             if (!missing && !narrating) return undefined;
+            const textOnly = !noChart && (noList || lacking.length > 0), ready = textOnly ? filled(asked) : null;
+            const max = ready && !asked.answer?.block?.includes("<") ? 1 : limit;
+            if (textOnly && refusals >= max) {
+                const needs = [...lacking, ...(noList ? [...asked.list.matchAll(LINK)].map(match => match[1]) : [])];
+                if (needs.every(part => summary.includes(part))) return undefined;
+                if (ready) return { modifiedArgs: { ...toolArgs, summary: ready } };
+            }
             if (summaryOnly && refusals >= limit) return undefined;
             if (refusals >= limit) {
                 // Out of retries: finish, but never with a claim the reply doesn't back.
                 return noChart && CLAIMS.test(summary) ? { modifiedArgs: { ...toolArgs, summary: "Answered in the reply above, without a chart." } } : undefined;
             }
             refusals++;
-            const parts = [`Not yet (${refusals} of ${limit}): `];
+            const parts = [`Not yet (${refusals} of ${max}): `];
             if (summaryOnly && !noChart && !noList && !lacking.length) {
                 parts.push("you wrote the answer only into the completion summary. Write it as your reply to the user, with any chart, list or data the WIRE results gave, then complete with a one-line pointer. ");
+            } else if (max === 1) {
+                parts.push(`post exactly this as your reply, unchanged, before anything else you add:\n\n${ready}\n\n`);
             } else if (lacking.length && !noChart && !noList) {
                 parts.push(`your reply leaves out what the answer needs (${lacking.map(part => `"${part}"`).join(", ")}). ${asked.answer.block ? `Write the whole answer as one reply to the user from this skeleton, filling each <…> and keeping every recorded message and link:\n${asked.answer.block}\n` : "Write the whole answer as one reply to the user, with each failure group's recorded message word for word, what it means, a next step and its link. "}`);
             } else if (missing) {

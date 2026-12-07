@@ -165,11 +165,10 @@ const guides = {
         // The answer to paste and fill: the state, the two times the user asks about, and where to look. Its times must stay.
         const times = result.times ?? {}, clock = text => /\d{1,2}:\d{2}\s?[AP]M/.exec(text ?? "")?.[0];
         const answerBlock = [parts.join(" ") || "<WIRE's collection state in one line>", "",
-            `- **Last checked:** ${times.lastChecked ?? "<not recorded>"}`, `- **Last new activity:** ${times.lastNewActivity ?? "<not recorded>"}`,
-            "- <what was partial or failed, in plain words, if anything>", "", `Details are on WIRE's [Collection status](${result.wireUrl ?? ""}) page.`].join("\n");
+            `- **Last checked:** ${times.lastChecked ?? "not recorded"}`, `- **Last new activity:** ${times.lastNewActivity ?? "not recorded"}`, "", `Details are on WIRE's [Collection status](${result.wireUrl ?? ""}) page.`].join("\n");
         const mustContain = [clock(times.lastChecked), clock(times.lastNewActivity), result.wireUrl].filter(Boolean);
         return {
-            answerBlock, mustContain, answer: "Required: write your reply from answerBlock, filling each <…> and keeping both times and the link.",
+            answerBlock, mustContain, answer: "Required: start your reply with answerBlock exactly as written, with both times and the link; add anything else after it.",
             ...(parts.length && { reading: { interpretation: parts.join(" "), alternatives: [] } }),
             present: "Required: give times as the result's `times`, in WIRE's time zone as WIRE's screens name it, never UTC or ISO timestamps. Say what went wrong in plain words, as the reading does; "
                 + "leave error codes, stage names and field names out unless the user asks for them. Point to WIRE's Collection status page for the details.",

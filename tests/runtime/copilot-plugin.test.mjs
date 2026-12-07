@@ -585,8 +585,31 @@ test("a completion summary can't stand in for a chart the reply never drew", asy
     guard.assistantMessage("WIRE's last saved check was partial: 18 chats couldn't be read and 89 were only partly read, so some activity may be missing.");
     assert.ok(complete("I answered in the reply above: whether WIRE is collecting, when it last checked and last found new activity.")?.permissionDecisionReason.includes(upToDate.answerBlock),
         "a collection reply without its times is sent back with the skeleton");
-    guard.assistantMessage(upToDate.answerBlock.replace(/<[^>]+>/g, "nothing else"));
+    guard.assistantMessage(upToDate.answerBlock);
     assert.equal(complete("Answered above."), undefined);
+    assert.doesNotMatch(upToDate.answerBlock, /</, "the collection answer is filled, with nothing left to write");
+    // A reply that stays terse after the one refusal: the summary carries the times and link, never a bare pointer.
+    guard.userMessage({ content: "Is WIRE up to date? When did it last pick up new activity?" });
+    guard.toolResult(JSON.stringify(upToDate));
+    guard.assistantMessage("WIRE's last check was only partial: 18 chats couldn't be read and 89 were partly read.");
+    assert.match(complete("I answered in my reply above.")?.permissionDecisionReason ?? "", /^Not yet \(1 of 1\): post exactly this as your reply/, "the refusal opens with the answer to post");
+    guard.userMessage({ content: "" });
+    guard.assistantMessage("The last saved check is partial: 18 of 1,011 chats couldn't be read. Details are on the Collection status page.");
+    assert.equal(complete("My reply above gives WIRE's last check time and when it last picked up new activity.")?.modifiedArgs?.summary, upToDate.answerBlock,
+        "a second terse reply finishes with the filled answer as the summary");
+    guard.userMessage({ content: "Is WIRE up to date?" });
+    guard.toolResult(JSON.stringify(upToDate));
+    guard.assistantMessage("WIRE's last check was only partial.");
+    complete("Answered above.");
+    assert.equal(complete("WIRE last checked at 4:37 PM and last picked up new activity at 9:20 AM; see [Collection status](http://127.0.0.1:4000/collection-status)."), undefined,
+        "a summary that holds the times and link is kept");
+    // The same for a Search answer whose list never reaches the reply: the summary becomes the list.
+    guard.userMessage({ content: "Where have I seen \"took too long\"?" });
+    guard.toolResult(JSON.stringify(found));
+    guard.assistantMessage("Two failed workiq-ask calls, on Nov 9 and Nov 23, both returned \"Work IQ took too long to respond\".");
+    complete("The full answer with links is in the reply above.");
+    guard.assistantMessage("Two failed workiq-ask calls (Nov 9 and Nov 23) both timed out.");
+    assert.equal(complete("The matches and their WIRE links are in the reply above.")?.modifiedArgs?.summary, found.listBlock, "the match list reaches the user after one refusal");
     // WIRE's own wording about "the user" and quoted report fields are not narration.
     guard.userMessage({ content: "What patterns show up in my failures?" });
     guard.toolResult(JSON.stringify({ responseType: "data" }));
