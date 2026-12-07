@@ -78,7 +78,9 @@ takes a few minutes. Then [connect your history](user-guide.md#connect-local-his
 
 Answers open with how the agent read your question, give WIRE's numbers
 percentage first, and include a chart when they count across many
-interactions. For a failure, you get what was asked (who wrote it, the model and
+interactions. For the same dates, its counts match WIRE's pages, including
+activity from chats WIRE no longer collects; ask for chats WIRE still collects
+to narrow them. For a failure, you get what was asked (who wrote it, the model and
 the chat), the recorded message word for word and a next step. Ask "What can
 you do?" for a short list. Try:
 

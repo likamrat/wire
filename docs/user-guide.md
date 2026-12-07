@@ -140,11 +140,11 @@ When you read the numbers:
   interaction. If an interaction recorded several models, the call counts under
   the model that answered its turn; WIRE doesn't guess for calls it can't
   place, so they match no model.
-- Analyze counts all collected activity, including chats WIRE no longer
-  collects, so the same dates give the same totals in Analyze, Trends, Compare
-  and Reports. To count only chats WIRE still collects, choose **Filters > More
-  filters > Collection**. A **Not counted** line then gives what that leaves
-  out; select **Show them** to include it again.
+- Analyze counts all the activity WIRE has kept, including activity from chats
+  it no longer collects, so its totals match Trends, Compare and Reports. To
+  count only chats WIRE still collects, choose **Filters > More filters >
+  Collection > Chats WIRE still collects**. A **Not counted** line then gives
+  what that leaves out, and **Show them** counts everything again.
 
 ### Download a chart
 
@@ -678,9 +678,7 @@ Work IQ tool calls)**, their interactions and typical call time. Small counts
 are shown as they are; read the count before the percentage. Calls in an
 interaction that used several models, where WIRE can't tell which model made
 the call, are listed as **Several models**. Select a rate to see its calls.
-A report made with a model filter names that model in its scope and includes
-a **Response models** table: each filtered model's succeeded share, calls and
-interactions in both periods.
+A report made with a model filter names that model in its scope.
 
 ## Make a report
 
