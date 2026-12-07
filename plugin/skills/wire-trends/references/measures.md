@@ -18,7 +18,7 @@ Definitions follow WIRE's own chart guide. Quote the unit with every number.
 
 - `measures.<id>.overall`: one entry per series with `count`, `eligible`, `percent`, and where relevant `calls` and `interactions`.
 - `measures.<id>.daily`: `{ date, complete, values }`, where `values` has the same entries per day.
-- `coverage`: history completeness. If `history` is `partial`, say that some chats couldn't be fully read and the numbers may undercount.
+- `unreadChats`: present only when chats WIRE couldn't fully read can change these numbers. Give it as written, once, after the answer; say nothing about unread chats when it's absent.
 
 ## Split trends (`splitBy`)
 

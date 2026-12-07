@@ -5,8 +5,8 @@ Write one fenced block with the language `chart` containing one JSON object. The
 ```chart
 {
   "data": { "values": [
-    { "service": "Calendar", "result": "Succeeded", "calls": 26 },
-    { "service": "Multiple workloads", "result": "Succeeded", "calls": 5 },
+    { "service": "Calendar", "result": "Succeeded", "calls": 30 },
+    { "service": "Mail", "result": "Succeeded", "calls": 12 },
     { "service": "Unknown", "result": "Succeeded", "calls": 2 },
     { "service": "Unknown", "result": "Failed", "calls": 1 }
   ] },
@@ -19,10 +19,10 @@ Write one fenced block with the language `chart` containing one JSON object. The
   "field_display_names": { "service": "Service", "calls": "Work IQ tool calls", "result": "Result" },
   "chart_spec": {
     "chartType": "Stacked Bar Chart",
-    "title": "Calendar led: 76.5% (26 of 34) of Work IQ tool calls",
-    "subtitle": "Work IQ tool calls by service, Nov 23–29, Los Angeles time",
+    "title": "Calendar led: 66.7% (30 of 45) of Work IQ tool calls",
+    "subtitle": "Work IQ tool calls by service, <period>, <WIRE's time zone name>",
     "encodings": {
-      "y": { "field": "service", "sortBy": "[\"Calendar\",\"Multiple workloads\",\"Unknown\"]" },
+      "y": { "field": "service", "sortBy": "[\"Calendar\",\"Mail\",\"Unknown\"]" },
       "x": { "field": "calls" },
       "color": { "field": "result" }
     },
@@ -40,5 +40,5 @@ Write one fenced block with the language `chart` containing one JSON object. The
 - **Fixed colours:** a field whose values have a meaning declares `colors` (and `sortOrder`) in `semantic_types`, as `result` does above. Outcomes always use those colours; each keeps at least 3:1 contrast on the light and the dark background.
 - **Numbers on bars:** `chartProperties.showValueLabels: true` on bar charts with up to 10 bars.
 - `semantic_types`: use the most specific of Date, DateTime, Year, Quarter, Month, YearMonth, Amount, Price, Quantity, Count, Percentage, PercentageChange, Profit, Rank, Score, Region, Category, Name, Status.
-- `title` states the finding, percentage first. `subtitle` names the measure, unit, period and time zone as WIRE's screens name it ("Los Angeles time"), never an abbreviation.
+- `title` states the finding, percentage first. `subtitle` names the measure, unit, period and time zone as WIRE's screens name it, never an abbreviation.
 - Don't set a theme. Don't repeat the rows as a table.

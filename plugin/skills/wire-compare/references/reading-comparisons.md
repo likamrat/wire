@@ -28,6 +28,6 @@ Wording:
 | `groupBy` | How `topGroups` were broken down: tool, workload or endpoint. |
 | `a.wireView`, `b.wireView` | Each side as WIRE's Analyze page. |
 
-- Name each side by its `label`, then its period, for example "workiq-ask, Nov 5 to Dec 4".
+- Name each side by its `label`, then its period, for example "workiq-ask, <from> to <to>".
 - The two sides can overlap (the same call can match both); say so when the filters overlap.
 - Durations are per call, start to completion. A missing median means no timed calls on that side.

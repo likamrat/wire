@@ -4,7 +4,7 @@ A report the agent writes in the conversation, structured so another agent or a 
 
 ## Shape
 
-1. A title line and two or three sentences: what was examined, the period, the time zone by name and ID ("Los Angeles time (America/Los_Angeles)").
+1. A title line and two or three sentences: what was examined, the period, the time zone by name and ID (WIRE's name for it, then its ID in parentheses).
 2. One short Markdown section per finding, for people.
 3. One fenced block with the language `json` holding the findings in the schema below, for agents: one entry per finding, each with its tool, recorded error word for word, counts and `suggestedAction.type`. It's the last thing in the report, and it's valid JSON.
 
@@ -16,21 +16,21 @@ Write the report as ordinary Markdown in your reply, not inside another code blo
 {
   "schema": "wire.engineering-report",
   "version": 1,
-  "generatedAt": "2026-12-04T18:00:00-08:00",
-  "source": { "product": "WIRE", "timeZone": "America/Los_Angeles", "period": { "from": "2026-12-01", "to": "2026-12-03" }, "basis": "all activity | visible activity only" },
+  "generatedAt": "<ISO 8601 time with offset>",
+  "source": { "product": "WIRE", "timeZone": "<IANA time zone ID>", "period": { "from": "YYYY-MM-DD", "to": "YYYY-MM-DD" }, "basis": "all activity | visible activity only" },
   "findings": [
     {
       "id": "F1",
-      "title": "workiq-fetch share links refused with accessDenied",
+      "title": "<tool, operation and what went wrong, in one line>",
       "kind": "failure | slowness | missing-result | pattern",
-      "affected": { "tool": "workiq-fetch", "operation": "/shares/{id}/driveItem", "service": "Files", "source": "app" },
-      "recorded": { "message": "verbatim recorded message, or \"no message recorded\"", "code": "accessDenied", "httpStatus": null, "mcpError": null },
+      "affected": { "tool": "<Work IQ tool>", "operation": "<operation or null>", "service": "<WIRE's service label>", "source": "<where it was recorded>" },
+      "recorded": { "message": "verbatim recorded message, or \"no message recorded\"", "code": "<recorded code or null>", "httpStatus": null, "mcpError": null },
       "derived": { "statusInMessage": null },
-      "counts": { "failed": 1, "of": 6, "unit": "Work IQ tool calls", "scope": "this request" },
-      "recurrence": { "failed": 2, "of": 172, "unit": "Work IQ tool calls", "from": "2026-11-10", "to": "2026-12-01" },
-      "timeRange": { "first": "2026-12-01T07:07:25-08:00", "last": "2026-12-01T07:07:25-08:00" },
+      "counts": { "failed": 0, "of": 0, "unit": "Work IQ tool calls", "scope": "this request" },
+      "recurrence": { "failed": 0, "of": 0, "unit": "Work IQ tool calls", "from": "YYYY-MM-DD", "to": "YYYY-MM-DD" },
+      "timeRange": { "first": "<ISO 8601 time with offset>", "last": "<ISO 8601 time with offset>" },
       "evidence": [ { "interactionId": "history-…", "toolCallId": "call_…", "wireView": "/request?record=interaction-bookmark-v1-…" } ],
-      "reproduction": [ "Ask Copilot to fetch a file through a sharing link the account can't open." ],
+      "reproduction": [ "<the kind of request that fails, not the user's words>" ],
       "interpretation": "Agent's reading, labelled as inference, or null.",
       "suggestedAction": { "type": "bug | eval | docs | none", "summary": "One line on what the action should achieve." }
     }

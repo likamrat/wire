@@ -171,7 +171,7 @@ test("the plugin never starts WIRE for another port, and reports a failed start 
 const BOOKMARK = "interaction-bookmark-v1-0123456789abcdef0123456789abcdef";
 const CAPABILITY = "a".repeat(64);
 const failedCall = (id, call, startedAt, message) => ({
-    row: { scenarioId: id, toolCallId: call, startedAt, tool: "workiq-fetch", endpoint: { path: "/shares/{id}/driveItem", queryShape: [] },
+    row: { scenarioId: id, sourceSessionId: `chat-${id}`, toolCallId: call, startedAt, tool: "workiq-fetch", endpoint: { path: "/shares/{id}/driveItem", queryShape: [] },
         outcome: "failure", status: 403, workload: "Files", sourceOrigin: "app" },
     call: { toolCallId: call, toolSucceeded: false, failureEvidence: { reason: "error-code-recorded", code: "failure",
         diagnostic: { status: "recorded", code: "failure", message } }, resultEvidence: { statusCode: 403 } },
@@ -184,12 +184,12 @@ const FACTS = { version: 1, unit: "Work IQ tool calls", retainedFrom: "2026-09-0
 
 // A WIRE stand-in that records what the plugin asked for.
 const cardRef = id => `card-${id.replace(/\D/g, "").padStart(32, "0")}`;
-async function fakeWire({ conflicts = 0, timeZone = "UTC", hidden = () => ({ refs: new Set(), unknown: false }) } = {}) {
+async function fakeWire({ conflicts = 0, timeZone = "UTC", hidden = () => ({ refs: new Set(), unknown: false }), sessions = null } = {}) {
     const seen = [];
     const a = failedCall("s-1", "c-1", "2026-12-02T10:00:00Z", "No permission to access it.");
     const b = failedCall("s-2", "c-2", "2026-12-03T10:00:00Z", "No permission to access it.");
     // One call carries WIRE's service reading; the others are as an older WIRE sends them.
-    const ok = { scenarioId: "s-3", toolCallId: "c-3", startedAt: "2026-12-01T10:00:00Z", tool: "workiq-fetch",
+    const ok = { scenarioId: "s-3", sourceSessionId: "chat-s-3", toolCallId: "c-3", startedAt: "2026-12-01T10:00:00Z", tool: "workiq-fetch",
         endpoint: { path: "/shares/{id}/driveItem" }, outcome: "success", status: 200, workload: "Copilot",
         serviceReading: { category: "Copilot", label: "Asked Copilot", nextStep: "Open the call to read the question Copilot was asked." } };
     const scenario = (id, call) => ({ scenarioId: id, interactionBookmark: BOOKMARK, toolCalls: [call], cardVisibilityRef: cardRef(id),
@@ -205,6 +205,7 @@ async function fakeWire({ conflicts = 0, timeZone = "UTC", hidden = () => ({ ref
         res.end(JSON.stringify({
             revision: 7,
             chatVisibility: { archived: true, deleted: false },
+            ...(sessions && { sessions }),
             scenarios: [scenario("s-1", a.call), scenario("s-2", b.call), scenario("s-3", { toolCallId: "c-3" })],
             analytics: { unit: "Work IQ tool calls", totals: { total: 3, success: 1, failure: 2, unknown: 0, successRate: { percent: 33.333 } },
                 calls: [a.row, b.row, ok], serviceReadings: { Copilot: { category: "Copilot", label: "Asked Copilot", description: "Calls that asked Copilot a question." } },
@@ -253,6 +254,26 @@ test("WIRE agent tools report WIRE's counts and recorded reasons without prompt 
         await assert.rejects(wire.evidence.getInteraction({ interactionId: "missing" }), { code: "interaction_not_found" });
     } finally {
         await wire.close();
+    }
+});
+
+test("a note about chats WIRE couldn't read appears only when it can change the answer, scoped to the answer's chats", async () => {
+    const chat = (sessionId, extra = {}) => ({ sessionId, eligible: true, reasons: [], unavailable: false, ...extra });
+    const cases = [
+        [[chat("chat-s-1", { reasons: ["oversized"] }), chat("chat-s-2"), chat("chat-s-3", { reasons: ["context"] }), chat("gone", { unavailable: true, reasons: ["missing"] })],
+            origin => `2 of the 3 chats behind these numbers weren't fully read, so their counts may be low; [Collection status](${origin}/collection-status?setting=issues) shows which and why.`],
+        [[chat("chat-s-1"), chat("chat-s-2"), chat("chat-s-3"), chat("gone", { unavailable: true, reasons: ["missing"] }), chat("elsewhere", { reasons: ["truncated"] })],
+            origin => `WIRE couldn't read 1 of your 5 saved chats at all, and its dates are unknown; [Collection status](${origin}/collection-status?setting=issues) shows which and why.`],
+        [[chat("chat-s-1"), chat("chat-s-2"), chat("chat-s-3"), chat("elsewhere", { reasons: ["truncated"] }), chat("archived", { eligible: false, unavailable: true })], () => undefined],
+    ];
+    for (const [sessions, expected] of cases) {
+        const wire = await fakeWire({ sessions });
+        try {
+            assert.equal((await wire.evidence.findFailures({ days: 7 })).unreadChats, expected(wire.origin));
+            assert.equal((await wire.evidence.query({ days: 7 })).unreadChats, expected(wire.origin));
+        } finally {
+            await wire.close();
+        }
     }
 });
 
@@ -475,12 +496,12 @@ test("WIRE's tool results put the chart in the reply, name a donut's Other slice
     assert.deepEqual([transport.groups[0].httpStatus, transport.groups[0].statusInMessage], [null, 404], "a status read from the message is labelled as such, never as WIRE's httpStatus");
 });
 
-test("a completion summary can't stand in for a chart the reply never drew", async () => {
+test("the completion check keeps the answer whole without visible refusals, and refuses only a missing chart, once", async () => {
     const { createCompletionGuard } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
     const { guide } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
     const guard = createCompletionGuard();
     const complete = summary => guard.preToolUse({ toolName: "task_complete", toolArgs: { summary } });
-    // The shape of an autopilot comparison that skipped its chart twice and narrated its own reply.
+    // A comparison whose reply skipped its chart: one refusal that opens with the reading and the exact block to post.
     const result = guide("wire_compare_periods", {}, { timeZone: "America/Los_Angeles",
         baseline: { from: "2026-11-23", to: "2026-11-29", totals: { calls: 76, succeeded: 75, failed: 1, successPercent: 98.7 } },
         later: { from: "2026-11-30", to: "2026-12-06", totals: { calls: 20, succeeded: 14, failed: 6, successPercent: 70 } } });
@@ -490,25 +511,25 @@ test("a completion summary can't stand in for a chart the reply never drew", asy
     guard.assistantMessage("Work IQ success dropped this week to 70% (14 of 20 calls) from 98.7% last week.");
     const first = complete("The reply has the full answer and a chart comparing the two weeks.");
     assert.equal(first?.permissionDecision, "deny");
-    assert.match(first.permissionDecisionReason, /no chart block, but this summary says it does/);
-    assert.ok(first.permissionDecisionReason.includes(result.chartBlock), "the refusal hands back the exact chart block");
+    assert.match(first.permissionDecisionReason, /^Post exactly this as your reply/);
+    assert.ok(first.permissionDecisionReason.includes(result.chartBlock), "the refusal hands over the exact chart block");
     assert.ok(first.permissionDecisionReason.includes(result.reading.interpretation), "and the reading line");
-    guard.assistantMessage("Work IQ success fell from 98.7% to 70%. The rewrite of the narration lists every figure, so the user has the full comparison.");
+    assert.match(first.permissionDecisionReason, /one-line takeaway.*not a pointer to the reply.*Never mention this check/s);
+    // Still no chart: no second refusal. The summary carries the chart, led by its finding instead of the pointer.
+    guard.assistantMessage("Work IQ success fell from 98.7% to 70%.");
     const second = complete("The full answer and chart are in the reply above.");
-    assert.match(second?.permissionDecisionReason ?? "", /Not yet \(2 of 3\).*never describe your reply/s, "a second chartless, self-narrating reply is refused again");
-    complete("Answered above.");
-    assert.deepEqual(complete("The full answer and chart are in the reply above."), { modifiedArgs: { summary: "Answered in the reply above, without a chart." } },
-        "after three refusals the agent may finish, but its summary can't claim a chart");
-    // A reply that drew the chart completes at once; so does a question whose results asked for no chart.
+    assert.equal(second?.permissionDecision, undefined, "one refusal at most");
+    assert.equal(second?.modifiedArgs?.summary, `70% (14 of 20) succeeded, against 98.7% (75 of 76): 28.7 points lower\n\n${result.chartBlock}`);
+    // A reply that drew the chart, or a recoloured copy of it, completes at once; so does a question that asked for no chart.
     guard.userMessage();
-    guard.toolResult(JSON.stringify({ chart: "Required: …" }));
-    guard.assistantMessage("Reading this as …\n\n" + result.chartBlock);
-    assert.equal(complete("Answered above."), undefined);
+    guard.toolResult(JSON.stringify(result));
+    guard.assistantMessage("Reading this as …\n\n" + result.chartBlock.replace("#cf222e", "#d29922"));
+    assert.equal(complete("Work IQ success fell 28.7 points, to 70%."), undefined);
     guard.userMessage();
     guard.toolResult(JSON.stringify({ responseType: "value", matches: [] }));
-    assert.equal(complete("Answered above."), undefined);
+    assert.equal(complete("No match for that text."), undefined);
     assert.equal(guard.preToolUse({ toolName: "wire_query", toolArgs: {} }), undefined, "other tools are never held");
-    // The share-question shape: two terse chartless replies, the second claiming "a pie chart … is attached" and promising one.
+    // A share question gets the donut in its one refusal.
     const share = guide("wire_query", {}, { period: { from: "2026-12-01", to: "2026-12-06", timeZone: "America/Los_Angeles" }, groupBy: "tool", totals: { calls: 20 },
         groups: [{ label: "workiq-retrieve", calls: 13, succeeded: 11, failed: 2 }, { label: "workiq-fetch", calls: 4, succeeded: 1, failed: 3 },
             { label: "workiq-search_paths", calls: 2, succeeded: 1, failed: 1 }, { label: "workiq-fetch_blob", calls: 1, succeeded: 1, failed: 0 }] });
@@ -517,34 +538,21 @@ test("a completion summary can't stand in for a chart the reply never drew", asy
     guard.userMessage();
     guard.toolResult(JSON.stringify(share));
     guard.assistantMessage("13 to workiq-retrieve, 4 to workiq-fetch.");
-    assert.ok(complete("Done.").permissionDecisionReason.includes(share.shareBlock), "the refusal hands back the donut for a share question");
-    guard.assistantMessage("14 of the 20 succeeded. A pie chart of the split is attached; I'm charting that breakdown next.");
-    assert.match(complete("Answered with a pie chart.").permissionDecisionReason, /Not yet \(2 of 3\).*never promise or mention a chart that isn't in the reply/s);
-    guard.assistantMessage(`Reading this as …\n\n${share.chartBlock.replace("#cf222e", "#d29922")}`);
-    assert.match(complete("Answered above.").permissionDecisionReason, /Not yet \(3 of 3\).*your copy changed its outcome colours/s, "a recoloured copy of the block doesn't count");
-    guard.assistantMessage(`Reading this as Work IQ tool calls by tool, Dec 1 to Dec 6.\n\n${share.shareBlock}`);
-    assert.equal(complete("Answered above."), undefined, "pasting the block lets the agent finish");    // A collection-status answer offers a chart but never requires one: its completion is never held, and the check never asks to be mentioned.
+    assert.ok(complete("Done.").permissionDecisionReason.includes(share.shareBlock), "the refusal hands over the donut for a share question");
+    // Optional charts (collection status, one request) never hold completion.
     const status = guide("wire_collection_status", {}, { status: { lastNewDataAt: "2026-12-06T17:20:34Z",
         lastCheck: { outcome: "partial", coverage: { eligible: 1011, readable: 993, unavailable: 18, limited: 89 } } } });
     assert.equal(status.chartRequired, false);
-    guard.userMessage();
-    guard.toolResult(JSON.stringify(status));
-    guard.assistantMessage("WIRE's last saved check was partial: 18 of the 1,011 chats couldn't be read and 89 were only partly read.");
-    assert.equal(complete("WIRE is collecting; its last saved check was partial."), undefined, "an optional chart never holds completion");
-    // A failure list answering about one request doesn't require its chart either; a period answer's refusal says never to mention the check.
     const oneRequest = guide("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, { period: { from: "2026-12-03", to: "2026-12-03", timeZone: "UTC" },
         totals: { calls: 3, succeeded: 2, failed: 1 }, groups: [{ tool: "workiq-retrieve", codes: ["InternalError"], count: 1 }] });
     assert.equal(oneRequest.chartRequired, false);
     assert.match(oneRequest.chart, /an answer about one request goes without a chart/);
-    guard.userMessage();
-    guard.toolResult(JSON.stringify(result));
-    guard.assistantMessage("Work IQ success dropped.");
-    assert.match(complete("Done.").permissionDecisionReason, /Never mention this check, task_complete or finishing to the user/);
     // Side-sentence rates come ready-made too.
     assert.equal(oneRequest.say.phrases["workiq-retrieve · InternalError"], "100% (1 of 1 failed Work IQ tool call)");
     const problems = guide("wire_trends", { measures: ["problems"] }, { period: { from: "2026-11-07", to: "2026-12-06", timeZone: "UTC" }, totals: { calls: 176, interactions: 47 },
         measures: { problems: { overall: [{ count: 11, eligible: 47, percent: 23.4 }], daily: [{ date: "2026-12-06", complete: false, values: [] }] } } });
-    assert.equal(problems.say.phrases.problems, "23.4% (11 of 47 interactions) had a problem");    // A one-request failure answer: no chart needed, but a terse reply without the recorded message and link is sent back with the skeleton.
+    assert.equal(problems.say.phrases.problems, "23.4% (11 of 47 interactions) had a problem");
+    // A terse failure answer: no refusal. The summary carries the recorded message and link under the failure's heading.
     const single = guide("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, { period: { from: "2026-12-03", to: "2026-12-03", timeZone: "America/Los_Angeles" },
         totals: { calls: 3, succeeded: 2, failed: 1 }, kinds: { service: "The service hit an error of its own while handling the call." },
         groups: [{ tool: "workiq-retrieve", codes: ["InternalError"], kind: "service", when: "Dec 3", count: 1, evidenceUrl: "http://127.0.0.1:4000/request?record=x",
@@ -553,81 +561,54 @@ test("a completion summary can't stand in for a chart the reply never drew", asy
     guard.userMessage();
     guard.toolResult(JSON.stringify(single));
     guard.assistantMessage("The Dec 3 request failed because the retrieval service hit an internal error. Retry it later.");
-    const terse = complete("The full answer is in my reply above: what failed, what it likely means, what to do next, and what the evidence can't tell.");
-    assert.ok(terse?.permissionDecisionReason.includes(single.answerBlock), "a terse failure answer gets the answer skeleton back");
+    const terse = complete("One workiq-retrieve call failed on Dec 3 with a service error; retry it, then report it with its card.");
+    assert.equal(terse?.permissionDecision, undefined, "no refusal for a missing message or link");
+    assert.equal(terse?.modifiedArgs?.summary, "One workiq-retrieve call failed on Dec 3 with a service error; retry it, then report it with its card.\n\n**workiq-retrieve, Dec 3**\n"
+        + "- Recorded: \"The retrieval request could not be completed. Contact support if the problem persists.\"\n- [Open in WIRE](http://127.0.0.1:4000/request?record=x)");
     guard.assistantMessage(single.answerBlock.replace(/<[^>]+>/g, "filled"));
-    assert.equal(complete("Answered above."), undefined, "a reply with the recorded message and link completes");    // Search: a ready match list, and a reply without it is sent back like a missing chart.
+    assert.equal(complete("One workiq-retrieve call failed with a service error on Dec 3."), undefined, "a reply with the recorded message and link completes as written");
+    // Search: a reply without the list gets the list in its summary, with no refusal.
     const found = guide("wire_search", { query: "took too long" }, { total: 3, matches: [
         { category: "Recorded actions", title: "workiq-ask", recorded: "Nov 9, 4:16 PM", count: 2, evidenceUrl: "http://127.0.0.1:4000/request?record=a" },
         { category: "Recorded actions", title: "workiq-ask", recorded: "Nov 23, 2:38 PM", evidenceUrl: "http://127.0.0.1:4000/request?record=b" }] });
     assert.equal(found.listBlock, "**Recorded actions (3)**\n- workiq-ask · Nov 9, 4:16 PM · 2 matches · [Open in WIRE](http://127.0.0.1:4000/request?record=a)\n"
         + "- workiq-ask · Nov 23, 2:38 PM · [Open in WIRE](http://127.0.0.1:4000/request?record=b)");
-    guard.userMessage();
+    guard.userMessage({ content: "Where have I seen \"took too long\"?" });
     guard.toolResult(JSON.stringify(found));
-    guard.assistantMessage("WIRE's records show 'took too long' in two workiq-ask failures, on Nov 9 and Nov 23.");
-    assert.ok(complete("Answered above.")?.permissionDecisionReason.includes(found.listBlock), "a prose summary without the list gets the list back");
+    guard.assistantMessage("Two failed workiq-ask calls, on Nov 9 and Nov 23, both timed out.");
+    assert.equal(complete("The matches and their WIRE links are in the reply above.")?.modifiedArgs?.summary,
+        "Two failed workiq-ask calls, on Nov 9 and Nov 23, both timed out.\n\n" + found.listBlock, "the list reaches the user, led by the reply's finding instead of the pointer");
     guard.assistantMessage(`Found 3 matches.\n\n${found.listBlock}`);
-    assert.equal(complete("Answered above."), undefined);    // An answer written only into the summary (no reply at all, as after a rejection) is sent back to become the reply.
-    guard.userMessage();
+    assert.equal(complete("Two workiq-ask timeouts, Nov 9 and Nov 23."), undefined);
+    // An answer written only into the summary is the closing message the user sees; it isn't sent back.
+    guard.userMessage({ content: "Compare how the different models did." });
     guard.toolResult(JSON.stringify({ responseType: "rejection", code: "compare_unsupported_dimension" }));
-    const onlySummary = complete("WIRE records which response model answered your Work IQ requests, but it can't compare success rates, failures, or response times by model.\n- \"Show how my Work IQ usage by model changed over time.\"");
-    assert.match(onlySummary?.permissionDecisionReason ?? "", /only into the completion summary/);
-    guard.assistantMessage("WIRE records which model answered, but it can't compare how models did. Here's your usage by model: …");
-    assert.equal(complete("Answered above."), undefined);
+    assert.equal(complete("WIRE records which response model answered your Work IQ requests, but it can't compare how they did. Try usage by model."), undefined);
     const { rejectionOf } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
     assert.match(rejectionOf({ code: "compare_unsupported_dimension", message: "x" }).next, /call wire_trends with measures \["models"\].*as usage/, "a model rejection leads on to WIRE's usage by model");
-    // A collection answer must keep its two times and the link: a reply about coverage alone is sent back with the skeleton.
+    // A collection answer: filled by WIRE, so a reply without its times gets the times and link in its summary.
     const upToDate = guide("wire_collection_status", {}, { status: { lastNewDataAt: "2026-12-06T17:20:34Z", lastCheck: { outcome: "partial", coverage: { eligible: 1011, unavailable: 18, limited: 89 } } },
         times: { lastChecked: "Dec 6, 4:37 PM Los Angeles time", lastNewActivity: "Dec 6, 9:20 AM Los Angeles time" }, wireUrl: "http://127.0.0.1:4000/collection-status" });
     assert.deepEqual(upToDate.mustContain, ["4:37 PM", "9:20 AM", "http://127.0.0.1:4000/collection-status"]);
-    guard.userMessage();
-    guard.toolResult(JSON.stringify(upToDate));
-    guard.assistantMessage("WIRE's last saved check was partial: 18 chats couldn't be read and 89 were only partly read, so some activity may be missing.");
-    assert.ok(complete("I answered in the reply above: whether WIRE is collecting, when it last checked and last found new activity.")?.permissionDecisionReason.includes(upToDate.answerBlock),
-        "a collection reply without its times is sent back with the skeleton");
-    guard.assistantMessage(upToDate.answerBlock);
-    assert.equal(complete("Answered above."), undefined);
     assert.doesNotMatch(upToDate.answerBlock, /</, "the collection answer is filled, with nothing left to write");
-    // A reply that stays terse after the one refusal: the summary carries the times and link, never a bare pointer.
     guard.userMessage({ content: "Is WIRE up to date? When did it last pick up new activity?" });
     guard.toolResult(JSON.stringify(upToDate));
     guard.assistantMessage("WIRE's last check was only partial: 18 chats couldn't be read and 89 were partly read.");
-    assert.match(complete("I answered in my reply above.")?.permissionDecisionReason ?? "", /^Not yet \(1 of 1\): post exactly this as your reply/, "the refusal opens with the answer to post");
-    guard.userMessage({ content: "" });
-    guard.assistantMessage("The last saved check is partial: 18 of 1,011 chats couldn't be read. Details are on the Collection status page.");
-    assert.equal(complete("My reply above gives WIRE's last check time and when it last picked up new activity.")?.modifiedArgs?.summary, upToDate.answerBlock,
-        "a second terse reply finishes with the filled answer as the summary");
+    assert.equal(complete("I answered in my reply above.")?.modifiedArgs?.summary,
+        "WIRE's last check was only partial: 18 chats couldn't be read and 89 were partly read.\n\n- **Last checked:** Dec 6, 4:37 PM Los Angeles time\n"
+        + "- **Last new activity:** Dec 6, 9:20 AM Los Angeles time\nDetails are on WIRE's [Collection status](http://127.0.0.1:4000/collection-status) page.");
     guard.userMessage({ content: "Is WIRE up to date?" });
     guard.toolResult(JSON.stringify(upToDate));
     guard.assistantMessage("WIRE's last check was only partial.");
-    complete("Answered above.");
     assert.equal(complete("WIRE last checked at 4:37 PM and last picked up new activity at 9:20 AM; see [Collection status](http://127.0.0.1:4000/collection-status)."), undefined,
         "a summary that holds the times and link is kept");
-    // The same for a Search answer whose list never reaches the reply: the summary becomes the list.
-    guard.userMessage({ content: "Where have I seen \"took too long\"?" });
-    guard.toolResult(JSON.stringify(found));
-    guard.assistantMessage("Two failed workiq-ask calls, on Nov 9 and Nov 23, both returned \"Work IQ took too long to respond\".");
-    complete("The full answer with links is in the reply above.");
-    guard.assistantMessage("Two failed workiq-ask calls (Nov 9 and Nov 23) both timed out.");
-    assert.equal(complete("The matches and their WIRE links are in the reply above.")?.modifiedArgs?.summary, found.listBlock, "the match list reaches the user after one refusal");
-    // WIRE's own wording about "the user" and quoted report fields are not narration.
-    guard.userMessage({ content: "What patterns show up in my failures?" });
-    guard.toolResult(JSON.stringify({ responseType: "data" }));
-    guard.assistantMessage("82% (9 of 11 interactions) had the user write again in the same request after the problem.\n\n```json\n{ \"suggested\": \"Explain the failure and direct the user to support\" }\n```");
-    assert.equal(complete("The reply above lists each pattern with its share and evidence link, plus the report entries."), undefined, "WIRE's wording about the user isn't refused as narration");
-    // Autopilot's nudge after a complete reply is not a new question: the reply still counts, and the first task_complete passes.
+    // A pointer summary after a complete reply becomes the chart's finding; autopilot's nudge doesn't reset the question.
     guard.userMessage({ content: "What share of my calls went to each tool?" });
     guard.toolResult(JSON.stringify(share));
-    guard.assistantMessage(`Reading this as Work IQ tool calls by tool.\n\n${share.chartBlock}`);
+    guard.assistantMessage(`Reading this as Work IQ tool calls by tool.\n\n${share.shareBlock}`);
     guard.userMessage({ content: "", transformedContent: "You have not yet marked the task as complete using the task_complete tool." });
-    assert.equal(complete("The reply above contains the WIRE-verified Work IQ breakdown by tool for Nov 23–29, with the chart, the evidence link and the next prompts to try."), undefined,
-        "a complete reply followed by the autopilot nudge completes on the first try");
-    // An answer written only into the summary is still sent back, nudge or not.
-    guard.userMessage({ content: "Compare how the different models did." });
-    guard.toolResult(JSON.stringify({ responseType: "rejection", code: "compare_unsupported_dimension" }));
-    guard.userMessage({ content: "" });
-    assert.match(complete("WIRE records which response model answered your Work IQ requests, but it can't compare success rates, failures, or response times by model. Try usage by model.")?.permissionDecisionReason ?? "",
-        /only into the completion summary/);
+    assert.equal(complete("Delivered the Work IQ breakdown by tool, with the chart, in the reply above.")?.modifiedArgs?.summary, "workiq-retrieve: 65% (13 of 20) of Work IQ tool calls");
+    assert.equal(complete("workiq-retrieve took 65% (13 of 20) of Work IQ tool calls."), undefined, "a takeaway summary stays as written");
     // Trends by tool carry each tool's own rate, percentage first.
     const split = guide("wire_trends", { splitBy: "tool", bucket: "week" }, { period: { from: "2026-11-07", to: "2026-12-06", timeZone: "UTC" }, splitBy: "tool", bucket: "week",
         countUnit: "Work IQ tool calls", series: [{ label: "workiq-fetch", points: [{ calls: 4, failed: 1 }] }, { label: "workiq-ask", points: [{ calls: 3, failed: 3 }] }] });
@@ -883,8 +864,8 @@ test("WIRE agent Search runs WIRE's own literal search and says what it couldn't
         const result = await evidence.search({ query: "review" });
         assert.deepEqual(seen.find(item => item.url === "/api/search/query").body, { schemaVersion: 3, purpose: "navigation", query: "review", requestId: 1 });
         assert.equal(result.total, 3);
-        assert.deepEqual(result.coverage.unreadableSources.map(({ userCan, ...rest }) => rest), [{ reason: "unauthorized", type: "reply", sources: 1 }]);
-        assert.match(result.coverage.unreadableSources[0].userCan, /nothing needs fixing/, "says plainly what the user can do about text Search skipped");
+        assert.equal(result.unsearched, undefined, "with matches, nothing about text Search couldn't read");
+        assert.equal(result.coverage, undefined);
         assert.deepEqual([result.matches.length, result.matches[0].count, result.matches[0].recorded, result.matches[0].evidenceUrl],
             [2, 2, "Dec 3, 5:01 PM", `${server.origin}/request?record=${BOOKMARK}`], "the same text twice in one interaction is one line, with its time and link");
         assert.equal(result.matches[0].interactionId, "history-a-b");
@@ -893,7 +874,7 @@ test("WIRE agent Search runs WIRE's own literal search and says what it couldn't
         assert.ok(seen.some(item => item.url === "/api/session/release"));
         assert.equal(result.note, undefined);
         const moving = await evidence.search({ query: "moving" });
-        assert.deepEqual([moving.state, moving.total, moving.coverage.complete], ["complete", 0, true], "a stale search is asked again");
+        assert.deepEqual([moving.state, moving.total, moving.unsearched], ["complete", 0, undefined], "a stale search is asked again");
         assert.match(moving.note, /no match.*don't look for it outside WIRE/i);
         await assert.rejects(evidence.search({ query: " " }), { code: "invalid_query" });
     } finally {

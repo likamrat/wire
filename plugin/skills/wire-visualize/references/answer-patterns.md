@@ -17,7 +17,7 @@ Every WIRE tool result carries `responseType`:
 
 When a result has `reading`, open with its interpretation in one short line, then answer. Close with its `alternatives` on one line as prompts the user can paste, for example:
 
-> Reading this as failed Work IQ tool calls, Nov 28 to Dec 4. Also possible: "How did my Work IQ problems trend from Nov 28 to Dec 4?"
+> Reading this as failed Work IQ tool calls over the last 7 days. Also possible: "How did my Work IQ problems trend over the last 7 days?"
 
 Keep this even in a short answer. Offer only the alternatives WIRE returned.
 

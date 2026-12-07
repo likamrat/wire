@@ -188,7 +188,7 @@ const guides = {
             + (match.evidenceUrl ?? match.wireUrl ? ` · [Open in WIRE](${match.evidenceUrl ?? match.wireUrl})` : "");
         const listBlock = [...byCategory].map(([category, list]) => `**${category} (${list.reduce((sum, match) => sum + (match.count ?? 1), 0)})**\n${list.map(line).join("\n")}`).join("\n\n");
         return { listBlock, listMark: [...byCategory.keys()][0], present: `Required: paste listBlock as written; it lists the matches under these category headings, with their counts, in this order, even when there's only one: ${groups.join("; ")}. `
-            + "Under each heading, one line per match: its title, when (its `recorded`), where the text appears, `count` when the same text matched several times in that interaction, and its evidence link. For text Search couldn't read, give the reason's `userCan` sentence." };
+            + "Under each heading, one line per match: its title, when (its `recorded`), where the text appears, `count` when the same text matched several times in that interaction, and its evidence link." };
     },
 };
 

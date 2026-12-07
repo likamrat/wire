@@ -189,6 +189,7 @@ function visibleFacts(facts, hiding) {
     return { ...facts, failures, ...(shown && { shown }),
         historyWithheld: "Some activity is hidden in WIRE, so WIRE's history counts for these tools are withheld. Use only this request's own counts." };
 }
+const withUnread = (data, origin, rows) => { const line = unreadChats(data, origin, rows); return line ? { unreadChats: line } : {}; };
 function strip(value) {
     if (Array.isArray(value)) return value.map(strip);
     if (!value || typeof value !== "object") return value;
@@ -234,14 +235,36 @@ function reasonKey(call) {
 const ROUTINE = /legacy scenario|toolCallId|owned HTTP|runtime outcome|deduplicat/i;
 const caveats = analytics => (analytics.warnings ?? []).map(warning => warning.message).filter(message => message && !ROUTINE.test(message));
 
-// What the user can do about text WIRE's Search couldn't read, by WIRE's reason code, in one plain sentence.
+// Text Search couldn't read matters only when nothing matched, and then as one line the user can act on: the switch that
+// brings the text in, or else how much had nothing to search. By WIRE's reason code.
 const SEARCH_GAPS = {
-    unauthorized: "These saved replies belong to activity WIRE isn't showing now (for example chats its Include archived or deleted chats settings leave out), so Search skips them; nothing needs fixing, and turning those settings on in WIRE's Settings includes them.",
-    "not-authorized": "WIRE isn't keeping Copilot's replies, so Search can't read them; the user can turn keeping replies on in WIRE's Settings.",
-    revoked: "Keeping Copilot's replies was turned off in WIRE, so Search can't read them; the user can turn it back on in WIRE's Settings.",
-    "text-unavailable": "WIRE has no saved text for these, so there's nothing Search can read; nothing to fix.",
-    missing: "These saved files are gone; nothing to fix unless the user restores them.",
+    unauthorized: n => `Search skipped ${n} saved ${n === 1 ? "reply" : "replies"} from archived or deleted chats; turn on Include archived chats or Include deleted chats in WIRE's Settings to search them.`,
+    "not-authorized": () => "Search couldn't read Copilot's replies because WIRE isn't keeping them; turn on keeping replies in WIRE's Settings to search them.",
+    revoked: () => "Search couldn't read Copilot's replies because keeping them is off; turn it back on in WIRE's Settings to search them.",
 };
+function searchGap(unreadable) {
+    const counts = Object.entries(unreadable).reduce((all, [key, n]) => all.set(key.split(":")[0], (all.get(key.split(":")[0]) ?? 0) + n), new Map());
+    const fixable = [...counts].filter(([reason]) => SEARCH_GAPS[reason]).sort((a, b) => b[1] - a[1])[0];
+    if (fixable) return SEARCH_GAPS[fixable[0]](fixable[1]);
+    const rest = [...counts.values()].reduce((sum, n) => sum + n, 0);
+    return rest ? `${rest} saved ${rest === 1 ? "item had" : "items had"} no text WIRE could search, so this isn't proof the text never appeared.` : null;
+}
+
+// One plain line about chats WIRE couldn't read in full, only when that gap can change this answer: scoped to the chats
+// behind the answer's activity, or, when none of those was affected, how many chats couldn't be read at all (their dates
+// are unknown, so they could fall anywhere). Nothing when every chat that could matter was read in full.
+function unreadChats(data, origin, rows) {
+    const chats = (data?.sessions ?? []).filter(chat => chat.eligible);
+    const affected = new Map(chats.filter(chat => chat.unavailable || chat.reasons?.length).map(chat => [chat.sessionId, chat]));
+    if (!affected.size) return null;
+    const active = new Set(rows.map(row => row.sourceSessionId).filter(Boolean));
+    const touched = [...active].filter(id => affected.has(id)).length;
+    const unread = [...affected.values()].filter(chat => chat.unavailable && !active.has(chat.sessionId)).length;
+    const where = `[Collection status](${origin}${views.collection()}?setting=issues) shows which and why`;
+    if (touched) return `${touched} of the ${active.size} chats behind these numbers ${touched === 1 ? "wasn't" : "weren't"} fully read, so their counts may be low; ${where}.`;
+    if (unread) return `WIRE couldn't read ${unread} of your ${chats.length.toLocaleString("en-US")} saved chats at all, and ${unread === 1 ? "its dates are" : "their dates are"} unknown; ${where}.`;
+    return null;
+}
 
 // A result the agent can read whole: the app spills anything over about 20 KB to a file the agent can't open. The guidance
 // added around a failure list (reading, layout, phrases, chart block) takes about 4 KB, and the phrases and chart repeat the groups.
@@ -370,6 +393,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                         .map(point => ({ bucket: point.bucket, ...buckets.get(point.bucket), calls: point.calls, succeeded: point.succeeded, failed: point.failed, interactions: point.interactions.size })) }))
                     .sort((x, y) => (x.label === "Other") - (y.label === "Other") || y.calls - x.calls),
                 note: "A bucket missing from a series had no calls of that kind (0). `buckets` lists every bucket in order with its chart label; a partial bucket's label says so. One interaction can appear in several series.",
+                ...withUnread(snapshot, session.origin, rows),
                 ...withheld(anyHidden()),
                 wireUrl: `${session.origin}${view}`,
             };
@@ -531,6 +555,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 ...(details ? detail
                     : { details: "Per-call details and each request's facts are left out to keep this short; ask again with details: true (and a tool, service or date) for them." }),
                 ...(chatsCounted(snapshot.data) && { chats: chatsCounted(snapshot.data) }),
+                ...withUnread(snapshot.data, snapshot.origin, (snapshot.data.analytics?.calls ?? []).filter(row => !hidden.has(row.scenarioId))),
                 ...withheld(hiding),
                 wireView: views.analyze({ ...filters, outcomes: ["failure"] }),
                 wireUrl: `${snapshot.origin}${views.analyze({ ...filters, outcomes: ["failure"] })}`,
@@ -649,7 +674,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 if (anyHidden()) {
                     const rows = (analytics.calls ?? []).filter(row => !hidden.has(row.scenarioId));
                     return { ...base, visibleOnly: visibleSummary(rows, { service: serviceOf, interaction: row => row.scenarioId, readings: analytics.serviceReadings }),
-                        ...withheld(true) };
+                        ...withUnread(snapshot, session.origin, rows), ...withheld(true) };
                 }
                 return {
                     ...base,
@@ -673,6 +698,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                     // Only caveats that change how the numbers read; WIRE's counting notes and its legacy-collection note are for WIRE's own screens.
                     ...(caveats(analytics).length && { caveats: caveats(analytics) }),
                     ...(!merged.chatStates && chatsCounted(snapshot) && { chats: chatsCounted(snapshot) }),
+                    ...withUnread(snapshot, session.origin, analytics.calls ?? []),
                 };
             });
         },
@@ -710,6 +736,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                         visibleOnly: { basis: "visible activity only", measuresWithheld: chosen, ...(filters.author && { authorFilterApplied: false }),
                             daily: [...days.values()].sort((a, b) => a.date.localeCompare(b.date)).map(entry => ({ date: entry.date, calls: entry.calls,
                                 failedCalls: entry.failedCalls, interactions: entry.interactions.size, interactionsWithProblems: entry.withProblems.size })) },
+                        ...withUnread(snapshot, session.origin, (snapshot.analytics?.calls ?? []).filter(row => !hidden.has(row.scenarioId))),
                         ...withheld(true),
                         wireUrl: `${session.origin}${views.trends(chosen.length === 1 ? chosen[0] : undefined, period)}`,
                     };
@@ -734,7 +761,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                             : { overall, daily }];
                     })),
                     note: "Each day lists only entries that occurred; a day missing from daily had 0.",
-                    coverage: strip(value.coverage ?? {}),
+                    ...withUnread(snapshot, session.origin, snapshot.analytics?.calls ?? []),
                     wireViews: Object.fromEntries(chosen.map(measure => [measure, views.trends(measure, period)])),
                     wireUrl: `${session.origin}${views.trends(chosen.length === 1 ? chosen[0] : undefined, period)}`,
                 };
@@ -766,9 +793,12 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                     topGroups: (period?.analytics?.visibleGroups ?? period?.analytics?.groups ?? []).slice(0, 10).map(groupSummary),
                     changeSummary: strip(period?.changeSummary ?? null),
                 });
+                const inPeriods = (snapshot.analytics?.calls ?? []).filter(row => !hidden.has(row.scenarioId) && row.startedAt
+                    && [baseline, later].some(range => { const day = civilDay(new Date(row.startedAt), session.context.timeZone); return day >= range.from && day <= range.to; }));
                 return {
                     baseline: side(baseline, value.periods?.baseline),
                     later: side(later, value.periods?.later),
+                    ...withUnread(snapshot, session.origin, inPeriods),
                     ...withheld(anyHidden()),
                     timeZone: session.context.timeZone,
                     countUnit: value.comparison?.outcomes?.unit ?? null,
@@ -815,6 +845,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                         durationMs,
                         topGroups: named.slice(0, 10),
                         ...(Number.isFinite(durationMs.median) && { durations: { typical: readableDuration(durationMs.median), slowest5Percent: readableDuration(durationMs.p95) } }),
+                        ...withUnread(snapshot, session.origin, rows),
                         wireView: views.analyze(filters), wireUrl: `${session.origin}${views.analyze(filters)}`,
                     };
                 };
@@ -893,10 +924,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 const lines = merged.map(({ count, match }) => ({ ...match, ...(count > 1 && { count }) }));
                 return {
                     query, state: final?.state ?? "unknown", total: hiding ? visibleHits.length : results?.total ?? 0,
-                    coverage: final?.state === "partial"
-                        ? { complete: false, unreadableSources: Object.entries(unreadable).map(([key, sources]) => ({ reason: key.split(":")[0], type: key.split(":")[1], sources,
-                            ...(SEARCH_GAPS[key.split(":")[0]] && { userCan: SEARCH_GAPS[key.split(":")[0]] }) })) }
-                        : { complete: final?.state === "complete" || final?.state === "ready" },
+                    ...(!visibleHits.length && final?.state === "partial" && searchGap(unreadable) && { unsearched: searchGap(unreadable) }),
                     matches: lines.slice(0, shown),
                     omitted: Math.max(0, lines.length - shown),
                     ...(hiding && { hidden: { some: true, note: "Some activity is hidden in WIRE, and it and saved reports and comparisons aren't searched while any card is hidden. Say that some activity is hidden and wasn't searched; nothing about it, and don't suggest restoring it." } }),
