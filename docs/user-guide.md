@@ -146,6 +146,11 @@ When you read the numbers:
 - In **Response models**, hover a row for the original model ID. Percentages
   include interactions without a model name, and an interaction with several
   models counts under each. A missing model ID doesn't mean zero usage.
+- To see one model's Work IQ tool calls, choose **Filters > More filters >
+  Response model**. A call counts under the model that answered its
+  interaction. If an interaction recorded several models, the call counts under
+  the model that answered its turn; WIRE doesn't guess for calls it can't
+  place, so they match no model.
 
 ### Download a chart
 
@@ -671,6 +676,15 @@ prompt, a quality judgment or evidence of causation.
 Choose **Compare** in the sidebar to compare two periods. To compare two
 measures over *one* period, stay in Trends. See [Compare two periods](reporting.md#compare)
 for baseline and selected dates, missing values, token usage, prompt size and the calls behind a change.
+
+**Response models** in Compare puts the models side by side for each period:
+the share of their Work IQ tool calls that succeeded, such as **84.6% (11 of 13
+Work IQ tool calls)**, their interactions and typical call time. Small counts
+are shown as they are; read the count before the percentage. Calls in an
+interaction that used several models, where WIRE can't tell which model made
+the call, are listed as **Several models**. Select a rate to see its calls.
+Reports can't record a model filter yet, so **Create report** is off while one
+is applied.
 
 ## Make a report
 

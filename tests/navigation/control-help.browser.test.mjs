@@ -114,7 +114,7 @@ test("filter menus contain exact choices, not explanatory paragraphs or hover po
     await page.goto(origin); await ready(page);
     const before = page.url(), reads = requests.length;
     await openMoreFilters(page);
-    for (const id of ["toolFilter", "serviceFilter", "projectFilter", "layerFilter", "scopeFilter"]) {
+    for (const id of ["toolFilter", "modelFilter", "serviceFilter", "projectFilter", "layerFilter", "scopeFilter"]) {
         const trigger = triggerFor(page, id), selected = await page.locator("#" + id).inputValue();
         await trigger.click();
         const options = await page.locator("#" + id + " option").evaluateAll(nodes => nodes.map(node => ({ value: node.value, label: node.label })));

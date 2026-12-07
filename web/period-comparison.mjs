@@ -134,6 +134,7 @@ export function createPeriodComparisonState({ time, search, contract, projection
                 timelineLimit: 400, completeTimeline: true,
             }, scenarios);
             require(Object.entries(projected).every(([field, expected]) => same(analytics[field], expected)));
+            require(same(analytics.responseModels, value.definitions.layer === "tool" ? projection.responseModels(analytics.rows) : null));
             if (semanticMembership && analytics.apiCoverage) {
                 const parents = new Set([...semanticMembership.scenarioIds, ...semanticMembership.parentScenarioIds]);
                 require(Array.isArray(analytics.apiCoverage.calls) && analytics.apiCoverage.calls.every(call => parents.has(call.scenarioId)
@@ -435,7 +436,10 @@ export function mountPeriodComparison({ root, setup = root, toggle, api, time, s
             ? value.periods.later.rowIds.length : null;
     }
     function syncReport(value = null) {
-        report.disabled = !createReport || !value || !Object.values(value.periods).some(side => side.scenarioIds.length);
+        const modelScoped = Boolean(value?.options.filters?.models);
+        report.disabled = !createReport || !value || modelScoped || !Object.values(value.periods).some(side => side.scenarioIds.length);
+        if (modelScoped) report.title = "Reports can't record a response model filter yet. Remove the Model filter to create a report.";
+        else report.removeAttribute("title");
         report.hidden = false;
         calls.disabled = numbers.disabled = !value;
         const n = selectedCallCount(value);
@@ -1127,6 +1131,47 @@ export function mountPeriodComparison({ root, setup = root, toggle, api, time, s
         }
         return node;
     }
+    // Response models side by side. Every call stays in its period's denominator; calls WIRE can't place stay out of every model.
+    function modelPanel(value, sides, names) {
+        const section = panel("Response models", "compare-models");
+        const readings = sides.map(([, side]) => side.analytics.responseModels);
+        const totals = new Map();
+        for (const reading of readings) for (const model of reading.models) totals.set(model.id, (totals.get(model.id) ?? 0) + model.count);
+        const ids = [...totals.keys()].sort((x, y) => totals.get(y) - totals.get(x) || x.localeCompare(y));
+        const rows = [...ids.map(id => [() => modelNameNode(id), readings.map(reading => reading.models.find(model => model.id === id)), id]),
+            ...[["severalModels", "Several models"], ["notRecorded", "No model recorded"]]
+                .filter(([key]) => readings.some(reading => reading[key].count)).map(([key, label]) => [() => label, readings.map(reading => reading[key]), label])];
+        const percentage = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
+        const rate = model => model?.count ? model.success * 100 / model.count : null;
+        const open = (model, key, index, name) => {
+            if (!model?.count) return numeric("No calls");
+            const text = `${percentage.format(rate(model))}% (${number(model.success)} of ${counted(model.count, "Work IQ tool call")})`;
+            const action = button(text, () => openInspection("calls", action, { side: key, ids: model.drilldownIds, label: `${name}, ${names[index].label}` }));
+            action.setAttribute("aria-label", `${name}, ${names[index].label}: ${text} succeeded. View these calls`);
+            return action;
+        };
+        const measure = (heading, cells, change) => periodReadings(heading, ["Model", "Baseline", "Selected", "Change"],
+            rows.map(([node, pair, name]) => [node(), ...pair.map((model, index) => cells(model, sides[index][0], index, name)), change(pair)]));
+        const timing = model => {
+            if (!model?.duration.sampleCount) return numeric(model?.count ? "No timing recorded" : "No calls");
+            const cell = el("div", undefined, "compare-change-value");
+            cell.append(numeric(duration(model.duration.p50Ms)),
+                el("span", `${number(model.duration.sampleCount)} of ${counted(model.count, "call")} timed`, "compare-value-detail"));
+            return cell;
+        };
+        section.append(el("p", readings[0].attribution, "compare-caption"),
+            el("h4", "Work IQ tool calls that succeeded"),
+            measure("Work IQ tool calls that succeeded, by response model", open,
+                pair => pair.every(model => model?.count) ? deltaNode(rate(pair[1]) - rate(pair[0]), "pp") : "—"),
+            el("h4", "Interactions"),
+            measure("Interactions by response model", model => numeric(model?.count ? counted(model.interactions, "interaction") : "None"),
+                pair => pair.every(model => model?.count) ? signed(pair[1].interactions - pair[0].interactions) : "—"),
+            el("h4", "Typical call time"),
+            measure("Typical Work IQ tool call time by response model", timing,
+            pair => pair.every(model => model?.duration.sampleCount) ? deltaNode(pair[1].duration.p50Ms - pair[0].duration.p50Ms, "ms", true) : "—"));
+        if (value.options.filters?.models) section.append(el("p", "Reports can't record a response model filter yet. Remove the Model filter to create a report.", "compare-caption"));
+        return section;
+    }
     function paint(value, started, publication) {
         const { baseline: a, later: b } = value.periods, sides = [["baseline", a, "A"], ["later", b, "B"]];
         const names = readingRoles;
@@ -1189,6 +1234,7 @@ export function mountPeriodComparison({ root, setup = root, toggle, api, time, s
             }
             content.append(chart);
         }
+        if (value.definitions.layer === "tool" && [a, b].some(side => side.analytics.responseModels?.calls)) content.append(modelPanel(value, sides, names));
         if (a.usage && b.usage && (a.usage.eligible || b.usage.eligible)) {
             const section = panel("Token usage", "compare-usage"), periods = [a.usage,b.usage];
             const whole = periodReadings("Whole interactions with matching records",

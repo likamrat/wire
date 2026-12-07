@@ -185,7 +185,7 @@ test("Compare's shared filter entry and fields reflow at narrow and enlarged tex
         if (!await page.locator("#moreFilters").evaluate(node => node.open)) await page.locator("#moreFiltersToggle").click();
         const fields = [];
         for (const id of ["toolFilter", "comparisonServices", "outcomeFilter", "promptAuthorFilter",
-            "serviceFilter", "projectFilter", "chatFilter", "layerFilter", "scopeFilter"]) {
+            "modelFilter", "serviceFilter", "projectFilter", "chatFilter", "layerFilter", "scopeFilter"]) {
             const control = page.locator("#" + id + "-control");
             await control.scrollIntoViewIfNeeded();
             const field = await control.evaluate(node => {

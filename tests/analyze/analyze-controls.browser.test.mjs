@@ -121,7 +121,7 @@ test("Filters and view discloses the same controls without querying, resetting o
     await expect(page.locator("#dateFilter-control")).toBeVisible();
     assert.deepEqual(await page.locator("#filters select").evaluateAll(nodes => nodes.map(node => node.id)),
         ["dateFilter", "sourceFilter", "toolFilter", "serviceAssociationFilter", "outcomeFilter", "promptAuthorFilter", "originFilter",
-            "chatStateFilter", "serviceFilter", "projectFilter", "chatFilter", "layerFilter", "scopeFilter"]);
+            "chatStateFilter", "modelFilter", "serviceFilter", "projectFilter", "chatFilter", "layerFilter", "scopeFilter"]);
     await expect(page.locator("#filters #sourceFilter")).toHaveCount(1);
     // By source is offered only for mixed sources; this fixture has one source.
     assert.deepEqual(await page.locator("#analyzeViewControls [data-chart]").evaluateAll(nodes => nodes.map(node => [node.dataset.chart, node.hidden])),
@@ -612,7 +612,7 @@ test("the integrated dashboard and panel reflow with long names and enlarged tex
         const fields = [];
         await expect(page.locator("#sourceFilter-control")).toBeHidden();
         for (const id of ["dateFilter", "toolFilter", "serviceAssociationFilter", "outcomeFilter", "promptAuthorFilter",
-            "serviceFilter", "projectFilter", "chatFilter", "layerFilter", "scopeFilter"]) {
+            "modelFilter", "serviceFilter", "projectFilter", "chatFilter", "layerFilter", "scopeFilter"]) {
             const control = page.locator("#" + id + "-control");
             await control.scrollIntoViewIfNeeded();
             const value = await control.evaluate(node => {

@@ -48,6 +48,7 @@ export function createFilterState(results, authorship) {
         if (route.chatStates) filters.chatStates = route.chatStates.split(",");
         if (route.project) filters.projectIds = [route.project === "unscoped" ? null : route.project];
         if (route.tool) filters.tools = [route.tool];
+        if (route.model) filters.models = [route.model];
         if (route.service) filters.workloads = [route.service];
         if (route.services) {
             filters.services = route.services.split(",");
@@ -62,7 +63,7 @@ export function createFilterState(results, authorship) {
         return filters;
     }
     function scope(route, next) {
-        const retained = Object.fromEntries(["layer", "range", "from", "to", "bucket", "timelineFrom", "tool", "service", "services", "includeMissingService",
+        const retained = Object.fromEntries(["layer", "range", "from", "to", "bucket", "timelineFrom", "tool", "model", "service", "services", "includeMissingService",
             "withinServices", "scope", "authors", "result", "project", "endpoint", "source", "origins", "chatStates"].filter(key => route[key] !== undefined).map(key => [key, route[key]]));
         return reconcileTimeline(route, { ...retained, ...next });
     }
@@ -2067,7 +2068,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     }
     for (const [id, label] of [
         ["dateFilter", "Dates"], ["sourceFilter", "Source"], ["toolFilter", "Tool"], ["serviceAssociationFilter", "Service involved"],
-        ["serviceFilter", "Activity category"], ["projectFilter", "Project"],
+        ["serviceFilter", "Activity category"], ["modelFilter", "Response model"], ["projectFilter", "Project"],
         ["chatFilter", "Chat"], ["layerFilter", "Evidence layer"], ["scopeFilter", "Collection"],
     ]) filterField(id, label);
     function showSourceChoice() {
@@ -4116,7 +4117,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             && (queryChanged || workspaceState.route.range !== previousRoute.range || workspaceState.route.chart !== previousRoute.chart || workspaceState.route.withinServices !== previousRoute.withinServices);
         const controlsOnly = refinement && !queryChanged && workspaceState.route.chart === previousRoute.chart && workspaceState.route.withinServices === previousRoute.withinServices && workspaceState.route.widget === previousRoute.widget;
         if (refinement && clearingFilter) {
-            const controls = { source: "sourceFilter", tool: "toolFilter", services: "serviceAssociationFilter", includeMissingService: "serviceAssociationFilter", withinServices: "serviceAssociationFilter", service: "serviceFilter",
+            const controls = { source: "sourceFilter", tool: "toolFilter", model: "modelFilter", services: "serviceAssociationFilter", includeMissingService: "serviceAssociationFilter", withinServices: "serviceAssociationFilter", service: "serviceFilter",
                 project: "projectFilter", session: "chatFilter", layer: "layerFilter", scope: "scopeFilter", result: "outcomeFilter", authors: "promptAuthorFilter", from: "dateFilter", to: "dateFilter" };
             const changed = Object.keys(controls).find(key => workspaceState.route[key] !== previousRoute[key]);
             const trigger = changed ? $(controls[changed] + "-control") : null;
@@ -4231,7 +4232,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         restoring = true;
         const values = {
             layerFilter: workspaceState.route.layer || "tool", dateFilter: dateSelection().range, sourceFilter: workspaceState.route.source || "all",
-            toolFilter: workspaceState.route.tool || "all", serviceAssociationFilter: workspaceState.route.services || "all", chatFilter: workspaceState.route.session || "all",
+            toolFilter: workspaceState.route.tool || "all", modelFilter: workspaceState.route.model || "all", serviceAssociationFilter: workspaceState.route.services || "all", chatFilter: workspaceState.route.session || "all",
             serviceFilter: workspaceState.route.service || "all",
             projectFilter: workspaceState.route.project || "all", scopeFilter: workspaceState.route.scope || "history",
         };
@@ -4961,6 +4962,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             ...(workspaceState.scope.filters.origins?.length ? [{ label: originSelectionLabel(workspaceState.scope.filters.origins) }] : []),
             ...(workspaceState.scope.filters.sources?.length && showSourceChoice() ? [{ label: workspaceState.scope.filters.sources.map(filterState.sourceLabel).join(", ") }] : []),
             ...(workspaceState.route.tool ? [{ label: workspaceState.route.tool }] : []),
+            ...(workspaceState.route.model ? [{ label: `Model: ${screenModelName(workspaceState.route.model).label}` }] : []),
             ...(workspaceState.route.services ? [{ label: $("serviceFocusScope").textContent }] : []),
             { label: workspaceState.route.service ? serviceLabel(workspaceState.route.service) : allCategories() },
             { label: project },
@@ -5022,7 +5024,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             chip.append(ux.icon("close"));
             host.append(chip);
         }
-        const labels = { source: "Source", origins: showSourceChoice() ? "GitHub Copilot" : "Source", chatStates: "Chats", tool: "Tool", services: "Service", service: "Category", result: "Outcome", authors: "Author", project: "Project",
+        const labels = { source: "Source", origins: showSourceChoice() ? "GitHub Copilot" : "Source", chatStates: "Chats", tool: "Tool", model: "Model", services: "Service", service: "Category", result: "Outcome", authors: "Author", project: "Project",
             endpoint: "API path", session: workspaceState.scope.layer === "http" ? "Recorder source" : "Chat", layer: "Activity", scope: "Collection" };
         const selectedLabel = id => $(id).selectedOptions[0]?.textContent;
         for (const [key, label] of Object.entries(labels)) {
@@ -5033,7 +5035,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 : key === "source" ? selectedLabel("sourceFilter") : key === "scope" ? scopeLabels[selectedValue] : key === "project" ? selectedLabel("projectFilter")
                     : key === "session" ? selectedLabel("chatFilter") : key === "layer" ? selectedLabel("layerFilter")
                         : key === "endpoint" ? "Selected path"
-                            : key === "tool" ? selectedValue : key === "services" ? selectedValue.split(",").map(serviceLabel).join(", ") : serviceLabel(selectedValue);
+                            : key === "tool" ? selectedValue : key === "model" ? screenModelName(selectedValue).label : key === "services" ? selectedValue.split(",").map(serviceLabel).join(", ") : serviceLabel(selectedValue);
             const chip = button(`${label}: ${value}`, () => refineScope({ [key]: undefined }), "filter-chip");
             chip.setAttribute("aria-label", `Remove ${label.toLowerCase()} filter: ${value}`);
             chip.append(ux.icon("close"));
@@ -5046,7 +5048,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             chip.append(ux.icon("close"));
             host.append(chip);
         }
-        const activeMore = ["service", "project", "session", "layer", "scope"].filter(key => workspaceState.route[key] && workspaceState.route[key] !== ({ layer: "tool", scope: "history" })[key]).length;
+        const activeMore = ["model", "service", "project", "session", "layer", "scope"].filter(key => workspaceState.route[key] && workspaceState.route[key] !== ({ layer: "tool", scope: "history" })[key]).length;
         setText($("moreFilters").querySelector("summary"), `More filters${activeMore ? ` (${activeMore} active)` : ""}`);
         const focus = workspaceState.analytics.serviceInvolvement?.selection;
         const focused = Boolean(workspaceState.scope.filters.services?.length);
@@ -5174,6 +5176,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const workloads = workspaceState.analytics.filterOptions?.workloads || workspaceState.analytics.filterOptions?.services || [];
         replacePrivateChoices($("serviceFilter"), option("all", "All categories"), ...workloads.map((item) => option(typeof item === "string" ? item : item.id, serviceLabel(typeof item === "string" ? item : item.label))));
         replacePrivateChoices($("toolFilter"), option("all", "All tools"), ...(workspaceState.analytics.filterOptions?.tools || []).map(tool => option(tool, tool)));
+        replacePrivateChoices($("modelFilter"), option("all", "All models"), ...(workspaceState.analytics.filterOptions?.models || []).map(id => option(id, screenModelName(id).label)));
+        $("modelFilter").closest(".filter-field").hidden = workspaceState.scope.layer !== "tool" && !workspaceState.route.model;
         const services = (workspaceState.analytics.filterOptions?.services || []).filter(value => !["Discovery", "Copilot", "Multiple workloads", "Unknown"].includes(value));
         replacePrivateChoices($("serviceAssociationFilter"), option("all", "All services"), ...services.map(value => option(value, serviceLabel(value))));
         const chats = new Map((workspaceState.evidence.sessions || []).map(source => [source.sessionId, source.name || chatCopy.unnamed]));
@@ -10766,7 +10770,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     $("resetView").addEventListener("click", resetView);
     document.querySelectorAll("[data-chart]").forEach((node) => node.addEventListener("click", () => go("home", {
         chart: node.dataset.chart, request: undefined }, true)));
-    for (const [id, key] of Object.entries({ layerFilter: "layer", sourceFilter: "source", toolFilter: "tool", serviceAssociationFilter: "services", serviceFilter: "service", projectFilter: "project", chatFilter: "session", scopeFilter: "scope" })) $(id).addEventListener("change", () => {
+    for (const [id, key] of Object.entries({ layerFilter: "layer", sourceFilter: "source", toolFilter: "tool", modelFilter: "model", serviceAssociationFilter: "services", serviceFilter: "service", projectFilter: "project", chatFilter: "session", scopeFilter: "scope" })) $(id).addEventListener("change", () => {
         if (restoring) return;
         refineScope({ [key]: $(id).value === "all" && key !== "scope" ? undefined : $(id).value,
             ...(key === "layer" && $(id).value !== "tool" && workspaceState.route.service === "Discovery" ? { service: undefined } : {}),
@@ -11553,7 +11557,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         for (const dialog of document.querySelectorAll("dialog:not(#navigationDrawer,#appUpdateFence)")) dialog.style.visibility = "hidden";
         if (contextOwner?.identity === "report-setup" && contextOwner.footer) $("contextSidebarParking").append(contextOwner.footer);
         const roots = [...privateContentIds.map($), savedInspector?.body, savedInspector?.footer].filter(Boolean);
-        const privateSelects = ["sourceFilter", "projectFilter", "chatFilter", "toolFilter", "serviceFilter", "serviceAssociationFilter", "outcomeFilter"].map($);
+        const privateSelects = ["sourceFilter", "projectFilter", "chatFilter", "toolFilter", "modelFilter", "serviceFilter", "serviceAssociationFilter", "outcomeFilter"].map($);
         const options = privateSelects.flatMap(select => [...select.querySelectorAll("option,optgroup")]);
         const reusable = new Set([...roots, homeCount, homeUnit]);
         const textNodes = [], attributes = [], fields = [];
