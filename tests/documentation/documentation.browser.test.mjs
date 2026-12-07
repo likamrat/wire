@@ -393,7 +393,9 @@ test("every repository guide opens with its own contents list folded into the ou
         .map(a => new URL(a.href).searchParams.get("guide")))]);
     assert.ok(guides.length >= 10, "the guide list includes the repository guides");
     for (const guide of guides) {
+        const loaded = guideLoaded(page, guide);
         await page.goto(new URL(`/documentation?guide=${guide}`, app.runtime.url).href);
+        await loaded;
         await expect(page.locator("#documentationView h1")).toBeVisible();
         const result = await page.evaluate(async () => {
             const view = document.querySelector("#documentationView");

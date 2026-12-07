@@ -169,6 +169,17 @@ function kit(theme, id) {
     return k;
 }
 
+// Outer boxes side by side share their bottom edge, and a full-width band spans from the left box's left
+// edge to the right box's right edge. Stacked boxes share both side edges.
+function aligned(name, left, right, band, stacked = false) {
+    const fail = what => { throw new Error(`${name}: ${what}`); };
+    if (stacked) {
+        if (left.x !== right.x || left.w !== right.w) fail("stacked boxes need the same left and right edges");
+    } else if (Math.abs(left.y + left.h - (right.y + right.h)) > 0.01) fail("side-by-side boxes need the same bottom edge");
+    if (band && (Math.abs(band.x - Math.min(left.x, right.x)) > 0.01
+        || Math.abs(band.x + band.w - Math.max(left.x + left.w, right.x + right.w)) > 0.01)) fail("the band must span the boxes above it");
+}
+
 function shell(id, w, h, title, desc, k, body) {
     return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img" aria-labelledby="${id}-title ${id}-desc">
 <title id="${id}-title">${esc(title)}</title>
@@ -208,7 +219,7 @@ function overview(theme) {
     const wq = { w: 200, y: 40, h: 64 };
     const grpCy = grp.y + grp.h / 2 + 18, gap = (cp.x + cp.w + wp.x) / 2;
     const lead = "Private to you.", rest = "Your WIRE instance keeps your Work IQ activity local.";
-    const band = { x: 48, y: 556, w: 886, h: 56 }, bandW = k.I + k.G + measure(lead, "name") + 6 + measure(rest, "statement"), bx = band.x + (band.w - bandW) / 2, bcy = band.y + band.h / 2;
+    const band = { x: cp.x, y: 556, w: wp.x + wp.w - cp.x, h: 56 }, bandW = k.I + k.G + measure(lead, "name") + 6 + measure(rest, "statement"), bx = band.x + (band.w - bandW) / 2, bcy = band.y + band.h / 2;
     const cyl = `M${db.x} ${dbY + ry} A${db.w / 2} ${ry} 0 0 1 ${db.x + db.w} ${dbY + ry} V${dbY + db.h - ry} A${db.w / 2} ${ry} 0 0 1 ${db.x} ${dbY + db.h - ry} Z`;
     const cpSpan = k.span(...rows, ["wire-mark", "WIRE plugin"]), featSpan = k.span(...feats);
     const body = [
@@ -241,6 +252,7 @@ function overview(theme) {
         k.text(bx + k.I + k.G, bcy + 6, lead, "name"),
         k.text(bx + k.I + k.G + measure(lead, "name") + 6, bcy + 6, rest, "statement", { color: c.muted }),
     ];
+    aligned(id, { x: cp.x, y: top, w: cp.w, h: bottom - top }, { x: wp.x, y: top, w: wp.w, h: bottom - top }, band);
     return shell(id, W, H, "How WIRE fits", overviewDesc, k, body);
 }
 
@@ -255,7 +267,7 @@ function runtime(theme, narrow) {
     const wp = narrow ? { x: 28, y: 16 + cpH + 56, w: W - 44, h: wpH } : { x: 416, y: 24, w: 534, h: wpH };
     const inner = { x: wp.x + 24, w: wp.w - 48 };
     const server = { x: inner.x, y: wp.y + 188, w: inner.w, h: 152 }, serverCy = server.y + 76;
-    const cp = narrow ? { x: 28, y: 16, w: W - 44, h: cpH } : { x: 32, y: serverCy - cpH / 2, w: 328, h: cpH };
+    const cp = narrow ? { x: 28, y: 16, w: W - 44, h: cpH } : { x: 32, y: wp.y + wp.h - cpH, w: 328, h: cpH };
     const cpcx = cp.x + cp.w / 2, wpcx = wp.x + wp.w / 2;
     const grp = { x: cp.x + 24, w: cp.w - 48, y: cp.y + 56, h: groupH };
     const browser = { w: 300, h: 64, y: wp.y + 60 }, bx = wpcx - browser.w / 2;
@@ -309,6 +321,7 @@ function runtime(theme, narrow) {
             : k.arrow([[server.x - 4, serverCy], [grp.x + grp.w + 6, serverCy]]),
         narrow ? k.label(24, cp.y + cp.h + 33, "Read", "start") : k.label((cp.x + cp.w + wp.x) / 2, serverCy - 13, "Read"),
     ];
+    aligned(id, cp, wp, null, narrow);
     return shell(id, W, H, "WIRE local runtime", runtimeDesc, k, body);
 }
 
@@ -347,10 +360,10 @@ function plugin(theme, narrow) {
     if (narrow) {
         pagesY = wp.y + 56; activityY = pagesY + RH + 28; wp.h = activityY + RH + 24 - wp.y;
     } else {
-        activityY = rowY[2]; pagesY = panelY; wp.y = activityY - 76; wp.h = pagesY + RH + 24 - wp.y;
+        activityY = rowY[2]; pagesY = panelY; wp.y = activityY - 76; wp.h = cp.y + cp.h - wp.y;
     }
     const band = { y: Math.max(cp.y + cp.h, wp.y + wp.h) + 24, h: narrow ? 76 : 56 };
-    band.x = narrow ? 28 : 48; band.w = narrow ? W - 44 : W - 96;
+    band.x = cp.x; band.w = Math.max(cp.x + cp.w, wp.x + wp.w) - cp.x;
     const H = band.y + band.h + (narrow ? 16 : 24);
     const bcy = band.y + band.h / 2;
     const plugSpan = k.span(PLUGIN.chat, ...PLUGIN.parts, PLUGIN.panel), instSpan = k.span(PLUGIN.pages, PLUGIN.activity);
@@ -393,6 +406,7 @@ function plugin(theme, narrow) {
             ];
         })()),
     ];
+    aligned(id, cp, wp, band, narrow);
     return shell(id, W, H, "How the WIRE plugin fits", pluginDesc, k, body);
 }
 
