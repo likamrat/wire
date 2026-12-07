@@ -38,4 +38,9 @@ test("an Analyze source choice opens Trends with the same sources and no change 
     const value = project("rhythm", { ...ctx, scope: { ...ctx.scope, filters: { ...ctx.scope.filters, sources: ["github-copilot"], origins: ["app", "cli-wsl"] } } });
     assert.deepEqual(value.entry.filters, { origins: ["app", "cli-wsl"] });
     assert.deepEqual(value.changes, []);
+});test("an Analyze response model opens Trends with the same model", () => {
+    const one = project("rhythm", { ...ctx, scope: { ...ctx.scope, filters: { ...ctx.scope.filters, models: ["model-b"] } } });
+    assert.deepEqual([one.entry.filters, one.changes], [{ model: "model-b" }, []]);
+    const two = project("rhythm", { ...ctx, scope: { ...ctx.scope, filters: { ...ctx.scope.filters, models: ["model-a", "model-b"] } } });
+    assert.deepEqual(two.entry.filters, {}); assert.match(two.changes.join(" "), /one response model at a time/);
 });

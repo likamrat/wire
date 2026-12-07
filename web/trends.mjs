@@ -718,22 +718,24 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
         filtersButton.setAttribute("aria-expanded", "true");
         const author = select("Prompt authors", [["", "All prompts"], ...data.definitions.authors.map(row => [row.id, row.label])], () => {});
         const tool = select("Tool", [["", "All tools"], ...data.definitions.tools.map(row => [row.id, row.label])], () => {});
+        // A model counts its Work IQ tool calls by the model that answered them, as in Analyze.
+        const model = select("Response model", [["", "All models"], ...data.definitions.models.map(row => [row.id, row.label])], () => {});
         const service = select("Service", [["", "All services"], ...data.definitions.services.map(row => [row.id, row.label]), ["Discovery", "Discovery / preparation"], ["missing", "Missing service detail"]], () => {});
         const collection = filters.collection ? select("Collection",[["","Both collections"],["history","Current history"],["legacy","Earlier collection"]],()=>{}) : null;
         // A narrowed set from Analyze stays choosable as it came; otherwise one source or all.
         const sourceChoices = (data.origins ?? []).map(id => [id, sourceName(id)]);
         if (filters.origins?.length > 1) sourceChoices.unshift([filters.origins.join(","), filters.origins.map(sourceName).join(" and ")]);
         const source = sourceChoices.length > 1 || filters.origins ? select("Source", [["", "All sources"], ...sourceChoices], () => {}) : null;
-        author.field.value = filters.author ?? ""; tool.field.value = filters.tool ?? ""; service.field.value = filters.service ?? "";
+        author.field.value = filters.author ?? ""; tool.field.value = filters.tool ?? ""; service.field.value = filters.service ?? ""; model.field.value = filters.model ?? "";
         if (source) { source.field.value = filters.origins?.join(",") ?? ""; local.append(source.label); }
-        local.append(author.label, tool.label, service.label);
+        local.append(author.label, tool.label, service.label, model.label);
         if (collection) {collection.field.value=filters.collection; local.append(collection.label);}
         const actions = el("div", "trends-dialog-actions");
         if (Object.keys(filters).length) actions.append(button("Clear filters", () => {
             localChoices.close(); void read({ range, period, filters: {}, offset, remember: "filters" });
         }));
         actions.append(button("Cancel", () => localChoices.close()), button("Apply filters", () => {
-            const next = Object.fromEntries([["author", author.field.value], ["tool", tool.field.value], ["service", service.field.value]].filter(([, value]) => value));
+            const next = Object.fromEntries([["author", author.field.value], ["tool", tool.field.value], ["service", service.field.value], ["model", model.field.value]].filter(([, value]) => value));
             if (collection?.field.value) next.collection=collection.field.value;
             if (source?.field.value) next.origins=source.field.value.split(",");
             localChoices.close(); void read({ range, period, filters: next, offset, remember: "filters" });
@@ -1236,10 +1238,10 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
         datePicker.sync();
         const dateRange = formatRange();
         datePicker.showRange(`${period === "latest" ? "Latest activity · " : ""}${time.formatCivilRange(range.from,range.to,data.timeContext)}`);
-        const filterName = (key, value) => key === "origins" ? value.map(sourceName).join(" and ") : key === "chatStates" ? value.map(chatStateName).join(" and ") : key === "collection" ? value === "history" ? "Current history" : "Earlier collection" : (data.definitions[key === "author" ? "authors" : key === "tool" ? "tools" : "services"].find(row => row.id === value)?.label
+        const filterName = (key, value) => key === "origins" ? value.map(sourceName).join(" and ") : key === "chatStates" ? value.map(chatStateName).join(" and ") : key === "collection" ? value === "history" ? "Current history" : "Earlier collection" : (data.definitions[key === "author" ? "authors" : key === "tool" ? "tools" : key === "model" ? "models" : "services"].find(row => row.id === value)?.label
             ?? ({ Discovery: "Discovery / preparation", missing: "Missing service detail" }[value]) ?? value);
         restrictionText.textContent = Object.entries(filters).map(([key, value]) =>
-            `${({author:"Prompt author",tool:"Tool",service:"Service",collection:"Collection",origins:"Source",chatStates:"Chats"})[key]}: ${filterName(key,value)}`).join(" · ");
+            `${({author:"Prompt author",tool:"Tool",service:"Service",model:"Model",collection:"Collection",origins:"Source",chatStates:"Chats"})[key]}: ${filterName(key,value)}`).join(" · ");
         restrictions.hidden = !allCharts || !Object.keys(filters).length;
         if (!Object.keys(filters).length && doc.activeElement === clearFilters) filtersButton.focus({ preventScroll: true });
         clearFilters.disabled = !Object.keys(filters).length;

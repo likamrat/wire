@@ -2533,7 +2533,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             if (workspaceState.route.view !== "trends" || !publication || workspaceState.stale || workspaceState.loading) return;
             const target = { view: "analyze", compare: "periods", layer: "tool", scope: filters.collection ?? "all", source: "github-copilot",
                 bucket: "day", search: "", analysisQuery: null, ...dates,
-                ...(filters.author ? { authors: filters.author } : {}), ...(filters.tool ? { tool: filters.tool } : {}),
+                ...(filters.author ? { authors: filters.author } : {}), ...(filters.tool ? { tool: filters.tool } : {}), ...(filters.model ? { model: filters.model } : {}),
                 ...(filters.origins ? { origins: filterState.originValue(filters.origins) } : {}),
                 ...(filters.chatStates ? { chatStates: filterState.chatStateValue(filters.chatStates) ?? undefined } : {}),
                 ...(filters.service === "Discovery" ? { service: "Discovery" } : filters.service && filters.service !== "missing"
@@ -2547,7 +2547,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             const publication = api.publicationToken();
             if (!publication || workspaceState.route.view !== "trends" || revision !== workspaceState.evidence?.revision || workspaceState.stale || workspaceState.loading) return;
             const original = boundTrend(workspaceState.route)?.reportVisit && draft.options().usageOptions;
-            const sameDraft = original && !reportBaseExplicit && !namedReport && question === original.question && filters.author === original.author && filters.tool === original.tool && !filters.service && !filters.origins
+            const sameDraft = original && !reportBaseExplicit && !namedReport && question === original.question && filters.author === original.author && filters.tool === original.tool && !filters.service && !filters.model && !filters.origins
                 && (question !== "tool" || threshold === (original.threshold ?? 30000))
                 && range.from === effectiveReportDates().from && range.to === effectiveReportDates().to;
             if ((!sameDraft && hasReportDraftChoices()) || reportPreparing || exportWriting || reportJourney.snapshot().saveUnconfirmed) {

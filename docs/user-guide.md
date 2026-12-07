@@ -587,8 +587,9 @@ Open **Dates** for **Last 7 days**, **Last 14 days**, **Last 30 days** or
 
 - Long periods page through 90 days at a time with **Earlier days** and
   **Later days**; totals cover the whole period.
-- **Filters** chooses authors, tools, services and, with several sources,
-  **Source**. A source chosen in Analyze carries over.
+- **Filters** chooses authors, tools, services, a response model and, with
+  several sources, **Source**. A source or model chosen in Analyze carries
+  over. A model counts Work IQ tool calls the same way as in Analyze.
 - Series checkboxes show or hide series without changing percentages.
 - A reload keeps the measure and dates, but not private chat or tool filters.
 
@@ -683,8 +684,7 @@ Work IQ tool calls)**, their interactions and typical call time. Small counts
 are shown as they are; read the count before the percentage. Calls in an
 interaction that used several models, where WIRE can't tell which model made
 the call, are listed as **Several models**. Select a rate to see its calls.
-Reports can't record a model filter yet, so **Create report** is off while one
-is applied.
+A report made with a model filter names that model in its scope.
 
 ## Make a report
 

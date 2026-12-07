@@ -31,6 +31,8 @@ export function createAnalyzeTrendsEntry({ time, results, authorship, categories
             else if (values?.length) changes.push(`Trends supports one ${label} at a time. This selection opens with all ${label === "prompt author" ? "prompt authors" : "tools"}.`);
         };
         single("tool", f.tools, "tool");
+        if (f.models?.length === 1) filters.model = f.models[0];
+        else if (f.models?.length) changes.push("Trends supports one response model at a time. This selection opens with all models.");
         if (filters.tool && (!supportedTools.has(filters.tool) || filters.tool.length > 100)) {
             delete filters.tool;
             changes.push("The selected tool is unavailable in Trends. It opens with all retained Work IQ tools.");

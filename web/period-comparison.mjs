@@ -436,10 +436,7 @@ export function mountPeriodComparison({ root, setup = root, toggle, api, time, s
             ? value.periods.later.rowIds.length : null;
     }
     function syncReport(value = null) {
-        const modelScoped = Boolean(value?.options.filters?.models);
-        report.disabled = !createReport || !value || modelScoped || !Object.values(value.periods).some(side => side.scenarioIds.length);
-        if (modelScoped) report.title = "Reports can't record a response model filter yet. Remove the Model filter to create a report.";
-        else report.removeAttribute("title");
+        report.disabled = !createReport || !value || !Object.values(value.periods).some(side => side.scenarioIds.length);
         report.hidden = false;
         calls.disabled = numbers.disabled = !value;
         const n = selectedCallCount(value);
@@ -1169,7 +1166,6 @@ export function mountPeriodComparison({ root, setup = root, toggle, api, time, s
             el("h4", "Typical call time"),
             measure("Typical Work IQ tool call time by response model", timing,
             pair => pair.every(model => model?.duration.sampleCount) ? deltaNode(pair[1].duration.p50Ms - pair[0].duration.p50Ms, "ms", true) : "—"));
-        if (value.options.filters?.models) section.append(el("p", "Reports can't record a response model filter yet. Remove the Model filter to create a report.", "compare-caption"));
         return section;
     }
     function paint(value, started, publication) {
