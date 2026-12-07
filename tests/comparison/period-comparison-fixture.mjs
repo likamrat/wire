@@ -53,6 +53,7 @@ export function periodFixture() {
                 finalEventId: "period-final", completionEventId: "period-turn", association: "single-recorded-message-interval",
             };
         }
+        // A Mar 7 call from a chat WIRE no longer collects: counted by default, left out only by Collection = Chats WIRE still collects.
         if (index === 8) record.isLegacy = true;
         return record;
     });

@@ -315,7 +315,8 @@ test("comparison paint is linear and exact-call captions follow narrowed members
     await expect(page.locator("#comparisonExactRecordsA tbody tr")).toHaveCount(1);
     await page.getByRole("button", { name: "Back to comparison", exact: true }).click();
     await page.locator("#viewComparisonCalls").click();
-    await expect(page.locator("#comparisonExactRecordsA > .compare-caption").first()).toHaveText("5 calls across 3 interactions");
+    // Includes the Mar 7 call from a chat WIRE no longer collects (period-chat-8).
+    await expect(page.locator("#comparisonExactRecordsA > .compare-caption").first()).toHaveText("6 calls across 4 interactions");
     await expect(page.locator("#comparisonExactRecordsA")).toContainText("missing service details");
 });
 test("primary comparison opens complete days independently, keeps chart membership and restores Analyze", { timeout: 60000 }, async t => {

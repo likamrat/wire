@@ -20,7 +20,8 @@ const interaction = i => `period-request-${i}`;
 const call = (i, name = `period-call-${i}`) => `call:${JSON.stringify([`period-chat-${i}`, name])}`;
 const entry = (i, index = 0) => `result:${JSON.stringify([call(i), index])}`;
 const selectedCalls = [2, 3, 4, 5].map(i => call(i));
-const qualifiedCalls = [call(0), call(0, "period-missing"), call(1)];
+// Baseline includes call(8), a Mar 7 call from a chat WIRE no longer collects, now counted by default.
+const qualifiedCalls = [call(0), call(0, "period-missing"), call(1), call(8)];
 const ready = page => expect(page.locator("#periodComparisonStatus")).toHaveText("Comparison ready.");
 const pairResponse = page => page.waitForResponse(r => new URL(r.url()).pathname === pairPath && r.ok());
 
@@ -225,7 +226,7 @@ test("Compare starts independently; Use Analyze view qualifies both date windows
     const prior = pairs().length, apply = await dateDraft(page);
     assert.equal(pairs().length, prior, "Editing both dates is not Apply");
     const unfiltered = await accept(page, () => apply.click());
-    assert.deepEqual(unfiltered.periods.baseline.rowIds, [call(0, "period-calendar"), call(0), call(0, "period-missing"), call(1), call(9)]);
+    assert.deepEqual(unfiltered.periods.baseline.rowIds, [call(0, "period-calendar"), call(0), call(0, "period-missing"), call(1), call(8), call(9)]);
     assert.deepEqual(unfiltered.periods.later.rowIds, selectedCalls);
     const pair = await importAnalyze(page);
     assert.deepEqual(pair.selection.scenarioIds, Array.from({ length: 9 }, (_, i) => interaction(i)));
@@ -234,7 +235,7 @@ test("Compare starts independently; Use Analyze view qualifies both date windows
     assert.equal(pair.options.filters.from, undefined); assert.equal(pair.options.filters.to, undefined);
     assert.deepEqual(pairs().at(-1).input.periods, periods);
     assert.equal((Date.parse(pair.periods.later.dateRange.to) - Date.parse(pair.periods.later.dateRange.from)) / 3600000, 47);
-    for (const [key, ids, origins] of [["baseline", qualifiedCalls, [0, 1]], ["later", selectedCalls, [2, 3, 4, 5]]]) {
+    for (const [key, ids, origins] of [["baseline", qualifiedCalls, [0, 1, 8]], ["later", selectedCalls, [2, 3, 4, 5]]]) {
         assert.deepEqual(pair.periods[key].rowIds, ids);
         assert.deepEqual(pair.periods[key].scenarioIds, origins.map(interaction));
     }
@@ -243,11 +244,11 @@ test("Compare starts independently; Use Analyze view qualifies both date windows
     const reads = pairs().length;
     for (const [view, title, expected] of [
         ["Timeline", "Exact timeline values", [
-            ["Baseline", "2026-03-07 to 2026-03-07", "3", "3"], ["Selected", "2026-03-08 to 2026-03-08", "2", "4"],
+            ["Baseline", "2026-03-07 to 2026-03-07", "4", "4"], ["Selected", "2026-03-08 to 2026-03-08", "2", "4"],
             ["Selected", "2026-03-09 to 2026-03-09", "2", "4"],
         ]],
         ["By tool", "Exact breakdown values", [
-            ["Baseline", "workiq-fetch", "2", "3"], ["Baseline", "workiq-ask", "1", "3"], ["Selected", "workiq-fetch", "4", "4"],
+            ["Baseline", "workiq-fetch", "3", "4"], ["Baseline", "workiq-ask", "1", "4"], ["Selected", "workiq-fetch", "4", "4"],
         ]],
     ]) {
         await page.getByRole("button", { name: view, exact: true }).click();
@@ -286,21 +287,21 @@ test("Timing separates exact timed calls, zero, missing samples and the full int
         await chooseTheme(page, "light");
         await page.setViewportSize({ width, height: 1000 });
         await page.evaluate(scale => { document.documentElement.style.fontSize = `${100 * scale}%`; }, scale);
-        await expect(rows.nth(0).locator(".compare-number")).toHaveText(["0 ms", "3,000 ms (3 s)"]);
+        await expect(rows.nth(0).locator(".compare-number")).toHaveText(["100 ms", "3,000 ms (3 s)"]);
         await expect(rows.nth(1).locator(".compare-number")).toHaveText(["1,000 ms (1 s)", "5,000 ms (5 s)"]);
-        await expect(rows.nth(2).locator(".compare-number")).toHaveText(["2 of 3", "2 of 4"]);
+        await expect(rows.nth(2).locator(".compare-number")).toHaveText(["3 of 4", "2 of 4"]);
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
     }
-    await expect(page.locator(".compare-full-timing")).toContainText("3 of 4 calls");
+    await expect(page.locator(".compare-full-timing")).toContainText("4 of 5 calls");
     await expect(page.locator(".compare-full-timing")).toContainText("8,000 ms");
-    assert.equal(pair.comparison.matchingCallTiming.median.delta.value, 3000);
+    assert.equal(pair.comparison.matchingCallTiming.median.delta.value, 2900);
     // Review cards, review coverage and verdict disclosures were retired; timing remains.
     // See ai-review-retirement.test.mjs (current facts) and all-interface-retirement.browser.test.mjs.
     assert.ok(pair.comparison.metrics.length > 0);
     assert.ok(pair.comparison.metrics.every(item => (item.baseline ?? item.later).basis === "observed"));
     await expect(page.locator("#periodComparisonResults")).not.toContainText(/saved reviews?|personal feedback|tool use vs\. request/i);
     await rows.first().getByRole("button").first().click();
-    const timed = await roster(page, "A", [call(0), call(1)]);
+    const timed = await roster(page, "A", [call(0), call(1), call(8)]);
     await expect(timed.locator("thead")).toContainText("Latency");
     assert.equal(pairs().length, reads);
 });
@@ -321,12 +322,12 @@ test("returned-entry failures and tool failures have separate units, IDs, parent
     const api = await accept(page, () => selectActivityOption(page, "layerFilter", "reported-api"));
     await closeAnalyzeFilters(page);
     assert.equal(api.definitions.layer, "reported-api");
-    assert.deepEqual(api.periods.baseline.rowIds, [entry(0), entry(1)]);
+    assert.deepEqual(api.periods.baseline.rowIds, [entry(0), entry(1), entry(8)]);
     assert.deepEqual(api.periods.later.rowIds, [2, 3, 4, 5].map(i => entry(i)));
     await page.locator("#viewComparisonCalls").click();
-    const panel = await roster(page, "A", [entry(0), entry(1)]);
-    await expect(panel).toContainText("2 matching returned entries; 3 parent calls before outcome/path filters");
-    assert.deepEqual(api.periods.baseline.analytics.rows.map(r => [r.id, r.status]), [[entry(0), 503], [entry(1), 403]]);
+    const panel = await roster(page, "A", [entry(0), entry(1), entry(8)]);
+    await expect(panel).toContainText("3 matching returned entries; 4 parent calls before outcome/path filters");
+    assert.deepEqual(api.periods.baseline.analytics.rows.map(r => [r.id, r.status]), [[entry(0), 503], [entry(1), 403], [entry(8), 200]]);
     await roster(page, "B", [2, 3, 4, 5].map(i => entry(i)));
     await back(page);
     await page.getByRole("button", { name: "Timing", exact: true }).click();
@@ -347,7 +348,7 @@ test("a paired read failure retires results and facet counts; retry keeps the au
     await closeAnalyzeFilters(page);
     const pair = await accept(page, () => page.getByRole("button", { name: "Retry comparison read" }).click());
     assert.deepEqual(pair.options.filters.promptAuthors, ["user"]);
-    assert.deepEqual(pair.periods.baseline.rowIds, [call(0), call(0, "period-missing")]);
+    assert.deepEqual(pair.periods.baseline.rowIds, [call(0), call(0, "period-missing"), call(8)]);
     assert.deepEqual(pair.periods.later.rowIds, [call(2), call(4)]);
     await page.locator("#openAnalyzeFilters").click();
     await expect(page.locator('#outcomeFilter option[value="unknown"]')).toContainText("A: 0; B: 0");

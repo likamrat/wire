@@ -155,7 +155,8 @@ test("service context, full interactions and timed calls keep their own populati
     const { page } = await setup(t, "/?services=Files&includeMissingService=true");
     await start(page);
     const value = await useAnalyze(page);
-    assert.deepEqual(Object.values(value.periods).map(side => side.rowIds.length), [4, 4]);
+    // Baseline includes the Mar 7 call from a chat WIRE no longer collects (period-chat-8): a missing-service context record.
+    assert.deepEqual(Object.values(value.periods).map(side => side.rowIds.length), [5, 4]);
     assert.equal(value.periods.later.dateRange.to, "2026-03-10T04:00:00.000Z");
     assert.equal(value.periods.later.dateRange.toExclusive, true);
     await expect(page.locator(".compare-date-qualification")).toHaveText(["1 day", "2 days"]);
@@ -180,7 +181,7 @@ test("service context, full interactions and timed calls keep their own populati
     }
     await page.getByRole("button", { name: "Back to comparison" }).click();
     await page.getByRole("button", { name: "Timing", exact: true }).click();
-    await expect(page.locator(".compare-interaction-counts > span")).toHaveText(["Baseline: 3 interactions", "Selected: 4 interactions"]);
+    await expect(page.locator(".compare-interaction-counts > span")).toHaveText(["Baseline: 4 interactions", "Selected: 4 interactions"]);
     await expect(page.locator(".compare-population-note")).toHaveText("Includes other calls in those interactions, even outside these dates or filters.");
     await expect(page.locator(".compare-observation").locator("..")).toHaveText(/8,000 ms.*\(one timing\)/);
     const coverage = page.locator(".compare-timing-coverage");
@@ -197,20 +198,22 @@ test("outcome shares, linear counts and timing changes distinguish the two denom
     faster.durationMs = 50; faster.completedAt = new Date(Date.parse(faster.startedAt) + 50).toISOString();
     const { page } = await setup(t, "/", { records });
     const value = await start(page);
-    await expect(page.getByRole("button", { name: "Baseline, Tool failed: 20.00% (1 of 5 calls)" })).toBeVisible();
+    // Baseline counts six calls, including period-chat-8's successful 100 ms call from a chat WIRE no longer collects.
+    await expect(page.getByRole("button", { name: "Baseline, Tool failed: 16.67% (1 of 6 calls)" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Selected, Tool failed: 25.00% (1 of 4 calls)" })).toBeVisible();
     for (const [i, side] of Object.values(value.periods).entries()) {
         const bars = page.locator(".compare-outcome-bar").nth(i).locator("[data-outcome]");
         const segments = await bars.evaluateAll(nodes => nodes.map(n => [n.dataset.outcome, parseFloat(n.style.width)]));
         assert.deepEqual(segments.map(([key]) => key).sort(), [...new Set(side.analytics.rows.map(row => row.outcome))].sort());
-        for (const [key, width] of segments) assert.equal(width, side.analytics.totals[key] * 100 / 5);
+        // The browser serializes a CSS percentage to six significant digits (two thirds reads 66.6667).
+        for (const [key, width] of segments) assert.equal(width, Number((side.analytics.totals[key] * 100 / 6).toPrecision(6)));
     }
     await page.getByRole("button", { name: "Timing", exact: true }).click();
     const latency = page.locator(".compare-latency tbody tr");
     await expect(latency).toHaveCount(3);
     await expect(latency.nth(0)).toContainText("−50 ms faster");
     await expect(latency.nth(1)).toContainText("+4,000 ms (+4 s) slower");
-    await expect(latency.nth(2).locator(".compare-number")).toHaveText(["4 of 5", "2 of 4"]);
+    await expect(latency.nth(2).locator(".compare-number")).toHaveText(["5 of 6", "2 of 4"]);
     const panel = await showCalls(page, "A");
     const generic = panel.getByRole("row").filter({ has: page.getByRole("link", { name: /workiq-fetch, Recorded fetch scenario,/ }) });
     await expect(generic).toHaveCount(1); await expect(generic.locator(".compare-record-context")).toHaveCount(0);
@@ -434,7 +437,7 @@ test("comparison record Close and browser Back restore the exact filtered target
     const { page } = await setup(t, "/?services=Files&includeMissingService=true");
     await start(page); await useAnalyze(page);
     const panel = await showCalls(page, "A");
-    const expected = exactIds("A", [[0, "call-0"], [0, "missing"], [1, "call-1"], [9, "call-9"]]);
+    const expected = exactIds("A", [[0, "call-0"], [0, "missing"], [1, "call-1"], [8, "call-8"], [9, "call-9"]]);
     assert.deepEqual((await panel.locator("tbody a").evaluateAll(nodes => nodes.map(n => n.id))).sort(), expected);
     const target = panel.locator(`[id=${JSON.stringify(expected[2])}]`);
     await target.scrollIntoViewIfNeeded(); await target.focus();

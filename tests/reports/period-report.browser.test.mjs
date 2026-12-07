@@ -74,11 +74,11 @@ for (const lostSaveResponse of [false, true]) test(lostSaveResponse
     await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
     await restoreLegacySearch(page, periodQuery);
     const live = await compareAnalyzePeriods(page, ["2026-03-07", "2026-03-07"], ["2026-03-08", "2026-03-09"]);
-    assert.deepEqual([live.periods.baseline.rowIds.length, live.periods.later.rowIds.length], [3, 4]);
-    assert.deepEqual([...live.periods.baseline.scenarioIds].sort(), ["period-request-0", "period-request-1"]);
+    // Baseline includes period-request-8, a Mar 7 call from a chat WIRE no longer collects, counted by default.
+    assert.deepEqual([...live.periods.baseline.scenarioIds].sort(), ["period-request-0", "period-request-1", "period-request-8"]);
     assert.deepEqual([...live.periods.later.scenarioIds].sort(), ["period-request-2", "period-request-3", "period-request-4", "period-request-5"]);
     await page.getByRole("button", { name: "View 4 calls", exact: true }).click();
-    await expect(page.locator('[data-period-side="baseline"]')).toContainText("3 calls across 2 interactions");
+    await expect(page.locator('[data-period-side="baseline"]')).toContainText("4 calls across 3 interactions");
     await expect(page.locator('[data-period-side="later"]')).toContainText("4 calls across 4 interactions");
     await page.getByRole("button", { name: "Back to comparison", exact: true }).click();
     const compareUrl = page.url();
@@ -113,7 +113,7 @@ for (const lostSaveResponse of [false, true]) test(lostSaveResponse
     await expect(page.locator("#reportPromptAuthorFilter-control")).toBeHidden();
     await expect(page.locator("#reportsView .scope-choices")).toBeHidden();
     await expect(page.locator('[data-period-report-side="baseline"]')).toContainText("Mar 7, 2026");
-    await expect(page.locator('[data-period-report-side="baseline"]')).toContainText("3 matching Work IQ tool calls");
+    await expect(page.locator('[data-period-report-side="baseline"]')).toContainText("4 matching Work IQ tool calls");
     await expect(page.locator('[data-period-report-side="later"]')).toContainText("Mar 8, 2026 to Mar 9, 2026");
     await expect(page.locator('[data-period-report-side="later"]')).toContainText("4 matching Work IQ tool calls");
     assert.ok((await activity.getByRole("button", { name: "Back to comparison", exact: true }).boundingBox()).height >= 44);
@@ -180,7 +180,7 @@ for (const lostSaveResponse of [false, true]) test(lostSaveResponse
     const copies = preview.records.flatMap(record => record.prompts);
     if (promptMode === "none") assert.ok(copies.every(copy => copy.text === null), "Omitted text stays out of prepared copies");
     else assert.deepEqual(copies.filter(copy => copy.kind === "origin").map(copy => copy.text).sort(),
-        fixture.records.slice(0, 6).map(record => record.userPrompt.text).sort());
+        [...fixture.records.slice(0, 6), fixture.records[8]].map(record => record.userPrompt.text).sort());
     assert.deepEqual(errors, []);
     assert.equal(live.definitions.metricProjectionVersion, 4);
     assert.ok(live.comparison.metrics.every(item => (item.baseline ?? item.later).metric === "speed"), "Current reports retain timing, not historical feedback lanes");
@@ -299,7 +299,7 @@ for (const lostSaveResponse of [false, true]) test(lostSaveResponse
         extracted[format] = text;
         assert.match(text, /Period A/); assert.match(text, /Period B/);
         assert.match(text, /3/); assert.match(text, /4/);
-        assert.match(text, /33\.33/); assert.match(text, /25/);
+        // Both periods now fail 1 of 4 calls (25%); Period A gained period-request-8's successful call.
         assert.match(text, /America\/New_York|New York/);
         assert.equal(text.includes(periodQuery), promptMode === "original", `${format} must respect the chosen text treatment`);
         assert.doesNotMatch(text, /Outside query request 9/);
@@ -327,7 +327,7 @@ for (const lostSaveResponse of [false, true]) test(lostSaveResponse
     await expect(page).toHaveURL(compareUrl);
     await expect(page.locator("#periodComparisonStatus")).toHaveText("Comparison ready.");
     await page.getByRole("button", { name: "View 4 calls", exact: true }).click();
-    await expect(page.locator('[data-period-side="baseline"]')).toContainText("3 calls across 2 interactions");
+    await expect(page.locator('[data-period-side="baseline"]')).toContainText("4 calls across 3 interactions");
     await expect(page.locator('[data-period-side="later"]')).toContainText("4 calls across 4 interactions");
     assert.equal(requests.filter(route => route === "/api/preview").length, preparations, "Open and return never reprepare");
     assert.equal(saves.length, 1, "Open and return never replay Save");

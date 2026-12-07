@@ -67,7 +67,8 @@ test("paired Setup copy options revoke disclosure without invalidating the uncha
     let preview = await prepare(() => page.locator("#createPeriodReport").click());
     const original = preview.snapshot.periodComparison;
     assert.deepEqual(original.comparison, value.comparison);
-    assert.deepEqual([original.periods.baseline.rows.length, original.periods.later.rows.length], [3,4]);
+    // Period A includes period-request-8, a Mar 7 call from a chat WIRE no longer collects, counted by default.
+    assert.deepEqual([original.periods.baseline.rows.length, original.periods.later.rows.length], [4,4]);
     for (const [mode, contextEnabled] of [["masked", true], ["none", false], ["original", true], ["masked", false]]) {
         if (preview.privacy.promptMode !== mode) {
             await clickReportOption(page, /^Report text:/);

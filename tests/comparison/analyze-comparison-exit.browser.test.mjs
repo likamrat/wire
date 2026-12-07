@@ -72,7 +72,7 @@ function ordinaryAddress(url) {
 }
 async function ordinaryScope(page) {
     ordinaryAddress(page.url());
-    await expect(page.locator("#periodResult")).toHaveText("3 Work IQ tool calls (Mar 7, 2026)");
+    await expect(page.locator("#periodResult")).toHaveText("4 Work IQ tool calls (Mar 7, 2026)");
     await expect(page.locator("#serviceAssociationFilter")).toHaveValue("Files");
     await expect(page.locator("#serviceFocusScope")).toContainText("Files + calls with missing service details");
 }
