@@ -57,14 +57,13 @@ where it keeps its data.
 
 ## Getting started
 
-WIRE runs on your computer (Windows, WSL, Linux or macOS) and reads the GitHub
-Copilot app or CLI history stored there. Use it in your browser, or beside your
-chat in the GitHub Copilot app with the WIRE plugin.
+Start with the WIRE plugin for GitHub Copilot. In the Copilot app, WIRE opens
+beside your chat, and in the app or the CLI the **WIRE** agent answers
+questions with WIRE's own numbers. WIRE itself runs on your computer (Windows,
+WSL, Linux or macOS), reads the Copilot app or CLI history stored there, and
+also opens in your browser.
 
 ### Add the WIRE plugin
-
-The plugin opens WIRE in a panel in the GitHub Copilot app and adds a **WIRE**
-agent that answers questions with WIRE's own numbers, in the app or the CLI.
 
 1. In a terminal, run:
 
