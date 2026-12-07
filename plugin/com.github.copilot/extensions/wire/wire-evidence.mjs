@@ -216,7 +216,7 @@ function tokensOf(population, members, origin, context) {
         scope: "Each interaction's tokens are its whole model usage (every model request in the turn that called Work IQ), not tokens Work IQ itself used.",
     };
 }
-function promptSizesOf(members, calls, origin, context) {
+function promptSizesOf(members, calls, origin, context, period) {
     const sized = members.filter(scenario => scenario.promptSize?.state === "measured" && Number.isFinite(scenario.promptSize.characters));
     if (!sized.length) return null;
     const failed = new Set([...calls.filter(row => row.outcome === "failure").map(row => row.scenarioId),
@@ -236,6 +236,17 @@ function promptSizesOf(members, calls, origin, context) {
         // Whether bigger prompts failed more often: the share with a failed call above and at or below the period's median size.
         bySize: (() => { const cut = median(sized); const band = list => ({ interactions: list.length, withFailedCall: list.filter(scenario => failed.has(scenario.scenarioId)).length });
             return { splitAtCharacters: cut, larger: band(sized.filter(scenario => scenario.promptSize.characters > cut)), smaller: band(sized.filter(scenario => scenario.promptSize.characters <= cut)) }; })(),
+        // Whether prompts grew or shrank: the median size in the period's first half against its second, per author.
+        ...(period?.from && period?.to && (() => {
+            const days = Math.round((Date.parse(`${period.to}T00:00:00Z`) - Date.parse(`${period.from}T00:00:00Z`)) / 86400000) + 1;
+            if (days < 6) return {};
+            const cut = shiftDay(period.from, Math.floor(days / 2));
+            const dayOf = scenario => { const at = scenario.userPrompt?.sourceTimestamp ?? own(scenario)[0]?.startedAt; return at ? civilDay(new Date(at), context.timeZone) : null; };
+            const authorOf = scenario => ({ user: "you", agent: "agents" })[own(scenario)[0]?.promptAuthor] ?? "author not recorded";
+            const half = (from, to) => { const list = sized.filter(scenario => { const day = dayOf(scenario); return day && day >= from && day <= to; });
+                return { from, to, ...Object.fromEntries(["you", "agents"].map(author => [author, side(list.filter(scenario => authorOf(scenario) === author))])) }; };
+            return { halves: [half(period.from, shiftDay(cut, -1)), half(cut, period.to)] };
+        })()),
         scope: "Size counts the original prompt's characters, including spaces and Markdown; attachments and text the host adds aren't included. bySize compares how often prompts above and at or below the median size had a failed call: "
             + "it shows whether failures were more common among bigger prompts in this period, not that size caused them, and few interactions make it a weak signal.",
     };
@@ -843,10 +854,10 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                             ? { overall, daily: null, dailyOmitted: "Too many daily entries to list for this period. Give the overall values, or ask for a shorter period." }
                             : { overall, daily }];
                     })),
-                    note: "Each day lists only entries that occurred; a day missing from daily had no activity, so charts leave it out.",
+                    note: "Each day lists only entries that occurred; a day missing from daily had no activity: 0 for counts and totals, no value for medians and rates.",
                     ...(usageBy && chosen.includes("usage") && { usageBy }),
                     ...(chosen.includes("usage") && tokensOf(value.totals?.usagePopulation, members, session.origin, session.context) && { tokens: tokensOf(value.totals?.usagePopulation, members, session.origin, session.context) }),
-                    ...(chosen.includes("prompt-size") && promptSizesOf(members, periodCalls, session.origin, session.context) && { promptSizes: promptSizesOf(members, periodCalls, session.origin, session.context) }),
+                    ...(chosen.includes("prompt-size") && promptSizesOf(members, periodCalls, session.origin, session.context, period) && { promptSizes: promptSizesOf(members, periodCalls, session.origin, session.context, period) }),
                     // WIRE's own note on chats behind these numbers, when it serves one (null: nothing that changes them); else the plugin's count.
                     ...(value.coverage && "historyNote" in value.coverage ? noteLine(value.coverage.historyNote, session.origin)
                         : withUnread(snapshot, session.origin, snapshot.analytics?.calls ?? [], { ranges: [period], timeZone: session.context.timeZone })),

@@ -40,7 +40,7 @@ See the `reading-comparisons` reference (`wire_reference`). Key rules:
 
 ## Show it: always a chart
 
-Every comparison answer includes a chart, with the two sides next to each other in one unit. Draw the result's `chart` exactly as given (or pick one with `wire-visualize` when there's none), in the chat, before any canvas or link. Bullets alone or the WIRE canvas alone isn't an answer. Each `wire_compare` side has its own `wireView`; `wire_compare_periods` has one Compare view, which you may open after the chart.
+Every comparison answer includes a chart, with the two sides next to each other in one unit. Draw the result's `chart` exactly as given (or pick one with `wire-visualize` when there's none), in the chat, before any canvas or link. Bullets alone or the WIRE canvas alone isn't an answer. Each `wire_compare` side has its own `wireView`; `wire_compare_periods` has one Compare view, which you may link after the chart.
 
 **Hidden activity:** when a result carries `hidden`, each side counts visible activity only. Say so and that some activity is hidden, without saying how much or when, and never suggest restoring it.
 

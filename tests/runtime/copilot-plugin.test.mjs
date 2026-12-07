@@ -923,7 +923,12 @@ test("WIRE agent token answers give the period's input and output, grouped total
         const plain = guide("wire_trends", { days: 14, measures: ["usage"] }, { ...result, usageBy: undefined });
         assert.match(plain.answerBlock, /^\*\*11,000 tokens\*\*.*\n\n- \*\*Input:\*\* 90.5% \(9,950 of 11,000 tokens\): 8,900 read from cache, 900 written to cache and 150 fresh\..*\n- \*\*Output:\*\* 9.5%.*\n- \*\*Counted:\*\* 66.7% \(2 of 3 interactions\).*\n- \*\*Largest:\*\* 10,000 tokens/s,
             "a token answer is filled, with the input split and the largest interaction");
-        assert.equal(plain.reply.startsWith("Required: post the whole answer as your next message"), true, "results that hand over an answer say first that the reply carries it");
+        assert.equal(plain.reply.startsWith("Required, in autopilot too: your next message is the whole answer"), true, "results that hand over an answer say first that the reply carries it");
+        const { toolResult } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+        const sent = JSON.parse((await toolResult("wire_trends", { days: 14, measures: ["usage"] }, async () => ({ ...result, usageBy: undefined }))).textResultForLlm);
+        assert.deepEqual(Object.keys(sent).slice(0, 2), ["reply", "answerBlock"], "the block to post leads the result");
+        assert.match(guide("wire_trends", { days: 14, measures: ["problems"] }, { period: { from: "2026-11-20", to: "2026-12-03", timeZone: "UTC" }, measures: { problems: { overall: [], daily: [{ date: "2026-11-21", values: [{ count: 1, eligible: 2 }] }] } } }).chart,
+            /Counts and totals .* plot every day of the period, a day missing from daily as 0.*medians and rates .* plot only the days listed/s, "quiet days are 0 for counts, absent for medians");
         assert.doesNotMatch(JSON.stringify(result.tokens), /price/i, "a token result never volunteers a price line");
         const sizes = (await wire.evidence.trends({ days: 14, measures: ["prompt-size"] })).promptSizes;
         assert.deepEqual(sizes.largest.map(item => [item.characters, item.hadFailedCall]), [[4000, true], [300, false], [120, true]]);
@@ -931,6 +936,11 @@ test("WIRE agent token answers give the period's input and output, grouped total
         assert.deepEqual(sizes.bySize, { splitAtCharacters: 300, larger: { interactions: 1, withFailedCall: 1 }, smaller: { interactions: 2, withFailedCall: 1 } },
             "whether bigger prompts failed more often is a rate for each size band, not two medians");
         assert.match(sizes.scope, /not that size caused them, and few interactions make it a weak signal/);
+        assert.deepEqual(sizes.halves.map(half => [half.from, half.to]), [["2026-11-20", "2026-11-26"], ["2026-11-27", "2026-12-03"]], "prompt size by half of the period");
+        const grown = guide("wire_trends", { days: 14, measures: ["prompt-size"] }, { period: { from: "2026-11-20", to: "2026-12-03", timeZone: "UTC" }, measures: {},
+            promptSizes: { ...sizes, halves: [{ from: "2026-11-20", to: "2026-11-26", you: { interactions: 6, medianCharacters: 120 }, agents: { interactions: 0, medianCharacters: null } },
+                { from: "2026-11-27", to: "2026-12-03", you: { interactions: 8, medianCharacters: 300 }, agents: { interactions: 0, medianCharacters: null } }] } });
+        assert.match(grown.present, /Your prompts: Nov 20 to Nov 26 median 120 characters \(6 prompts\); Nov 27 to Dec 3 median 300 characters \(8 prompts\): larger in the second half\./);
         const sized = guide("wire_trends", { days: 14, measures: ["prompt-size"] }, { period: { from: "2026-11-20", to: "2026-12-03", timeZone: "UTC" }, measures: {}, promptSizes: sizes });
         assert.equal(sized.say.phrases["larger prompts"], "100% (1 of 1 larger prompt) had a failed call");
         await assert.rejects(wire.evidence.trends({ measures: ["usage"], usageBy: "price" }), { code: "invalid_measure" });

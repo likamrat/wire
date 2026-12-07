@@ -48,7 +48,7 @@ When the user wants a trend broken down ("failures by tool over the weeks", "eac
 
 ## Show it: always a chart
 
-Every answer from this skill includes a chart; only a single number goes without. Draw the result's `chart` exactly as given (or pick one with `wire-visualize` when there's none), in the chat, before any canvas or link. Use each bucket's `label` unchanged, oldest on the left, so partial weeks and today stay marked. The matching Trends view for each measure is in `wireViews`; in the app, you may open the one that answers the question after the chart. Trends views carry the measure and the dates, not your filters, so say which filters you applied.
+Every answer from this skill includes a chart; only a single number goes without. Draw the result's `chart` exactly as given (or pick one with `wire-visualize` when there's none), in the chat, before any canvas or link. Use each bucket's `label` unchanged, oldest on the left, so partial weeks and today stay marked. The matching Trends view for each measure is in `wireViews`; link the one that answers the question after the chart. Trends views carry the measure and the dates, not your filters, so say which filters you applied.
 
 **Hidden activity:** when a result carries `hidden`, WIRE's measures are withheld and `visibleOnly.daily` gives calls, failed calls and interactions per day over visible activity. Use those, say they cover visible activity and that some activity is hidden, without saying how much or when, and never suggest restoring it.
 

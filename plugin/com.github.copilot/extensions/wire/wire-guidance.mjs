@@ -64,6 +64,22 @@ function tokenAnswer(result) {
         answer: "Required: your reply starts with answerBlock as written (after a one-line decline when the user asked about cost), then the chart; add only what the user asked beyond it." };
 }
 
+// Whether prompts grew or shrank, per author: the median size in the period's first half against its second.
+function sizeTrendOf(result) {
+    const halves = result.promptSizes?.halves;
+    if (!halves) return null;
+    const n = value => value.toLocaleString("en-US");
+    const lines = ["you", "agents"].map(author => {
+        const [a, b] = halves.map(half => half[author]);
+        if (!a?.interactions && !b?.interactions) return null;
+        const who = author === "you" ? "Your prompts" : "Agent prompts";
+        const part = (half, side) => `${range(half)} median ${side.medianCharacters == null ? "none" : `${n(side.medianCharacters)} characters`} (${side.interactions} ${side.interactions === 1 ? "prompt" : "prompts"})`;
+        const tell = a.interactions >= 5 && b.interactions >= 5;
+        return `${who}: ${part(halves[0], a)}; ${part(halves[1], b)}${tell ? (b.medianCharacters === a.medianCharacters ? ": no change." : `: ${b.medianCharacters > a.medianCharacters ? "larger" : "smaller"} in the second half.`) : ": too few prompts in a half to call a direction."}`;
+    }).filter(Boolean);
+    return lines.length ? `Required for whether prompt size changed: answer from these halves of the period, never decline it: ${lines.join(" ")}` : null;
+}
+
 function trendOf(result) {
     const period = result.period;
     const days = result.visibleOnly?.daily?.map(day => ({ date: day.date, count: day.interactionsWithProblems, eligible: day.interactions }))
@@ -82,7 +98,10 @@ function trendOf(result) {
         + (points === 0 ? "no change." : `${Math.abs(points)} percentage points ${points < 0 ? "lower (better)" : "higher (worse)"}.`) + " Say it's a difference between the halves, not why.";
 }
 
-const REPLY_FIRST = "Required: post the whole answer as your next message, each block below pasted as written; a completion summary is one line, never the answer.";
+const REPLY_FIRST = "Required, in autopilot too: your next message is the whole answer, starting with the block below as written; a brief progress line or the completion summary is never the answer.";
+const LEAD = ["reply", "answerBlock", "listBlock", "chartBlock", "shareBlock"];
+const leading = result => result && typeof result === "object" && !Array.isArray(result)
+    ? Object.fromEntries([...LEAD.filter(key => key in result).map(key => [key, result[key]]), ...Object.entries(result).filter(([key]) => !LEAD.includes(key))]) : result;
 
 const guides = {
     wire_find_failures(input, result) {
@@ -145,12 +164,12 @@ const guides = {
             usage: result.usageBy === "tool" ? "tokens of interactions of 30,000 tokens or more, by the Work IQ tools they used (tools overlap)" : `tokens used by interactions that called Work IQ${result.usageBy ? `, by ${result.usageBy === "author" ? "prompt author" : result.usageBy}` : ""}` };
         const chosen = Object.keys(result.measures ?? {});
         const partial = Object.values(result.measures ?? {}).some(measure => measure.daily?.at(-1)?.complete === false);
-        const direction = trendOf(result);
+        const direction = trendOf(result), sizeTrend = sizeTrendOf(result);
         const tokens = chosen.includes("usage") && !result.usageBy ? tokenAnswer(result) : null;
         return {
             ...(tokens ?? {}),
             ...(chosen.includes("models") && { present: MODELS }),
-            ...(!chosen.includes("models") && (result.tokens || result.promptSizes) && { present: TOKENS }),
+            ...(!chosen.includes("models") && (result.tokens || result.promptSizes) && { present: TOKENS + (sizeTrend ? ` ${sizeTrend}` : "") }),
             ...(!chosen.includes("models") && !result.tokens && !result.promptSizes && direction && { present: direction }),
             reading: { interpretation: `${chosen.length ? chosen.map(measure => units[measure] ? `${measure}: ${units[measure]}` : measure).join("; ") : "Calls, failed calls and interactions per day"}, ${range(period)}, ${timeZoneName(period.timeZone)}.${partial ? " The last day isn't complete yet." : ""}`,
                 alternatives: chosen.includes("problems") ? [{ reading: "failed calls rather than interactions", prompt: `What failed in Work IQ ${when(period.from, period.to)}?` }] : [] },
@@ -285,7 +304,7 @@ export function rejectionOf(error) {
 // word for word and what the user can do, instead of a generic error.
 export async function toolResult(tool, input, run) {
     try {
-        return { textResultForLlm: JSON.stringify(guide(tool, input, await run())), resultType: "success" };
+        return { textResultForLlm: JSON.stringify(leading(guide(tool, input, await run()))), resultType: "success" };
     } catch (error) {
         // A rejection is WIRE correctly refusing; it isn't presented as a failed tool call.
         const rejection = rejectionOf(error);
@@ -397,7 +416,7 @@ const charts = {
         if (!daily?.length) return null;
         return `${REQUIRED} Line Chart: x = date, oldest on the left; y = the measure's count from zero, in its own unit (problems counts interactions, rhythm counts calls; usage plots each day's \`total\` tokens, prompt-size each author's \`characters.median\`); the title states what the plotted values show, and a figure the chart doesn't plot (such as the input share of tokens) goes in the text, never the title; `
             + "color = the value's label when a measure has several (for example one line per model). Plot each measure in its own unit, one chart per unit. "
-            + "Mark a day whose complete is false as incomplete in the subtitle. Plot only the days listed in daily, never a missing day as 0 (it had no activity, or no count); the subtitle says days without activity are left out. " + readable(result, { category: "Date", measure: "Interactions or Work IQ tool calls, as the measure counts" });
+            + "Mark a day whose complete is false as incomplete in the subtitle. Counts and totals (calls, interactions with a problem, tokens) plot every day of the period, a day missing from daily as 0, or as bars; medians and rates (prompt size, success rate) plot only the days listed, never a missing day as 0. " + readable(result, { category: "Date", measure: "Interactions or Work IQ tool calls, as the measure counts" });
     },
     wire_compare_periods(input, result) {
         if (!result.baseline?.totals || !result.later?.totals) return null;

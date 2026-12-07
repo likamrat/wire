@@ -23,7 +23,7 @@ Every answer built on WIRE's counts (activity, failures across a period, trends,
 - **No `chart`:** pick one from the shape of the data with the `chart-recipes` reference (`wire_reference`).
 - **Where to draw it:** in your reply message, the one with the answer, before you end the turn. Never only in a completion summary (`task_complete` in autopilot): that summary is the answer's one-line takeaway and doesn't replace the reply. In a chat that draws fenced `chart` blocks (the GitHub Copilot app), write one block in exactly the format in the `chart-format` reference (`wire_reference`): `data.values`, `semantic_types` and `chart_spec`. No other chart format (no Vega-Lite, no `type`/`series` objects). In a chat that can't (the Copilot CLI), write a Markdown table of the same rows, at most 8.
 - **Claim only what you drew:** "the chart above", "I included a chart" or "with a donut" only when that block is in your reply. Check before you finish; if it's missing, draw it.
-- **The WIRE canvas comes second.** Draw the chart in the chat first. Then, in the app, you may open the matching view beside the chat with `open_canvas` (canvasId `wire`, input `{ "view": "<wireView>" }`); in the CLI, give the `wireUrl`. Open it once per answer, never in a loop. The canvas is never "the chart".
+- **The WIRE view is a link.** Draw the chart in the chat, then link the matching view (`wireUrl`). Open the WIRE panel (`open_canvas`, canvasId `wire`, input `{ "view": "<wireView>" }`) only when the user asks to open or see it in WIRE, once. The panel is never "the chart".
 
 ## Check every chart you build yourself
 
