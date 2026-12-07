@@ -18,6 +18,7 @@ const lines = {
     "wire-reports": "A report draft in WIRE, or a report in the chat for filing bugs or evals",
     "wire-collection": "Whether WIRE's data is current and complete",
     "wire-visualize": "The chart in every answer with numbers",
+    "wire-evals": "Suggested Work IQ eval cases from recurring failures, saved to a file when you ask",
 };
 
 const skills = (await readdir(new URL("plugin/skills/", root), { withFileTypes: true }))

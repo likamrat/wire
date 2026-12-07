@@ -101,14 +101,15 @@ next step. Try:
 | `wire-reports` | A report draft in WIRE, or a report in the chat for filing bugs or evals |
 | `wire-collection` | Whether WIRE's data is current and complete |
 | `wire-visualize` | The chart in every answer with numbers |
+| `wire-evals` | Suggested Work IQ eval cases from recurring failures, saved to a file when you ask |
 <!-- skills-table:end -->
 
 ## What it asks first
 
 Copilot asks your permission before the agent reads your prompt text, shows
-Search matches or changes a report draft. Saving a report is always your click
-in WIRE. The agent can't change settings or sources, retry calls or start
-collection.
+Search matches, changes a report draft or saves eval cases to a file. Saving a
+report is always your click in WIRE. The agent can't change settings or
+sources, retry calls or start collection.
 
 Interactions you've hidden in the WIRE panel stay out of every answer. While
 any are hidden, the agent says its numbers cover only what you can see.
