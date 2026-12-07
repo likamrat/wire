@@ -29,7 +29,7 @@ Write the report as ordinary Markdown in your reply, not inside another code blo
       "counts": { "failed": 0, "of": 0, "unit": "Work IQ tool calls", "scope": "this request" },
       "recurrence": { "failed": 0, "of": 0, "unit": "Work IQ tool calls", "from": "YYYY-MM-DD", "to": "YYYY-MM-DD" },
       "timeRange": { "first": "<ISO 8601 time with offset>", "last": "<ISO 8601 time with offset>" },
-      "evidence": [ { "interactionId": "history-…", "toolCallId": "call_…", "wireView": "/request?record=interaction-bookmark-v1-…" } ],
+      "evidence": [ { "interactionId": "history-…", "toolCallId": "call_…", "evidenceUrl": "http://127.0.0.1:4000/request?record=interaction-bookmark-v1-…" } ],
       "reproduction": [ "<the kind of request that fails, not the user's words>" ],
       "interpretation": "Agent's reading, labelled as inference, or null.",
       "suggestedAction": { "type": "bug | eval | docs | none", "summary": "One line on what the action should achieve." }
@@ -41,6 +41,7 @@ Write the report as ordinary Markdown in your reply, not inside another code blo
 
 ## Rules
 
+- **Full links:** `evidence[].evidenceUrl` is the result's full `evidenceUrl`, copied character for character, never a short path, so another agent can open it.
 - **WIRE's facts only** in `recorded`, `counts`, `recurrence`, `timeRange` and `evidence`, copied from tool results without rewording. Every count has its denominator (`of`) and `unit`. Use `null` only for a single field WIRE didn't record; never fill a gap with a guess.
 - **Recorded means recorded:** `recorded` holds WIRE's fields exactly as the tool result has them, `null` included. A value read out of other text, such as an HTTP status that appears only inside the message, goes in `derived` (the result's `statusInMessage`), never into a recorded field. The same holds for every other WIRE-fact field.
 - **A missing message is said, not hidden:** when WIRE kept the code but no message text, `recorded.message` is "no message recorded" and `recorded.code` holds the code, so the reader sees what is known.

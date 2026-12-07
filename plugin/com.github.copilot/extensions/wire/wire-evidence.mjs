@@ -306,7 +306,7 @@ export function searchGap(unreadable) {
     const unmatched = counts.get("reply-unmatched");
     if (unmatched) return `${unmatched} saved ${unmatched === 1 ? "reply no longer matches its interaction" : "replies no longer match their interactions"}, so Search can't include ${unmatched === 1 ? "it" : "them"}.`;
     const rest = [...counts.values()].reduce((sum, n) => sum + n, 0);
-    return rest ? `${rest} saved ${rest === 1 ? "item had" : "items had"} no text WIRE could search, so this isn't proof the text never appeared.` : null;
+    return rest ? `Search couldn't read ${rest} saved ${rest === 1 ? "item" : "items"}, so there may be more matches.` : null;
 }
 
 // One plain line about chats WIRE couldn't read in full, only when that gap can change this answer: scoped to the chats
@@ -329,6 +329,8 @@ function unreadChats(data, origin, rows, { ranges = [], timeZone } = {}) {
     const chatsWord = count => `${count} saved ${count === 1 ? "chat" : "chats"}`;
     if (touched) return `${touched} of the ${active.size} chats behind these numbers ${touched === 1 ? "wasn't" : "weren't"} fully read, so their counts may be low; ${where}.`;
     if (inPeriod) return `WIRE couldn't read ${chatsWord(inPeriod)}${ranges.length ? " active in this period" : ""}${undated ? `, or ${undated} more whose dates are unknown,` : ""} at all; ${where}.`;
+    const days = ranges.reduce((most, range) => Math.max(most, range.from && range.to ? (Date.parse(`${range.to}T00:00:00Z`) - Date.parse(`${range.from}T00:00:00Z`)) / 86400000 + 1 : 7), 0);
+    if (undated && ranges.length && days < 7) return null;
     if (undated) return `WIRE couldn't read ${undated} of your ${chats.length.toLocaleString("en-US")} saved chats at all, and ${undated === 1 ? "its dates are" : "their dates are"} unknown; ${where}.`;
     return null;
 }
@@ -442,7 +444,8 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             const totalsByKey = rows.reduce((all, row) => all.set(key(row), (all.get(key(row)) ?? 0) + 1), new Map());
             const ranked = [...totalsByKey].sort((x, y) => y[1] - x[1]);
             // "Other" only combines two or more values; a single leftover keeps its own name.
-            const kept = new Set(ranked.slice(0, ranked.length === 9 ? 9 : 8).map(([value]) => value));
+            const failing = new Set(rows.filter(row => row.outcome === "failure").map(key));
+            const kept = new Set([...ranked.slice(0, ranked.length === 9 ? 9 : 8).map(([value]) => value), ...failing]);
             const series = new Map();
             for (const row of rows) {
                 const name = kept.has(key(row)) ? key(row) : "Other", at = bucketOf(row.startedAt);
@@ -1009,7 +1012,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 const lines = merged.map(({ count, match }) => ({ ...match, ...(count > 1 && { count }) }));
                 return {
                     query, state: final?.state ?? "unknown", total: hiding ? visibleHits.length : results?.total ?? 0,
-                    ...(!visibleHits.length && final?.state === "partial" && searchGap(unreadable) && { unsearched: searchGap(unreadable) }),
+                    ...(final?.state === "partial" && searchGap(unreadable) && { unsearched: searchGap(unreadable) }),
                     matches: lines.slice(0, shown),
                     omitted: Math.max(0, lines.length - shown),
                     ...(hiding && { hidden: { some: true, note: "Some activity is hidden in WIRE, and it and saved reports and comparisons aren't searched while any card is hidden. Say that some activity is hidden and wasn't searched; nothing about it, and don't suggest restoring it." } }),

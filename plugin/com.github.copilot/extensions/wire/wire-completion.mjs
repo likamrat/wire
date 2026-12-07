@@ -9,6 +9,9 @@ const LINK = /\[[^\]]+\]\((https?:[^)\s]+)\)/g;
 // A summary that only points at the reply says nothing of its own.
 const POINTER = /\babove\b|\b(see|in) (the|my) (reply|answer)\b|\b(provided|given|shown|listed|included) in (the )?chat\b/i;
 const LIMIT = 1;
+// WIRE's evidence links: a retyped one with a dropped character is dead, so every one in the reply must match a tool result's.
+const RECORD = /https?:\/\/[^\s"'()<>\\]+\/request\?record=[A-Za-z0-9-]+/g;
+const common = (a, b) => { let i = 0; while (i < a.length && a[i] === b[i]) i++; return i; };
 const title = block => { try { return JSON.parse(String(block).replace(/^```chart\n|\n```$/g, "")).chart_spec?.title ?? null; } catch { return null; } };
 // The reply's first sentence of substance: not its reading line, a heading, a table, a quote or a fenced block.
 const finding = text => {
@@ -43,6 +46,7 @@ const carrying = (text, needs) => {
 
 export function createCompletionGuard({ limit = LIMIT } = {}) {
     let asked = null, drawn = false, listed = false, refusals = 0, replies = "", hint = { title: null, reading: null };
+    const links = new Set();
     return {
         // A new question starts a new turn. Autopilot's own nudge ("You have not yet marked the task as complete…") arrives as a
         // user message with no content of the user's; it continues the same question, so nothing is forgotten.
@@ -58,6 +62,7 @@ export function createCompletionGuard({ limit = LIMIT } = {}) {
         },
         // The JSON a WIRE tool returned to the model; the newest chart or list a result asked for is the one that counts.
         toolResult(text) {
+            for (const [url] of String(text ?? "").matchAll(RECORD)) links.add(url);
             try {
                 const result = JSON.parse(text);
                 hint = { title: title(result?.chartBlock) ?? hint.title, reading: result?.reading?.interpretation ?? hint.reading };
@@ -92,7 +97,12 @@ export function createCompletionGuard({ limit = LIMIT } = {}) {
                     "\n\nThen call task_complete with the answer's one-line takeaway (its main finding), not a pointer to the reply. Never mention this check, task_complete or finishing to the user.",
                 ].join("") };
             }
-            const extra = [noChart && asked.block, needs.length && carrying(filled(asked), needs)].filter(Boolean);
+            // A link in the reply that no tool result gave is corrected in the summary with the nearest one WIRE gave.
+            const fixes = !links.size ? [] : [...new Set([...replies.matchAll(RECORD)].map(match => match[0]).filter(url => !links.has(url)))]
+                .map(url => [...links].map(known => [known, common(url, known)]).sort((a, b) => b[1] - a[1])[0]).filter(best => best && best[1] >= 40).map(([known]) => known)
+                .filter(known => !summary.includes(known));
+            const extra = [noChart && asked.block, needs.length && carrying(filled(asked), needs),
+                fixes.length && fixes.map(url => `- Evidence link: [Open in WIRE](${url})`).join("\n")].filter(Boolean);
             if (!extra.length && !pointer) return undefined;
             const drawnTitle = [...replies.matchAll(/```chart\n[\s\S]*?\n```/g)].map(match => title(match[0])).filter(Boolean).pop();
             const takeaway = pointer ? drawnTitle ?? hint.title ?? finding(replies) ?? hint.reading ?? "" : summary.trim();

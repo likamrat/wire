@@ -32,11 +32,12 @@ const DIAGNOSIS = "Required, when explaining why something failed: what WIRE rec
     + "later calls only as `laterInChat` states them, and recurrence only from its numbers (never \"a one-off\" by impression); what the user can do next, never left out: one concrete step for every failure or failure group, even when the cause is unknown (follow the recorded message's advice, retry, open the card in WIRE, or report it with its evidence link); and a failure's `limit` only when it's present, as WIRE's note on the step; no section on what WIRE can't tell.";
 const TOKENS = "Required: give token figures from `tokens` and prompt sizes from `promptSizes`, with numbers written in full (\"126,408,285 tokens\"), and shares from say.phrases. "
     + "Say once, plainly, that an interaction's tokens are its whole model usage, not tokens Work IQ itself used, with the \"tokens counted\" phrase. "
-    + "For input or output, give tokens.inputParts (read from cache, written to cache, fresh) and say plainly that most input is the conversation re-read from cache on each model request. "
+    + "Only when the user asks about input, output or cache: give tokens.inputParts (read from cache, written to cache, fresh) and say plainly that most input is the conversation re-read from cache on each model request. "
     + "With usageBy tool, say each tool's figure is the whole interactions that used it, so tools overlap and don't add up to the total. "
     + "Name the largest interaction or prompt with its time and evidence link, even when not asked. For largest items, give each one's time, author as given (\"author not recorded\" stays that) and evidence link. "
     + "Give the median size per author from say.phrases. Whether bigger prompts fail more often comes from promptSizes.bySize, in its say.phrases, with its own caution: never a yes or no from medians alone, and never a cause; a caution about few interactions names how many. "
-    + "Mention prices only when the user asked about cost: then say WIRE keeps token counts, not prices, and offer the token totals.";
+    + "Mention prices only when the user asked about cost; then the reply's first line says WIRE keeps token counts, not prices, so it can't give a cost, before any figure or chart, and the token totals follow. "
+    + "Copy every link exactly as the result gives it, character for character.";
 const COMPARISON = "Required: give each side's success rate and the change in percentage points (say.phrases.change) in the bullets and the chart title. Give the counts; don't call a sample small, unstable or unreliable unless the user asks. "
     + "Say what differs between the sides, not why: WIRE doesn't measure causes, so never attribute the gap to tools, prompts, authors or anything else; "
     + "say plainly that the comparison shows the difference but not its cause. End with the result's suggestions as prompts the user can paste.";
@@ -60,7 +61,7 @@ function tokenAnswer(result) {
         `- **Counted:** ${share(tokens.withTokens, tokens.interactions)} (${tokens.withTokens} of ${tokens.interactions} interactions) had a token count.`,
         ...(top ? [`- **Largest:** ${n(top.tokens)} tokens, ${top.recorded} [Open in WIRE](${top.evidenceUrl})`] : [])];
     return { answerBlock: lines.join("\n"), mustContain: [n(tokens.total), ...(top?.evidenceUrl ? [top.evidenceUrl] : [])],
-        answer: "Required: your reply starts with answerBlock as written, then the chart; add only what the user asked beyond it." };
+        answer: "Required: your reply starts with answerBlock as written (after a one-line decline when the user asked about cost), then the chart; add only what the user asked beyond it." };
 }
 
 function trendOf(result) {
@@ -243,7 +244,8 @@ const guides = {
         for (const match of result.matches ?? []) byCategory.set(match.category ?? "Other matches", [...(byCategory.get(match.category ?? "Other matches") ?? []), match]);
         const line = match => `- ${[match.title, match.recorded, match.field && `in the ${match.field}`, match.count > 1 && `${match.count} matches`].filter(Boolean).join(" · ")}`
             + (match.evidenceUrl ?? match.wireUrl ? ` · [Open in WIRE](${match.evidenceUrl ?? match.wireUrl})` : "");
-        const listBlock = [...byCategory].map(([category, list]) => `**${category} (${list.reduce((sum, match) => sum + (match.count ?? 1), 0)})**\n${list.map(line).join("\n")}`).join("\n\n");
+        const listBlock = [...byCategory].map(([category, list]) => `**${category} (${list.length})**\n${list.map(line).join("\n")}`).join("\n\n")
+            + (result.unsearched ? `\n\n${result.unsearched}` : "");
         return { listBlock, listMark: [...byCategory.keys()][0], present: `Required: your reply opens with one line on what was found, then listBlock as written, before you complete; it lists the matches under these category headings, with their counts, in this order, even when there's only one: ${groups.join("; ")}. `
             + "Under each heading, one line per match: its title, when (its `recorded`), where the text appears, `count` when the same text matched several times in that interaction, and its evidence link." };
     },
@@ -329,7 +331,9 @@ const valueLabels = bars => bars <= 10 ? "Set chartProperties.showValueLabels to
 const short = text => text.length <= 36 ? text : `${text.slice(0, 36).replace(/\s+\S*$/, "")}…`;
 // "tool · reason" bar labels; two groups that would read the same also name their operation, so their bars never merge.
 function failureLabels(groups) {
-    const reason = group => group.codes?.length ? group.codes.join(", ") : group.httpStatus ? `HTTP ${group.httpStatus}` : (/HTTP \d{3}[A-Za-z ]*/.exec(group.message ?? "")?.[0]?.trim() ?? short(group.message ?? "no message recorded"));
+    const clean = text => String(text ?? "").replace(/^MCP server '[^']*':\s*/, "").replace(/^McpError:\s*/, "");
+    const reason = group => group.codes?.length ? group.codes.join(", ") : group.httpStatus ? `HTTP ${group.httpStatus}` : group.mcpError ? `MCP error ${group.mcpError}`
+        : (/HTTP \d{3}[A-Za-z ]*|MCP error \d+/.exec(group.message ?? "")?.[0]?.trim() ?? short(clean(group.message) || "no message recorded"));
     const base = groups.map(group => `${group.tool} · ${reason(group)}`);
     return groups.map((group, index) => ({ ...group, label: base.indexOf(base[index]) !== base.lastIndexOf(base[index]) && group.operation ? `${group.tool} ${group.operation} · ${reason(group)}` : base[index] }));
 }
@@ -620,6 +624,8 @@ function rates(result) {
         lines.push([value.label, `${tenth(value.total / tokens.total * 100)}% (${n(value.total)} of ${n(tokens.total)} tokens)`]);
     const sizes = result.promptSizes;
     if (sizes?.of) lines.push(["prompts measured", of(sizes.measured, sizes.of, "interactions", "had a measured prompt size")]);
+    for (const value of result.measures?.["prompt-size"]?.overall ?? []) if (Number.isFinite(value.characters?.median))
+        lines.push([`${value.label} prompts`, `median ${value.characters.median.toLocaleString("en-US")} characters (${value.measured ?? value.count} ${(value.measured ?? value.count) === 1 ? "interaction" : "interactions"})`]);
     for (const [key, side] of Object.entries(sizes?.bySize ?? {})) if (side?.interactions) lines.push([`${key} prompts`, of(side.withFailedCall, side.interactions, `${key} prompts`, "had a failed call")]);
     const request = result.failureFacts?.calls;
     if (request?.total) lines.push(["this request", of(request.completed, request.total, request.total === 1 ? "Work IQ tool call" : "Work IQ tool calls", "completed")]);

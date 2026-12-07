@@ -272,6 +272,13 @@ test("a note about chats WIRE couldn't read appears only when it can change the 
             chat("spanning", { unavailable: true, createdAt: "2026-11-20T10:00:00Z", updatedAt: "2026-11-28T10:00:00Z" }), chat("undated", { unavailable: true, createdAt: null, updatedAt: null })],
             origin => `WIRE couldn't read 1 saved chat active in this period, or 1 more whose dates are unknown, at all; [Collection status](${origin}/collection-status?setting=issues) shows which and why.`],
     ];
+    // A one-day answer leaves out unreadable chats whose dates WIRE doesn't know.
+    const oneDay = await fakeWire({ sessions: [chat("chat-s-1"), chat("chat-s-2"), chat("chat-s-3"), chat("gone", { unavailable: true, reasons: ["missing"] })] });
+    try {
+        assert.equal((await oneDay.evidence.findFailures({ from: "2026-12-03", to: "2026-12-03" })).unreadChats, undefined);
+    } finally {
+        await oneDay.close();
+    }
     for (const [sessions, expected] of cases) {
         const wire = await fakeWire({ sessions });
         try {
@@ -589,6 +596,13 @@ test("the completion check keeps the answer whole without visible refusals, and 
     const problems = guide("wire_trends", { measures: ["problems"] }, { period: { from: "2026-11-07", to: "2026-12-06", timeZone: "UTC" }, totals: { calls: 176, interactions: 47 },
         measures: { problems: { overall: [{ count: 11, eligible: 47, percent: 23.4 }], daily: [{ date: "2026-12-06", complete: false, values: [] }] } } });
     assert.equal(problems.say.phrases.problems, "23.4% (11 of 47 interactions) had a problem");
+    const sizesByAuthor = guide("wire_trends", { measures: ["prompt-size"] }, { period: { from: "2026-11-07", to: "2026-12-06", timeZone: "UTC" },
+        measures: { "prompt-size": { overall: [{ label: "Human", measured: 44, characters: { median: 111 } }, { label: "Agent", measured: 3, characters: { median: 6582 } }], daily: [] } } });
+    assert.deepEqual([sizesByAuthor.say.phrases["Human prompts"], sizesByAuthor.say.phrases["Agent prompts"]], ["median 111 characters (44 interactions)", "median 6,582 characters (3 interactions)"]);
+    const timeout = guide("wire_find_failures", { days: 30 }, { period: { from: "2026-11-07", to: "2026-12-06", timeZone: "UTC" }, totals: { calls: 20, succeeded: 17, failed: 3 },
+        groups: [{ tool: "workiq-ask", codes: [], message: "MCP server 'cc-bEMk-Wo2Cycw97J-': McpError: MCP error 1004: Work IQ took too long to respond", count: 3 }] });
+    assert.ok("workiq-ask · MCP error 1004" in timeout.say.phrases, "a failure's label is the tool and a short reason");
+    assert.doesNotMatch(JSON.stringify(timeout.say.phrases), /cc-bEMk/, "never the raw server name");
     // A terse failure answer: no refusal. The summary carries the recorded message and link under the failure's heading.
     const single = guide("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, { period: { from: "2026-12-03", to: "2026-12-03", timeZone: "America/Los_Angeles" },
         totals: { calls: 3, succeeded: 2, failed: 1 }, kinds: { service: "The service hit an error of its own while handling the call." },
@@ -624,7 +638,7 @@ test("the completion check keeps the answer whole without visible refusals, and 
     const found = guide("wire_search", { query: "took too long" }, { total: 3, matches: [
         { category: "Recorded actions", title: "workiq-ask", recorded: "Nov 9, 4:16 PM", count: 2, evidenceUrl: "http://127.0.0.1:4000/request?record=a" },
         { category: "Recorded actions", title: "workiq-ask", recorded: "Nov 23, 2:38 PM", evidenceUrl: "http://127.0.0.1:4000/request?record=b" }] });
-    assert.equal(found.listBlock, "**Recorded actions (3)**\n- workiq-ask · Nov 9, 4:16 PM · 2 matches · [Open in WIRE](http://127.0.0.1:4000/request?record=a)\n"
+    assert.equal(found.listBlock, "**Recorded actions (2)**\n- workiq-ask · Nov 9, 4:16 PM · 2 matches · [Open in WIRE](http://127.0.0.1:4000/request?record=a)\n"
         + "- workiq-ask · Nov 23, 2:38 PM · [Open in WIRE](http://127.0.0.1:4000/request?record=b)");
     guard.userMessage({ content: "Where have I seen \"took too long\"?" });
     guard.toolResult(JSON.stringify(found));
@@ -663,6 +677,14 @@ test("the completion check keeps the answer whole without visible refusals, and 
     guard.userMessage({ content: "", transformedContent: "You have not yet marked the task as complete using the task_complete tool." });
     assert.equal(complete("Delivered the Work IQ breakdown by tool, with the chart, in the reply above.")?.modifiedArgs?.summary, "workiq-retrieve: 65% (13 of 20) of Work IQ tool calls");
     assert.equal(complete("workiq-retrieve took 65% (13 of 20) of Work IQ tool calls."), undefined, "a takeaway summary stays as written");
+    // A retyped evidence link with a dropped character is corrected in the summary with the one WIRE gave.
+    const good = "http://127.0.0.1:4000/request?record=interaction-bookmark-v1-2b2629bed8bd2b46e7cf318516896b8c";
+    guard.userMessage({ content: "How much did my Work IQ usage cost me last month?" });
+    guard.toolResult(JSON.stringify({ responseType: "value", tokens: { largest: [{ evidenceUrl: good }] } }));
+    guard.assistantMessage("WIRE keeps token counts, not prices. Largest: [Open in WIRE](http://127.0.0.1:4000/request?record=interaction-bookmark-v1-2b2629bed8bd2b46e7cf318896b8c)");
+    assert.equal(complete("WIRE can't give a dollar cost; November used 215,074,863 tokens.")?.modifiedArgs?.summary,
+        `WIRE can't give a dollar cost; November used 215,074,863 tokens.\n\n- Evidence link: [Open in WIRE](${good})`);
+    guard.assistantMessage(`Corrected: [Open in WIRE](${good})`);
     // Trends by tool carry each tool's own rate, percentage first.
     const split = guide("wire_trends", { splitBy: "tool", bucket: "week" }, { period: { from: "2026-11-07", to: "2026-12-06", timeZone: "UTC" }, splitBy: "tool", bucket: "week",
         countUnit: "Work IQ tool calls", series: [{ label: "workiq-fetch", points: [{ calls: 4, failed: 1 }] }, { label: "workiq-ask", points: [{ calls: 3, failed: 3 }] }] });
@@ -977,7 +999,7 @@ test("WIRE agent Search runs WIRE's own literal search and says what it couldn't
         const result = await evidence.search({ query: "review" });
         assert.deepEqual(seen.find(item => item.url === "/api/search/query").body, { schemaVersion: 3, purpose: "navigation", query: "review", requestId: 1 });
         assert.equal(result.total, 3);
-        assert.equal(result.unsearched, undefined, "with matches, nothing about text Search couldn't read");
+        assert.equal(result.unsearched, "Search couldn't read 1 saved item, so there may be more matches.", "one short line when Search couldn't read everything");
         const { searchGap } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
         assert.equal(searchGap({ "reply-unmatched:reply": 111 }), "111 saved replies no longer match their interactions, so Search can't include them.");
         assert.doesNotMatch(String(searchGap({ "unauthorized:reply": 3 })), /Include archived/, "no advice to turn on archived chats for a gap they don't cause");
