@@ -113,6 +113,9 @@ Undo after Hide, the update offer and **WIRE updated** are one toast
 - All three fade in and out over the same 280ms: in with an 8px rise, out in
   place. Reduced motion keeps the fade (a change of opacity moves nothing) and
   drops the rise; it deliberately outranks the page-wide reduced-motion reset.
+- While list rows slide after Hide or Undo, the notices stay a live layer above
+  them. Undo starts its fade only once its row is back, so the fade is seen
+  rather than finishing while the list redraws.
 - Text wraps beside its actions and never runs under them. One-line notices
   (Undo, **WIRE updated**) keep the action and Dismiss on the same line; a
   notice with a sentence (the offer) puts Dismiss beside its heading and its

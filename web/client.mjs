@@ -5754,11 +5754,14 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     }
     function undoHide() {
         const hidden = new Set(hiddenCards.entries().map(entry => entry.ref)), refs = undoRefs.filter(ref => hidden.has(ref));
-        endUndo();
-        if (!refs.length) return;
+        undoTimer?.stop(); undoTimer = null; undoRefs = [];
+        if (!refs.length) { endUndo(); return; }
         const first = workspaceState.evidence.scenarios.find(item => item.cardVisibilityRef === refs[0]);
-        setCardVisibility(null, refs, first && !hiddenTab && workspaceState.route.view !== "request"
+        const restored = setCardVisibility(null, refs, first && !hiddenTab && workspaceState.route.view !== "request"
             ? `#activityList [data-view-key="request:${CSS.escape(first.scenarioId)}"] .card-glance-open` : undefined);
+        // Putting the row back redraws the list and holds up the screen for a moment; the notice fades once that's
+        // done, so the fade is actually seen instead of finishing unseen while the list redraws.
+        Promise.resolve(restored).catch(() => {}).then(endUndo);
     }
     document.addEventListener("keydown", event => {
         if (!undoRefs.length || undoToast?.inert !== false || event.defaultPrevented || event.shiftKey || event.altKey
@@ -5823,6 +5826,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             for (const item of restoreRefs) restoredRefs.delete(item);
             document.querySelectorAll("#activityList .card-restored").forEach(node => node.classList.remove("card-restored"));
         }, 2600);
+        return done;
     }
     function applyHiddenFocus() {
         const target = hiddenFocus; hiddenFocus = null;

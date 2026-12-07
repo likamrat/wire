@@ -1220,8 +1220,8 @@ update result and the time of the last successful check when known.
   version's notes in full; the notice doesn't carry the notes. It leaves by
   itself eight seconds after it appears (sixteen when it also says unsaved edits
   are back), counted only while the tab is visible and nobody is using it: a
-  moving pointer over it or focus inside it holds it, and it leaves three seconds
-  after they move on. A background check never cuts it short. With reduced
+  moving pointer over it or focus inside it holds it, and at least three seconds
+  remain after they move on. A background check never cuts it short. With reduced
   motion it still fades, without movement.
 - While WIRE is still checking, the offer for the same release stays in place
   and keeps focus; only the check's answer can change or withdraw it. Choosing

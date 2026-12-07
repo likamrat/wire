@@ -382,9 +382,14 @@ test("Undo after Hide fades in at the lower right without taking focus, stays wh
         if (theme === "dark") assert.ok(contrast(paint.paper, paint.card) >= 1.1, "Dark: the toast is a raised surface, not the card's own paper: " + where);
     }
     await page.evaluate(() => { delete document.documentElement.dataset.evidencePalette; document.documentElement.dataset.evidenceTheme = "light"; });
+    // Undo fades only once its row is back: started earlier, the fade would finish unseen while the list redraws.
+    await toast.evaluate(node => node.addEventListener("transitionrun", event => {
+        if (event.propertyName === "opacity" && node.inert) window.undoFadeRows ??= document.querySelectorAll("#activityList article").length;
+    }));
     await page.keyboard.press("Enter");
     await expect(rows).toHaveCount(total - 1);
     await expect(toast).toBeHidden();
+    assert.equal(await page.evaluate(() => window.undoFadeRows), total - 1, "Undo's fade starts after the row is back");
     await expect(list.locator(".card-glance-open:focus")).toHaveCount(1);
     // With reduced motion it still fades in and out, over the same time, but doesn't rise.
     await page.emulateMedia({ reducedMotion: "reduce" });

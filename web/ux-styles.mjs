@@ -190,7 +190,10 @@ legend>.ux-help,dt>.ux-help {margin-inline-start:var(--help-gap)}
    fade in with a short rise and fade out in place. Text wraps beside its actions and never runs under them. */
 .wire-toasts {position:fixed;z-index:var(--layer-header);inset-block-end:var(--space-xl);inset-inline-end:var(--space-xl);
  display:flex;flex-direction:column;align-items:flex-end;gap:var(--space-sm);inline-size:min(26rem,calc(100vw - 2 * var(--space-xl)));
- max-block-size:calc(100dvh - var(--app-header-height,76px) - 2 * var(--space-xl));pointer-events:none}
+ max-block-size:calc(100dvh - var(--app-header-height,76px) - 2 * var(--space-xl));pointer-events:none;view-transition-name:wire-toasts}
+/* While list rows slide (Hide, Undo), the notices stay a live layer above them, so their own fade is what's seen. */
+::view-transition-group(wire-toasts),::view-transition-new(wire-toasts) {animation:none}
+::view-transition-old(wire-toasts) {display:none}
 .wire-toast {box-sizing:border-box;display:flex;align-items:flex-start;column-gap:var(--space-md);max-inline-size:100%;min-block-size:52px;
  margin:0;padding:var(--space-xs) var(--space-xs) var(--space-xs) var(--space-lg);border:1px solid var(--toast-edge);border-radius:var(--radius);
  background:var(--toast-paper);color:var(--ink);box-shadow:var(--toast-shadow);pointer-events:auto;
