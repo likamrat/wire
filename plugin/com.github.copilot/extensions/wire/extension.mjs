@@ -114,5 +114,5 @@ session = await joinSession({
         })],
     },
 });
-session.on("user.message", () => completion.userMessage());
+session.on("user.message", event => completion.userMessage(event.data ?? {}));
 session.on("assistant.message", event => completion.assistantMessage(event.data?.content));

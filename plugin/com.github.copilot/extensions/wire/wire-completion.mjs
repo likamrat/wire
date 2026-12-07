@@ -5,14 +5,20 @@
 const DRAWN = /```chart\b|^\s*\|[\s:|-]*-{3}/m;
 const CLAIMS = /\b(chart|donut|graph|plot)s?\b/i;
 // Talking about the reply instead of answering: describing it, promising a chart later, or saying one is attached.
-const NARRATION = /\b(the user|narration|rewrite|rewrote|my reply|the reply above|is attached|I'm (charting|drawing|adding)|I'll (chart|draw|add) (a|the|that))\b/i;
+// "The user" counts only as talk about the reply's reader; WIRE's own wording ("the user wrote again") and quoted or fenced
+// text are left alone.
+const NARRATION = /\b((so|tell|show|give) the user|narration|rewrite|rewrote|my reply|the reply above|is attached|I'm (charting|drawing|adding)|I'll (chart|draw|add) (a|the|that))\b/i;
 const LIMIT = 3;
+
+const prose = text => String(text ?? "").replace(/```[\s\S]*?(```|$)/g, " ").replace(/"[^"\n]*"|“[^”\n]*”/g, " ");
 
 export function createCompletionGuard({ limit = LIMIT } = {}) {
     let asked = null, drawn = false, listed = false, recoloured = false, refusals = 0, lastReply = "", replies = "";
     return {
-        // A new question starts a new turn.
-        userMessage() { asked = null; drawn = listed = recoloured = false; refusals = 0; lastReply = replies = ""; },
+        // A new question starts a new turn. Autopilot's own nudge ("You have not yet marked the task as complete…") arrives as a
+        // user message with no content of the user's; it continues the same question, so nothing is forgotten.
+        userMessage(data) {
+            if (data && !String(data.content ?? "").trim()) return; asked = null; drawn = listed = recoloured = false; refusals = 0; lastReply = replies = ""; },
         assistantMessage(content) {
             if (typeof content !== "string" || !content.trim()) return;
             lastReply = content;
@@ -45,7 +51,7 @@ export function createCompletionGuard({ limit = LIMIT } = {}) {
             const lacking = (asked?.answer?.must ?? []).filter(part => !replies.includes(part));
             // An answer written only into the completion summary: no reply this turn, but a summary with the substance.
             const summaryOnly = !replies.trim() && summary.replace(/\s+/g, " ").length > 120;
-            const missing = noChart || noList || lacking.length > 0 || summaryOnly, narrating = NARRATION.test(lastReply);
+            const missing = noChart || noList || lacking.length > 0 || summaryOnly, narrating = NARRATION.test(prose(lastReply));
             if (!missing && !narrating) return undefined;
             if (summaryOnly && refusals >= limit) return undefined;
             if (refusals >= limit) {

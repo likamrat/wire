@@ -587,6 +587,24 @@ test("a completion summary can't stand in for a chart the reply never drew", asy
         "a collection reply without its times is sent back with the skeleton");
     guard.assistantMessage(upToDate.answerBlock.replace(/<[^>]+>/g, "nothing else"));
     assert.equal(complete("Answered above."), undefined);
+    // WIRE's own wording about "the user" and quoted report fields are not narration.
+    guard.userMessage({ content: "What patterns show up in my failures?" });
+    guard.toolResult(JSON.stringify({ responseType: "data" }));
+    guard.assistantMessage("82% (9 of 11 interactions) had the user write again in the same request after the problem.\n\n```json\n{ \"suggested\": \"Explain the failure and direct the user to support\" }\n```");
+    assert.equal(complete("The reply above lists each pattern with its share and evidence link, plus the report entries."), undefined, "WIRE's wording about the user isn't refused as narration");
+    // Autopilot's nudge after a complete reply is not a new question: the reply still counts, and the first task_complete passes.
+    guard.userMessage({ content: "What share of my calls went to each tool?" });
+    guard.toolResult(JSON.stringify(share));
+    guard.assistantMessage(`Reading this as Work IQ tool calls by tool.\n\n${share.chartBlock}`);
+    guard.userMessage({ content: "", transformedContent: "You have not yet marked the task as complete using the task_complete tool." });
+    assert.equal(complete("The reply above contains the WIRE-verified Work IQ breakdown by tool for Nov 23–29, with the chart, the evidence link and the next prompts to try."), undefined,
+        "a complete reply followed by the autopilot nudge completes on the first try");
+    // An answer written only into the summary is still sent back, nudge or not.
+    guard.userMessage({ content: "Compare how the different models did." });
+    guard.toolResult(JSON.stringify({ responseType: "rejection", code: "compare_unsupported_dimension" }));
+    guard.userMessage({ content: "" });
+    assert.match(complete("WIRE records which response model answered your Work IQ requests, but it can't compare success rates, failures, or response times by model. Try usage by model.")?.permissionDecisionReason ?? "",
+        /only into the completion summary/);
     // Trends by tool carry each tool's own rate, percentage first.
     const split = guide("wire_trends", { splitBy: "tool", bucket: "week" }, { period: { from: "2026-11-07", to: "2026-12-06", timeZone: "UTC" }, splitBy: "tool", bucket: "week",
         countUnit: "Work IQ tool calls", series: [{ label: "workiq-fetch", points: [{ calls: 4, failed: 1 }] }, { label: "workiq-ask", points: [{ calls: 3, failed: 3 }] }] });
