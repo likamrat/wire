@@ -5732,7 +5732,10 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         undo.setAttribute("aria-keyshortcuts", appleKeys ? "Meta+Z" : "Control+Z");
         undo.addEventListener("click", undoHide);
         const actions = el("div", "wire-toast-actions"); actions.append(undo);
-        undoToast.append(ux.icon("hide"), el("p", "wire-toast-copy"), actions);
+        // Dismiss closes only the notice; the interaction stays in the Hidden tab.
+        const dismiss = el("button", "quiet wire-toast-close"); dismiss.type = "button"; dismiss.setAttribute("aria-label", "Dismiss");
+        dismiss.append(ux.icon("close")); dismiss.addEventListener("click", endUndo);
+        undoToast.append(ux.icon("hide"), el("p", "wire-toast-copy"), actions, dismiss);
         $("wireToasts").append(undoToast);
         return undoToast;
     }

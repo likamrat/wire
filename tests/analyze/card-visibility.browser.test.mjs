@@ -426,5 +426,18 @@ test("Undo after Hide fades in at the lower right without taking focus, stays wh
     await search.press("Escape"); await page.locator("#main").focus(); await page.keyboard.press("ControlOrMeta+z");
     await expect(rows).toHaveCount(total - 1);
     await expect(toast).toBeHidden();
+    // X (Dismiss) sits on Undo's line, comes after it from the keyboard and closes only the notice: the row stays hidden and
+    // focus leaves the closed notice for the list.
+    await hides.first().click(); await expect(rows).toHaveCount(total - 2); await expect(toast).toBeVisible();
+    const dismiss = toast.getByRole("button", { name: "Dismiss", exact: true });
+    const [undoBox, dismissBox] = await Promise.all([undo.boundingBox(), dismiss.boundingBox()]);
+    assert.ok(dismissBox.width >= 44 && dismissBox.height >= 44 && dismissBox.x >= undoBox.x + undoBox.width - 1
+        && Math.abs(dismissBox.y + dismissBox.height / 2 - (undoBox.y + undoBox.height / 2)) <= 1, "Dismiss beside Undo: " + JSON.stringify([undoBox, dismissBox]));
+    await page.locator("#main").focus(); await page.keyboard.press("Tab"); await expect(undo).toBeFocused();
+    await page.keyboard.press("Tab"); await expect(dismiss).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(toast).toBeHidden();
+    await expect(rows).toHaveCount(total - 2);
+    assert.equal(await page.evaluate(() => document.activeElement?.id), "activityListSummary");
     assert.deepEqual(errors, []);
 });
