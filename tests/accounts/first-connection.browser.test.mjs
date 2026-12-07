@@ -614,13 +614,14 @@ for (const frontend of ["react", "bundled"]) test(`the interaction reader contin
         await expect(finish).toBeHidden(); await expect(save).toBeHidden();
         await page.goto("about:blank"); await restart(); await page.goto(runtime.url); await ready(page);
         await navigateMain(page, "analyze"); await openTokens(page);
-        await page.getByRole("button", { name: "Check earlier save" }).click();
+        // The link survives the restart, so the pending receipt still belongs to this chat.
+        await page.getByRole("button", { name: "Check saved count" }).click();
         const afterRestart = await click(check, "status");
         assert.equal(afterRestart.operationId, fresh.operationId); assert.equal(afterRestart.phase, "not-started");
         assert.equal(confirmations, 1, "Checking the receipt must not repeat the lost verification");
         assert.equal((await read()).revision, before.revision);
         await page.unroute(confirmRoute);
-        await expect(dialog.getByRole("button", { name: "Check again" })).toBeHidden();
+        await expect(dialog.getByRole("button", { name: "Check again" })).toBeVisible();
         await dialog.getByRole("button", { name: "Close", exact: true }).click();
         const final = await click(open, "preview");
         assert.notEqual(final.operationId, fresh.operationId);

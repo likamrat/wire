@@ -29,7 +29,7 @@ Write the report as ordinary Markdown in your reply, not inside another code blo
       "counts": { "failed": 0, "of": 0, "unit": "Work IQ tool calls", "scope": "this request" },
       "recurrence": { "failed": 0, "of": 0, "unit": "Work IQ tool calls", "from": "YYYY-MM-DD", "to": "YYYY-MM-DD" },
       "timeRange": { "first": "<ISO 8601 time with offset>", "last": "<ISO 8601 time with offset>" },
-      "evidence": [ { "interactionId": "history-…", "toolCallId": "call_…", "evidenceUrl": "http://127.0.0.1:4000/request?record=interaction-bookmark-v1-…" } ],
+      "evidence": [ { "interactionId": "history-…", "toolCallId": "call_…", "evidenceUrl": "http://127.0.0.1:4000/request?record=interaction-bookmark-v2-…" } ],
       "reproduction": [ "<the kind of request that fails, not the user's words>" ],
       "interpretation": "Agent's reading, labelled as inference, or null.",
       "suggestedAction": { "type": "bug | eval | docs | none", "summary": "One line on what the action should achieve." }

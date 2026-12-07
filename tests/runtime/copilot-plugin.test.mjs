@@ -1510,6 +1510,8 @@ test("suggested eval cases save only after the user agrees, take WIRE's facts fr
         const variant = checkEvalCases(document({ intentCategory: undefined, input: undefined, intent: intentCategory, ...input }));
         assert.equal(variant.problems, undefined, "intent and a top-level promptTemplate are taken as meant");
         assert.deepEqual([variant.document.cases[0].intentCategory, variant.document.cases[0].input.promptTemplate], [intentCategory, input.promptTemplate]);
+        const linked = checkEvalCases(document({ evidence: { patternIds: [ask.id], interactions: [`http://127.0.0.1:4000/request?record=${BOOKMARK}`] } }));
+        assert.deepEqual(linked.document.cases[0].evidence.interactions, [{ record: BOOKMARK }], "a current WIRE link is read as that interaction's link");
         const saved = await wire.evidence.saveEvalCases({ userAgreed: true, cases: document() });
         assert.equal(saved.saved, true);
         assert.equal(path.dirname(saved.file), wire.directory);

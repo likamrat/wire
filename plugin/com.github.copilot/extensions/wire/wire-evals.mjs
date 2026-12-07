@@ -358,7 +358,7 @@ export function promptRuns(texts) {
     return runs;
 }
 
-const RECORD = /interaction-bookmark-v1-[0-9a-f]{32}/;
+const RECORD = /interaction-bookmark-v[12]-[0-9a-f]{32}/;
 const isText = (value, max = 4000) => typeof value === "string" && value.trim().length > 0 && value.length <= max;
 const asList = value => typeof value === "string" ? [value] : value;
 
