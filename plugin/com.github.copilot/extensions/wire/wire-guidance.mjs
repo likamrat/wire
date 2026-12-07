@@ -253,11 +253,12 @@ const guides = {
             ...(!chosen.includes("models") && !result.tokens && !result.promptSizes && direction && { present: direction }),
             reading: { interpretation: `${chosen.length ? chosen.map(measure => units[measure] ? `${measure}: ${units[measure]}` : measure).join("; ") : "Calls, failed calls and interactions per day"}, ${range(period)}, ${timeZoneName(period.timeZone)}.${partial ? " The last day isn't complete yet." : ""}`,
                 alternatives: chosen.includes("problems") ? [{ reading: "failed calls rather than interactions", prompt: `What failed in Work IQ ${when(period.from, period.to)}?` }] : [] },
-            // Next prompts that follow from this question only.
+            // Next prompts that follow from this question only, never one this result already answers (the prompt-size measure
+            // already gives the largest prompts, so its next step is the period's tokens).
             suggestions: take([
                 chosen.includes("problems") && worst?.count > 0 && `What failed in Work IQ on ${label(worst.date)}?`,
                 chosen.includes("usage") && !result.usageBy && `Which models used the most tokens in my Work IQ requests ${when(period.from, period.to)}?`,
-                chosen.includes("prompt-size") && `What were my largest prompts ${when(period.from, period.to)}?`,
+                chosen.includes("prompt-size") && !chosen.includes("usage") && `How many tokens did my Work IQ requests use ${when(period.from, period.to)}?`,
             ]),
         };
     },

@@ -907,6 +907,7 @@ test("the completion check never refuses: a one-line or chartless reply's summar
     const sizesByAuthor = guide("wire_trends", { measures: ["prompt-size"] }, { period: { from: "2026-11-07", to: "2026-12-06", timeZone: "UTC" },
         measures: { "prompt-size": { overall: [{ label: "Human", measured: 44, characters: { median: 111 } }, { label: "Agent", measured: 3, characters: { median: 6582 } }], daily: [] } } });
     assert.deepEqual([sizesByAuthor.say.phrases["Human prompts"], sizesByAuthor.say.phrases["Agent prompts"]], ["median 111 characters (44 interactions)", "median 6,582 characters (3 interactions)"]);
+    assert.deepEqual(sizesByAuthor.suggestions, ["How many tokens did my Work IQ requests use from Nov 7 to Dec 6?"], "a next prompt never asks again what this result just answered (its largest prompts)");
     const counted = guide("wire_trends", { measures: ["prompt-size"] }, { period: { from: "2026-11-07", to: "2026-12-06", timeZone: "UTC" },
         measures: { "prompt-size": { overall: [{ label: "Agent", measured: 2, characters: { median: 767 } }], daily: [] } },
         promptSizes: { measured: 2, of: 2, byAuthor: { agents: { interactions: 2, medianCharacters: 3674.5 } } } });
