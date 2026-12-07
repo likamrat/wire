@@ -7,7 +7,7 @@ description: WIRE Search. Load first, before any other wire_ tool and before sea
 
 WIRE's own Search: literal, case-insensitive text on this computer. No AI, no synonyms, no "related" results. See the `search-rules` reference (`wire_reference`).
 
-**Your reply is the answer.** Post it as a message before anything else ends the turn, in autopilot too. When the WIRE result hands you a ready block (`answerBlock`, `listBlock`, `chartBlock` or `shareBlock`), the message is that block as written, with its links and recorded text, then anything else the user asked. The block is already the shortest complete answer, so no brevity default turns it into a sentence. A chart draws only in that message: the `task_complete` summary never draws one, and neither does a message you return to another agent. In autopilot, `task_complete` then gets one sentence, the main finding. Call WIRE's tools without announcing them or narrating each step, and never answer through an app tool that publishes or shares messages. Follow the result's own `reading`, `present`, `say` and `chart`; wording is in the `answer-patterns` reference (`wire_reference`).
+**Your reply is the answer.** Post it as a message before anything else ends the turn, in autopilot too. Write it from the WIRE result: its `parts`, facts and phrases as `answer` or `present` lists them, with every link, time and recorded text exactly as given, and any ready block it hands you (`chartBlock`, `shareBlock`, `answerBlock`) pasted as written, then anything else the user asked. The block is already the shortest complete answer, so no brevity default turns it into a sentence. A chart draws only in that message: the `task_complete` summary never draws one, and neither does a message you return to another agent. In autopilot, `task_complete` then gets one sentence, the main finding. Call WIRE's tools without announcing them or narrating each step, and never answer through an app tool that publishes or shares messages. Follow the result's own `reading`, `present`, `say` and `chart`; wording is in the `answer-patterns` reference (`wire_reference`).
 
 ## 1. Search for the user's words
 
@@ -18,8 +18,8 @@ WIRE's own Search: literal, case-insensitive text on this computer. No AI, no sy
 ## 2. Read the result
 
 - Group matches under their `category` names with counts, such as "Recorded actions (3)", even when there's only one category; follow the result's `present`. Quote excerpts only as far as needed to show where the text appears.
-- Reply with the answer itself: one line on what was found, then the result's `listBlock` as written. No line about searching first.
-- Text Search couldn't read: the result's `unsearched` line, as written, once, when there is one (it's already under listBlock).
+- Reply with the answer itself: one line on what was found, then the matches as the result's `present` lists them, each with its time and link. No line about searching first.
+- Text Search couldn't read: the result's `unsearched` line, as written, once, after the matches, when there is one.
 - No match: say so plainly. Don't look for it outside WIRE (chat or session history, files, other tools).
 
 ## 3. Follow up with the right skill

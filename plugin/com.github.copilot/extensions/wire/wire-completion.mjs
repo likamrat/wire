@@ -166,7 +166,7 @@ export function createCompletionGuard() {
         // the agent ran (a reference read, a program) until a reply is posted, so it's never buried under later results.
         postToolUse({ toolName, toolResult }) {
             if (/^wire_/.test(toolName ?? "")) {
-                try { if (resultData(toolResult?.textResultForLlm)?.reply || String(toolResult?.textResultForLlm ?? "").startsWith(ANSWER_LEAD)) pending = true; } catch {}
+                try { const sent = resultData(toolResult?.textResultForLlm); if (sent?.reply || String(toolResult?.textResultForLlm ?? "").startsWith(ANSWER_LEAD)) pending = true; } catch {}
             }
             return pending && toolName !== "task_complete" ? { additionalContext: POST_FIRST } : undefined;
         },

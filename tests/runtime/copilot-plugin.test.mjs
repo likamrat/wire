@@ -246,6 +246,26 @@ async function fakeWire({ conflicts = 0, timeZone = "UTC", hidden = () => ({ ref
     return { evidence, seen, close: server.close, origin: server.origin };
 }
 
+test("results whose ready text would be the whole answer send the agent parts to write from; the completion check keeps the text", async () => {
+    const { toolResult, resultData, ANSWER_LEAD } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+    const failure = { period: { from: "2026-12-03", to: "2026-12-03", timeZone: "UTC" }, totals: { calls: 3, succeeded: 2, failed: 1 },
+        groups: [{ tool: "workiq-retrieve", kind: "service", when: "Dec 3", count: 1, message: "The retrieval request could not be completed.", request: "\"Find the notes\" · written by you", evidenceUrl: "http://127.0.0.1:4000/request?record=x" }] };
+    const search = { query: "took too long", matches: [{ category: "Recorded actions", title: "workiq-ask", recorded: "Nov 9, 4:16 PM", field: "content", evidenceUrl: "http://127.0.0.1:4000/request?record=y" }] };
+    const status = { status: { state: "collecting-on-interval", historyGap: null }, times: { lastChecked: "Dec 7, 1:58 PM Los Angeles time", lastNewActivity: "Dec 7, 1:53 PM Los Angeles time" }, wireUrl: "http://127.0.0.1:4000/collection-status" };
+    for (const [tool, input, value] of [["wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, failure], ["wire_search", { query: "took too long" }, search], ["wire_collection_status", {}, status]]) {
+        const result = await toolResult(tool, input, async () => value);
+        const sent = resultData(result.textResultForLlm);
+        assert.ok(!result.textResultForLlm.startsWith(ANSWER_LEAD) && !("answerBlock" in sent) && !("listBlock" in sent), `${tool}: no finished answer to summarize`);
+        assert.match(sent.reply, /written by you from this result's parts/, tool);
+        assert.ok(result.guided.answerBlock || result.guided.listBlock, `${tool}: the completion check still has the finished text`);
+    }
+    const sent = resultData((await toolResult("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, async () => failure)).textResultForLlm);
+    assert.deepEqual(sent.parts[0], { head: "workiq-retrieve, Dec 3", request: "\"Find the notes\" · written by you", recorded: "The retrieval request could not be completed.",
+        nextStep: "Retry the request; if it fails again, report it with the card's link.", link: "http://127.0.0.1:4000/request?record=x" });
+    assert.equal(sent.groups[0].request, "(in parts)", "a part's request isn't sent twice");
+    assert.equal(resultData((await toolResult("wire_collection_status", {}, async () => status)).textResultForLlm).verdict, "Yes");
+});
+
 test("a short period with almost no calls also gets WIRE's last 7 days, offered as the other reading", async () => {
     const wire = await fakeWire({ byPeriod: true });
     try {

@@ -115,6 +115,24 @@ export const ANSWER_LEAD = "WIRE's answer for the user, ready to post now as you
     + "Add only what they asked beyond it, and no cause of your own: the recorded error is all WIRE knows about why. In autopilot, task_complete then gets one sentence, the main finding.";
 export const DATA_MARK = "WIRE's data behind this answer (JSON, for checking and follow-up questions; never post it):";
 const SHOWN = "(in WIRE's answer above)";
+// Results whose ready text would be the whole answer (one failure, a match list, a yes, a saved file). Opus summarizes a
+// finished answer it finds in a tool result instead of posting it, and writes the whole answer when it assembles the body
+// itself, so these results give the agent the parts to write from. The finished text stays with the
+// completion check, which carries whatever the reply left out into the closing summary.
+const COMPOSE = new Set(["wire_find_failures", "wire_get_interaction", "wire_search", "wire_collection_status", "wire_save_eval_cases"]);
+const COMPOSE_FIRST = "Required, in autopilot too: your next message is the whole answer, written by you from this result's parts as `answer` or `present` lists them, "
+    + "with every link, time and recorded text exactly as given, and any chart block pasted as written. The user sees only your messages, never this result. "
+    + "In autopilot, then call task_complete with one sentence, the main finding.";
+const IN_PARTS = "(in parts)";
+export function forAgent(tool, guided) {
+    if (!COMPOSE.has(tool) || !guided || !(guided.answerBlock || guided.listBlock)) return guided;
+    const { answerBlock, listBlock, ...sent } = guided;
+    // A group's request or recorded error already in `parts` isn't sent twice.
+    const said = new Set((guided.parts ?? []).flatMap(part => [part.request, part.recorded]).filter(Boolean));
+    const groups = Array.isArray(sent.groups) ? sent.groups.map(group => Object.fromEntries(Object.entries(group)
+        .map(([key, value]) => [key, ["request", "message", "summary", "recorded"].includes(key) && said.has(value) ? IN_PARTS : value]))) : sent.groups;
+    return { ...sent, reply: COMPOSE_FIRST, ...(groups && { groups }) };
+}
 export function answerText(guided) {
     if (!guided?.reply) return null;
     const share = guided.shareBlock ? ["For a question about each one's share of the whole, use this chart instead of the one above:", guided.shareBlock] : [];
@@ -318,7 +336,8 @@ const guides = {
         return {
             answerBlock, mustContain,
             // The same counted line, for an answer that only uses collection status as a caveat (a report, an empty result).
-            ...(counted && { coverageLine: unread, coverage: "Required whenever you mention chats WIRE couldn't read, in any answer or report: quote coverageLine as written, with its counts and link; never \"some chats\"." }), answer: "Required: your reply is answerBlock as written, with both times and the link; add only what the user asked beyond it, and no closing caveat.",
+            ...(counted && { coverageLine: unread, coverage: "Required whenever you mention chats WIRE couldn't read, in any answer or report: quote coverageLine as written, with its counts and link; never \"some chats\"." }), verdict: /^(Yes|No)\b/.exec(verdict)?.[1] ?? null,
+            answer: "Required: write the reply yourself: open with `reading.interpretation` as written (it starts with the verdict, Yes or No, and gives both times), then the [Collection status](wireUrl) link, then coverageLine as written when present; add only what the user asked beyond it, and no closing caveat.",
             reading: { interpretation: verdict, alternatives: [] },
             present: "Required: answer the question first with the verdict; give times as the result's `times`, in WIRE's time zone as WIRE's screens name it, never UTC or ISO timestamps. "
                 + "Say what went wrong in plain words; leave error codes, stage names and field names out unless the user asks for them. One line about unread chats with the Collection status link is the only caveat.",
@@ -338,7 +357,7 @@ const guides = {
             + (match.evidenceUrl ?? match.wireUrl ? ` · [Open in WIRE](${match.evidenceUrl ?? match.wireUrl})` : "");
         const listBlock = [...byCategory].map(([category, list]) => `**${category} (${list.length})**\n${list.map(line).join("\n")}`).join("\n\n")
             + (result.unsearched ? `\n\n${result.unsearched}` : "");
-        return { listBlock, listMark: [...byCategory.keys()][0], present: `Required: your reply opens with one line on what was found, then listBlock as written, before you complete; it lists the matches under these category headings, with their counts, in this order, even when there's only one: ${groups.join("; ")}. `
+        return { listBlock, listMark: [...byCategory.keys()][0], present: `Required: write the reply yourself from \`matches\`: one line on what was found, then the matches, before you complete, under these category headings, with their counts, in this order, even when there's only one: ${groups.join("; ")}. `
             + "Under each heading, one line per match: its title, when (its `recorded`), where the text appears, `count` when the same text matched several times in that interaction, and its evidence link." };
     },
 
@@ -372,7 +391,7 @@ const guides = {
             `${result.charts?.length ? "It opens with charts of the problem kinds and the cases by severity, then the patterns the cases rest on. " : ""}Every case is a suggestion. `
                 + "Nothing was saved in WIRE: its own records weren't changed."].join("\n");
         return { answerBlock, mustContain: [result.file, "Nothing was saved in WIRE"],
-            answer: "Required: your reply is answerBlock as written, with the full file path and the line that nothing was saved in WIRE; add only what the user asked beyond it." };
+            answer: "Required: write the reply yourself: the full path (`file`), what the file opens with, that every case is a suggestion, and that nothing was saved in WIRE (its own records weren't changed); add only what the user asked beyond it." };
     },
 };
 
@@ -411,7 +430,8 @@ export function rejectionOf(error) {
 export async function toolResult(tool, input, run) {
     try {
         const guided = leading(guide(tool, input, await run()));
-        const result = { textResultForLlm: answerText(guided) ?? JSON.stringify(guided), resultType: "success" };
+        const sent = forAgent(tool, guided);
+        const result = { textResultForLlm: answerText(sent) ?? JSON.stringify(sent), resultType: "success" };
         // The whole guided result for the completion check, which isn't sent to the app.
         Object.defineProperty(result, "guided", { value: guided, enumerable: false });
         return result;
@@ -698,7 +718,7 @@ const PASTE = "Required: paste chartBlock into your reply exactly as written, be
 const CHART_OPTIONAL = new Set(["wire_collection_status", "wire_find_failures"]);
 const VARIANTS = {
     wire_find_failures: () => " This applies when the answer covers failures across a period; an answer about one request goes without a chart.",
-    wire_query: result => (result.shareBlock ? " For each one's share of the whole, paste shareBlock instead." : (result.groupBy ?? "tool") !== "tool" ? " These groups can overlap, so never a donut." : "")
+    wire_query: result => (result.shareBlock ? " For a question about each one's share of the whole, paste shareBlock instead, then write one line per group with its share, from say.phrases (\"<group> share\"), percentage first, largest first, and its success rate after it: the chart doesn't say these in words." : (result.groupBy ?? "tool") !== "tool" ? " These groups can overlap, so never a donut." : "")
         + " For how long calls take, draw instead a Grouped Bar Chart of each group's typical and slowest-5% time in seconds, slowest first, in chart-format's shape, and write times as `typical`/`slowest5Percent`.",
     wire_compare: () => " For how long calls take, draw instead a Grouped Bar Chart of each side's median and p95 in seconds, in chart-format's shape, and write times as each side's `durations`.",
     wire_eval_patterns: () => " These are problem calls only: never chart or state a success rate for them. For a question about requests asked again, chart afterProblems' measures instead.",
@@ -738,8 +758,11 @@ function failureAnswer(result, reading, suggestions) {
     const snippet = text => text.length <= 40 ? text : text.slice(0, 40).replace(/\s+\S*$/, "");
     const mustContain = failures.slice(0, 2).flatMap(item => [item.recorded && item.recorded !== "no message recorded" ? snippet(item.recorded) : null, item.link,
         item.request ? snippet(item.request) : null]).filter(Boolean);
-    // Every failure answer is ready to post: what was asked and who wrote it travel with each group, whichever agent writes it.
-    return { answerBlock: block, mustContain: [...new Set(mustContain)] };
+    // The agent writes the answer from these parts (a finished answer in a tool result gets summarized, not posted); the block
+    // itself stays with the completion check, which carries whatever the reply left out.
+    const parts = failures.map(item => ({ head: item.head, ...(item.request && { request: item.request }), recorded: item.recorded ?? "no message recorded",
+        nextStep: stepFor(item), ...(item.meaning && { note: item.meaning }), ...(item.link && { link: item.link }) }));
+    return { answerBlock: block, parts, ...(more && { more: { groups: more, link: result.wireUrl } }), mustContain: [...new Set(mustContain)] };
 }
 
 export function guide(tool, input, result) {
@@ -753,6 +776,10 @@ export function guide(tool, input, result) {
     let chartBlock = null, shareBlock = null;
     try { chartBlock = chart && responseType === "value" ? chartBlocks[tool]?.(input ?? {}, result) ?? null : null; } catch { chartBlock = null; }
     try { shareBlock = chart && responseType === "value" && tool === "wire_query" ? donutBlock(result) : null; } catch { shareBlock = null; }
+    // Each group's share of the whole, ready to quote, when the groups are parts of it (the donut's condition).
+    const total = result.totals?.calls;
+    if (shareBlock && say?.phrases && total) for (const group of result.groups ?? []) if (Number.isSafeInteger(group.calls))
+        say.phrases[`${group.label} share`] = `${pct(group.calls, total)}% (${group.calls} of ${total} ${total === 1 ? (result.countUnit ?? "Work IQ tool calls").replace(/s$/, "") : result.countUnit ?? "Work IQ tool calls"})`;
     const failed = responseType === "value" && ((tool === "wire_find_failures" && result.totals?.failed) || (tool === "wire_get_interaction" && result.failureFacts?.failures?.length))
         ? failureAnswer({ ...result, ...(groups && { groups }) }, extra.reading?.interpretation, suggestions) : null;
     const shown = chartBlock ? PASTE + (VARIANTS[tool]?.({ ...result, shareBlock }) ?? "") : chart;
@@ -761,9 +788,11 @@ export function guide(tool, input, result) {
     return { ...(handsOver && { reply: REPLY_FIRST }), responseType, ...result, ...(groups && { groups }), ...(extra.reading && { reading: { ...extra.reading, rule: READING } }), ...(suggestions.length && { suggestions }), ...(extra.present && { present: extra.present }), ...(extra.listBlock && { listBlock: extra.listBlock, listMark: extra.listMark }),
         ...(say && { say }), ...(shown && { chart: shown, chartRequired }), ...(chartBlock && { chartBlock }), ...(shareBlock && { shareBlock }),
         ...(extra.answerBlock && { answerBlock: extra.answerBlock, mustContain: extra.mustContain, answer: extra.answer }),
-        ...(extra.coverageLine && { coverageLine: extra.coverageLine, coverage: extra.coverage }),
-        ...(failed && { ...(failed.answerBlock && { answerBlock: failed.answerBlock }), mustContain: failed.mustContain,
-            answer: "Required when explaining failures: " + (failed.answerBlock ? "your reply is answerBlock as written, in the reply itself (never only in a completion summary), with every " : "for each failure group, keep its ") + "recorded message word for word and its link; add only what the user asked beyond it." }),
+        ...(extra.coverageLine && { coverageLine: extra.coverageLine, coverage: extra.coverage }), ...(extra.verdict && { verdict: extra.verdict }),
+        ...(failed && { answerBlock: failed.answerBlock, parts: failed.parts, ...(failed.more && { more: failed.more }), mustContain: failed.mustContain,
+            answer: "Required when explaining failures: write the reply yourself, opening with the reading line. For each entry in `parts`, in order: a bold heading (its `head`); \"Request:\" its `request` as written, when it has one (what was asked, who wrote it, the model and the chat); "
+                + "\"Recorded:\" its `recorded` word for word in quotes; \"WIRE's note:\" its `note` when it has one; and \"What you can do:\" its `nextStep`, then [Open in WIRE](its `link`). With `more`, one line: how many more failure groups, with [Open in WIRE](its `link`). "
+                + "Then the suggestions as prompts. Add no cause of your own: the recorded error is all WIRE knows about why." }),
         // An eval-case answer, which the completion check also holds to its JSON and a save offer.
         ...(tool === "wire_eval_patterns" && responseType === "value" && !result.details && result.overall && { evalAnswer: true }) };
 }
