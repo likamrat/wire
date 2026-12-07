@@ -407,7 +407,8 @@
                                     "user",
                                     "agent",
                                     "unknown"
-                                ]
+                                ],
+                                "description": "Only one prompt author. \"My prompts\" or \"my requests\" means all prompts in the user's activity, theirs and agents', each labelled; filter to one author only when the user says so (\"my own prompts\", \"prompts I wrote\", \"agent prompts\")."
                             },
                             "tool": {
                                 "type": "string",

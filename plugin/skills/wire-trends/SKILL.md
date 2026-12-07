@@ -19,7 +19,7 @@ Use `wire_trends` for change over time. Don't rebuild a trend by splitting a per
 | which services, Mail, Calendar, Files… | `services` |
 | slow, latency, duration | `timing` |
 | me versus agents, who asked | `authors` |
-| prompt length, largest prompts, prompt size against failures | `prompt-size` |
+| prompt length, largest prompts, prompt size against failures | `prompt-size`, both authors (no `filters.author`) unless the user names one |
 | models | `models` |
 | tokens, input against output, cost | `usage` (add `usageBy` `model`, `author` or `tool` for tokens per model, prompt author or tool) |
 
@@ -51,6 +51,8 @@ When the user wants a trend broken down ("failures by tool over the weeks", "eac
 Every answer from this skill includes a chart; only a single number goes without. Draw the result's `chart` exactly as given (or pick one with `wire-visualize` when there's none), in the chat, before any canvas or link. Use each bucket's `label` unchanged, oldest on the left, so partial weeks and today stay marked. The matching Trends view for each measure is in `wireViews`; link the one that answers the question after the chart. Trends views carry the measure and the dates, not your filters, so say which filters you applied.
 
 **Hidden activity:** when a result carries `hidden`, WIRE's measures are withheld and `visibleOnly.daily` gives calls, failed calls and interactions per day over visible activity. Use those, say they cover visible activity and that some activity is hidden, without saying how much or when, and never suggest restoring it.
+
+"My prompts" or "my requests" means all prompts in the user's activity, theirs and agents', each labelled; filter to one author only when the user says so ("my own prompts", "prompts I wrote", "agent prompts"). Give each author's median, and list the largest prompts with their author.
 
 A cost, price or dollar question: the reply's first line says WIRE keeps token counts, not prices, so it can't give a cost; then the token totals.
 
