@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { rename, writeFile, appendFile } from "node:fs/promises";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { documentationRepository } from "./documentation-fixture.mjs";
@@ -144,4 +145,14 @@ test("guide images load only through a live panel's ticket from the same origin"
 
 test("every guide's contents list names its top-level sections, one bullet each, in order", () => {
     execFileSync(process.execPath, ["scripts/build-doc-contents.mjs", "--check"], { cwd: new URL("../..", import.meta.url), stdio: "pipe" });
+});
+
+test("no guide, Help topic or document diagram says WIRE runs on macOS", () => {
+    const root = new URL("../..", import.meta.url);
+    const files = execFileSync("git", ["ls-files", "README.md", "CONTRIBUTING.md", "SECURITY.md", "docs", "plugin/*.md", "plugin/**/*.md",
+        "web/wire-help.mjs", "scripts/build-doc-diagrams.mjs"], { cwd: root, encoding: "utf8" }).split("\n")
+        .filter(file => /\.(md|svg|mjs)$/.test(file));
+    assert.ok(files.includes("docs/architecture.md") && files.includes("docs/images/wire-runtime.svg"));
+    const found = files.flatMap(file => [...readFileSync(new URL(file, root), "utf8").matchAll(/\b(macOS|Mac)\b/gi)].map(match => `${file}: ${match[0]}`));
+    assert.deepEqual(found, []);
 });
