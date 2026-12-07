@@ -13,7 +13,7 @@ const lines = {
     "wire-interaction": "What one interaction did, call by call",
     "wire-diagnostic": "Why a call failed: the recorded reason and a next step",
     "wire-trends": "How activity, failures or timing changed over days or weeks",
-    "wire-compare": "Two periods, tools, services or sources side by side",
+    "wire-compare": "Two periods, tools, services, sources or models side by side",
     "wire-search": "Where a word or message appears in your saved activity",
     "wire-reports": "A report draft in WIRE, or a report in the chat for filing bugs or evals",
     "wire-collection": "Whether WIRE's data is current and complete",
