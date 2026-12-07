@@ -111,7 +111,33 @@ defines when pending reads and return state lose permission to publish.
 
 ## Analyze and filters
 
-Lead with accepted recorded outcomes and activity patterns.
+Lead with the person's own requests: the figures above the list summarize the
+accepted slice, then the interactions, then the activity patterns.
+
+### Figures above the list
+
+Four figures sit between the result commands and the list, in one surface split
+by its own edge: **Interactions** (Human and Agent prompts), **Tool calls**
+(recorded outcomes before the outcome filter, with their strip), **Why calls
+failed** and **Tokens**. They reflow from four columns to two to one with the
+workspace width, never sideways.
+
+- Each count row is one link that applies its existing filter (`authors`,
+  `result` or `failure`); choosing the active row removes it. The row keeps
+  keyboard focus, shows a check while applied and adds the ordinary chip.
+- Counts are the widgets' own accepted readings, with the percentage first and
+  the count in parentheses. The figures add no new measure.
+- **Why calls failed** groups failed Work IQ calls by tool and the card's own
+  failure kind (**Throttled**, **Access refused**, **No reason recorded**).
+  Shares use all failed calls as their denominator. Three show at first; a
+  chosen reason outside them stays visible. Grouping never infers a cause the
+  reader doesn't state.
+- **Tokens** shows the Token usage widget's verified totals and **Show most
+  tokens first**, the same choice as the list's Sort.
+- The figures stay while the reader is open over Analyze, and the Results and
+  Guide strip keeps its place, so the list behind the reader doesn't move.
+- In the list, the most recent order files rows under their day's heading and
+  each row keeps only its time of day; other sorts keep the full date on rows.
 
 ### Tool call results
 
@@ -151,7 +177,9 @@ underlying interaction records out of the image.
 ### Homepage order
 
 The time chart, tool results, token usage, four breakdowns and Interactions can
-each move in **Settings > Analyze**. The original layout is the default.
+each move in **Settings > Analyze**. The default puts Interactions first, then
+the charts and breakdowns. A stored copy of an earlier default follows the new
+one; a chosen order stays as chosen.
 
 - Follow the chosen order in both the painted layout and keyboard navigation.
 - In a custom layout, wide screens keep each breakdown in the left or right

@@ -285,8 +285,10 @@ Use one restrained screen hierarchy throughout the application.
 
 #### React Analyze layout
 
-The heading and controls, chart group, list heading and interaction list use the
-same workspace edges as the sidebars resize.
+The heading and controls, figures, list heading, interaction list and chart
+group use the same workspace edges as the sidebars resize. The figures are one
+quiet surface divided by its own edge, like the widgets below; see
+[Figures above the list](interaction-design.md#figures-above-the-list).
 
 - Keep Sort and the fold control together at the trailing edge of
   the list heading. When they wrap below the count, keep Sort beside the fold

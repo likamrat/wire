@@ -101,11 +101,26 @@ each with its own approval. Their chats are never merged with the app's.
 
 ## Analyze
 
-**Analyze** shows recorded outcomes, activity over time, token usage, tools,
-services, response models and prompt authors, with the matching interactions
-below. **Filters** narrows all of them.
+**Analyze** opens on your latest interactions. Four figures above them sum up
+the selected dates, and each of their rows narrows the list. Below the list
+are activity over time, recorded outcomes, token usage, tools, services,
+response models and prompt authors. **Filters** narrows all of them.
 
 ![Analyze shows 20 tool calls over 11 days: 15 completed, 4 failed and 1 had no recorded result. The reading for Tool failed shows 20% (4 of 20 tool calls).](images/analyze.png)
+
+### Start from the figures
+
+| Figure | What its rows do |
+| --- | --- |
+| **Interactions** | **Human prompts** or **Agent prompts** shows only the interactions that person or agent asked. |
+| **Tool calls** | **Tool completed** or **Tool failed** shows the interactions with calls of that outcome. |
+| **Why calls failed** | Each row is a tool and the reason its calls failed, the same words its cards use, such as **workiq-fetch · Throttled**. Choose one to see the interactions behind it. **Show more reasons** lists the rest. |
+| **Tokens** | The verified token total, output and how many interactions WIRE could measure. **Show most tokens first** sorts the list by tokens. |
+
+Choosing a row again, or removing its chip, removes that filter. Rows combine,
+so **Agent prompts** with **Tool failed** shows agent interactions that had a
+failed call. In the list, interactions are grouped under their day, newest
+first, and each row shows its time.
 
 ### Read the charts
 
@@ -343,9 +358,9 @@ Guide opens.
 - Use a widget's arrow, or **Collapse all** and **Expand all**, to fold
   widgets. Folding doesn't filter anything, and reloading expands them all.
 - In **Settings > Analyze > Homepage layout**, use the arrows to move widgets
-  and the **Interactions** list. The time chart, tool call results, token
-  usage and Interactions keep their own rows. **Restore WIRE Default Layout**
-  resets the order.
+  and the **Interactions** list. Interactions comes first by default. The time
+  chart, tool call results, token usage and Interactions keep their own rows.
+  **Restore WIRE Default Layout** resets the order.
 - **Default interaction sort** sets the starting order. **Sort** above the
   list changes only this visit.
 
