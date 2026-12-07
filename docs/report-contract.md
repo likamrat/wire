@@ -670,7 +670,9 @@ the corresponding saved document anchors.
 - Patterns with the same operation, error label and returned status read as one
   pattern, with the union of their saved members. Other patterns name their
   operation, so equal labels for different operations stay distinguishable. A
-  host placeholder error code such as `failure` isn't used as a label.
+  host placeholder error code such as `failure` isn't used as a label. An
+  operation that requests the same target more than once names it once, with
+  its count.
 - The full historical reading and original files stay separate choices.
 
 Saved metadata search doesn't read prompt or report bodies. Global Search

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { fixture, privateFixture } from "../support/helpers.mjs";
 import { createExportController } from "../../lib/export.mjs";
 import { loadBoardState } from "../../lib/store.mjs";
-import { validateReportPatterns, projectReportPatterns, reportPatternError } from "../../lib/report-patterns.mjs";
+import { validateReportPatterns, projectReportPatterns, reportPatternError, reportPatternOperation } from "../../lib/report-patterns.mjs";
 import { normalizeReportOptions } from "../../lib/prompt-projection.mjs";
 import { projectReportResultText } from "../../lib/report-result-text.mjs";
 import { projectReportResults } from "../../lib/report-result-projection.mjs";
@@ -154,4 +154,10 @@ test("error-message selection does not also disclose retained source description
     assert.equal(errors.frozen.copies.some(copy => copy.kind === "source-description"), false);
     const all = projectReportResultText(projection, "a".repeat(64), normalizeReportOptions({ resultText: true }));
     assert.equal(all.frozen.copies.some(copy => copy.kind === "source-description"), true);
+});
+test("a batch that requests the same target twice names it once with its count", () => {
+    const target = (pathTemplate, queryKeys) => ({ pathTemplate, method: "GET", apiVersion: "v1.0", queryKeys });
+    const facts = { patterns: [{ pattern: { key: "batch", display: { tool: "workiq-fetch", endpoints: [
+        target("/chats/{id}/messages", ["$select", "$top"]), target("/me/events", []), target("/chats/{id}/messages", ["$select", "$top"])] } } }] };
+    assert.equal(reportPatternOperation({ patternKey: "batch" }, facts), "workiq-fetch / /chats/{id}/messages ($select, $top) ×2; /me/events");
 });
