@@ -1,3 +1,5 @@
+import { isWireAgent } from "./wire-handoff.mjs";
+
 // Keeps the user's answer whole without ever sending the agent back: a refusal shows in the chat as a failed step. When the
 // reply lacks what a WIRE result handed over to paste (a chart, times, recorded messages, links, a match list), the
 // completion summary, which the app shows as the closing message, carries just those parts in place of a pointer to the reply. A summary that only points at the reply becomes the answer's finding:
@@ -60,13 +62,35 @@ const carrying = (text, needs) => {
     return out.join("\n").trim();
 };
 
+// Follows which agent answers in this chat: live selection events, and the history the chat had before the plugin joined.
+export function followAgent(session, guard) {
+    for (const type of ["subagent.selected", "subagent.deselected"]) session.on(type, event => guard.agentEvent(event));
+    return Promise.resolve().then(() => session.getEvents()).then(events => guard.agentHistory(events)).catch(() => {});
+}
+
 export function createCompletionGuard() {
     let asked = null, drawn = false, listed = false, looked = false, pending = false, replies = "", hint = { title: null, reading: null };
     const links = new Set();
-    let evals = null, counted = false, saved = null, askedUser = false, question = "", used = false;
+    let evals = null, counted = false, saved = null, askedUser = false, question = "", used = false, selected = false, live = false;
+    // The chat's own agent, from the app's subagent.selected and subagent.deselected events. A sub-agent's events carry its
+    // agentId and say nothing about who answers the user.
+    const choose = event => {
+        if (event?.agentId) return false;
+        if (event?.type === "subagent.selected") selected = isWireAgent({ name: event.data?.agentName, displayName: event.data?.agentDisplayName });
+        else if (event?.type === "subagent.deselected") selected = false;
+        else return false;
+        return true;
+    };
     return {
+        agentEvent(event) { if (choose(event)) live = true; },
+        // The history read once on joining: an agent picked before the plugin joined was announced before it listened.
+        agentHistory(events) { if (!live) for (const event of events ?? []) choose(event); },
         // The user's turn in a WIRE conversation carries the answer's shape (ANSWER_IN_REPLY); other chats get nothing.
-        userPrompt({ wireAgent = false } = {}) { return wireAgent || used ? { additionalContext: ANSWER_IN_REPLY } : undefined; },
+        // A sub-agent's turn names its agent (agentType); WIRE handed a question by Copilot is one.
+        userPrompt(input = {}) {
+            const wire = input.agentType ? isWireAgent({ name: input.agentType }) : selected || used;
+            return wire ? { additionalContext: ANSWER_IN_REPLY } : undefined;
+        },
         // A new question starts a new turn. Autopilot's own nudge ("You have not yet marked the task as complete…") arrives as a
         // user message with no content of the user's; it continues the same question, so nothing is forgotten.
         userMessage(data) {

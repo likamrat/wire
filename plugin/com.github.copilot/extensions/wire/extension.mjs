@@ -7,10 +7,10 @@ import { safeView } from "./wire-views.mjs";
 import { createCurrentView } from "./wire-current-view.mjs";
 import { createWireFetch } from "./wire-transport.mjs";
 import { createLauncher, portListening } from "./wire-launcher.mjs";
-import { createAgentHandoff, isWireAgent } from "./wire-handoff.mjs";
+import { createAgentHandoff } from "./wire-handoff.mjs";
 import { createHiddenCards } from "./wire-hidden.mjs";
 import { toolResult } from "./wire-guidance.mjs";
-import { createCompletionGuard } from "./wire-completion.mjs";
+import { createCompletionGuard, followAgent } from "./wire-completion.mjs";
 import { readReference } from "./wire-reference.mjs";
 import { setupWindows, setupWsl } from "./wire-setup.mjs";
 
@@ -49,10 +49,6 @@ const evidence = createWireEvidence({ findWire: wireForTools, fetchImpl, hiddenC
 const handoff = createAgentHandoff({ session: () => session, cardTime: async record => (await evidence.cards([record]))[0]?.recorded ?? null });
 const currentView = createCurrentView({ evidence, findWire, hiddenCards });
 const completion = createCompletionGuard();
-// Whether the WIRE agent is the one answering in this chat; an app without the call reads as no.
-const wireAgentSelected = async () => {
-    try { return isWireAgent((await session?.rpc?.agent?.getCurrent?.())?.agent); } catch { return false; }
-};
 
 const panels = createPanelServer({
     // Opening the canvas is the start action; status never retries a failed start.
@@ -114,7 +110,7 @@ session = await joinSession({
     // A completion summary never stands in for a chart the reply doesn't have (wire-completion.mjs); in a WIRE conversation the
     // user's turn says where the answer goes.
     hooks: { handlers: { onPreToolUse: input => completion.preToolUse(input), onPostToolUse: input => completion.postToolUse(input),
-        onUserPromptSubmitted: async () => completion.userPrompt({ wireAgent: await wireAgentSelected() }) } },
+        onUserPromptSubmitted: input => completion.userPrompt(input) } },
     canvases: {
         definitions: [createCanvas({
             ...declaration,
@@ -130,3 +126,4 @@ session = await joinSession({
 });
 session.on("user.message", event => completion.userMessage(event.data ?? {}));
 session.on("assistant.message", event => completion.assistantMessage(event.data?.content));
+void followAgent(session, completion);
