@@ -76,7 +76,7 @@ test("profile relationship calls show People for the complete service denominato
     assert.deepEqual(errors, []);
 });
 
-test("unknown service evidence separates hosted assistance, an unrecognized path and an absent target", async t => {
+test("Asked Copilot and unknown service evidence separate hosted assistance, an unrecognized path and an absent target", async t => {
     const source = serviceEvidenceFixture();
     const { context } = await privateFixture(t, [source]);
     const runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
@@ -85,7 +85,15 @@ test("unknown service evidence separates hosted assistance, an unrecognized path
     const page = await browser.newPage({ reducedMotion: "reduce" });
     const read = page.waitForResponse(r => r.ok() && r.url().endsWith("/api/snapshot"));
     await page.goto(runtime.url + "?service=Unknown"); await ready(page);
-    const data = (await (await read).json()).analytics;
+    const unknown = (await (await read).json()).analytics;
+    // The target-less question to Copilot is its own category now; Unknown keeps the two calls WIRE can't attribute.
+    assert.deepEqual(unknown.rows.map(r => r.toolCallId).sort(), [3,4].map(i => `service-evidence-call-${i}`));
+    const asked = page.waitForResponse(r => r.ok() && r.url().endsWith("/api/snapshot"));
+    await page.goto(runtime.url + "?service=Copilot"); await ready(page);
+    assert.deepEqual((await (await asked).json()).analytics.rows.map(r => r.toolCallId), ["service-evidence-call-0"]);
+    const all = page.waitForResponse(r => r.ok() && r.url().endsWith("/api/snapshot"));
+    await page.goto(runtime.url + "?services=Unknown,Copilot"); await ready(page);
+    const data = (await (await all).json()).analytics;
     assert.deepEqual(data.rows.map(r => r.toolCallId).sort(), [0,3,4].map(i => `service-evidence-call-${i}`));
     const names = ["Asked Copilot", "Recorded path not recognized", "Service target not recorded"];
     const widget = page.locator('[data-percentage-card="services"]');

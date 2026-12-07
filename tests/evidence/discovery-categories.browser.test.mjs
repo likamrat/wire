@@ -109,6 +109,7 @@ test("Discovery reads consistently across charts, filters and call details in wi
     if (!await page.locator("#serviceFilter-control").isVisible()) await page.locator("#moreFiltersToggle").click();
     await expect(page.locator("#serviceFilter-control")).toHaveAccessibleName("Activity category");
     await expect(page.locator('#serviceFilter option[value="Unknown"]')).toHaveCount(1);
+    await expect(page.locator('#serviceFilter option[value="Copilot"]')).toHaveText("Asked Copilot");
     await selectActivityOption(page, "serviceFilter", "Discovery"); await ready(page);
     await page.waitForFunction(() => document.querySelector("#meaningMatched").textContent.startsWith("3 "));
     assert.match(await page.locator("#meaningMatched").textContent(), /^3 Work IQ tool calls$/);
@@ -120,8 +121,13 @@ test("Discovery reads consistently across charts, filters and call details in wi
     assert.match(await page.locator('[data-percentage-card="services"]').innerText(), /No matching activity/);
     await screenshot(page, "discovery-zero");
     await selectActivityOption(page, "outcomeFilter", "all"); await ready(page);
+    // The question to Copilot is Asked Copilot; Unknown keeps only the call whose path WIRE can't classify.
     await selectActivityOption(page, "serviceFilter", "Unknown"); await ready(page);
-    await page.waitForFunction(() => document.querySelector("#meaningMatched").textContent.startsWith("2 "));
+    await page.waitForFunction(() => document.querySelector("#meaningMatched").textContent.startsWith("1 "));
+    assert.match(await page.locator("#meaningMatched").textContent(), /^1 Work IQ tool call$/);
+    await selectActivityOption(page, "serviceFilter", "Copilot"); await ready(page);
+    await page.waitForFunction(() => document.querySelector("#meaningMatched").textContent.startsWith("1 "));
+    assert.match(await page.locator("#meaningMatched").textContent(), /^1 Work IQ tool call$/);
     await selectActivityOption(page, "serviceFilter", "Discovery"); await ready(page);
     await selectActivityOption(page, "layerFilter", "reported-api"); await ready(page);
     assert.doesNotMatch(page.url(), /service=Discovery/);
