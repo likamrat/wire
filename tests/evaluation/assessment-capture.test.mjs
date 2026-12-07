@@ -82,6 +82,17 @@ test("synthetic: collector, consent, historical annotations, frozen reports and 
         schemaVersion: 1, interactionRef: capture.observation.interactionRef, observationRef: capture.observation.observationRef, expectedBasis: model.basis,
     });
     assert.equal(answer.data.text, "ON_CAPTURED_SYNTHETIC_ANSWER");
+    // A call recorded later in the same interaction doesn't hide the reply saved before it.
+    await appendFile(file, [event("tool.execution_start", { toolName: "workiq-fetch", mcpServerName: "workiq", mcpToolName: "fetch", toolCallId: "later-call", arguments: { entityUrls: ["/me/events"] } }),
+        event("tool.execution_complete", { toolCallId: "later-call", success: true })].map(e => JSON.stringify(e) + "\n").join(""));
+    await collector.collectNow();
+    state = await loadBoardState(context);
+    const grown = buildAssessmentModel(state), grownView = grown.details.get(capture.observation.interactionRef);
+    assert.ok(grownView.interaction.members.length > capture.dependencies.recordRefs.length, "The interaction gained a call after the reply was saved");
+    const kept = await executeAssessmentAction(context, "owner", "get_interaction_evidence", {
+        schemaVersion: 1, interactionRef: capture.observation.interactionRef, observationRef: capture.observation.observationRef, expectedBasis: grown.basis,
+    });
+    assert.equal(kept.data.text, "ON_CAPTURED_SYNTHETIC_ANSWER");
     assert.doesNotMatch(JSON.stringify(state), /ON_CAPTURED_SYNTHETIC_ANSWER|OFF_NOT_CAPTURED_SYNTHETIC/);
     const index = JSON.parse(await readFile(path.join(context.dataDir, "collector", "index.json"), "utf8"));
     const checkpoint = await readFile(path.join(context.dataDir, "collector", index.fingerprint, `${sourceId}.json`), "utf8");
