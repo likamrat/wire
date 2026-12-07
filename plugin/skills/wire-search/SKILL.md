@@ -5,7 +5,7 @@ description: WIRE Search. Load first, before any other wire_ tool and before sea
 
 # WIRE Search
 
-WIRE's own Search: literal, case-insensitive text on this computer. No AI, no synonyms, no "related" results. See [search-rules.md](references/search-rules.md).
+WIRE's own Search: literal, case-insensitive text on this computer. No AI, no synonyms, no "related" results. See the `search-rules` reference (`wire_reference`).
 
 ## 1. Search for the user's words
 
@@ -29,4 +29,4 @@ A table of category, title and link is usually enough; skip charts for search re
 
 **Hidden activity:** when a result carries `hidden`, hidden activity, saved reports and comparisons weren't searched. Say so, without saying what or how much, and never suggest restoring it.
 
-**Every answer** follows the WIRE agent's rules and the result's own `reading`, `present`, `say` and `chart`; wording in [answer-patterns.md](../wire-visualize/references/answer-patterns.md).
+**Every answer** follows the WIRE agent's rules and the result's own `reading`, `present`, `say` and `chart`; wording in the `answer-patterns` reference (`wire_reference`). Call WIRE's tools without announcing them or narrating each step, then reply once with the whole answer.

@@ -33,8 +33,9 @@ const DIAGNOSIS = "Required, when explaining why something failed: what WIRE rec
 const TOKENS = "Required: give token figures from `tokens` and prompt sizes from `promptSizes`, with numbers written in full (\"126,408,285 tokens\"), and shares from say.phrases. "
     + "Say once, plainly, that an interaction's tokens are its whole model usage, not tokens Work IQ itself used, and how many interactions had no token count. "
     + "With usageBy tool, say each tool's figure is the whole interactions that used it, so tools overlap and don't add up to the total. "
-    + "For largest items, give each one's time and evidence link. Comparing sizes with and without a failed call shows a difference, not a cause; say so. "
-    + "WIRE keeps no prices: for a cost question, say so and offer the token totals instead.";
+    + "For largest items, give each one's time, author as given (\"author not recorded\" stays that) and evidence link. "
+    + "Whether bigger prompts fail more often comes from promptSizes.bySize, in its say.phrases, with its own caution: never a yes or no from medians alone, and never a cause. "
+    + "Mention prices only when the user asked about cost: then say WIRE keeps token counts, not prices, and offer the token totals.";
 const COMPARISON = "Required: give each side's success rate and the change in percentage points (say.phrases.change) in the bullets and the chart title. "
     + "Say what differs between the sides, not why: WIRE doesn't measure causes, so never attribute the gap to tools, prompts, authors or anything else; "
     + "say plainly that the comparison shows the difference but not its cause. End with the result's suggestions as prompts the user can paste.";
@@ -54,7 +55,7 @@ const guides = {
         const top = result.groups?.[0];
         const n = span(period);
         return {
-            present: `${DIAGNOSIS} Give every failure group its date or date range (its \`when\`), and if the result has \`chats\`, say which chats were counted.`,
+            present: `${DIAGNOSIS} Give every failure group its date or date range (its \`when\`), and if the result has \`chats\`, say which chats were counted. ${result.otherGroups ? "The smaller groups in otherGroups go in one short list, each with its tool, when, recorded error and link; never an unnamed \"Other\"." : ""}`,
             reading: { interpretation: `Failed Work IQ tool calls, ${range(period)}, ${timeZoneName(period.timeZone)}${rolling(input, period)}.`, alternatives },
             suggestions: take([
                 top && `Why did ${top.tool} fail on ${label(dayOf(top.latest, period.timeZone))}?`,
@@ -556,6 +557,7 @@ function rates(result) {
         lines.push([value.label, `${tenth(value.total / tokens.total * 100)}% (${n(value.total)} of ${n(tokens.total)} tokens)`]);
     const sizes = result.promptSizes;
     if (sizes?.of) lines.push(["prompts measured", of(sizes.measured, sizes.of, "interactions", "had a measured prompt size")]);
+    for (const [key, side] of Object.entries(sizes?.bySize ?? {})) if (side?.interactions) lines.push([`${key} prompts`, of(side.withFailedCall, side.interactions, `${key} prompts`, "had a failed call")]);
     const request = result.failureFacts?.calls;
     if (request?.total) lines.push(["this request", of(request.completed, request.total, request.total === 1 ? "Work IQ tool call" : "Work IQ tool calls", "completed")]);
     // Trend splits: each series' own failure rate over the period, so per-tool sentences start with the percentage.

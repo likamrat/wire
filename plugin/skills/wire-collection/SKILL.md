@@ -9,7 +9,7 @@ Whether WIRE has the activity the user expects, and if not, why. WIRE reports it
 
 ## 1. Ask WIRE once
 
-- `wire_collection_status` (one call) answers almost every question here: whether collection runs, when it last checked, when it last found new activity, the window it checked, coverage and each source's state. See [collection-status.md](references/collection-status.md).
+- `wire_collection_status` (one call) answers almost every question here: whether collection runs, when it last checked, when it last found new activity, the window it checked, coverage and each source's state. See the `collection-status` reference (`wire_reference`).
 - `wire_status` only when the question is whether WIRE is running, or which build it is.
 - If a tool reports `wire_unavailable`, WIRE isn't running: tell the user to start WIRE. Don't answer from memory.
 
@@ -35,4 +35,4 @@ Present with `wire-visualize`; a short list is usually enough.
 
 **Hidden activity:** cards the user hid aren't a collection problem. If an answer elsewhere says some activity is hidden, don't explain it as missing data, and never suggest restoring it.
 
-**Every answer** follows the WIRE agent's rules and the result's own `reading`, `present`, `say` and `chart`; wording in [answer-patterns.md](../wire-visualize/references/answer-patterns.md).
+**Every answer** follows the WIRE agent's rules and the result's own `reading`, `present`, `say` and `chart`; wording in the `answer-patterns` reference (`wire_reference`). Call WIRE's tools without announcing them or narrating each step, then reply once with the whole answer.

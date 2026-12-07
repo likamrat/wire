@@ -17,7 +17,7 @@ If the interaction has failed calls (`failureFacts` isn't `null`), switch to `wi
 
 ## 2. Answer from that one read
 
-`wire_get_interaction` already returns everything the reader shows: `recorded`, every call with its tool, service, operation, outcome, `started` time and duration, and whether prompt text exists. See [reading-an-interaction.md](references/reading-an-interaction.md).
+`wire_get_interaction` already returns everything the reader shows: `recorded`, every call with its tool, service, operation, outcome, `started` time and duration, and whether prompt text exists. See the `reading-an-interaction` reference (`wire_reference`).
 
 - Say what the interaction did: which tools and services, in what order, how many calls completed, how long they took.
 - Use WIRE's labels for times (`recorded`, `started`) in WIRE's time zone.
@@ -31,4 +31,4 @@ Present with `wire-visualize`. A short table of calls is usually enough; the int
 
 **Hidden activity:** when a result carries `hidden`, its counts cover visible activity only. Say so, without saying how much or when, and never suggest restoring it. `interaction_hidden` means the user hid that card: say only that it's hidden, and don't look for it another way.
 
-**Every answer** follows the WIRE agent's rules and the result's own `reading`, `present`, `say` and `chart`; wording in [answer-patterns.md](../wire-visualize/references/answer-patterns.md).
+**Every answer** follows the WIRE agent's rules and the result's own `reading`, `present`, `say` and `chart`; wording in the `answer-patterns` reference (`wire_reference`). Call WIRE's tools without announcing them or narrating each step, then reply once with the whole answer.

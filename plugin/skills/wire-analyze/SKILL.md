@@ -1,6 +1,6 @@
 ---
 name: wire-analyze
-description: WIRE Analyze. Load first, before any other wire_ tool, when the user asks how much, which, where, how often or how well recorded Work IQ or Copilot tool activity went across many interactions, by any mix of dates, source, surface, tool, service, operation, result, prompt author, project or chat, or about the numbers or chart they see on WIRE's Analyze page ("what does this chart show"), even without saying "WIRE". Not for failures (what failed, errors or why something went wrong belong to wire-diagnostic), and not for one card (wire-interaction).
+description: WIRE Analyze. Load first, before any other wire_ tool, when the user asks how much, which, where, how often or how well recorded Work IQ or Copilot tool activity went across many interactions, by any mix of dates, source, surface, tool, service, operation, result, prompt author, project or chat, or about the numbers or chart they see on WIRE's Analyze page ("what does this chart show"), even without saying "WIRE". Not for failures (what failed, where failures come from, errors or why something went wrong belong to wire-diagnostic), and not for one card (wire-interaction).
 ---
 
 # WIRE Analyze
@@ -16,7 +16,7 @@ Counts across many interactions, as WIRE's Analyze page computes them. WIRE does
 Translate the question into **one** `wire_query` with WIRE's own filters. Don't call once per value and add results yourself: WIRE de-duplicates calls, and a sum of groups can be wrong.
 
 1. Period: `days`, or `from` and `to`. Default: the last 7 days, or the period on screen.
-2. Only the filters the user implied. Vocabulary: [filters.md](references/filters.md).
+2. Only the filters the user implied. Vocabulary: the `filters` reference (`wire_reference`).
 3. `groupBy` for "which…" or "by…"; `bucket` for "per day" inside one period.
 4. Keep `layer` as `tool` unless the user asks about API paths or HTTP.
 
@@ -38,4 +38,4 @@ Every answer from this skill includes a chart; only a single number goes without
 
 **Hidden activity:** when a result carries `hidden`, WIRE's aggregate is replaced by `visibleOnly`, counted over visible activity. Say the numbers cover visible activity and that some activity is hidden, without saying how much or when, and never suggest restoring it.
 
-**Every answer** follows the WIRE agent's rules and the result's own `reading`, `present`, `say` and `chart`; wording in [answer-patterns.md](../wire-visualize/references/answer-patterns.md).
+**Every answer** follows the WIRE agent's rules and the result's own `reading`, `present`, `say` and `chart`; wording in the `answer-patterns` reference (`wire_reference`). Call WIRE's tools without announcing them or narrating each step, then reply once with the whole answer.

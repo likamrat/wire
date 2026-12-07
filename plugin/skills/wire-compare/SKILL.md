@@ -22,7 +22,7 @@ Examples of `wire_compare` sides:
 - Human against Agent prompts: `filters: { promptAuthors: ["user"] }` against `["agent"]`.
 - App against CLI: `filters: { origins: ["app"] }` against `["cli-windows", "cli-wsl"]`.
 
-Vocabulary for filters: [the Analyze filters](../wire-analyze/references/filters.md).
+Vocabulary for filters: the `filters` reference (`wire_reference`).
 
 ## 2. Set the periods
 
@@ -31,7 +31,7 @@ Vocabulary for filters: [the Analyze filters](../wire-analyze/references/filters
 
 ## 3. Read the result
 
-See [reading-comparisons.md](references/reading-comparisons.md). Key rules:
+See the `reading-comparisons` reference (`wire_reference`). Key rules:
 
 - Rate differences are in **percentage points**, not percent.
 - Under about 20 calls on either side, lead with counts and say the rate is unstable.
@@ -43,4 +43,4 @@ Every comparison answer includes a chart, with the two sides next to each other 
 
 **Hidden activity:** when a result carries `hidden`, each side counts visible activity only. Say so and that some activity is hidden, without saying how much or when, and never suggest restoring it.
 
-**Every answer** follows the WIRE agent's rules and the result's own `reading`, `present`, `say` and `chart`; wording in [answer-patterns.md](../wire-visualize/references/answer-patterns.md).
+**Every answer** follows the WIRE agent's rules and the result's own `reading`, `present`, `say` and `chart`; wording in the `answer-patterns` reference (`wire_reference`). Call WIRE's tools without announcing them or narrating each step, then reply once with the whole answer.

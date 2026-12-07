@@ -12,14 +12,14 @@ Why a recorded Work IQ call or request failed, and what the user can do. WIRE ha
 - "This", "here", "on the canvas", "on the card", with nothing named: `wire_current_view`, then `wire_get_interaction` for the card it names.
 - A message from WIRE's **Ask the WIRE agent** control ("Analyze all N problems on this WIRE card: …") lists every problem call on the card. Read the interaction once with `wire_get_interaction` and answer all listed calls together: what they share, what differs, which matter most. It's already open beside the chat.
 - A named interaction (an `interactionId`, or a `/request?record=…` link): `wire_get_interaction`.
-- A period or tool with no card named ("what's been failing?"): one `wire_find_failures` call for the period meant (default: the last 7 days), and start from its `groups`: each has its `kind`, whose meaning is in `kinds`, and an `evidenceUrl`. Ask with `details: true` (and a tool or date) only when you need each call's facts.
+- A period or tool with no card named ("what's been failing?"): one `wire_find_failures` call for the period meant (with none given: the last 30 days for where failures usually come from, such as "where do most failures come from"; the last 7 days for what's failing now, such as "lately"), and start from its `groups`: each has its `kind`, whose meaning is in `kinds`, and an `evidenceUrl`. Ask with `details: true` (and a tool or date) only when you need each call's facts.
 - If WIRE can't say which card is meant, ask for its date and time and find it with `wire_find_failures`. Don't ask for a link, and don't guess between candidates.
 
 A card without problems belongs to `wire-interaction`.
 
 ## 2. State WIRE's facts first
 
-Read [wire-facts.md](references/wire-facts.md). `failureFacts` on the interaction already holds, per failure:
+Read the `wire-facts` reference (`wire_reference`). `failureFacts` on the interaction already holds, per failure:
 
 - how many of the request's calls completed;
 - the recorded reason: message (verbatim), code, HTTP status, MCP error;
@@ -42,7 +42,7 @@ Stop at WIRE's facts when they answer the question. Call more tools only to test
 - **A cluster in time:** `wire_find_failures` with a narrow `from`/`to`.
 - **The request's wording or argument values:** `wire_get_prompt_text`, only when the cause may be in what was asked. WIRE compares argument names, not values. Say why first; Copilot asks the user's permission.
 
-Use [failure-reasons.md](references/failure-reasons.md) for what each recorded reason usually means.
+Use the `failure-reasons` reference (`wire_reference`) for what each recorded reason usually means.
 
 ## 4. Answer
 
@@ -61,4 +61,4 @@ Present with `wire-visualize`: percentage first, then the count in parentheses. 
 
 **Hidden activity:** when a result carries `hidden`, its counts cover visible activity only. Say so, without saying how much or when, never describe a hidden interaction, and never suggest restoring it. `interaction_hidden` means the user hid that card: say only that it's hidden.
 
-**Every answer** follows the WIRE agent's rules and the result's own `reading`, `present`, `say` and `chart`; wording in [answer-patterns.md](../wire-visualize/references/answer-patterns.md).
+**Every answer** follows the WIRE agent's rules and the result's own `reading`, `present`, `say` and `chart`; wording in the `answer-patterns` reference (`wire_reference`). Call WIRE's tools without announcing them or narrating each step, then reply once with the whole answer.

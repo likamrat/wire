@@ -20,7 +20,7 @@ Definitions follow WIRE's own chart guide. Quote the unit with every number.
 - `measures.<id>.daily`: `{ date, complete, values }`, where `values` has the same entries per day.
 - `tokens` (with `usage`): the period's `total`, how many `interactions` had a token count (`withTokens`), `input` (`inputParts`: fresh, read from cache, written to cache) and `output`, and the `largest` interactions with time and link. An interaction's tokens are its whole model usage, not tokens Work IQ itself used. WIRE keeps no prices, so a cost question gets the token totals and that limit.
 - `usageBy`: `overall` has one entry per model, prompt author or tool with its `total`. Tool entries cover interactions of 30,000 tokens or more and overlap, so they never add up to the total; `context` estimates the tokens each tool's returned text added.
-- `promptSizes` (with `prompt-size`): the `largest` prompts (characters, author, tools, whether a call failed, time, link), and the median size `withFailedCall` and `withoutFailedCall`. A difference in size isn't a cause.
+- `promptSizes` (with `prompt-size`): the `largest` prompts (characters, author, tools, whether a call failed, time, link), the median size `withFailedCall` and `withoutFailedCall`, and `bySize`: how often prompts above and at or below the median size had a failed call. Whether bigger prompts failed more often comes from `bySize`, never from the medians alone, and it's a difference in this period, not a cause. An author WIRE didn't record stays "author not recorded".
 - `unreadChats`: present only when chats WIRE couldn't fully read can change these numbers. Give it as written, once, after the answer; say nothing about unread chats when it's absent.
 
 ## Split trends (`splitBy`)

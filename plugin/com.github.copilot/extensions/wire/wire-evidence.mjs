@@ -212,7 +212,7 @@ function tokensOf(population, members, origin, context) {
         ...(population.cacheReadShare != null && { inputFromCachePercent: tenths(population.cacheReadShare * 100) }),
         largest: [...metered].sort((a, b) => b.usage.total - a.usage.total).slice(0, 3)
             .map(scenario => ({ tokens: scenario.usage.total, ...cardTime({ context }, scenario, []), evidenceUrl: evidenceUrl(origin, scenario) })),
-        scope: "Each interaction's tokens are its whole model usage (every model request in the turn that called Work IQ), not tokens Work IQ itself used. WIRE keeps token counts, not prices or billing.",
+        scope: "Each interaction's tokens are its whole model usage (every model request in the turn that called Work IQ), not tokens Work IQ itself used.",
     };
 }
 function promptSizesOf(members, calls, origin, context) {
@@ -227,12 +227,16 @@ function promptSizesOf(members, calls, origin, context) {
     return {
         measured: sized.length, of: members.length, unit: "characters",
         largest: [...sized].sort((a, b) => b.promptSize.characters - a.promptSize.characters).slice(0, 5).map(scenario => ({
-            characters: scenario.promptSize.characters, author: { user: "you", agent: "an agent" }[own(scenario)[0]?.promptAuthor] ?? "not recorded",
+            characters: scenario.promptSize.characters, author: { user: "you", agent: "an agent" }[own(scenario)[0]?.promptAuthor] ?? "author not recorded",
             tools: [...new Set([...own(scenario), ...(scenario.toolCalls ?? [])].map(row => row.tool).filter(Boolean))], hadFailedCall: failed.has(scenario.scenarioId),
             ...cardTime({ context }, scenario, own(scenario)), evidenceUrl: evidenceUrl(origin, scenario) })),
         withFailedCall: side(sized.filter(scenario => failed.has(scenario.scenarioId))),
         withoutFailedCall: side(sized.filter(scenario => !failed.has(scenario.scenarioId))),
-        scope: "Size counts the original prompt's characters, including spaces and Markdown; attachments and text the host adds aren't included. A size difference alone doesn't show that size caused a failure.",
+        // Whether bigger prompts failed more often: the share with a failed call above and at or below the period's median size.
+        bySize: (() => { const cut = median(sized); const band = list => ({ interactions: list.length, withFailedCall: list.filter(scenario => failed.has(scenario.scenarioId)).length });
+            return { splitAtCharacters: cut, larger: band(sized.filter(scenario => scenario.promptSize.characters > cut)), smaller: band(sized.filter(scenario => scenario.promptSize.characters <= cut)) }; })(),
+        scope: "Size counts the original prompt's characters, including spaces and Markdown; attachments and text the host adds aren't included. bySize compares how often prompts above and at or below the median size had a failed call: "
+            + "it shows whether failures were more common among bigger prompts in this period, not that size caused them, and few interactions make it a weak signal.",
     };
 }
 const withUnread = (data, origin, rows, scope) => { const line = unreadChats(data, origin, rows, scope); return line ? { unreadChats: line } : {}; };
@@ -339,7 +343,16 @@ function kindsOf(groups, data, origin, full = 10) {
         return { ...group, ...(entry?.kind && { kind: entry.kind }), ...(id && { evidenceUrl: evidenceUrl(origin, cards.get(id)) }) };
     });
     // The largest groups in full (`full` of them); every other group in brief, so no group (or its kind) is ever dropped.
+    // Each in brief names its recorded error (shortened) and evidence link while they fit a small budget (all of them on a usual
+    // month), so the answer can list them instead of an unnamed "Other"; past that, a group keeps its tool, kind, count and dates.
+    const short = text => typeof text === "string" && text.length > 80 ? `${text.slice(0, 77).replace(/\s+\S*$/, "")}…` : text;
     const brief = named.slice(full).map(({ tool, operation, kind, count, when }) => ({ tool, ...(operation && { operation }), ...(kind && { kind }), count, ...(when && { when }) }));
+    let room = 1200;
+    named.slice(full).forEach(({ message, summary, codes, evidenceUrl: link }, index) => {
+        const more = { recorded: short(message ?? summary ?? (codes?.length ? `code ${codes.join(", ")}; no message recorded` : "no message recorded")), ...(link && { evidenceUrl: link }) };
+        const cost = JSON.stringify(more).length;
+        if (cost <= room) { Object.assign(brief[index], more); room -= cost; }
+    });
     return { groups: named.slice(0, full), ...(brief.length && { otherGroups: brief }), ...(Object.keys(meanings).length && { kinds: meanings }) };
 }
 
@@ -592,7 +605,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             };
             // Whatever the groups and the guidance around them leave of the budget, at least a little.
             // With details, fewer groups in full, so the calls have room.
-            const grouped = kindsOf(groupFailures(failed, context.timeZone), snapshot.data, snapshot.origin, details ? 5 : 10);
+            const grouped = kindsOf(groupFailures(failed, context.timeZone), snapshot.data, snapshot.origin, details ? 5 : 8);
             const room = Math.max(1024, RESULT_BUDGET - GUIDANCE_ROOM - 2 * JSON.stringify(grouped).length);
             let detail = null;
             if (details) for (let count = Math.min(Math.max(limit, 1), 100); count >= 1; count--) {

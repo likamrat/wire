@@ -11,6 +11,7 @@ import { createAgentHandoff } from "./wire-handoff.mjs";
 import { createHiddenCards } from "./wire-hidden.mjs";
 import { toolResult } from "./wire-guidance.mjs";
 import { createCompletionGuard } from "./wire-completion.mjs";
+import { readReference } from "./wire-reference.mjs";
 import { setupWindows, setupWsl } from "./wire-setup.mjs";
 
 const [declaration] = manifest.canvases;
@@ -84,6 +85,7 @@ const handlers = {
     wire_report_drafts: () => evidence.reportDrafts(),
     wire_edit_report_draft: input => evidence.editReportDraft(input),
     wire_get_prompt_text: input => evidence.promptText(input),
+    wire_reference: input => readReference(input),
 };
 
 function tool(definition) {

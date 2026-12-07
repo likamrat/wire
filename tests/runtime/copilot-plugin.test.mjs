@@ -708,6 +708,21 @@ test("every tool the plugin declares is registered with exactly the declared met
         for (const [key, property] of Object.entries(item.parameters.properties ?? {})) assert.ok(property.type || property.enum || property.anyOf, `${item.name}.${key} has a type`);
     }
 });
+test("skills point to their reference pages by name through wire_reference, which the WIRE agent can call", async () => {
+    const { listReferences, readReference } = await import("../../plugin/com.github.copilot/extensions/wire/wire-reference.mjs");
+    const known = await listReferences();
+    const agent = readFileSync(new URL("../../plugin/com.github.copilot/agents/wire.agent.md", import.meta.url), "utf8");
+    assert.match(agent, /"wire_reference"/, "the WIRE agent may call it");
+    const root = new URL("../../plugin/skills/", import.meta.url);
+    for (const name of (await readdir(root, { withFileTypes: true })).filter(entry => entry.isDirectory()).map(entry => entry.name)) {
+        const text = readFileSync(new URL(`${name}/SKILL.md`, root), "utf8");
+        assert.doesNotMatch(text, /\]\((?:\.\.\/[a-z-]+\/)?references\//, `${name} never sends the agent to a file it may not be able to read`);
+        for (const [, ref] of text.matchAll(/`([a-z0-9-]+)` reference \(`wire_reference`\)/g)) assert.ok(known.has(ref), `${name} names an existing reference: ${ref}`);
+    }
+    assert.match((await readReference({ name: "chart-format" })).text, /^# Inline chart format/);
+    await assert.rejects(readReference({ name: "../../etc/passwd" }), { code: "reference_not_found" });
+});
+
 test("every plugin skill loads: its frontmatter is plain YAML and its references exist", async () => {
     const root = new URL("../../plugin/skills/", import.meta.url);
     const names = (await readdir(root, { withFileTypes: true })).filter(entry => entry.isDirectory()).map(entry => entry.name);
@@ -837,10 +852,16 @@ test("WIRE agent token answers give the period's input and output, grouped total
         assert.equal(said.say.phrases.output, "9.5% (1,050 of 11,000 tokens) were output");
         assert.equal(said.say.phrases["gpt-x"], "81.8% (9,000 of 11,000 tokens)");
         assert.match(said.chart, /Bar Chart with horizontal bars.*"Tokens"/s);
-        assert.match(said.present, /not tokens Work IQ itself used.*no prices/s);
+        assert.match(said.present, /not tokens Work IQ itself used.*Mention prices only when the user asked about cost/s);
+        assert.doesNotMatch(JSON.stringify(result.tokens), /price/i, "a token result never volunteers a price line");
         const sizes = (await wire.evidence.trends({ days: 14, measures: ["prompt-size"] })).promptSizes;
         assert.deepEqual(sizes.largest.map(item => [item.characters, item.hadFailedCall]), [[4000, true], [300, false], [120, true]]);
         assert.deepEqual([sizes.withFailedCall, sizes.withoutFailedCall], [{ interactions: 2, medianCharacters: 2060 }, { interactions: 1, medianCharacters: 300 }]);
+        assert.deepEqual(sizes.bySize, { splitAtCharacters: 300, larger: { interactions: 1, withFailedCall: 1 }, smaller: { interactions: 2, withFailedCall: 1 } },
+            "whether bigger prompts failed more often is a rate for each size band, not two medians");
+        assert.match(sizes.scope, /not that size caused them, and few interactions make it a weak signal/);
+        const sized = guide("wire_trends", { days: 14, measures: ["prompt-size"] }, { period: { from: "2026-11-20", to: "2026-12-03", timeZone: "UTC" }, measures: {}, promptSizes: sizes });
+        assert.equal(sized.say.phrases["larger prompts"], "100% (1 of 1 larger prompt) had a failed call");
         await assert.rejects(wire.evidence.trends({ measures: ["usage"], usageBy: "price" }), { code: "invalid_measure" });
     } finally {
         await wire.close();

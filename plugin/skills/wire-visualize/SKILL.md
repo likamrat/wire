@@ -7,7 +7,7 @@ description: WIRE Visualize. How every WIRE answer with numbers is shown, always
 
 How every WIRE answer is presented, whichever skill found the numbers. It adds no WIRE reads of its own.
 
-Every WIRE answer has these parts, in this order (wording in [answer-patterns.md](references/answer-patterns.md)):
+Every WIRE answer has these parts, in this order (wording in the `answer-patterns` reference (`wire_reference`)):
 
 1. **How WIRE read the question:** the result's `reading`, in one line, when it has one.
 2. **Highlights:** 2–4 bullets with WIRE's numbers, the period and the time zone.
@@ -20,8 +20,8 @@ Every WIRE answer has these parts, in this order (wording in [answer-patterns.md
 Every answer built on WIRE's counts (activity, failures across a period, trends, comparisons) includes one chart. Bullets alone, a link or the WIRE canvas alone is not an answer. The only exceptions: the answer is a single number, the result is empty, or it's about one interaction or a search result.
 
 - **A result with `chartBlock` (or `shareBlock` for a share of the whole):** paste it as written; it already follows every rule below. Otherwise, **a result with `chart`:** draw that chart exactly as it says.
-- **No `chart`:** pick one from the shape of the data with [chart-recipes.md](references/chart-recipes.md).
-- **Where to draw it:** in your reply message, the one with the answer, before you end the turn. Never only in a completion summary (`task_complete` in autopilot): that summary is the answer's one-line takeaway and doesn't replace the reply. In a chat that draws fenced `chart` blocks (the GitHub Copilot app), write one block in exactly the format in [chart-format.md](references/chart-format.md): `data.values`, `semantic_types` and `chart_spec`. No other chart format (no Vega-Lite, no `type`/`series` objects). In a chat that can't (the Copilot CLI), write a Markdown table of the same rows, at most 8.
+- **No `chart`:** pick one from the shape of the data with the `chart-recipes` reference (`wire_reference`).
+- **Where to draw it:** in your reply message, the one with the answer, before you end the turn. Never only in a completion summary (`task_complete` in autopilot): that summary is the answer's one-line takeaway and doesn't replace the reply. In a chat that draws fenced `chart` blocks (the GitHub Copilot app), write one block in exactly the format in the `chart-format` reference (`wire_reference`): `data.values`, `semantic_types` and `chart_spec`. No other chart format (no Vega-Lite, no `type`/`series` objects). In a chat that can't (the Copilot CLI), write a Markdown table of the same rows, at most 8.
 - **Claim only what you drew:** "the chart above", "I included a chart" or "with a donut" only when that block is in your reply. Check before you finish; if it's missing, draw it.
 - **The WIRE canvas comes second.** Draw the chart in the chat first. Then, in the app, you may open the matching view beside the chat with `open_canvas` (canvasId `wire`, input `{ "view": "<wireView>" }`); in the CLI, give the `wireUrl`. Open it once per answer, never in a loop. The canvas is never "the chart".
 

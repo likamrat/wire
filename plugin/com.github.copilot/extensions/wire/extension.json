@@ -1182,6 +1182,26 @@
                     }
                 }
             }
+        },
+        {
+            "name": "wire_reference",
+            "title": "Read a WIRE skill reference",
+            "description": "Read one of the WIRE skills' reference pages by name (for example chart-format, measures, failure-reasons, wire-facts), when a WIRE skill points to it. Read-only.",
+            "parameters": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                    "name"
+                ],
+                "properties": {
+                    "name": {
+                        "type": "string",
+                        "pattern": "^[a-z0-9-]{1,60}$",
+                        "description": "The reference's name, as the skill gives it."
+                    }
+                }
+            },
+            "skipPermission": true
         }
     ]
 }
