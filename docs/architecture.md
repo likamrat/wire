@@ -1,12 +1,12 @@
 # Architecture
 
 WIRE reads recorded Work IQ activity from the **GitHub Copilot app** and the
-**GitHub Copilot CLI** on Windows and in WSL. It does not rerun those calls. Normal startup does not connect Microsoft 365 Chat
-or Cowork. The [README overview](../README.md#how-wire-fits) shows how that
-history reaches your WIRE instance and where the WIRE plugin fits.
+**GitHub Copilot CLI** on Windows and in WSL. It does not rerun those calls.
+Normal startup does not connect Microsoft 365 Chat or Cowork. The
+[README overview](../README.md#how-wire-fits) shows how that history reaches
+your WIRE instance and where the WIRE plugin fits.
 
-**Contents:** [Local runtime](#local-runtime) · [Evidence boundaries](#evidence-boundaries) ·
-[Diagram sources](#diagram-sources)
+**Contents:** [Local runtime](#local-runtime) · [Evidence boundaries](#evidence-boundaries)
 
 ## Local runtime
 
@@ -66,19 +66,3 @@ or a persistent bridge; see [source reading](collection.md#source-mapping-and-bo
 Source approval, withdrawal and uncertain operations follow
 [runtime access](runtime-access.md). For implementation entry points, use
 [the existing code map](development.md#find-the-owning-code).
-
-## Diagram sources
-
-Both diagrams come from one script, so they share panels, icons, arrows and
-one type scale. Edit `scripts/build-doc-diagrams.mjs`, not the SVGs, then run
-`node scripts/build-doc-diagrams.mjs` to regenerate the README overview
-([light](images/wire-architecture.svg), [dark](images/wire-architecture-dark.svg))
-and the local runtime, wide and narrow, in light and dark. Each SVG embeds
-Asta Sans with its license and the Lucide icons it uses. Any new document
-diagram should use the same script and style.
-
-GitHub's theme-specific links select light or dark artwork using the page's
-theme, including a manual override of the OS preference. The nested picture
-only chooses the wide or narrow layout. The README logo has separate generated
-files in `docs/images`; regenerate them with
-`node scripts/build-brand-lockups.mjs`. App and saved-report artwork stays separate.

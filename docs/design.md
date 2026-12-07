@@ -638,6 +638,10 @@ WIRE path lettering in the self-contained `wire-lockup` SVGs.
 Regenerate current lockups and compact icons with
 `node scripts/build-brand-lockups.mjs`.
 
+The README and Architecture diagrams come from
+`scripts/build-doc-diagrams.mjs`. Edit the script, not the SVGs, and run it to
+regenerate them.
+
 - The full and compact assets share symbol coordinates so the sidebar glide stays
   registered.
 - The favicon supports the system color scheme; the inline compact mark follows
