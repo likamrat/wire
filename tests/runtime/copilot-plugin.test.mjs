@@ -1105,7 +1105,7 @@ test("WIRE agent results stay well under the app's 20 KB read limit, with every 
         const detailed = guide("wire_find_failures", { days: 30, details: true }, await evidence.findFailures({ days: 30, details: true }));
         assert.ok(detailed.failures.length >= 1 && !("omitted" in detailed), "details lists the most recent calls, with no count of what the budget left out for the answer to report");
         assert.equal([...detailed.groups, ...(detailed.otherGroups ?? [])].reduce((sum, group) => sum + group.count, 0), 40, "every failure is still in a group");
-        assert.match(detailed.present, /never says which groups have more detail/);
+        assert.match(detailed.present, /never say which groups have more detail/);
         assert.ok(size(detailed) <= 14 * 1024, `details: ${size(detailed)} bytes is over the 14 KB budget`);
     } finally {
         await server.close();

@@ -104,7 +104,7 @@ function trendOf(result) {
 }
 
 const REPLY_FIRST = "Required, in autopilot too: your next message is the whole answer, starting with the block below as written, its links and recorded text included. "
-    + "The user sees only your messages, never this result, so never \"the links above\". In autopilot, then call task_complete with one sentence, the main finding: "
+    + "The user sees only your messages, never this result, so never \"the links above\". Send that message with no tool call in the same response; in autopilot, call task_complete on the next turn with one sentence, the main finding: "
     + "completion instructions may call the summary your only chance to tell the user, but for a WIRE answer the message is the answer.";
 const LEAD = ["reply", "answerBlock", "listBlock", "chartBlock", "shareBlock"];
 const leading = result => result && typeof result === "object" && !Array.isArray(result)
@@ -122,7 +122,7 @@ const SHOWN = "(in WIRE's answer above)";
 const COMPOSE = new Set(["wire_find_failures", "wire_get_interaction", "wire_search", "wire_collection_status", "wire_save_eval_cases"]);
 const COMPOSE_FIRST = "Required, in autopilot too: your next message is the whole answer, written by you from this result's parts as `answer` or `present` lists them, "
     + "with every link, time and recorded text exactly as given, and any chart block pasted as written. The user sees only your messages, never this result. "
-    + "In autopilot, then call task_complete with one sentence, the main finding.";
+    + "Send that message with no tool call in the same response; in autopilot, call task_complete on the next turn with one sentence, the main finding.";
 const IN_PARTS = "(in parts)";
 export function forAgent(tool, guided) {
     if (!COMPOSE.has(tool) || !guided || !(guided.answerBlock || guided.listBlock)) return guided;
@@ -192,7 +192,7 @@ const guides = {
         const weekLine = !week ? "" : ` This period had ${result.totals?.calls ?? 0} Work IQ tool call${result.totals?.calls === 1 ? "" : "s"}: the first line says how you read the user's words (for example "this week" as the calendar week so far), `
             + `then give WIRE's last 7 days (${range(week)}) as the other reading, from \`lastSevenDays\`: ${week.calls ? `${week.failedPhrase}${week.byTool.length ? `, most from ${week.byTool.map(item => `${item.tool} (${item.failed})`).join(", ")}` : ""}` : "no Work IQ tool calls either"}, with its prompt.`;
         return {
-            present: `${DIAGNOSIS}${result.failures ? " Give every failure group the same sections from its own fields; `failures` and `interactions` add per-call facts for some of them, and the answer never says which groups have more detail, how entries were chosen or ranked, or that details were left out." : ""} Give every failure group its date or date range (its \`when\`), and if the result has \`chats\`, say which chats were counted. ${result.otherGroups ? "The smaller groups in otherGroups go in one short list, each with its tool, when, recorded error and link; never an unnamed \"Other\"." : ""}${weekLine}`,
+            present: `${DIAGNOSIS}${result.failures ? " Give every group the same sections; never say which groups have more detail or how details were chosen." : ""} Give every failure group its date or date range (its \`when\`), and if the result has \`chats\`, say which chats were counted. ${result.otherGroups ? "The smaller groups in otherGroups go in one short list, each with its tool, when, recorded error and link; never an unnamed \"Other\"." : ""}${weekLine}`,
             reading: { interpretation: `Failed Work IQ tool calls, ${range(period)}, ${timeZoneName(period.timeZone)}${rolling(input, period)}.`, alternatives },
             suggestions: take([
                 weekPrompt,
