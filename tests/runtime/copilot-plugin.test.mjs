@@ -777,6 +777,17 @@ test("the completion check never refuses: a one-line or chartless reply's summar
     assert.equal(shared?.permissionDecision, undefined);
     assert.match(shared.modifiedArgs.summary, /- workiq-retrieve: 65% \(13 of 20\) of Work IQ tool calls\n- workiq-fetch: 20% \(4 of 20\) of Work IQ tool calls/, "each tool's share, percentage first");
     assert.doesNotMatch(shared.modifiedArgs.summary, /```chart/, "no chart block in a summary, where it would only show as code");
+    // Copilot handed the question to the WIRE agent: its message, chart and all, went back to Copilot, never drawn for the user.
+    // Copilot's closing summary gets that chart's figures, each a share of the title's whole, not just of the rows shown.
+    const handover = createCompletionGuard();
+    handover.userMessage({ content: "Where do most failures come from?" });
+    const top = '```chart\n{"data":{"values":[{"k":"workiq-ask · MCP error 1004","n":3},{"k":"workiq-fetch · HTTP 404","n":2}]},"field_display_names":{"k":"Tool · reason","n":"Failed Work IQ tool calls"},"chart_spec":{"chartType":"Bar Chart","title":"13.6% (3 of 22) of failures: workiq-ask · MCP error 1004"}}\n```';
+    handover.assistantMessage(`Reading this as failed calls…\n\n${top}`, { agentId: "wire-sub-agent" });
+    assert.equal(handover.preToolUse({ toolName: "task_complete", toolArgs: { summary: "No single cause stands out: Ask ~27%, Fetch ~45%." } })?.modifiedArgs?.summary,
+        "No single cause stands out: Ask ~27%, Fetch ~45%.\n\n**13.6% (3 of 22) of failures: workiq-ask · MCP error 1004**\n"
+        + "- workiq-ask · MCP error 1004: 13.6% (3 of 22) of failed Work IQ tool calls\n- workiq-fetch · HTTP 404: 9.1% (2 of 22) of failed Work IQ tool calls");
+    handover.assistantMessage(`Here it is:\n\n${top}`);
+    assert.equal(handover.preToolUse({ toolName: "task_complete", toolArgs: { summary: "Failures are spread out." } }), undefined, "a chart drawn in Copilot's own reply needs nothing more");
     // Optional charts (collection status, one request) never hold completion.
     const status = guide("wire_collection_status", {}, { status: { lastNewDataAt: "2026-12-06T17:20:34Z",
         lastCheck: { outcome: "partial", coverage: { eligible: 1011, readable: 993, unavailable: 18, limited: 89 } } } });

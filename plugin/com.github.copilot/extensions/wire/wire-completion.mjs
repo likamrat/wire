@@ -42,12 +42,15 @@ const title = block => { try { return JSON.parse(String(block).replace(/^```char
 const findingOf = block => {
     let spec;
     try { spec = JSON.parse(String(block).replace(/^```chart\n|\n```$/g, "")); } catch { return null; }
-    const rows = spec?.data?.values ?? [], unit = spec?.field_display_names?.n ?? "";
+    const rows = spec?.data?.values ?? [], name = spec?.field_display_names?.n ?? "", unit = /^[A-Z][a-z]/.test(name) && !/^(Work IQ|Copilot)\b/.test(name) ? name[0].toLowerCase() + name.slice(1) : name;
     if (!rows.length || !rows.every(row => typeof row.k === "string" && Number.isFinite(row.n))) return spec?.chart_spec?.title ?? null;
     const pct = (part, whole) => `${whole ? Math.round(part / whole * 1000) / 10 : 0}% (${part.toLocaleString("en-US")} of ${whole.toLocaleString("en-US")})`;
     const groups = new Map();
     for (const row of rows) { const g = groups.get(row.k) ?? { n: 0, ok: 0 }; g.n += row.n; if (row.result === "Succeeded") g.ok += row.n; groups.set(row.k, g); }
-    const total = [...groups.values()].reduce((sum, g) => sum + g.n, 0), split = rows.some(row => "result" in row);
+    // A chart can show only the largest groups; its title's "(n of total)" then gives the whole they're shares of.
+    const sum = [...groups.values()].reduce((all, g) => all + g.n, 0), split = rows.some(row => "result" in row);
+    const stated = Number((/\(\d[\d,]* of (\d[\d,]*)\)/.exec(spec.chart_spec?.title ?? "") ?? [])[1]?.replace(/,/g, ""));
+    const total = Number.isFinite(stated) && stated >= sum ? stated : sum;
     const lines = [...groups].map(([k, g]) => split ? `- ${k}: ${pct(g.ok, g.n)} succeeded` : `- ${k}: ${pct(g.n, total)}${unit ? ` of ${unit}` : ""}`);
     return [spec.chart_spec?.title && `**${spec.chart_spec.title}**`, ...lines].filter(Boolean).join("\n");
 };
@@ -92,7 +95,7 @@ export function followAgent(session, guard) {
 export function createCompletionGuard() {
     let asked = null, drawn = false, listed = false, looked = false, pending = false, replies = "", hint = { title: null, reading: null };
     const links = new Set();
-    let evals = null, counted = false, saved = null, askedUser = false, question = "", used = false, selected = false, live = false;
+    let evals = null, counted = false, saved = null, askedUser = false, question = "", used = false, selected = false, live = false, handed = [];
     // The chat's own agent, from the app's subagent.selected and subagent.deselected events. A sub-agent's events carry its
     // agentId and say nothing about who answers the user.
     const choose = event => {
@@ -117,10 +120,13 @@ export function createCompletionGuard() {
         userMessage(data) {
             if (data && !String(data.content ?? "").trim()) return;
             asked = null; drawn = listed = false; looked = pending = false; replies = ""; hint = { title: null, reading: null }; question = String(data?.content ?? "");
-            evals = saved = null; counted = askedUser = false;
+            evals = saved = null; counted = askedUser = false; handed = [];
         },
-        assistantMessage(content) {
+        // A sub-agent's message (agentId: WIRE handed a question by Copilot) goes back to Copilot: the user never sees it and the
+        // app never draws its chart, so it neither answers the question nor draws the chart.
+        assistantMessage(content, event = null) {
             if (typeof content !== "string" || !content.trim()) return;
+            if (event?.agentId) { handed = [...content.matchAll(/```chart\n[\s\S]*?\n```/g)].map(match => match[0]); return; }
             replies += "\n" + content;
             pending = false;
             if (DRAWN.test(content)) drawn = true;
@@ -193,7 +199,10 @@ export function createCompletionGuard() {
             const whole = filled(asked ?? {}), brief = needs.length && whole && replies.trim().length < whole.length * 0.4;
             // A chart never draws in the completion summary (the app draws charts only in a reply message), so a reply that skipped
             // a required chart gets the chart's finding as text: its title and each row, percentage first.
-            const chart = noChart ? [findingOf(asked.block), asked.share && findingOf(asked.share)].filter(text => text && !summary.includes(text)).join("\n\n") || null : null;
+            // A chart the WIRE agent drew when Copilot handed it the question stayed in its message to Copilot, so it reaches the user
+            // the same way, unless the reply drew a chart of its own.
+            const blocks = noChart ? [asked.block, asked.share] : drawn ? [] : handed;
+            const chart = blocks.map(block => block && findingOf(block)).filter(text => text && !summary.includes(text)).join("\n\n") || null;
             const extra = [needs.length && (brief ? whole : carrying(whole, needs)), chart,
                 fixes.length && fixes.map(url => `- Evidence link: [Open in WIRE](${url})`).join("\n"), ...evalParts].filter(Boolean);
             if (!extra.length && !pointer) return undefined;
