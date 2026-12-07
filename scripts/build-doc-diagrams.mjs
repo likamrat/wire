@@ -1,4 +1,4 @@
-// Builds the README overview and the architecture runtime diagrams in one style: the Work IQ keynote look,
+// Builds the README overview, architecture and user-journey diagrams in one style: the Work IQ keynote look,
 // without textures, with one type scale.
 // Usage: node scripts/build-doc-diagrams.mjs [--out=<dir>]
 import { readFile, writeFile, mkdir } from "node:fs/promises";
@@ -325,6 +325,74 @@ function runtime(theme, narrow) {
     return shell(id, W, H, "WIRE local runtime", runtimeDesc, k, body);
 }
 
+const journeyDesc = "A person refreshes activity in the browser. The local server reads each approved Copilot history source and updates evidence and collection state in the WIRE store as needed. Separately, the person opens Analyze, Search or a report; the browser asks the server for a view, the server reads retained evidence, and the browser presents the result. Preparing a report and saving it are separate actions.";
+
+function journey(theme, narrow) {
+    const id = `wire-journey${narrow ? "-narrow" : ""}-${theme}`, k = kit(theme, id), { c } = k;
+    const W = narrow ? 460 : 982, H = narrow ? 780 : 714;
+    const body = [k.background(W, H)];
+    if (narrow) {
+        const phases = [
+            { title: "1. Refresh approved history", y: 60, rows: [
+                ["Person → browser", "Choose Refresh"],
+                ["Browser → local server", "Start collection"],
+                ["Server reads Copilot history", "From each approved source"],
+                ["Server → WIRE store", "Update evidence and cursors"],
+            ] },
+            { title: "2. Read a view", y: 490, rows: [
+                ["Person → browser", "Open Analyze, Search or a report"],
+                ["Server reads WIRE store", "Retained evidence and status"],
+                ["Browser → person", "Show the resulting view or report"],
+            ] },
+        ];
+        for (const phase of phases) {
+            body.push(k.text(24, phase.y - 20, phase.title.toUpperCase(), "caps", { color: c.muted }));
+            phase.rows.forEach(([name, detail], i) => {
+                const y = phase.y + i * 100;
+                body.push(k.row(24, y, W - 48, 64),
+                    k.text(44, y + 26, name, "name"),
+                    k.text(44, y + 49, detail, "body", { color: c.muted }));
+                if (i < phase.rows.length - 1) body.push(k.arrow([[W / 2, y + 68], [W / 2, y + 94]]));
+            });
+        }
+    } else {
+        const actors = [
+            [96, "Person"], [293, "Browser"], [490, "Node server"],
+            [687, "Copilot history"], [884, "WIRE store"],
+        ];
+        for (const [x, label] of actors) {
+            body.push(`<line x1="${x}" y1="84" x2="${x}" y2="672" stroke="${c.rule}" stroke-width="1.5" stroke-dasharray="5 6"/>`,
+                k.row(x - 86, 24, 172, 60), k.text(x, 61, label, "name", { anchor: "middle" }));
+        }
+        body.push(k.text(24, 118, "1. REFRESH APPROVED HISTORY", "caps", { color: c.muted }),
+            k.text(24, 385, "2. READ A VIEW", "caps", { color: c.muted }));
+        const messages = [
+            [0, 1, 156, "Refresh activity"],
+            [1, 2, 199, "Start collection"],
+            [2, 3, 242, "Read approved sources"],
+            [3, 2, 285, "Recorded calls + results", true],
+            [2, 4, 328, "Update evidence + cursors"],
+            [0, 1, 423, "Analyze, Search, or report"],
+            [1, 2, 466, "Request a view"],
+            [2, 4, 509, "Read retained evidence"],
+            [4, 2, 552, "Evidence + status", true],
+            [2, 1, 595, "View or report preview", true],
+            [1, 0, 638, "Inspect results", true],
+        ];
+        for (const [from, to, y, label, reply] of messages) {
+            const x1 = actors[from][0], x2 = actors[to][0], center = (x1 + x2) / 2;
+            const width = measure(label, "item") + 16;
+            const arrow = reply
+                ? `<line x1="${x1}" y1="${y}" x2="${x2}" y2="${y}" stroke="${c.arrow}" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#${id}-head)"/>`
+                : k.arrow([[x1, y], [x2, y]]);
+            body.push(arrow, `<rect x="${center - width / 2}" y="${y - 28}" width="${width}" height="20" rx="4" fill="${c.panel}"/>`,
+                k.text(center, y - 12, label, "item", { anchor: "middle" }));
+        }
+        body.push(k.text(24, 696, "Dashed arrows return data.", "body", { color: c.muted }));
+    }
+    return shell(id, W, H, "From a user action back to the user", journeyDesc, k, body);
+}
+
 // The plugin's parts as the plugin guide names them. Refresh these labels when the plugin changes.
 const PLUGIN = {
     chat: ["message-square", "Your chat", ["Copilot app or CLI"]],
@@ -416,6 +484,8 @@ const render = () => ["light", "dark"].flatMap(theme => {
         [`wire-architecture${suffix}.svg`, overview(theme)],
         [`wire-runtime${suffix}.svg`, runtime(theme, false)],
         [`wire-runtime-narrow${suffix}.svg`, runtime(theme, true)],
+        [`wire-journey${suffix}.svg`, journey(theme, false)],
+        [`wire-journey-narrow${suffix}.svg`, journey(theme, true)],
         [`wire-plugin${suffix}.svg`, plugin(theme, false)],
         [`wire-plugin-narrow${suffix}.svg`, plugin(theme, true)],
     ];
