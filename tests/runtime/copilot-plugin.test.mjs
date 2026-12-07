@@ -184,7 +184,7 @@ const FACTS = { version: 1, unit: "Work IQ tool calls", retainedFrom: "2026-09-0
 
 // A WIRE stand-in that records what the plugin asked for.
 const cardRef = id => `card-${id.replace(/\D/g, "").padStart(32, "0")}`;
-async function fakeWire({ conflicts = 0, timeZone = "UTC", hidden = () => ({ refs: new Set(), unknown: false }), sessions = null, trends = null, extra = {}, historyNote } = {}) {
+async function fakeWire({ conflicts = 0, timeZone = "UTC", hidden = () => ({ refs: new Set(), unknown: false }), sessions = null, trends = null, extra = {}, historyNote, responseModels, rejectModels = false } = {}) {
     const seen = [];
     const a = failedCall("s-1", "c-1", "2026-12-02T10:00:00Z", "No permission to access it.");
     const b = failedCall("s-2", "c-2", "2026-12-03T10:00:00Z", "No permission to access it.");
@@ -202,6 +202,8 @@ async function fakeWire({ conflicts = 0, timeZone = "UTC", hidden = () => ({ ref
         if (req.url === "/api/session") return res.end(JSON.stringify({ capability: CAPABILITY }));
         if (req.url === "/api/session/release") return res.end("{}");
         if (conflicts-- > 0) { res.statusCode = 409; return res.end(JSON.stringify({ error: "The report draft source changed." })); }
+        // An older WIRE refuses a model filter.
+        if (rejectModels && body && JSON.parse(body).filters?.models) { res.statusCode = 400; return res.end(JSON.stringify({ error: "Invalid analytics filters. Choose a supported layer/grouping and bounded filter values." })); }
         if (trends && req.url === "/api/trends") return res.end(JSON.stringify(trends));
         res.end(JSON.stringify({
             revision: 7,
@@ -209,7 +211,7 @@ async function fakeWire({ conflicts = 0, timeZone = "UTC", hidden = () => ({ ref
             ...(sessions && { sessions }),
             scenarios: [scenario("s-1", a.call), scenario("s-2", b.call), scenario("s-3", { toolCallId: "c-3" })],
             analytics: { unit: "Work IQ tool calls", totals: { total: 3, success: 1, failure: 2, unknown: 0, successRate: { percent: 33.333 } },
-                ...(historyNote !== undefined && { historyNote }), calls: [a.row, b.row, ok], serviceReadings: { Copilot: { category: "Copilot", label: "Asked Copilot", description: "Calls that asked Copilot a question." } },
+                ...(historyNote !== undefined && { historyNote }), ...(responseModels && { responseModels }), calls: [a.row, b.row, ok], serviceReadings: { Copilot: { category: "Copilot", label: "Asked Copilot", description: "Calls that asked Copilot a question." } },
                 outcomeReadings: { success: { label: "Succeeded" }, failure: { label: "Failed" } } },
         }));
     });
@@ -308,6 +310,28 @@ test("WIRE's own history note replaces the plugin's unread-chats count when WIRE
         assert.match((await hidden.evidence.query({ days: 7 })).unreadChats, /^2 of the 2 chats behind these numbers weren't fully read/);
     } finally {
         await hidden.close();
+    }
+});
+
+test("how each response model's Work IQ calls went comes from WIRE's own per-model counts", async () => {
+    const counts = (id, count, success, p50) => ({ id, label: id, count, success, failure: count - success, unknown: 0, partial: 0, successRate: { percent: success / count * 100 }, duration: { p50Ms: p50, p95Ms: p50 * 4 }, interactions: 2 });
+    const wire = await fakeWire({ responseModels: { unit: "workiq-tool-call", attribution: "A Work IQ tool call counts under the model that answered its interaction.",
+        models: [counts("gpt-6.1-sol", 99, 88, 2000), counts("claude-opus-5.5", 1, 1, 1500)], severalModels: { count: 3, success: 2, failure: 1, successRate: { percent: 66.67 } }, notRecorded: { count: 0 } } });
+    const older = await fakeWire();
+    try {
+        const result = await wire.evidence.query({ days: 7, groupBy: "model" });
+        assert.deepEqual(result.groups.map(group => [group.label, group.calls, group.succeeded, group.successPercent]),
+            [["gpt-6.1-sol", 99, 88, 88.9], ["claude-opus-5.5", 1, 1, 100], ["Several models", 3, 2, 66.7]], "each model with its counts; Several models last; an empty bucket left out");
+        assert.equal(result.attribution, "A Work IQ tool call counts under the model that answered its interaction.");
+        const { guide } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+        const said = guide("wire_query", { days: 7, groupBy: "model" }, result);
+        assert.equal(said.say.phrases["claude-opus-5.5"], "100% (1 of 1 Work IQ tool call) succeeded", "a small sample keeps its counts");
+        assert.match(said.present, /attribution.*not why, and not answer quality/s);
+        assert.match(said.chartBlock, /"title":"gpt-6.1-sol: 88.9% \(88 of 99\) of its Work IQ tool calls succeeded"/);
+        await assert.rejects(older.evidence.query({ days: 7, groupBy: "model" }), { code: "compare_unsupported_dimension" }, "a WIRE without per-model counts gives the model rejection");
+    } finally {
+        await wire.close();
+        await older.close();
     }
 });
 
@@ -430,7 +454,12 @@ test("WIRE compares any two scopes, each counted by WIRE with its own filters", 
         assert.equal(result.a.totals.failed, 2, "WIRE's own totals");
         assert.equal(result.difference.successPoints, 0);
         assert.equal(result.a.wireView, "/analyze?from=2026-12-01&to=2026-12-03&tool=workiq-fetch");
-        await assert.rejects(wire.evidence.compareScopes({ a: { filters: { models: ["x"] } }, b: {} }), { code: "compare_unsupported_dimension" });
+        const older = await fakeWire({ rejectModels: true });
+        try {
+            await assert.rejects(older.evidence.compareScopes({ a: { filters: { models: ["x"] } }, b: {} }), { code: "compare_unsupported_dimension" }, "an older WIRE's 400 is the model rejection");
+        } finally {
+            await older.close();
+        }
     } finally {
         await wire.close();
     }

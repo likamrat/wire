@@ -14,7 +14,7 @@ Anything against anything the user asks for, counted by WIRE. One comparison cal
 | Two periods, same scope | `wire_compare_periods` | `baseline` and `later` dates, shared `filters`. WIRE's own Compare page, with change details. |
 | Two tools, services, operations, sources, surfaces, chat states, outcomes or prompt authors, in one period or two | `wire_compare` | `a` and `b`, each with its own period and `filters` and a short `label` |
 | One call against the same operation elsewhere | `wire_compare_call` | the call's `interactionId` and `toolCallId` |
-| Two response models | `wire_compare` with `filters.models` | WIRE answers with a rejection: WIRE has no model filter, so it can't count outcomes per model. Say so and offer its alternatives as prompts. Stop there: never estimate per-model numbers from days, periods or filters where one model dominated. |
+| How the models did, or two response models | `wire_query` with `groupBy: "model"` for every model; `wire_compare` with `filters.models` for two named ones | WIRE counts each model's Work IQ tool calls by its attribution rule; state the rule, then rates with counts. If WIRE answers with a rejection (it doesn't count per model), say so and offer its alternatives. Never estimate per-model numbers from days, periods or filters where one model dominated. |
 
 Examples of `wire_compare` sides:
 

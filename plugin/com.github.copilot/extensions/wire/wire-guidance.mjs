@@ -38,6 +38,9 @@ const TOKENS = "Required: give token figures from `tokens` and prompt sizes from
     + "Give the median size per author from say.phrases. Whether bigger prompts fail more often comes from promptSizes.bySize, in its say.phrases, with its own caution: never a yes or no from medians alone, and never a cause; a caution about few interactions names how many. "
     + "Mention prices only when the user asked about cost; then the reply's first line says WIRE keeps token counts, not prices, so it can't give a cost, before any figure or chart, and the token totals follow. "
     + "Copy every link exactly as the result gives it, character for character.";
+const MODEL_RESULTS = "Required: open with WIRE's attribution in one plain line (the result's `attribution`: a call counts under the model that answered its interaction, or its turn when the interaction used several; otherwise Several models). "
+    + "Then each model's success rate from say.phrases, percentage first with counts, and its typical time when given; a model with few calls keeps its counts, never called reliable or unreliable. "
+    + "Keep Several models and Model not recorded as their own rows. Say this shows how calls went under each model, not why, and not answer quality.";
 const COMPARISON = "Required: give each side's success rate and the change in percentage points (say.phrases.change) in the bullets and the chart title. Give the counts; don't call a sample small, unstable or unreliable unless the user asks. "
     + "Say what differs between the sides, not why: WIRE doesn't measure causes, so never attribute the gap to tools, prompts, authors or anything else; "
     + "say plainly that the comparison shows the difference but not its cause. End with the result's suggestions as prompts the user can paste.";
@@ -131,7 +134,8 @@ const guides = {
         const failing = groups.filter(group => group.failed > 0).sort((a, b) => b.failed - a.failed)[0];
         const top = groups[0];
         return {
-            reading: { interpretation: `${result.countUnit ?? "Work IQ tool calls"}, ${range(period)}, ${timeZoneName(period.timeZone)}${rolling(input, period)}. A completed call isn't necessarily a correct answer.`,
+            ...(result.groupBy === "model" && { present: MODEL_RESULTS }),
+            reading: { interpretation: `${result.countUnit ?? "Work IQ tool calls"}${result.groupBy === "model" ? " by the response model that answered them" : ""}, ${range(period)}, ${timeZoneName(period.timeZone)}${rolling(input, period)}. A completed call isn't necessarily a correct answer.`,
                 alternatives: [calendarWeek(input, period, week => `Which Work IQ tools did I use most ${when(week.from, week.to)}?`)].filter(Boolean) },
             suggestions: take([
                 failing && (result.groupBy ?? "tool") === "tool" && `What failed in ${failing.label} ${when(period.from, period.to)}?`,
@@ -388,7 +392,7 @@ const charts = {
         if (groups.length > 1) {
             const exclusive = (result.groupBy ?? "tool") === "tool";
             const other = result.visibleOnly ? null : result.otherGroup;
-            const category = { tool: "Tool", workload: "Service", endpoint: "Operation", service: "Service category" }[result.groupBy ?? "tool"] ?? "Group";
+            const category = { tool: "Tool", workload: "Service", endpoint: "Operation", service: "Service category", model: "Response model" }[result.groupBy ?? "tool"] ?? "Group";
             return `${REQUIRED} Stacked Bar Chart: category axis = each group's label; value axis = Work IQ tool calls from zero; ${RESULT_COLORS}. ${ordered(groups, group => group.calls, category)}${readable(result, { category, measure: "Work IQ tool calls" })}`
                 + (exclusive ? `If the user asked for each one's share of the whole, use a donut instead (Pie Chart, size = calls, color = label, innerRadius set) with exactly these slices, largest first and Other last: ${donutSlices(groups, other, calls)}. Name Other's tools in the subtitle or bullets. `
                     : "If the user asked for each one's share of the whole, keep bars: these groups can overlap, so they aren't parts of one whole. ")
@@ -509,10 +513,11 @@ const chartBlocks = {
         if (groups.length < 2 || !total) return null;
         const order = [...groups].sort((p, q) => (p.label === "Other") - (q.label === "Other") || q.calls - p.calls).map(group => group.label);
         const leader = groups.find(group => group.label === order[0]);
-        const category = { tool: "Tool", workload: "Service", endpoint: "Operation", service: "Service category" }[result.groupBy ?? "tool"] ?? "Group";
+        const category = { tool: "Tool", workload: "Service", endpoint: "Operation", service: "Service category", model: "Response model" }[result.groupBy ?? "tool"] ?? "Group";
         return block({ rows: groups.flatMap(group => outcomeRows(group.label, group)), category, measure: "Work IQ tool calls", order,
             horizontal: order.some(label => String(label).length > 12),
-            title: `${leader.label} led: ${pct(leader.calls, total)}% (${leader.calls} of ${total}) of Work IQ tool calls`,
+            title: result.groupBy === "model" ? `${leader.label}: ${leader.successPercent ?? pct(leader.succeeded, leader.calls)}% (${leader.succeeded} of ${leader.calls}) of its Work IQ tool calls succeeded`
+                : `${leader.label} led: ${pct(leader.calls, total)}% (${leader.calls} of ${total}) of Work IQ tool calls`,
             subtitle: `Work IQ tool calls by ${category.toLowerCase()}, ${range(result.period)}, ${timeZoneName(result.period.timeZone)}` });
     },
     wire_find_failures(input, result) {

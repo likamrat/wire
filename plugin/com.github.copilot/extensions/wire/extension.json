@@ -225,8 +225,10 @@
                             "endpoint",
                             "tool",
                             "workload",
-                            "service"
-                        ]
+                            "service",
+                            "model"
+                        ],
+                        "description": "How to break the calls down. \"model\": how each response model's Work IQ tool calls went, by WIRE's attribution rule (an older WIRE answers with a rejection and what it can show instead)."
                     },
                     "bucket": {
                         "enum": [
@@ -860,7 +862,7 @@
                                             "type": "string",
                                             "maxLength": 200
                                         },
-                                        "description": "Response models. WIRE can't filter by model; asking returns a rejection with what WIRE can do instead."
+                                        "description": "Response model IDs as WIRE records them. An older WIRE can't filter by model and answers with a rejection and what it can do instead."
                                     }
                                 }
                             }
@@ -1038,7 +1040,7 @@
                                             "type": "string",
                                             "maxLength": 200
                                         },
-                                        "description": "Response models. WIRE can't filter by model; asking returns a rejection with what WIRE can do instead."
+                                        "description": "Response model IDs as WIRE records them. An older WIRE can't filter by model and answers with a rejection and what it can do instead."
                                     }
                                 }
                             }

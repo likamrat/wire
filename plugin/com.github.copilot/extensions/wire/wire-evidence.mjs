@@ -572,6 +572,44 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             await post(wire.origin, "/api/session/release", {}, capability).catch(() => {});
         }
     }
+    const NO_MODELS = () => new WireToolError("compare_unsupported_dimension", "This WIRE doesn't count Work IQ results per model yet.");
+    // How each response model's Work IQ tool calls went, counted by WIRE (responseModels). A WIRE that doesn't count results
+    // per model answers with the model rejection, so the agent falls back to usage by model.
+    async function byModel({ days, from, to, filters = {} }) {
+        const { from: _from, to: _to, ...rest } = filters;
+        const period = periodFilters({ days, from: from ?? _from, to: to ?? _to }, { now: now(), timeZone: timeContext().timeZone });
+        const merged = { ...rest, ...period };
+        return withSession(async session => {
+            const snapshot = await snapshotOf(session, { filters: merged });
+            const analytics = snapshot.analytics ?? {}, counted = analytics.responseModels;
+            if (!counted?.models) throw NO_MODELS();
+            const hidden = hiddenIds(snapshot), hiding = anyHidden();
+            const named = { "several-models": "Several models", "not-recorded": "Model not recorded", "not-verified": "Model not recorded" };
+            // While cards are hidden, WIRE's per-model counts could include them, so each model is counted over visible calls.
+            const groups = hiding
+                ? [...(analytics.calls ?? []).filter(row => !hidden.has(row.scenarioId)).reduce((all, row) => {
+                    const label = row.responseModel ?? named[row.responseModelBasis] ?? "Model not recorded";
+                    return all.set(label, [...(all.get(label) ?? []), row]);
+                }, new Map())].map(([label, list]) => ({ label, ...visibleTotals(list) }))
+                : [...counted.models.map(model => ({ ...model, label: model.label ?? model.id })),
+                    ...[["Several models", counted.severalModels], ["Model not recorded", counted.notRecorded]].filter(([, value]) => value?.count).map(([label, value]) => ({ ...value, label }))]
+                    .map(model => ({ label: model.label, ...(model.id && { model: model.id }), calls: model.count, succeeded: model.success, failed: model.failure,
+                        ...(model.unknown && { noResultRecorded: model.unknown }), ...(model.partial && { partial: model.partial }),
+                        successPercent: model.successRate?.percent == null ? null : Math.round(model.successRate.percent * 10) / 10, interactions: model.interactions,
+                        ...(Number.isFinite(model.duration?.p50Ms) && { durations: { typical: readableDuration(model.duration.p50Ms), slowest5Percent: readableDuration(model.duration.p95Ms) } }) }));
+            const rows = (analytics.calls ?? []).filter(row => !hidden.has(row.scenarioId));
+            return {
+                measure: "Work IQ tool calls by response model", countUnit: "Work IQ tool calls", layer: "tool", groupBy: "model",
+                period: { ...period, timeZone: session.context.timeZone }, filters: merged,
+                ...(hiding ? { visibleOnly: { basis: "visible activity only", totals: visibleTotals(rows) } } : { totals: totals(analytics.totals) }),
+                groups: groups.sort((a, b) => (["Several models", "Model not recorded"].includes(a.label)) - (["Several models", "Model not recorded"].includes(b.label)) || b.calls - a.calls),
+                attribution: counted.attribution ?? null,
+                ...withUnread(snapshot, session.origin, rows, { ranges: [period], timeZone: session.context.timeZone, hiding }),
+                ...withheld(hiding),
+                wireView: views.analyze(merged), wireUrl: `${session.origin}${views.analyze(merged)}`,
+            };
+        }).catch(error => { throw error?.status === 400 ? NO_MODELS() : error; });
+    }
     function snapshotOf(session, options) {
         const { filters = {}, ...rest } = options;
         return session.call("/api/snapshot", { timeContext: session.context, ...rest, filters: { scope: "history", ...filters } },
@@ -744,6 +782,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
 
         // Analyze: any combination of WIRE's own filters, layer, grouping and time buckets.
         async query({ days, from, to, filters = {}, layer, groupBy, bucket, limit } = {}) {
+            if (groupBy === "model") return byModel({ days, from, to, filters });
             const { from: _from, to: _to, ...rest } = filters;
             const period = periodFilters({ days, from: from ?? _from, to: to ?? _to }, { now: now(), timeZone: timeContext().timeZone });
             const merged = { ...rest, ...period };
@@ -913,9 +952,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         // side, and the plugin lines them up. Period-only comparisons stay with WIRE's own Compare (comparePeriods).
         async compareScopes({ a, b, groupBy = "tool" } = {}) {
             if (!a || !b) throw new WireToolError("invalid_selection", "Give both sides, a and b.");
-            if ([a, b].some(side => side.filters?.models)) {
-                throw new WireToolError("compare_unsupported_dimension", "WIRE has no model filter, so it can't count two models side by side.");
-            }
+            const modelFilter = [a, b].some(side => side.filters?.models);
             if (!["tool", "workload", "endpoint"].includes(groupBy)) throw new WireToolError("invalid_selection", "Group by tool, workload or endpoint.");
             const context = timeContext();
             const hiding = anyHidden();
@@ -948,7 +985,10 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                         wireView: views.analyze(filters), wireUrl: `${session.origin}${views.analyze(filters)}`,
                     };
                 };
-                const sideA = await side(a), sideB = await side(b);
+                // A WIRE without the model filter answers 400; that's the model rejection, with what WIRE can do instead.
+                const read = input => side(input).catch(error => { throw modelFilter && error?.status === 400
+                    ? new WireToolError("compare_unsupported_dimension", "This WIRE can't count two models side by side yet.") : error; });
+                const sideA = await read(a), sideB = await read(b);
                 const delta = (x, y) => x == null || y == null ? null : Math.round((y - x) * 10) / 10;
                 return {
                     countUnit: "Work IQ tool calls", groupBy, a: sideA, b: sideB,

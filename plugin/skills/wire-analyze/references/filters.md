@@ -10,6 +10,7 @@ All filters combine with AND; values inside one filter combine with OR.
 | a Work IQ tool | `tools` | for example `workiq-fetch`, `workiq-retrieve`, `workiq-ask`, `workiq-get_schema`, `workiq-search_paths` |
 | Mail, Calendar, Files, Teams… | `workloads` | Mail, Calendar, Files, Teams, People, Tasks, Notes, Directory, Search, Discovery, Multiple workloads, Platform metadata, Copilot (calls that asked Copilot), Unknown. Results name each with WIRE's `label` (and `description`, `nextStep`); filter by these IDs |
 | an API path | `endpoints` | the path as WIRE shows it, for example `/me/messages` |
+| how each model did, by response model | `groupBy: "model"` (not a filter) | WIRE's per-model counts; an older WIRE answers with a rejection |
 | failed, succeeded, no result | `outcomes` | `success`, `failure`, `unknown`, `partial`, `other`, `transport` |
 | my prompts vs agent prompts | `promptAuthors` | `user`, `agent` |
 | a project or chat | `projectIds`, `sourceSessionIds` | IDs from earlier results; `null` = no project |
