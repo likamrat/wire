@@ -9,7 +9,7 @@ import { serviceCategories, createServiceCategories } from "../../lib/service-ca
 import { classifyWorkload } from "../../lib/graph-history.mjs";
 import { executeAction } from "../../lib/server.mjs";
 import { loadBoardState, replaceEvidence } from "../../lib/store.mjs";
-import { privateFixture } from "../support/helpers.mjs";
+import { privateFixture, fixture } from "../support/helpers.mjs";
 import { serviceEvidenceFixture } from "./service-evidence-fixtures.mjs";
 import { normalizeEndpoint } from "../../lib/analytics.mjs";
 import { routeShape } from "../../lib/graph.mjs";
@@ -444,4 +444,25 @@ test("snapshot and analytics carry the view-scoped history note Trends shows, ig
     const [snapshot, analytics] = await read2();
     assert.equal(snapshot.text, "1 of the 1 chat behind these numbers wasn’t fully read, so these counts may be low.");
     assert.deepEqual(analytics, snapshot);
+});
+
+test("period comparisons note each period's own chat gaps, and every chat entry says whether its gap can change counts", async t => {
+    const { fixture: periodFixture } = { fixture: (await import("../comparison/period-comparison-fixture.mjs")).periodFixture };
+    const { buildPeriodComparison } = await import("../../lib/period-comparison.mjs");
+    const { state, input } = periodFixture();
+    const chats = state.evidence.map(record => record.sourceSessionId);
+    state.importCoverage = { ...state.importCoverage, roster: [
+        { sessionId: chats[0], eligible: true, scanned: true, cursor: { oversizedLines: 1 } },
+        { sessionId: chats[2], eligible: true, scanned: true, diagnostics: { contextEvictions: 4 } }] };
+    const compared = buildPeriodComparison(state, input);
+    assert.match(compared.periods.baseline.historyNote.text, /^1 of the \d+ chats? behind these numbers wasn’t fully read/);
+    assert.equal(compared.periods.later.historyNote, null, "a link-only gap in the later period can't change its counts");
+    const narrowed = buildPeriodComparison(state, { ...input, scenarioIds: input.scenarioIds.filter(id => id !== state.evidence[0].scenarioId) });
+    assert.equal(narrowed.periods.baseline.historyNote, null, "a chat left out of the selection isn't counted");
+    const { context } = await privateFixture(t, [{ ...fixture("gap-a"), sourceSessionId: "chat-a" }, { ...fixture("gap-b"), sourceSessionId: "chat-b" }]);
+    await replaceEvidence(context, records => ({ records, importCoverage: { counts: { includedSessions: 2, includedProjects: 1 }, roster: [
+        { sessionId: "chat-a", eligible: true, scanned: true, cursor: { oversizedLines: 1 } },
+        { sessionId: "chat-b", eligible: true, scanned: true, diagnostics: { contextEvictions: 4 } }] } }));
+    const sessions = (await executeAction(context, null, null, "get_snapshot", {})).sessions;
+    assert.deepEqual(Object.fromEntries(sessions.map(chat => [chat.sessionId, chat.readGap])), { "chat-a": "partial", "chat-b": null });
 });
