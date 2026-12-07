@@ -335,6 +335,18 @@ test("how each response model's Work IQ calls went comes from WIRE's own per-mod
     }
 });
 
+test("daily problem counts keep days with interactions but no problems, so halves add up to the period", async () => {
+    const day = (date, count, eligible) => ({ date, complete: true, values: { problems: [{ id: "problems", label: "Problems", count, eligible, calls: count }] } });
+    const wire = await fakeWire({ trends: { revision: 7, totals: { calls: 9, interactions: 9, values: { problems: [{ id: "problems", label: "Problems", count: 2, eligible: 9 }] } },
+        days: [day("2026-11-21", 2, 3), day("2026-11-22", 0, 6)], members: [] } });
+    try {
+        const result = await wire.evidence.trends({ days: 14, measures: ["problems"] });
+        assert.deepEqual(result.measures.problems.daily.map(entry => [entry.date, entry.values[0]?.eligible]), [["2026-11-21", 3], ["2026-11-22", 6]]);
+    } finally {
+        await wire.close();
+    }
+});
+
 test("WIRE agent call times read on WIRE's clock, as the card shows them", async () => {
     const wire = await fakeWire({ timeZone: "America/Los_Angeles" });
     try {
@@ -714,6 +726,10 @@ test("the completion check keeps the answer whole without visible refusals, and 
     assert.equal(complete("WIRE can't give a dollar cost; November used 215,074,863 tokens.")?.modifiedArgs?.summary,
         `WIRE can't give a dollar cost; November used 215,074,863 tokens.\n\n- Evidence link: [Open in WIRE](${good})`);
     guard.assistantMessage(`Corrected: [Open in WIRE](${good})`);
+    guard.userMessage({ content: "Which failures would make good eval cases?" });
+    guard.toolResult(JSON.stringify({ responseType: "value", cases: [{ evidenceUrl: good }] }));
+    guard.assistantMessage("Evidence: [Dec 1](http://127.0.1:4000/request?record=interaction-bookmark-v1-2b2629bed8bd2b46e7cf318516896b8c)");
+    assert.ok((complete("Five eval cases; nothing was saved.")?.modifiedArgs?.summary ?? "").includes(`- Evidence link: [Open in WIRE](${good})`), "a mistyped host is matched by the record ID");
     // Trends by tool carry each tool's own rate, percentage first.
     const split = guide("wire_trends", { splitBy: "tool", bucket: "week" }, { period: { from: "2026-11-07", to: "2026-12-06", timeZone: "UTC" }, splitBy: "tool", bucket: "week",
         countUnit: "Work IQ tool calls", series: [{ label: "workiq-fetch", points: [{ calls: 4, failed: 1 }] }, { label: "workiq-ask", points: [{ calls: 3, failed: 3 }] }] });

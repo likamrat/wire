@@ -99,7 +99,10 @@ export function createCompletionGuard({ limit = LIMIT } = {}) {
             }
             // A link in the reply that no tool result gave is corrected in the summary with the nearest one WIRE gave.
             const fixes = !links.size ? [] : [...new Set([...replies.matchAll(RECORD)].map(match => match[0]).filter(url => !links.has(url)))]
-                .map(url => [...links].map(known => [known, common(url, known)]).sort((a, b) => b[1] - a[1])[0]).filter(best => best && best[1] >= 40).map(([known]) => known)
+                // Matched on the record ID, so a mistyped host or a dropped character in the ID both find the link WIRE gave.
+                .map(url => { const id = url.split("record=")[1] ?? "";
+                    return [...links].map(known => [known, common(id, known.split("record=")[1] ?? "")]).sort((a, b) => b[1] - a[1])[0]; })
+                .filter(best => best && best[1] >= 30).map(([known]) => known)
                 .filter(known => !summary.includes(known));
             const extra = [noChart && asked.block, needs.length && carrying(filled(asked), needs),
                 fixes.length && fixes.map(url => `- Evidence link: [Open in WIRE](${url})`).join("\n")].filter(Boolean);

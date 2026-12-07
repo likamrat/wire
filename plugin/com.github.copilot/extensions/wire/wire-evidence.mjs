@@ -884,7 +884,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                         // Only days with something to count (and an incomplete day, so its state is known); a missing day was 0.
                         const several = overall.length > 1;
                         const daily = (value.days ?? []).map(day => ({ date: day.date, ...(day.complete === false && { complete: false }),
-                            values: (day.values?.[measure] ?? []).map(compactValue).filter(entry => entry.count !== 0 || entry.calls)
+                            values: (day.values?.[measure] ?? []).map(compactValue).filter(entry => entry.count !== 0 || entry.calls || (!several && entry.eligible))
                                 .map(({ id, label, context, ...entry }) => several ? { label, ...entry } : entry) }))
                             .filter(day => day.values.length || day.complete === false);
                         // Tokens grouped by model, author or tool answer with the period's totals; their day-by-day split is left out.
