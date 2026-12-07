@@ -142,7 +142,8 @@ export function createCompletionGuard() {
             try {
                 const result = JSON.parse(text);
                 // An eval lookup after another WIRE count supports that answer, and a count after an eval lookup is the answer: no eval parts then.
-                if (result?.evalAnswer && !counted) evals = { overall: result.overall ?? null, saveOffer: result.saveOffer ?? null,
+                // The first eval lookup answers the question; a narrower one after it (a single pattern's day or tool) only checks a detail.
+                if (result?.evalAnswer && !counted && !evals) evals = { overall: result.overall ?? null, saveOffer: result.saveOffer ?? null,
                     figures: (result.mustContain ?? []).filter(part => !/^https?:/.test(part)),
                     byAuthor: result.byAuthor ?? null, links: (result.patterns ?? []).map(pattern => pattern.link && `- [${pattern.label}](${pattern.link})`).filter(Boolean).slice(0, 3) };
                 if (result?.reading && !result?.evalAnswer && !result?.details) { counted = true; evals = null; }
@@ -205,7 +206,10 @@ export function createCompletionGuard() {
             const chart = blocks.map(block => block && findingOf(block)).filter(text => text && !summary.includes(text)).join("\n\n") || null;
             const extra = [needs.length && (brief ? whole : carrying(whole, needs)), chart,
                 fixes.length && fixes.map(url => `- Evidence link: [Open in WIRE](${url})`).join("\n"), ...evalParts].filter(Boolean);
-            if (!extra.length && !pointer) return undefined;
+            // A summary that narrates the agent's own work ("; I verified four requests") keeps only its finding.
+            const told = summary.replace(/;\s+(?:I|I've|I'm|we)\b[^.;!?]*/gi, "").split(/(?<=[.!?])\s+/).filter(sentence => !PROCESS.test(sentence)).join(" ").trim().replace(/[;,]$/, ".");
+            const narrated = !pointer && told !== summary.trim() && told.length >= 20 && /\d/.test(told);
+            if (!extra.length && !pointer && !narrated) return undefined;
             const drawnTitle = [...replies.matchAll(/```chart\n[\s\S]*?\n```/g)].map(match => title(match[0])).filter(Boolean).pop();
             // A pointer sentence is dropped and the summary's own finding kept; with nothing left, WIRE's chart title or the reply's finding.
             const kept = summary.split(/(?<=[.!?])\s+/).filter(sentence => !POINTER.test(sentence) && !PROCESS.test(sentence)).join(" ").trim();
@@ -213,7 +217,7 @@ export function createCompletionGuard() {
             const fallback = byAuthor ?? evals?.overall ?? drawnTitle ?? hint.title ?? finding(replies) ?? hint.reading ?? "";
             // What's left is the takeaway when it states a finding; a bare caveat ("Nothing was saved.") follows WIRE's finding instead.
             const states = /\d|\b(no|none|never|failed|succeeded|matched|found|cannot|can't|led|most|largest)\b/i.test(kept);
-            const takeaway = !pointer ? summary.trim() : kept.length >= 20 && states ? kept : (kept ? [fallback && fallback.replace(/[.!?]?$/, "."), kept] : [fallback]).filter(Boolean).join(" ");
+            const takeaway = !pointer ? (narrated ? told : summary.trim()) : kept.length >= 20 && states ? kept : (kept ? [fallback && fallback.replace(/[.!?]?$/, "."), kept] : [fallback]).filter(Boolean).join(" ");
             if (!extra.length && !takeaway) return undefined;
             return { modifiedArgs: { ...toolArgs, summary: [takeaway, ...extra.filter(part => !takeaway.includes(part))].filter(Boolean).join("\n\n") } };
         },

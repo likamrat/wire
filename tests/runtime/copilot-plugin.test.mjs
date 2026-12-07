@@ -708,6 +708,15 @@ test("an eval answer is never refused: WIRE's own parts join the closing summary
     const empty = createCompletionGuard(); empty.userMessage({ content: "Eval cases from Dec 5?" }); empty.toolResult(JSON.stringify(quiet));
     empty.assistantMessage("WIRE recorded 1 Work IQ tool call on Dec 5 and none had a problem, so there's nothing to build a case from.");
     assert.equal(finish(empty, "WIRE recorded 1 Work IQ tool call on Dec 5 and none had a problem."), undefined);
+    // A narrower eval lookup after the answer (one pattern's day) only checks a detail: its line isn't added to a summary of a
+    // reply that already gave the answer's figures, and the summary keeps its finding without narrating the agent's work.
+    const drill = createCompletionGuard();
+    drill.userMessage({ content: "Which requests did I have to ask again after something failed? Suggest eval cases." });
+    drill.toolResult(JSON.stringify({ responseType: "value", evalAnswer: true, overall: "Work IQ tool calls with a problem: 12.6% (22 of 174 Work IQ tool calls).", mustContain: ["12.6% (22 of 174 Work IQ tool calls)"] }), "wire_eval_patterns");
+    drill.toolResult(JSON.stringify({ responseType: "value", evalAnswer: true, overall: "Timed out: 33.3% (1 of 3 workiq-ask calls).", mustContain: ["33.3% (1 of 3 workiq-ask calls)"] }), "wire_eval_patterns");
+    drill.assistantMessage("Work IQ tool calls with a problem: 12.6% (22 of 174 Work IQ tool calls). Would you like me to save the eval cases to a file?");
+    assert.equal(finish(drill, "WIRE recorded a follow-up after 81.8% (9 of 11 interactions) with a problem; I verified four requests and proposed four eval cases.")?.modifiedArgs?.summary,
+        "WIRE recorded a follow-up after 81.8% (9 of 11 interactions) with a problem.");
     // A pattern without dates of its own (as WIRE sends many) asks about the period, never "on undefined"; a failure group
     // without a latest time does the same.
     const undated = guide("wire_eval_patterns", { days: 90 }, { period: { from: "2026-09-09", to: "2026-12-07", timeZone: "America/Los_Angeles" }, calls: 27, overall: "x",
