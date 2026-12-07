@@ -18,10 +18,12 @@ and [comparison](#comparisons) requirements.
   [report presets and notes](#report-presets-and-notes)
 - [Preparation, disclosure and Save](#preparation-disclosure-and-save):
   [frozen preparation](#frozen-preparation), [report text choices](#report-text-choices),
-  [Save authorization](#save-authorization), [prepared bytes and recovery](#prepared-bytes-and-recovery)
+  [Save authorization](#save-authorization),
+  [prepared bytes and recovery](#prepared-bytes-and-recovery)
 - [Bounded linked context](#bounded-linked-context)
 - [Frozen files and saved reading](#frozen-files-and-saved-reading): [usage facts](#usage-facts),
-  [formats](#formats), [branding](#report-branding), [verified Open](#verified-open), [Brief](#brief)
+  [formats](#formats), [branding](#report-branding), [verified Open](#verified-open),
+  [Brief](#brief)
 - [Comparisons](#comparisons): [existing saved comparisons](#existing-saved-comparisons),
   [retained-period comparison](#report-a-retained-period-comparison)
 - [Saved-artifact deletion](#saved-artifact-deletion)

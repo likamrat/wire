@@ -8,13 +8,15 @@ For setup, see [Connect local history](user-guide.md#connect-local-history).
 
 - [Operations and permissions](#operations-and-permissions)
 - [Store ownership](#store-ownership)
-- [Source mapping and bounded reads](#source-mapping-and-bounded-reads): [approved paths](#approved-paths),
-  [account profile](#account-profile), [native metadata reads](#native-metadata-reads),
-  [read bounds](#schema-and-read-bounds), [committed progress](#event-reading-and-committed-progress)
+- [Source mapping and bounded reads](#source-mapping-and-bounded-reads):
+  [approved paths](#approved-paths), [account profile](#account-profile),
+  [native metadata reads](#native-metadata-reads), [read bounds](#schema-and-read-bounds),
+  [committed progress](#event-reading-and-committed-progress)
 - [Evidence fidelity](#evidence-fidelity): [token usage](#token-usage),
   [services and diagnostics](#services-paths-and-diagnostics),
   [retained-error restoration](#guarded-retained-error-restoration),
-  [prompt authorship](#prompt-authorship), [reader compatibility](#prompt-origin-reader-compatibility),
+  [prompt authorship](#prompt-authorship),
+  [reader compatibility](#prompt-origin-reader-compatibility),
   [review older authors](#review-older-unverified-authors-as-a-group)
 - [Optional replies](#optional-replies)
 - [Deletion](#deletion)

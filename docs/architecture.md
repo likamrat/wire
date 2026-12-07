@@ -6,7 +6,10 @@ Normal startup does not connect Microsoft 365 Chat or Cowork. The
 [README overview](../README.md#how-wire-fits) shows how that history reaches
 your WIRE instance and where the WIRE plugin fits.
 
-**Contents:** [Local runtime](#local-runtime) · [Evidence boundaries](#evidence-boundaries)
+**Contents**
+
+- [Local runtime](#local-runtime)
+- [Evidence boundaries](#evidence-boundaries)
 
 ## Local runtime
 

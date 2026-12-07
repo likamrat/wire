@@ -9,10 +9,18 @@
 
 # Work IQ Request Explorer
 
-**Contents:** [How WIRE fits](#how-wire-fits) · [Getting started](#getting-started) ·
-[Use WIRE from GitHub Copilot](#use-wire-from-github-copilot) ·
-[Trends](#trends) · [Reports](#reports) · [Compare](#compare) · [Guides](#guides) ·
-[Contributing](#contributing) · [Security](#security) · [License](#license)
+**Contents**
+
+- [How WIRE fits](#how-wire-fits)
+- [Getting started](#getting-started)
+- [Use WIRE from GitHub Copilot](#use-wire-from-github-copilot)
+- [Trends](#trends)
+- [Reports](#reports)
+- [Compare](#compare)
+- [Guides](#guides)
+- [Contributing](#contributing)
+- [Security](#security)
+- [License](#license)
 
 WIRE shows what happened after a person or an agent asked for something in the
 GitHub Copilot app or the GitHub Copilot CLI. Open a recorded interaction to

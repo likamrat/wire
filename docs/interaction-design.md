@@ -18,6 +18,17 @@ and which control the person can use next. For user instructions, use [Use WIRE]
 | [Compare](#compare) | Accepted ranges, refinements and chart actions |
 | [Settings](#settings-collection-and-consequential-actions) | Setting search, account presentation and consequential actions |
 
+**Contents**
+
+- [Navigation and return](#navigation-and-return)
+- [Analyze and filters](#analyze-and-filters)
+- [Trends](#trends)
+- [Interaction cards and reading](#interaction-cards-and-reading)
+- [Search](#search)
+- [Reports](#reports)
+- [Compare](#compare)
+- [Settings, collection and consequential actions](#settings-collection-and-consequential-actions)
+
 ## Navigation and return
 
 ### Titles and dates

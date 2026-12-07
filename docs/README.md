@@ -2,6 +2,11 @@
 
 Start with [installation](../README.md), then choose the task you need.
 
+**Contents**
+
+- [Guides](#guides)
+- [Contributor references](#contributor-references)
+
 ## Guides
 
 | I want to... | Read |

@@ -6,10 +6,14 @@ WIRE opens beside your conversation. In the app or the GitHub Copilot CLI, the
 WIRE's own numbers. It's the same WIRE and the same data you use in the
 browser; nothing is copied.
 
-**Contents:** [Install the plugin](#install-the-plugin) ·
-[First-time setup](#first-time-setup) · [Three ways in](#three-ways-in) ·
-[How the agent answers](#how-the-agent-answers) ·
-[What it asks before doing](#what-it-asks-before-doing) · [Skills](#skills)
+**Contents**
+
+- [Install the plugin](#install-the-plugin)
+- [First-time setup](#first-time-setup)
+- [Three ways in](#three-ways-in)
+- [How the agent answers](#how-the-agent-answers)
+- [What it asks before doing](#what-it-asks-before-doing)
+- [Skills](#skills)
 
 ## Install the plugin
 

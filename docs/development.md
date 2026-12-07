@@ -6,11 +6,11 @@ on the source, checking a change and troubleshooting a local installation.
 
 **Contents**
 
-- [Run locally](#run-locally): [updating WIRE](#updating-wire),
-  [update manually](#update-manually),
+- [Run locally](#run-locally): [updating WIRE](#updating-wire), [update manually](#update-manually),
   [interrupted managed writer](#recover-an-interrupted-managed-writer),
   [test the updater](#test-the-updater)
-- [Windows, WSL and Linux](#windows-wsl-and-linux): [second instance in WSL](#run-a-second-instance-in-wsl)
+- [Windows, WSL and Linux](#windows-wsl-and-linux):
+  [second instance in WSL](#run-a-second-instance-in-wsl)
 - [Changing the local port](#changing-the-local-port)
 - [Keep development data separate](#keep-development-data-separate):
   [preview documentation changes](#preview-documentation-changes)

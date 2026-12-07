@@ -1,7 +1,9 @@
 # Security
 
-**Contents:** [Report a vulnerability](#report-a-vulnerability) ·
-[Test without exposing data](#test-without-exposing-data)
+**Contents**
+
+- [Report a vulnerability](#report-a-vulnerability)
+- [Test without exposing data](#test-without-exposing-data)
 
 ## Report a vulnerability
 
