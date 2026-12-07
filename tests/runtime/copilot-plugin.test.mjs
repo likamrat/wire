@@ -249,6 +249,8 @@ test("WIRE agent tools report WIRE's counts and recorded reasons, with only a sh
         const result = await wire.evidence.findFailures({ days: 7, details: true });
         const read = wire.seen.find(item => item.url === "/api/snapshot");
         assert.deepEqual(read.body.filters, { scope: "all", from: "2026-11-27", to: "2026-12-03" });
+        await wire.evidence.query({ days: 7, filters: { scope: "history" } });
+        assert.equal(wire.seen.filter(item => item.url === "/api/snapshot").at(-1).body.filters.scope, "history", "only chats WIRE still collects, when asked");
         assert.equal(read.capability, CAPABILITY);
         assert.ok(wire.seen.some(item => item.url === "/api/session/release"), "the read session is released");
         assert.equal(result.totals.failed, 2, "totals come from WIRE");

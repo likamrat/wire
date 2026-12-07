@@ -73,6 +73,12 @@
                         "additionalProperties": false,
                         "description": "WIRE's own Analyze filters. Combine any of them; leave out what the user didn't ask for.",
                         "properties": {
+                            "scope": {
+                                "enum": [
+                                    "history"
+                                ],
+                                "description": "Only when the user asks for chats WIRE still collects: leaves out evidence kept from chats WIRE no longer collects. Omit for all of WIRE's evidence, as Trends counts it."
+                            },
                             "sources": {
                                 "type": "array",
                                 "maxItems": 50,
@@ -522,6 +528,12 @@
                         "additionalProperties": false,
                         "description": "WIRE's own Analyze filters. Combine any of them; leave out what the user didn't ask for.",
                         "properties": {
+                            "scope": {
+                                "enum": [
+                                    "history"
+                                ],
+                                "description": "Only when the user asks for chats WIRE still collects: leaves out evidence kept from chats WIRE no longer collects. Omit for all of WIRE's evidence, as Trends counts it."
+                            },
                             "sources": {
                                 "type": "array",
                                 "maxItems": 50,
