@@ -1063,6 +1063,11 @@ for (const invalidation of ["signout", "source-change", "record-revision"]) test
     });
     await assert.rejects(app.collector.collectNow(), { code: invalidation === "signout" ? "wire_access_revoked"
         : invalidation === "source-change" ? "COLLECTION_SOURCE_CHANGED" : "wire_access_admission_failed" });
+    if (invalidation === "signout") {
+        // Signing out stopped the check; it didn't fail to read, so signing back in shows no collection error.
+        await app.command("wire-sign-in");
+        assert.equal((await app.collector.status()).error, null);
+    }
     assert.equal((await loadBoardState(app.context)).evidence?.length ?? 0, 0);
     assert.deepEqual((await readdir(path.join(app.context.dataDir, "collector"))).sort(),
         invalidation === "record-revision" ? ["config.json", "index.json"] : ["config.json"]);

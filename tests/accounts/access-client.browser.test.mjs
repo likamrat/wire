@@ -203,7 +203,14 @@ test("normal refresh preserves an actionable nonprivate shell through access che
     await other.reload();
     await expect(other.locator("#message")).toContainText("signed out");
     await privateContentAbsent(other);
+    const snapshot = Promise.withResolvers();
+    t.after(() => snapshot.resolve());
+    await other.route("**/api/snapshot", async route => { await snapshot.promise; await route.continue(); });
     await gate(page, "Sign in to WIRE");
+    // While the other tab reloads its activity it shows loading, not the signed-out explanation.
+    await expect(other.locator("#loading")).toBeVisible();
+    await expect(other.locator("#message")).toBeHidden();
+    snapshot.resolve();
     await expect(other.locator("#activityList")).toContainText("SYNTHETIC_PRIVATE_PROMPT");
     assert.deepEqual(await app.retained(), retained);
     t.diagnostic(JSON.stringify({ phases, navigatedWithoutGrant }));
