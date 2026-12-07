@@ -140,10 +140,11 @@ When you read the numbers:
   interaction. If an interaction recorded several models, the call counts under
   the model that answered its turn; WIRE doesn't guess for calls it can't
   place, so they match no model.
-- Analyze counts current chats only. If chats WIRE no longer collects had calls
-  in the same dates, a **Not counted** line under the result gives their count.
-  Select **Show them** to include them, so the totals match Trends, Compare and
-  Reports.
+- Analyze counts all collected activity, including chats WIRE no longer
+  collects, so the same dates give the same totals in Analyze, Trends, Compare
+  and Reports. To count only chats WIRE still collects, choose **Filters > More
+  filters > Collection**. A **Not counted** line then gives what that leaves
+  out; select **Show them** to include it again.
 
 ### Download a chart
 
