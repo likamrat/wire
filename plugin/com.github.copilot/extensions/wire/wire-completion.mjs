@@ -16,6 +16,9 @@ const PROCESS = /^\s*(I\b|I'|Completed|Delivered|Answered|Provided|Searched|Fini
 // A refusal would show as a failed step, so this is the only nudge; the summary still carries the answer if it's ignored.
 export const POST_FIRST = "Your next step is an ordinary message to the user with the whole answer, starting with this result's block as written. "
     + "Don't call task_complete until that message is posted, then give task_complete one sentence: the main finding. An answer written only into task_complete isn't a reply.";
+const ANSWER_TURN = "Once you have the evidence, return the complete answer as a Markdown message with no tool calls in that response. "
+    + "Keep the exact evidence links and any required chart in the message itself. End the response there. "
+    + "In autopilot, the app will prompt you again to finish. On that next turn, call task_complete with the one-sentence finding, without repeating the answer.";
 // Hidden context on the user's own turn in a WIRE conversation (the WIRE agent selected, or WIRE already used in this chat). The
 // extension starts on its first tool request (extension.json), so this reaches later turns only; the first question relies on the
 // same rules at the top of the WIRE agent's own instructions (wire.agent.md). Generic: it names the result fields, never a question.
@@ -103,7 +106,7 @@ export function followAgent(session, guard) {
 }
 
 export function createCompletionGuard() {
-    let asked = null, drawn = false, listed = false, looked = false, pending = false, replies = "", hint = { title: null, reading: null };
+    let asked = null, drawn = false, listed = false, looked = false, pending = null, replies = "", hint = { title: null, reading: null };
     const links = new Set();
     let evals = null, counted = false, saved = null, askedUser = false, question = "", used = false, selected = false, live = false, handed = [];
     // The chat's own agent, from the app's subagent.selected and subagent.deselected events. A sub-agent's events carry its
@@ -129,7 +132,7 @@ export function createCompletionGuard() {
         // user message with no content of the user's; it continues the same question, so nothing is forgotten.
         userMessage(data) {
             if (data && !String(data.content ?? "").trim()) return;
-            asked = null; drawn = listed = false; looked = pending = false; replies = ""; hint = { title: null, reading: null }; question = String(data?.content ?? "");
+            asked = null; drawn = listed = looked = false; pending = null; replies = ""; hint = { title: null, reading: null }; question = String(data?.content ?? "");
             evals = saved = null; counted = askedUser = false; handed = [];
         },
         // A sub-agent's message (WIRE handed a question by Copilot) shows in the chat, so its text counts as given, but the app
@@ -142,7 +145,7 @@ export function createCompletionGuard() {
                 return;
             }
             replies += "\n" + content;
-            pending = false;
+            pending = null;
             if (DRAWN.test(content)) drawn = true;
             if (asked?.listMark && content.includes(`${asked.listMark} (`) && /\]\(https?:/.test(content)) listed = true;
         },
@@ -180,11 +183,15 @@ export function createCompletionGuard() {
         // the agent ran (a reference read, a program) until a reply is posted, so it's never buried under later results.
         postToolUse({ toolName, toolArgs, toolResult }) {
             if (/^wire_/.test(toolName ?? "")) {
-                try { const sent = resultData(toolResult?.textResultForLlm); if (sent?.reply || String(toolResult?.textResultForLlm ?? "").startsWith(ANSWER_LEAD)) pending = true; } catch {}
+                const text = toolResult?.textResultForLlm, sent = resultData(text);
+                if (sent?.reply || String(text ?? "").startsWith(ANSWER_LEAD)) {
+                    // A lookup, verdict, single diagnosis or share chart can disappear into a tool-call turn.
+                    pending = sent?.listMark || sent?.verdict || sent?.parts?.length === 1 || sent?.shareBlock ? ANSWER_TURN : POST_FIRST;
+                }
             }
             // Copilot handed the question to the WIRE agent, whose answer already shows; only its chart doesn't draw.
             if (toolName === "task" && isWireAgent({ name: toolArgs?.agent_type })) return { additionalContext: HANDED_BACK + (handed.length ? ` ${HANDED_CHART}\n\n${handed.join("\n\n")}` : "") };
-            return pending && toolName !== "task_complete" ? { additionalContext: POST_FIRST } : undefined;
+            return pending && toolName !== "task_complete" ? { additionalContext: pending } : undefined;
         },
         preToolUse({ toolName, toolArgs }) {
             if (toolName === "ask_user") askedUser = true;

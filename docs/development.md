@@ -735,6 +735,11 @@ To check a plugin change against an installed release without touching it,
 load only the checkout's plugin for one CLI run:
 `$env:COPILOT_PLUGIN_DIR_ONLY = "true"; copilot --plugin-dir ./plugin -p "<prompt>"`.
 
+For an unattended chat, check the ordinary **assistant reply** for the evidence
+links and any requested chart. A completion summary containing missing evidence
+is not a pass. Autopilot can prompt the agent to finish on a later turn; in that
+case the reply should stand on its own and the summary should not repeat it.
+
 Users install from the marketplace in `.github/plugin/marketplace.json`
 ([Use WIRE in GitHub Copilot](copilot-plugin.md#install-and-turn-on)). Its entry
 pins the plugin to a release tag, and the plugin's version matches that release,

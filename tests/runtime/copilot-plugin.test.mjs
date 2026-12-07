@@ -755,6 +755,24 @@ test("an eval answer is never refused: WIRE's own parts join the closing summary
     assert.equal(timeless.suggestions[0], "Why did workiq-retrieve fail on Dec 3?");
     assert.ok([undated, timeless].every(item => !/\b(undefined|null|NaN)\b/.test(JSON.stringify([item.suggestions, item.answerBlock ?? ""]))), "no prompt or answer offers a missing value");
 });
+test("a focused WIRE answer keeps its own response turn even when a reference finishes last", async () => {
+    const { createCompletionGuard, POST_FIRST } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
+    const guard = createCompletionGuard();
+    const after = (toolName, body) => guard.postToolUse({ toolName, toolResult: { textResultForLlm: JSON.stringify(body) } });
+    for (const [tool, shape] of [
+        ["wire_search", { listMark: "Replies" }], ["wire_collection_status", { verdict: "Yes" }],
+        ["wire_find_failures", { parts: [{ recorded: "Example error" }] }], ["wire_query", { shareBlock: "a share chart" }],
+    ]) {
+        guard.userMessage({ content: "A new question" });
+        const answer = after(tool, { reply: "Write the answer.", ...shape });
+        assert.match(answer.additionalContext, /no tool calls/i, tool);
+        assert.deepEqual(after("wire_reference", { text: "Reference" }), answer);
+        guard.assistantMessage("The answer.");
+        assert.equal(after("wire_reference", { text: "Reference" }), undefined);
+    }
+    assert.deepEqual(after("wire_compare", { reply: "Write the answer." }), { additionalContext: POST_FIRST });
+});
+
 test("the completion check never refuses: a one-line or chartless reply's summary carries the whole answer, and a skipped chart's finding as text", async () => {
     const { createCompletionGuard } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
     const { guide } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
