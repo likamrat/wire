@@ -19,7 +19,7 @@ A card without problems belongs to `wire-interaction`.
 
 ## 2. State WIRE's facts first
 
-Read the `wire-facts` reference (`wire_reference`). `failureFacts` on the interaction already holds, per failure:
+Read the `wire-facts` reference (`wire_reference`). Name the request first with its `request` line, as given: a short excerpt of the prompt, who wrote it, the model, the chat and when. `failureFacts` on the interaction already holds, per failure:
 
 - how many of the request's calls completed;
 - the recorded reason: message (verbatim), code, HTTP status, MCP error;

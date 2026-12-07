@@ -21,7 +21,7 @@ If the interaction has failed calls (`failureFacts` isn't `null`), switch to `wi
 
 - Say what the interaction did: which tools and services, in what order, how many calls completed, how long they took.
 - Use WIRE's labels for times (`recorded`, `started`) in WIRE's time zone.
-- Don't read prompt text to describe a request; the calls show what it did. Read it with `wire_get_prompt_text` only when the user asks what they wrote, and say why first.
+- Name the request with its `request` line, as given (a short prompt excerpt, who wrote it, the model, the chat and when). Don't read the full prompt text to describe a request; the calls show what it did. Read it with `wire_get_prompt_text` only when the user asks what they wrote, and say why first.
 
 ## 3. Context, only when asked
 

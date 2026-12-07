@@ -90,7 +90,9 @@ export function createCompletionGuard() {
                     return [...links].map(known => [known, common(id, known.split("record=")[1] ?? "")]).sort((a, b) => b[1] - a[1])[0]; })
                 .filter(best => best && best[1] >= 30).map(([known]) => known)
                 .filter(known => !summary.includes(known));
-            const extra = [noChart && asked.block && `${asked.block}${asked.share ? `\n\nEach one's share of the whole:\n\n${asked.share}` : ""}`, needs.length && carrying(filled(asked), needs),
+            // A reply that's only a line or two next to the answer WIRE handed over gets that whole answer; otherwise just the missing parts.
+            const whole = filled(asked ?? {}), brief = needs.length && whole && replies.trim().length < whole.length * 0.4;
+            const extra = [noChart && asked.block && `${asked.block}${asked.share ? `\n\nEach one's share of the whole:\n\n${asked.share}` : ""}`, needs.length && (brief ? whole : carrying(whole, needs)),
                 fixes.length && fixes.map(url => `- Evidence link: [Open in WIRE](${url})`).join("\n")].filter(Boolean);
             if (!extra.length && !pointer) return undefined;
             const drawnTitle = [...replies.matchAll(/```chart\n[\s\S]*?\n```/g)].map(match => title(match[0])).filter(Boolean).pop();

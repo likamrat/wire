@@ -7,7 +7,8 @@ What `wire_get_interaction` returns, and how it maps to WIRE's reader.
 | `interactionId` | WIRE's identity for the interaction. Use it with other WIRE tools. |
 | `recorded`, `recordedAt`, `timeZone` | The time the card shows, in WIRE's time zone, and the exact instant. |
 | `sourceHost`, `evidenceLayer`, `limit` | Where the activity was recorded and, in `limit`, what WIRE couldn't observe, in plain words. |
-| `promptAvailable` | Whether WIRE kept the prompt text. It's never included here. |
+| `promptAvailable` | Whether WIRE kept the prompt text. The full text is never included here. |
+| `request` | One line naming the request: a short prompt excerpt (or why WIRE has none), who wrote it, the model, the chat and app, and when. A field WIRE didn't record says so. |
 | `failureFacts` | `null` when no call failed. Otherwise, use `wire-diagnostic`. |
 | `calls[]` | One row per Work IQ tool call: `tool`, `service`, `operation`, `method`, `outcome`, `httpStatus`, `started`, `startedAt`, `durationMs`, `evidenceUrl`. |
 

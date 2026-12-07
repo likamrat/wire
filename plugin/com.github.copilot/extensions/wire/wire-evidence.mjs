@@ -148,6 +148,24 @@ function cardTime(snapshot, scenario, own) {
     return { recordedAt: when, recorded: when ? new Intl.DateTimeFormat(locale, { timeZone, month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(when)) : null };
 }
 
+// What a failed request was, from what WIRE recorded for it, in one line: a short excerpt of the prompt (or why WIRE has none),
+// who wrote it, the model that answered, the chat and app it came from, and when. A field WIRE didn't record says so; none is guessed.
+const SURFACES = { app: "Copilot app", "cli-windows": "Copilot CLI on Windows", "cli-wsl": "Copilot CLI in WSL" };
+export function requestOf(scenario, row = {}, when = null) {
+    if (!scenario) return null;
+    const prompt = scenario.userPrompt ?? {};
+    const text = String(prompt.text ?? "").replace(/\s+/g, " ").trim();
+    const asked = text ? `"${text.length <= 100 ? text : `${text.slice(0, 100).replace(/\s+\S*$/, "")}…`}"`
+        : `no prompt text (${String(scenario.promptSize?.notice ?? "WIRE couldn't read it").replace(/\.$/, "")})`;
+    const actor = row?.promptAuthor ?? prompt.authorship?.actor;
+    const author = actor === "user" ? "written by you" : actor === "agent" ? `written by an agent${prompt.authorship?.basis === "autopilot" ? " (autopilot)" : ""}` : "author not recorded";
+    const recorded = ["recorded", "partial"].includes(scenario.originalModel?.status) ? scenario.originalModel.value : null;
+    const model = row?.responseModel ?? recorded;
+    const surface = SURFACES[row?.sourceOrigin] ?? (scenario.sourceHost === "copilot-app" ? "Copilot app" : null);
+    const chat = scenario.sourceSessionName ? `"${scenario.sourceSessionName}" chat${surface ? `, ${surface}` : ""}` : surface;
+    return [asked, author, model ? `model ${model}` : "model not recorded", chat, when].filter(Boolean).join(" · ");
+}
+
 // Drops WIRE's internal row identifier lists, which are long and meaningless to a reader.
 const HIDDEN = new Set(["rowIds", "drilldownIds", "issueRowIds", "members", "scenarioIds", "memberIds", "callIds", "meteredRows"]);
 
@@ -348,7 +366,7 @@ function unreadChats(data, origin, rows, { ranges = [], timeZone } = {}) {
 
 // A result the agent can read whole: the app spills anything over about 20 KB to a file the agent can't open. The guidance
 // added around a failure list (reading, layout, phrases, chart block) takes about 4 KB, and the phrases and chart repeat the groups.
-const RESULT_BUDGET = 14 * 1024, GUIDANCE_ROOM = 4 * 1024;
+const RESULT_BUDGET = 14 * 1024, GUIDANCE_ROOM = 4.5 * 1024;
 
 // Each group's kind of failure as WIRE classified it on the card (for example "delivery": Copilot couldn't deliver the call,
 // so Work IQ never ran it) and one example's evidence link. The meanings of the kinds present are listed once.
@@ -626,6 +644,13 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         const local = value => value && !Number.isNaN(Date.parse(value)) ? format.format(new Date(value)) : null;
         return (snapshot.data.analytics?.calls ?? []).map(row => projectCall(row, evidence, snapshot.origin, local));
     }
+    // The request line for one projected call, from its interaction and WIRE's own row for that call.
+    function requestFor(snapshot, call) {
+        if (!call) return null;
+        const scenario = snapshot.data.scenarios?.find(item => item.scenarioId === call.interactionId);
+        const row = (snapshot.data.analytics?.calls ?? []).find(item => item.scenarioId === call.interactionId && item.toolCallId === call.toolCallId);
+        return scenario ? requestOf(scenario, row, cardTime(snapshot, scenario, call.startedAt ? [call] : []).recorded) : null;
+    }
     function scenarioOf(snapshot, interactionId, record) {
         const scenario = snapshot.data.scenarios?.find(item => interactionId ? item.scenarioId === interactionId : item.interactionBookmark === record);
         // A v1 link was tied to one WIRE run, so it stops opening once WIRE restarts or updates.
@@ -661,14 +686,24 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                     ...(facts.shown && { shown: { ...facts.shown, failures: (facts.shown.failures ?? []).filter(mine) } }) };
                 const interactions = (snapshot.data.scenarios ?? []).filter(scenario => shownIds.has(scenario.scenarioId)).map(scenario => {
                     const own = all.filter(call => call.interactionId === scenario.scenarioId);
-                    return { interactionId: scenario.scenarioId, ...cardTime(snapshot, scenario, own), failureFacts: onlyShown(visibleFacts(scenario.failureFacts, hiding)),
+                    return { interactionId: scenario.scenarioId, ...cardTime(snapshot, scenario, own),
+                        request: requestFor(snapshot, own.find(call => call.outcome === "failure") ?? own[0]), failureFacts: onlyShown(visibleFacts(scenario.failureFacts, hiding)),
                         evidenceUrl: evidenceUrl(snapshot.origin, scenario) };
                 });
                 return { failures: shown, omitted: failed.length - shown.length, interactions };
             };
             // Whatever the groups and the guidance around them leave of the budget, at least a little.
-            // With details, fewer groups in full, so the calls have room.
-            const grouped = kindsOf(groupFailures(failed, context.timeZone), snapshot.data, snapshot.origin, details ? 5 : 8);
+            // With details, fewer groups in full (as few as one on a busy period) so at least one call's details fit.
+            const groups = groupFailures(failed, context.timeZone);
+            let grouped = kindsOf(groups, snapshot.data, snapshot.origin, details ? 5 : 7);
+            for (let full = 4; details && full >= 1 && RESULT_BUDGET - GUIDANCE_ROOM - 2 * JSON.stringify(grouped).length < 2048; full--) grouped = kindsOf(groups, snapshot.data, snapshot.origin, full);
+            // The groups an answer names one by one (the first three) say what was asked; with details, the listed requests carry it.
+            if (!details) grouped.groups = grouped.groups.map((group, index) => {
+                if (index >= 3) return group;
+                const latest = failed.find(call => call.tool === group.tool && call.operation === group.operation && call.startedAt === group.latest);
+                const request = latest && requestFor(snapshot, latest);
+                return request ? { ...group, request } : group;
+            });
             const room = Math.max(1024, RESULT_BUDGET - GUIDANCE_ROOM - 2 * JSON.stringify(grouped).length);
             let detail = null;
             if (details) for (let count = Math.min(Math.max(limit, 1), 100); count >= 1; count--) {
@@ -727,6 +762,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 evidenceLayer: scenario.evidenceLayer ?? null,
                 ...(scenario.coverageNote && { limit: "WIRE doesn't keep what these calls returned." }),
                 promptAvailable: Boolean(scenario.userPrompt?.text),
+                request: requestFor(snapshot, own.find(call => call.outcome === "failure") ?? own[0] ?? { interactionId: id }),
                 failureFacts: visibleFacts(scenario.failureFacts, anyHidden()),
                 calls: own,
                 evidenceUrl: evidenceUrl(snapshot.origin, scenario),

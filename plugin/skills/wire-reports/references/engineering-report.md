@@ -47,7 +47,7 @@ Write the report as ordinary Markdown in your reply, not inside another code blo
 - **A missing message is said, not hidden:** when WIRE kept the code but no message text, `recorded.message` is "no message recorded" and `recorded.code` holds the code, so the reader sees what is known.
 - **Inference stays in `interpretation`**, `reproduction` and `suggestedAction`. Reproduction steps describe the kind of request, not the user's words.
 - **suggestedAction.type**: `bug` for a Work IQ or connector defect, `eval` for a case Work IQ should be tested on, `docs` for a behaviour users need explained, `none` when nothing should change.
-- **Prompt text** goes in only if the user agrees. Ask first, then read it with `wire_get_prompt_text` (Copilot asks permission too), and include only the part that matters, in a `prompt` field on that finding.
+- **The request** behind a finding: who wrote it, the model and the chat from the result's `request` line. The prompt excerpt or text goes in only if the user agrees. Ask first, then read it with `wire_get_prompt_text` (Copilot asks permission too), and include only the part that matters, in a `prompt` field on that finding.
 - **Hidden activity** is never included. When a result carried `hidden`, set `source.basis` to "visible activity only" and add a limit saying some activity was hidden. Never describe it or say how much.
 - Keep it tight: a finding's section is its facts, meaning and action in a few lines. Limits go once, in `limits` and one closing line, never a hedge in every section.
 - One report per request. Don't call more WIRE tools than the findings need.

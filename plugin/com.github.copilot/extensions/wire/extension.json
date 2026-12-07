@@ -251,7 +251,7 @@
         {
             "name": "wire_find_failures",
             "title": "Find failed Work IQ calls",
-            "description": "Load the wire-diagnostic skill first. List failed Work IQ tool calls recorded by WIRE for a period, with WIRE's own totals, failures grouped by tool, operation and recorded reason, and each call's HTTP status, error code, recorded error message and evidence link. Never includes prompt text. Defaults to the last 7 days. Read-only.",
+            "description": "Load the wire-diagnostic skill first. List failed Work IQ tool calls recorded by WIRE for a period, with WIRE's own totals, failures grouped by tool, operation and recorded reason, and each call's HTTP status, error code, recorded error message and evidence link. Each failure group and listed request has `request`: a short excerpt of the prompt, who wrote it, the model, the chat and when; never the full prompt text. Defaults to the last 7 days. Read-only.",
             "parameters": {
                 "type": "object",
                 "additionalProperties": false,
@@ -299,7 +299,7 @@
         {
             "name": "wire_get_interaction",
             "title": "Read a WIRE interaction",
-            "description": "Load the wire-interaction (one card) or wire-diagnostic (a failure) skill first. Read every Work IQ tool call in one recorded interaction with its outcome, operation, HTTP status, recorded error and evidence link. Pass interactionId, or record (the interaction-bookmark-… reference in a WIRE /request?record= address). Says whether prompt text exists but never returns it. Read-only.",
+            "description": "Load the wire-interaction (one card) or wire-diagnostic (a failure) skill first. Read every Work IQ tool call in one recorded interaction with its outcome, operation, HTTP status, recorded error and evidence link. Pass interactionId, or record (the interaction-bookmark-… reference in a WIRE /request?record= address). Its `request` gives a short excerpt of the prompt, who wrote it, the model, the chat and when; the full prompt text only through wire_get_prompt_text. Read-only.",
             "parameters": {
                 "type": "object",
                 "additionalProperties": false,

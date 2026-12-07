@@ -101,7 +101,9 @@ function trendOf(result) {
         + (points === 0 ? "no change." : `${Math.abs(points)} percentage points ${points < 0 ? "lower (better)" : "higher (worse)"}.`) + " Say it's a difference between the halves, not why.";
 }
 
-const REPLY_FIRST = "Required, in autopilot too: your next message is the whole answer, starting with the block below as written; a brief progress line or the completion summary is never the answer.";
+const REPLY_FIRST = "Required, in autopilot too: your next message is the whole answer, starting with the block below as written, its links and recorded text included. "
+    + "The user sees only your messages, never this result, so never \"the links above\". In autopilot, then call task_complete with one sentence, the main finding: "
+    + "completion instructions may call the summary your only chance to tell the user, but for a WIRE answer the message is the answer.";
 const LEAD = ["reply", "answerBlock", "listBlock", "chartBlock", "shareBlock"];
 const leading = result => result && typeof result === "object" && !Array.isArray(result)
     ? Object.fromEntries([...LEAD.filter(key => key in result).map(key => [key, result[key]]), ...Object.entries(result).filter(([key]) => !LEAD.includes(key))]) : result;
@@ -567,17 +569,18 @@ const stepFor = item => (/contact support/i.test(item.recorded ?? "") ? "Retry o
 // step and its evidence link, WIRE's note when it changes the step, and the prompts. `mustContain` lists what the reply has to keep.
 function failureAnswer(result, reading, suggestions) {
     const failures = (result.groups ?? []).slice(0, 4).map(group => ({ head: `${group.tool}${group.operation ? ` ${group.operation}` : ""}${group.when ? `, ${group.when}` : ""}${group.count > 1 ? ` (${group.count} calls)` : ""}`,
-        recorded: group.message ?? group.summary ?? group.recorded ?? null, meaning: result.kinds?.[group.kind] ?? null, kind: group.kind ?? null, requestId: group.requestId ?? null, link: group.evidenceUrl ?? null }))
-        .concat((result.failureFacts?.failures ?? []).slice(0, 4).map(entry => ({ head: `${entry.tool}${entry.operation ? ` ${entry.operation}` : ""}`,
-            recorded: entry.message ?? (entry.codes?.length ? `code ${entry.codes.join(", ")}; no message recorded` : null), meaning: entry.limit ?? null, kind: entry.kind ?? null, requestId: entry.requestId ?? null, link: result.evidenceUrl ?? null })));
+        recorded: group.message ?? group.summary ?? group.recorded ?? null, meaning: result.kinds?.[group.kind] ?? null, kind: group.kind ?? null, requestId: group.requestId ?? null, link: group.evidenceUrl ?? null,
+        request: group.request ?? result.interactions?.find(entry => group.evidenceUrl && entry.evidenceUrl === group.evidenceUrl)?.request ?? null }))
+        .concat((result.failureFacts?.failures ?? []).slice(0, 4).map((entry, index) => ({ head: `${entry.tool}${entry.operation ? ` ${entry.operation}` : ""}`,
+            recorded: entry.message ?? (entry.codes?.length ? `code ${entry.codes.join(", ")}; no message recorded` : null), meaning: entry.limit ?? null, kind: entry.kind ?? null, requestId: entry.requestId ?? null, link: result.evidenceUrl ?? null, request: index ? null : result.request ?? null })));
     if (!failures.length) return null;
     const block = [reading ? `${reading}` : "<how you read the question>", "",
-        ...failures.flatMap(item => [`**${item.head}**`, item.recorded ? `- Recorded: "${item.recorded}"` : "- Recorded: no message recorded",
+        ...failures.flatMap(item => [`**${item.head}**`, ...(item.request ? [`- Request: ${item.request}`] : []), item.recorded ? `- Recorded: "${item.recorded}"` : "- Recorded: no message recorded",
             ...(item.meaning ? [`- WIRE's note: ${item.meaning}`] : []),
             `- What you can do: ${stepFor(item)}${item.link ? ` [Open in WIRE](${item.link})` : ""}`, ""]),
         ...(suggestions.length ? ["**You could ask next:**", ...suggestions.map(prompt => `- "${prompt}"`)] : [])].join("\n").trim();
     const snippet = text => text.length <= 40 ? text : text.slice(0, 40).replace(/\s+\S*$/, "");
-    const mustContain = failures.slice(0, 2).flatMap(item => [item.recorded && item.recorded !== "no message recorded" ? snippet(item.recorded) : null, item.link]).filter(Boolean);
+    const mustContain = failures.slice(0, 2).flatMap(item => [item.request ? snippet(item.request) : null, item.recorded && item.recorded !== "no message recorded" ? snippet(item.recorded) : null, item.link]).filter(Boolean);
     // A few failures get the whole skeleton; a long list already has its chart and groups, so only the parts to keep.
     return { ...(failures.length <= 2 && { answerBlock: block }), mustContain: [...new Set(mustContain)] };
 }

@@ -216,7 +216,7 @@ async function fakeWire({ conflicts = 0, timeZone = "UTC", hidden = () => ({ ref
         endpoint: { path: "/shares/{id}/driveItem" }, outcome: "success", status: 200, workload: "Copilot",
         serviceReading: { category: "Copilot", label: "Asked Copilot", nextStep: "Open the call to read the question Copilot was asked." } };
     const scenario = (id, call) => ({ scenarioId: id, interactionBookmark: BOOKMARK, toolCalls: [call], cardVisibilityRef: cardRef(id),
-        userPrompt: { text: "secret prompt", provenance: "human-authored" }, ...(id === "s-2" && { failureFacts: FACTS }), ...extra[id] });
+        userPrompt: { text: `secret prompt ${"with more words ".repeat(8)}and a private ending`, provenance: "human-authored" }, ...(id === "s-2" && { failureFacts: FACTS }), ...extra[id] });
     const server = await listen(async (req, res) => {
         let body = "";
         for await (const chunk of req) body += chunk;
@@ -243,7 +243,7 @@ async function fakeWire({ conflicts = 0, timeZone = "UTC", hidden = () => ({ ref
     return { evidence, seen, close: server.close, origin: server.origin };
 }
 
-test("WIRE agent tools report WIRE's counts and recorded reasons without prompt text", async () => {
+test("WIRE agent tools report WIRE's counts and recorded reasons, with only a short excerpt of the prompt", async () => {
     const wire = await fakeWire();
     try {
         const result = await wire.evidence.findFailures({ days: 7, details: true });
@@ -267,7 +267,8 @@ test("WIRE agent tools report WIRE's counts and recorded reasons without prompt 
             "counts that include archived chats say so, as WIRE's own view does");
         assert.equal(result.failures[0].httpStatus, 403);
         assert.equal(result.failures[0].evidenceUrl, `${wire.origin}/request?record=${BOOKMARK}`);
-        assert.doesNotMatch(JSON.stringify(result), /secret prompt/);
+        assert.doesNotMatch(JSON.stringify(result), /private ending/, "never the full prompt text");
+        assert.match(result.interactions[0].request, /^"secret prompt with more words .*…" · author not recorded · model not recorded/, "a failure names its request: a short excerpt and what WIRE recorded, never a guess");
         assert.deepEqual(result.interactions.map(item => [item.interactionId, item.failureFacts?.calls ?? null]), [["s-1", null], ["s-2", FACTS.calls]],
             "each failure's request carries WIRE's own facts");
         assert.deepEqual((await wire.evidence.getInteraction({ interactionId: "s-2" })).failureFacts, FACTS, "WIRE's facts pass through unchanged");
@@ -275,8 +276,8 @@ test("WIRE agent tools report WIRE's counts and recorded reasons without prompt 
         const comparison = await wire.evidence.compareCall({ interactionId: "s-2" });
         assert.deepEqual(comparison.sameOperation.outcomes, { failure: 1, success: 1 });
         assert.equal(comparison.sameFailureReason.count, 1);
-        assert.doesNotMatch(JSON.stringify(await wire.evidence.getInteraction({ interactionId: "s-1" })), /secret prompt/);
-        assert.equal((await wire.evidence.promptText({ interactionId: "s-1" })).prompt.text, "secret prompt");
+        assert.doesNotMatch(JSON.stringify(await wire.evidence.getInteraction({ interactionId: "s-1" })), /private ending/);
+        assert.match((await wire.evidence.promptText({ interactionId: "s-1" })).prompt.text, /private ending$/);
         await assert.rejects(wire.evidence.getInteraction({ interactionId: "missing" }), { code: "interaction_not_found" });
         await assert.rejects(wire.evidence.getInteraction({ record: `interaction-bookmark-v1-${"f".repeat(32)}` }),
             { code: "interaction_not_found", message: /made before WIRE last restarted or updated.*by its date or tool/ }, "a link from an earlier WIRE run says so");
@@ -667,7 +668,7 @@ test("the completion check keeps the answer whole without ever refusing, adding 
         groups: [{ tool: "workiq-ask", codes: [], message: "MCP server 'cc-bEMk-Wo2Cycw97J-': McpError: MCP error 1004: Work IQ took too long to respond", count: 3 }] });
     assert.ok("workiq-ask · MCP error 1004" in timeout.say.phrases, "a failure's label is the tool and a short reason");
     assert.doesNotMatch(JSON.stringify(timeout.say.phrases), /cc-bEMk/, "never the raw server name");
-    // A terse failure answer: no refusal. The summary carries the recorded message and link under the failure's heading.
+    // A one-line failure reply: no refusal. The summary carries the whole filled answer WIRE handed over.
     const single = guide("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, { period: { from: "2026-12-03", to: "2026-12-03", timeZone: "America/Los_Angeles" },
         totals: { calls: 3, succeeded: 2, failed: 1 }, kinds: { service: "The service hit an error of its own while handling the call." },
         groups: [{ tool: "workiq-retrieve", codes: ["InternalError"], kind: "service", when: "Dec 3", count: 1, evidenceUrl: "http://127.0.0.1:4000/request?record=x",
@@ -694,8 +695,13 @@ test("the completion check keeps the answer whole without ever refusing, adding 
     guard.assistantMessage("The Dec 3 request failed because the retrieval service hit an internal error. Retry it later.");
     const terse = complete("One workiq-retrieve call failed on Dec 3 with a service error; retry it, then report it with its card.");
     assert.equal(terse?.permissionDecision, undefined, "no refusal for a missing message or link");
-    assert.equal(terse?.modifiedArgs?.summary, "One workiq-retrieve call failed on Dec 3 with a service error; retry it, then report it with its card.\n\n**workiq-retrieve, Dec 3**\n"
-        + "- Recorded: \"The retrieval request could not be completed. Contact support if the problem persists.\"\n- What you can do: Retry once; if it fails again, contact support with the card's link, as the message says. [Open in WIRE](http://127.0.0.1:4000/request?record=x)");
+    assert.equal(terse?.modifiedArgs?.summary, `One workiq-retrieve call failed on Dec 3 with a service error; retry it, then report it with its card.\n\n${single.answerBlock}`);
+    // A fuller reply that left out only the recorded message gets just that part, under the failure's heading.
+    guard.userMessage();
+    guard.toolResult(JSON.stringify(single));
+    guard.assistantMessage(`${single.answerBlock.split("\n").filter(line => !line.startsWith("- Recorded")).join("\n")}\n\nThe service returned an internal error on this call.`);
+    assert.equal(complete("One workiq-retrieve call failed on Dec 3 with a service error.")?.modifiedArgs?.summary,
+        "One workiq-retrieve call failed on Dec 3 with a service error.\n\n**workiq-retrieve, Dec 3**\n- Recorded: \"The retrieval request could not be completed. Contact support if the problem persists.\"");
     guard.assistantMessage(single.answerBlock.replace(/<[^>]+>/g, "filled"));
     assert.equal(complete("One workiq-retrieve call failed with a service error on Dec 3."), undefined, "a reply with the recorded message and link completes as written");
     // Search: a reply without the list gets the list in its summary, with no refusal.
@@ -717,7 +723,7 @@ test("the completion check keeps the answer whole without ever refusing, adding 
     assert.equal(complete("WIRE records which response model answered your Work IQ requests, but it can't compare how they did. Try usage by model."), undefined);
     const { rejectionOf } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
     assert.match(rejectionOf({ code: "compare_unsupported_dimension", message: "x" }).next, /call wire_trends with measures \["models"\].*as usage/, "a model rejection leads on to WIRE's usage by model");
-    // A collection answer: filled by WIRE, so a reply without its times gets the times and link in its summary.
+    // A collection answer: filled by WIRE, so a one-line reply without its times gets the whole answer in its summary.
     const upToDate = guide("wire_collection_status", {}, { status: { lastNewDataAt: "2026-12-06T17:20:34Z", lastCheck: { outcome: "partial", coverage: { eligible: 1011, unavailable: 18, limited: 89 } } },
         times: { lastChecked: "Dec 6, 4:37 PM Los Angeles time", lastNewActivity: "Dec 6, 9:20 AM Los Angeles time" }, wireUrl: "http://127.0.0.1:4000/collection-status" });
     assert.deepEqual(upToDate.mustContain, ["4:37 PM", "9:20 AM", "http://127.0.0.1:4000/collection-status"]);
@@ -727,7 +733,7 @@ test("the completion check keeps the answer whole without ever refusing, adding 
     guard.assistantMessage("WIRE's last check was only partial: 18 chats couldn't be read and 89 were partly read.");
     assert.equal(complete("I answered in my reply above.")?.modifiedArgs?.summary,
         "WIRE's last check was only partial: 18 chats couldn't be read and 89 were partly read.\n\n"
-        + "Yes. Collecting on schedule; it last checked on Dec 6, 4:37 PM Los Angeles time and last found new Work IQ activity on Dec 6, 9:20 AM Los Angeles time.\n"
+        + "Yes. Collecting on schedule; it last checked on Dec 6, 4:37 PM Los Angeles time and last found new Work IQ activity on Dec 6, 9:20 AM Los Angeles time.\n\n"
         + "18 of your 1,011 saved chats couldn't be read and 89 were only partly read; [Collection status](http://127.0.0.1:4000/collection-status) shows which and why.");
     guard.userMessage({ content: "Is WIRE up to date?" });
     guard.toolResult(JSON.stringify(upToDate));
