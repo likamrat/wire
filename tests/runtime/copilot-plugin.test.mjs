@@ -576,6 +576,17 @@ test("a completion summary can't stand in for a chart the reply never drew", asy
     assert.equal(complete("Answered above."), undefined);
     const { rejectionOf } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
     assert.match(rejectionOf({ code: "compare_unsupported_dimension", message: "x" }).next, /call wire_trends with measures \["models"\].*as usage/, "a model rejection leads on to WIRE's usage by model");
+    // A collection answer must keep its two times and the link: a reply about coverage alone is sent back with the skeleton.
+    const upToDate = guide("wire_collection_status", {}, { status: { lastNewDataAt: "2026-12-06T17:20:34Z", lastCheck: { outcome: "partial", coverage: { eligible: 1011, unavailable: 18, limited: 89 } } },
+        times: { lastChecked: "Dec 6, 4:37 PM Los Angeles time", lastNewActivity: "Dec 6, 9:20 AM Los Angeles time" }, wireUrl: "http://127.0.0.1:4000/collection-status" });
+    assert.deepEqual(upToDate.mustContain, ["4:37 PM", "9:20 AM", "http://127.0.0.1:4000/collection-status"]);
+    guard.userMessage();
+    guard.toolResult(JSON.stringify(upToDate));
+    guard.assistantMessage("WIRE's last saved check was partial: 18 chats couldn't be read and 89 were only partly read, so some activity may be missing.");
+    assert.ok(complete("I answered in the reply above: whether WIRE is collecting, when it last checked and last found new activity.")?.permissionDecisionReason.includes(upToDate.answerBlock),
+        "a collection reply without its times is sent back with the skeleton");
+    guard.assistantMessage(upToDate.answerBlock.replace(/<[^>]+>/g, "nothing else"));
+    assert.equal(complete("Answered above."), undefined);
     // Trends by tool carry each tool's own rate, percentage first.
     const split = guide("wire_trends", { splitBy: "tool", bucket: "week" }, { period: { from: "2026-11-07", to: "2026-12-06", timeZone: "UTC" }, splitBy: "tool", bucket: "week",
         countUnit: "Work IQ tool calls", series: [{ label: "workiq-fetch", points: [{ calls: 4, failed: 1 }] }, { label: "workiq-ask", points: [{ calls: 3, failed: 3 }] }] });
