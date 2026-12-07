@@ -30,8 +30,10 @@ a [Documentation](#documentation) section.
 - Dates and filters aren't part of the address, so a copied address opens the
   page with its defaults. Older links that include dates or filters still open
   that scope.
-- An interaction's address reopens the same record while it's in the same
-  local store. It doesn't contain the chat or record ID.
+- An interaction's address keeps opening the same record after WIRE restarts or
+  updates. It stops working after you delete that activity or sign in to WIRE
+  again, and it doesn't contain the chat or record ID. An address made before
+  v0.2.13 says so; open the interaction from Analyze instead.
 - Search words, exact calls and chat or source filters stay only in the open
   page. **Back** in the same tab returns to them; a reload or a copied address
   doesn't. WIRE then offers **Open this view without the private selection**.
