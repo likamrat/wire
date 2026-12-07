@@ -449,6 +449,26 @@ const VARIANTS = {
     wire_compare: () => " For how long calls take, draw instead a Grouped Bar Chart of each side's median and p95 in seconds, in chart-format's shape, and write times as each side's `durations`.",
 };
 
+// A failure answer to paste and fill: the reading, each failure's recorded error word for word with WIRE's meaning, a next
+// step and its evidence link, what WIRE can't tell, and the prompts. `mustContain` lists what the reply has to keep.
+function failureAnswer(result, reading, suggestions) {
+    const failures = (result.groups ?? []).slice(0, 4).map(group => ({ head: `${group.tool}${group.operation ? ` ${group.operation}` : ""}${group.when ? `, ${group.when}` : ""}${group.count > 1 ? ` (${group.count} calls)` : ""}`,
+        recorded: group.message ?? group.summary ?? group.recorded ?? null, meaning: result.kinds?.[group.kind] ?? null, link: group.evidenceUrl ?? null }))
+        .concat((result.failureFacts?.failures ?? []).slice(0, 4).map(entry => ({ head: `${entry.tool}${entry.operation ? ` ${entry.operation}` : ""}`,
+            recorded: entry.message ?? (entry.codes?.length ? `code ${entry.codes.join(", ")}; no message recorded` : null), meaning: entry.limit ?? null, link: result.evidenceUrl ?? null })));
+    if (!failures.length) return null;
+    const block = [reading ? `${reading}` : "<how you read the question>", "",
+        ...failures.flatMap(item => [`**${item.head}**`, item.recorded ? `- Recorded: "${item.recorded}"` : "- Recorded: no message recorded",
+            item.meaning ? `- What WIRE says it means: ${item.meaning}` : "- What it likely means: <your reading, only as far as the record goes>",
+            `- What you can do: <one concrete step>${item.link ? ` · [Open in WIRE](${item.link})` : ""}`, ""]),
+        "**What WIRE can't tell:** <from each failure's meaning: what the record doesn't show>",
+        ...(suggestions.length ? ["", "**You could ask next:**", ...suggestions.map(prompt => `- "${prompt}"`)] : [])].join("\n");
+    const snippet = text => text.length <= 40 ? text : text.slice(0, 40).replace(/\s+\S*$/, "");
+    const mustContain = failures.slice(0, 2).flatMap(item => [item.recorded && item.recorded !== "no message recorded" ? snippet(item.recorded) : null, item.link]).filter(Boolean);
+    // A few failures get the whole skeleton; a long list already has its chart and groups, so only the parts to keep.
+    return { ...(failures.length <= 2 && { answerBlock: block }), mustContain: [...new Set(mustContain)] };
+}
+
 export function guide(tool, input, result) {
     if (!result || typeof result !== "object" || Array.isArray(result)) return result;
     const responseType = result.responseType ?? "value";
@@ -460,10 +480,14 @@ export function guide(tool, input, result) {
     let chartBlock = null, shareBlock = null;
     try { chartBlock = chart && responseType === "value" ? chartBlocks[tool]?.(input ?? {}, result) ?? null : null; } catch { chartBlock = null; }
     try { shareBlock = chart && responseType === "value" && tool === "wire_query" ? donutBlock(result) : null; } catch { shareBlock = null; }
+    const failed = responseType === "value" && ((tool === "wire_find_failures" && result.totals?.failed) || (tool === "wire_get_interaction" && result.failureFacts?.failures?.length))
+        ? failureAnswer({ ...result, ...(groups && { groups }) }, extra.reading?.interpretation, suggestions) : null;
     const shown = chartBlock ? PASTE + (VARIANTS[tool]?.({ ...result, shareBlock }) ?? "") : chart;
     const chartRequired = Boolean(shown) && !CHART_OPTIONAL.has(tool);
     return { responseType, ...result, ...(groups && { groups }), ...(extra.reading && { reading: { ...extra.reading, rule: READING } }), ...(suggestions.length && { suggestions }), ...(extra.present && { present: extra.present }), ...(extra.listBlock && { listBlock: extra.listBlock, listMark: extra.listMark }),
-        ...(say && { say }), ...(shown && { chart: shown, chartRequired }), ...(chartBlock && { chartBlock }), ...(shareBlock && { shareBlock }) };
+        ...(say && { say }), ...(shown && { chart: shown, chartRequired }), ...(chartBlock && { chartBlock }), ...(shareBlock && { shareBlock }),
+        ...(failed && { ...(failed.answerBlock && { answerBlock: failed.answerBlock }), mustContain: failed.mustContain,
+            answer: "Required when explaining failures: " + (failed.answerBlock ? "write your reply from answerBlock, filling each <…> and keeping every " : "for each failure group, keep its ") + "recorded message word for word and its link." }) };
 }
 
 // What a failure group's recorded error is, in words an answer or a report can quote as is: the message word for

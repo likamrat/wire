@@ -9,13 +9,14 @@ const NARRATION = /\b(the user|narration|rewrite|rewrote|my reply|the reply abov
 const LIMIT = 3;
 
 export function createCompletionGuard({ limit = LIMIT } = {}) {
-    let asked = null, drawn = false, listed = false, recoloured = false, refusals = 0, lastReply = "";
+    let asked = null, drawn = false, listed = false, recoloured = false, refusals = 0, lastReply = "", replies = "";
     return {
         // A new question starts a new turn.
-        userMessage() { asked = null; drawn = listed = recoloured = false; refusals = 0; lastReply = ""; },
+        userMessage() { asked = null; drawn = listed = recoloured = false; refusals = 0; lastReply = replies = ""; },
         assistantMessage(content) {
             if (typeof content !== "string" || !content.trim()) return;
             lastReply = content;
+            replies += "\n" + content;
             // A chart counts once it keeps the block's outcome colours; a recoloured copy is sent back like a missing one.
             if (DRAWN.test(content)) {
                 const kept = !asked?.colors?.length || !/"colors"\s*:/.test(content) || asked.colors.every(([name, hex]) => new RegExp(`"${name}"\\s*:\\s*"${hex}"`, "i").test(content));
@@ -29,8 +30,9 @@ export function createCompletionGuard({ limit = LIMIT } = {}) {
                 const result = JSON.parse(text);
                 // Only a chart the result requires is enforced; an optional one (collection status, one failed request) never is.
                 const required = result?.chartRequired ?? Boolean(result?.chart && /^Required/.test(result.chart));
+                if (result?.mustContain?.length) (asked ??= { chart: false, colors: [], suggestions: result.suggestions ?? [], reading: result.reading?.interpretation ?? null }).answer = { block: result.answerBlock ?? null, must: result.mustContain };
                 if (required || result?.listBlock) {
-                    asked = { chart: required, block: result.chartBlock ?? null, colors: Object.entries(JSON.parse(result.chartBlock?.replace(/^```chart\n|\n```$/g, "") || "{}").semantic_types?.result?.colors ?? {}).filter(([name]) => (result.chartBlock ?? "").includes(`"result":"${name}"`)), share: result.shareBlock ?? null, list: result.listBlock ?? null, listMark: result.listMark ?? null,
+                    asked = { ...(asked?.answer && { answer: asked.answer }), chart: required, block: result.chartBlock ?? null, colors: Object.entries(JSON.parse(result.chartBlock?.replace(/^```chart\n|\n```$/g, "") || "{}").semantic_types?.result?.colors ?? {}).filter(([name]) => (result.chartBlock ?? "").includes(`"result":"${name}"`)), share: result.shareBlock ?? null, list: result.listBlock ?? null, listMark: result.listMark ?? null,
                         reading: result.reading?.interpretation ?? null, suggestions: result.suggestions ?? [] };
                     drawn = listed = false;
                 }
@@ -40,7 +42,8 @@ export function createCompletionGuard({ limit = LIMIT } = {}) {
             if (toolName !== "task_complete") return undefined;
             const summary = typeof toolArgs?.summary === "string" ? toolArgs.summary : JSON.stringify(toolArgs ?? "");
             const noChart = Boolean(asked?.chart) && !drawn, noList = Boolean(asked?.list) && !listed;
-            const missing = noChart || noList, narrating = NARRATION.test(lastReply);
+            const lacking = (asked?.answer?.must ?? []).filter(part => !replies.includes(part));
+            const missing = noChart || noList || lacking.length > 0, narrating = NARRATION.test(lastReply);
             if (!missing && !narrating) return undefined;
             if (refusals >= limit) {
                 // Out of retries: finish, but never with a claim the reply doesn't back.
@@ -48,13 +51,16 @@ export function createCompletionGuard({ limit = LIMIT } = {}) {
             }
             refusals++;
             const parts = [`Not yet (${refusals} of ${limit}): `];
-            if (missing) {
+            if (lacking.length && !noChart && !noList) {
+                parts.push(`your reply leaves out what the answer needs (${lacking.map(part => `"${part}"`).join(", ")}). ${asked.answer.block ? `Write the whole answer as one reply to the user from this skeleton, filling each <…> and keeping every recorded message and link:\n${asked.answer.block}\n` : "Write the whole answer as one reply to the user, with each failure group's recorded message word for word, what it means, a next step and its link. "}`);
+            } else if (missing) {
                 parts.push(`your reply has no ${[noChart && "chart block", noList && "match list"].filter(Boolean).join(" and no ")}${noChart && CLAIMS.test(summary) ? ", but this summary says it does" : ""}. Write the whole answer again as one reply to the user, in this order: `);
                 parts.push(asked.reading ? `first line, the reading: "${asked.reading}"; ` : "first line, how you read the question; ");
                 parts.push("2–4 highlights with percentages first; ");
                 if (noList) parts.push(`then this match list exactly:\n${asked.list}\n`);
                 if (noChart) parts.push(asked.block ? `then this chart block exactly:\n${asked.block}\n${asked.share ? `(If the question was each one's share of the whole, paste this donut instead:\n${asked.share}\n)\n` : ""}`
                     : "then the chart exactly as the WIRE result's `chart` asks; ");
+                if (lacking.length) parts.push(`keep each failure's recorded message and link (${lacking.map(part => `"${part}"`).join(", ")}); `);
                 parts.push("then what WIRE can't show");
                 parts.push(asked.suggestions.length ? `, and these prompts to paste: ${asked.suggestions.map(prompt => `"${prompt}"`).join(", ")}. ` : ". ");
             }

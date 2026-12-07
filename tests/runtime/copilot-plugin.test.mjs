@@ -544,7 +544,19 @@ test("a completion summary can't stand in for a chart the reply never drew", asy
     assert.equal(oneRequest.say.phrases["workiq-retrieve · InternalError"], "100% (1 of 1 failed Work IQ tool call)");
     const problems = guide("wire_trends", { measures: ["problems"] }, { period: { from: "2026-11-07", to: "2026-12-06", timeZone: "UTC" }, totals: { calls: 176, interactions: 47 },
         measures: { problems: { overall: [{ count: 11, eligible: 47, percent: 23.4 }], daily: [{ date: "2026-12-06", complete: false, values: [] }] } } });
-    assert.equal(problems.say.phrases.problems, "23.4% (11 of 47 interactions) had a problem");    // Search: a ready match list, and a reply without it is sent back like a missing chart.
+    assert.equal(problems.say.phrases.problems, "23.4% (11 of 47 interactions) had a problem");    // A one-request failure answer: no chart needed, but a terse reply without the recorded message and link is sent back with the skeleton.
+    const single = guide("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, { period: { from: "2026-12-03", to: "2026-12-03", timeZone: "America/Los_Angeles" },
+        totals: { calls: 3, succeeded: 2, failed: 1 }, kinds: { service: "The service hit an error of its own while handling the call." },
+        groups: [{ tool: "workiq-retrieve", codes: ["InternalError"], kind: "service", when: "Dec 3", count: 1, evidenceUrl: "http://127.0.0.1:4000/request?record=x",
+            message: "The retrieval request could not be completed. Contact support if the problem persists." }] });
+    assert.deepEqual(single.mustContain, ["The retrieval request could not be", "http://127.0.0.1:4000/request?record=x"], "the recorded message and link must stay");
+    guard.userMessage();
+    guard.toolResult(JSON.stringify(single));
+    guard.assistantMessage("The Dec 3 request failed because the retrieval service hit an internal error. Retry it later.");
+    const terse = complete("The full answer is in my reply above: what failed, what it likely means, what to do next, and what the evidence can't tell.");
+    assert.ok(terse?.permissionDecisionReason.includes(single.answerBlock), "a terse failure answer gets the answer skeleton back");
+    guard.assistantMessage(single.answerBlock.replace(/<[^>]+>/g, "filled"));
+    assert.equal(complete("Answered above."), undefined, "a reply with the recorded message and link completes");    // Search: a ready match list, and a reply without it is sent back like a missing chart.
     const found = guide("wire_search", { query: "took too long" }, { total: 3, matches: [
         { category: "Recorded actions", title: "workiq-ask", recorded: "Nov 9, 4:16 PM", count: 2, evidenceUrl: "http://127.0.0.1:4000/request?record=a" },
         { category: "Recorded actions", title: "workiq-ask", recorded: "Nov 23, 2:38 PM", evidenceUrl: "http://127.0.0.1:4000/request?record=b" }] });
@@ -627,6 +639,20 @@ test("WIRE agent results stay well under the app's 20 KB read limit, with every 
         assert.ok(size(detailed) <= 14 * 1024, `details: ${size(detailed)} bytes is over the 14 KB budget`);
     } finally {
         await server.close();
+    }
+});
+test("every tool the plugin declares is registered with exactly the declared metadata, and has a handler", async () => {
+    const manifest = JSON.parse(readFileSync(new URL("../../plugin/com.github.copilot/extensions/wire/extension.json", import.meta.url), "utf8"));
+    const source = readFileSync(new URL("../../plugin/com.github.copilot/extensions/wire/extension.mjs", import.meta.url), "utf8");
+    // The app withdraws a tool whose registration differs from its declaration, so registration must be the declaration itself.
+    assert.match(source, /tools: \{ definitions: manifest\.tools\.map\(tool\) \}/, "tools are registered from extension.json, never redefined in code");
+    assert.match(source, /function tool\(definition\) \{\s*return \{\s*\.\.\.definition,\s*handler:/, "registration only adds a handler to the declaration");
+    const handlers = /const handlers = \{([\s\S]*?)\n\};/.exec(source)[1];
+    const names = manifest.tools.map(item => item.name);
+    assert.deepEqual([...handlers.matchAll(/^\s*(wire_\w+):/gm)].map(match => match[1]).sort(), [...names].sort(), "every declared tool has a handler, and no other");
+    for (const item of manifest.tools) {
+        assert.ok(item.description && item.parameters?.type === "object", `${item.name} declares a description and an object schema`);
+        for (const [key, property] of Object.entries(item.parameters.properties ?? {})) assert.ok(property.type || property.enum || property.anyOf, `${item.name}.${key} has a type`);
     }
 });
 test("every plugin skill loads: its frontmatter is plain YAML and its references exist", async () => {
