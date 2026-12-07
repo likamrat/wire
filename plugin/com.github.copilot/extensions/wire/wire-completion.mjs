@@ -49,12 +49,13 @@ const carrying = (text, needs) => {
         out.push(line);
         parts.forEach(part => placed.add(part));
     }
-    for (const part of needs.filter(part => !placed.has(part))) out.push(/^https?:/.test(part) ? `- [Open in WIRE](${part})` : `- Recorded: "${part}…"`);
+    // A link no line carries still opens the evidence; a text fragment without its line would only be a stray quote, so it's left out.
+    for (const part of needs.filter(part => !placed.has(part) && /^https?:/.test(part))) out.push(`- [Open in WIRE](${part})`);
     return out.join("\n").trim();
 };
 
 export function createCompletionGuard() {
-    let asked = null, drawn = false, listed = false, looked = false, replies = "", hint = { title: null, reading: null };
+    let asked = null, drawn = false, listed = false, looked = false, pending = false, replies = "", hint = { title: null, reading: null };
     const links = new Set();
     let evals = null, counted = false, saved = null, askedUser = false, question = "";
     return {
@@ -62,12 +63,13 @@ export function createCompletionGuard() {
         // user message with no content of the user's; it continues the same question, so nothing is forgotten.
         userMessage(data) {
             if (data && !String(data.content ?? "").trim()) return;
-            asked = null; drawn = listed = false; looked = false; replies = ""; hint = { title: null, reading: null }; question = String(data?.content ?? "");
+            asked = null; drawn = listed = false; looked = pending = false; replies = ""; hint = { title: null, reading: null }; question = String(data?.content ?? "");
             evals = saved = null; counted = askedUser = false;
         },
         assistantMessage(content) {
             if (typeof content !== "string" || !content.trim()) return;
             replies += "\n" + content;
+            pending = false;
             if (DRAWN.test(content)) drawn = true;
             if (asked?.listMark && content.includes(`${asked.listMark} (`) && /\]\(https?:/.test(content)) listed = true;
         },
@@ -99,12 +101,13 @@ export function createCompletionGuard() {
                 }
             } catch {}
         },
-        // After a WIRE tool: the hidden nudge, when its result handed over an answer, list or chart to post and nothing was posted since.
+        // After any tool, the hidden nudge while a WIRE result's answer, list or chart waits to be posted: it follows the last tool
+        // the agent ran (a reference read, a program) until a reply is posted, so it's never buried under later results.
         postToolUse({ toolName, toolResult }) {
-            if (!/^wire_/.test(toolName ?? "")) return undefined;
-            let result;
-            try { result = JSON.parse(toolResult?.textResultForLlm ?? ""); } catch { return undefined; }
-            return result?.reply ? { additionalContext: POST_FIRST } : undefined;
+            if (/^wire_/.test(toolName ?? "")) {
+                try { if (JSON.parse(toolResult?.textResultForLlm ?? "")?.reply) pending = true; } catch {}
+            }
+            return pending && toolName !== "task_complete" ? { additionalContext: POST_FIRST } : undefined;
         },
         preToolUse({ toolName, toolArgs }) {
             if (toolName === "ask_user") askedUser = true;

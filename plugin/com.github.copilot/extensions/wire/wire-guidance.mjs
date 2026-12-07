@@ -684,7 +684,7 @@ function failureAnswer(result, reading, suggestions) {
             `- What you can do: ${stepFor(item)}${item.link ? ` [Open in WIRE](${item.link})` : ""}`, ""]),
         ...(suggestions.length ? ["**You could ask next:**", ...suggestions.map(prompt => `- "${prompt}"`)] : [])].join("\n").trim();
     const snippet = text => text.length <= 40 ? text : text.slice(0, 40).replace(/\s+\S*$/, "");
-    const mustContain = failures.slice(0, 2).flatMap(item => [item.request ? snippet(item.request) : null, item.recorded && item.recorded !== "no message recorded" ? snippet(item.recorded) : null, item.link]).filter(Boolean);
+    const mustContain = failures.slice(0, 2).flatMap(item => [item.recorded && item.recorded !== "no message recorded" ? snippet(item.recorded) : null, item.link]).filter(Boolean);
     // A few failures get the whole skeleton; a long list already has its chart and groups, so only the parts to keep.
     return { ...(failures.length <= 2 && { answerBlock: block }), mustContain: [...new Set(mustContain)] };
 }
