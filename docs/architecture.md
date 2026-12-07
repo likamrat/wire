@@ -17,8 +17,8 @@ your WIRE instance and where the WIRE plugin fits.
 A WIRE instance is one local Node server that your browser talks to.
 Collection, analysis, literal Search and report preparation are modules in that
 server, not independently deployed services. The WIRE plugin in GitHub Copilot
-reaches the same server over local HTTP. Arrows point from each component to
-the resource it accesses.
+reaches the same server over local HTTP. In both diagrams below, arrows point
+from each part to the part it asks or accesses.
 
 <a href="images/wire-runtime-dark.svg#gh-dark-mode-only">
   <picture>
@@ -58,24 +58,26 @@ what WIRE has already kept.
 <a href="images/wire-journey-dark.svg#gh-dark-mode-only">
   <picture>
     <source media="(max-width: 767px)" srcset="images/wire-journey-narrow-dark.svg">
-    <img src="images/wire-journey-dark.svg" alt="Refresh: you choose Refresh, the browser UI asks the local Node server over local HTTP, and the server reads approved Copilot history and commits the new calls, results and cursors to evidence and state. Open a view: you open Analyze, Trends or Compare, the browser UI asks the server, the server reads only what WIRE kept and the result comes back to you, with evidence and state unchanged." width="982">
+    <img src="images/wire-journey-dark.svg" alt="Refresh: you choose Refresh, the browser UI asks the local Node server over local HTTP, and the server reads approved Copilot app and CLI history and commits the new calls, results and cursors to evidence and state, and the browser UI then updates the view. Open a view: you open Analyze, Trends or Compare, the browser UI asks the server, the server reads only what WIRE kept and the result comes back to you, with evidence and state unchanged." width="982">
   </picture>
 </a>
 <a href="images/wire-journey.svg#gh-light-mode-only">
   <picture>
     <source media="(max-width: 767px)" srcset="images/wire-journey-narrow.svg">
-    <img src="images/wire-journey.svg" alt="Refresh: you choose Refresh, the browser UI asks the local Node server over local HTTP, and the server reads approved Copilot history and commits the new calls, results and cursors to evidence and state. Open a view: you open Analyze, Trends or Compare, the browser UI asks the server, the server reads only what WIRE kept and the result comes back to you, with evidence and state unchanged." width="982">
+    <img src="images/wire-journey.svg" alt="Refresh: you choose Refresh, the browser UI asks the local Node server over local HTTP, and the server reads approved Copilot app and CLI history and commits the new calls, results and cursors to evidence and state, and the browser UI then updates the view. Open a view: you open Analyze, Trends or Compare, the browser UI asks the server, the server reads only what WIRE kept and the result comes back to you, with evidence and state unchanged." width="982">
   </picture>
 </a>
 
-- **Refresh** reads approved Copilot app and CLI history now and commits what's
-  new, even while collection is paused. While collection is on, the same read
-  also runs on its schedule.
+- **Refresh** reads approved Copilot app and CLI history now, commits what's
+  new and then updates the view you're on. It reads even while collection is
+  paused; while collection is on, the same read also runs on its schedule.
+  Without an approved source, Refresh only rereads what WIRE kept.
 - **Opening a view** (Analyze, Trends, Compare, Search, a report or the WIRE
   agent's answers) reads what WIRE kept, including saved reports. It doesn't
   read Copilot history or call Work IQ, so a view shows what the last read
   found. A check you choose on a page, such as **Check this chat log**, reads
   only that chat.
+
 ## Evidence boundaries
 
 - **Recorded, not inferred.** Prompts, authors, calls, results and timing retain

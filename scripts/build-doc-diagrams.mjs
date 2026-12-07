@@ -325,23 +325,24 @@ function runtime(theme, narrow) {
     return shell(id, W, H, "WIRE local runtime", runtimeDesc, k, body);
 }
 
-// The same four parts in both paths, named as the runtime diagram names them. Refresh reads Copilot history; opening
+// The same four parts in both paths, named as the runtime diagram names them, and its arrow meaning: from each part to
+// the one it asks or accesses. Refresh reads Copilot history; opening
 // a view reads only what WIRE kept.
 const JOURNEY = [
-    { glyph: "refresh-cw", title: "Refresh", both: false, labels: [null, "Local HTTP", "Commit"], rows: [
+    { glyph: "refresh-cw", title: "Refresh", labels: [null, "Local HTTP", "Commit"], rows: [
         ["user-round", "You", ["Choose Refresh"]],
-        ["monitor", "Browser UI", ["Asks the server to check now"]],
-        ["layers", "Local Node server", ["Reads approved Copilot history"]],
+        ["monitor", "Browser UI", ["Asks for a check, then updates"]],
+        ["layers", "Local Node server", ["Reads approved app and CLI history"]],
         ["database", "Evidence + state", ["New calls, results and cursors"]],
     ] },
-    { glyph: "panels-top-left", title: "Open a view", both: true, labels: [null, "Local HTTP", "Read"], rows: [
+    { glyph: "panels-top-left", title: "Open a view", labels: [null, "Local HTTP", "Read"], rows: [
         ["user-round", "You", ["Open Analyze, Trends or Compare"]],
         ["monitor", "Browser UI", ["Shows the result"]],
         ["layers", "Local Node server", ["Reads only what WIRE kept"]],
         ["database", "Evidence + state", ["Read, not changed"]],
     ] },
 ];
-const journeyDesc = "Two paths through a WIRE instance. Refresh: you choose Refresh, the browser UI asks the local Node server over local HTTP, the server reads approved Copilot history and commits the new calls and results to WIRE's evidence and state. Open a view: you open Analyze, Trends or Compare, the browser UI asks the server over local HTTP, the server reads only what WIRE kept, and the result comes back to you. Reading leaves evidence and state unchanged.";
+const journeyDesc = "Two paths through a WIRE instance. Refresh: you choose Refresh, the browser UI asks the local Node server over local HTTP, the server reads the approved Copilot app and CLI history read-only and commits the new calls, results and cursors to WIRE's evidence and state, and the browser UI then updates the view. Open a view: you open Analyze, Trends or Compare, the browser UI asks the server over local HTTP, the server reads only what WIRE kept, and the result comes back to you. Reading leaves evidence and state unchanged.";
 
 function journey(theme, narrow) {
     const id = `wire-journey${narrow ? "-narrow" : ""}-${theme}`, k = kit(theme, id);
@@ -360,7 +361,7 @@ function journey(theme, narrow) {
         body.push(k.panel(panel.x, panel.y, panel.w, panel.h, "wire"),
             k.heading(cx, panel.y + 30, path.glyph, path.title, k.c.ink),
             ...path.rows.map((row, i) => k.row(rx, ry[i], rw, RH) + k.unit(rx, ry[i], rw, RH, ...row, span)),
-            ...path.labels.map((label, i) => k.arrow([[cx, ry[i] + RH + 4], [cx, ry[i + 1] - 6]], { both: path.both })
+            ...path.labels.map((label, i) => k.arrow([[cx, ry[i] + RH + 4], [cx, ry[i + 1] - 6]])
                 + (label ? k.label(cx + 14, ry[i] + RH + AG / 2 + 4.5, label, "start") : "")));
     });
     aligned(id, panels[0], panels[1], null, narrow);
