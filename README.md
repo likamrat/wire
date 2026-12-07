@@ -12,7 +12,8 @@
 **Contents**
 
 - [How WIRE fits](#how-wire-fits)
-- [Getting started](#getting-started): [add the WIRE plugin](#add-the-wire-plugin)
+- [Getting started](#getting-started): [add the WIRE plugin](#add-the-wire-plugin),
+  [install and start WIRE](#install-and-start-wire), [connect your history](#connect-your-history)
 - [Trends](#trends)
 - [Reports](#reports)
 - [Compare](#compare)
@@ -58,22 +59,50 @@ where it keeps its data.
 
 ## Getting started
 
-### Platforms
+WIRE runs on your computer (Windows, WSL, Linux or macOS) and reads the GitHub
+Copilot app or CLI history stored there. Use it in your browser, or beside your
+chat in the GitHub Copilot app with the WIRE plugin.
 
-Run WIRE with Node.js 24 or newer on:
+### Add the WIRE plugin
 
-- Windows
-- WSL
-- Linux
-- macOS
+The plugin opens WIRE in a panel in the GitHub Copilot app and adds a **WIRE**
+agent that answers questions with WIRE's own numbers, in the app or the CLI.
 
-Collection also needs accessible, supported GitHub Copilot app or CLI history.
-See [platform setup](docs/development.md#windows-wsl-and-linux) for source
-requirements and running more than one WIRE instance.
+1. In a terminal, run:
 
-### Coding agent
+   ```sh
+   copilot plugin marketplace add likamrat/wire
+   copilot plugin install wire@wire
+   ```
 
-Copy this prompt into your coding agent:
+2. In the Copilot app, open **Settings > Plugins**, turn on **wire**, then
+   reload extensions.
+
+See [Use WIRE in GitHub Copilot](docs/copilot-plugin.md) for what you can ask.
+
+<a id="install-and-run"></a>
+
+### Install and start WIRE
+
+**With the plugin (Windows or WSL):** in the Copilot app, choose **WIRE** in the
+Canvas picker, then **Set up and start WIRE**, or **Use WSL instead**. Setup
+needs Git and installs Node.js 24 if it's missing.
+
+**By hand (any platform, Node.js 24 or newer):**
+
+```sh
+git clone https://github.com/likamrat/wire.git
+cd wire
+npm ci
+npm run build
+npm start
+```
+
+WIRE opens at `localhost:4000`. Keep the terminal running, or use the
+[Windows launcher without a terminal](docs/development.md#start-wire-on-windows-without-a-terminal).
+
+<details>
+<summary><b>Or ask your coding agent to set it up</b></summary>
 
 ```text
 Set up and run WIRE locally from the main branch of
@@ -89,60 +118,26 @@ reopen it. Ask me when setup choices need my input. Leave source
 approval and reply-saving consent to me in WIRE.
 ```
 
-<a id="install-and-run"></a>
-
-### Manual setup
-
-```sh
-git clone https://github.com/likamrat/wire.git
-cd wire
-npm ci
-npm run build
-npm start
-```
-
-The default browser address is `localhost:4000`. Keep the terminal running with
-`npm start`, or use the [Windows launcher without a terminal](docs/development.md#start-wire-on-windows-without-a-terminal).
-
-On Windows or WSL, a clean `main` clone checks for updates by default.
-When WIRE offers a release, choose **Update and restart** in the notice or in **Settings > General**.
-For other installations, see [Updating WIRE](docs/development.md#updating-wire).
+</details>
 
 ### Connect your history
 
-Choose **Review and connect**, check the local paths and history window, then
-approve collection. The **Token records** switch starts on; reading those
-records uses no tokens and costs nothing. **Not now** leaves the prompt in Analyze.
-See [Connect local history](docs/user-guide.md#connect-local-history) to connect later,
-or [Connect a Copilot CLI](docs/user-guide.md#connect-a-copilot-cli) to add the GitHub Copilot CLI.
+WIRE asks to connect the first time it opens. Choose **Review and connect**,
+check the local paths and history window, then approve. Reading token records
+uses no tokens and costs nothing. To connect later or add the Copilot CLI, see
+[Connect local history](docs/user-guide.md#connect-local-history).
 
-### Add the WIRE plugin
+### Updates and your data
 
-The plugin opens WIRE beside your chat in the GitHub Copilot app and adds a
-**WIRE** agent that answers questions with WIRE's own numbers, in the app or the
-CLI.
-
-1. In a terminal, run:
-
-   ```sh
-   copilot plugin marketplace add likamrat/wire
-   copilot plugin install wire@wire
-   ```
-
-2. In the Copilot app, open **Settings > Plugins**, turn on **wire**, then
-   reload extensions.
-
-See [Use WIRE in GitHub Copilot](docs/copilot-plugin.md) for updates, the
-agent's skills and what it asks first.
-### Your data
-
+- On Windows and WSL, WIRE offers new releases in a notice and in
+  **Settings > General**; choose **Update and restart**. Update the plugin with
+  **Update** next to **wire** in the Copilot app's **Settings > Plugins**. For
+  other installations, see [Updating WIRE](docs/development.md#updating-wire).
 - Activity and reports stay in a [per-user data folder](docs/collection.md#store-ownership)
-  outside the repository.
-- Each WIRE instance needs its own data folder and port, with its own source
-  approval, collection progress and reports.
+  outside the repository. To run more than one WIRE instance, see
+  [platform setup](docs/development.md#windows-wsl-and-linux).
 - Saving Copilot replies needs separate approval. Review report copies before
   sharing; local masking can miss confidential information.
-
 ## Trends
 
 Follow changes in daily tool use, errors or timing. Select a day to inspect
