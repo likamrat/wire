@@ -523,6 +523,8 @@ test("native history traversal records BFCache admission without inventing a res
 test("return restores the current results page and keyboard reading position", { timeout: 20000 }, async t => {
     const { page } = await setup(t, { records: searchRecords(24) });
     await page.locator("#wireSearch").fill("Invented local");
+    // The "of N" total comes from the all-types results; a type chosen before they arrive has no total to show.
+    await expect(page.locator("#wireSearchCount")).toHaveText("120 matches");
     await selectActivityOption(page, "wireSearchType", "interaction");
     await page.getByRole("button", { name: "Next results", exact: true }).click();
     const row = page.locator("#wireSearchResults button").nth(2);
