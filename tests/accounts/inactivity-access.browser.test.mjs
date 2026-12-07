@@ -6,7 +6,7 @@ import { chromium, expect } from "@playwright/test";
 import { createCopilotRuntimeAccess } from "../../lib/runtime-access.mjs";
 import { startServer } from "../../lib/server.mjs";
 import { createExportController } from "../../lib/export.mjs";
-import { privateFixture } from "../support/helpers.mjs";
+import { fixture, privateFixture } from "../support/helpers.mjs";
 
 async function setup(t, view = "analyze", initialize) {
     const cleanup = [], requests = [], errors = [];
@@ -213,4 +213,56 @@ test("page departure still retires private content and cached-page return needs 
         assert.equal(requests.filter(value => value === "/api/snapshot").length, snapshots + 1);
         assert.equal(requests.some(value => value === "/api/access/command"), false);
     } finally { release.resolve(); }
+});
+
+test("an open page keeps its activity while another client reads a store with many recorded model responses", { timeout: 120000 }, async t => {
+    const cleanup = [], errors = [];
+    let access, runtime, browser;
+    // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
+    t.after(async () => {
+        await browser?.close(); await runtime?.close(); await access?.close();
+        for (const work of cleanup) await work();
+        assert.deepEqual(errors, []);
+    });
+    // Every read checks each recorded response's IDs and model for credentials. The full privacy scanner made one read
+    // of this store hold WIRE for 6-10 s, longer than an open page's 5-second access check could wait.
+    const records = Array.from({ length: 60 }, (_, i) => {
+        const record = fixture(`model-heavy-${i}`);
+        record.userPrompt = { ...record.userPrompt, sourceEventId: `prompt-${i}` };
+        record.originalModelEvidence = { version: 1, sourceSessionId: record.sourceSessionId, promptEventId: `prompt-${i}`,
+            promptMessageId: `message-${i}`, partial: false, ambiguous: false,
+            responses: Array.from({ length: 256 }, (_, j) => ({ eventId: `event-${i}-${j}`, apiCallId: `request-${i}-${j}`,
+                turnId: `turn-${j}`, at: new Date(Date.UTC(2026, 10, 1, 12, 0, j)).toISOString(), modelStatus: "recorded", model: "invented-model-1" })) };
+        return record;
+    });
+    const { context } = await privateFixture({ after: work => cleanup.push(work) }, records);
+    access = await createCopilotRuntimeAccess(context);
+    runtime = await startServer(context, createExportController(context), { port: 0, collector: { timers: false }, access });
+    browser = await chromium.launch();
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" });
+    page.on("pageerror", error => errors.push(error.message));
+    await page.goto(runtime.url);
+    await expect(page.locator("#activityList .card-glance-open").first()).toBeVisible({ timeout: 60000 });
+    await page.evaluate(() => {
+        window.blanked = 0;
+        const blank = () => document.getElementById("workspace").hidden || !document.getElementById("accessShell").hidden;
+        let was = blank();
+        new MutationObserver(() => { const now = blank(); if (now && !was) window.blanked++; was = now; })
+            .observe(document.body, { attributes: true, subtree: true, attributeFilter: ["hidden"] });
+    });
+    // A Copilot plugin tool's reads: its own short-lived session, a full activity read, then release.
+    const origin = new URL(runtime.url).origin;
+    const post = (route, body, capability) => fetch(origin + route, { method: "POST", body: JSON.stringify(body), headers: {
+        Origin: origin, "Content-Type": "application/json", ...(capability && { "X-Board-Capability": capability }),
+        ...(route === "/api/session" && { "X-Wire-Session-Protocol": "1" }) } });
+    for (let read = 0; read < 3; read++) {
+        const { capability } = await (await post("/api/session", {})).json();
+        const snapshot = await post("/api/snapshot", { timeContext: { timeZone: "UTC", locale: "en-US" }, filters: { scope: "history" } }, capability);
+        assert.equal(snapshot.status, 200);
+        await snapshot.arrayBuffer();
+        await post("/api/session/release", {}, capability);
+    }
+    await page.waitForTimeout(1500);
+    assert.equal(await page.evaluate(() => window.blanked), 0, "The open page dropped to 'Checking WIRE access' while another client read.");
+    await expect(page.locator("#activityList .card-glance-open").first()).toBeVisible();
 });
