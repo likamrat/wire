@@ -89,6 +89,8 @@ const handlers = {
     wire_edit_report_draft: input => evidence.editReportDraft(input),
     wire_get_prompt_text: input => evidence.promptText(input),
     wire_reference: input => readReference(input),
+    wire_eval_patterns: input => evidence.evalPatterns(input),
+    wire_save_eval_cases: input => evidence.saveEvalCases(input),
 };
 
 function tool(definition) {

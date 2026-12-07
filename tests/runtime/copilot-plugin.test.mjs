@@ -607,6 +607,64 @@ test("WIRE's tool results put the chart in the reply, name a donut's Other slice
     assert.deepEqual([transport.groups[0].httpStatus, transport.groups[0].statusInMessage], [null, 404], "a status read from the message is labelled as such, never as WIRE's httpStatus");
 });
 
+test("an eval answer is never refused: WIRE's own parts join the closing summary when the reply left them out", async () => {
+    const { createCompletionGuard } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
+    const { guide } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+    const { SAVE_OFFER_LINE } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evals.mjs");
+    const link = "http://127.0.0.1:4000/request?record=interaction-bookmark-v1-0";
+    const result = guide("wire_eval_patterns", { days: 7 }, { period: { from: "2026-11-27", to: "2026-12-03", timeZone: "UTC" }, calls: 8,
+        patterns: [{ label: "workiq-ask · Timed out", link }],
+        byKind: [{ label: "Timed out", kind: "timeout", phrase: "50% (4 of 8 Work IQ tool calls)", calls: 4, tools: [{ tool: "workiq-ask", calls: 4, phrase: "75% (4 of 4 workiq-ask calls)" }] },
+            { label: "Access refused", kind: "access", phrase: "12.5% (1 of 8 Work IQ tool calls)", calls: 1, tools: [{ tool: "workiq-fetch", calls: 1, phrase: "25% (1 of 4 workiq-fetch calls)" }] }],
+        overall: "Work IQ tool calls with a problem: 62.5% (5 of 8 Work IQ tool calls).", saveOffer: SAVE_OFFER_LINE,
+        mustContain: ["62.5% (5 of 8 Work IQ tool calls)", "http://127.0.0.1:4000/request?record="] });
+    assert.match(result.present, /last the result's `saveOffer` line word for word/);
+    assert.match(result.present, /with 4 or more cases whose severities differ, a second chart block/);
+    const whole = `${result.overall}\n${result.chartBlock}\nC1 · Suggested: passes when the user sees a clear error, without having to rewrite it. [Dec 2](${link})\n`
+        + "```json\n{ \"schema\": \"wire.eval-cases\", \"cases\": [] }\n```\n" + SAVE_OFFER_LINE;
+    const guard = text => { const made = createCompletionGuard(); made.userMessage({ content: "Suggest eval cases." }); made.toolResult(JSON.stringify(result)); if (text) made.assistantMessage(text); return made; };
+    const finish = (made, summary) => made.preToolUse({ toolName: "task_complete", toolArgs: { summary } });
+
+    const takeaway = "Timeouts are the strongest case: 75% (4 of 4 workiq-ask calls) timed out.";
+    assert.equal(finish(guard(whole), takeaway), undefined, "a whole reply with a real takeaway finishes as is");
+    assert.equal(finish(guard(whole), "The reply above has five suggested cases.").modifiedArgs.summary, result.overall, "a pointer summary becomes the overall line");
+    assert.equal(finish(guard(whole), "Suggested cases were provided in chat; nothing was saved.").modifiedArgs.summary, result.overall, "\"provided in chat\" is a pointer too");
+    const byAuthor = "Your prompts' calls succeeded 87.5% (7 of 8 calls); agent-written prompts' 75% (3 of 4 calls), 12.5 points lower.";
+    const authors = createCompletionGuard(); authors.userMessage({ content: "Do agent-written prompts fail differently from mine?" }); authors.toolResult(JSON.stringify({ ...result, byAuthor }));
+    authors.assistantMessage(whole);
+    assert.equal(finish(authors, "Suggested cases were provided in chat.").modifiedArgs.summary, byAuthor, "an author question's takeaway is the author line");
+    const withAuthor = createCompletionGuard(); withAuthor.userMessage({ content: "Suggest eval cases." }); withAuthor.toolResult(JSON.stringify({ ...result, byAuthor })); withAuthor.assistantMessage(whole);
+    assert.equal(finish(withAuthor, takeaway), undefined, "the author line only answers an author question");
+
+    const bare = finish(guard(`Highlights.\n${result.chartBlock}\nC1 · Suggested`), takeaway);
+    assert.equal(bare.permissionDecision, undefined, "never refused");
+    assert.equal(bare.modifiedArgs.summary, [takeaway, result.overall, `- [workiq-ask · Timed out](${link})`, SAVE_OFFER_LINE].join("\n\n"),
+        "the overall line, a link and the save line join the summary, not as \"Recorded:\" lines");
+
+    const asked = guard(`Highlights.\n${result.chartBlock}\n${result.overall} [Dec 2](${link})`); asked.preToolUse({ toolName: "ask_user", toolArgs: {} });
+    assert.equal(finish(asked, takeaway), undefined, "asking with ask_user was the save offer");
+
+    const saved = guard(whole.replace(SAVE_OFFER_LINE, ""));
+    saved.toolResult(JSON.stringify({ responseType: "value", saved: true, file: "C:\\Users\\me\\Documents\\WIRE eval cases\\wire-eval-cases-1.md" }));
+    assert.match(finish(saved, takeaway).modifiedArgs.summary, /Saved to C:\\Users\\me\\Documents\\WIRE eval cases\\wire-eval-cases-1\.md\. Nothing was saved in WIRE\.$/);
+
+    // An eval lookup that supports a comparison, either way round, adds no eval parts.
+    const compare = guide("wire_compare", {}, { a: { label: "Your prompts", period: result.period, totals: { calls: 4, succeeded: 3, failed: 1 } },
+        b: { label: "Agent prompts", period: result.period, totals: { calls: 4, succeeded: 2, failed: 2 } } });
+    for (const order of [[compare, result], [result, compare]]) {
+        const made = createCompletionGuard(); made.userMessage({ content: "Do agent-written prompts fail differently?" });
+        order.forEach(item => made.toolResult(JSON.stringify(item)));
+        made.assistantMessage(`Your prompts 75% (3 of 4), agent prompts 50% (2 of 4).\n${compare.chartBlock}`);
+        assert.equal(finish(made, "Your prompts succeeded 75% (3 of 4) against 50% (2 of 4) for agent prompts."), undefined);
+    }
+    // Nothing to build from: a plain answer, nothing else.
+    const quiet = guide("wire_eval_patterns", { from: "2026-12-05", to: "2026-12-05" }, { period: { from: "2026-12-05", to: "2026-12-05", timeZone: "UTC" }, calls: 1, byKind: [], patterns: [] });
+    assert.match(quiet.present, /WIRE recorded 1 Work IQ tool call on Dec 5 and none had a problem/);
+    assert.match(quiet.present, /no collection check, no general caveats/);
+    const empty = createCompletionGuard(); empty.userMessage({ content: "Eval cases from Dec 5?" }); empty.toolResult(JSON.stringify(quiet));
+    empty.assistantMessage("WIRE recorded 1 Work IQ tool call on Dec 5 and none had a problem, so there's nothing to build a case from.");
+    assert.equal(finish(empty, "WIRE recorded 1 Work IQ tool call on Dec 5 and none had a problem."), undefined);
+});
 test("the completion check never refuses: a one-line or chartless reply's summary carries the whole answer and its chart", async () => {
     const { createCompletionGuard } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
     const { guide } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
@@ -1155,6 +1213,264 @@ test("the WIRE agent builds report drafts through WIRE and never prepares or sav
         assert.equal((await evidence.reportDrafts()).drafts[0].interactions, 2);
     } finally {
         await server.close();
+    }
+});
+
+// Recorded activity with the shapes eval patterns come from: timeouts on two tools, a call with no result,
+// an empty read, an update that answers with no body, a follow-up after a failure and a later call that completed.
+async function evalWire({ hidden = () => ({ refs: new Set(), unknown: false }), timeZone = "UTC", noReason = false } = {}) {
+    const PROMPT = "please summarize every message from the quarterly planning thread with the finance team";
+    const TIMEOUT = "MCP server 'workiq': McpError: MCP error 1004: Work IQ took too long to respond";
+    const row = (scenarioId, toolCallId, startedAt, tool, outcome, extra = {}) => ({ scenarioId, toolCallId, startedAt, tool, outcome,
+        durationMs: outcome === "failure" ? 90000 : 2000, sourceSessionId: scenarioId === "s-4" ? "chat-2" : "chat-1", promptAuthor: "user", workload: "Search", ...extra });
+    const failed = message => ({ failureEvidence: { reason: "error-code-recorded", code: "failure", diagnostic: { status: "recorded", message } } });
+    const UPSTREAM = "MCP request failed: Transport send error: unexpected server response: HTTP 503 Service Unavailable: upstream connect error. reset reason: connection timeout";
+    const fact = (id, tool) => ({ toolCallIds: [id], tool, kind: "timeout", mcpError: "1004", message: TIMEOUT });
+    const scenarios = [
+        { scenarioId: "s-1", sourceSessionId: "chat-1", interactionBookmark: BOOKMARK, cardVisibilityRef: cardRef("s-1"),
+            userPrompt: { text: PROMPT, provenance: "recorded-user-message-origin-unverified", sourceTimestamp: "2026-12-02T10:00:00Z" },
+            followUpPrompts: [{ text: "try again", provenance: "recorded-user-message-origin-unverified", sourceTimestamp: "2026-12-02T10:01:00Z" }],
+            toolCalls: [{ toolCallId: "c-1", ...failed(TIMEOUT) }, { toolCallId: "c-2", ...failed(TIMEOUT) }],
+            failureFacts: { failures: [fact("c-1", "workiq-ask"), fact("c-2", "workiq-retrieve")] } },
+        { scenarioId: "s-2", sourceSessionId: "chat-1", interactionBookmark: BOOKMARK.replace(/.$/, "1"), cardVisibilityRef: cardRef("s-2"),
+            userPrompt: { text: "a shorter question", provenance: "recorded-user-message-origin-unverified", sourceTimestamp: "2026-12-02T10:10:00Z" },
+            toolCalls: [{ toolCallId: "c-3" }, { toolCallId: "c-4", resultEvidence: { contentStatus: "recorded-empty", resultCount: null } },
+                { toolCallId: "c-5", resultEvidence: { contentStatus: "explicit-null", resultCount: null } }] },
+        { scenarioId: "s-3", sourceSessionId: "chat-1", interactionBookmark: BOOKMARK.replace(/.$/, "2"), cardVisibilityRef: cardRef("s-3"),
+            userPrompt: { text: "another request", provenance: "recorded-user-message-origin-unverified", sourceTimestamp: "2026-12-03T09:00:00Z" },
+            toolCalls: [{ toolCallId: "c-6" }] },
+        { scenarioId: "s-4", sourceSessionId: "chat-2", interactionBookmark: BOOKMARK.replace(/.$/, "3"), cardVisibilityRef: cardRef("s-4"),
+            userPrompt: { text: "hidden request words", provenance: "recorded-user-message-origin-unverified", sourceTimestamp: "2026-12-03T11:00:00Z" },
+            toolCalls: [{ toolCallId: "c-7", ...failed(TIMEOUT) }], failureFacts: { failures: [fact("c-7", "workiq-ask")] } },
+        // WIRE puts this one in the timeout family too, but it recorded an HTTP 503 after a short wait, not MCP error 1004.
+        { scenarioId: "s-5", sourceSessionId: "chat-3", interactionBookmark: BOOKMARK.replace(/.$/, "4"), cardVisibilityRef: cardRef("s-5"),
+            userPrompt: { text: "find something", provenance: "recorded-user-message-origin-unverified", sourceTimestamp: "2026-12-01T09:00:00Z" },
+            toolCalls: [{ toolCallId: "c-8", ...failed(UPSTREAM) }], failureFacts: { failures: [{ toolCallIds: ["c-8"], tool: "workiq-ask", kind: "timeout", mcpError: null, message: UPSTREAM }] } },
+        // An access refusal with no reason recorded.
+        ...(noReason ? [{ scenarioId: "s-6", sourceSessionId: "chat-3", interactionBookmark: BOOKMARK.replace(/.$/, "5"), cardVisibilityRef: cardRef("s-6"),
+            userPrompt: { text: "open a file", provenance: "recorded-user-message-origin-unverified", sourceTimestamp: "2026-12-01T10:00:00Z" },
+            toolCalls: [{ toolCallId: "c-9", failureEvidence: { reason: "error-code-recorded", code: "failure" } }],
+            failureFacts: { failures: [{ toolCallIds: ["c-9"], tool: "workiq-fetch", kind: "access", mcpError: null, message: null }] } }] : []),
+    ];
+    const calls = [
+        row("s-1", "c-1", "2026-12-02T10:00:30Z", "workiq-ask", "failure", { workload: "Unknown" }),
+        row("s-1", "c-2", "2026-12-02T10:02:30Z", "workiq-retrieve", "failure"),
+        row("s-2", "c-3", "2026-12-02T10:10:30Z", "workiq-retrieve", "success"),
+        row("s-2", "c-4", "2026-12-02T10:11:00Z", "workiq-fetch", "success", { workload: "Files" }),
+        row("s-2", "c-5", "2026-12-02T10:11:30Z", "workiq-update_entity", "success", { workload: "Tasks" }),
+        row("s-3", "c-6", "2026-12-03T09:00:30Z", "workiq-ask", "unknown", { promptAuthor: "agent" }),
+        row("s-4", "c-7", "2026-12-03T11:00:30Z", "workiq-ask", "failure", { workload: "Unknown" }),
+        row("s-5", "c-8", "2026-12-01T09:00:30Z", "workiq-ask", "failure", { durationMs: 12000, sourceSessionId: "chat-3" }),
+        ...(noReason ? [row("s-6", "c-9", "2026-12-01T10:00:30Z", "workiq-fetch", "failure", { sourceSessionId: "chat-3", workload: "Files" })] : []),
+    ];
+    const server = await listen(async (req, res) => {
+        for await (const chunk of req) void chunk;
+        res.setHeader("Content-Type", "application/json");
+        if (req.url === "/api/session") return res.end(JSON.stringify({ capability: CAPABILITY }));
+        if (req.url === "/api/session/release") return res.end("{}");
+        res.end(JSON.stringify({ revision: 1, scenarios, analytics: { unit: "Work IQ tool calls", totals: { total: 8, success: 3, failure: 4, unknown: 1 }, calls } }));
+    });
+    const directory = await mkdtemp(path.join(os.tmpdir(), "wire-evals-"));
+    const evidence = createWireEvidence({ findWire: async () => ({ origin: server.origin }), now: () => new Date("2026-12-03T12:00:00Z"),
+        timeContext: () => ({ timeZone, locale: "en-US" }), hiddenCards: hidden, evalDirectory: () => directory });
+    return { evidence, PROMPT, TIMEOUT, UPSTREAM, directory, origin: server.origin,
+        close: async () => { await server.close(); await rm(directory, { recursive: true, force: true }); } };
+}
+
+test("WIRE's eval patterns stay small, count each problem kind once and give details on request, without prompt text", async () => {
+    const { guide } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+    const wire = await evalWire();
+    try {
+        const result = await wire.evidence.evalPatterns({ days: 7 });
+        assert.deepEqual(result.classes, { failed: { calls: 4, interactions: 3 }, "no-result": { calls: 1, interactions: 1 },
+            incomplete: { calls: 0, interactions: 0 }, "completed-empty": { calls: 1, interactions: 1 } }, "an update with no body isn't an empty answer");
+        const timeouts = result.byKind.find(entry => entry.kind === "timeout");
+        assert.equal(timeouts.label, "Timed out", "plain words, not WIRE's keys");
+        assert.equal(timeouts.phrase, "50% (4 of 8 Work IQ tool calls)", "percentage first");
+        assert.deepEqual(timeouts.tools, [{ tool: "workiq-ask", calls: 3, phrase: "75% (3 of 4 workiq-ask calls)" }, { tool: "workiq-retrieve", calls: 1, phrase: "50% (1 of 2 workiq-retrieve calls)" }],
+            "each tool's share of its own calls");
+        const ask = result.patterns.find(item => item.label === "workiq-ask · Timed out (MCP error 1004)");
+        assert.equal(ask.phrase, "50% (2 of 4 workiq-ask calls)");
+        assert.equal(ask.typical, "1 min 30 s", "durations read like WIRE's");
+        const upstream = result.patterns.find(item => item.label === "workiq-ask · Timed out (HTTP 503 in the message)");
+        assert.ok(upstream && upstream.id !== ask.id, "an HTTP 503 WIRE files under timeouts stays apart from MCP error 1004");
+        assert.equal(upstream.criteria, undefined, "criteria come with a pattern's details");
+        assert.match((await wire.evidence.evalPatterns({ days: 7, details: [upstream.id] })).details[0].criteria, /Recorded as HTTP 503 in the message, not an MCP timeout: .*never a time limit\. Describe the failure as HTTP 503 with the message quoted/, "pass criteria and wording follow the recorded error");
+        assert.equal(ask.criteria, undefined);
+        assert.deepEqual([ask.strength, upstream.strength], ["strong", "weak"], "WIRE ranks every pattern by its own counts");
+        assert.equal(result.patterns[0].strength, "strong", "the strongest come first");
+        assert.deepEqual([upstream.phrase, upstream.recorded, upstream.typical], ["25% (1 of 4 workiq-ask calls)", wire.UPSTREAM, "12 s"]);
+        assert.equal(ask.recorded, wire.TIMEOUT, "the recorded error word for word");
+        assert.match(ask.why, /Dec 2 to Dec 3$/);
+        assert.equal(ask.service, undefined, "no service when WIRE couldn't attribute one");
+        assert.equal(result.afterProblems.followUpInRequest, "20% (1 of 5 interactions)", "shares of interactions with a problem, never a success rate over failed calls");
+        assert.equal(guide("wire_eval_patterns", { days: 7 }, result).say, undefined);
+        assert.equal(result.caseShape, undefined, "the case shape lives in the format reference and in a save's fix list");
+        assert.equal(result.overall, "Work IQ tool calls with a problem: 75% (6 of 8 Work IQ tool calls). Of those interactions, 20% (1 of 5 interactions) had a follow-up from you in the same request after the problem, "
+            + "and 20% (1 of 5 interactions) had a later call to the same tool and operation complete.", "one ready overall line");
+        assert.deepEqual(result.mustContain, ["75% (6 of 8 Work IQ tool calls)", "20% (1 of 5 interactions)", "20% (1 of 5 interactions)", `${wire.origin}/request?record=`]);
+        assert.ok(result.patterns.every(item => item.link.startsWith(`${wire.origin}/request?record=`)), "full links, not bare paths");
+        assert.deepEqual([result.byAuthor, result.agentWritten], [undefined, undefined], "no author comparison unless the question is about authors");
+        const byAuthors = await wire.evidence.evalPatterns({ days: 7, authors: true });
+        assert.equal(byAuthors.byAuthor, "Your prompts' calls succeeded 42.9% (3 of 7 calls); agent-written prompts' 0% (0 of 1 call), 42.9 points lower.",
+            "both success rates over all their calls, and the gap");
+        assert.deepEqual(byAuthors.agentWritten, [result.patterns.find(item => item.label.startsWith("workiq-ask · No result")).id], "the one pattern from an agent-written prompt");
+        assert.match(result.ranking, /^These cases come from the strongest of the \d+ problem patterns WIRE found\.$/, "one ready line on how the cases were chosen");
+        assert.doesNotMatch(JSON.stringify(result), /quarterly planning|try again|shorter question/, "no prompt text");
+
+        const narrowed = await wire.evidence.evalPatterns({ days: 7, kind: "timeout" });
+        assert.equal(narrowed.mustContain[0], "50% (4 of 8 Work IQ tool calls)", "one kind: its overall share is required");
+        assert.match(narrowed.overall, /^Timed out: 50% \(4 of 8 Work IQ tool calls\)\./);
+        assert.ok(narrowed.patterns.every(item => item.kind === "timeout"));
+        assert.equal(narrowed.patterns.find(item => item.label === ask.label).id, ask.id, "ids stay the same when narrowed");
+        const detailed = await wire.evidence.evalPatterns({ days: 7, details: [ask.id, "P99"] });
+        assert.deepEqual(detailed.unknownIds, ["P99"]);
+        const [full] = detailed.details;
+        assert.equal(full.afterward, "Afterwards, you wrote again in the same request in 1 of 2 interactions; your next request came within 30 minutes in 1 of 2 interactions; "
+            + "the same tool and operation was called again later in 1 of 2 interactions, and none of those later calls completed.", "the pattern's own counts, never \"in some of them\"");
+        assert.equal(full.evidence[0].wireView, `/request?record=${BOOKMARK.replace(/.$/, "3")}`);
+        assert.equal(full.evidence[0].link, `${wire.origin}/request?record=${BOOKMARK.replace(/.$/, "3")}`);
+        assert.equal(full.evidence[0].request, "\"hidden request words\" · written by you · model not recorded", "each named failure says what was asked and by whom");
+        assert.deepEqual(full.recorded.map(({ recorded, mcpError, calls }) => ({ recorded, mcpError, calls })), [{ recorded: wire.TIMEOUT, mcpError: "1004", calls: 2 }]);
+        const retrieve = (await wire.evidence.evalPatterns({ days: 7, tool: "workiq-retrieve", kind: "timeout" })).patterns[0];
+        const retried = (await wire.evidence.evalPatterns({ days: 7, details: [retrieve.id] })).details[0].afterward;
+        assert.equal(retried, "Afterwards, your next request came within 30 minutes; a later call to the same tool and operation completed.");
+
+        const guided = guide("wire_eval_patterns", { days: 7 }, result);
+        assert.match(guided.chart, /never chart or state a success rate/);
+        const kinds = JSON.parse(/```chart\n(.*)\n```/s.exec(guided.chartBlock)[1]);
+        assert.equal(kinds.data.values[0].k, "Timed out", "plain kind names, largest first");
+        assert.equal(kinds.chart_spec.title, "Timed out: 50% (4 of 8 Work IQ tool calls)", "percentage-first title");
+        assert.match(kinds.chart_spec.subtitle, /UTC$/);
+        assert.equal(kinds.field_display_names.k, "Kind of problem");
+        const perTool = JSON.parse(/```chart\n(.*)\n```/s.exec(guide("wire_eval_patterns", { days: 7, kind: "timeout" }, narrowed).chartBlock)[1]);
+        assert.deepEqual(perTool.data.values, [{ k: "workiq-ask", n: 3 }, { k: "workiq-retrieve", n: 1 }], "one kind: its calls per tool");
+        assert.match(perTool.chart_spec.title, /workiq-ask 75% \(3 of 4 workiq-ask calls\)/, "each tool's own share");
+        const present = guide("wire_eval_patterns", {}, result).present;
+        assert.match(present, /One measure per pattern/);
+        assert.match(present, /without announcing them/);
+        assert.match(present, /write the result's `ranking` line as written; add nothing else/);
+        assert.match(present, /never paraphrase it or add why it happened/);
+        assert.match(present, /never require or claim that a retry succeeds/);
+        assert.match(guide("wire_eval_patterns", {}, result).present, /saveOffer/);
+    } finally {
+        await wire.close();
+    }
+    const hiding = await evalWire({ hidden: () => ({ refs: new Set([cardRef("s-4")]), unknown: false }) });
+    try {
+        const result = await hiding.evidence.evalPatterns({ days: 7 });
+        assert.equal(result.byKind.find(entry => entry.kind === "timeout").calls, 3, "a hidden interaction is never counted");
+        assert.equal(result.hidden.some, true);
+        assert.doesNotMatch(JSON.stringify(result), /s-4|c-7/);
+    } finally {
+        await hiding.close();
+    }
+});
+
+test("a count of failed calls alone gets no success rate and no succeeded bars", async () => {
+    const { guide } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+    const result = { period: { from: "2026-11-07", to: "2026-12-06", timeZone: "UTC" }, filters: { outcomes: ["failure"] }, groupBy: "tool",
+        totals: { calls: 22, succeeded: 0, failed: 22 }, groups: [{ label: "workiq-fetch", calls: 12, succeeded: 0, failed: 12 }, { label: "workiq-ask", calls: 10, succeeded: 0, failed: 10 }] };
+    const guided = guide("wire_query", {}, result);
+    assert.equal(guided.say, undefined, "no \"0% succeeded\" phrases");
+    const spec = JSON.parse(/```chart\n(.*)\n```/s.exec(guided.chartBlock)[1]);
+    assert.equal(spec.chart_spec.chartType, "Bar Chart");
+    assert.deepEqual(spec.data.values, [{ k: "workiq-fetch", n: 12 }, { k: "workiq-ask", n: 10 }], "calls per tool, no Succeeded 0 segment");
+    assert.doesNotMatch(spec.chart_spec.title, /succeeded/i);
+    assert.equal(guided.shareBlock, undefined, "no donut labelled as all calls");
+});
+
+test("a failure WIRE recorded no reason for gets pass criteria that don't assume one", async () => {
+    const wire = await evalWire({ noReason: true });
+    try {
+        const [refused] = (await wire.evidence.evalPatterns({ days: 7, kind: "access" })).patterns;
+        assert.equal(refused.recordedAs, "no message recorded");
+        const [detail] = (await wire.evidence.evalPatterns({ days: 7, details: [refused.id] })).details;
+        assert.match(detail.criteria, /no reason: .*reports access refused and doesn't claim why/);
+    } finally {
+        await wire.close();
+    }
+});
+
+test("suggested eval cases save only after the user agrees, take WIRE's facts from pattern ids and say exactly what to fix", async () => {
+    const wire = await evalWire({ hidden: () => ({ refs: new Set([cardRef("s-4")]), unknown: false }), timeZone: "America/Los_Angeles" });
+    const ask = (await wire.evidence.evalPatterns({ days: 7, tool: "workiq-ask", kind: "timeout" })).patterns[0];
+    const document = (overrides = {}) => ({ schema: "wire.eval-cases", version: 1, generatedAt: "2026-12-03T12:00:00Z",
+        source: { period: { from: "2026-11-27", to: "2026-12-03" } },
+        cases: [{ id: "C1", status: "suggested", title: "Long cross-source summary finishes within the time limit", intentCategory: "Summarize a long thread",
+            failureClass: "timeout", severity: "high", scenario: "A summary over many messages timed out.",
+            input: { promptTemplate: "Summarize the {thread_kind} thread about {topic}.", placeholders: { thread_kind: "A thread with 50+ messages", topic: "Any busy subject" } },
+            preconditions: ["The mailbox holds a long thread."], expectedBehavior: "Answers or returns a partial summary before the time limit.",
+            passCriteria: [{ check: "The call completes before the client's timeout.", grader: "code" }],
+            observedFailure: "Timed out after about 90 seconds.",
+            evidence: { patternIds: [ask.id] }, ...overrides }],
+        limits: ["Some activity is hidden."] });
+    try {
+        const unasked = await wire.evidence.saveEvalCases({ cases: document() });
+        assert.equal(unasked.saved, false);
+        assert.equal(unasked.problems[0].field, "userAgreed");
+        assert.match(unasked.next, /ask_user/);
+        assert.deepEqual(await readdir(wire.directory), [], "nothing is written before the user agrees");
+
+        const broken = await wire.evidence.saveEvalCases({ userAgreed: true, cases: document({ status: undefined, severity: "urgent",
+            input: { promptTemplate: "Summarize the {thread_kind} thread.", placeholders: {} }, passCriteria: ["completes"], evidence: {} }) });
+        assert.equal(broken.saved, false);
+        assert.deepEqual(broken.problems.map(item => item.field).sort(), ["evidence.patternIds", "input.placeholders.thread_kind", "passCriteria", "severity"],
+            "every problem at once, each with its field");
+        assert.ok(broken.problems.every(item => item.expected), "and the shape expected");
+        assert.ok(broken.caseShape);
+        const wrongId = await wire.evidence.saveEvalCases({ userAgreed: true, cases: document({ evidence: { patternIds: ["P42"] } }) });
+        assert.match(wrongId.problems[0].expected, /P42 isn't one/);
+
+        const { checkEvalCases } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evals.mjs");
+        const { input, intentCategory } = document().cases[0];
+        const variant = checkEvalCases(document({ intentCategory: undefined, input: undefined, intent: intentCategory, ...input }));
+        assert.equal(variant.problems, undefined, "intent and a top-level promptTemplate are taken as meant");
+        assert.deepEqual([variant.document.cases[0].intentCategory, variant.document.cases[0].input.promptTemplate], [intentCategory, input.promptTemplate]);
+        const saved = await wire.evidence.saveEvalCases({ userAgreed: true, cases: document() });
+        assert.equal(saved.saved, true);
+        assert.equal(path.dirname(saved.file), wire.directory);
+        assert.match(path.basename(saved.file), /^wire-eval-cases-2026-12-03-040000\.md$/);
+        const markdown = readFileSync(saved.file, "utf8");
+        assert.match(markdown, /\*\*Suggested\*\* · timeout · severity high/);
+        assert.match(markdown, /workiq-ask, Timed out: 33.3% \(1 of 3 workiq-ask calls\), 1 interaction, Dec 2/, "WIRE's own phrase, filled from the pattern id");
+        assert.match(markdown, /\(Los Angeles time\), visible activity only/);
+        // Charts that show wherever the file is opened: SVGs next to it, each with a table of the same numbers.
+        assert.deepEqual(saved.charts.map(file => path.basename(file)), ["kinds", "patterns"].map(name => `wire-eval-cases-2026-12-03-040000-${name}.svg`));
+        assert.match(markdown, /## At a glance\n\n!\[Timed out: [^\]]*\]\(wire-eval-cases-2026-12-03-040000-kinds\.svg\)/);
+        assert.match(markdown, /\nSeverity: 1 high\.\n/, "one case: a line, not a chart");
+        assert.match(markdown, /\| workiq-ask · Timed out \(MCP error 1004\) \| 33\.3% \(1 of 3 workiq-ask calls\) \|/);
+        assert.match(readFileSync(saved.charts[1], "utf8"), /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg"/);
+        assert.match(readFileSync(saved.charts[0], "utf8"), /Los Angeles time/);
+        assert.ok(markdown.includes(wire.TIMEOUT), "the recorded error stays word for word");
+        assert.match(markdown, /\) · Request: written by you · model not recorded/, "the file names who wrote each request and the model");
+        assert.doesNotMatch(markdown, /quarterly planning|summarize every message/, "but never the prompt excerpt, in a file meant for others");
+        assert.ok(markdown.includes(`${wire.origin}/request?record=${BOOKMARK}`));
+        const json = JSON.parse(/```json\n([\s\S]*)\n```/.exec(markdown)[1]);
+        assert.deepEqual(json.cases[0].evidence.patterns[0].service, null, "no invented service");
+        assert.deepEqual(json.cases[0].observedFailure, { recorded: [wire.TIMEOUT], derived: { summary: "Timed out after about 90 seconds.",
+            note: "Written by the agent from WIRE's evidence; only recorded holds WIRE's own words." } }, "the agent's words are marked derived");
+
+        // A paraphrase offered as the recorded error never replaces WIRE's words; it's kept as derived.
+        const upstream = (await wire.evidence.evalPatterns({ days: 7, tool: "workiq-ask", kind: "timeout" })).patterns.find(item => item.recordedAs === "HTTP 503 in the message");
+        const paraphrase = "The call failed with HTTP 503 Service Unavailable; the recorded reset reason was connection timeout";
+        const reworded = await wire.evidence.saveEvalCases({ userAgreed: true, cases: document({ id: "C2", failureClass: "failed-call",
+            observedFailure: { mode: "The service answered HTTP 503.", recorded: [paraphrase] }, evidence: { patternIds: [upstream.id] } }) });
+        const kept = JSON.parse(/```json\n([\s\S]*)\n```/.exec(readFileSync(reworded.file, "utf8"))[1]).cases[0].observedFailure;
+        assert.deepEqual(kept.recorded, [wire.UPSTREAM], "the recorded error word for word, as WIRE holds it");
+        assert.match(path.basename(reworded.file), /-040000-2\.md$/, "a second save in the same second never overwrites the first");
+        assert.deepEqual(kept.derived.notRecorded, [paraphrase]);
+        assert.equal(kept.derived.summary, "The service answered HTTP 503.");
+        assert.match(readFileSync(reworded.file, "utf8"), /Summary \(derived, not recorded\): The service answered HTTP 503\./);
+        assert.deepEqual(json.cases[0].expectedBehavior, ["Answers or returns a partial summary before the time limit."], "a single statement becomes a list");
+        assert.doesNotMatch(markdown, /quarterly planning/);
+
+        const copied = await wire.evidence.saveEvalCases({ userAgreed: true, cases: document({ scenario: `The user asked to ${wire.PROMPT.split(" ").slice(1, 10).join(" ")}.` }) });
+        assert.equal(copied.saved, false, "eight of the user's words in a row are refused");
+        assert.equal(copied.problems[0].case, "C1");
+        await assert.rejects(wire.evidence.saveEvalCases({ userAgreed: true, cases: document({ evidence: { interactions: ["s-4"] } }) }), { code: "interaction_hidden" });
+    } finally {
+        await wire.close();
     }
 });
 

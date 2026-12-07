@@ -1,6 +1,6 @@
 ---
 name: wire-reports
-description: WIRE Reports. Load whenever the user asks for a report of Work IQ activity, including a report of failures or problems that another agent or a person could use to file bugs, open tickets or improve Work IQ evals (a structured report in the chat), or a WIRE report draft of chosen interactions (adding or removing interactions in a draft, or which drafts they have).
+description: WIRE Reports. Load whenever the user asks for a report of Work IQ activity, including a report of failures or problems that another agent or a person could use to file bugs, open tickets or improve Work IQ evals (a structured report in the chat), or a WIRE report draft of chosen interactions (adding or removing interactions in a draft, or which drafts they have). For generalized Work IQ eval cases, use wire-evals instead.
 ---
 
 # WIRE Reports

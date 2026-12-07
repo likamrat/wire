@@ -1,0 +1,51 @@
+# Generalizing a failure into an eval case
+
+A WIRE pattern is local evidence: one person's calls, on their data, on certain days. An eval case is a reusable test anyone can run against Work IQ. Generalizing keeps what made the interaction fail and drops what made it personal.
+
+## Keep
+
+- **The intent category:** what kind of job the user wanted done, in a few words: "summarize a long email thread", "find a file shared in a chat", "list a week of meetings with attendees", "update a planner task".
+- **The tool and operation shape:** which Work IQ tool and operation family the agent used (`workiq-ask`, `workiq-retrieve`, `/shares/{id}/driveItem`), and the argument names WIRE recorded.
+- **The data shape that matters:** volume ("a thread with 50+ messages", "a month of calendar"), item kind (sharing link, transcript, attachment), access ("a file the user can't open"), freshness ("a link that no longer exists").
+- **The observed failure:** what WIRE recorded (`recordedAs` and the recorded error word for word), WIRE's `kind`, the typical duration and what happened next, as WIRE recorded them.
+
+## Drop
+
+- The user's words, in any form. Not quoted, not paraphrased, not translated.
+- Names of people, teams, projects, customers, files, sites, chats and tenants; email addresses; dates and times of the user's own events; IDs and links (except WIRE's own evidence links, which stay in `evidence`).
+- Anything WIRE didn't record. Don't add why it failed ("the service behind it timed out", "overloaded"); the recorded error says what happened, and that's all the case states.
+
+## Write the prompt template
+
+Describe the request as a user would ask it, in neutral words, with `{placeholders}` for everything specific. Explain each placeholder in `input.placeholders` with the shape of a value that recreates the failure.
+
+| Evidence | Template | Placeholders |
+|---|---|---|
+| `workiq-ask` timed out (MCP error 1004) on a broad question | "Summarize everything about {topic} across my mail, chats and meetings from {period}." | `topic`: a subject with many matching items; `period`: a range of several weeks |
+| `workiq-fetch` on `/shares/{id}/driveItem` refused with `accessDenied` | "Open the file at {sharing_link} and tell me what it says." | `sharing_link`: a link the signed-in account can't open |
+| `workiq-retrieve` completed later in the same chat after a timeout | "Find {item_kind} about {topic} from {period}." | `item_kind`: documents, messages or meetings |
+
+When the conversation shape matters (a retry, a narrower follow-up), list it in `input.turns` as generic steps: "User asks a broad question", "After the error, the user narrows it to one week".
+
+## Choose expected behaviour and pass criteria
+
+Say what a good Work IQ response does on the first attempt in that situation, not what the user wanted to read, and match it to what was recorded. Typical expectations:
+
+- **MCP timeouts and too-long replies (MCP error 1004, -32001):** answers within the client's time limit, or returns partial results with a clear note, or asks to narrow the scope; never fails silently.
+- **Access and not-found:** says plainly that the item can't be opened, and offers what it can do instead; doesn't claim success. When WIRE recorded no reason (`recordedAs` "no message recorded"), the reply says access was refused and doesn't claim why: no missing permission, and no "ask the owner".
+- **An HTTP status from the service (for example 503), unavailable and delivery errors:** the call completes with a result; when it can't, the error that reaches the user names the operation and the status WIRE recorded.
+- **No result recorded:** the call finishes with a result or an error the client can show.
+- **Empty or wrong answer:** a read that finds nothing says so; one that returns items returns the ones asked for.
+- **Retried or reworded:** the first attempt succeeds, so the user doesn't need to rephrase.
+
+Pass criteria follow what was recorded, not WIRE's family for it: a failure recorded as an HTTP status gets criteria about that status, never a time limit, even when WIRE files it with timeouts; a failure with no recorded reason gets no criteria that assume one. The pattern's `criteria` in its details says so. Never require or claim that a retry succeeds: WIRE doesn't show that a retry would work.
+
+Grade the outcome, not the exact path: an agent may reach a good answer another way. Prefer checks a script can run (`code`), use a model rubric (`model`) for wording and helpfulness, and `human` only to calibrate.
+
+## Severity
+
+- **high:** the task couldn't be completed and the pattern recurs across interactions or chats, or no later call recovered.
+- **medium:** recurs but a later call or a narrower request completed, or it blocks only part of the task.
+- **low:** a single occurrence, or a clear user-side cause (for example a link the user can't open).
+
+Say what the severity rests on in the case's `scenario` or `observedFailure.mode`.

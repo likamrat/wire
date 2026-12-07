@@ -1,7 +1,11 @@
 import { timeZoneName } from "./wire-guidance.mjs";
 // Read access to WIRE's recorded evidence for the WIRE agent's tools.
 // WIRE applies dates, access rules and counts; this module only reshapes its answer.
+import { mkdir, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import { TREND_MEASURES, safeView, views } from "./wire-views.mjs";
+import { evalCharts, svgBars, CASE_SHAPE, checkEvalCases, evalAnalysis, evalSummary, fillEvidence, promptRuns, renderEvalCases, verbatimCases } from "./wire-evals.mjs";
 
 const CAPABILITY = /^[a-f0-9]{64}$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -139,6 +143,7 @@ function totals(value) {
 
 function newestFirst(a, b) { return String(b.startedAt ?? "").localeCompare(String(a.startedAt ?? "")); }
 
+
 // The time a WIRE card shows ("Recorded Dec 3, 2:54 PM"): the message's own time, else its first
 // timed call, so the agent names a card the way the user sees it.
 function cardTime(snapshot, scenario, own) {
@@ -151,7 +156,8 @@ function cardTime(snapshot, scenario, own) {
 // What a failed request was, from what WIRE recorded for it, in one line: a short excerpt of the prompt (or why WIRE has none),
 // who wrote it, the model that answered, the chat and app it came from, and when. A field WIRE didn't record says so; none is guessed.
 const SURFACES = { app: "Copilot app", "cli-windows": "Copilot CLI on Windows", "cli-wsl": "Copilot CLI in WSL" };
-export function requestOf(scenario, row = {}, when = null) {
+// With excerpt: false (for files meant for others), the line leaves the prompt out and keeps who wrote it, the model and the chat.
+export function requestOf(scenario, row = {}, when = null, { excerpt = true } = {}) {
     if (!scenario) return null;
     const prompt = scenario.userPrompt ?? {};
     const text = String(prompt.text ?? "").replace(/\s+/g, " ").trim();
@@ -163,7 +169,7 @@ export function requestOf(scenario, row = {}, when = null) {
     const model = row?.responseModel ?? recorded;
     const surface = SURFACES[row?.sourceOrigin] ?? (scenario.sourceHost === "copilot-app" ? "Copilot app" : null);
     const chat = scenario.sourceSessionName ? `"${scenario.sourceSessionName}" chat${surface ? `, ${surface}` : ""}` : surface;
-    return [asked, author, model ? `model ${model}` : "model not recorded", chat, when].filter(Boolean).join(" · ");
+    return [excerpt && asked, author, model ? `model ${model}` : "model not recorded", chat, when].filter(Boolean).join(" · ");
 }
 
 // Drops WIRE's internal row identifier lists, which are long and meaningless to a reader.
@@ -369,6 +375,8 @@ function unreadChats(data, origin, rows, { ranges = [], timeZone } = {}) {
 // A result the agent can read whole: the app spills anything over about 20 KB to a file the agent can't open. The guidance
 // added around a failure list (reading, layout, phrases, chart block) takes about 4 KB, and the phrases and chart repeat the groups.
 const RESULT_BUDGET = 14 * 1024, GUIDANCE_ROOM = 4.5 * 1024;
+const EVAL_RESULT_BUDGET = 7400;
+const fitted = summary => { let rows = 5, out = summary(rows); while (rows > 3 && Buffer.byteLength(JSON.stringify(out)) > EVAL_RESULT_BUDGET) out = summary(--rows); return out; };
 
 // Each group's kind of failure as WIRE classified it on the card (for example "delivery": Copilot couldn't deliver the call,
 // so Work IQ never ran it) and one example's evidence link. The meanings of the kinds present are listed once.
@@ -424,7 +432,7 @@ function chatsCounted(data) {
 }
 
 export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = localTimeContext, now = () => new Date(),
-    hiddenCards = () => ({ refs: new Set(), unknown: false }) }) {
+    hiddenCards = () => ({ refs: new Set(), unknown: false }), evalDirectory = () => path.join(os.homedir(), "Documents", "WIRE eval cases") }) {
     // Interactions the user hid in WIRE, by id (and their report aliases), using WIRE's own rule:
     // a card is hidden when its visibility reference is hidden, or every card when WIRE couldn't read
     // its hidden cards. Hidden interactions are never listed, read or quoted, and while any card is hidden
@@ -442,6 +450,21 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         return ids;
     }
     const anyHidden = () => { const { refs, unknown } = hiddenCards(); return unknown || refs.size > 0; };
+    // One read of a period for eval patterns. Pattern ids depend only on the period, so a save can find them again.
+    async function evalRead({ days, from, to }) {
+        const context = timeContext();
+        const period = periodFilters({ days: days ?? 30, from, to }, { now: now(), timeZone: context.timeZone });
+        const snapshot = await read(period);
+        const analysis = evalAnalysis({ snapshot: snapshot.data, calls: calls(snapshot), hidden: hiddenIds(snapshot.data),
+            timeZone: snapshot.context.timeZone, locale: snapshot.context.locale, duration: readableDuration,
+            // Each named failure's request line, without its time (the evidence link carries it).
+            request: (call, options) => {
+                const scenario = snapshot.data.scenarios?.find(item => item.scenarioId === call.interactionId);
+                const row = (snapshot.data.analytics?.calls ?? []).find(item => item.scenarioId === call.interactionId && item.toolCallId === call.toolCallId);
+                return scenario ? requestOf(scenario, row, null, options) : null;
+            } });
+        return { snapshot, analysis, period };
+    }
     function refuseHidden(data, id) {
         if (hiddenIds(data).has(id)) throw new WireToolError("interaction_hidden", HIDDEN_ONE);
     }
@@ -810,6 +833,71 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             };
         },
 
+        // Patterns of failed, unanswered, incomplete and empty Work IQ calls for eval-case discovery. Never prompt text.
+        // Compact by default; `details` (pattern ids) returns everything WIRE knows about those patterns.
+        // The eval result leaves room for its answer guidance (about 6.5 KB) under the agent's read budget: as many of the
+        // strongest rows as fit, never fewer than three; the rest are summed up in morePatterns.
+        async evalPatterns({ days, from, to, tool, service, kind, details, authors } = {}) {
+            const { snapshot, analysis, period } = await evalRead({ days, from, to });
+            const scope = { ...period, ...(tool && { tools: [tool] }), ...(service && { workloads: [service] }) };
+            return {
+                period: { ...period, timeZone: snapshot.context.timeZone },
+                ...((tool || service || kind) && { filters: { tool: tool ?? null, service: service ?? null, kind: kind ?? null } }),
+                ...fitted(rows => evalSummary(analysis, { tool, service, kind, details, authors, origin: snapshot.origin, rows })),
+                ...(chatsCounted(snapshot.data) && { chats: chatsCounted(snapshot.data) }),
+                ...withheld(anyHidden()),
+                wireView: views.analyze({ ...scope, outcomes: ["failure", "unknown", "partial", "transport"] }),
+            };
+        },
+
+        // Writes suggested eval cases to a Markdown file the user keeps, after the user agreed. WIRE stores nothing.
+        // WIRE's facts are copied in from the cases' pattern ids. Anything wrong comes back as a list of fields to fix,
+        // never a bare failure. A case that repeats the user's own prompt words is refused; the prompt text is read
+        // here only to check that and is never returned.
+        async saveEvalCases({ cases, userAgreed } = {}) {
+            const notSaved = (problems, next) => ({ saved: false, problems, next, caseShape: CASE_SHAPE });
+            if (userAgreed !== true) {
+                return notSaved([{ case: null, field: "userAgreed", expected: "true, only after the user said yes to saving the file" }],
+                    "Ask the user with ask_user whether to save these suggested cases to a file in Documents\\WIRE eval cases. Call this again with userAgreed true only if they say yes.");
+            }
+            const checked = checkEvalCases(cases);
+            if (checked.problems) return notSaved(checked.problems, "Fix every listed field in one go, then call wire_save_eval_cases again with the whole document.");
+            const { snapshot, analysis } = await evalRead(checked.document.source.period);
+            const hidden = hiddenIds(snapshot.data);
+            const filled = fillEvidence(checked.document, analysis, { scenarios: snapshot.data.scenarios, hidden });
+            if (filled.problems?.some(item => item.hidden)) throw new WireToolError("interaction_hidden", HIDDEN_ONE);
+            if (filled.problems) return notSaved(filled.problems, "Fix every listed field in one go, then call wire_save_eval_cases again with the whole document.");
+            const byId = new Map((snapshot.data.scenarios ?? []).map(scenario => [scenario.scenarioId, scenario]));
+            const texts = filled.interactions.flatMap(id => [byId.get(id)?.userPrompt, ...(byId.get(id)?.followUpPrompts ?? [])]).map(prompt => prompt?.text).filter(Boolean);
+            const copied = verbatimCases(filled.document, promptRuns(texts));
+            if (copied.length) {
+                return notSaved(copied.map(id => ({ case: id, field: "title, scenario, input or expectations", expected: "general words: this case repeats words from the user's own prompt" })),
+                    "Rewrite those cases to describe the kind of request with {placeholders}, not the user's words, then save again.");
+            }
+            const stamp = now();
+            const { timeZone, locale } = snapshot.context;
+            const parts = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" })
+                .formatToParts(stamp).map(part => [part.type, part.value]));
+            const directory = evalDirectory();
+            await mkdir(directory, { recursive: true });
+            const base = path.join(directory, `wire-eval-cases-${parts.year}-${parts.month}-${parts.day}-${parts.hour}${parts.minute}${parts.second}`);
+            const savedAt = new Intl.DateTimeFormat(locale, { timeZone, dateStyle: "medium", timeStyle: "short" }).format(stamp);
+            const document = { ...filled.document, source: { ...filled.document.source, product: "WIRE", timeZone, ...(anyHidden() && { basis: "visible activity only" }) } };
+            const charts = evalCharts(document, evalSummary(analysis), { timeZoneName: timeZoneName(timeZone) });
+            // Never overwrites: a second save in the same second gets a numbered name, and its charts share that name.
+            let file, written;
+            for (let attempt = 1; ; attempt++) {
+                const stem = `${base}${attempt > 1 ? `-${attempt}` : ""}`;
+                written = charts.map(chart => ({ ...chart, file: `${path.basename(stem)}-${chart.name}.svg`, full: `${stem}-${chart.name}.svg` }));
+                file = `${stem}.md`;
+                const markdown = renderEvalCases(document, { origin: snapshot.origin, savedAt, timeZoneName: timeZoneName(timeZone), charts: written });
+                try { await writeFile(file, markdown, { flag: "wx" }); break; }
+                catch (error) { if (error.code !== "EEXIST" || attempt >= 50) throw error; }
+            }
+            for (const chart of written.filter(chart => !chart.line)) await writeFile(chart.full, svgBars(chart));
+            return { saved: true, file, charts: written.filter(chart => !chart.line).map(chart => chart.full), cases: document.cases.length, savedInWire: false,
+                note: "Give the full file path, say it opens with charts of problem kinds, cases by severity and the patterns the cases rest on, say every case is suggested, and say nothing was saved in WIRE." };
+        },
         async promptText({ interactionId }) {
             const snapshot = await read();
             const scenario = scenarioOf(snapshot, interactionId);

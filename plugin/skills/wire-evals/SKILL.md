@@ -1,0 +1,59 @@
+---
+name: wire-evals
+description: WIRE Evals. Load when the user wants Work IQ eval cases, eval candidates or test scenarios from their recorded activity, asks which failures, timeouts, unanswered calls or retried requests could become evals, or wants failed interactions turned into generalized test cases another eval system can use. Produces suggested cases in the chat, as JSON and as a Markdown file.
+---
+
+# WIRE Evals
+
+Turns patterns in failed Work IQ interactions into **suggested** eval cases: generalized scenarios another eval system can run, never the user's own prompts. WIRE counts; you generalize.
+
+## 1. Find the patterns
+
+Call `wire_eval_patterns` once for the period meant (default: the last 30 days). It returns a compact summary of every kind of failed interaction WIRE records:
+
+| What the user may call it | Where it is in the result |
+|---|---|
+| Failed tool calls with a recorded error | `byKind` entries and `patterns`, with WIRE's `kind` and the `recorded` error |
+| Timeouts, including replies too long or slow for the MCP connection (for example MCP error 1004 "Work IQ took too long to respond", or -32001) | kind `timeout` (and `unavailable` when the connector proxy was unavailable), with `mcpErrors` |
+| Calls with no recorded result | kind `no-result` |
+| Partial or undelivered calls | kinds `partial` and `transport` |
+| Requests the user retried or reworded after a problem | `afterProblems` |
+| Calls that completed but whose answer looked empty or wrong | kinds `recorded-empty`, `explicit-null` and `zero-results` for read results Work IQ returned empty; a wrong answer can only be inferred (see `limits`) |
+
+Call the tools without announcing them; the reply's first line is the reading. Then, in one more call, pass `details` with the ids of the patterns you'll build cases from (up to 5) for their times, durations, every recorded error, what happened afterwards and evidence links. When `morePatterns` is present, `kind` or `tool` lists the rest; pattern ids stay the same. Don't use other tools' counts for the same calls.
+## 2. Pick the candidates
+
+WIRE ranks every pattern by how strongly its counts support a case (`strength` and `why`); `morePatterns` sums up the rest. Build from the strongest and write the result's `ranking` line as written; add nothing else about how the cases were chosen or what they leave out. When the question is about requests the user asked again, give each case only its afterward words ("you wrote again in the same request"), not its share phrase, which would read as a follow-up rate. One case per behaviour worth testing, not one per call. Patterns with the same `recordedAs` on different tools (for example MCP error 1004 on two tools) can share a case; patterns recorded differently never do, even when WIRE gives them the same kind. Prefer patterns that recur across interactions or chats, block the task, or were followed by the user writing again. A single unexplained call is a weak candidate: say so, or leave it out.
+
+## 3. Generalize
+
+Follow the `generalizing` reference (`wire_reference`). Every case describes the **kind** of request, with `{placeholders}`, and what a good outcome looks like. It never contains the user's words, names, files, people, dates or tenant details.
+
+Prompt text is private. Work from outcome evidence: tool, operation, service, recorded error, argument names and timing. Read the text only when the intent can't be told otherwise, only with `wire_get_prompt_text` (Copilot asks the user's permission), and say why first. Use it to name the intent; never quote or paraphrase it. The one exception is WIRE's own `request` line under each evidence link you name in the chat (a short excerpt, who wrote it, the model and the chat), as every WIRE answer about a failed request gives it; it never goes into a case, the JSON or a saved file, which carries it without the excerpt.
+
+## 4. Write the cases
+
+Use the `wire.eval-cases` version 1 schema in the `eval-case-format` reference (`wire_reference`); its example is one case to copy. Every case has `status` "suggested" and lists the `evidence.patternIds` it comes from. Don't label cases as new or already known.
+
+After the reading, highlights and the chart, your reply has:
+
+1. The suggested cases, grouped by `failureClass`, followed by the cases by severity: a chart when there are 4 or more cases whose severities differ (percentage first, plain labels), otherwise one line such as "Severity: 1 high, 1 medium, 1 low." For each: title, intent, generalized prompt template, expected behaviour, pass criteria, the observed failure with the recorded error word for word, dates, severity and WIRE evidence links.
+2. What the evidence can't show, starting from the result's `limits`.
+3. The whole document as one `json` block, then the result's next prompts.
+
+Each pattern's `phrase` is its one denominator (its share of that tool's calls in the period); `byKind` phrases are shares of all calls. Every case lists problem calls, so it never has a success rate.
+
+## 5. Offer to save
+
+End the reply with the result's `saveOffer` line, word for word. When the user's request already asked to save, that's the yes: call `wire_save_eval_cases` with `userAgreed` true and the same document instead; WIRE copies each pattern's counts, dates, recorded errors and links into the file. If it answers `saved: false`, fix every listed field in one go and call it once more. After a save, give the returned `file` path in full and say it opens with charts of problem kinds and the patterns the cases rest on (and cases by severity when they differ), each with a table of the same numbers, say every case is a suggestion, and say nothing was saved in WIRE. Never save without that yes.
+**Hidden activity:** never build a case from a hidden interaction.
+
+**Nothing to build from:** when the period has no problem calls (no `overall`), say so with WIRE's count of calls, suggest no cases and offer a longer period. Never invent a case, and add nothing else: no collection check, no general caveats.
+
+**Afterwards, per case:** what happened after a case's failures comes only from that case's own pattern details; the overall figures describe all problem interactions together. Keep "what WIRE can't show" to a line or two about these cases, each saying what the user can do.
+
+**What WIRE can't judge:** WIRE records outcomes, not whether an answer was right or good. For a request about wrong or low-quality answers, still call `wire_eval_patterns`: say in one line that WIRE can't tell which answers were wrong, then give its `overall` line, since the requests you wrote again after a problem are the nearest evidence WIRE has. Offer that as the option, in plain words with `afterProblems.followUpInRequest` (for example "I can build cases from the requests you asked again after a problem: <percent> (<n> of <m> interactions)"), and show one suggested case from the strongest pattern you wrote again after, with its link.
+
+**Who wrote the prompt:** only when the user asks to compare their prompts with prompts an agent wrote, call `wire_eval_patterns` with `authors: true` and write the result's `byAuthor` line as written (both success rates, percentage first, and the gap in points) before any case. Build at least one case from each side: `agentWritten` lists the patterns whose prompts an agent wrote. Say whose prompts each case came from, from its details' `promptAuthors`; never say all cases came from one author unless those show it. Don't compare failure counts, and don't filter a comparison to failed calls: that leaves no success rate to compare.
+
+**Every answer** follows the WIRE agent's rules and the result's own `reading`, `present`, `say` and `chart`; wording in the `answer-patterns` reference (`wire_reference`).

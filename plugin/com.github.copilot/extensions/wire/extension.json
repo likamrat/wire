@@ -1169,6 +1169,299 @@
             }
         },
         {
+            "name": "wire_eval_patterns",
+            "title": "Find Work IQ eval patterns",
+            "description": "Load the wire-evals skill first. Group the Work IQ tool calls WIRE recorded as failed, with no result, incomplete or with an empty read result into patterns for Work IQ eval cases. Returns a compact summary: counts by kind of problem (for example timeouts) with each tool's share of its own calls, what happened afterwards (the user wrote again, the same call was tried again and completed), and the top patterns with ids, shares, dates and the recorded error word for word. Pass details with pattern ids for everything about those patterns, or kind or tool to list more. Never includes prompt text. Defaults to the last 30 days. Read-only.",
+            "parameters": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                    "days": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 366,
+                        "description": "Last N days including today (default 30). Ignored when from or to is given."
+                    },
+                    "from": {
+                        "type": "string",
+                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                        "description": "First local date, YYYY-MM-DD."
+                    },
+                    "to": {
+                        "type": "string",
+                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                        "description": "Last local date, YYYY-MM-DD."
+                    },
+                    "tool": {
+                        "type": "string",
+                        "maxLength": 200,
+                        "description": "Only this Work IQ tool, for example workiq-ask. Pattern ids stay the same."
+                    },
+                    "service": {
+                        "type": "string",
+                        "maxLength": 100,
+                        "description": "Only this Microsoft 365 service as WIRE names it, for example Calendar or Mail."
+                    },
+                    "kind": {
+                        "type": "string",
+                        "maxLength": 40,
+                        "description": "Only this kind of problem, as a byKind kind (for example timeout, access, no-result)."
+                    },
+                    "details": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 5,
+                        "uniqueItems": true,
+                        "items": {
+                            "type": "string",
+                            "pattern": "^P\\d+$"
+                        },
+                        "description": "Pattern ids from an earlier call for the same period: returns their dates and times, durations, every recorded error, what happened afterwards and evidence links."
+                    },
+                    "authors": {
+                        "type": "boolean",
+                        "description": "true only when the user asks about prompts an agent wrote compared with their own: adds byAuthor (each side's success rate and the gap) and agentWritten (patterns from agent-written prompts). Leave it out otherwise."
+                    }
+                }
+            },
+            "skipPermission": true
+        },
+        {
+            "name": "wire_save_eval_cases",
+            "title": "Save suggested Work IQ eval cases",
+            "description": "Load the wire-evals skill first. Only after the user said yes to saving, or when their request already asked to save: save suggested Work IQ eval cases (a wire.eval-cases version 1 document, every case with all the fields below) to a Markdown file in the user's Documents\\WIRE eval cases folder, with the same JSON at the end. WIRE fills in each case's counts, dates, recorded errors and links from its evidence.patternIds. Lists every field to fix if anything is wrong, and refuses a case that repeats words from the user's own prompts or rests on a hidden interaction. Saves nothing in WIRE.",
+            "parameters": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                    "cases",
+                    "userAgreed"
+                ],
+                "properties": {
+                    "userAgreed": {
+                        "type": "boolean",
+                        "description": "true only after the user answered yes to saving the file (ask with ask_user first)."
+                    },
+                    "cases": {
+                        "type": "object",
+                        "description": "The wire.eval-cases version 1 document.",
+                        "required": [
+                            "schema",
+                            "version",
+                            "source",
+                            "cases"
+                        ],
+                        "properties": {
+                            "schema": {
+                                "type": "string",
+                                "enum": [
+                                    "wire.eval-cases"
+                                ]
+                            },
+                            "version": {
+                                "type": "integer",
+                                "enum": [
+                                    1
+                                ]
+                            },
+                            "source": {
+                                "type": "object",
+                                "required": [
+                                    "period"
+                                ],
+                                "properties": {
+                                    "period": {
+                                        "type": "object",
+                                        "required": [
+                                            "from",
+                                            "to"
+                                        ],
+                                        "description": "The same from and to (YYYY-MM-DD) as the wire_eval_patterns result.",
+                                        "properties": {
+                                            "from": {
+                                                "type": "string"
+                                            },
+                                            "to": {
+                                                "type": "string"
+                                            }
+                                        }
+                                    }
+                                }
+                            },
+                            "cases": {
+                                "type": "array",
+                                "minItems": 1,
+                                "maxItems": 50,
+                                "items": {
+                                    "type": "object",
+                                    "required": [
+                                        "id",
+                                        "status",
+                                        "title",
+                                        "intentCategory",
+                                        "failureClass",
+                                        "severity",
+                                        "scenario",
+                                        "input",
+                                        "preconditions",
+                                        "expectedBehavior",
+                                        "passCriteria",
+                                        "observedFailure",
+                                        "evidence"
+                                    ],
+                                    "properties": {
+                                        "id": {
+                                            "type": "string",
+                                            "description": "A unique short id such as \"C1\"."
+                                        },
+                                        "status": {
+                                            "type": "string",
+                                            "enum": [
+                                                "suggested"
+                                            ]
+                                        },
+                                        "title": {
+                                            "type": "string",
+                                            "description": "What the case tests."
+                                        },
+                                        "intentCategory": {
+                                            "type": "string",
+                                            "description": "The kind of job, in a few words."
+                                        },
+                                        "failureClass": {
+                                            "type": "string",
+                                            "enum": [
+                                                "failed-call",
+                                                "timeout",
+                                                "no-result",
+                                                "incomplete",
+                                                "retried-after-failure",
+                                                "empty-or-wrong-answer"
+                                            ]
+                                        },
+                                        "severity": {
+                                            "type": "string",
+                                            "enum": [
+                                                "high",
+                                                "medium",
+                                                "low"
+                                            ]
+                                        },
+                                        "scenario": {
+                                            "type": "string",
+                                            "description": "One or two sentences, with none of the user's words."
+                                        },
+                                        "input": {
+                                            "type": "object",
+                                            "required": [
+                                                "promptTemplate",
+                                                "placeholders"
+                                            ],
+                                            "properties": {
+                                                "promptTemplate": {
+                                                    "type": "string",
+                                                    "description": "The request in general words, with at least one {placeholder}."
+                                                },
+                                                "placeholders": {
+                                                    "type": "object",
+                                                    "additionalProperties": {
+                                                        "type": "string"
+                                                    },
+                                                    "description": "Each placeholder's name and the shape of a value that recreates the failure."
+                                                }
+                                            }
+                                        },
+                                        "preconditions": {
+                                            "type": "array",
+                                            "minItems": 1,
+                                            "items": {
+                                                "type": "string"
+                                            },
+                                            "description": "State the account or data must be in."
+                                        },
+                                        "expectedBehavior": {
+                                            "type": "array",
+                                            "minItems": 1,
+                                            "items": {
+                                                "type": "string"
+                                            },
+                                            "description": "What a good Work IQ response does on the first attempt."
+                                        },
+                                        "passCriteria": {
+                                            "type": "array",
+                                            "minItems": 1,
+                                            "items": {
+                                                "type": "object",
+                                                "required": [
+                                                    "check",
+                                                    "grader"
+                                                ],
+                                                "properties": {
+                                                    "check": {
+                                                        "type": "string",
+                                                        "description": "One checkable statement."
+                                                    },
+                                                    "grader": {
+                                                        "type": "string",
+                                                        "enum": [
+                                                            "code",
+                                                            "model",
+                                                            "human"
+                                                        ]
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        "observedFailure": {
+                                            "type": "object",
+                                            "required": [
+                                                "summary"
+                                            ],
+                                            "properties": {
+                                                "recorded": {
+                                                    "type": "array",
+                                                    "items": {
+                                                        "type": "string"
+                                                    },
+                                                    "description": "Each of the patterns' recorded errors, word for word."
+                                                },
+                                                "summary": {
+                                                    "type": "string",
+                                                    "description": "What happened, in plain words."
+                                                }
+                                            }
+                                        },
+                                        "evidence": {
+                                            "type": "object",
+                                            "required": [
+                                                "patternIds"
+                                            ],
+                                            "properties": {
+                                                "patternIds": {
+                                                    "type": "array",
+                                                    "minItems": 1,
+                                                    "items": {
+                                                        "type": "string"
+                                                    },
+                                                    "description": "The P ids from wire_eval_patterns for the same period."
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            },
+                            "limits": {
+                                "type": "array",
+                                "items": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        {
             "name": "wire_get_prompt_text",
             "title": "Read prompt text from WIRE",
             "description": "Read the original prompt and follow-up text the user wrote for one recorded interaction. Requires the user's permission each time unless they chose to allow it. Use only when outcome evidence is not enough to explain a failure.",

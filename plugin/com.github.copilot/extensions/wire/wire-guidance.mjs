@@ -107,6 +107,29 @@ const REPLY_FIRST = "Required, in autopilot too: your next message is the whole 
 const LEAD = ["reply", "answerBlock", "listBlock", "chartBlock", "shareBlock"];
 const leading = result => result && typeof result === "object" && !Array.isArray(result)
     ? Object.fromEntries([...LEAD.filter(key => key in result).map(key => [key, result[key]]), ...Object.entries(result).filter(([key]) => !LEAD.includes(key))]) : result;
+// How a wire-evals answer uses WIRE's numbers and when it saves, decided here so it holds whether or not the skill loaded.
+const EVAL_ANSWER = "Required: call WIRE's tools without announcing them: no \"I'll inspect…\" or \"I'll keep…\" lines before or between calls; the reply's first line is the reading. "
+    + "Build cases from the strongest patterns (WIRE ranks all of them: strength and why) and write the result's `ranking` line as written; add nothing else about how they were chosen or what they leave out. "
+    + "For requests the user asked again, a case gives only its afterward words (\"you wrote again in the same request in 2 of 3 interactions\"), not its phrase, which would read as a follow-up rate. "
+    + "When the result has `byAuthor` (asked with authors: true), write it as written before any case, not failure counts; build a case from each side (`agentWritten`: agent-written patterns), each saying whose prompts it came from (promptAuthors). "
+    + "When a pattern's details have `criteria`, its pass criteria follow it. "
+    + "What happened afterwards in a case comes only from that case's own pattern details (`afterward`); never apply the overall figures to one case, or one case's words to all. "
+    + "What WIRE can't show: at most two short lines, each about these cases and what the user can do about it; no generic lines such as \"this shows what failed, not why\". "
+    + "Suggested eval cases only, grouped by failure class, each labelled Suggested; never quote or paraphrase a user's prompt. "
+    + "One measure per pattern: in the prose, a pattern gets only its own phrase (its share of that tool's calls) as a rate; its afterward words go as written, "
+    + "never as a percentage or with other tools' counts for the same calls. "
+    + "afterProblems' phrases are for all problem interactions together, not one pattern; never give a success rate over problem calls. "
+    + "Each case comes from patterns with the same recordedAs: quote that recorded error word for word as what happened, never paraphrase it or add why it happened "
+    + "and never merge an MCP error with an HTTP status into one case. A pattern's kind is WIRE's family for the recorded error; when recordedAs names an HTTP status, the case is about that status. "
+    + "Expected behaviour and pass criteria describe what Work IQ should do on that first attempt, for the failure recorded; never require or claim that a retry succeeds. "
+    + "Give each pattern's dates (from its why, or when in details), and name the service only when the pattern has one. "
+    + "Write the result's `overall` line in the reply as written (its phrases are required), and link evidence with the full `link` addresses (http://…), never a bare /request path. "
+    + "In the JSON, each case's observedFailure has `recorded`: every recorded error of its patterns, word for word, and `summary`: your plain-words description. "
+    + "If the result has `chats`, say which chats were counted. In one reply, in this order: the overall line, the chart, the cases, then the cases by severity: with 4 or more cases whose severities differ, a second chart block "
+    + "(a Bar Chart with one bar per severity, labelled High, Medium and Low, counts from your own cases and a percentage-first title such as \"High: 50% (2 of 4 cases)\", in chart-format's shape); "
+    + "otherwise one line such as \"Severity: 1 high, 1 medium, 1 low.\"; then what WIRE can't show, the JSON, "
+    + "and last the result's `saveOffer` line word for word. If the user's request already asked to save, save instead (wire_save_eval_cases with userAgreed true and each case's evidence.patternIds; "
+    + "WIRE fills in counts, errors and links) and give the file's full path. Otherwise save only after the user says yes. When the result has no `overall`, there is nothing to build: say so, with no cases, JSON or save offer.";
 
 const guides = {
     wire_find_failures(input, result) {
@@ -277,6 +300,27 @@ const guides = {
         return { listBlock, listMark: [...byCategory.keys()][0], present: `Required: your reply opens with one line on what was found, then listBlock as written, before you complete; it lists the matches under these category headings, with their counts, in this order, even when there's only one: ${groups.join("; ")}. `
             + "Under each heading, one line per match: its title, when (its `recorded`), where the text appears, `count` when the same text matched several times in that interaction, and its evidence link." };
     },
+
+    wire_eval_patterns(input, result) {
+        const period = result.period;
+        if (result.details) return { present: `${EVAL_ANSWER} Under each evidence link you name, add its \`request\` line as written ("Request: …"): what was asked, who wrote it, the model and the chat. It stays in the chat: never in the JSON or a case's fields (a saved file carries it without the prompt).` };
+        if (!result.overall) return {
+            reading: { interpretation: `Work IQ tool calls with a problem, ${range(period)}, ${timeZoneName(period.timeZone)}.`, alternatives: [] },
+            suggestions: [`Which of my failed Work IQ interactions from the last 30 days would make good Work IQ eval cases?`],
+            present: `Required: write as your reply (not only in the completion summary), in one or two sentences, that WIRE recorded ${result.calls} Work IQ tool call${result.calls === 1 ? "" : "s"} ${when(period.from, period.to)} and none had a problem, `
+                + "so there is nothing to build an eval case from, and offer the suggestion. Nothing else: no collection check, no general caveats, no cases, JSON, chart or save offer.",
+        };
+        const top = result.patterns?.find(pattern => pattern.recorded);
+        return {
+            reading: { interpretation: `Work IQ tool calls WIRE recorded as failed, with no result, incomplete or with an empty read result, grouped into patterns, ${range(period)}, ${timeZoneName(period.timeZone)}${rolling({ ...input, days: input.days ?? 30 }, period)}. A completed call isn't necessarily a correct answer.`,
+                alternatives: [{ reading: "only the calls Work IQ recorded as failed, with each call's details", prompt: `What failed in Work IQ ${when(period.from, period.to)}?` }] },
+            suggestions: take([
+                top && `Why did ${top.label.split(" · ")[0]} fail ${top.when?.includes(" to ") ? `from ${top.when}` : `on ${top.when}`}?`,
+                period.from !== period.to && `How did my Work IQ problems trend ${when(period.from, period.to)}?`,
+            ]),
+            present: EVAL_ANSWER,
+        };
+    },
 };
 
 // A recorded collection failure in plain words. Codes stay on WIRE's Collection status page.
@@ -338,6 +382,7 @@ const OUTCOME_COLORS = { Succeeded: "#1a7f37", Failed: "#cf222e", "No result": "
 const RESULT_COLORS = "color = a \"result\" field: Succeeded (succeeded), then Failed (failed), then each other outcome that isn't 0 (noResultRecorded as No result, partial, transport), so every bar adds up to its calls. "
     + `Declare it in semantic_types as ${JSON.stringify({ result: { semanticType: "Status", sortOrder: Object.keys(OUTCOME_COLORS), colors: OUTCOME_COLORS } })}, so the colours keep their meaning`;
 const shareOf = (calls, total) => Math.round(calls / total * 1000) / 10;
+const outcomesExcludeSuccess = result => Array.isArray(result.filters?.outcomes) && result.filters.outcomes.length > 0 && !result.filters.outcomes.includes("success");
 
 // What a chart shows the user, decided here so it reads like WIRE: field names and the time zone in plain words,
 // category bars in the order the title ranks them, and long labels laid out so they are never cut off.
@@ -398,6 +443,10 @@ const charts = {
             const exclusive = (result.groupBy ?? "tool") === "tool";
             const other = result.visibleOnly ? null : result.otherGroup;
             const category = { tool: "Tool", workload: "Service", endpoint: "Operation", service: "Service category", model: "Response model" }[result.groupBy ?? "tool"] ?? "Group";
+            if (outcomesExcludeSuccess(result)) {
+                return `${REQUIRED} Bar Chart: one bar per group, its label as the category and its calls as the value, from zero. These are only the outcomes asked for (${result.filters.outcomes.join(", ")}), so never show or state a success rate for them; `
+                    + `to compare with each group's total calls, give that share in the bullets from a count of all outcomes. ${ordered(groups, group => group.calls, category)}${readable(result, { category, measure: "Work IQ tool calls" })}`;
+            }
             return `${REQUIRED} Stacked Bar Chart: category axis = each group's label; value axis = Work IQ tool calls from zero; ${RESULT_COLORS}. ${ordered(groups, group => group.calls, category)}${readable(result, { category, measure: "Work IQ tool calls" })}`
                 + (exclusive ? `If the user asked for each one's share of the whole, use a donut instead (Pie Chart, size = calls, color = label, innerRadius set) with exactly these slices, largest first and Other last: ${donutSlices(groups, other, calls)}. Name Other's tools in the subtitle or bullets. `
                     : "If the user asked for each one's share of the whole, keep bars: these groups can overlap, so they aren't parts of one whole. ")
@@ -457,6 +506,24 @@ const charts = {
             + ordered(failureLabels(result.groups), group => group.count, "Tool · reason")
             + readable(result, { category: "Tool · reason", measure: "Failed Work IQ tool calls" });
     },
+    wire_eval_patterns(input, result) {
+        if (result.details || !result.byKind?.length) return null;
+        // One kind asked for (for example timeouts): its bars are the tools that had it.
+        if (result.byKind.length === 1) {
+            const [only] = result.byKind;
+            if (only.tools.length < 2) return null;
+            const tools = only.tools.map(entry => ({ label: entry.tool, calls: entry.calls }));
+            return `${REQUIRED} Bar Chart of the "${only.label}" calls per tool: one row per entry in byKind[0].tools, with the tool as the category and its calls as the value, from zero. `
+                + "Title with each tool's phrase as written (its share of that tool's own calls), percentage first; never chart or state a success rate for these calls. "
+                + ordered(tools, entry => entry.calls, "Tool")
+                + readable(result, { category: "Tool", measure: `Work IQ tool calls that ${only.label.toLowerCase()}` });
+        }
+        return `${REQUIRED} Bar Chart of problem calls by kind: one bar per byKind entry, its label as the category and its calls as the value, from zero. `
+            + "Title with the largest kind's phrase as written, percentage first. These are problem calls only, so never chart or state a success rate for them. "
+            + "If the user asked about requests they had to ask again, chart afterProblems instead: one bar per measure with its count of interactions. "
+            + ordered(result.byKind, entry => entry.calls, "Kind of problem")
+            + readable(result, { category: "Kind of problem", measure: "Work IQ tool calls with this problem" });
+    },
 };
 
 // A complete `chart` block for the common shapes, built from WIRE's numbers with every chart rule already applied,
@@ -483,7 +550,7 @@ const pct = (part, whole) => whole ? Math.round(part / whole * 1000) / 10 : 0;
 function donutBlock(result) {
     const groups = result.visibleOnly ? result.visibleOnly.byTool : result.groups ?? [];
     const total = result.visibleOnly?.totals?.calls ?? result.totals?.calls ?? 0;
-    if ((result.groupBy ?? "tool") !== "tool" || groups.length < 2 || !total) return null;
+    if ((result.groupBy ?? "tool") !== "tool" || groups.length < 2 || !total || outcomesExcludeSuccess(result)) return null;
     const ranked = [...groups].sort((p, q) => q.calls - p.calls);
     const chosen = ranked.filter((group, index) => index < 3 || (index < 5 && pct(group.calls, total) >= 10));
     const kept = ranked.length - chosen.length === 1 && !result.otherGroup ? ranked : chosen;
@@ -519,6 +586,14 @@ const chartBlocks = {
         const order = [...groups].sort((p, q) => (p.label === "Other") - (q.label === "Other") || q.calls - p.calls).map(group => group.label);
         const leader = groups.find(group => group.label === order[0]);
         const category = { tool: "Tool", workload: "Service", endpoint: "Operation", service: "Service category", model: "Response model" }[result.groupBy ?? "tool"] ?? "Group";
+        // Only the outcomes asked for (for example failed calls): plain bars of calls, never a "Succeeded 0" segment or a success rate.
+        if (outcomesExcludeSuccess(result)) {
+            const what = result.filters.outcomes.length === 1 && result.filters.outcomes[0] === "failure" ? "Failed Work IQ tool calls" : "Work IQ tool calls with these outcomes";
+            return block({ rows: groups.map(group => ({ k: group.label, n: group.calls })), category, measure: what, order, stacked: false,
+                horizontal: order.some(label => String(label).length > 12),
+                title: `${leader.label}: ${pct(leader.calls, total)}% (${leader.calls} of ${total}) of these calls`,
+                subtitle: `${what} by ${category.toLowerCase()}, ${range(result.period)}, ${timeZoneName(result.period.timeZone)}` });
+        }
         return block({ rows: groups.flatMap(group => outcomeRows(group.label, group)), category, measure: "Work IQ tool calls", order,
             horizontal: order.some(label => String(label).length > 12),
             title: result.groupBy === "model" ? `${leader.label}: ${leader.successPercent ?? pct(leader.succeeded, leader.calls)}% (${leader.succeeded} of ${leader.calls}) of its Work IQ tool calls succeeded`
@@ -540,6 +615,23 @@ const chartBlocks = {
         return block({ rows: groups.map(group => ({ k: group.label, n: group.count })), category: "Tool · reason", measure: "Failed Work IQ tool calls", order, horizontal: true, stacked: false,
             title: `${pct(top.count, failed)}% (${top.count} of ${failed}) of failures: ${top.label}`, subtitle: `Failed ${subtitle.charAt(0).toLowerCase()}${subtitle.slice(1)}` });
     },
+    // Problem calls by kind, or, for one kind, that kind's calls per tool with each tool's own share as the title.
+    wire_eval_patterns(input, result) {
+        if (result.details || !result.byKind?.length) return null;
+        const subtitle = `${range(result.period)}, ${timeZoneName(result.period.timeZone)}`;
+        if (result.byKind.length === 1) {
+            const [only] = result.byKind;
+            if (only.tools.length < 2) return null;
+            const order = only.tools.map(entry => entry.tool);
+            return block({ rows: only.tools.map(entry => ({ k: entry.tool, n: entry.calls })), category: "Tool", measure: `Work IQ tool calls: ${only.label}`, order, stacked: false,
+                horizontal: order.some(label => label.length > 12), title: `${only.label}: ${only.tools.map(entry => `${entry.tool} ${entry.phrase}`).join("; ")}`,
+                subtitle: `${only.label}, by tool, ${subtitle}` });
+        }
+        const order = result.byKind.map(entry => entry.label);
+        return block({ rows: result.byKind.map(entry => ({ k: entry.label, n: entry.calls })), category: "Kind of problem", measure: "Work IQ tool calls with this problem", order, stacked: false,
+            horizontal: order.some(label => label.length > 12), title: `${result.byKind[0].label}: ${result.byKind[0].phrase}`,
+            subtitle: `Work IQ tool calls with a problem, by kind, ${subtitle}` });
+    },
 };
 
 // With a ready block, the chart instruction is just "paste it", plus the variants the question may call for.
@@ -552,6 +644,7 @@ const VARIANTS = {
     wire_query: result => (result.shareBlock ? " For each one's share of the whole, paste shareBlock instead." : (result.groupBy ?? "tool") !== "tool" ? " These groups can overlap, so never a donut." : "")
         + " For how long calls take, draw instead a Grouped Bar Chart of each group's typical and slowest-5% time in seconds, slowest first, in chart-format's shape, and write times as `typical`/`slowest5Percent`.",
     wire_compare: () => " For how long calls take, draw instead a Grouped Bar Chart of each side's median and p95 in seconds, in chart-format's shape, and write times as each side's `durations`.",
+    wire_eval_patterns: () => " These are problem calls only: never chart or state a success rate for them. For a question about requests asked again, chart afterProblems' measures instead.",
 };
 
 // By WIRE's failure kind: one concrete next step. A message that gives its own advice is followed instead, and a service error
@@ -609,7 +702,9 @@ export function guide(tool, input, result) {
         ...(extra.answerBlock && { answerBlock: extra.answerBlock, mustContain: extra.mustContain, answer: extra.answer }),
         ...(extra.coverageLine && { coverageLine: extra.coverageLine, coverage: extra.coverage }),
         ...(failed && { ...(failed.answerBlock && { answerBlock: failed.answerBlock }), mustContain: failed.mustContain,
-            answer: "Required when explaining failures: " + (failed.answerBlock ? "your reply is answerBlock as written, in the reply itself (never only in a completion summary), with every " : "for each failure group, keep its ") + "recorded message word for word and its link; add only what the user asked beyond it." }) };
+            answer: "Required when explaining failures: " + (failed.answerBlock ? "your reply is answerBlock as written, in the reply itself (never only in a completion summary), with every " : "for each failure group, keep its ") + "recorded message word for word and its link; add only what the user asked beyond it." }),
+        // An eval-case answer, which the completion check also holds to its JSON and a save offer.
+        ...(tool === "wire_eval_patterns" && responseType === "value" && !result.details && result.overall && { evalAnswer: true }) };
 }
 
 // What a failure group's recorded error is, in words an answer or a report can quote as is: the message word for
@@ -624,6 +719,8 @@ function recordedOf(group) {
 const tenth = value => Math.round(value * 10) / 10;
 // Success rates written once, percentage first, so the answer quotes them instead of composing "13 of 19 (68.4%)".
 function rates(result) {
+    // A count limited to outcomes other than success has no success rate to give: "0% succeeded" would say nothing.
+    if (outcomesExcludeSuccess(result)) return null;
     const unit = result.countUnit ?? "Work IQ tool calls";
     const phrase = totals => {
         if (!totals?.calls || !Number.isFinite(totals.succeeded)) return null;

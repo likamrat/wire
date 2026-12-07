@@ -11,6 +11,10 @@ const PROCESS = /^\s*(I\b|I'|Completed|Delivered|Answered|Provided|Searched|Fini
 // WIRE's evidence links: a retyped one with a dropped character is dead, so every one in the reply must match a tool result's.
 const RECORD = /https?:\/\/[^\s"'()<>\\]+\/request\?record=[A-Za-z0-9-]+/g;
 const common = (a, b) => { let i = 0; while (i < a.length && a[i] === b[i]) i++; return i; };
+// Eval answers (wire-evals): the parts WIRE can fill are its overall line, evidence links, and the saved path or save line.
+// They join the closing summary when the reply left them out; nothing about them is ever refused.
+const EVAL_LINK = "http://127.0.0.1:4000/request?record=";
+const SAVE_OFFER = /Save the eval cases|\b(save|write)\b[^.\n]*\b(to|in|into)\b[^.\n]*\b(file|Documents)\b/i;
 const title = block => { try { return JSON.parse(String(block).replace(/^```chart\n|\n```$/g, "")).chart_spec?.title ?? null; } catch { return null; } };
 // The reply's first sentence of substance: not its reading line, a heading, a table, a quote or a fenced block.
 const finding = text => {
@@ -46,12 +50,14 @@ const carrying = (text, needs) => {
 export function createCompletionGuard() {
     let asked = null, drawn = false, listed = false, replies = "", hint = { title: null, reading: null };
     const links = new Set();
+    let evals = null, counted = false, saved = null, askedUser = false, question = "";
     return {
         // A new question starts a new turn. Autopilot's own nudge ("You have not yet marked the task as complete…") arrives as a
         // user message with no content of the user's; it continues the same question, so nothing is forgotten.
         userMessage(data) {
             if (data && !String(data.content ?? "").trim()) return;
-            asked = null; drawn = listed = false; replies = ""; hint = { title: null, reading: null };
+            asked = null; drawn = listed = false; replies = ""; hint = { title: null, reading: null }; question = String(data?.content ?? "");
+            evals = saved = null; counted = askedUser = false;
         },
         assistantMessage(content) {
             if (typeof content !== "string" || !content.trim()) return;
@@ -64,6 +70,14 @@ export function createCompletionGuard() {
             for (const [url] of String(text ?? "").matchAll(RECORD)) links.add(url);
             try {
                 const result = JSON.parse(text);
+                // An eval lookup after another WIRE count supports that answer, and a count after an eval lookup is the answer: no eval parts then.
+                if (result?.evalAnswer && !counted) evals = { overall: result.overall ?? null, saveOffer: result.saveOffer ?? null,
+                    figures: (result.mustContain ?? []).filter(part => !/^https?:/.test(part)),
+                    byAuthor: result.byAuthor ?? null, links: (result.patterns ?? []).map(pattern => pattern.link && `- [${pattern.label}](${pattern.link})`).filter(Boolean).slice(0, 3) };
+                if (result?.reading && !result?.evalAnswer && !result?.details) { counted = true; evals = null; }
+                if (result?.saved === true && typeof result.file === "string") saved = result.file;
+                // An eval result's phrases are WIRE's overall line, carried whole below, not recorded messages.
+                if (result?.evalAnswer) delete result.mustContain;
                 hint = { title: title(result?.chartBlock) ?? hint.title, reading: result?.reading?.interpretation ?? hint.reading };
                 // Only a chart the result requires is enforced; an optional one (collection status, one failed request) never is.
                 const required = result?.chartRequired ?? Boolean(result?.chart && /^Required/.test(result.chart));
@@ -77,6 +91,7 @@ export function createCompletionGuard() {
             } catch {}
         },
         preToolUse({ toolName, toolArgs }) {
+            if (toolName === "ask_user") askedUser = true;
             if (toolName !== "task_complete") return undefined;
             const summary = typeof toolArgs?.summary === "string" ? toolArgs.summary : "";
             const pointer = POINTER.test(summary);
@@ -90,22 +105,34 @@ export function createCompletionGuard() {
                     return [...links].map(known => [known, common(id, known.split("record=")[1] ?? "")]).sort((a, b) => b[1] - a[1])[0]; })
                 .filter(best => best && best[1] >= 30).map(([known]) => known)
                 .filter(known => !summary.includes(known));
+            // A question about who wrote the prompts is answered by WIRE's author line, which takes the overall line's place.
+            const byAuthor = evals?.byAuthor && /\b(agents?|authors?|who wrote)\b/i.test(question) ? evals.byAuthor : null;
+            const authorFigures = byAuthor ? byAuthor.match(/\d+(\.\d+)?% \(\d+ of \d+ calls?\)|\d+(\.\d+)? points/g) ?? [] : [];
+            const evalParts = !evals ? [] : [
+                byAuthor && !authorFigures.every(part => replies.includes(part) || summary.includes(part)) && byAuthor,
+                // The overall line counts as given when the reply or summary has its figures, in any wording.
+                !byAuthor && evals.overall && !evals.figures.every(part => replies.includes(part) || summary.includes(part)) && evals.overall,
+                !replies.includes(EVAL_LINK) && !summary.includes(EVAL_LINK) && evals.links.join("\n"),
+                saved ? !replies.includes(saved) && !summary.includes(saved) && `Saved to ${saved}. Nothing was saved in WIRE.`
+                    : !askedUser && !SAVE_OFFER.test(replies) && !SAVE_OFFER.test(summary) && evals.saveOffer,
+            ].filter(Boolean);
             // A reply that's only a line or two next to the answer WIRE handed over gets that whole answer; otherwise just the missing parts.
             const whole = filled(asked ?? {}), brief = needs.length && whole && replies.trim().length < whole.length * 0.4;
             // A one-line reply's summary also gets the result's ready chart, even an optional one, when the reply drew none.
             const chart = noChart && asked.block ? `${asked.block}${asked.share ? `\n\nEach one's share of the whole:\n\n${asked.share}` : ""}` : brief && !drawn && !DRAWN.test(summary) ? asked.optional : null;
             const extra = [needs.length && (brief ? whole : carrying(whole, needs)), chart,
-                fixes.length && fixes.map(url => `- Evidence link: [Open in WIRE](${url})`).join("\n")].filter(Boolean);
+                fixes.length && fixes.map(url => `- Evidence link: [Open in WIRE](${url})`).join("\n"), ...evalParts].filter(Boolean);
             if (!extra.length && !pointer) return undefined;
             const drawnTitle = [...replies.matchAll(/```chart\n[\s\S]*?\n```/g)].map(match => title(match[0])).filter(Boolean).pop();
             // A pointer sentence is dropped and the summary's own finding kept; with nothing left, WIRE's chart title or the reply's finding.
             const kept = summary.split(/(?<=[.!?])\s+/).filter(sentence => !POINTER.test(sentence) && !PROCESS.test(sentence)).join(" ").trim();
-            const fallback = drawnTitle ?? hint.title ?? finding(replies) ?? hint.reading ?? "";
+            // An eval answer falls back on its overall line (or, for an author question, the author line), which names the figures asked about.
+            const fallback = byAuthor ?? evals?.overall ?? drawnTitle ?? hint.title ?? finding(replies) ?? hint.reading ?? "";
             // What's left is the takeaway when it states a finding; a bare caveat ("Nothing was saved.") follows WIRE's finding instead.
             const states = /\d|\b(no|none|never|failed|succeeded|matched|found|cannot|can't|led|most|largest)\b/i.test(kept);
             const takeaway = !pointer ? summary.trim() : kept.length >= 20 && states ? kept : (kept ? [fallback && fallback.replace(/[.!?]?$/, "."), kept] : [fallback]).filter(Boolean).join(" ");
             if (!extra.length && !takeaway) return undefined;
-            return { modifiedArgs: { ...toolArgs, summary: [takeaway, ...extra].filter(Boolean).join("\n\n") } };
+            return { modifiedArgs: { ...toolArgs, summary: [takeaway, ...extra.filter(part => !takeaway.includes(part))].filter(Boolean).join("\n\n") } };
         },
     };
 }

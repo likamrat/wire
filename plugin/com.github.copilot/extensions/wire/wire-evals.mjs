@@ -1,0 +1,598 @@
+// Work IQ eval-case discovery for the WIRE agent's wire-evals skill.
+// evalAnalysis groups WIRE's problem calls into patterns from one snapshot; WIRE's own facts and outcomes are
+// copied, never reinterpreted. evalSummary keeps the default answer small enough to read inline and gives full
+// detail only for the patterns asked for. Eval cases are written by the agent as generalized scenarios;
+// checkEvalCases lists every problem in one go, fillEvidence copies WIRE's facts into them from pattern ids,
+// verbatimCases refuses any that repeat a user's prompt word for word, and renderEvalCases makes the Markdown file.
+import { safeView, views } from "./wire-views.mjs";
+
+export const EVAL_SCHEMA = "wire.eval-cases";
+export const REASK_MINUTES = 30;
+const EMPTY = new Set(["recorded-empty", "explicit-null"]);
+// Writes and actions often answer with no body by design, so an empty result from them isn't a problem.
+const WRITES = /(?:^|-)(?:create_entity|update_entity|delete_entity|do_action)$/;
+const PROBLEM = { failure: "failed", unknown: "no-result", partial: "incomplete", transport: "incomplete" };
+const CLASSES = ["failed-call", "timeout", "no-result", "incomplete", "retried-after-failure", "empty-or-wrong-answer"];
+const SEVERITIES = ["high", "medium", "low"];
+const GRADERS = ["code", "model", "human"];
+const MAX_DETAILS = 5;
+const MAX_ROWS = 5;
+// The save offer an eval answer ends with, word for word, so it reads the same in every chat and the completion check can find it.
+export const SAVE_OFFER_LINE = "To keep these cases, say \"Save the eval cases\" and I'll write them to a Markdown file in Documents\\WIRE eval cases. Nothing is saved in WIRE.";
+// The words a chart or a list shows for each kind of problem, instead of WIRE's internal keys.
+const KIND_LABELS = {
+    timeout: "Timed out", access: "Access refused", "sign-in": "Sign-in needed", unavailable: "Service unavailable", "too-large": "Too large",
+    throttled: "Throttled", "not-found": "Not found", invalid: "Invalid request", service: "Service error", delivery: "Not delivered",
+    unknown: "Other recorded error", "not-recorded": "No reason recorded", unclassified: "Unclassified error",
+    "no-result": "No result recorded", partial: "Partly completed", transport: "Not delivered", "recorded-empty": "Empty result",
+    "explicit-null": "Empty result", "zero-results": "No items returned",
+};
+export const kindLabel = kind => KIND_LABELS[kind] ?? kind;
+
+const ms = value => Date.parse(value ?? "");
+const median = list => { const sorted = [...list].sort((a, b) => a - b); return sorted.length ? sorted[Math.floor((sorted.length - 1) / 2)] : null; };
+const percent = (part, whole) => whole ? Math.round(part / whole * 1000) / 10 : null;
+const unit = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
+const tally = values => values.reduce((all, value) => ({ ...all, [value]: (all[value] ?? 0) + 1 }), {});
+const phraseOf = (part, whole, word) => `${percent(part, whole)}% (${part} of ${unit(whole, word)})`;
+// WIRE names a service it couldn't attribute "Unknown"; a case says that plainly instead of naming a service.
+const serviceOf = name => !name || name === "Unknown" ? null : name;
+
+// What a call's recorded reason is, in words a case can quote as is: the message word for word, or its code with
+// a plain note that no message was recorded.
+function recordedText(call) {
+    if (call.failure?.message) return call.failure.message;
+    const parts = [call.failure?.code && `code ${call.failure.code}`, call.httpStatus && `HTTP ${call.httpStatus}`, call.failure?.signal && `signal ${call.failure.signal}`].filter(Boolean);
+    return `${parts.length ? `${parts.join(", ")}; ` : ""}no message recorded`;
+}
+
+// The most specific thing WIRE recorded about a failure, in a few words: an MCP error code, an HTTP status (recorded,
+// or read from the message and said so), a specific error code, or whether there was a message at all. Patterns are
+// split on it, so failures WIRE puts in one kind but recorded differently (MCP error 1004 after a long wait, an HTTP 503
+// that mentions a timeout) never share a case.
+function recordedAs(call, mcpError) {
+    if (mcpError) return `MCP error ${mcpError}`;
+    if (call.httpStatus) return `HTTP ${call.httpStatus}`;
+    const inMessage = /\bHTTP (\d{3})\b/.exec(call.failure?.message ?? "")?.[1];
+    if (inMessage) return `HTTP ${inMessage} in the message`;
+    if (call.failure?.code && call.failure.code !== "failure") return `code ${call.failure.code}`;
+    if (call.failure?.signal) return `signal ${call.failure.signal}`;
+    return call.failure?.message ? "message only" : "no message recorded";
+}
+
+// The problem a call shows, by WIRE's recorded outcome and, for a failure, WIRE's own failure kind.
+function problemOf(call, raw, fact) {
+    if (PROBLEM[call.outcome]) {
+        const problemClass = PROBLEM[call.outcome];
+        return { problemClass, kind: problemClass === "failed" ? fact?.kind ?? "unclassified" : problemClass === "no-result" ? "no-result" : call.outcome };
+    }
+    const result = raw?.resultEvidence;
+    if (call.outcome === "success" && !WRITES.test(call.tool ?? "") && (EMPTY.has(result?.contentStatus) || result?.resultCount === 0)) {
+        return { problemClass: "completed-empty", kind: result.resultCount === 0 ? "zero-results" : result.contentStatus };
+    }
+    return null;
+}
+
+/**
+ * Every pattern of problem calls in one WIRE snapshot for a period, ranked, with ids that stay the same for that
+ * period whatever is later filtered. `calls` are the projected calls (wire-evidence's projectCall).
+ */
+export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, duration = ms => `${Math.round(ms / 1000)} s`, request = () => null }) {
+    const format = new Intl.DateTimeFormat(locale, { timeZone, month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+    const dayFormat = new Intl.DateTimeFormat("en-US", { timeZone, month: "short", day: "numeric" });
+    const local = value => Number.isNaN(ms(value)) ? null : format.format(new Date(value));
+    const day = value => dayFormat.format(new Date(value));
+    const scenarios = (snapshot.scenarios ?? []).filter(scenario => !hidden.has(scenario.scenarioId));
+    const byId = new Map(scenarios.map(scenario => [scenario.scenarioId, scenario]));
+    const rawCall = new Map(), factOf = new Map();
+    for (const scenario of scenarios) {
+        for (const call of scenario.toolCalls ?? []) if (call.toolCallId) rawCall.set(`${scenario.scenarioId}\n${call.toolCallId}`, call);
+        for (const fact of scenario.failureFacts?.failures ?? []) {
+            for (const id of [fact.toolCallIds].flat()) factOf.set(`${scenario.scenarioId}\n${id}`, fact);
+        }
+    }
+    const rows = new Map((snapshot.analytics?.calls ?? []).map(row => [`${row.scenarioId}\n${row.toolCallId}`, row]));
+    const visible = calls.filter(call => byId.has(call.interactionId));
+    const chatOf = call => rows.get(`${call.interactionId}\n${call.toolCallId}`)?.sourceSessionId ?? byId.get(call.interactionId)?.sourceSessionId ?? null;
+    const startOf = scenario => scenario.userPrompt?.sourceTimestamp ?? scenario.capturedAt ?? null;
+
+    // Requests per chat in time order, for "did the user write again soon after?".
+    const chats = new Map();
+    for (const scenario of scenarios) {
+        if (!scenario.sourceSessionId) continue;
+        chats.set(scenario.sourceSessionId, [...(chats.get(scenario.sourceSessionId) ?? []), scenario]);
+    }
+    for (const list of chats.values()) list.sort((a, b) => String(startOf(a)).localeCompare(String(startOf(b))));
+    // A message recorded as the user's own (WIRE can't always verify its origin); not a coordinator or UI message.
+    const human = prompt => ["human-authored", "recorded-user-message-origin-unverified"].includes(prompt?.provenance);
+    const callsInChat = new Map();
+    for (const call of visible) {
+        const chat = chatOf(call);
+        if (chat) callsInChat.set(chat, [...(callsInChat.get(chat) ?? []), call]);
+    }
+
+    function afterward(problemCalls) {
+        const byInteraction = new Map();
+        for (const call of problemCalls) byInteraction.set(call.interactionId, [...(byInteraction.get(call.interactionId) ?? []), call]);
+        let followUp = 0, nextSoon = 0, retried = 0, completed = 0;
+        for (const [id, own] of byInteraction) {
+            const scenario = byId.get(id);
+            const first = Math.min(...own.map(call => ms(call.startedAt)).filter(Number.isFinite));
+            const last = Math.max(...own.map(call => ms(call.startedAt)).filter(Number.isFinite));
+            if (Number.isFinite(first) && (scenario.followUpPrompts ?? []).some(prompt => human(prompt) && ms(prompt.sourceTimestamp) > first)) followUp++;
+            const list = chats.get(scenario.sourceSessionId) ?? [];
+            const next = list[list.indexOf(scenario) + 1];
+            if (next && human(next.userPrompt) && Number.isFinite(last) && ms(startOf(next)) - last <= REASK_MINUTES * 60000 && ms(startOf(next)) >= last) nextSoon++;
+            const targets = new Set(own.map(call => `${call.tool}\n${call.operation}`));
+            const later = (callsInChat.get(chatOf(own[0])) ?? []).filter(call => targets.has(`${call.tool}\n${call.operation}`)
+                && ms(call.startedAt) > last && !own.includes(call));
+            if (later.length) retried++;
+            if (later.some(call => call.outcome === "success")) completed++;
+        }
+        const interactions = byInteraction.size;
+        const share = count => ({ interactions: count, of: interactions, phrase: phraseOf(count, interactions, "interaction") });
+        return { followUpInRequest: share(followUp), nextRequestSoon: share(nextSoon), sameCallLater: share(retried), sameCallCompletedLater: share(completed) };
+    }
+    // What happened after one pattern's calls, in words without a second rate: the pattern's own phrase is its one measure.
+    function afterwardText(problemCalls) {
+        const counts = afterward(problemCalls);
+        // The pattern's own counts, never vague: "in 2 of 3 interactions"; nothing to count with one interaction.
+        const how = ({ interactions, of }) => !interactions ? null : of === 1 ? "" : ` in ${interactions} of ${of} interactions`;
+        const facts = [
+            how(counts.followUpInRequest) !== null && `you wrote again in the same request${how(counts.followUpInRequest)}`,
+            how(counts.nextRequestSoon) !== null && `your next request came within ${REASK_MINUTES} minutes${how(counts.nextRequestSoon)}`,
+            how(counts.sameCallCompletedLater) !== null ? `a later call to the same tool and operation completed${how(counts.sameCallCompletedLater)}`
+                : how(counts.sameCallLater) !== null ? `the same tool and operation was called again later${how(counts.sameCallLater)}, and none of those later calls completed` : null,
+        ].filter(Boolean);
+        return facts.length ? `Afterwards, ${facts.join("; ")}.` : "WIRE recorded nothing more in that chat afterwards.";
+    }
+
+    const items = visible.map(call => {
+        const key = `${call.interactionId}\n${call.toolCallId}`;
+        const fact = factOf.get(key);
+        const problem = problemOf(call, rawCall.get(key), fact);
+        return problem && { call, ...problem, mcpError: fact?.mcpError ?? null, recordedAs: problem.problemClass === "failed" ? recordedAs(call, fact?.mcpError) : null,
+            author: rows.get(key)?.promptAuthor ?? "unknown" };
+    }).filter(Boolean);
+
+    const groups = new Map();
+    for (const item of items) {
+        const key = [item.problemClass, item.call.tool, item.call.operation, item.kind, item.recordedAs].join("\n");
+        groups.set(key, [...(groups.get(key) ?? []), item]);
+    }
+    const ranked = [...groups.values()].sort((a, b) => b.length - a.length
+        || String(a[0].call.tool).localeCompare(String(b[0].call.tool)) || String(a[0].call.operation).localeCompare(String(b[0].call.operation)) || a[0].kind.localeCompare(b[0].kind));
+    const callsOfTool = tally(visible.map(call => call.tool ?? "Unknown"));
+    const patterns = ranked.map((group, index) => {
+        const own = group.map(item => item.call).sort((a, b) => String(b.startedAt).localeCompare(String(a.startedAt)));
+        const [{ problemClass, kind }] = group, tool = own[0].tool ?? "Unknown", of = callsOfTool[tool] ?? own.length;
+        const starts = own.map(call => call.startedAt).filter(value => Number.isFinite(ms(value))).sort();
+        const durations = own.map(call => call.durationMs).filter(Number.isFinite);
+        const reasons = Object.values(group.reduce((all, item) => {
+            if (item.problemClass !== "failed") return all;
+            const text = recordedText(item.call);
+            all[text] ??= { recorded: text, mcpError: item.mcpError, code: item.call.failure?.code ?? null, httpStatus: item.call.httpStatus ?? null, calls: 0 };
+            all[text].calls++;
+            return all;
+        }, {})).sort((a, b) => b.calls - a.calls);
+        // WIRE's own name for the service (its label when it serves one), or none when WIRE couldn't attribute one.
+        const services = Object.entries(tally(own.map(call => call.serviceReading?.label ?? call.service ?? "Unknown"))).sort((a, b) => b[1] - a[1]);
+        return {
+            id: `P${index + 1}`, problemClass, kind, kindLabel: kindLabel(kind), ...(group[0].recordedAs && { recordedAs: group[0].recordedAs }), tool, operation: own[0].operation ?? null,
+            service: serviceOf(services[0][0]), services: services.map(([name]) => name),
+            calls: own.length, interactions: new Set(own.map(call => call.interactionId)).size, chats: new Set(own.map(chatOf).filter(Boolean)).size,
+            share: { calls: own.length, of, unit: `${tool} calls`, phrase: phraseOf(own.length, of, `${tool} call`) },
+            when: starts.length ? (day(starts[0]) === day(starts.at(-1)) ? day(starts[0]) : `${day(starts[0])} to ${day(starts.at(-1))}`) : null,
+            first: starts[0] ? local(starts[0]) : null, last: starts.length ? local(starts.at(-1)) : null, lastAt: starts.at(-1) ?? null,
+            ...(durations.length && { typical: duration(median(durations)), longest: duration(Math.max(...durations)) }),
+            promptAuthors: tally(group.map(item => item.author)),
+            mcpErrors: [...new Set(group.map(item => item.mcpError).filter(Boolean))],
+            recorded: reasons,
+            afterward: afterwardText(own),
+            evidence: own.slice(0, 5).map(call => ({ interactionId: call.interactionId, toolCallId: call.toolCallId, started: call.started,
+                ...(request(call) && { request: request(call) }),
+                wireView: views.request(byId.get(call.interactionId)?.interactionBookmark) })),
+            interactionIds: [...new Set(own.map(call => call.interactionId))],
+        };
+    });
+    const judged = scenarios.filter(scenario => scenario.taskCorrectness && scenario.taskCorrectness !== "unknown").length;
+    const authorOf = call => rows.get(`${call.interactionId}\n${call.toolCallId}`)?.promptAuthor ?? "unknown";
+    // A file meant for others gets the request line without the prompt excerpt.
+    const shared = id => {
+        const call = items.find(item => item.call.interactionId === id)?.call ?? visible.find(each => each.interactionId === id);
+        return call ? request(call, { excerpt: false }) : null;
+    };
+    return { items, visible, patterns, afterward, judged, authorOf, shared };
+}
+
+// How strongly a pattern supports an eval case, by WIRE's own counts: across interactions and chats or days, more than
+// one call, or a single call. WIRE ranks every pattern this way, so an answer never ranks only the ones it looked at.
+function strength(pattern) {
+    const spread = pattern.chats > 1 || String(pattern.when ?? "").includes(" to ");
+    if (pattern.interactions > 1 && spread) return { strength: "strong", why: `${unit(pattern.interactions, "interaction")}${pattern.chats > 1 ? ` in ${unit(pattern.chats, "chat")}` : ""}, ${pattern.when}` };
+    if (pattern.interactions > 1 || pattern.calls > 1) return { strength: "moderate", why: `${unit(pattern.calls, "call")} in ${unit(pattern.interactions, "interaction")}, ${pattern.when}` };
+    return { strength: "weak", why: `one call, ${pattern.when}` };
+}
+const STRENGTH_ORDER = { strong: 0, moderate: 1, weak: 2 };
+// In a pattern's details: when WIRE's family for a failure says more than what was recorded (a "timed out" family for an HTTP status), the case
+// follows the recorded error: no time-limit criteria for a failure recorded as an HTTP status.
+function criteriaNote(pattern) {
+    if (pattern.kind === "timeout" && pattern.recordedAs && !/^MCP error/.test(pattern.recordedAs)) {
+        return `Recorded as ${pattern.recordedAs}, not an MCP timeout: pass criteria are about that status (the call completes, or the error names the operation and status), never a time limit. Describe the failure as ${pattern.recordedAs.replace(/ in the message$/, "")} with the message quoted; don't restate its other words (such as a timeout or an unavailable service).`;
+    }
+    // No reason recorded: the case can't assume one (no missing permission, no owner to ask).
+    if (pattern.recordedAs === "no message recorded") {
+        return `WIRE recorded no reason: pass criteria say the reply reports ${String(pattern.kindLabel).toLowerCase()} and doesn't claim why, and no next step assumes a cause.`;
+    }
+    return null;
+}
+
+// One short row per pattern: enough to choose candidates and quote WIRE's numbers. Empty fields are left out.
+function row(pattern, origin) {
+    const view = pattern.evidence[0]?.wireView;
+    return {
+        id: pattern.id, label: `${pattern.tool} · ${pattern.kindLabel}${pattern.recordedAs ? ` (${pattern.recordedAs})` : ""}`, kind: pattern.kind,
+        ...(pattern.operation && { operation: pattern.operation }), ...(pattern.service && { service: pattern.service }),
+        ...(pattern.recordedAs && { recordedAs: pattern.recordedAs }), phrase: pattern.share.phrase,
+        ...(pattern.typical && { typical: pattern.typical }),
+        ...(pattern.mcpErrors.length && { mcpErrors: pattern.mcpErrors }),
+        ...(pattern.recorded.length && { recorded: pattern.recorded[0].recorded }),
+        ...(pattern.recorded.length > 1 && { otherRecorded: pattern.recorded.length - 1 }),
+        ...(origin && view && { link: `${origin}${view}` }),
+        ...strength(pattern),
+    };
+}
+// Everything WIRE knows about a pattern, for the few the agent asks about.
+function detail(pattern, origin) {
+    const { interactionIds, lastAt, kindLabel: _label, services: _services, ...rest } = pattern;
+    return { ...rest, ...strength(pattern), ...(criteriaNote(pattern) && { criteria: criteriaNote(pattern) }), recorded: pattern.recorded.slice(0, 5),
+        evidence: pattern.evidence.map(entry => ({ ...entry, ...(origin && entry.wireView && { link: `${origin}${entry.wireView}` }) })) };
+}
+
+// A case to copy: the agent writes the generalized parts; wire_save_eval_cases fills WIRE's facts from patternIds.
+export const CASE_SHAPE = {
+    id: "C1", status: "suggested", title: "<what the case tests>", intentCategory: "<the kind of job, in a few words>",
+    failureClass: `<one of ${CLASSES.join(", ")}>`, severity: "<high, medium or low>", scenario: "<one or two sentences, no user words>",
+    input: { promptTemplate: "<the request, with {placeholders}>", placeholders: { "<name>": "<shape of a value that recreates the failure>" } },
+    preconditions: ["<state the account or data must be in>"], expectedBehavior: ["<what a good Work IQ response does>"],
+    passCriteria: [{ check: "<one checkable statement>", grader: "<code, model or human>" }],
+    observedFailure: { recorded: ["<each of the patterns' recorded errors, word for word>"], summary: "<what happened, in plain words (marked derived when saved)>" },
+    evidence: { patternIds: ["<P ids from wire_eval_patterns for the same period>"] },
+};
+
+/** The default, compact result, or full detail for the pattern ids asked for. Filters keep pattern ids unchanged. */
+export function evalSummary(analysis, { tool, service, kind, details, authors, origin, rows = MAX_ROWS } = {}) {
+    const matches = item => (!tool || item.call.tool === tool) && (!service || item.call.service === service) && (!kind || item.kind === kind || item.problemClass === kind);
+    const items = analysis.items.filter(matches);
+    const inScope = analysis.visible.filter(call => (!tool || call.tool === tool) && (!service || call.service === service));
+    const patterns = analysis.patterns.filter(pattern => (!tool || pattern.tool === tool) && (!service || pattern.services.includes(service))
+        && (!kind || pattern.kind === kind || pattern.problemClass === kind));
+    const base = { countUnit: "Work IQ tool calls", calls: inScope.length, interactions: new Set(inScope.map(call => call.interactionId)).size };
+    if (details?.length) {
+        const wanted = new Set(details.slice(0, MAX_DETAILS));
+        const found = analysis.patterns.filter(pattern => wanted.has(pattern.id));
+        return { ...base, details: found.map(pattern => detail(pattern, origin)), unknownIds: [...wanted].filter(id => !found.some(pattern => pattern.id === id)) };
+    }
+    const kinds = new Map();
+    for (const item of items) {
+        const key = `${item.problemClass}\n${item.kind}`;
+        const entry = kinds.get(key) ?? { problemClass: item.problemClass, kind: item.kind, calls: 0, interactions: new Set(), tools: new Map(), mcpErrors: new Set() };
+        entry.calls++; entry.interactions.add(item.call.interactionId); if (item.mcpError) entry.mcpErrors.add(item.mcpError);
+        entry.tools.set(item.call.tool, (entry.tools.get(item.call.tool) ?? 0) + 1);
+        kinds.set(key, entry);
+    }
+    const toolCalls = tally(analysis.visible.map(call => call.tool ?? "Unknown"));
+    const byKind = [...kinds.values()].sort((a, b) => b.calls - a.calls || kindLabel(a.kind).localeCompare(kindLabel(b.kind))).map(entry => ({
+        label: kindLabel(entry.kind), kind: entry.kind,
+        phrase: phraseOf(entry.calls, inScope.length, "Work IQ tool call"), calls: entry.calls, interactions: entry.interactions.size,
+        tools: [...entry.tools].sort((a, b) => b[1] - a[1]).map(([name, count]) => ({ tool: name, calls: count, phrase: phraseOf(count, toolCalls[name] ?? count, `${name} call`) })),
+        ...(entry.mcpErrors.size && { mcpErrors: [...entry.mcpErrors] }),
+    }));
+    const classes = Object.fromEntries(["failed", "no-result", "incomplete", "completed-empty"].map(name => {
+        const own = items.filter(item => item.problemClass === name);
+        return [name, { calls: own.length, interactions: new Set(own.map(item => item.call.interactionId)).size }];
+    }));
+    const after = analysis.afterward(items.map(item => item.call));
+    // The answer's overall line, ready to write: how many calls had the problem asked about, and what happened afterwards.
+    const problemPhrase = kind && byKind.length === 1 && !tool ? byKind[0].phrase : phraseOf(items.length, inScope.length, tool ? `${tool} call` : "Work IQ tool call");
+    const afterPhrases = [after.followUpInRequest.interactions && [after.followUpInRequest.phrase, "had a follow-up from you in the same request after the problem"],
+        after.sameCallCompletedLater.interactions && [after.sameCallCompletedLater.phrase, "had a later call to the same tool and operation complete"]].filter(Boolean);
+    const overall = items.length ? `${kind && byKind.length === 1 ? byKind[0].label : tool ? `${tool} calls with a problem` : "Work IQ tool calls with a problem"}: ${problemPhrase}`
+        + `${afterPhrases.length ? `. Of those interactions, ${afterPhrases.map(([phrase, what]) => `${phrase} ${what}`).join(", and ")}` : ""}.` : null;
+    const ranked = [...patterns].sort((a, b) => STRENGTH_ORDER[strength(a).strength] - STRENGTH_ORDER[strength(b).strength] || b.calls - a.calls || a.id.localeCompare(b.id, "en", { numeric: true }));
+    const firstLink = ranked.map(pattern => pattern.evidence[0]?.wireView).find(Boolean);
+    return {
+        ...base, classes,
+        // Only for a question about who wrote the prompts; elsewhere the line reads as part of every answer.
+        ...(authors && authorShares(analysis, inScope) && { byAuthor: authorShares(analysis, inScope) }),
+        // The strongest patterns with agent-written prompts, so an author question can build a case from each side.
+        ...(authors && authorShares(analysis, inScope) && { agentWritten: ranked.filter(pattern => pattern.promptAuthors?.agent).slice(0, 3).map(pattern => pattern.id) }),
+        ...(ranked.length > 1 && { ranking: `These cases come from the strongest of the ${ranked.length} problem patterns WIRE found.` }),
+        ...(overall && { overall, saveOffer: SAVE_OFFER_LINE, mustContain: [problemPhrase, ...afterPhrases.map(([phrase]) => phrase), ...(origin && firstLink ? [`${origin}/request?record=`] : [])] }),
+        afterProblems: Object.fromEntries(Object.entries(after).map(([name, value]) => [name, value.phrase])),
+        byKind,
+        // Every pattern, ranked by how strongly WIRE's counts support a case: the rows are the strongest, the rest are summed up.
+        patterns: ranked.slice(0, rows).map(pattern => row(pattern, origin)),
+        ...(ranked.length > rows && { morePatterns: { count: ranked.length - rows,
+            ...Object.fromEntries(["strong", "moderate", "weak"].map(level => [level, ranked.slice(rows).filter(pattern => strength(pattern).strength === level).length])),
+            next: "kind or tool lists the rest; ids stay the same." } }),
+        definitions: {
+            phrase: "A pattern's one measure: its share of that tool's calls; in byKind, of all calls in scope.",
+            recordedAs: "What WIRE recorded (MCP error, HTTP status, code). Different recordedAs means a different failure.",
+            afterProblems: `Shares of interactions with a problem; nextRequestSoon is within ${REASK_MINUTES} min. Timestamps only.`,
+            details: `details: up to ${MAX_DETAILS} pattern ids for times, errors, authors, afterwards and links.`,
+        },
+        ...(items.length && { limits: [
+            analysis.judged ? `WIRE holds a correctness judgment for only ${unit(analysis.judged, "interaction")}; a completed call isn't a correct answer.`
+                : "WIRE holds no correctness judgment, so a wrong answer can only be inferred (for example the user writing again soon after).",
+            "WIRE keeps result bodies out of its evidence; empty results cover only read calls Work IQ answered empty, null or with 0 items. Writes and actions are left out: they often answer with no body by design.",
+            "Telling a reworded request apart needs the prompt text: wire_get_prompt_text, which asks the user first.",
+        ] }),
+    };
+}
+
+// Each prompt author's share of calls that succeeded, over all their calls in scope: the comparison for "do agents' prompts fail differently from mine?".
+function authorShares(analysis, inScope) {
+    const sides = ["user", "agent"].map(author => {
+        const own = inScope.filter(call => analysis.authorOf(call) === author);
+        const ok = own.filter(call => call.outcome === "success").length;
+        return own.length && { phrase: phraseOf(ok, own.length, "call"), share: Number(percent(ok, own.length)) };
+    });
+    if (!sides.every(Boolean)) return null;
+    const [yours, agents] = sides, gap = Math.round(Math.abs(yours.share - agents.share) * 10) / 10;
+    return `Your prompts' calls succeeded ${yours.phrase}; agent-written prompts' ${agents.phrase}`
+        + (gap ? `, ${gap} points ${agents.share < yours.share ? "lower" : "higher"}.` : ", the same rate.");
+}
+
+const words = text => String(text ?? "").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+
+// Runs of the user's own words that a case must not repeat: every 8-word run, or a short prompt (4 to 7 words) whole.
+export function promptRuns(texts) {
+    const runs = new Set();
+    for (const text of texts) {
+        const list = words(text);
+        if (list.length < 4) continue;
+        const size = Math.min(8, list.length);
+        for (let at = 0; at + size <= list.length; at++) runs.add(list.slice(at, at + size).join(" "));
+    }
+    return runs;
+}
+
+const RECORD = /interaction-bookmark-v1-[0-9a-f]{32}/;
+const isText = (value, max = 4000) => typeof value === "string" && value.trim().length > 0 && value.length <= max;
+const asList = value => typeof value === "string" ? [value] : value;
+
+/**
+ * Checks a wire.eval-cases document and returns it normalized, or every problem with its field and the shape expected.
+ * A single string where a list is expected is taken as a one-item list; a missing status is "suggested".
+ */
+export function checkEvalCases(document) {
+    const problems = [];
+    const problem = (where, field, expected) => problems.push({ case: where, field, expected });
+    if (!document || typeof document !== "object" || Array.isArray(document)) {
+        problem(null, "cases", `an object { schema: "${EVAL_SCHEMA}", version: 1, source, cases: [...] }`);
+        return { problems };
+    }
+    if (document.schema !== undefined && document.schema !== EVAL_SCHEMA) problem(null, "schema", `"${EVAL_SCHEMA}"`);
+    if (document.version !== undefined && document.version !== 1) problem(null, "version", "1");
+    const period = document.source?.period;
+    const day = /^\d{4}-\d{2}-\d{2}$/;
+    if (!day.test(period?.from ?? "") || !day.test(period?.to ?? "")) problem(null, "source.period", "{ from: \"YYYY-MM-DD\", to: \"YYYY-MM-DD\" }, the period you passed to wire_eval_patterns");
+    const list = Array.isArray(document.cases) ? document.cases : [];
+    if (!list.length || list.length > 50) problem(null, "cases", "a list of 1 to 50 cases shaped like caseShape");
+    const ids = new Set();
+    const cases = list.map((raw, index) => {
+        const item = raw && typeof raw === "object" ? { ...raw } : {};
+        const where = isText(item.id, 40) ? item.id : `#${index + 1}`;
+        if (!isText(item.id, 40) || ids.has(item.id)) problem(where, "id", "a unique short id such as \"C1\"");
+        ids.add(item.id);
+        item.status ??= "suggested";
+        // Unambiguous variants of the same fields are taken as meant, so a case isn't sent back over a name.
+        if (item.intentCategory === undefined && isText(item.intent)) { item.intentCategory = item.intent; delete item.intent; }
+        if (item.input === undefined && item.promptTemplate !== undefined) {
+            item.input = { promptTemplate: item.promptTemplate, placeholders: item.placeholders }; delete item.promptTemplate; delete item.placeholders;
+        }
+        if (item.status !== "suggested") problem(where, "status", "\"suggested\"");
+        for (const field of ["title", "intentCategory", "scenario"]) if (!isText(item[field])) problem(where, field, "a sentence of text");
+        if (!CLASSES.includes(item.failureClass)) problem(where, "failureClass", `one of ${CLASSES.join(", ")}`);
+        if (!SEVERITIES.includes(item.severity)) problem(where, "severity", "high, medium or low");
+        const template = item.input?.promptTemplate;
+        if (!isText(template, 2000) || !/\{[A-Za-z][\w-]*\}/.test(template)) problem(where, "input.promptTemplate", "the request in general words with at least one {placeholder}");
+        else for (const [, name] of template.matchAll(/\{([A-Za-z][\w-]*)\}/g)) {
+            if (!isText(item.input.placeholders?.[name], 500)) problem(where, `input.placeholders.${name}`, `a description of the value {${name}} stands for`);
+        }
+        if (item.input) item.input = { ...item.input, ...(item.input.turns !== undefined && { turns: asList(item.input.turns) }) };
+        for (const field of ["preconditions", "expectedBehavior"]) {
+            item[field] = asList(item[field]);
+            if (!Array.isArray(item[field]) || !item[field].length || !item[field].every(entry => isText(entry))) problem(where, field, "a list of plain statements");
+        }
+        if (!Array.isArray(item.passCriteria) || !item.passCriteria.length || !item.passCriteria.every(entry => isText(entry?.check) && GRADERS.includes(entry?.grader))) {
+            problem(where, "passCriteria", "a list of { check: \"…\", grader: \"code\" | \"model\" | \"human\" }");
+        }
+        if (typeof item.observedFailure === "string") item.observedFailure = { mode: item.observedFailure };
+        if (item.observedFailure && item.observedFailure.mode === undefined) item.observedFailure.mode = item.observedFailure.summary ?? item.observedFailure.derived?.summary;
+        if (!isText(item.observedFailure?.mode)) problem(where, "observedFailure.mode", "what happened, in plain words");
+        if (item.observedFailure?.recorded !== undefined) item.observedFailure.recorded = asList(item.observedFailure.recorded);
+        // Evidence: pattern ids (WIRE fills the facts), interaction ids, or WIRE links.
+        const evidence = Array.isArray(item.evidence) ? { interactions: item.evidence } : { ...(item.evidence ?? {}) };
+        evidence.patternIds = asList(evidence.patternIds) ?? [];
+        evidence.interactions = (asList(evidence.interactions) ?? []).map(entry => typeof entry === "string"
+            ? (RECORD.test(entry) ? { record: RECORD.exec(entry)[0] } : { interactionId: entry })
+            : entry && typeof entry === "object" ? { ...entry, ...(!entry.interactionId && RECORD.test(entry.wireView ?? "") && { record: RECORD.exec(entry.wireView)[0] }) } : {});
+        if (!evidence.patternIds.length && !evidence.interactions.length) problem(where, "evidence.patternIds", "the ids of the wire_eval_patterns patterns this case comes from, such as [\"P3\"]");
+        if (!evidence.patternIds.every(id => /^P\d+$/.test(id))) problem(where, "evidence.patternIds", "pattern ids such as \"P3\"");
+        if (evidence.interactions.some(entry => !isText(entry.interactionId, 300) && !entry.record)) problem(where, "evidence.interactions", "interactionId values or WIRE /request?record=… links");
+        item.evidence = evidence;
+        return item;
+    });
+    return problems.length ? { problems } : { document: { ...document, schema: EVAL_SCHEMA, version: 1, cases } };
+}
+
+/**
+ * Copies WIRE's facts into each case's evidence from its pattern ids: counts with the one denominator, dates,
+ * recorded errors word for word and links. Returns the document and the interactions it rests on, or problems.
+ */
+export function fillEvidence(document, analysis, { scenarios, hidden }) {
+    const problems = [], used = new Set();
+    const byPattern = new Map(analysis.patterns.map(pattern => [pattern.id, pattern]));
+    const byRecord = new Map((scenarios ?? []).map(scenario => [scenario.interactionBookmark, scenario.scenarioId]));
+    const known = new Set((scenarios ?? []).map(scenario => scenario.scenarioId));
+    const cases = document.cases.map(item => {
+        const patterns = item.evidence.patternIds.map(id => byPattern.get(id));
+        item.evidence.patternIds.forEach((id, index) => { if (!patterns[index]) problems.push({ case: item.id, field: "evidence.patternIds", expected: `ids from wire_eval_patterns for ${document.source.period.from} to ${document.source.period.to}; ${id} isn't one (there are P1 to P${analysis.patterns.length})` }); });
+        const linked = item.evidence.interactions.map(entry => {
+            const id = entry.interactionId ?? byRecord.get(entry.record);
+            if (!id || (!known.has(id) && !hidden.has(id))) problems.push({ case: item.id, field: "evidence.interactions", expected: `interactions WIRE recorded; ${entry.interactionId ?? entry.record} isn't one` });
+            if (hidden.has(id)) problems.push({ case: item.id, field: "evidence.interactions", expected: "visible interactions only: one of these is hidden in WIRE", hidden: true });
+            const scenario = (scenarios ?? []).find(each => each.scenarioId === id);
+            return { interactionId: id, ...(entry.started && { started: entry.started }), wireView: views.request(scenario?.interactionBookmark) };
+        });
+        const found = patterns.filter(Boolean);
+        for (const pattern of found) pattern.interactionIds.forEach(id => used.add(id));
+        for (const entry of linked) if (entry.interactionId) used.add(entry.interactionId);
+        const interactions = [...linked, ...found.flatMap(pattern => pattern.evidence.map(({ interactionId, started, wireView }) => ({ interactionId, started, wireView })))]
+            .filter((entry, index, all) => entry.interactionId && all.findIndex(other => other.interactionId === entry.interactionId) === index).slice(0, 20)
+            .map(entry => ({ ...entry, ...(analysis.shared?.(entry.interactionId) && { request: analysis.shared(entry.interactionId) }) }));
+        // Recorded errors come only from WIRE, word for word: the patterns' own and those of the linked interactions'
+        // problem calls. What the agent wrote is a derived summary; any "recorded" text of its own that WIRE doesn't
+        // hold word for word is kept apart as derived too, never as a recorded field.
+        const linkedIds = new Set(linked.map(entry => entry.interactionId).filter(Boolean));
+        const fromWire = [...new Set([
+            ...found.flatMap(pattern => pattern.recorded.map(reason => reason.recorded)),
+            ...analysis.items.filter(entry => entry.problemClass === "failed" && linkedIds.has(entry.call.interactionId)).map(entry => recordedText(entry.call)),
+        ])];
+        const supplied = item.observedFailure.recorded ?? [];
+        const reworded = supplied.filter(text => !fromWire.includes(text));
+        const { mode, summary, recorded: _supplied, derived: _derived, ...rest } = item.observedFailure;
+        return {
+            ...item,
+            observedFailure: { ...rest, recorded: fromWire,
+                derived: { summary: summary ?? mode, ...(reworded.length && { notRecorded: reworded }),
+                    note: "Written by the agent from WIRE's evidence; only recorded holds WIRE's own words." } },
+            evidence: {
+                patternIds: item.evidence.patternIds,
+                patterns: found.map(pattern => ({ id: pattern.id, tool: pattern.tool, operation: pattern.operation, service: pattern.service, kind: pattern.kindLabel,
+                    ...(pattern.recordedAs && { recordedAs: pattern.recordedAs }),
+                    phrase: pattern.share.phrase, calls: pattern.calls, of: pattern.share.of, unit: pattern.share.unit, interactions: pattern.interactions, when: pattern.when,
+                    mcpErrors: pattern.mcpErrors })),
+                interactions,
+            },
+        };
+    });
+    return problems.length ? { problems } : { document: { ...document, cases }, interactions: [...used] };
+}
+
+// The case's text the privacy check reads: everything the agent wrote, not WIRE's recorded errors or references.
+function authored(item) {
+    const { evidence, observedFailure, ...rest } = item;
+    return JSON.stringify({ ...rest, observedFailure: { ...observedFailure, recorded: undefined } });
+}
+
+// Ids of cases that repeat a run of the user's own prompt words.
+export function verbatimCases(document, runs) {
+    if (!runs.size) return [];
+    return document.cases.filter(item => {
+        const found = words(authored(item)).join(" ");
+        return [...runs].some(run => found.includes(run));
+    }).map(item => item.id);
+}
+
+// The saved file's visuals: SVG bar charts written next to it. SVG shows wherever the Markdown is opened (VS Code's preview,
+// GitHub, browsers and most Markdown apps), unlike Mermaid, which VS Code's preview draws only with an extension. Each chart is
+// followed by a table of the same numbers, so they stay readable in any viewer.
+// A date as WIRE shows it: "Nov 7".
+const dayLabel = day => /^\d{4}-\d{2}-\d{2}$/.test(day ?? "") ? new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short", day: "numeric" }).format(new Date(`${day}T00:00:00Z`)) : day;
+const SEVERITY_COLORS = { high: "#cf222e", medium: "#9a6700", low: "#57606a" };
+const xml = value => String(value).replace(/[<>&"']/g, ch => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", "\"": "&quot;", "'": "&apos;" })[ch]);
+// A title in lines of at most 64 characters, so it never runs off the chart.
+const wrap = (text, size = 64) => String(text).split(" ").reduce((lines, word) => {
+    const last = lines.at(-1);
+    if (last && `${last} ${word}`.length <= size) lines[lines.length - 1] = `${last} ${word}`; else lines.push(word);
+    return lines;
+}, []);
+export function svgBars({ title, subtitle, rows, color = "#0969da" }) {
+    const titleLines = wrap(title), width = 760, left = 24, barWidth = 520, step = 50;
+    const subtitleY = 30 + titleLines.length * 22, top = subtitle ? subtitleY + 22 : subtitleY;
+    const max = Math.max(...rows.map(row => row.value), 1);
+    const height = top + rows.length * step + 16;
+    const bars = rows.map((row, index) => {
+        const y = top + index * step, length = Math.max(Math.round(row.value / max * barWidth), 2);
+        return `<text x="${left}" y="${y + 12}" font-size="14" fill="#1f2328">${xml(row.label)}</text>`
+            + `<rect x="${left}" y="${y + 20}" width="${length}" height="18" rx="3" fill="${row.color ?? color}"/>`
+            + `<text x="${left + length + 8}" y="${y + 34}" font-size="13" fill="#1f2328">${xml(row.text)}</text>`;
+    }).join("");
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" role="img" aria-label="${xml(title)}">`
+        + `<rect width="100%" height="100%" fill="#ffffff"/>`
+        + titleLines.map((line, index) => `<text x="${left}" y="${30 + index * 22}" font-size="17" font-weight="600" fill="#1f2328">${xml(line)}</text>`).join("")
+        + (subtitle ? `<text x="${left}" y="${subtitleY}" font-size="13" fill="#59636e">${xml(subtitle)}</text>` : "")
+        + bars + "</svg>\n";
+}
+
+/**
+ * The charts a saved eval-case file shows: problem calls by kind (share of all calls), the cases by severity, and each
+ * pattern the cases rely on as a share of its tool's calls. Returns each chart's name, title and rows for the SVG and table.
+ */
+export function evalCharts(document, summary, { timeZoneName }) {
+    const when = `${dayLabel(document.source.period.from)} to ${dayLabel(document.source.period.to)}, ${timeZoneName}`;
+    const charts = [];
+    const tied = summary.byKind?.[1] && summary.byKind[1].calls === summary.byKind[0].calls;
+    if (summary.byKind?.length) charts.push({ name: "kinds", title: tied ? "Work IQ tool calls with a problem, by kind" : `${summary.byKind[0].label}: ${summary.byKind[0].phrase}`,
+        subtitle: `Work IQ tool calls with a problem, by kind, ${when}`, head: ["Kind of problem", "Share of Work IQ tool calls"],
+        rows: summary.byKind.map(kind => ({ label: kind.label, value: kind.calls, text: kind.phrase })) });
+    const total = document.cases.length;
+    const severities = SEVERITIES.map(level => ({ level, count: document.cases.filter(item => item.severity === level).length })).filter(entry => entry.count);
+    const top = [...severities].sort((a, b) => b.count - a.count)[0];
+    // A chart only when it shows a difference: at least 4 cases and not every severity equal. Otherwise one plain line says it.
+    const differs = total >= 4 && new Set(severities.map(entry => entry.count)).size > 1;
+    if (severities.length && !differs) charts.push({ name: "severity", line: `Severity: ${severities.map(({ level, count }) => `${count} ${level}`).join(", ")}.` });
+    else if (severities.length) charts.push({ name: "severity", title: severities.length === 1 || top.count > severities.find(entry => entry !== top)?.count
+        ? `${top.level[0].toUpperCase()}${top.level.slice(1)} severity: ${phraseOf(top.count, total, "case")}` : "Suggested cases by severity",
+        subtitle: `${unit(total, "suggested case")} in this file`, head: ["Severity", "Share of cases"],
+        rows: severities.map(({ level, count }) => ({ label: level[0].toUpperCase() + level.slice(1), value: count, text: phraseOf(count, total, "case"), color: SEVERITY_COLORS[level] })) });
+    const patterns = [...new Map(document.cases.flatMap(item => item.evidence.patterns ?? []).map(pattern => [pattern.id, pattern])).values()];
+    if (patterns.length) charts.push({ name: "patterns", title: "What the cases rest on: each pattern's share of its tool's calls",
+        subtitle: when, head: ["Pattern", "Share of that tool's calls"],
+        rows: patterns.sort((a, b) => b.calls / b.of - a.calls / a.of).map(pattern => ({ label: `${pattern.tool} · ${pattern.kind}${pattern.recordedAs ? ` (${pattern.recordedAs})` : ""}`,
+            value: pattern.calls / pattern.of, text: pattern.phrase })) });
+    return charts;
+}
+
+const bullet = items => items.map(item => `- ${item}`).join("\n");
+const fence = value => { const ticks = "`".repeat(Math.max(3, ...[...String(value).matchAll(/`+/g)].map(match => match[0].length + 1))); return `${ticks}text\n${value}\n${ticks}`; };
+const cell = value => String(value).replaceAll("|", "\\|").replaceAll("\n", " ");
+
+export function renderEvalCases(document, { origin, savedAt, timeZoneName, charts = [] }) {
+    const { source } = document;
+    const link = view => (origin && safeView(view) ? `${origin}${safeView(view)}` : null);
+    const sections = document.cases.map(item => [
+        `## ${item.id} · ${item.title}`,
+        `**Suggested** · ${item.failureClass} · severity ${item.severity} · intent: ${item.intentCategory}`,
+        item.scenario,
+        "**Input template**", fence(item.input.promptTemplate),
+        bullet(Object.entries(item.input.placeholders ?? {}).map(([name, description]) => `\`{${name}}\`: ${description}`)),
+        ...(item.input.turns?.length ? ["**Conversation shape**", bullet(item.input.turns)] : []),
+        "**Preconditions and data**", bullet([...item.preconditions, ...(item.dataShape ? [item.dataShape] : [])]),
+        "**Expected behavior**", bullet(item.expectedBehavior),
+        "**Pass criteria**", "| Check | Grader |\n|---|---|\n" + item.passCriteria.map(entry => `| ${cell(entry.check)} | ${entry.grader} |`).join("\n"),
+        "**Observed in WIRE**",
+        ...(item.observedFailure.recorded.length ? ["Recorded word for word:", ...item.observedFailure.recorded.map(fence)] : ["WIRE recorded no error text for this case."]),
+        `Summary (derived, not recorded): ${item.observedFailure.derived.summary}`,
+        ...(item.observedFailure.derived.notRecorded?.length ? [`Also described (derived, not WIRE's words): ${item.observedFailure.derived.notRecorded.join("; ")}`] : []),
+        "**Evidence**", bullet([
+            ...item.evidence.patterns.map(pattern => `${pattern.tool}${pattern.operation ? ` ${pattern.operation}` : ""}, ${pattern.kind}: ${pattern.phrase}, ${unit(pattern.interactions, "interaction")}, ${pattern.when}`),
+            ...item.evidence.interactions.map(entry => (link(entry.wireView) ? `[${entry.started ?? entry.interactionId}](${link(entry.wireView)})` : `\`${entry.interactionId}\``)
+                + (entry.request ? ` · Request: ${entry.request}` : "")),
+        ]),
+    ].filter(part => part !== "").join("\n\n"));
+    return [
+        "# Suggested Work IQ eval cases",
+        `From WIRE's recorded Work IQ activity, ${dayLabel(source.period.from)} to ${dayLabel(source.period.to)} (${timeZoneName})${source.basis ? `, ${source.basis}` : ""}. `
+            + `Saved ${savedAt}. Every case is a suggestion, generalized from patterns of failed interactions; no user prompt appears in it. Nothing was saved in WIRE.`,
+        ...(charts.length ? ["## At a glance", ...charts.flatMap(chart => chart.line ? [chart.line] : [`![${chart.title}](${chart.file})`,
+            `| ${chart.head.join(" | ")} |\n|---|---|\n${chart.rows.map(row => `| ${cell(row.label)} | ${cell(row.text)} |`).join("\n")}`])] : []),
+        ...sections,
+        ...(document.limits?.length ? ["## What the evidence can't show", bullet(document.limits)] : []),
+        "## Machine-readable cases", "```json\n" + JSON.stringify(document, null, 2) + "\n```",
+        "",
+    ].join("\n\n");
+}
