@@ -468,7 +468,7 @@ test("every supported action layer and cross-layer tool/service destination reso
     }
 });
 
-test("Search leaves a hidden chat's saved reply out with its chat, and names a reply its interaction outgrew", async t => {
+test("Search leaves a hidden chat's saved reply out with its chat, keeps a reply whose interaction grew, and names one that lost its call", async t => {
     const chat = "aaaaaaaa-0000-4000-8000-000000000001";
     const record = { ...fixture("hidden-reply"), sourceSessionId: chat };
     const { context } = await privateFixture(t, [record]);
@@ -483,9 +483,15 @@ test("Search leaves a hidden chat's saved reply out with its chat, and names a r
     assert.deepEqual(hidden.issues.filter(issue => issue.types.includes("reply")), [], "a hidden chat is not a Search gap");
     await updateBoardState(context, state => { state.chatVisibility = { archived: true, deleted: false }; state.evidenceRevision++; });
     assert.equal((await scan()).entries.filter(entry => entry.type === "reply").length, 1);
-    // The interaction gained a record after the reply was saved, so the saved reply no longer matches it.
+    // The interaction gained a record after the reply was saved; the reply still belongs to it.
     await replaceEvidence(context, records => ({ records: [{ ...records[0], toolCalls: [...records[0].toolCalls,
         { ...structuredClone(records[0].toolCalls[0]), toolCallId: "later-call", startEventId: "later-start" }] }], ...roster("2026-10-05T09:00:00.000Z") }));
-    const outgrown = await scan();
-    assert.deepEqual(outgrown.issues.filter(issue => issue.types.includes("reply")).map(issue => issue.code), ["reply-unmatched"]);
+    const grown = await scan();
+    assert.equal(grown.entries.filter(entry => entry.type === "reply").length, 1);
+    assert.deepEqual(grown.issues.filter(issue => issue.types.includes("reply")), []);
+    // The call the reply was saved with is no longer part of the interaction, so the reply no longer matches it.
+    await replaceEvidence(context, records => ({ records: [{ ...records[0], toolCalls: records[0].toolCalls.slice(1) }], ...roster("2026-10-05T09:00:00.000Z") }));
+    const unmatched = await scan();
+    assert.equal(unmatched.entries.filter(entry => entry.type === "reply").length, 0);
+    assert.deepEqual(unmatched.issues.filter(issue => issue.types.includes("reply")).map(issue => issue.code), ["reply-unmatched"]);
 });
