@@ -1042,15 +1042,16 @@ test("compiled Trends uses the exact daily populations on both chart types and k
     const series = { problems: 1, rhythm: 1, tools: 2, services: 3, timing: 2, authors: 2, models: 2, usage:1 };
     // Hand-counted from the three source prompts above, not the Trends response.
     // Monday's Mail+Files call counts for both; its unrecorded third duration does not count as zero.
+    // Monday's two timed calls (0 and 180 ms) have a median of 90 ms, the average of the two; P95 stays nearest-rank (180 ms).
     const daily = {
         problems:[["1"],["1"]],rhythm:[["3"],["1"]],tools:[["2","1"],["1","0"]],
-        services:[["2","0","2"],["0","1","0"]],timing:[["0 ms","180 ms","2"],["840 ms","840 ms","1"]],
+        services:[["2","0","2"],["0","1","0"]],timing:[["90 ms","180 ms","2"],["840 ms","840 ms","1"]],
         authors:[["1","1"],["0","0"]],models:[["2","1"],["0","0"]],
         usage:[["3,200 tokens","1 of 2"],["No token count available","0 of 1"]],
     };
     const counts = {
         problems:[1,1],rhythm:[3,1],tools:[2,1,1,0],services:[2,0,2,0,1,0],
-        authors:[1,1,0,0],models:[2,1,0,0],timing:[0,180,840,840],usage:[3200],
+        authors:[1,1,0,0],models:[2,1,0,0],timing:[90,180,840,840],usage:[3200],
     };
     const percentages={problems:[50,100],rhythm:[75,25],tools:[66.7,33.3,100,0],
         services:[66.7,0,66.7,0,100,0],authors:[50,50,0,0],models:[100,50,0,0]};
