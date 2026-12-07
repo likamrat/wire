@@ -44,6 +44,24 @@ test("daily Trends deduplicates calls and originating interactions without borro
     assert.equal(result.days[0].values.authors[0].percent, null);
 });
 
+test("medians average the two middle values for an even count and take the middle value for an odd count", () => {
+    const agentPrompts = lengths => lengths.map((length, index) => {
+        const record = fixture("cedar-files");
+        record.scenarioId = `median-${index}`;
+        Object.assign(record.userPrompt, { text: "x".repeat(length), sourceEventId: `median-origin-${index}`,
+            authorship: { actor: "agent", basis: "source-agent" } });
+        Object.assign(record.toolCalls[0], { toolCallId: `median-call-${index}`, startEventId: `median-start-${index}`,
+            startedAt: "2026-03-08T05:30:00Z", completedAt: `2026-03-08T05:30:0${index + 1}Z`, durationMs: (index + 1) * 1000 });
+        return record;
+    });
+    const even = run(agentPrompts([6582, 767])).totals;
+    assert.equal(even.values["prompt-size"].find(value => value.id === "agent").characters.median, 3675);
+    assert.equal(even.values.timing[0].medianMs, 1500);
+    const odd = run(agentPrompts([6582, 767, 120])).totals;
+    assert.equal(odd.values["prompt-size"].find(value => value.id === "agent").characters.median, 767);
+    assert.equal(odd.values.timing[0].medianMs, 2000);
+});
+
 test("call composition, interaction reach, service overlap and API errors retain separate denominators", () => {
     const day = run().days.find(day => day.date === "2026-03-08");
     const fetch = day.values.tools.find(value => value.id === "workiq-fetch");

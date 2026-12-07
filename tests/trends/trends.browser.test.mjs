@@ -696,7 +696,7 @@ test("author, overlapping service/model, error, timing and calendar marks open o
         ["models", "count", "Maple model", [0, 1, 2, 3], "2", 100],
         ["problems", "share", "Errors & failures", [0, 1], "33.3% (1)", 100 / 3],
         ["problems", "count", "Errors & failures", [0, 1], "1", 100],
-        ["timing", "median", "Median", [0, 1, 3, 4], "100 ms", null],
+        ["timing", "median", "Median", [0, 1, 3, 4], "150 ms", null], // 0, 100, 200 and 900 ms: the mean of 100 and 200.
         ["timing", "p95", "95th percentile", [0, 1, 3, 4], "900 ms", null],
         ["rhythm", "count", "Call activity", [0, 1, 2, 3, 4], "5", 500 / 6], // Count axis ticks 0, 2, 4, 6.
         ["rhythm", "share", "Call activity", [0, 1, 2, 3, 4], "100% (5)", 100],

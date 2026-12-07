@@ -19,7 +19,7 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
         problems: { label: "Errors & failures", modes: [["share", "Interactions %"], ["count", "Interactions"]],
             help: "Interactions with a failed tool or explicit application/API error, divided by all matching interactions. Tool completion can coexist with an API error. Unknown results are not failures; completion is not answer correctness." },
         timing: { label: "Call duration", modes: [["both", "Both"], ["median", "Median"], ["p95", "95th percentile"]],
-            help: "Qualified tool-start-to-completion intervals only, using nearest-rank median or P95. Missing samples are not zero. Concurrent calls are not added into a task duration; prompt-to-final-response timing is a different clock." },
+            help: "Qualified tool-start-to-completion intervals only, using the median (the average of the two middle values when the count is even) or the nearest-rank P95. Missing samples are not zero. Concurrent calls are not added into a task duration; prompt-to-final-response timing is a different clock." },
         models: { label: "Response models", modes: [["share", "Interactions %"], ["count", "Interactions"]],
             help: "Each recorded model divided by all matching originating interactions, including missing model names. Models can overlap. Tool hints and the current model cannot fill historical provenance gaps." },
         rhythm: { label: "Tool calls", modes: [["count", "Calls"], ["share", "Share within week"]],
