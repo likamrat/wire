@@ -615,7 +615,7 @@ test("Settings and the notice offer the same restart; dismissing leaves the Sett
     assert.equal(actions.filter(a => a.action === "check").length, 4);
 });
 
-test("the offer rises into the lower right without moving General or taking focus, fades out in place, and reduced motion stays still", async t => {
+test("the offer fades and rises into the lower right without moving General or taking focus, fades out in place, and reduced motion keeps only the fade", async t => {
     const { page, state } = await workspace(t, { offer: null });
     const notice = page.locator("#appUpdateNotice"), card = page.locator(".app-version-card");
     for (const reduced of [false, true]) {
@@ -627,7 +627,8 @@ test("the offer rises into the lower right without moving General or taking focu
         const top = (await card.boundingBox()).y;
         await notice.evaluate(n => {
             const sample = () => {
-                window.offerFrames.push({ y: n.getBoundingClientRect().y, inert: n.inert, alpha: Number(getComputedStyle(n).opacity) });
+                window.offerFrames.push({ y: n.getBoundingClientRect().y, inert: n.inert, alpha: Number(getComputedStyle(n).opacity),
+                    painted: n.checkVisibility({ visibilityProperty: true }) });
                 window.offerFrame = requestAnimationFrame(sample);
             };
             window.offerFrames = []; sample();
@@ -653,10 +654,11 @@ test("the offer rises into the lower right without moving General or taking focu
         await expect(page.locator("#settingsAppUpdate")).toBeVisible();
         await page.waitForTimeout(500);
         const samples = await page.evaluate(() => { cancelAnimationFrame(window.offerFrame); return window.offerFrames; });
-        // Entering, it rises as it fades in; leaving, it fades where it is. Reduced motion does neither.
+        // Entering, it rises as it fades in; leaving, it fades where it is. Reduced motion keeps both fades and drops the rise.
         const entering = samples.filter(f => !f.inert && f.alpha > 0 && f.alpha < 1), leaving = samples.filter(f => f.inert && f.alpha > 0 && f.alpha < 1);
-        assert.equal(new Set(entering.filter(f => f.y > corner.y + .1).map(f => f.y)).size >= 2, !reduced, `entering, reduced=${reduced}`);
-        assert.equal(leaving.length >= 2, !reduced, `leaving fades, reduced=${reduced}`);
+        assert.equal(new Set(entering.filter(f => f.y > corner.y + .1).map(f => f.y)).size >= 2, !reduced, `entering rises, reduced=${reduced}`);
+        assert.ok(entering.length >= 2 && leaving.length >= 2, `fades in and out, reduced=${reduced}: ${JSON.stringify({ entering, leaving })}`);
+        assert.ok([...entering, ...leaving].every(f => f.painted), `every fading frame is painted, reduced=${reduced}`);
         assert.ok(leaving.every(f => Math.abs(f.y - corner.y) <= .1), `leaving stays in place: ${JSON.stringify(leaving)}`);
     }
 });
@@ -1279,7 +1281,7 @@ test("WIRE updated stays while it's in use, leaves a few seconds after, fades in
     await dismiss.click();
     await expect(notice).toBeHidden({ timeout: 1000 });
     // Left alone, it leaves after its time. A pointer resting where it appears (after Update in the offer) doesn't hold it,
-    // and reduced motion removes it without a fade or movement.
+    // and reduced motion still fades it out, without movement.
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.reload();
     await expect(notice.getByRole("status")).toHaveText("WIRE updated to v1.2.0", { useInnerText: true, timeout: 15000 });
@@ -1289,7 +1291,8 @@ test("WIRE updated stays while it's in use, leaves a few seconds after, fades in
     await expect(notice).toBeVisible();
     await expect(notice).toHaveAttribute("data-fading", "", { timeout: 3500 });
     assert.ok(Date.now() - shown <= updatedNoticeMs + 2500, "left on time");
-    assert.deepEqual(await notice.evaluate(box => [getComputedStyle(box).transform, getComputedStyle(box).opacity]), ["none", "0"]);
+    const leaving = await notice.evaluate(box => [getComputedStyle(box).transform, Number(getComputedStyle(box).opacity)]);
+    assert.ok(leaving[0] === "none" && leaving[1] > 0, "fading, not moving: " + JSON.stringify(leaving));
     await expect(notice).toBeHidden();
 });
 

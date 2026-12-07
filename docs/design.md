@@ -105,12 +105,14 @@ Undo after Hide, the update offer and **WIRE updated** are one toast
 - They stack at the lower right (24px in, 12px on narrow screens, where they
   span the width). A notice never takes focus; Tab reaches it from the top of
   the page.
-- A soft edge and a layered shadow lift it off the page. In Dark the surface
-  itself is lighter than the cards under it, with a lit top edge and a dark rim,
-  because a shadow alone barely reads there. Text and actions keep 4.5:1 on it
-  in every palette.
-- It fades in with an 8px rise over 220ms and fades out in place over 320ms.
-  Reduced motion shows and removes it without either.
+- A 1px border in the control color (`--toast-edge`) keeps at least 3:1
+  against the notice, the card under it and the page in every palette, Light and
+  Dark, so it never blends into the row behind it. A layered shadow lifts it
+  further; in Dark the surface itself is also lighter than the cards, with a lit
+  top edge. Text and actions keep 4.5:1 on it.
+- All three fade in and out over the same 280ms: in with an 8px rise, out in
+  place. Reduced motion keeps the fade (a change of opacity moves nothing) and
+  drops the rise; it deliberately outranks the page-wide reduced-motion reset.
 - Text wraps beside its actions and never runs under them. One-line notices
   (Undo, **WIRE updated**) keep the action and Dismiss on the same line; a
   notice with a sentence (the offer) puts Dismiss beside its heading and its

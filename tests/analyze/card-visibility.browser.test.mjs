@@ -332,7 +332,7 @@ test("Undo after Hide fades in at the lower right without taking focus, stays wh
         (function frame() {
             const node = document.getElementById("hideUndoToast");
             if (node) window.toastFrames.push({ at: performance.now(), alpha: Number(getComputedStyle(node).opacity), y: node.getBoundingClientRect().y,
-                shown: !node.inert, focus: node.contains(document.activeElement) });
+                shown: !node.inert, focus: node.contains(document.activeElement), painted: node.checkVisibility({ visibilityProperty: true }) });
             window.toastFrame = requestAnimationFrame(frame);
         })();
     });
@@ -350,6 +350,8 @@ test("Undo after Hide fades in at the lower right without taking focus, stays wh
     assert.ok(frames.some(f => f.shown && f.alpha > 0 && f.alpha < 1 && f.y > settled + .1), "Undo rises as it fades in");
     const leaving = frames.filter(f => !f.shown && f.alpha > 0 && f.alpha < 1);
     assert.ok(leaving.length >= 2 && leaving.every(f => Math.abs(f.y - settled) <= .1), "Undo fades out in place: " + JSON.stringify(leaving));
+    // The fade is actually painted on the way in and out, not hidden by its container while its opacity changes.
+    assert.ok(frames.filter(f => f.alpha > 0 && f.alpha < 1).every(f => f.painted), "every fading frame is painted: " + JSON.stringify(frames.filter(f => !f.painted && f.alpha > 0)));
     assert.ok(frames.every(f => !f.focus), "Undo never takes focus");
     await expect(rows).toHaveCount(total - 1);
     // Keyboard: Tab from the top of the page reaches Undo, focus holds it past its time, and Enter puts the row back and focuses it.
@@ -360,24 +362,53 @@ test("Undo after Hide fades in at the lower right without taking focus, stays wh
     await expect(undo).toBeFocused();
     await page.waitForTimeout(undoToastMs + 1000);
     await expect(toast).toBeVisible();
-    // Undo holds its words and colour on every palette in Light and Dark, and floats clear of the card under it.
+    // Undo holds its words and colour on every palette in Light and Dark, and its edge stands out from the notice, the card under it
+    // and the page (3:1, the non-text contrast for a component's boundary), so it never blends into the row behind it.
     for (const palette of Object.keys(palettes)) for (const theme of ["light", "dark"]) {
         await page.evaluate(([palette, theme]) => Object.assign(document.documentElement.dataset, { evidencePalette: palette, evidenceTheme: theme }), [palette, theme]);
         await page.waitForFunction(() => !document.getAnimations().some(a => a.playState === "running" && Number.isFinite(a.effect?.getComputedTiming().endTime)));
         const paint = await toast.evaluate(node => {
             const style = getComputedStyle(node), copy = getComputedStyle(node.querySelector(".wire-toast-copy"));
-            return { paper: style.backgroundColor, card: getComputedStyle(document.querySelector("#activityList .card-glance")).backgroundColor,
+            const ground = element => { for (let n = element; n; n = n.parentElement) { const bg = getComputedStyle(n).backgroundColor; if (!/rgba\(0, 0, 0, 0\)|transparent/.test(bg)) return bg; } return "rgb(255, 255, 255)"; };
+            return { paper: style.backgroundColor, card: ground(document.querySelector("#activityList .card-glance")), page: ground(document.body),
+                edge: style.borderTopColor, edgeWidth: parseFloat(style.borderTopWidth),
                 ink: copy.color, action: getComputedStyle(node.querySelector(".wire-toast-action")).color, shadow: style.boxShadow };
         });
         const where = `${palette}/${theme}: ${JSON.stringify(paint)}`;
         assert.ok(contrast(paint.ink, paint.paper) >= 4.5 && contrast(paint.action, paint.paper) >= 4.5, where);
         assert.match(paint.shadow, /\d+px \d+px \d+px/, where);
+        assert.ok(paint.edgeWidth >= 1, "a visible border: " + where);
+        for (const behind of [paint.paper, paint.card, paint.page]) assert.ok(contrast(paint.edge, behind) >= 3, `edge against ${behind}: ` + where);
         if (theme === "dark") assert.ok(contrast(paint.paper, paint.card) >= 1.1, "Dark: the toast is a raised surface, not the card's own paper: " + where);
     }
     await page.evaluate(() => { delete document.documentElement.dataset.evidencePalette; document.documentElement.dataset.evidenceTheme = "light"; });
     await page.keyboard.press("Enter");
     await expect(rows).toHaveCount(total - 1);
     await expect(toast).toBeHidden();
+    await expect(list.locator(".card-glance-open:focus")).toHaveCount(1);
+    // With reduced motion it still fades in and out, over the same time, but doesn't rise.
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.evaluate(() => {
+        window.calmFrames = [];
+        (function frame() {
+            const node = document.getElementById("hideUndoToast");
+            window.calmFrames.push({ alpha: Number(getComputedStyle(node).opacity), y: node.getBoundingClientRect().y, shown: !node.inert,
+                painted: node.checkVisibility({ visibilityProperty: true }) });
+            window.calmFrame = requestAnimationFrame(frame);
+        })();
+    });
+    await hides.first().click(); await expect(toast).toBeVisible();
+    await page.waitForTimeout(600);
+    await page.locator("#main").focus(); await page.keyboard.press("Tab"); await expect(undo).toBeFocused();
+    await page.keyboard.press("Enter"); await expect(toast).toBeHidden();
+    await page.waitForTimeout(500);
+    const calm = await page.evaluate(() => { cancelAnimationFrame(window.calmFrame); return window.calmFrames; });
+    const calmIn = calm.filter(f => f.shown && f.alpha > 0 && f.alpha < 1), calmOut = calm.filter(f => !f.shown && f.alpha > 0 && f.alpha < 1);
+    const rest = calm.find(f => f.shown && f.alpha === 1)?.y;
+    assert.ok(calmIn.length >= 2 && calmOut.length >= 2, "reduced motion keeps the fade: " + JSON.stringify({ calmIn, calmOut }));
+    assert.ok([...calmIn, ...calmOut].every(f => f.painted && Math.abs(f.y - rest) <= .1), "reduced motion doesn't move it: " + JSON.stringify({ calmIn, calmOut }));
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await expect(rows).toHaveCount(total - 1);
     await expect(list.locator(".card-glance-open:focus")).toHaveCount(1);
     // Two hides while it shows share one Undo, and Control+Z (Command+Z on a Mac) undoes both outside text fields.
     await hides.first().click(); await expect(rows).toHaveCount(total - 2);

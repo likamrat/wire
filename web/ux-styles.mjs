@@ -191,13 +191,13 @@ legend>.ux-help,dt>.ux-help {margin-inline-start:var(--help-gap)}
 .wire-toasts {position:fixed;z-index:var(--layer-header);inset-block-end:var(--space-xl);inset-inline-end:var(--space-xl);
  display:flex;flex-direction:column;align-items:flex-end;gap:var(--space-sm);inline-size:min(26rem,calc(100vw - 2 * var(--space-xl)));
  max-block-size:calc(100dvh - var(--app-header-height,76px) - 2 * var(--space-xl));pointer-events:none}
-.wire-toasts:not(:has(>.wire-toast:not([inert]))) {visibility:hidden}
 .wire-toast {box-sizing:border-box;display:flex;align-items:flex-start;column-gap:var(--space-md);max-inline-size:100%;min-block-size:52px;
  margin:0;padding:var(--space-xs) var(--space-xs) var(--space-xs) var(--space-lg);border:1px solid var(--toast-edge);border-radius:var(--radius);
  background:var(--toast-paper);color:var(--ink);box-shadow:var(--toast-shadow);pointer-events:auto;
  font:var(--weight-regular) var(--type-body)/var(--leading-body) var(--font);
- transition:opacity 220ms cubic-bezier(.2,0,0,1),transform 220ms cubic-bezier(.2,0,0,1),display 220ms allow-discrete}
-.wire-toast[inert] {display:none;opacity:0;transition:opacity 320ms ease-in,display 320ms allow-discrete}
+ --toast-fade:280ms;transition:opacity var(--toast-fade) cubic-bezier(.2,0,0,1),transform var(--toast-fade) cubic-bezier(.2,0,0,1),display var(--toast-fade) allow-discrete}
+/* Leaving mirrors arriving: the same fade over the same time, in place. */
+.wire-toast[inert] {display:none;opacity:0;transition:opacity var(--toast-fade) ease-in,display var(--toast-fade) allow-discrete}
 @starting-style {.wire-toast:not([inert]) {opacity:0;transform:translateY(8px)}}
 .wire-toast>.wire-icon {flex:none;order:1;width:20px;height:20px;margin-block-start:calc(var(--space-md) + (1lh - 20px) / 2)}
 .wire-toast-copy {flex:1 1 auto;order:2;min-inline-size:0;margin:0;padding-block:var(--space-md);overflow-wrap:anywhere}
@@ -222,6 +222,11 @@ legend>.ux-help,dt>.ux-help {margin-inline-start:var(--help-gap)}
 @media(width < 40rem) {
  .wire-toasts {inset-inline:var(--space-md);inset-block-end:var(--space-md);inline-size:auto;align-items:stretch}
 }
-@media(prefers-reduced-motion:reduce) {.wire-toast,.wire-toast[inert] {transition:none;transform:none}}
+/* Reduced motion drops the rise but keeps the fade: a change of opacity doesn't move anything on screen.
+   It outranks the page-wide reduced-motion reset on purpose. */
+@media(prefers-reduced-motion:reduce) {
+ .wire-toast,.wire-toast[inert] {transform:none;transition:opacity var(--toast-fade) ease-in-out,display var(--toast-fade) allow-discrete!important}
+ @starting-style {.wire-toast:not([inert]) {opacity:0;transform:none}}
+}
 @media(forced-colors:active) {.wire-toast {border-color:CanvasText}}
 `;

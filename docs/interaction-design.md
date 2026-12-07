@@ -1222,7 +1222,7 @@ update result and the time of the last successful check when known.
   are back), counted only while the tab is visible and nobody is using it: a
   moving pointer over it or focus inside it holds it, and it leaves three seconds
   after they move on. A background check never cuts it short. With reduced
-  motion it disappears without a fade or movement.
+  motion it still fades, without movement.
 - While WIRE is still checking, the offer for the same release stays in place
   and keeps focus; only the check's answer can change or withdraw it. Choosing
   Update then starts the update once the check confirms the same release.

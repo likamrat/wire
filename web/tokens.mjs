@@ -75,7 +75,8 @@ export const screenLight = `
  --outcome-tint:21%;--track-base:var(--paper);
  --panel-shadow:none;
  --surface-shadow:0 3px 8px #26344d14,0 16px 36px #26344d1c;
- --toast-paper:var(--paper);--toast-edge:color-mix(in srgb,var(--rule) 80%,var(--control));
+ /* The notice's edge is the control border (at least 3:1 against the notice, the cards and the page), not a quiet rule. */
+ --toast-paper:var(--paper);--toast-edge:var(--control);
  --toast-shadow:0 1px 2px #1b2e3014,0 4px 12px #1b2e301f,0 18px 44px #1b2e3033;
  --control-shadow:none;
  --navigation-sidebar-shadow:inset -1px 0 var(--surface-edge);
@@ -114,8 +115,8 @@ export const screenDark = `
  --panel-shadow:none;
  --surface-shadow:0 8px 24px #03081133;
  /* Dark shadows read faintly, so the notice is also a raised surface with a lit top edge and a dark rim. */
- --toast-paper:color-mix(in srgb,var(--paper) 86%,var(--ink));--toast-edge:color-mix(in srgb,var(--rule) 72%,transparent);
- --toast-shadow:inset 0 1px 0 #ffffff17,0 0 0 1px #040a0bb3,0 4px 10px #040a0bcc,0 20px 52px #040a0bf2;
+ --toast-paper:color-mix(in srgb,var(--paper) 86%,var(--ink));--toast-edge:var(--control);
+ --toast-shadow:inset 0 1px 0 #ffffff17,0 4px 10px #040a0bcc,0 20px 52px #040a0bf2;
  --control-shadow:none;
  --navigation-sidebar-shadow:inset -1px 0 var(--surface-edge);
  --context-sidebar-shadow:inset 1px 0 #b5cbe50d,-8px 0 24px #03081126;
