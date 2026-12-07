@@ -359,6 +359,17 @@ const guides = {
             present: EVAL_ANSWER,
         };
     },
+
+    // A saved eval file: where it went and that WIRE's own records weren't changed, both in the answer to post, never left to the model.
+    wire_save_eval_cases(input, result) {
+        if (result.saved !== true || typeof result.file !== "string") return {};
+        const cases = Number.isInteger(result.cases) ? `${result.cases} suggested eval case${result.cases === 1 ? "" : "s"}` : "The suggested eval cases";
+        const answerBlock = [`Saved ${cases} to ${result.file}.`, "",
+            `${result.charts?.length ? "It opens with charts of the problem kinds and the cases by severity, then the patterns the cases rest on. " : ""}Every case is a suggestion. `
+                + "Nothing was saved in WIRE: its own records weren't changed."].join("\n");
+        return { answerBlock, mustContain: [result.file, "Nothing was saved in WIRE"],
+            answer: "Required: your reply is answerBlock as written, with the full file path and the line that nothing was saved in WIRE; add only what the user asked beyond it." };
+    },
 };
 
 // A recorded collection failure in plain words. Codes stay on WIRE's Collection status page.

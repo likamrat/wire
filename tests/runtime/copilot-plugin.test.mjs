@@ -691,6 +691,14 @@ test("an eval answer is never refused: WIRE's own parts join the closing summary
     const saved = guard(whole.replace(SAVE_OFFER_LINE, ""));
     saved.toolResult(JSON.stringify({ responseType: "value", saved: true, file: "C:\\Users\\me\\Documents\\WIRE eval cases\\wire-eval-cases-1.md" }));
     assert.match(finish(saved, takeaway).modifiedArgs.summary, /Saved to C:\\Users\\me\\Documents\\WIRE eval cases\\wire-eval-cases-1\.md\. Nothing was saved in WIRE\.$/);
+    // A reply that gave the path but not that WIRE's records were untouched gets just that line; the save result's own
+    // answer leads with both.
+    const pathOnly = guard(`${whole.replace(SAVE_OFFER_LINE, "")}\nSaved to C:\\Users\\me\\Documents\\WIRE eval cases\\wire-eval-cases-1.md.`);
+    pathOnly.toolResult(JSON.stringify({ responseType: "value", saved: true, file: "C:\\Users\\me\\Documents\\WIRE eval cases\\wire-eval-cases-1.md" }));
+    assert.match(finish(pathOnly, takeaway).modifiedArgs.summary, /\n\nNothing was saved in WIRE\.$/);
+    const ready = guide("wire_save_eval_cases", {}, { saved: true, file: "C:\\x\\cases.md", cases: 3, charts: ["C:\\x\\cases-kinds.svg"] });
+    assert.equal(ready.answerBlock, "Saved 3 suggested eval cases to C:\\x\\cases.md.\n\nIt opens with charts of the problem kinds and the cases by severity, then the patterns the cases rest on. "
+        + "Every case is a suggestion. Nothing was saved in WIRE: its own records weren't changed.");
 
     // An eval lookup that supports a comparison, either way round, adds no eval parts.
     const compare = guide("wire_compare", {}, { a: { label: "Your prompts", period: result.period, totals: { calls: 4, succeeded: 3, failed: 1 } },

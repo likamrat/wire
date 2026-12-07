@@ -188,14 +188,16 @@ export function createCompletionGuard() {
             // A question about who wrote the prompts is answered by WIRE's author line, which takes the overall line's place.
             const byAuthor = evals?.byAuthor && /\b(agents?|authors?|who wrote)\b/i.test(question) ? evals.byAuthor : null;
             const authorFigures = byAuthor ? byAuthor.match(/\d+(\.\d+)?% \(\d+ of \d+ calls?\)|\d+(\.\d+)? points/g) ?? [] : [];
-            const evalParts = !evals ? [] : [
+            // A saved eval file always tells the user where it went and that WIRE's own records weren't changed.
+            const savedLine = saved && [!replies.includes(saved) && !summary.includes(saved) && `Saved to ${saved}.`,
+                !/Nothing was saved in WIRE/i.test(replies + summary) && "Nothing was saved in WIRE."].filter(Boolean).join(" ");
+            const evalParts = [...(!evals ? [] : [
                 byAuthor && !authorFigures.every(part => replies.includes(part) || summary.includes(part)) && byAuthor,
                 // The overall line counts as given when the reply or summary has its figures, in any wording.
                 !byAuthor && evals.overall && !evals.figures.every(part => replies.includes(part) || summary.includes(part)) && evals.overall,
                 !replies.includes(EVAL_LINK) && !summary.includes(EVAL_LINK) && evals.links.join("\n"),
-                saved ? !replies.includes(saved) && !summary.includes(saved) && `Saved to ${saved}. Nothing was saved in WIRE.`
-                    : !askedUser && !SAVE_OFFER.test(replies) && !SAVE_OFFER.test(summary) && evals.saveOffer,
-            ].filter(Boolean);
+                !saved && !askedUser && !SAVE_OFFER.test(replies) && !SAVE_OFFER.test(summary) && evals.saveOffer,
+            ]), savedLine].filter(Boolean);
             // A reply that's only a line or two next to the answer WIRE handed over gets that whole answer; otherwise just the missing parts.
             const whole = filled(asked ?? {}), brief = needs.length && whole && replies.trim().length < whole.length * 0.4;
             // A chart never draws in the completion summary (the app draws charts only in a reply message), so a reply that skipped
