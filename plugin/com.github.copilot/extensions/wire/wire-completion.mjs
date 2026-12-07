@@ -43,15 +43,20 @@ export function createCompletionGuard({ limit = LIMIT } = {}) {
             const summary = typeof toolArgs?.summary === "string" ? toolArgs.summary : JSON.stringify(toolArgs ?? "");
             const noChart = Boolean(asked?.chart) && !drawn, noList = Boolean(asked?.list) && !listed;
             const lacking = (asked?.answer?.must ?? []).filter(part => !replies.includes(part));
-            const missing = noChart || noList || lacking.length > 0, narrating = NARRATION.test(lastReply);
+            // An answer written only into the completion summary: no reply this turn, but a summary with the substance.
+            const summaryOnly = !replies.trim() && summary.replace(/\s+/g, " ").length > 120;
+            const missing = noChart || noList || lacking.length > 0 || summaryOnly, narrating = NARRATION.test(lastReply);
             if (!missing && !narrating) return undefined;
+            if (summaryOnly && refusals >= limit) return undefined;
             if (refusals >= limit) {
                 // Out of retries: finish, but never with a claim the reply doesn't back.
                 return noChart && CLAIMS.test(summary) ? { modifiedArgs: { ...toolArgs, summary: "Answered in the reply above, without a chart." } } : undefined;
             }
             refusals++;
             const parts = [`Not yet (${refusals} of ${limit}): `];
-            if (lacking.length && !noChart && !noList) {
+            if (summaryOnly && !noChart && !noList && !lacking.length) {
+                parts.push("you wrote the answer only into the completion summary. Write it as your reply to the user, with any chart, list or data the WIRE results gave, then complete with a one-line pointer. ");
+            } else if (lacking.length && !noChart && !noList) {
                 parts.push(`your reply leaves out what the answer needs (${lacking.map(part => `"${part}"`).join(", ")}). ${asked.answer.block ? `Write the whole answer as one reply to the user from this skeleton, filling each <…> and keeping every recorded message and link:\n${asked.answer.block}\n` : "Write the whole answer as one reply to the user, with each failure group's recorded message word for word, what it means, a next step and its link. "}`);
             } else if (missing) {
                 parts.push(`your reply has no ${[noChart && "chart block", noList && "match list"].filter(Boolean).join(" and no ")}${noChart && CLAIMS.test(summary) ? ", but this summary says it does" : ""}. Write the whole answer again as one reply to the user, in this order: `);

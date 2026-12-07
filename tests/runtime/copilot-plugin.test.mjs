@@ -567,7 +567,16 @@ test("a completion summary can't stand in for a chart the reply never drew", asy
     guard.assistantMessage("WIRE's records show 'took too long' in two workiq-ask failures, on Nov 9 and Nov 23.");
     assert.ok(complete("Answered above.")?.permissionDecisionReason.includes(found.listBlock), "a prose summary without the list gets the list back");
     guard.assistantMessage(`Found 3 matches.\n\n${found.listBlock}`);
-    assert.equal(complete("Answered above."), undefined);    // Trends by tool carry each tool's own rate, percentage first.
+    assert.equal(complete("Answered above."), undefined);    // An answer written only into the summary (no reply at all, as after a rejection) is sent back to become the reply.
+    guard.userMessage();
+    guard.toolResult(JSON.stringify({ responseType: "rejection", code: "compare_unsupported_dimension" }));
+    const onlySummary = complete("WIRE records which response model answered your Work IQ requests, but it can't compare success rates, failures, or response times by model.\n- \"Show how my Work IQ usage by model changed over time.\"");
+    assert.match(onlySummary?.permissionDecisionReason ?? "", /only into the completion summary/);
+    guard.assistantMessage("WIRE records which model answered, but it can't compare how models did. Here's your usage by model: …");
+    assert.equal(complete("Answered above."), undefined);
+    const { rejectionOf } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+    assert.match(rejectionOf({ code: "compare_unsupported_dimension", message: "x" }).next, /call wire_trends with measures \["models"\].*as usage/, "a model rejection leads on to WIRE's usage by model");
+    // Trends by tool carry each tool's own rate, percentage first.
     const split = guide("wire_trends", { splitBy: "tool", bucket: "week" }, { period: { from: "2026-11-07", to: "2026-12-06", timeZone: "UTC" }, splitBy: "tool", bucket: "week",
         countUnit: "Work IQ tool calls", series: [{ label: "workiq-fetch", points: [{ calls: 4, failed: 1 }] }, { label: "workiq-ask", points: [{ calls: 3, failed: 3 }] }] });
     assert.deepEqual([split.say.phrases["workiq-fetch"], split.say.phrases["workiq-ask"]], ["25% (1 of 4 Work IQ tool calls) failed", "100% (3 of 3 Work IQ tool calls) failed"]);

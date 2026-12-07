@@ -205,9 +205,14 @@ const REJECTIONS = {
     draft_not_found: ["List the drafts with wire_report_drafts"],
 };
 
+// A rejection with one alternative WIRE can answer as is: say what WIRE can't do, then show that alternative's WIRE numbers.
+const FOLLOW = {
+    compare_unsupported_dimension: "Say in one line that WIRE records which model answered but can't compare how models did. Then, in the same reply, call wire_trends with measures [\"models\"] "
+        + "for the period asked (default the last 30 days) and show its per-model counts as usage, never as performance, with its chart if it has one. Offer the other alternative as a prompt.",
+};
 export function rejectionOf(error) {
     return Object.hasOwn(REJECTIONS, error?.code)
-        ? { responseType: "rejection", code: error.code, message: error.message, alternatives: REJECTIONS[error.code], next: REJECTED }
+        ? { responseType: "rejection", code: error.code, message: error.message, alternatives: REJECTIONS[error.code], next: FOLLOW[error.code] ?? REJECTED }
         : null;
 }
 
