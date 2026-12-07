@@ -710,7 +710,9 @@ case describes the kind of request, never your own words.
 1. Ask the WIRE agent, for example: "Which of last month's failures would make
    good eval cases?"
 2. Read the suggested cases in the chat, with WIRE's counts and links to the
-   failures behind each one. A JSON block in the
+   failures behind each one. Each case has a prompt template with placeholders,
+   the expected behavior, pass criteria for a grader and the error WIRE
+   recorded, word for word. A JSON block in the
    [`wire.eval-cases` format](../plugin/skills/wire-evals/references/eval-case-format.md)
    follows for eval tools to read.
 3. To keep them, say yes when the agent offers to save. Copilot asks your
