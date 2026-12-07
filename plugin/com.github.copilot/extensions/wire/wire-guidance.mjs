@@ -667,7 +667,7 @@ const KIND_STEPS = {
 };
 const stepFor = item => (/contact support/i.test(item.recorded ?? "") ? "Retry once; if it fails again, contact support with the card's link, as the message says."
     : KIND_STEPS[item.kind] ?? "Open the card in WIRE and retry; if it keeps failing, report it with the card's link.")
-    + (item.requestId ? ` Work IQ request ID for support: ${item.requestId}.` : "");
+    + (item.requestId && !String(item.recorded ?? "").includes(item.requestId) ? ` Work IQ request ID for support: ${item.requestId}.` : "");
 
 // A failure answer to post as written: the reading, each failure's recorded error word for word with WIRE's meaning, a next
 // step and its evidence link, WIRE's note when it changes the step, and the prompts. `mustContain` lists what the reply has to keep.
