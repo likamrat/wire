@@ -11825,7 +11825,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         claimIncomingNavigation();
         workspaceState.route = readRoute();
         // Access returned (for example, signed in from another tab): stop saying WIRE is signed out while activity reloads.
-        if (!$("accessShell").hidden) { $("accessShell").hidden = true; clearMessage(); $("loading").hidden = false; }
+        if (!$("accessShell").hidden) { clearMessage(); $("loading").hidden = false; }
         const freshPage = pendingFreshBrowse && browseName(workspaceState.route);
         if (freshPage && workspaceState.route.view !== "request") workspaceState.route = freshBrowseRoute(freshPage, displayTimeSettings.resolve());
         pendingFreshBrowse = false;
