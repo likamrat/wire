@@ -192,7 +192,9 @@ export function createCompletionGuard() {
             const summary = typeof toolArgs?.summary === "string" ? toolArgs.summary : "";
             const pointer = POINTER.test(summary);
             const noChart = Boolean(asked?.chart) && !drawn && !DRAWN.test(summary);
-            const needs = !asked ? [] : [...(asked.answer?.must ?? []).filter(part => !replies.includes(part)),
+            // A reply at least as long as the answer WIRE handed over already gave it (a report, an analysis): nothing is added back.
+            const covered = Boolean(filled(asked ?? {})) && replies.trim().length >= filled(asked ?? {}).length;
+            const needs = !asked || covered ? [] : [...(asked.answer?.must ?? []).filter(part => !replies.includes(part)),
                 ...(asked.list && !listed ? [...asked.list.matchAll(LINK)].map(match => match[1]) : [])].filter(part => !summary.includes(part));
             // A link in the reply that no tool result gave is corrected in the summary with the nearest one WIRE gave.
             const fixes = !links.size ? [] : [...new Set([...replies.matchAll(RECORD)].map(match => match[0]).filter(url => !links.has(url)))]

@@ -723,7 +723,8 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                         request: requestFor(snapshot, own.find(call => call.outcome === "failure") ?? own[0]), failureFacts: onlyShown(visibleFacts(scenario.failureFacts, hiding)),
                         evidenceUrl: evidenceUrl(snapshot.origin, scenario) };
                 });
-                return { failures: shown, omitted: failed.length - shown.length, interactions };
+                // How many calls the size budget left out is a detail of this result, not of the user's activity: every group still lists them.
+                return { failures: shown, interactions };
             };
             // Whatever the groups and the guidance around them leave of the budget, at least a little.
             // With details, fewer groups in full (as few as one on a busy period) so at least one call's details fit.

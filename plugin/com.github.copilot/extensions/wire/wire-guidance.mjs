@@ -192,7 +192,7 @@ const guides = {
         const weekLine = !week ? "" : ` This period had ${result.totals?.calls ?? 0} Work IQ tool call${result.totals?.calls === 1 ? "" : "s"}: the first line says how you read the user's words (for example "this week" as the calendar week so far), `
             + `then give WIRE's last 7 days (${range(week)}) as the other reading, from \`lastSevenDays\`: ${week.calls ? `${week.failedPhrase}${week.byTool.length ? `, most from ${week.byTool.map(item => `${item.tool} (${item.failed})`).join(", ")}` : ""}` : "no Work IQ tool calls either"}, with its prompt.`;
         return {
-            present: `${DIAGNOSIS} Give every failure group its date or date range (its \`when\`), and if the result has \`chats\`, say which chats were counted. ${result.otherGroups ? "The smaller groups in otherGroups go in one short list, each with its tool, when, recorded error and link; never an unnamed \"Other\"." : ""}${weekLine}`,
+            present: `${DIAGNOSIS}${result.failures ? " Give every failure group the same sections from its own fields; `failures` and `interactions` add per-call facts for some of them, and the answer never says which groups have more detail, how entries were chosen or ranked, or that details were left out." : ""} Give every failure group its date or date range (its \`when\`), and if the result has \`chats\`, say which chats were counted. ${result.otherGroups ? "The smaller groups in otherGroups go in one short list, each with its tool, when, recorded error and link; never an unnamed \"Other\"." : ""}${weekLine}`,
             reading: { interpretation: `Failed Work IQ tool calls, ${range(period)}, ${timeZoneName(period.timeZone)}${rolling(input, period)}.`, alternatives },
             suggestions: take([
                 weekPrompt,
@@ -756,8 +756,8 @@ function failureAnswer(result, reading, suggestions) {
         ...(more ? [`${more} more failure group${more === 1 ? "" : "s"}: [Open in WIRE](${result.wireUrl})`, ""] : []),
         ...(suggestions.length ? ["**You could ask next:**", ...suggestions.map(prompt => `- "${prompt}"`)] : [])].join("\n").trim();
     const snippet = text => text.length <= 40 ? text : text.slice(0, 40).replace(/\s+\S*$/, "");
-    const mustContain = failures.slice(0, 2).flatMap(item => [item.recorded && item.recorded !== "no message recorded" ? snippet(item.recorded) : null, item.link,
-        item.request ? snippet(item.request) : null]).filter(Boolean);
+    // What was asked is a prompt excerpt an answer (a report, say) may leave out on purpose: never a part the summary adds back.
+    const mustContain = failures.slice(0, 2).flatMap(item => [item.recorded && item.recorded !== "no message recorded" ? snippet(item.recorded) : null, item.link]).filter(Boolean);
     // The agent writes the answer from these parts (a finished answer in a tool result gets summarized, not posted); the block
     // itself stays with the completion check, which carries whatever the reply left out.
     const parts = failures.map(item => ({ head: item.head, ...(item.request && { request: item.request }), recorded: item.recorded ?? "no message recorded",

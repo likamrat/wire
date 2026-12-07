@@ -892,6 +892,23 @@ test("the completion check never refuses: a one-line or chartless reply's summar
     assert.doesNotMatch(single.answerBlock, /<[^>]+>/, "a one-request failure answer is filled, ready to post as the reply");
     assert.match(single.answerBlock, /What you can do:\*?\*? ?Retry once; if it fails again, contact support/);
     assert.doesNotMatch(single.answerBlock, /can't tell|doesn't record/, "no always-on section on what WIRE can't tell");
+    // What was asked is never added back to a summary: a report may leave prompt excerpts out on purpose. A reply at least as long
+    // as WIRE's answer already gave it, so nothing is added at all.
+    const asked = guide("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, { period: { from: "2026-12-03", to: "2026-12-03", timeZone: "UTC" }, totals: { calls: 3, succeeded: 2, failed: 1 },
+        groups: [{ tool: "workiq-retrieve", kind: "service", when: "Dec 3", count: 1, message: "The retrieval request could not be completed.", request: "\"Find the invented notes for the launch review\" · written by you", evidenceUrl: "http://127.0.0.1:4000/request?record=x" }] });
+    assert.ok(!asked.mustContain.some(part => part.includes("invented notes")), "a request excerpt is never a must-keep part");
+    const report = createCompletionGuard();
+    report.userMessage({ content: "Write a report of my Work IQ failures this week to file bugs." });
+    report.toolResult(JSON.stringify(asked), "wire_find_failures");
+    report.assistantMessage(`# Work IQ failures\n\n${"A finding with its evidence and the recorded error, stated in full. ".repeat(20)}\n\nPrompt excerpts were left out.`);
+    assert.equal(report.preToolUse({ toolName: "task_complete", toolArgs: { summary: "One workiq-retrieve call failed on Dec 3." } }), undefined, "a full report gets nothing added");
+    const partial = createCompletionGuard();
+    partial.userMessage({ content: "Why did my request fail on Dec 3?" });
+    partial.toolResult(JSON.stringify(asked), "wire_find_failures");
+    partial.assistantMessage("Failed Work IQ tool calls on Dec 3. The workiq-retrieve call recorded: \"The retrieval request could not be completed.\" Retry the request; if it fails again, report it with the card's link.");
+    const added = partial.preToolUse({ toolName: "task_complete", toolArgs: { summary: "One call failed on Dec 3." } })?.modifiedArgs?.summary ?? "";
+    assert.match(added, /record=x/, "the missing link is added");
+    assert.doesNotMatch(added, /^- Request:/m, "no bare request line");
     assert.doesNotMatch(single.answerBlock, /WIRE's note|error of its own/, "no reading of why a failure happened, only what WIRE recorded");
     const withId = guide("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, { period: { from: "2026-12-03", to: "2026-12-03", timeZone: "UTC" }, totals: { calls: 1, succeeded: 0, failed: 1 },
         groups: [{ tool: "workiq-retrieve", kind: "service", requestId: "req-123", message: "Internal error.", count: 1, evidenceUrl: "http://127.0.0.1:4000/request?record=y" }] });
@@ -1068,7 +1085,9 @@ test("WIRE agent results stay well under the app's 20 KB read limit, with every 
         assert.ok(every.every(group => group.kind && limited.kinds[group.kind]), "and each group's kind, with what it means");
         assert.equal(limited.failures, undefined, "per-call details only when asked for");
         const detailed = guide("wire_find_failures", { days: 30, details: true }, await evidence.findFailures({ days: 30, details: true }));
-        assert.ok(detailed.failures.length >= 1 && detailed.omitted === 40 - detailed.failures.length, "details lists the most recent calls and says how many it left out");
+        assert.ok(detailed.failures.length >= 1 && !("omitted" in detailed), "details lists the most recent calls, with no count of what the budget left out for the answer to report");
+        assert.equal([...detailed.groups, ...(detailed.otherGroups ?? [])].reduce((sum, group) => sum + group.count, 0), 40, "every failure is still in a group");
+        assert.match(detailed.present, /never says which groups have more detail/);
         assert.ok(size(detailed) <= 14 * 1024, `details: ${size(detailed)} bytes is over the 14 KB budget`);
     } finally {
         await server.close();
