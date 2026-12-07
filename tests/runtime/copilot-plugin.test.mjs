@@ -694,6 +694,11 @@ test("the completion check never refuses: a one-line or chartless reply's summar
     guard.toolResult(JSON.stringify({ responseType: "value", matches: [] }));
     assert.equal(complete("No match for that text."), undefined);
     assert.equal(guard.preToolUse({ toolName: "wire_query", toolArgs: {} }), undefined, "other tools are never held");
+    // A result that hands over an answer gets hidden guidance to post it as a message first; others get none.
+    const { POST_FIRST } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
+    assert.deepEqual(guard.postToolUse({ toolName: "wire_compare_periods", toolResult: { textResultForLlm: JSON.stringify(result) } }), { additionalContext: POST_FIRST });
+    assert.equal(guard.postToolUse({ toolName: "wire_reference", toolResult: { textResultForLlm: JSON.stringify({ name: "x", text: "y" }) } }), undefined);
+    assert.equal(guard.postToolUse({ toolName: "skill", toolResult: { textResultForLlm: JSON.stringify(result) } }), undefined);
     // A share result's summary carries the donut too, for a share question.
     const share = guide("wire_query", {}, { period: { from: "2026-12-01", to: "2026-12-06", timeZone: "America/Los_Angeles" }, groupBy: "tool", totals: { calls: 20 },
         groups: [{ label: "workiq-retrieve", calls: 13, succeeded: 11, failed: 2 }, { label: "workiq-fetch", calls: 4, succeeded: 1, failed: 3 },

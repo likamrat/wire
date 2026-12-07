@@ -107,7 +107,7 @@ function tool(definition) {
 session = await joinSession({
     tools: { definitions: manifest.tools.map(tool) },
     // A completion summary never stands in for a chart the reply doesn't have (wire-completion.mjs).
-    hooks: { handlers: { onPreToolUse: input => completion.preToolUse(input) } },
+    hooks: { handlers: { onPreToolUse: input => completion.preToolUse(input), onPostToolUse: input => completion.postToolUse(input) } },
     canvases: {
         definitions: [createCanvas({
             ...declaration,

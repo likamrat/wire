@@ -9,6 +9,10 @@ const POINTER = /\babove\b|\bearlier\b|\bin (the|my|this) (reply|answer|message|
 // A sentence about the work rather than its finding ("Completed the analysis.", "I searched WIRE…").
 const PROCESS = /^\s*(I\b|I'|Completed|Delivered|Answered|Provided|Searched|Finished|Done|Here)/i;
 // WIRE's evidence links: a retyped one with a dropped character is dead, so every one in the reply must match a tool result's.
+// Hidden guidance after a WIRE result that hands over an answer: some models write the whole answer into task_complete and no reply.
+// A refusal would show as a failed step, so this is the only nudge; the summary still carries the answer if it's ignored.
+export const POST_FIRST = "Your next step is an ordinary message to the user with the whole answer, starting with this result's block as written. "
+    + "Don't call task_complete until that message is posted, then give task_complete one sentence: the main finding. An answer written only into task_complete isn't a reply.";
 const RECORD = /https?:\/\/[^\s"'()<>\\]+\/request\?record=[A-Za-z0-9-]+/g;
 const common = (a, b) => { let i = 0; while (i < a.length && a[i] === b[i]) i++; return i; };
 // Eval answers (wire-evals): the parts WIRE can fill are its overall line, evidence links, and the saved path or save line.
@@ -89,6 +93,13 @@ export function createCompletionGuard() {
                     drawn = listed = false;
                 }
             } catch {}
+        },
+        // After a WIRE tool: the hidden nudge, when its result handed over an answer, list or chart to post and nothing was posted since.
+        postToolUse({ toolName, toolResult }) {
+            if (!/^wire_/.test(toolName ?? "")) return undefined;
+            let result;
+            try { result = JSON.parse(toolResult?.textResultForLlm ?? ""); } catch { return undefined; }
+            return result?.reply ? { additionalContext: POST_FIRST } : undefined;
         },
         preToolUse({ toolName, toolArgs }) {
             if (toolName === "ask_user") askedUser = true;
