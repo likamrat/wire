@@ -29,6 +29,9 @@
     "typescript": "7.0.2",
     "vite": "8.3.8"
   },
+  "allowScripts": {
+    "esbuild": false
+  },
   "scripts": {
     "predev": "npm run build",
     "dev": "node scripts/start.mjs --contributor",
