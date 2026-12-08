@@ -919,8 +919,11 @@ WIRE reads `copilot-available-models-v2` from the approved app database for
 screen labels. It uses the selected account's scoped list, or the root list
 only when that account owns it and has no scoped list. Only exact ID/name
 pairs for models already in the current evidence reach the screen. Missing,
-conflicting or unavailable labels leave the recorded ID intact. A catalog
-refresh does not rewrite receipts, saved evidence or exported reports.
+conflicting or unavailable labels leave the recorded ID intact. A newly
+prepared report freezes the same names in its token tables and Compare's
+Response models; a token table shows an unnamed ID only if it's on WIRE's
+public model list, otherwise "Other model". A catalog refresh does not rewrite
+receipts, saved evidence or exported reports.
 
 #### Returned text size
 
