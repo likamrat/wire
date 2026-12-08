@@ -1096,6 +1096,11 @@ test("the completion check never refuses: a one-line or chartless reply's summar
     // A message asking for a request ID WIRE didn't record never sends the user to look for one.
     const noId = guide("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, { period: { from: "2026-12-03", to: "2026-12-03", timeZone: "UTC" }, totals: { calls: 1, succeeded: 0, failed: 1 },
         groups: [{ tool: "workiq-ask", kind: "service", message: "Tenant source policy could not be loaded. Contact support with the request ID.", count: 1, evidenceUrl: "http://127.0.0.1:4000/request?record=y" }] });
+    // One request's failure covering two calls says so, with when, and keeps its request line.
+    const twice = guide("wire_get_interaction", {}, { interactionId: "s-9", request: "\"Analyze the call\" · written by an agent · model GPT-6.1 Sol · \"Review\" chat", evidenceUrl: "http://127.0.0.1:4000/request?record=z",
+        failureFacts: { failures: [{ toolCallIds: ["c-1", "c-2"], tool: "workiq-ask", kind: "service", codes: ["PolicyUnavailable"], message: "Contact support with the request ID." }] },
+        calls: [{ toolCallId: "c-1", started: "Nov 9, 7:13:05 AM", failure: {} }, { toolCallId: "c-2", started: "Nov 9, 7:13:05 AM", failure: {} }] });
+    assert.deepEqual([twice.parts[0].head, twice.parts[0].request], ["workiq-ask, Nov 9, 7:13:05 AM (2 calls)", "\"Analyze the call\" · written by an agent · model GPT-6.1 Sol · \"Review\" chat"]);
     assert.match(noId.parts[0].nextStep, /WIRE recorded no request ID for it, so give support the card's link and the time of the call instead\.$/);
     // WIRE's own summary already ends with the request ID when no message was recorded: the ID isn't said twice.
     const inSummary = guide("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, { period: { from: "2026-12-03", to: "2026-12-03", timeZone: "UTC" }, totals: { calls: 1, succeeded: 0, failed: 1 },
