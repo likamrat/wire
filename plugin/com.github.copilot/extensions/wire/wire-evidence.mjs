@@ -772,11 +772,18 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 if (week.from < period.from || week.to !== period.to) {
                     const wide = await read({ ...week, ...(tool && { tools: [tool] }), ...(service && { workloads: [service] }) });
                     const hiddenWide = hiddenIds(wide.data), wideCalls = calls(wide).filter(call => !hiddenWide.has(call.interactionId));
-                    const wideFailed = wideCalls.filter(call => call.outcome === "failure");
+                    const wideFailed = wideCalls.filter(call => call.outcome === "failure").sort(newestFirst);
+                    // The other reading answered in full: each group's recorded error, when, what was asked and its evidence link.
+                    const wideGrouped = kindsOf(groupFailures(wideFailed, context.timeZone), wide.data, snapshot.origin, 4);
+                    const wideFilters = { ...week, ...(tool && { tools: [tool] }), ...(service && { workloads: [service] }), outcomes: ["failure"] };
                     result.lastSevenDays = { from: week.from, to: week.to, calls: wideCalls.length, failed: wideFailed.length,
                         ...(wideCalls.length && { failedPhrase: `${Math.round(wideFailed.length / wideCalls.length * 1000) / 10}% (${wideFailed.length} of ${wideCalls.length} Work IQ tool calls) failed` }),
-                        byTool: [...groupFailures(wideFailed, context.timeZone).reduce((tools, group) => tools.set(group.tool, (tools.get(group.tool) ?? 0) + group.count), new Map())]
-                            .sort((a, b) => b[1] - a[1]).slice(0, 3).map(([name, count]) => ({ tool: name, failed: count })) };
+                        ...(wideFailed.length && { groups: wideGrouped.groups.map(group => {
+                            const latest = wideFailed.find(call => call.tool === group.tool && call.operation === group.operation && call.startedAt === group.latest);
+                            const request = latest && requestFor(wide, latest);
+                            return request ? { ...group, request } : group;
+                        }), ...(wideGrouped.otherGroups?.length && { otherGroups: wideGrouped.otherGroups }),
+                        wireUrl: `${snapshot.origin}${views.analyze(wideFilters)}` }) };
                 }
             }
             return result;

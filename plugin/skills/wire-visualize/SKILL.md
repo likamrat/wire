@@ -12,7 +12,7 @@ Every WIRE answer has these parts, in this order (wording in the `answer-pattern
 1. **How WIRE read the question:** the result's `reading`, in one line, when it has one.
 2. **Highlights:** 2–4 bullets with WIRE's numbers, the period and the time zone. A comparison word ("most", "fewest", "best", "led", "largest") only restates a WIRE figure of the same measure for every group compared, true of all of them; otherwise leave the sentence out. One kind of problem's share is never a group's total.
 3. **A chart** (below). Always.
-4. **Explanation and evidence links:** a limit only when it changes how the answer reads or what to do.
+4. **Explanation and evidence links:** a limit only when it changes how the answer reads or what to do. A result's instructions to you (`present`, `chart`, `answer`, how groups may overlap) and its group descriptions aren't part of the answer: describe a group only when it's a fallback such as Unknown or the user asks what it means.
 5. **Next:** the result's `nextBlock` as written, with no lead-in of your own.
 
 ## Always include a chart

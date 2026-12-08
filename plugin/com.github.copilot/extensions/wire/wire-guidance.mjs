@@ -42,7 +42,7 @@ const TOKENS = "Required: give token figures from `tokens` and prompt sizes from
     + "Mention prices only when the user asked about cost; then the reply's first line says WIRE keeps token counts, not prices, so it can't give a cost, before any figure or chart, and the token totals follow; any prompt you offer asks for token totals, never a cost. "
     + "Copy every link exactly as the result gives it, character for character.";
 // Durations come without causes: a model otherwise explains a slow tool by what it does, which WIRE never recorded.
-const TIMING = "Required for call times: give each one's typical and slowest-5% time as WIRE gives them. WIRE records how long calls took, not why: never explain or guess why a tool is slower than another (what it does, what it searches, how much it reads), not even labelled as your reading.";
+const TIMING = "When the answer gives call times: each one's typical and slowest-5% time as WIRE gives them. WIRE records how long calls took, not why: never explain or guess why a tool is slower than another (what it does, what it searches, how much it reads), not even labelled as your reading.";
 const MODEL_RESULTS = "Required: open with WIRE's attribution in one plain line (the result's `attribution`: a call counts under the model that answered its interaction, or its turn when the interaction used several; otherwise Several models). "
     + "Then each model's success rate from say.phrases, percentage first with counts, and its typical time when given; a model with few calls keeps its counts, never called reliable or unreliable. "
     + "Keep Several models and Model not recorded as their own rows. Say this shows how calls went under each model, not why, and not answer quality.";
@@ -200,8 +200,9 @@ const guides = {
         // A short period with almost no calls: WIRE's last 7 days are the other reading of the user's words.
         const week = result.lastSevenDays, weekPrompt = week && `What failed in Work IQ ${when(week.from, week.to)}?`;
         if (week) alternatives.unshift({ reading: `the last 7 days, including today (${range(week)})`, prompt: weekPrompt });
-        const weekLine = !week ? "" : ` This period had ${result.totals?.calls ?? 0} Work IQ tool call${result.totals?.calls === 1 ? "" : "s"}: the first line says how you read the user's words (for example "this week" as the calendar week so far), `
-            + `then give WIRE's last 7 days (${range(week)}) as the other reading, from \`lastSevenDays\`: ${week.calls ? `${week.failedPhrase}${week.byTool.length ? `, most from ${week.byTool.map(item => `${item.tool} (${item.failed})`).join(", ")}` : ""}` : "no Work IQ tool calls either"}, with its prompt.`;
+        const weekLine = !week ? "" : ` This period had ${result.totals?.calls ?? 0} Work IQ tool call${result.totals?.calls === 1 ? "" : "s"}, so WIRE's last 7 days (${range(week)}) are the other reading of the user's words, `
+            + (week.groups?.length ? "answered in full: open with `partsReading` as written, then every part (its recorded error word for word, when, what was asked and its link), as for any failure answer."
+                : `from \`lastSevenDays\`: ${week.calls ? week.failedPhrase : "no Work IQ tool calls either"}, with its prompt.`);
         return {
             present: `${DIAGNOSIS}${result.failures ? " Give every group the same sections; never say which groups have more detail or how details were chosen." : ""} Give every failure group its date or date range (its \`when\`), and if the result has \`chats\`, say which chats were counted. ${result.otherGroups ? "The smaller groups in otherGroups go in one short list, each with its tool, when, recorded error and link; never an unnamed \"Other\"." : ""}${weekLine}`,
             reading: { interpretation: `Failed Work IQ tool calls, ${range(period)}, ${timeZoneName(period.timeZone)}${rolling(input, period)}.`, alternatives },
@@ -807,7 +808,13 @@ export function guide(tool, input, result) {
     const total = result.totals?.calls;
     if (shareBlock && say?.phrases && total) for (const group of result.groups ?? []) if (Number.isSafeInteger(group.calls))
         say.phrases[`${group.label} share`] = `${pct(group.calls, total)}% (${group.calls} of ${total} ${total === 1 ? (result.countUnit ?? "Work IQ tool calls").replace(/s$/, "") : result.countUnit ?? "Work IQ tool calls"})`;
-    const failed = responseType === "value" && ((tool === "wire_find_failures" && result.totals?.failed) || (tool === "wire_get_interaction" && result.failureFacts?.failures?.length))
+    // A short calendar period with almost no calls: the last 7 days are answered in full as the other reading, under a lead that
+    // says which reading is which, so neither depends on the agent's own wording.
+    const week = responseType === "value" && tool === "wire_find_failures" && result.lastSevenDays?.groups?.length ? result.lastSevenDays : null;
+    const weekLead = week && [`${extra.reading?.interpretation ?? ""} WIRE recorded ${result.totals?.calls ? `${result.totals.calls} Work IQ tool call${result.totals.calls === 1 ? "" : "s"} in it, ${result.totals.failed ?? 0} failed` : "no Work IQ tool calls in it"}.`.trim(),
+        `The other reading, the last 7 days (${range(week)}): ${week.failedPhrase}. Each of these failures is from those 7 days:`].join("\n");
+    const failed = week ? failureAnswer({ groups: week.groups.map(recordedOf), otherGroups: week.otherGroups, wireUrl: week.wireUrl }, weekLead, suggestions)
+        : responseType === "value" && ((tool === "wire_find_failures" && result.totals?.failed) || (tool === "wire_get_interaction" && result.failureFacts?.failures?.length))
         ? failureAnswer({ ...result, ...(groups && { groups }) }, extra.reading?.interpretation, suggestions) : null;
     const shown = chartBlock ? PASTE + (VARIANTS[tool]?.({ ...result, shareBlock }) ?? "") : chart;
     const chartRequired = Boolean(shown) && !CHART_OPTIONAL.has(tool);
@@ -816,8 +823,9 @@ export function guide(tool, input, result) {
         ...(say && { say }), ...(shown && { chart: shown, chartRequired }), ...(chartBlock && { chartBlock }), ...(shareBlock && { shareBlock }),
         ...(extra.answerBlock && { answerBlock: extra.answerBlock, mustContain: extra.mustContain, answer: extra.answer }),
         ...(extra.coverageLine && { coverageLine: extra.coverageLine, coverage: extra.coverage }), ...(extra.verdict && { verdict: extra.verdict }),
-        ...(failed && { answerBlock: failed.answerBlock, parts: failed.parts, ...(failed.more && { more: failed.more }), mustContain: failed.mustContain,
-            answer: "Required when explaining failures: write the reply yourself, opening with the reading line. For each entry in `parts`, in order: a bold heading (its `head`); \"Request:\" its `request` as written, when it has one (what was asked, who wrote it, the model and the chat); "
+        ...(failed && { answerBlock: failed.answerBlock, parts: failed.parts, ...(failed.more && { more: failed.more }), mustContain: failed.mustContain, ...(week && { partsReading: weekLead }),
+            answer: (week ? "Required when explaining failures: write the reply yourself, opening with `partsReading` as written: it says how you read the period, what it had, and that the parts are the other reading, the last 7 days. "
+                : "Required when explaining failures: write the reply yourself, opening with the reading line. ") + "For each entry in `parts`, in order: a bold heading (its `head`); \"Request:\" its `request` as written, when it has one (what was asked, who wrote it, the model and the chat); "
                 + "\"Recorded:\" its `recorded` word for word in quotes; \"WIRE's note:\" its `note` when it has one; and \"What you can do:\" its `nextStep`, then [Open in WIRE](its `link`). With `more`, one line: how many more failure groups, with [Open in WIRE](its `link`). "
                 + "Then `nextBlock` as written. Add no cause of your own: the recorded error is all WIRE knows about why." }),
         // An eval-case answer, which the completion check also holds to its JSON and a save offer.

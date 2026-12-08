@@ -271,15 +271,23 @@ test("a short period with almost no calls also gets WIRE's last 7 days, offered 
     try {
         const today = await wire.evidence.findFailures({ from: "2026-12-03", to: "2026-12-03" });
         assert.equal(today.totals.calls, 1);
-        assert.deepEqual(today.lastSevenDays, { from: "2026-11-27", to: "2026-12-03", calls: 3, failed: 2, failedPhrase: "66.7% (2 of 3 Work IQ tool calls) failed",
-            byTool: [{ tool: "workiq-fetch", failed: 2 }] }, "WIRE's own counts for the rolling week");
+        const { groups: weekGroups, wireUrl: weekUrl, ...weekCounts } = today.lastSevenDays;
+        assert.deepEqual(weekCounts, { from: "2026-11-27", to: "2026-12-03", calls: 3, failed: 2, failedPhrase: "66.7% (2 of 3 Work IQ tool calls) failed" }, "WIRE's own counts for the rolling week");
+        assert.deepEqual([weekGroups[0].tool, weekGroups[0].message, weekGroups[0].when, Boolean(weekGroups[0].evidenceUrl), Boolean(weekGroups[0].request)],
+            ["workiq-fetch", "No permission to access it.", "Dec 2–Dec 3", true, true], "the other reading in full: each group's recorded error, when, what was asked and its link");
+        assert.match(weekUrl, /\/analyze\?.*from=2026-11-27.*to=2026-12-03/);
         assert.deepEqual(wire.seen.filter(item => item.url === "/api/snapshot").map(item => [item.body.filters.from, item.body.filters.to]),
             [["2026-12-03", "2026-12-03"], ["2026-11-27", "2026-12-03"]]);
         const { guide } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
         const said = guide("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, today);
         assert.equal(said.suggestions[0], "What failed in Work IQ from Nov 27 to Dec 3?");
         assert.match(said.reading.alternatives[0].reading, /^the last 7 days, including today/);
-        assert.match(said.present, /how you read the user's words.*66\.7% \(2 of 3 Work IQ tool calls\) failed, most from workiq-fetch \(2\)/s);
+        assert.match(said.present, /last 7 days \(Nov 27 to Dec 3\) are the other reading of the user's words, answered in full: open with `partsReading` as written/);
+        assert.match(said.partsReading, /^Failed Work IQ tool calls, Dec 3, [^\n]+ WIRE recorded 1 Work IQ tool call in it, 1 failed\.\nThe other reading, the last 7 days \(Nov 27 to Dec 3\): 66\.7% \(2 of 3 Work IQ tool calls\) failed\./,
+            "the lead says which reading is which");
+        assert.deepEqual([said.parts[0].recorded, Boolean(said.parts[0].link), Boolean(said.parts[0].request)], ["No permission to access it.", true, true], "the last 7 days come with errors word for word, what was asked and links");
+        assert.match(said.answer, /^Required when explaining failures: write the reply yourself, opening with `partsReading` as written/);
+        assert.doesNotMatch(said.present, /most from/, "no comparison word WIRE didn't give");
         const week = await wire.evidence.findFailures({ days: 7 });
         assert.equal(week.lastSevenDays, undefined, "a rolling period is already the last 7 days");
     } finally {
