@@ -5,6 +5,7 @@ import { loadBoardState, replaceEvidence, updateBoardState } from "../../lib/sto
 import { createDeletionController } from "../../lib/deletion.mjs";
 import { editNamedDrafts, namedDraftCatalog, assertNamedSelection } from "../../lib/named-report-drafts.mjs";
 import { startServer } from "../../lib/server.mjs";
+import { collectorFor } from "../../lib/collector.mjs";
 import { createExportController } from "../../lib/export.mjs";
 import { createCopilotRuntimeAccess } from "../../lib/runtime-access.mjs";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -87,6 +88,37 @@ test("drafts survive restart for their approved source and account, not another 
     assert.deepEqual((await runWriter(context, list)).drafts, first.drafts.slice(1));
     selectAccount("default");
     assert.deepEqual((await runWriter(context, list)).drafts, otherAccount);
+});
+
+test("an activity read overlapping a Copilot app write keeps its drafts; a source that keeps changing reports it", async t => {
+    const cleanups = [];
+    const { context, root } = await privateFixture({ after: work => cleanups.push(work) }, [fixture("x")]);
+    const a = await createProfileSource(root);
+    t.after(async () => { a.db.close(); for (const cleanup of cleanups.reverse()) await cleanup(); });
+    const configDir = path.join(context.dataDir, "collector"); await mkdir(configDir, { recursive: true });
+    await writeFile(path.join(configDir, "config.json"), JSON.stringify({ schemaVersion: 1, approved: true,
+        approvedAt: "2026-10-01T12:00:00.000Z", appDbPath: a.appDbPath, sessionRoot: a.sessionRoot,
+        enabled: false, windowDays: 30, pollSeconds: 60 }));
+    let writes = 0;
+    const appWrite = () => { writes--; a.db.prepare("INSERT OR REPLACE INTO app_state(key,value,updated_at) VALUES('lastActive',?,?)").run(String(Math.random()), new Date().toISOString()); };
+    await runWriter(context, async post => {
+        const { catalog } = await post("/api/report-drafts/edit", { expected: (await post("/api/report-drafts/list")).version, scenarioId: "x", name: "Notebook", included: true });
+        const collector = collectorFor(context), bind = collector.draftSourceBinding, names = collector.screenModelNames;
+        // The Copilot app commits while WIRE builds the read or just after it confirmed the draft owner, as it does while a chat runs.
+        collector.screenModelNames = async ids => { const result = await names(ids); if (writes > 0) appWrite(); return result; };
+        collector.draftSourceBinding = async () => { const binding = await bind(); if (writes > 0) appWrite(); return binding; };
+        const snapshot = { layer: "tool", groupBy: "workload", bucket: "day", filters: { scope: "all" }, limit: 8 };
+        writes = 2;
+        const read = await post("/api/snapshot", snapshot);
+        assert.equal(writes, 0);
+        assert.deepEqual(read.scenarios.map(s => s.scenarioId), ["x"]);
+        assert.deepEqual(read.namedDrafts.drafts, catalog.drafts);
+        writes = 1;
+        assert.deepEqual((await post("/api/report-drafts/list")).drafts, catalog.drafts);
+        writes = Infinity;
+        const failed = await post("/api/snapshot", snapshot, 409);
+        assert.match(failed.error, /Copilot app kept updating its database while WIRE confirmed which account owns your report drafts/);
+    });
 });
 
 test("one interaction can belong to two drafts; removal is local to one draft after reload", async t => {
