@@ -108,6 +108,29 @@ test("notes the launcher couldn't get arrive in open views from this version's o
     assert.equal(reads.length, 1);
 });
 
+test("notes edited on GitHub after they were saved replace the saved text, and a failed read keeps it", async t => {
+    const url = "https://github.com/likamrat/wire/releases/tag/v1.0.0", saved = "### Fixed\n- Old wording.";
+    const feed = `<feed><entry><id>tag:github.com,2008:Repository/1/v1.0.0</id><link rel="alternate" type="text/html" href="${url}"/>`
+        + `<content type="html">&lt;h3&gt;Fixed&lt;/h3&gt;&lt;ul&gt;&lt;li&gt;Edited wording.&lt;/li&gt;&lt;/ul&gt;</content></entry></feed>`;
+    const { page, post } = await managedFixture(t, {
+        statusValue: { supported: true, phase: "current", installed, candidate: null, installedRelease: { tag: "v1.0.0", commit: installed, notes: saved, url } },
+        releaseNotesFetcher: async () => new Response(feed) });
+    const cap = await page();
+    const first = await (await post("/api/app-update", { action: "status" }, cap)).json();
+    assert.equal(first.installedRelease.notes, saved, "the saved text shows until GitHub answers");
+    const { status } = await (await post("/api/app-update/watch", { statusRevision: first.statusRevision }, cap)).json();
+    assert.deepEqual(status.installedRelease, { tag: "v1.0.0", commit: installed, notes: "### Fixed\n- Edited wording.", url });
+
+    const offline = await managedFixture(t, {
+        statusValue: { supported: true, phase: "current", installed, candidate: null, installedRelease: { tag: "v1.0.0", commit: installed, notes: saved, url } },
+        releaseNotesFetcher: async () => new Response("", { status: 503 }) });
+    const other = await offline.page();
+    await offline.post("/api/app-update", { action: "status" }, other);
+    await delay(100);
+    assert.deepEqual((await (await offline.post("/api/app-update", { action: "status" }, other)).json()).installedRelease,
+        { tag: "v1.0.0", commit: installed, notes: saved, url });
+});
+
 test("background collection pauses for the restart instead of refusing it", { timeout: 15000 }, async t => {
     const { runtime, page, post, apply, applies, prepare, until } = await managedFixture(t);
     const gate = Promise.withResolvers(), entered = Promise.withResolvers();

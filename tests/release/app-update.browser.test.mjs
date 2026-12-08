@@ -1014,6 +1014,7 @@ async function managedWorkspace(t, initial = {}, records) {
     };
     const runtime = await startServer(context, createExportController(context), {
         port: 0, collector: { timers: false }, frontend: "react", updateChannel: channel,
+        releaseNotesFetcher: async () => new Response("", { status: 404 }),
     });
     cleanup.defer(() => runtime.close());
     const browser = await chromium.launch(); cleanup.defer(() => browser.close());
