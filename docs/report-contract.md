@@ -40,8 +40,10 @@ Zero and unavailable are different.
 Named drafts are editable local selections, not prepared reports or saved
 artifacts. The Copilot picker binds them to the retained store and, for an
 approved source, its database identity, configured locations and selected
-GitHub account. Without a configured source, a draft belongs to the current
-local WIRE sign-in. Restarting retires access leases, not draft ownership.
+GitHub account. Without a configured source, a draft belongs to the retained
+store. Signing in to WIRE again, restarting or updating never changes draft
+ownership. Drafts that v0.2.14 and earlier kept under one local WIRE sign-in
+appear with the store's drafts and move into them on the next edit.
 Unverified configured accounts and older generation-only partitions are not
 adopted by guessing. The picker stores membership references, not chat text.
 Prepare checks the exact draft identity, revision and Selected IDs

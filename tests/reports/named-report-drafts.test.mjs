@@ -10,6 +10,7 @@ import { createExportController } from "../../lib/export.mjs";
 import { createCopilotRuntimeAccess } from "../../lib/runtime-access.mjs";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { randomUUID } from "node:crypto";
 import { createProfileSource, profileProjectId } from "../collection/source-profile-fixture.mjs";
 
 async function runWriter(context, run) {
@@ -24,7 +25,7 @@ async function runWriter(context, run) {
             return value;
         };
         headers["X-Board-Capability"] = (await post("/api/session")).capability;
-        return await run(post);
+        return await run(post, { base, headers });
     } finally { await runtime.close(); await access.close(); }
 }
 
@@ -119,6 +120,34 @@ test("an activity read overlapping a Copilot app write keeps its drafts; a sourc
         const failed = await post("/api/snapshot", snapshot, 409);
         assert.match(failed.error, /Copilot app kept updating its database while WIRE confirmed which account owns your report drafts/);
     });
+});
+
+test("a new WIRE sign-in never orphans drafts kept without an approved source, including drafts from before v0.2.15", async t => {
+    const { context } = await privateFixture(t, [fixture("x"), fixture("y")]);
+    // v0.2.14 kept these drafts under the WIRE sign-in that made them: "initial" before any sign-in.
+    const before = JSON.stringify(["named-owner-v2", ["copilot-local", "initial"], ["retained-store"]]);
+    await editNamedDrafts(context, before, { expected: namedDraftCatalog(await loadBoardState(context), before).version,
+        name: "Before the update", scenarioId: "x", included: true });
+    await runWriter(context, async (post, { base, headers }) => {
+        const signIn = async action => {
+            const { generation } = await (await fetch(base + "/api/access/status", { headers })).json();
+            await post("/api/access/command", { schemaVersion: 1, action, operationId: randomUUID(), generation });
+        };
+        const list = async () => (await post("/api/report-drafts/list")).drafts.map(d => [d.name, d.scenarioIds]);
+        assert.deepEqual(await list(), [["Before the update", ["x"]]]);
+        const { catalog } = await post("/api/report-drafts/edit", { expected: (await post("/api/report-drafts/list")).version,
+            name: "Notebook", scenarioId: "y", included: true });
+        await signIn("wire-sign-out");
+        await post("/api/report-drafts/list", {}, 403);
+        await signIn("wire-sign-in");
+        assert.deepEqual(await list(), [["Before the update", ["x"]], ["Notebook", ["y"]]]);
+        const { catalog: removed } = await post("/api/report-drafts/edit", { action: "delete", expected: (await post("/api/report-drafts/list")).version,
+            id: catalog.drafts.find(d => d.name === "Notebook").id });
+        assert.deepEqual(removed.drafts.map(d => d.name), ["Before the update"]);
+    });
+    // The edit moved the earlier drafts into the store's own partition; nothing was copied twice.
+    const partitions = Object.values((await loadBoardState(context)).namedReportDrafts.partitions);
+    assert.deepEqual(partitions.map(group => group.drafts.map(d => d.name)), [["Before the update"]]);
 });
 
 test("one interaction can belong to two drafts; removal is local to one draft after reload", async t => {
