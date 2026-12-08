@@ -114,7 +114,7 @@ response models and prompt authors. **Filters** narrows all of them.
 | --- | --- |
 | **Interactions** | **Human prompts** or **Agent prompts** shows only the interactions that person or agent asked. |
 | **Tool calls** | **Tool completed** or **Tool failed** shows the interactions with calls of that outcome. |
-| **Why calls failed** | The number beside the title is how many calls failed. Each row names the tool that failed, such as **workiq-fetch**, with the reason under it in the same words its cards use, plus the recorded code when every call in the row shares one, such as **Service error · InternalServerError**. Choose one to see the interactions behind it. **Show more reasons** lists the rest. |
+| **Why calls failed** | The number beside the title is how many calls failed. Each row names the tool that failed, such as **workiq-fetch**, with the reason under it in the same words its cards use, plus the codes its calls recorded, such as **Service error · InternalServerError**. Choose one to see the interactions behind it. **Show more reasons** lists the rest. |
 | **Tokens** | The verified token total, output and how many interactions WIRE could measure. **Show most tokens first** sorts the list by tokens. |
 
 Choosing a row again, or removing its chip, removes that filter. Rows combine,

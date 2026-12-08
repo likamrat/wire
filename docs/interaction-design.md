@@ -132,7 +132,8 @@ workspace width, never sideways.
   recorded code or status names its kind; when the call itself has none, the
   error its returned entries answered with does. Each row leads with the tool in
   medium weight; the reason sits under it in quieter regular body type, followed
-  by the recorded code when every call in the group shares it. A reason that's
+  by the code every call in the group shares or, when they differ, the codes
+  they recorded (two, then "and N more"), with how many calls recorded none. A reason that's
   missing says why: **Error text withheld as sensitive**, **Error text not
   kept**, **Error WIRE couldn't read**, or **Source gave no reason** only when
   the source sent none. The heading shows the failed-call total, which is the
