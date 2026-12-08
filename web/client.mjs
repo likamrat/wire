@@ -10418,7 +10418,9 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         } catch (error) {
             if (!api.isCurrent(publication) || !draft.current(operation)) return;
             body.replaceChildren();
-            reportJourney.failed(error.message + " No files were written. Prepare a new preview.");
+            // A paired report's comparison is fixed: reading activity again can't change it, so don't offer that.
+            if (periodReport) reportJourney.failed(error.message + " No files were written.", { retry: false });
+            else reportJourney.failed(error.message + " No files were written. Prepare a new preview.");
         } finally {
             if (reportPreparationOwner === preparationOwner) {
                 reportPreparing = false; reportPreparationOwner = null;

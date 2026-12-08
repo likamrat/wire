@@ -95,6 +95,8 @@ test("authoritative paired admission rejects numeric, membership, scope and stal
         const copy = structuredClone(value); mutate(copy);
         assert.throws(() => acceptPeriodReport(state, copy));
     }
+    assert.throws(() => acceptPeriodReport(state, { ...structuredClone(value), revision: value.revision - 1 }),
+        error => error.status === 409 && /new activity after Compare showed this comparison.*Go back to the comparison/.test(error.message));
     const frozen = freezePeriodReport(state, acceptPeriodReport(state, value), "2026-10-11T10:00:00.000Z").frozen;
     assert.deepEqual(frozen.comparison, value.comparison);
     assert.equal(frozen.definitions.metricProjectionVersion, 4);
@@ -205,6 +207,19 @@ test("imported period generation requires current outer and both inner projectio
     assert.equal(JSON.stringify(current), before);
 });
 
+test("a comparison sent back as JSON is accepted when a failed call recorded a status but no message", () => {
+    const { state, input, records } = periodFixture();
+    // As in a Work IQ error body with an HTTP status and no error text: the call's failure reading has no message.
+    const call = state.evidence.find(record => record.scenarioId === records[2].scenarioId).toolCalls[0];
+    call.failureEvidence = { version: 1, origin: "completion.toolError", reason: "tool-error", code: null, httpStatus: null,
+        messageStatus: "recorded", messageSignal: null, diagnostic: { version: 1, source: "workiq-error-json", status: "recorded", statusCode: 503 } };
+    const value = buildPeriodComparison(state, input);
+    assert.ok(value.periods.later.analytics.rows.some(row => row.failureReading && Object.hasOwn(row.failureReading, "message")
+        && row.failureReading.message === undefined));
+    const sent = JSON.parse(JSON.stringify(value));
+    assert.deepEqual(acceptPeriodReport(state, sent).value, sent);
+});
+
 test("current-source qualification preserves source guards without reviving historical model lanes", () => {
     const { state, input } = periodFixture(), source = structuredClone(state.personalEvaluation.source);
     state.personalEvaluation.source = { available: false, sourceConfigRef: null, sourceConfigRevision: 0 };
@@ -212,7 +227,7 @@ test("current-source qualification preserves source guards without reviving hist
     assert.ok(value.comparison.metrics.every(item => (item.baseline ?? item.later).basis !== "model-assessment"));
     const frozen = freezePeriodReport(state, acceptPeriodReport(state, value, { source }), "2026-10-11T10:00:00.000Z").frozen;
     assert.deepEqual(frozen.comparison, value.comparison);
-    assert.throws(() => acceptPeriodReport(state, value), /differs from the accepted/);
+    assert.throws(() => acceptPeriodReport(state, value), /no longer matches WIRE's recorded activity/);
     const options = { preparedAt: "2026-10-11T10:00:00.000Z" };
     assert.deepEqual(buildReportFacts(state.evidence, state, options),
         buildReportFacts(state.evidence, state, { ...options, source: state.personalEvaluation.source }));
