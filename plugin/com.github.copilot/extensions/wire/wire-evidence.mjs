@@ -55,6 +55,16 @@ export function periodFilters({ from, to, days } = {}, { now, timeZone }) {
     return { from: shiftDay(today, 1 - span), to: today };
 }
 
+// "This week" is the calendar week so far, whatever period the model passed for it, so WIRE (not the model's reading) decides when
+// that week is nearly empty and the last 7 days answer it instead.
+const WEEK_TOOLS = new Set(["wire_find_failures", "wire_query", "wire_trends"]);
+export function calendarWeek(name, input, words, evidence) {
+    if (!WEEK_TOOLS.has(name) || !/\b(this|so far this) week\b/i.test(words ?? "") || /\blast week\b/i.test(words ?? "")) return input;
+    const { days, from, to, ...rest } = input;
+    if (from || to || (days !== undefined && days !== 7)) return input;
+    return { ...rest, ...evidence.thisWeek() };
+}
+
 export function evidenceUrl(origin, scenario) {
     const view = views.request(scenario?.interactionBookmark);
     return view ? `${origin}${view}` : null;
@@ -128,6 +138,8 @@ function projectCall(row, evidence, origin, local = () => null) {
         httpStatus: row.failureReading?.status ?? row.status ?? result?.statusCode ?? null,
         applicationError: result?.applicationError ?? null,
         failure: row.outcome === "failure" ? failureDetail(call, row) : null,
+        // WIRE's own name for what kind of failure this was ("Not delivered to Work IQ"), as its card shows it.
+        ...(row.outcome === "failure" && row.failureTitle && { failureTitle: row.failureTitle }),
         evidenceUrl: evidenceUrl(origin, scenario),
     };
 }
@@ -384,7 +396,7 @@ function unreadChats(data, origin, rows, { ranges = [], timeZone } = {}) {
 
 // A result the agent can read whole: the app spills anything over about 20 KB to a file the agent can't open. The guidance
 // added around a failure list (reading, layout, phrases, chart block) takes about 4 KB, and the phrases and chart repeat the groups.
-const RESULT_BUDGET = 14 * 1024, GUIDANCE_ROOM = 4.5 * 1024, ANSWER_ROOM = 3.5 * 1024;
+const RESULT_BUDGET = 14 * 1024, GUIDANCE_ROOM = 5.5 * 1024, ANSWER_ROOM = 3.5 * 1024;
 const EVAL_RESULT_BUDGET = 7400;
 const fitted = summary => { let rows = 5, out = summary(rows); while (rows > 3 && Buffer.byteLength(JSON.stringify(out)) > EVAL_RESULT_BUDGET) out = summary(--rows); return out; };
 
@@ -423,6 +435,7 @@ function groupFailures(calls, timeZone = "UTC") {
         const group = groups.get(key) ?? { tool: call.tool, operation: call.operation, httpStatus: call.httpStatus,
             ...(call.failure?.signal && { signal: call.failure.signal }), codes: call.failure?.codes ?? [], ...(call.failure?.summary && { summary: call.failure.summary }),
             message: call.failure?.message ?? null, ...(call.failure && !call.failure.message && { noMessage: missingText(call.failure.messageStatus) }),
+            ...(call.failureTitle && { kindTitle: call.failureTitle }),
             ...(call.failure?.requestId && { requestId: call.failure.requestId }), count: 0, earliest: null, latest: null, callIds: [] };
         if (call.toolCallId) group.callIds.push(call.toolCallId);
         group.count += 1;
@@ -492,12 +505,16 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
     }    // Why the counted calls that failed did so: each group's recorded error, when and evidence link, so an answer that reports
     // failed calls (usage by service, say) can always say why, not only how many.
     function whyFailed(data, session, hidden, filters) {
-        const failed = calls({ data, context: session.context, origin: session.origin })
-            .filter(call => call.outcome === "failure" && !hidden.has(call.interactionId)).sort(newestFirst);
+        const snapshot = { data, context: session.context, origin: session.origin };
+        const failed = calls(snapshot).filter(call => call.outcome === "failure" && !hidden.has(call.interactionId)).sort(newestFirst);
         if (!failed.length) return {};
         const { groups, otherGroups } = kindsOf(groupFailures(failed, session.context.timeZone), data, session.origin, 3);
-        // A usage answer names why its failures happened, briefly: the largest groups in full, a few more in a line each, then WIRE's list of them all.
-        return { failures: { groups: groups.map(({ latest, ...group }) => group), ...(otherGroups && { otherGroups: otherGroups.slice(0, 4) }),
+        // A usage answer names why its failures happened, briefly: the largest groups in full, each with what was asked (who wrote it,
+        // the model and the chat), a few more in a line each, then WIRE's list of them all.
+        const asked = group => { const latest = failed.find(call => call.tool === group.tool && call.operation === group.operation && call.startedAt === group.latest);
+            return latest && requestFor(snapshot, latest); };
+        return { failures: { groups: groups.map(({ latest, ...group }) => ({ ...group, ...(asked({ ...group, latest }) && { request: asked({ ...group, latest }) }) })),
+            ...(otherGroups && { otherGroups: otherGroups.slice(0, 4) }),
             wireUrl: `${session.origin}${views.analyze({ ...filters, outcomes: ["failure"] })}` } };
     }
     function refuseHidden(data, id) {
@@ -722,6 +739,11 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
     }
 
     return {
+        // The calendar week so far, Monday to today on WIRE's clock: what "this week" means before WIRE weighs the last 7 days.
+        thisWeek() {
+            const today = civilDay(now(), timeContext().timeZone), weekday = new Date(`${today}T00:00:00Z`).getUTCDay();
+            return { from: shiftDay(today, weekday === 0 ? -6 : 1 - weekday), to: today };
+        },
         async status() {
             const wire = await findWire();
             return wire ? { running: true, url: `${wire.origin}/`, build: wire.build } : { running: false };
@@ -737,7 +759,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             const failed = visible.filter(call => call.outcome === "failure").sort(newestFirst);
             // Per-call details for the most recent calls, as many as fit the size budget (WIRE's agent can't read a result over
             // about 20 KB), each with its request's facts for those calls only: the card's sentences plus each failure's kind and meaning.
-            const slim = ({ durationMs, method, queryFields, applicationError, ...call }) => ({ ...call, ...(method && { method }),
+            const slim = ({ durationMs, method, queryFields, applicationError, failureTitle, ...call }) => ({ ...call, ...(method && { method }),
                 ...(queryFields?.length && { queryFields }), ...(applicationError && { applicationError }) });
             const detailFor = count => {
                 const shown = failed.slice(0, count).map(slim);
@@ -1262,7 +1284,9 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                     if (same) { same.count++; continue; }
                     const view = hit.target?.kind === "route" ? safeView(href.replace(/^#/, "/")) : null;
                     const card = interactionId ? cards.get(interactionId) : null;
-                    merged.push({ key, count: 1, match: { type: hit.type, category: hit.category, title: hit.title, excerpt: hit.excerpt, field: hit.textMatch?.field ?? null,
+                    // The line of the excerpt that holds the words searched, whole, so a quote of it is WIRE's text exactly.
+                    const quote = String(hit.excerpt ?? "").split("\n").map(line => line.trim()).find(line => line.toLowerCase().includes(String(query).toLowerCase())) ?? null;
+                    merged.push({ key, count: 1, match: { type: hit.type, category: hit.category, title: hit.title, excerpt: hit.excerpt, ...(quote && { quote }), field: hit.textMatch?.field ?? null,
                         ...(interactionId && { interactionId }), ...(card?.recorded && { recorded: card.recorded }),
                         ...(card?.evidenceUrl ? { evidenceUrl: card.evidenceUrl } : view && { wireView: view, wireUrl: `${session.origin}${view}` }) } });
                 }
