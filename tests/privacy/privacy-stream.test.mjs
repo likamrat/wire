@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createArrayPrivacyScan, scanTree, scanSourceForExport } from "../../lib/privacy.mjs";
+import { createArrayPrivacyScan, scanTree, scanSourceForExport, PRIVACY_SCAN_LIMITS } from "../../lib/privacy.mjs";
 import { reviewRecords } from "../support/frontend-fixture.mjs";
 
 test("incremental selected-field scanning equals one ordinary array scan across arbitrary chunk boundaries", () => {
@@ -26,7 +26,8 @@ test("incremental privacy text budget is cumulative and cannot publish a partial
 
 test("incremental privacy field budget and unsupported-value failures stay terminal", () => {
     const scan = createArrayPrivacyScan();
-    for (let index = 0; index < 24999; index++) scan.append({ text: "x" });
+    // The open array is one field; each chunk adds four (index, object, key, value).
+    for (let index = 0; index < Math.floor((PRIVACY_SCAN_LIMITS.fields - 1) / 4); index++) scan.append({ text: "x" });
     assert.throws(() => scan.append({ text: "x" }), error => error.status === 422 && /too many recorded details/.test(error.message));
     assert.throws(() => scan.finish(), { status: 422 });
     const invalid = createArrayPrivacyScan();
