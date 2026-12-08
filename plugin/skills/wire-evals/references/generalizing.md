@@ -48,6 +48,6 @@ Grade the outcome, not the exact path: an agent may reach a good answer another 
 - **medium:** recurs but a later call or a narrower request completed, or it blocks only part of the task.
 - **low:** a single occurrence, or a clear user-side cause (for example a link the user can't open).
 
-Severity never rates the evidence above WIRE's own `strength` for the pattern: a strong pattern can be high, a moderate one at most medium, a weak one low. When you describe the evidence, use WIRE's word for it (strong, moderate or weak) with its `why`, as given, never a stronger word of your own.
+Severity is the impact, by the rules above; how much evidence there is is WIRE's `strength` for the pattern, a separate thing. Give that strength word (strong, moderate or weak) with its `why` as given, next to the severity, never a word of your own for it.
 
 Say what the severity rests on in the case's `scenario` or `observedFailure.mode`.
