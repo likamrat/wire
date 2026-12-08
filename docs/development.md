@@ -61,6 +61,14 @@ close; use Start again to return to the same installation. A refused start
 displays its reason; after a failed running session, check `last-error.txt`
 beside the executable before restarting.
 
+If app control, such as AppLocker, App Control for Business (formerly Windows
+Defender Application Control) or Smart App Control, won't build or run
+`WIRE.exe`, the installer says what Windows blocked and prints the host's
+`binding.json` path instead. There is then no executable for shortcuts: open
+WIRE from the WIRE panel in the Copilot app, which starts it hidden through
+Node.js and works the same. A development host needs `WIRE.exe`, so its
+installer stops instead.
+
 `--git` accepts an absolute `git.exe` if the intended Git is not first on PATH.
 Use `--start-installed` **only** for an existing installation already qualified
 for the [installed-launcher transition](#updating-wire), not for a fresh clone.
@@ -675,7 +683,8 @@ separate approval and a fresh verification.
 
 - The **WIRE** canvas (`com.github.copilot/extensions/wire`). It opens your existing WIRE
   on port 4000 beside the conversation. If WIRE isn't running, opening the canvas
-  starts it through its Windows host (`WIRE.exe`, see below) and shows the same
+  starts it through its Windows host (`WIRE.exe`, see below; where app control
+  blocks `WIRE.exe`, a hidden Node.js launcher) and shows the same
   start motion as WIRE's update screen until Analyze opens. The host is started
   through Windows Management Instrumentation, so WIRE doesn't belong to Copilot's
   processes and keeps running after Copilot quits. A failed start shows its
@@ -1012,15 +1021,17 @@ installation or browser checks. `npm test` doesn't include it.
 ## PDF and browser tools
 
 PDF generation uses the pinned Playwright runtime dependency and a local
-Chromium browser:
+browser: Playwright's Chromium, or the installed Microsoft Edge when Chromium
+can't start, for example because a managed computer blocks its download.
+To install Chromium:
 
 ```text
 npx playwright install chromium
 ```
 
 This is an optional browser download. HTML, JSON and Markdown don't need it. If
-Chromium is unavailable, install it, or deselect PDF and prepare the report
-again.
+neither Chromium nor Edge can start, Save names both; install either one, or
+deselect PDF and prepare the report again.
 
 Saved-PDF reading uses PDF.js locally and doesn't need Chromium. It reads the
 text layer, not OCR; no remote conversion service is used.
@@ -1120,7 +1131,7 @@ build first and run `node --test tests/navigation/sidebar-resize.qualification.m
 | "Collection cannot check history" appears | Open Collection status for the failing source operation and reason. Retained activity stays available. A transient metadata change can recover on the next ordinary collection interval; investigate persistent failures using the [status diagnostic guidance](runtime-access.md#check-a-background-return). |
 | Returning to a tab briefly shows "Checking WIRE access" | A current access watch should keep the accepted view. If the watch can no longer establish fresh authority, WIRE must confirm access again. For recurring interruptions, use the [access-watch diagnostic guidance](runtime-access.md#check-a-background-return). |
 | WSL reports that the Windows source reader is unavailable | Make an existing Windows Node 24+ executable available as `node.exe` through WSL interop, and check access to the selected Windows paths. Do not copy the live database or share WIRE stores as a workaround. |
-| PDF preparation cannot find a browser | Install Chromium with the command above, or deselect PDF and prepare the report again. Other formats do not need that browser. |
+| PDF preparation cannot find a browser | WIRE tries Playwright's Chromium, then Microsoft Edge. Install Chromium with the command above or install or update Edge, or deselect PDF and prepare the report again. Other formats do not need a browser. |
 | A save or deletion has an uncertain result | Use its status/result check. Do not repeat the action to see whether it worked. See [collection and recovery](collection.md#refresh-and-uncertain-outcomes) or [report saving](reporting.md#save-and-reopen). |
 
 ## WIRE development skills
