@@ -329,7 +329,12 @@ test("a short period with almost no calls also gets WIRE's last 7 days, offered 
         const counted = guide("wire_query", { days: 7, groupBy: "tool" }, await wire.evidence.query({ days: 7, groupBy: "tool" }));
         assert.match(counted.failureLines, /^- \*\*workiq-fetch \/shares\/\{id\}\/driveItem, Dec 2–Dec 3 \(2 calls\):\*\* "No permission to access it\." .*\[Open in WIRE\]\(http:\/\/127\.0\.0\.1:\d+\/request\?record=/);
         assert.match(counted.failureLines, /\n\[All failed calls in WIRE\]\(http:\/\/127\.0\.0\.1:\d+\/analyze\?.*result=failure/);
-        assert.match(counted.present, /Whenever the answer mentions failed calls, it says why: `failureLines` as written.*what was asked \(who wrote it, the model and the chat\).*Never a count of failed calls without them/);
+        const byService = guide("wire_query", { days: 7, groupBy: "workload" }, { period: { from: "2026-11-30", to: "2026-12-06", timeZone: "UTC" }, groupBy: "workload", totals: { calls: 20 },
+            groups: [{ label: "Search and retrieval", calls: 13, succeeded: 11, failed: 2 }, { label: "Files", calls: 5, succeeded: 2, failed: 3 }, { label: "Discovery", calls: 2, succeeded: 1, failed: 1 }] });
+        assert.equal(byService.groupLines, "- Search and retrieval: 65% (13 of 20 Work IQ tool calls); 84.6% (11 of 13) succeeded\n- Files: 25% (5 of 20 Work IQ tool calls); 40% (2 of 5) succeeded\n"
+            + "- Discovery: 10% (2 of 20 Work IQ tool calls); 50% (1 of 2) succeeded", "the text gives every group's share and success rate itself");
+        assert.match(byService.present, /answers the breakdown itself, every group the chart shows/);
+        assert.match(counted.present, /Required: calls failed in this result, so the answer says why, even if the user didn't ask: `failureLines` as written.*what was asked \(who wrote it, the model and the chat\).*Never a count of failed calls without them/);
         assert.match(counted.failureLines, /\n  - Request: "secret prompt with more words[^\n]*· model not recorded/, "each failure group says what was asked, by whom, the model and the chat");
     } finally {
         await wire.close();
@@ -646,6 +651,11 @@ test("WIRE trends split into one series per tool, service or outcome, per day or
         assert.deepEqual(weekly.buckets.map(item => item.label), ["Nov 4–8 (partial)", "Nov 9–15", "Nov 16–22", "Nov 23–29", "Nov 30–Dec 3 (so far)"]);
         assert.deepEqual(weekly.series[0].points.map(point => [point.label, point.partial]), [["Nov 30–Dec 3 (so far)", true]]);
         assert.match(guide("wire_trends", { splitBy: "tool", bucket: "week" }, weekly).chart, /^Required: .*x = buckets\[\]\.label in the given order, oldest on the left/);
+        // The text covers every series the chart shows, each with its failure rate percentage first.
+        const lines = guide("wire_trends", { splitBy: "tool", bucket: "week" }, weekly);
+        assert.equal(lines.seriesLines.split("\n").length, weekly.series.length);
+        assert.match(lines.seriesLines, /^- workiq-fetch: \d+(\.\d)?% \(\d+ of \d+ Work IQ tool calls?\) failed/m);
+        assert.match(lines.present, /covers every series the chart shows, not only the largest/);
     } finally {
         await wire.close();
     }
