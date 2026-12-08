@@ -1086,6 +1086,10 @@ test("the completion check never refuses: a one-line or chartless reply's summar
     const withId = guide("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, { period: { from: "2026-12-03", to: "2026-12-03", timeZone: "UTC" }, totals: { calls: 1, succeeded: 0, failed: 1 },
         groups: [{ tool: "workiq-retrieve", kind: "service", requestId: "req-123", message: "Internal error.", count: 1, evidenceUrl: "http://127.0.0.1:4000/request?record=y" }] });
     assert.match(withId.answerBlock, /What you can do: Retry the request; if it fails again, report it with the card's link\. Work IQ request ID for support: req-123\./);
+    // A message asking for a request ID WIRE didn't record never sends the user to look for one.
+    const noId = guide("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, { period: { from: "2026-12-03", to: "2026-12-03", timeZone: "UTC" }, totals: { calls: 1, succeeded: 0, failed: 1 },
+        groups: [{ tool: "workiq-ask", kind: "service", message: "Tenant source policy could not be loaded. Contact support with the request ID.", count: 1, evidenceUrl: "http://127.0.0.1:4000/request?record=y" }] });
+    assert.match(noId.parts[0].nextStep, /WIRE recorded no request ID for it, so give support the card's link and the time of the call instead\.$/);
     // WIRE's own summary already ends with the request ID when no message was recorded: the ID isn't said twice.
     const inSummary = guide("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, { period: { from: "2026-12-03", to: "2026-12-03", timeZone: "UTC" }, totals: { calls: 1, succeeded: 0, failed: 1 },
         groups: [{ tool: "workiq-retrieve", kind: "service", requestId: "req-123", summary: "HTTP 500. Work IQ request ID for support: req-123.", count: 1, evidenceUrl: "http://127.0.0.1:4000/request?record=y" }] });
