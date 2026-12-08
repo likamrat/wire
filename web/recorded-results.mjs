@@ -1173,8 +1173,9 @@ export function createRecordedResults({ screen = false } = {}) {
         if (n > 1 && seconds.length === n) lines.push(`They ran for ${seconds.slice(0, -1).join(", ")} and ${seconds.at(-1)} seconds.`);
         const others = entry.sameToolHere.calls - n, done = entry.sameToolHere.completed;
         if (others === 1) lines.push(`The other ${tool} call in this request ${done ? "completed" : "didn’t complete"}.`);
-        else if (others > 1) lines.push(done === others ? `All ${count(others)} other ${tool} calls in this request completed.`
+        else if (others > 1) lines.push(done === others ? `${others === 2 ? "Both" : `All ${count(others)}`} other ${tool} calls in this request completed.`
             : done ? `${count(done)} of the ${count(others)} other ${tool} calls in this request completed.`
+            : others === 2 ? `Neither of the other 2 ${tool} calls in this request completed.`
             : `None of the ${count(others)} other ${tool} calls in this request completed.`);
         const seen = entry.recurrence, many = failedAs[entry.kind] ?? failedAs.unknown;
         const since = facts.retainedFrom ? ` since ${day(facts.retainedFrom)}` : "";
