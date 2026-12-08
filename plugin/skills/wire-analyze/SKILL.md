@@ -38,7 +38,7 @@ If the user wants an explanation, not just numbers, look for what matters: conce
 
 ## Show it: always a chart
 
-Every answer from this skill includes a chart; only a single number goes without. Draw the result's `chart` exactly as given (or pick one with `wire-visualize` when there's none), in the chat, before any canvas or link. Bullets alone or the WIRE canvas alone isn't an answer. Percentage first, then the count in parentheses. `wireView` is the same filtered Analyze page.
+Every answer from this skill includes a chart; only a single number or a single category (a chart would be one bar) goes without. Draw the result's `chart` exactly as given (or pick one with `wire-visualize` when there's none), in the chat, before any canvas or link. Bullets alone or the WIRE canvas alone isn't an answer. Percentage first, then the count in parentheses. `wireView` is the same filtered Analyze page, for opening the panel only: link it with `wireUrl`, never show the path.
 
 **Hidden activity:** when a result carries `hidden`, WIRE's aggregate is replaced by `visibleOnly`, counted over visible activity. Say the numbers cover visible activity and that some activity is hidden, without saying how much or when, and never suggest restoring it.
 

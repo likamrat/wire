@@ -34,7 +34,7 @@ Write the report as ordinary Markdown in your reply, not inside another code blo
       "timeRange": { "first": "<ISO 8601 time with offset>", "last": "<ISO 8601 time with offset>" },
       "evidence": [ { "interactionId": "history-…", "toolCallId": "call_…", "evidenceUrl": "http://127.0.0.1:4000/request?record=interaction-bookmark-v2-…" } ],
       "reproduction": [ "<the kind of request that fails, not the user's words>" ],
-      "interpretation": "Agent's reading, labelled as inference, or null.",
+      "interpretation": "What WIRE's kind of failure means for this finding, labelled as inference, or null.",
       "suggestedAction": { "type": "bug | eval | docs | none", "summary": "One line on what the action should achieve." }
     }
   ],
@@ -48,10 +48,10 @@ Write the report as ordinary Markdown in your reply, not inside another code blo
 - **WIRE's facts only** in `recorded`, `counts`, `recurrence`, `timeRange` and `evidence`, copied from tool results without rewording. Every count has its denominator (`of`) and `unit`. Use `null` only for a single field WIRE didn't record; never fill a gap with a guess.
 - **Recorded means recorded:** `recorded` holds WIRE's fields exactly as the tool result has them, `null` included. A value read out of other text, such as an HTTP status that appears only inside the message, goes in `derived` (the result's `statusInMessage`), never into a recorded field. The same holds for every other WIRE-fact field.
 - **A missing message is said, not hidden:** when WIRE kept the code but no message text, `recorded.message` is the result's own words for that (its `noMessage`: "no message recorded" only when the source supplied none, otherwise why WIRE didn't keep the text, such as "the error text wasn't saved") and `recorded.code` holds the code, so the reader sees what is known. `recorded.requestId` is Work IQ's request ID when the result has one.
-- **Inference stays in `interpretation`**, `reproduction` and `suggestedAction`. Reproduction steps describe the kind of request, not the user's words.
+- **Inference stays in `interpretation`**, `reproduction` and `suggestedAction`. It restates WIRE's kind of failure and never says whose side failed (the service's, the user's) or why, which WIRE doesn't record. Reproduction steps describe the kind of request, not the user's words.
 - **suggestedAction.type**: `bug` for a Work IQ or connector defect, `eval` for a case Work IQ should be tested on, `docs` for a behaviour users need explained, `none` when nothing should change.
 - **Every finding's model and error come from the failures result itself:** each group's `request` line (or its `models`) and its `recorded` text, whole, for every group in `groups` and `otherGroups`, with no card opened one by one: ask `wire_find_failures` without `details` for the findings (it gives every group's error, models and link), and with `details` only for a group you need call by call. Never "not verified", "no error detail" or a shortened message when the result has them, and never a note about how you checked.
-- **The request** behind a finding: who wrote it, the model and the chat from the result's `request` line. The prompt excerpt or text goes in only if the user agrees. Ask first, then read it with `wire_get_prompt_text` (Copilot asks permission too), and include only the part that matters, in a `prompt` field on that finding.
+- **The request** behind a finding: who wrote it, the model and the chat from the result's `request` line. The prompt excerpt or text goes in only if the user agrees; without it, the report says nothing about leaving it out. Ask first, then read it with `wire_get_prompt_text` (Copilot asks permission too), and include only the part that matters, in a `prompt` field on that finding.
 - **Hidden activity** is never included. When a result carried `hidden`, set `source.basis` to "visible activity only" and add a limit saying some activity was hidden. Never describe it or say how much.
 - Keep it tight: a finding's section is its facts, meaning and action in a few lines. Limits go once, in `limits` and one closing line, never a hedge in every section.
 - One report per request. Don't call more WIRE tools than the findings need.

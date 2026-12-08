@@ -801,10 +801,12 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             for (let full = 6; !details && full >= 3 && JSON.stringify(grouped).length > RESULT_BUDGET - GUIDANCE_ROOM - ANSWER_ROOM; full--) grouped = kindsOf(groups, snapshot.data, snapshot.origin, full, briefRoom);
             // Every group an answer names says what was asked: always the first three (without details, where they always fit),
             // then the rest in order while the budget lasts (keeping room for any details).
-            let spare = RESULT_BUDGET - GUIDANCE_ROOM - 2 * JSON.stringify(grouped).length - (details ? 3072 : 0);
+            // A group in full reaches the agent once, as its ready line (its own fields say they're in the parts).
+            let spare = RESULT_BUDGET - GUIDANCE_ROOM - JSON.stringify(grouped).length - (details ? 3072 : 0);
             grouped.groups = grouped.groups.map((group, index) => {
                 const latest = failed.find(call => call.tool === group.tool && call.operation === group.operation && call.startedAt === group.latest);
-                const request = latest && requestFor(snapshot, latest), cost = request ? 2 * (request.length + 16) : 0;
+                // A request reaches the agent once, inside its group's ready line (the group's own field then says it's in the parts).
+                const request = latest && requestFor(snapshot, latest), cost = request ? request.length + 16 : 0;
                 if (!request || (cost > spare && (details || index >= 3))) return group;
                 spare -= cost;
                 return { ...group, request };

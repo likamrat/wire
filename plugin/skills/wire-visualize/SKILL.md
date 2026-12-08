@@ -17,7 +17,7 @@ Every WIRE answer has these parts, in this order (wording in the `answer-pattern
 
 ## Always include a chart
 
-Every answer built on WIRE's counts (activity, failures across a period, trends, comparisons) includes one chart. Bullets alone, a link or the WIRE canvas alone is not an answer. The only exceptions: the answer is a single number, the result is empty, or it's about one interaction or a search result.
+Every answer built on WIRE's counts (activity, failures across a period, trends, comparisons) includes one chart. Bullets alone, a link or the WIRE canvas alone is not an answer. The only exceptions: the answer is a single number or a single category (a chart would be one bar), the result is empty, or it's about one interaction or a search result.
 
 - **A result with `chartBlock` (or `shareBlock` for a share of the whole):** paste it as written; it already follows every rule below. Otherwise, **a result with `chart`:** draw that chart exactly as it says.
 - **No `chart`:** pick one from the shape of the data with the `chart-recipes` reference (`wire_reference`).
@@ -35,7 +35,7 @@ Every answer built on WIRE's counts (activity, failures across a period, trends,
 - **A donut only for parts of one whole that can't overlap**, at most 6 slices. The smallest parts share one Other slice, last (only when it combines two or more; a single small part keeps its name), and the answer names the tools in it; when the result's `chart` lists the slices, use exactly those.
 - **Series over time keep every member:** a split by tool, service or outcome shows every series the result gave, including one with 0 in every bucket, and the answer says which had none.
 - **One unit per chart.** The subtitle names the unit (`countUnit`, such as "Work IQ tool calls" or "interactions"), the period and the time zone.
-- **The title states the finding**, percentage first (`66.7% (4 of 6) of failures were HTTP 404s on one day`) or without counts (`HTTP 404s dominated the period`); never `4 of 6 …`, `one of three …` or a list of bare counts.
+- **The title states the finding about what the chart draws** (a chart of days speaks about the days, not the tool behind them), percentage first (`66.7% (4 of 6) of failures were HTTP 404s on one day`) or without counts (`HTTP 404s dominated the period`); never `4 of 6 …`, `one of three …` or a list of bare counts.
 - **Percentage first, everywhere:** in text, tables and titles, a count out of a total is the percentage, then the count in parentheses: `12.7% (69)` or `25% (3 of 12 interactions)`, never `3 of 12 (25%)` and never a line that opens with the count (`3 successful calls — 25%`). Quote the result's `say.phrases` when it has them.
 
 ## Rules for the numbers
