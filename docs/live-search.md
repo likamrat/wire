@@ -61,6 +61,9 @@ Offsets are original-field UTF-16, end-exclusive. `source` means `source.label`.
 Length-changing normalization maps back to whole original graphemes and
 surrogate pairs. An excerpt surrounds the actual match and retains the
 normalization context; it cannot substitute an unrelated leading paragraph.
+Its edges fall between words: a cut inside a word widens to that word's edge,
+at most 32 more characters, or else trims back to the nearest break outside
+the match.
 The browser validates bounds and uses inert text nodes/marks, never another
 matcher or injected HTML.
 

@@ -801,8 +801,11 @@ npm run check
 npm run test:files -- tests/search/search-text.test.mjs
 ```
 
-- `check` validates JavaScript syntax. Runtime validators and focused tests
-  cover input contracts.
+- `check` validates JavaScript syntax and install sources: every
+  `package-lock.json` package resolves from `https://registry.npmjs.org/` with
+  an integrity hash, every install script is reviewed in `package.json`
+  `allowScripts`, and no project `.npmrc` chooses a registry. Runtime
+  validators and focused tests cover input contracts.
 - `test:files` runs only the test files you name, from the repository root.
   It refuses an empty list, a glob, a directory, a missing path or a path
   outside the repository, so a focused run can't discover other tests. Pass
@@ -1111,6 +1114,8 @@ build first and run `node --test tests/navigation/sidebar-resize.qualification.m
 | What you see | What to check |
 | --- | --- |
 | WIRE cannot start because the port is owned | Use the existing WIRE window, or stop the WIRE process you started before restarting. |
+| `npm ci`, plugin setup or an update stops with an npm code such as `EALLOWREMOTE` | Setup and updates name npm's code and reason. WIRE's lockfile uses public npm registry addresses, which npm fetches through the registry your computer is configured to use; that registry must provide the public npm packages. Don't add a project `.npmrc` to change it. |
+| Plugin setup couldn't reach nodejs.org | Install Node.js 24 or newer yourself, then run setup again. |
 | The page opens but no activity appears | Review the source paths and history window in Settings. Open Collection status for missing or unsupported history. See [Connect local history](user-guide.md#connect-local-history). |
 | "Collection cannot check history" appears | Open Collection status for the failing source operation and reason. Retained activity stays available. A transient metadata change can recover on the next ordinary collection interval; investigate persistent failures using the [status diagnostic guidance](runtime-access.md#check-a-background-return). |
 | Returning to a tab briefly shows "Checking WIRE access" | A current access watch should keep the accepted view. If the watch can no longer establish fresh authority, WIRE must confirm access again. For recurring interruptions, use the [access-watch diagnostic guidance](runtime-access.md#check-a-background-return). |
