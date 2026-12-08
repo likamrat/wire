@@ -423,7 +423,10 @@ test("a failed call's recorded code is what the service returned, never Copilot'
         [{ failureEvidence: generic, apiResults: [{ index: 0, statusCode: 403, errorCode: null }, { index: 1, statusCode: 403, errorCode: null }] },
             [], "Recorded a returned entry with HTTP 403."],
         [{ failureEvidence: { ...generic, messageSignal: "workiq-sign-in-required" } }, [], "Sign-in was required. No error code was recorded."],
-        [{ failureEvidence: generic }, [], "No error code or message was recorded. The source only marked the call as failed."],
+        // A message the source sent but WIRE didn't keep is not a missing one.
+        [{ failureEvidence: generic }, [], "No error code was recorded. The source sent an error message, but WIRE didn’t keep its text."],
+        [{ failureEvidence: { ...generic, messageStatus: "not-supplied", diagnostic: { version: 1, source: "completion-error", status: "not-supplied" } } }, [],
+            "No error code was recorded. The source sent no message either; it only marked the call as failed."],
     ];
     for (const [call, codes, summary] of cases) {
         const reading = results.recordedFailure(call);

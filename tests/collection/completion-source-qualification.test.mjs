@@ -411,6 +411,53 @@ test("after an update, ordinary collection fills in a failed call's reason an ol
     assert.deepEqual((await loadBoardState(app.context)).evidence[0].toolCalls[0], saved);
 });
 
+test("after an update, ordinary collection adds Work IQ's request ID to a failed call saved before WIRE kept it, and records the outcome", async t => {
+    const now = Date.now() - 60000, at = ms => new Date(now + ms).toISOString(), requestId = "500e97db-b7ab-4e78-bac6-a51a040a1adf";
+    const message = "MCP server 'cc-invented': " + JSON.stringify({ response: null, conversationId: "invented", error: "Tenant source policy could not be loaded.",
+        errorCode: "PolicyUnavailable", recoveryAction: "None", requestId });
+    const app = await installation(t, { events: [
+        { id: "startup", type: "session.start", timestamp: at(0), data: { sessionId: sourceId, version: 1 } },
+        { id: "prompt", type: "user.message", timestamp: at(1), parentId: "startup", data: { content: "Ask about the invented file." } },
+        { id: "start", type: "tool.execution_start", timestamp: at(2), parentId: "prompt", data: { toolCallId: "call", toolName: "cc-invented-ask",
+            mcpToolName: "ask", mcpServerName: "cc-invented", mcpConfigServerName: "cc-invented", mcpTransport: "http", turnId: "turn",
+            arguments: { question: "invented" } } },
+        { id: "completion", type: "tool.execution_complete", timestamp: at(3), parentId: "start", data: { toolCallId: "call", turnId: "turn",
+            success: false, error: { message, code: "failure" } } },
+    ] }, { managed: true });
+    const { call: collected } = await finish(app);
+    assert.equal(collected.failureEvidence.diagnostic.requestId, requestId, "A new failure keeps its request ID");
+    await app.collector.close();
+    // As an older WIRE saved it: every error fact, without the request ID.
+    const strip = value => JSON.parse(JSON.stringify(value, (key, item) => key === "requestId" ? undefined : item));
+    const initial = await loadBoardState(app.context);
+    await replaceEvidence(app.context, records => ({ records: records.map(record => ({ ...record, toolCalls: record.toolCalls.map(strip) })),
+        importCoverage: initial.importCoverage }));
+    await app.restart();
+    const { call: restored } = await finish(app);
+    assert.deepEqual(restored, collected);
+    const index = JSON.parse(await fs.readFile(path.join(app.context.dataDir, "collector", "index.json"), "utf8"));
+    assert.deepEqual(index.sources[sourceId].failureReasonRead.restored, ["call"]);
+    assert.equal((await app.collector.collectNow()).metrics.lastBytesRead, 0, "The chat is read again only once");
+    // An older decoder's other summary fields stay as saved; the matching error still takes its request ID.
+    await app.collector.close();
+    const older = call => ({ ...strip(call), failureEvidence: { ...strip(call.failureEvidence), code: "failure", reason: "error-details-excluded" } });
+    await replaceEvidence(app.context, records => ({ records: records.map(record => ({ ...record, toolCalls: record.toolCalls.map(older) })),
+        importCoverage: initial.importCoverage }));
+    await app.restart();
+    const { call: traced } = await finish(app);
+    assert.deepEqual(traced, { ...older(collected), failureEvidence: { ...older(collected).failureEvidence, diagnostic: collected.failureEvidence.diagnostic } });
+    // A saved error that reads back differently is left as saved.
+    await app.collector.close();
+    const changed = call => ({ ...strip(call), failureEvidence: { ...strip(call.failureEvidence),
+        diagnostic: { ...strip(call.failureEvidence.diagnostic), message: "Another saved message." } } });
+    await replaceEvidence(app.context, records => ({ records: records.map(record => ({ ...record, toolCalls: record.toolCalls.map(changed) })),
+        importCoverage: initial.importCoverage }));
+    const saved = (await loadBoardState(app.context)).evidence[0].toolCalls[0];
+    await app.restart();
+    await app.collector.collectNow();
+    assert.deepEqual((await loadBoardState(app.context)).evidence[0].toolCalls[0], saved);
+});
+
 test("Check chats for missing calls reads an app chat's saved calls past 32 MiB in continued steps", { timeout: 120000 }, async t => {
     const source = sourceEvents({ server: "cc-invented" });
     // About 35 MiB of other entries before the call, so its result lies past one step's 32 MiB.

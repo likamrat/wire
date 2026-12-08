@@ -128,12 +128,16 @@ workspace width, never sideways.
 - Counts are the widgets' own accepted readings, with the percentage first and
   the count in parentheses. The figures add no new measure.
 - **Why calls failed** groups failed Work IQ calls by tool and the card's own
-  failure kind (**Throttled**, **Access refused**, **No reason recorded**).
-  Each row leads with the tool in medium weight; the reason sits under it in
-  quieter regular body type, followed by the recorded code when every call in
-  the group shares it. The heading shows the failed-call total, which is the
-  denominator of every share. Three show at first; a chosen reason outside
-  them stays visible. Grouping never infers a cause the reader doesn't state.
+  failure kind (**Throttled**, **Access refused**, **Service error**). A call's
+  recorded code or status names its kind; when the call itself has none, the
+  error its returned entries answered with does. Each row leads with the tool in
+  medium weight; the reason sits under it in quieter regular body type, followed
+  by the recorded code when every call in the group shares it. A reason that's
+  missing says why: **Error text withheld as sensitive**, **Error text not
+  kept**, **Error WIRE couldn't read**, or **Source gave no reason** only when
+  the source sent none. The heading shows the failed-call total, which is the
+  denominator of every share. Three show at first; a chosen reason outside them
+  stays visible. Grouping never infers a cause the reader doesn't state.
 - Rows in all four figures share one 48px rhythm, and each head reserves the
   band where the Tool calls strip paints, so first rows, row centres and
   amounts line up across the columns.

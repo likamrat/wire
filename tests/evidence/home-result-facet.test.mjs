@@ -94,7 +94,7 @@ test("failure reasons group failed calls by tool and the card's own reason, and 
     const all = buildActivityAnalytics(records, options);
     assert.deepEqual(all.failureReasons.map(({ id, title, calls, interactions }) => ({ id, title, calls, interactions })), [
         { id: "workiq-fetch|access", title: "Access refused", calls: 2, interactions: 2 },
-        { id: "workiq-fetch|not-recorded", title: "No reason recorded", calls: 1, interactions: 1 },
+        { id: "workiq-fetch|not-recorded", title: "Source gave no reason", calls: 1, interactions: 1 },
     ]);
     assert.equal(all.failureReasons.reduce((sum, group) => sum + group.calls, 0), all.totals.failure);
     const chosen = buildActivityAnalytics(records, { ...options, filters: { scope: "all", failureReasons: ["workiq-fetch|access"] } });
@@ -103,4 +103,41 @@ test("failure reasons group failed calls by tool and the card's own reason, and 
     assert.deepEqual(chosen.failureReasons.map(group => group.id), all.failureReasons.map(group => group.id));
     assert.throws(() => buildActivityAnalytics(records, { ...options, filters: { failureReasons: ["workiq-fetch|guessed"] } }), /failure reasons/);
     assert.throws(() => buildActivityAnalytics(records, { ...options, layer: "reported-api", filters: { failureReasons: ["workiq-fetch|access"] } }), /only to Work IQ tool calls/);
+});
+
+test("a failure's recorded code, status or returned entries name its reason; a missing reason says why it's missing", () => {
+    const excluded = { version: 1, reason: "error-code-recorded", code: "failure", messageStatus: "text-excluded", messageSignal: null };
+    const entry = (statusCode, code, message) => ({ index: 0, indexKind: "response-array-position", statusCode, errorCode: code, evidenceLevel: "intermediary-reported",
+        errorDiagnostic: { version: 1, source: "workiq-error-json", status: "recorded", ...(code ? { code } : {}), message } });
+    const withEntries = (id, failureEvidence, apiResults) => {
+        const record = failedCall(id, failureEvidence);
+        record.toolCalls[0].apiResults = apiResults;
+        return record;
+    };
+    const records = [
+        // Only the returned entry carries the error; the call itself recorded Copilot's generic marker.
+        withEntries("entry-500", excluded, [entry(500, "InternalServerError", "Error while processing response.")]),
+        withEntries("entry-403", excluded, [entry(403, null, "You do not have the required permissions to access this item."), { index: 1, statusCode: 200, errorCode: null }]),
+        // A code WIRE's table doesn't name, carried by a returned 400.
+        withEntries("code-400", { ...excluded, code: "InefficientFilter" }, [entry(400, "InefficientFilter", "The restriction or sort order is too complex for this operation.")]),
+        failedCall("forbidden", { ...excluded, code: "Forbidden" }),
+        failedCall("withheld", { ...excluded, diagnostic: { version: 1, source: "completion-error", status: "sensitive-excluded", code: "failure" } }),
+        failedCall("quoted", { ...excluded, diagnostic: { version: 1, source: "workiq-error-json", status: "recorded", message: "Facet 'file' url must be a SharePoint or OneDrive URL." } }),
+    ];
+    const rows = buildActivityAnalytics(records, { filters: { scope: "all" }, timeContext: { timeZone: "UTC", locale: "en-US" } }).rows;
+    const read = id => { const row = rows.find(value => value.scenarioId === id); return [row.failureKind, row.failureTitle, row.failureCode]; };
+    assert.deepEqual(read("entry-500"), ["service", "Service error", "InternalServerError"]);
+    assert.deepEqual(read("entry-403"), ["access", "Access refused", "HTTP 403"]);
+    assert.deepEqual(read("code-400"), ["invalid", "Rejected as invalid", "InefficientFilter"]);
+    assert.deepEqual(read("forbidden"), ["access", "Access refused", "Forbidden"]);
+    assert.deepEqual(read("withheld"), ["withheld", "Error text withheld as sensitive", null]);
+    assert.deepEqual(read("quoted"), ["unknown", "“Facet 'file' url must be a SharePoint or OneDrive URL.”", null]);
+    const groups = buildActivityAnalytics(records, { filters: { scope: "all" }, timeContext: { timeZone: "UTC", locale: "en-US" } }).failureReasons;
+    // A group shows a code only when every call in it recorded that code.
+    assert.equal(groups.find(group => group.id === "workiq-fetch|access").code, null);
+    // Every call's own code or status is still listed, so a mixed group names what its calls recorded.
+    assert.deepEqual([...groups.find(group => group.id === "workiq-fetch|access").codes].sort(), ["Forbidden", "HTTP 403"]);
+    assert.deepEqual(groups.find(group => group.id === "workiq-fetch|withheld").codes, []);
+    assert.equal(groups.find(group => group.id === "workiq-fetch|withheld").uncodedCalls, 1);
+    assert.equal(groups.find(group => group.id === "workiq-fetch|service").code, "InternalServerError");
 });

@@ -192,6 +192,18 @@ export function createRecordedResults({ screen = false } = {}) {
         return message ? (screen ? message : sourceExcerpt(message)) + (qualifiers.length ? ` (${qualifiers.join("; ")})` : "")
             : qualifiers.join("; ");
     }
+    // The returned entries that answered with an error: their status, code, readable message and Work IQ request ID.
+    function returnedErrors(call) {
+        return (Array.isArray(call?.apiResults) ? call.apiResults : []).flatMap(entry => {
+            const diagnostic = entry?.errorDiagnostic?.version === 1 ? entry.errorDiagnostic : {};
+            const status = [entry?.statusCode, diagnostic.statusCode].find(value => Number.isInteger(value) && value >= 100 && value <= 599) ?? null;
+            const code = [diagnostic.code, entry?.errorCode].find(value => value != null && value !== "failure");
+            const message = ["recorded", "redacted"].includes(diagnostic.status) && typeof diagnostic.message === "string"
+                && !genericMessage(diagnostic) ? diagnostic.message.trim() : null;
+            return status >= 400 || code != null || message ? [{ status, code: code == null ? null : String(code), message,
+                requestId: typeof diagnostic.requestId === "string" ? diagnostic.requestId : null }] : [];
+        });
+    }
     function returnedErrorSummary(call) {
         const returned = (call?.apiResults ?? []).flatMap(result => {
             const diagnostic = result.errorDiagnostic?.version === 1 ? result.errorDiagnostic : {};
@@ -720,37 +732,76 @@ export function createRecordedResults({ screen = false } = {}) {
     // What a recorded failure means and what the person can do. Known signals, codes, statuses and messages get their
     // own words; any other recorded reason is quoted as recorded, with what is still possible. Screen only.
     // The short name of each failure kind: the card's row, Analyze's failure reasons and their filter chip.
+    // "not-recorded" only when the source's completion carried no error at all; WIRE's own exclusions say so instead.
     const failureKindTitles = {
         delivery: "Not delivered to Work IQ", "sign-in": "Sign-in needed", access: "Access refused", timeout: "Timed out",
         unavailable: "Service unreachable", "too-large": "Too large to return", throttled: "Throttled", "not-found": "Not found",
-        invalid: "Rejected as invalid", service: "Service error", unknown: "Unrecognized error", "not-recorded": "No reason recorded",
+        invalid: "Rejected as invalid", service: "Service error", unknown: "Other error", withheld: "Error text withheld as sensitive",
+        "not-kept": "Error text not kept", unreadable: "Error WIRE couldn’t read", "not-recorded": "Source gave no reason",
     };
     function failureKindTitle(kind) { return Object.hasOwn(failureKindTitles, kind) ? failureKindTitles[kind] : null; }
+    // One failed call's place in "Why calls failed" and every failure reader: its kind, the row's words, and the code or
+    // status it recorded as the person reads it. A missing reason is named by why it's missing, never guessed.
+    function failureClass(call) {
+        const guide = failureGuide(call), reading = recordedFailure(call);
+        // A code names the error more precisely than the HTTP status that carried it; the status shows when no code was recorded.
+        const display = (codes, status) => codes.length ? codes.join(" · ") : status != null ? `HTTP ${status}` : null;
+        if (guide) {
+            const code = display(guide.codes, guide.status), quote = guide.quote && Array.from(guide.quote);
+            const title = guide.kind === "unknown" && quote ? `“${quote.length <= 80 ? guide.quote : quote.slice(0, 77).join("").trimEnd() + "..."}”` : guide.title;
+            return { kind: guide.kind, title, code: code && !title.includes(code) ? code : null, basis: guide.basis, requestId: guide.requestId };
+        }
+        const code = display(reading?.codes ?? [], reading?.status ?? null), message = reading?.message?.replace(/\s+/g, " ").trim();
+        if (reading && (code || reading.signal || message || reading.mcpError)) {
+            const quote = message && Array.from(message), short = quote && (quote.length <= 80 ? message : quote.slice(0, 77).join("").trimEnd() + "...");
+            return { kind: "unknown", title: code || !short ? reading.signalText ?? failureKindTitles.unknown : `“${short}”`,
+                code: code ?? (reading.mcpError ? `MCP error ${reading.mcpError}` : null), basis: "call", requestId: reading.requestId };
+        }
+            const kind = missingReason(call);
+            return { kind, title: failureKindTitles[kind], code: null, basis: "call", requestId: reading?.requestId ?? null };
+    }
+    // Why a failed call has no readable reason, from what WIRE kept about its error; "not-recorded" only when the source sent none.
+    function missingReason(call) {
+        const evidence = call?.failureEvidence?.version === 1 ? call.failureEvidence : null;
+        const states = [evidence?.diagnostic?.status, evidence?.messageStatus, call?.resultEvidence?.diagnostic?.status];
+            return states.includes("sensitive-excluded") ? "withheld" : states.includes("unsupported-format") ? "unreadable"
+            : states.includes("size-excluded") || evidence && !evidence.diagnostic && (evidence.messageStatus === "text-excluded"
+                || ["error-details-excluded", "result-content-excluded"].includes(evidence.reason)) ? "not-kept" : "not-recorded";
+    }
+    const missingReasonText = {
+            withheld: "The source sent an error message, but WIRE left its text out because it was marked sensitive.",
+            unreadable: "The source sent an error in a form WIRE couldn’t read, so its text wasn’t saved.",
+            "not-kept": "The source sent an error message, but WIRE didn’t keep its text.",
+            "not-recorded": "The source sent no message either; it only marked the call as failed.",
+    };
     function failureGuide(call, calls = 1) {
         const evidence = call?.failureEvidence;
         if (!screen || evidence?.version !== 1) return null;
         const cause = failureCause(call, true, false), result = call?.resultEvidence?.version === 1 ? call.resultEvidence : null;
         const diagnostic = evidence.diagnostic?.version === 1 ? evidence.diagnostic : null;
         const typedStatus = [diagnostic?.statusCode, result?.statusConflict ? null : result?.statusCode].find(Number.isInteger) ?? null;
-        if (!cause && typedStatus == null) return null;
         const messages = [diagnostic, ...diagnostic?.details ?? [], result?.diagnostic].map(part => part?.message)
             .filter(message => typeof message === "string" && message.trim() && message.trim().toLowerCase() !== "failure");
         const text = messages.join("\n"), mcp = /\bMCP error (-?\d+)\b/i.exec(text)?.[1] ?? null;
         // A status the service answered with, quoted in the message ("HTTP 503 Service Unavailable", "failed with status 503"), is recorded evidence too.
-        const status = typedStatus ?? (Number(/\b(?:HTTP|status)\s+([1-5]\d\d)\b/i.exec(text)?.[1] ?? NaN) || null);
+        const ownStatus = typedStatus ?? (Number(/\b(?:HTTP|status)\s+([1-5]\d\d)\b/i.exec(text)?.[1] ?? NaN) || null);
         const codes = new Set([evidence.code, diagnostic?.code, ...(diagnostic?.details ?? []).map(part => part.code)]
             .filter(code => code != null && code !== "failure").map(String));
+        // The entries the call returned with an error: what the service answered for each item it asked for.
+        const entries = returnedErrors(call);
+        if (!cause && typedStatus == null && !codes.size && !entries.length) return null;
         const signal = evidence.messageStatus === "text-excluded" ? evidence.messageSignal : null;
-        const has = pattern => pattern.test(text), code = (...names) => names.some(name => codes.has(name));
         // Copilot's MCP client reported this, before Work IQ received the call: the connector's address answered an HTTP client error.
         const delivery = diagnostic?.source === "completion-error" && /^MCP request failed: Transport send error: Client error: HTTP 4\d\d\b/.test(messages[0] ?? "");
         // Copilot's MCP client wrote a transport error; the status inside it is what the connector's address answered.
         const transport = diagnostic?.source === "completion-error"
             && /^(?:MCP server ['"][^'"]*['"]:\s*)?MCP request failed: Transport send error\b/.test(messages[0] ?? "");
-        const kind = delivery ? "delivery"
+        const classify = (text, status, codes) => {
+            const has = pattern => pattern.test(text), code = (...names) => names.some(name => codes.has(name));
+            return delivery ? "delivery"
             : signal === "workiq-sign-in-required" || has(/re-?authenticat|sign[ -]?in (?:again|required)/i) || status === 401 ? "sign-in"
-            : signal === "access-denial" || has(/access (?:is )?denied|required permissions|not authori[sz]ed|forbidden/i) || status === 403
-                || code("AccessDenied", "accessDenied", "ErrorAccessDenied", "Authorization_RequestDenied") ? "access"
+            : signal === "access-denial" || has(/access (?:is )?denied|required permissions|not authori[sz]ed|forbidden|insufficient ?privileges/i) || status === 403
+                || code("AccessDenied", "accessDenied", "ErrorAccessDenied", "Authorization_RequestDenied", "Forbidden") ? "access"
             : signal === "request-timeout" || mcp === "-32001" || [408, 504].includes(status) ? "timeout"
             // A 502 or 503 answer says the service couldn't be reached, even when its text mentions a connection timeout.
             : [502, 503].includes(status) ? "unavailable"
@@ -764,6 +815,18 @@ export function createRecordedResults({ screen = false } = {}) {
             : ["response-processing-error", "retrieval-stopped-error"].includes(signal) || status === 500
                 || has(/an error occurred invoking|could not be completed|contact support|internal (?:server )?error/i)
                 || code("InternalError", "InternalServerError", "PolicyUnavailable") ? "service" : "unknown";
+        };
+        const own = Boolean(cause) || ownStatus != null || codes.size > 0;
+        let kind = own ? classify(text, ownStatus, codes) : "unknown", status = ownStatus, basis = "call";
+        // The call's own record names no recognizable reason: what its returned entries answered is the recorded reason.
+        // Their status counts only when every failing entry answered the same one.
+        if (kind === "unknown" && entries.length) {
+            const statuses = [...new Set(entries.map(entry => entry.status).filter(value => value != null))];
+            const entryStatus = status ?? (statuses.length === 1 ? statuses[0] : null);
+            const entryKind = classify([text, ...entries.map(entry => entry.message).filter(Boolean)].join("\n"), entryStatus,
+                new Set([...codes, ...entries.map(entry => entry.code).filter(Boolean)]));
+            if (entryKind !== "unknown" || !own) { kind = entryKind; status = entryStatus; basis = "returned-entry"; }
+        }
         const subject = delivery || transport ? "Copilot" : call.tool?.startsWith("workiq-") ? "Work IQ" : "The tool", it = calls === 1 ? "the call" : "the calls";
         // Through Copilot's transport a 503 came from Work IQ's own address; in Work IQ's own error it came from a service Work IQ called.
         const workiq = call.tool?.startsWith("workiq-");
@@ -772,17 +835,22 @@ export function createRecordedResults({ screen = false } = {}) {
         const first = messages[0]?.replace(/\s+/g, " ").trim();
         const plain = first?.replace(/^MCP server ['"][^'"]*['"]:\s*/i, "").replace(/^McpError:\s*/i, "")
             .replace(/^MCP error -?\d+:\s*/i, "").replace(/^Error:\s*(?:Error executing tool:\s*)?/i, "").trim();
-        const refs = [mcp && `MCP error ${mcp}`, ...[...codes].filter(value => !first?.includes(value)),
+        const entryCodes = basis === "returned-entry" ? [...new Set(entries.map(entry => entry.code).filter(Boolean))] : [];
+        const refs = [mcp && `MCP error ${mcp}`, ...new Set([...codes, ...entryCodes].filter(value => !first?.includes(value))),
             status != null && !first?.includes(String(status)) && `HTTP ${status}`].filter(Boolean);
         const quoted = plain && sourceExcerpt(plain);
-        const reported = first && cause && !cause.includes(first.slice(0, 40)) ? cause.trim().replace(/[.!]$/, "")
+        const entryText = entries.find(entry => entry.message)?.message, total = call.apiResults?.length ?? 0;
+        const returnedReport = basis === "returned-entry" && !plain ? `${subject} returned an error for ${entries.length === total
+            ? total === 1 ? "the entry it asked for" : `all ${total} entries it asked for` : `${entries.length} of the ${total} entries it asked for`}`
+            + (entryText ? `: “${sourceExcerpt(entryText)}”` : "") + (refs.length ? ` (${refs.join(", ")})` : "") : null;
+        const reported = returnedReport ?? (first && cause && !cause.includes(first.slice(0, 40)) ? cause.trim().replace(/[.!]$/, "")
             : plain ? `${subject} reported “${quoted}”${refs.length ? ` (${refs.join(", ")})` : ""}`
-            : refs.length ? `${subject} reported ${refs.join(", ")}` : `${subject} reported: ${cause}`;
+            : refs.length ? `${subject} reported ${refs.join(", ")}` : `${subject} reported: ${cause}`);
         const seconds = calls === 1 && Number.isFinite(call.durationMs) ? Math.round(call.durationMs / 1000) : null;
         const after = seconds ? ` after ${seconds.toLocaleString()} ${seconds === 1 ? "second" : "seconds"}` : "";
         const again = "ask Copilot again in that chat";
         // Work IQ's own request ID is what its support asks for; without one, the call's start time is the next best reference.
-        const reference = [diagnostic?.requestId, result?.diagnostic?.requestId].find(value => typeof value === "string");
+        const reference = [diagnostic?.requestId, result?.diagnostic?.requestId, ...entries.map(entry => entry.requestId)].find(value => typeof value === "string");
         const support = reference ? `request ID ${reference}` : `the time ${it} started, shown in Call details`;
         const copy = {
             delivery: [`Copilot couldn’t deliver ${it} to Work IQ, so Work IQ never ran ${calls === 1 ? "it" : "them"}. The address Copilot uses for the Work IQ connector answered with this error.`,
@@ -829,7 +897,8 @@ export function createRecordedResults({ screen = false } = {}) {
         const unknown = kind === "access" ? "The error doesn’t say which permission was missing, so ask for access to the item itself."
             : kind === "timeout" && writes ? `It doesn’t show whether the change was made before the wait ended, so check the item before asking again.`
             : null;
-        return { kind, title, step, subject, quote: reported.startsWith(`${subject} reported “`) ? quoted : null, refs,
+        return { kind, title, step, subject, quote: reported.startsWith(`${subject} reported “`) ? quoted : null, refs, basis,
+            status, codes: [...new Set([...codes, ...entryCodes])], requestId: reference ?? null,
             reported: reported + end, meaning: copy[0], unknown, why: `${reported}${end} ${copy[0]}`, next: copy[1] };
     }
     // Failures whose reason WIRE didn't keep, and failures whose recorded reason it can explain or at least quote.
@@ -1082,7 +1151,9 @@ export function createRecordedResults({ screen = false } = {}) {
         timeout: "timed out", access: "were refused access", "sign-in": "needed sign-in", unavailable: "couldn’t reach the service",
         "too-large": "asked for more than the service returns", throttled: "were throttled", "not-found": "found nothing at their targets",
         invalid: "were rejected as invalid", service: "hit a service error", delivery: "weren’t delivered to Work IQ",
-        unknown: "failed with this error", "not-recorded": "failed without a recorded reason",
+        unknown: "failed with this error", withheld: "failed with their error text withheld as sensitive",
+        "not-kept": "failed with error text WIRE didn’t keep", unreadable: "failed with an error WIRE couldn’t read",
+        "not-recorded": "failed without the source giving a reason",
     };
     function share(part, whole) {
         const value = part * 100 / whole;
@@ -1194,14 +1265,15 @@ export function createRecordedResults({ screen = false } = {}) {
         const parts = [codes.length && `error code ${codes.join(", ")}`, mcpError && `MCP error ${mcpError}`, status != null && `HTTP ${status}`,
             ...returned.filter(entry => !(entry.code && codes.includes(entry.code)) && entry.status !== status)
                 .map(entry => `a returned entry with ${[entry.code, entry.status != null && `HTTP ${entry.status}`].filter(Boolean).join(", ")}`)].filter(Boolean);
-        const requestId = [diagnostic?.requestId, result?.diagnostic?.requestId].find(value => typeof value === "string") ?? null;
+        const requestId = [diagnostic?.requestId, result?.diagnostic?.requestId,
+            ...(Array.isArray(call.apiResults) ? call.apiResults : []).map(entry => entry?.errorDiagnostic?.requestId)].find(value => typeof value === "string") ?? null;
         const summary = (parts.length ? `Recorded ${parts.join("; ")}.`
             : failureSignals[signal] ? `${failureSignals[signal]}. No error code was recorded.`
             : message ? "No error code was recorded; the recorded message is the only detail."
-            : "No error code or message was recorded. The source only marked the call as failed.")
+            : `No error code was recorded. ${missingReasonText[missingReason(call)]}`)
             + (requestId ? ` Work IQ request ID for support: ${requestId}.` : "");
         return { codes, status, returned, mcpError, requestId, signal, signalText: failureSignals[signal] ?? null, message,
             messageStatus: diagnostic?.status ?? evidence.messageStatus ?? null, codeRecorded: codes.length > 0, summary };
     }
-    return { labels, icon, selection, filterValue, summarize, valid, entries, countedExecution, toolCardOutcome, failureReason, recordedFailure, failureGuide, failureKindTitle, runCompletion, failureFacts, failureInsights, missingResultKind, missingResultReason, missingResultAction, historyCheck, checkRejection, unreadableReasons, failureMessage, recordedCallCause, diagnosticDetails, resultDetails, explainedEntries, callLabel, callGroupLabel, callReasonItems, cardIssues, entryCue, callOperation, returnedErrorGroups, returnedCoverage, interpretation, interpretationItems, validateInterpretation, unit, columnUnit, canInspect, countLabel, heading, outcomeTitle, pathText, callPaths, returnedResult, returnedEntryLabel, returnedPath, inheritsCallService, layers: Object.keys(units) };
+    return { labels, icon, selection, filterValue, summarize, valid, entries, countedExecution, toolCardOutcome, failureReason, recordedFailure, failureGuide, failureClass, failureKindTitle, runCompletion, failureFacts, failureInsights, missingResultKind, missingResultReason, missingResultAction, historyCheck, checkRejection, unreadableReasons, failureMessage, recordedCallCause, diagnosticDetails, resultDetails, explainedEntries, callLabel, callGroupLabel, callReasonItems, cardIssues, entryCue, callOperation, returnedErrorGroups, returnedCoverage, interpretation, interpretationItems, validateInterpretation, unit, columnUnit, canInspect, countLabel, heading, outcomeTitle, pathText, callPaths, returnedResult, returnedEntryLabel, returnedPath, inheritsCallService, layers: Object.keys(units) };
 }

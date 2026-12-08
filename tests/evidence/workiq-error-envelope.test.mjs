@@ -504,6 +504,15 @@ test("a Work IQ error keeps its own request ID for support, and only a UUID", as
     assert.match(results.failureGuide(call).next, /report it to Work IQ support with request ID 85faf28c/);
     assert.doesNotMatch(results.failureGuide({ ...call, failureEvidence: { ...evidence, diagnostic: { ...evidence.diagnostic, requestId: undefined } } }).next,
         /request ID/);
+    // A fetch batch's request ID belongs to the call; each failing entry keeps it, a successful entry keeps nothing.
+    const { completionResultMetadata } = await import("../../lib/history.mjs");
+    const batch = { success: false, error: { code: "failure", message: `MCP server '${server}': ${JSON.stringify({ results: [
+        { data: null, statusCode: 500, error: { error: { code: "InternalServerError", message: "Error while processing response.",
+            innerError: { "request-id": "c377251c-d902-4e5f-b039-1c2626e68abb" } } } }, { data: null, statusCode: 200 }], requestId })}` } };
+    const entries = completionResultMetadata(batch, server);
+    assert.deepEqual(entries.map(entry => entry.errorDiagnostic?.requestId), [requestId.toLowerCase(), undefined]);
+    const fetchCall = { tool: "workiq-fetch", failureEvidence: failureMetadata(batch, server), apiResults: entries };
+    assert.match(results.recordedFailure(fetchCall).summary, /Work IQ request ID for support: 85faf28c-7ca7-46a2-9892-0afec750a5e7\./);
 });
 
 test("a failure says what the record can't show only when it changes the next step", () => {
