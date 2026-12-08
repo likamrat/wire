@@ -124,6 +124,16 @@ const voice = text => String(text)
     .replace(/\b(\d[\d,]*) of (your |the )?(\d[\d,]*) ([A-Za-z][\w -]*?) \((\d+(?:\.\d+)?)%\)/g, "$5% ($1 of $3 $4)");
 
 // Follows which agent answers in this chat: live selection events, and the history the chat had before the plugin joined.
+// A new chat's first message can arrive before the plugin listens for messages: the question is read back from the chat's
+// history, its newest message of the user's own (never a sub-agent's).
+export async function questionFrom(session, guard) {
+    try {
+        const last = (await session.getEvents()).filter(event => event?.type === "user.message" && !event.agentId && String(event.data?.content ?? "").trim()).at(-1);
+        if (last) guard.userMessage(last.data);
+    } catch {}
+    return guard.words();
+}
+
 export function followAgent(session, guard) {
     for (const type of ["subagent.selected", "subagent.deselected"]) session.on(type, event => guard.agentEvent(event));
     return Promise.resolve().then(() => session.getEvents()).then(events => guard.agentHistory(events)).catch(() => {});
