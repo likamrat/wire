@@ -297,6 +297,12 @@
                     "details": {
                         "type": "boolean",
                         "description": "Also list each failed call and its request's facts (bulky; for one tool, service or short period). Default false: groups, kinds and totals only."
+                    },
+                    "page": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 50,
+                        "description": "Which part of a busy period's failure groups to return (default 1). A result with pages.next has more groups: ask again with the same input and that page."
                     }
                 }
             },

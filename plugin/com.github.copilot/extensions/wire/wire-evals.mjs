@@ -265,6 +265,9 @@ function row(pattern, origin) {
         ...(pattern.recorded.length && { recorded: pattern.recorded[0].recorded }),
         ...(pattern.recorded.length > 1 && { otherRecorded: pattern.recorded.length - 1 }),
         ...(origin && view && { link: `${origin}${view}` }),
+        // The pattern's other interactions too, so a case links every interaction it cites, not only the first.
+        ...(origin && (() => { const seen = new Set([view]), more = pattern.evidence.map(entry => entry.wireView).filter(each => each && !seen.has(each) && seen.add(each)).slice(0, 1);
+            return more.length ? { alsoLinks: more.map(each => `${origin}${each}`) } : {}; })()),
         ...strength(pattern), ...severity(pattern),
     };
 }

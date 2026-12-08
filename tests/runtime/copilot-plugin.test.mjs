@@ -261,7 +261,7 @@ test("results whose ready text would be the whole answer send the agent parts to
     }
     const sent = resultData((await toolResult("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, async () => failure)).textResultForLlm);
     // Each failure reaches the agent as one ready line holding its error, what was asked and by whom, its step and link.
-    assert.deepEqual(sent.parts[0], { line: "- **workiq-retrieve, Dec 3** · Recorded: \"The retrieval request could not be completed.\" · Request: \"Find the notes\" · written by you · "
+    assert.deepEqual(sent.parts[0], { line: "- **workiq-retrieve, Dec 3** · Recorded: \"The retrieval request could not be completed.\" (no HTTP status or Work IQ request ID recorded) · Request: \"Find the notes\" · written by you · "
         + "What you can do: Retry the request; if it fails again, report it with the card's link. [Open in WIRE](http://127.0.0.1:4000/request?record=x)" });
     assert.equal(sent.groups[0].request, "(in parts)", "a part's request isn't sent twice");
     // Every group, the fourth too, is a full line with what was asked; a group past the parts (none here) would keep its own error.
@@ -277,7 +277,12 @@ test("results whose ready text would be the whole answer send the agent parts to
     assert.match(unknownKind.parts[0].line, /What you can do: Retry the request in Copilot; if it keeps failing, report it with the card's link\./);
     // A recorded code a message doesn't name is printed with it, never dropped (Copilot's generic "failure" marker isn't a code).
     const coded = guide("wire_find_failures", { days: 7 }, { ...four, groups: [{ ...four.groups[1], codes: ["InternalError", "failure"], message: "The retrieval request could not be completed." }] });
-    assert.match(coded.parts[0].line, / · Recorded: code InternalError, "The retrieval request could not be completed\." · /);
+    assert.match(coded.parts[0].line, / · Recorded: code InternalError, "The retrieval request could not be completed\." \(no HTTP status or Work IQ request ID recorded\) · /,
+        "what WIRE didn't record is said once, in the line");
+    assert.doesNotMatch(coded.parts[0].line.split("What you can do:")[1], /request ID|HTTP status/, "and not again in the step");
+    // A status or request ID any call recorded is never said to be missing.
+    const withStatus = guide("wire_find_failures", { days: 7 }, { ...four, groups: [{ ...four.groups[1], httpStatus: 500, requestId: "7e9d64f3-8323-4e60-833b-d2f6cefe612e" }] });
+    assert.doesNotMatch(withStatus.parts[0].line, /recorded\)/);
     // A report's failures by model come ready, chart and lines, for a question about which model was behind them.
     const byModel = guide("wire_find_failures", { days: 30, details: true }, { ...four, totals: { calls: 99, succeeded: 80, failed: 19 }, byModel: [{ label: "GPT-6.1 Sol", count: 11 }, { label: "GPT-6.2 Astra", count: 8 }] });
     assert.equal(byModel.modelLines, "- GPT-6.1 Sol: 57.9% (11 of 19) of the failed calls\n- GPT-6.2 Astra: 42.1% (8 of 19) of the failed calls");
@@ -296,11 +301,13 @@ test("results whose ready text would be the whole answer send the agent parts to
     assert.equal(delivered.say.phrases.failed, "33.3% (1 of 3 Work IQ tool calls) failed", "a failures answer opens with the failure rate, percentage first");
     assert.match(delivered.answer, /each entry in `parts`, in order, as its `line` written whole.*never contradicted/);
     assert.match(delivered.present, /starting from WIRE's kind of failure for it \(its `kindTitle`.*never another reading of the error text that contradicts it/);
-    // Groups WIRE gave only in brief are listed, each with its error and link, under one link to all of them: never "N more groups in WIRE".
+    // Groups WIRE gave in brief get the same complete line (kind, error, request, step, link), under one link to all of them: never "N more groups in WIRE".
     const fourth = guide("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, { ...four, groups: four.groups.slice(0, 3),
-        otherGroups: [{ tool: "workiq-search_paths", when: "Dec 3", count: 1, recorded: http404, evidenceUrl: "http://127.0.0.1:4000/request?record=g3" }] });
-    assert.match(fourth.answerBlock, /\*\*The other failure groups:\*\*\n- workiq-search_paths, Dec 3: "MCP request failed: Transport send error: Client error: HTTP 404 Not Found" \[Open in WIRE\]\(http:\/\/127\.0\.0\.1:4000\/request\?record=g3\)\n\n\[All 4 failure groups in WIRE\]/);
-    assert.doesNotMatch(fourth.answerBlock + fourth.answer + JSON.stringify(fourth.more), /more failure groups?|"groups":\d/);
+        otherGroups: [{ tool: "workiq-search_paths", kind: "delivery", kindTitle: "Not delivered to Work IQ", when: "Dec 3", count: 1, recorded: http404, request: "\"Prompt 3\" · written by an agent · model GPT-6 Astra", evidenceUrl: "http://127.0.0.1:4000/request?record=g3" }] });
+    assert.match(fourth.answerBlock, /\*\*The other failure groups:\*\*\n- \*\*workiq-search_paths, Dec 3\*\* · Not delivered to Work IQ · Recorded: "MCP request failed: Transport send error: Client error: HTTP 404 Not Found" \(no Work IQ request ID recorded\) · Request: "Prompt 3" · written by an agent · model GPT-6 Astra · What you can do: Retry the request; if it keeps failing, reconnect the Work IQ connection\. \[Open in WIRE\]\(http:\/\/127\.0\.0\.1:4000\/request\?record=g3\)\n\n\[All 4 failure groups in WIRE\]/);
+    assert.deepEqual(resultData((await toolResult("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, async () => ({ ...four, groups: four.groups.slice(0, 3),
+        otherGroups: [{ tool: "workiq-search_paths", when: "Dec 3", count: 1, recorded: http404 }] }))).textResultForLlm).otherGroups, undefined, "the smaller groups reach the agent once, as ready lines");
+    assert.doesNotMatch(fourth.answerBlock + fourth.answer + JSON.stringify(fourth.more), /more failure groups?/);
     assert.match(fourth.answer, /Never say groups are left out or only in WIRE/);
     assert.equal(resultData((await toolResult("wire_collection_status", {}, async () => status)).textResultForLlm).verdict, "Yes");
 });
@@ -340,6 +347,10 @@ test("a short period with almost no calls also gets WIRE's last 7 days, offered 
         assert.match(read.interpretation, /Nov 27 to Dec 3, .* Dec 3 had only 1 Work IQ tool call, so this answer uses the other reading, the last 7 days\.$/);
         assert.match(read.rule, /is this answer's reading line, already naming both readings: write it once/);
         assert.equal((await wire.evidence.query({ days: 7 })).asked, undefined, "a rolling period is answered as asked");
+        // Trends too: a split trend of the near-empty day is answered with the last 7 days, and says so in its reading.
+        const split = await wire.evidence.trends({ from: "2026-12-03", to: "2026-12-03", splitBy: "tool" });
+        assert.deepEqual([split.period.from, split.period.to, split.asked.calls], ["2026-11-27", "2026-12-03", 1]);
+        assert.match(guide("wire_trends", { from: "2026-12-03", to: "2026-12-03", splitBy: "tool" }, split).reading.interpretation, /Dec 3 had only 1 Work IQ tool call, so this answer uses the other reading, the last 7 days\.$/);
         // "This week" is the calendar week so far, whatever period the model passed: WIRE then decides about the last 7 days.
         const { calendarWeek } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
         const monday = { thisWeek: () => ({ from: "2026-12-07", to: "2026-12-08" }) };
@@ -372,12 +383,14 @@ test("a short period with almost no calls also gets WIRE's last 7 days, offered 
         const quiet = guide("wire_query", { from: monthStart, to: utcToday, groupBy: "tool" }, { period: { from: monthStart, to: utcToday, timeZone: "UTC" }, groupBy: "tool", totals: { calls: 7, succeeded: 6, failed: 1 },
             groups: [{ label: "workiq-retrieve", calls: 6, succeeded: 5, failed: 1 }, { label: "workiq-ask", calls: 1, succeeded: 1, failed: 0 }] });
         assert.match(quiet.groupLines, /^- workiq-ask: 14\.3% \(1 of 7 Work IQ tool calls\) of all calls, of which 100% \(1 of 1\) succeeded$/m);
-        if (monthStart !== utcToday) assert.match(quiet.reading.interpretation, /\(this (month|week) so far\)\./);
+        if (monthStart !== utcToday) assert.match(quiet.reading.interpretation, new RegExp(`\\((this week|${new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "long" }).format(new Date(`${monthStart}T00:00:00Z`))}) so far\\)\\.`), "a month so far is named by its month");
         // A service filter is named in the chart subtitle too, as a tool filter is.
         const teams = guide("wire_query", { days: 30, groupBy: "tool", filters: { workloads: ["Teams"] } }, { period: { from: "2026-11-09", to: "2026-12-08", timeZone: "UTC" }, groupBy: "tool", filters: { workloads: ["Teams"] },
             totals: { calls: 12, succeeded: 8, failed: 4 }, groups: [{ label: "workiq-fetch", calls: 9, succeeded: 6, failed: 3 }, { label: "workiq-ask", calls: 3, succeeded: 2, failed: 1 }] });
         assert.match(JSON.parse(/```chart\n(.*)\n```/s.exec(teams.chartBlock)[1]).chart_spec.subtitle, /^Work IQ tool calls by tool, Teams only, /);
         assert.match(teams.reading.interpretation, /, Teams only, /);
+        // Next prompts stay on the service asked about.
+        assert.ok(teams.suggestions.length && teams.suggestions.every(prompt => /calls to Teams/.test(prompt)), teams.suggestions.join(" | "));
         // Each compared side is a ready line with both rates, percentage first, and its call times.
         const sides = guide("wire_compare", {}, { a: { label: "workiq-ask", period: { from: "2026-11-09", to: "2026-12-08", timeZone: "UTC" }, totals: { calls: 13, succeeded: 7, failed: 6 }, durations: { typical: "12 s", slowest5Percent: "1 min" } },
             b: { label: "workiq-retrieve", period: { from: "2026-11-09", to: "2026-12-08", timeZone: "UTC" }, totals: { calls: 122, succeeded: 114, failed: 8 } } });
@@ -732,12 +745,21 @@ test("WIRE trends split into one series per tool, service or outcome, per day or
         const weekly = await wire.evidence.trends({ days: 30, splitBy: "tool", bucket: "week" });
         assert.deepEqual(weekly.buckets.map(item => item.label), ["Nov 4–8 (partial)", "Nov 9–15", "Nov 16–22", "Nov 23–29", "Nov 30–Dec 3 (so far)"]);
         assert.deepEqual(weekly.series[0].points.map(point => [point.label, point.partial]), [["Nov 30–Dec 3 (so far)", true]]);
-        assert.match(guide("wire_trends", { splitBy: "tool", bucket: "week" }, weekly).chart, /^Required: .*x = buckets\[\]\.label in the given order, oldest on the left/);
-        // The text covers every series the chart shows, each with its failure rate percentage first.
-        const lines = guide("wire_trends", { splitBy: "tool", bucket: "week" }, weekly);
-        assert.equal(lines.seriesLines.split("\n").length, weekly.series.length);
-        assert.match(lines.seriesLines, /^- workiq-fetch: \d+(\.\d)?% \(\d+ of \d+ Work IQ tool calls?\) failed/m);
-        assert.match(lines.present, /covers every series the chart shows, not only the largest/);
+        const weeklyGuided = guide("wire_trends", { splitBy: "tool", bucket: "week" }, weekly);
+        assert.match(weeklyGuided.chart, /^Required: paste chartBlock.*It shows failed calls\. For a question about how many calls \(not failures\).*x = buckets\[\]\.label in the given order/);
+        // The failures chart keeps every week in order and its title states the finding, not the measure.
+        const failuresChart = JSON.parse(/```chart\n(.*)\n```/s.exec(weeklyGuided.chartBlock)[1]);
+        assert.deepEqual(JSON.parse(failuresChart.chart_spec.encodings.x.sortBy), weekly.buckets.map(item => item.label));
+        assert.equal(failuresChart.data.values.reduce((sum, row) => sum + row.n, 0), weekly.series.reduce((sum, series) => sum + series.points.reduce((s, p) => s + p.failed, 0), 0), "every failed call is drawn once");
+        assert.match(failuresChart.chart_spec.title, /^[\w-]+: \d+(\.\d)?% \(\d+ of \d+\) of failed calls; most in .+ \(\d+ failed\)$/);
+        assert.doesNotMatch(JSON.stringify(failuresChart), /filter/i);
+        // The text covers every series the chart shows, each with its failure rate percentage first, then every week.
+        const lines = weeklyGuided;
+        const [bySeries, byWeek] = lines.seriesLines.split("\n\n");
+        assert.equal(bySeries.split("\n").length, weekly.series.length);
+        assert.match(bySeries, /^- workiq-fetch: \d+(\.\d)?% \(\d+ of \d+ Work IQ tool calls?\) failed/m);
+        assert.deepEqual(byWeek.split("\n").slice(1).map(line => line.split(":")[0]), weekly.buckets.map(item => `- ${item.label}`), "every week is said in words too");
+        assert.match(lines.present, /covers every series and every week the chart shows, not only the largest/);
         assert.doesNotMatch(lines.reading.interpretation, /busiest eight/, "the reading counts the series the chart shows");
         assert.ok(lines.reading.alternatives.some(item => /^the calendar month /.test(item.reading)), "a rolling 30 days also offers the calendar month");
     } finally {
@@ -760,8 +782,9 @@ test("WIRE's tool results put the chart in the reply, name a donut's Other slice
         groups: [{ ...group("workiq-ask", 13), typical: "18.6 s", slowest5Percent: "1 min 30 s" }, { ...group("workiq-fetch", 7), typical: "1.3 s", slowest5Percent: "8.6 s" }], otherGroup: null });
     assert.match(timed.present, /WIRE records how long calls took, not why: never explain or guess why a tool is slower.*not even labelled as your reading/,
         "call times come without a cause WIRE never recorded");
-    assert.match(timed.present, /said once: the chart carries every group's times.*no table repeats the chart unless the user asked for one\. A timing answer gives times only, no success or failure rates unless the user asked/,
+    assert.match(timed.present, /write `timeLines` as written.*said once: no table repeats them unless the user asked for one.*A timing answer gives times only, no success or failure rates unless the user asked/,
         "each time once, and no rates nobody asked for");
+    assert.equal(timed.timeLines, "- workiq-ask: typical 18.6 s, slowest 5% 1 min 30 s (13 calls)\n- workiq-fetch: typical 1.3 s, slowest 5% 8.6 s (7 calls)", "every tool's times in words, not only in the chart");
     const byService = guide("wire_query", {}, { period: { from: "2026-11-23", to: "2026-11-29", timeZone: "America/Los_Angeles" }, groupBy: "workload", totals: { calls: 30 },
         groups: [group("Unknown", 3), group("Calendar", 20), group("Multiple workloads", 7)] });
     const served = spec(byService);
@@ -993,7 +1016,8 @@ test("the completion check never refuses: a one-line or chartless reply's summar
     assert.equal(first?.permissionDecision, undefined, "never a refusal");
     // The one-line reply also left out each side's line, so the whole ready answer comes first, then the chart's title (its rows are in those lines).
     assert.equal(first?.modifiedArgs?.summary, "Work IQ success fell 28.7 points this week, to 70%.\n\nNov 23 to Nov 29 against Nov 30 to Dec 6, Los Angeles time. Rate changes are in percentage points.\n\n"
-        + "- Nov 23 to Nov 29: 98.7% (75 of 76) succeeded; 1.3% (1 of 76) failed\n- Nov 30 to Dec 6: 70% (14 of 20) succeeded; 30% (6 of 20) failed\n\n**70% (14 of 20) succeeded, against 98.7% (75 of 76): 28.7 points lower**", "each side percentage first, then the title");
+        + "Call volume dropped sharply: 20 Work IQ tool calls from Nov 30 to Dec 6 against 76 from Nov 23 to Nov 29 (73.7% fewer).\n\n"
+        + "- Nov 23 to Nov 29: 98.7% (75 of 76) succeeded; 1.3% (1 of 76) failed\n- Nov 30 to Dec 6: 70% (14 of 20) succeeded; 30% (6 of 20) failed\n\n**70% (14 of 20) succeeded, against 98.7% (75 of 76): 28.7 points lower**", "each side percentage first, the sharp drop in calls said, then the title");
     // A pointer summary is led by the chart's finding instead of the pointer.
     const second = complete("The full answer and chart are in the reply above.");
     assert.equal(second?.permissionDecision, undefined);
@@ -1163,7 +1187,7 @@ test("the completion check never refuses: a one-line or chartless reply's summar
     const partial = createCompletionGuard();
     partial.userMessage({ content: "Why did my request fail on Dec 3?" });
     partial.toolResult(JSON.stringify(asked), "wire_find_failures");
-    partial.assistantMessage("Failed Work IQ tool calls on Dec 3. The workiq-retrieve call recorded: \"The retrieval request could not be completed.\" Retry the request; if it fails again, report it with the card's link.");
+    partial.assistantMessage("Failed Work IQ tool calls on Dec 3. The workiq-retrieve call recorded: \"The retrieval request could not be completed.\" (No HTTP status or Work IQ request ID recorded.) Retry the request; if it fails again, report it with the card's link.");
     // A reply that gave the answer keeps its summary: nothing appears only in the summary, even a part the reply left out.
     assert.equal(partial.preToolUse({ toolName: "task_complete", toolArgs: { summary: "One call failed on Dec 3." } }), undefined, "the summary adds nothing new");
     assert.doesNotMatch(single.answerBlock, /WIRE's note|error of its own/, "no reading of why a failure happened, only what WIRE recorded");
@@ -1178,7 +1202,16 @@ test("the completion check never refuses: a one-line or chartless reply's summar
         failureFacts: { failures: [{ toolCallIds: ["c-1", "c-2"], tool: "workiq-ask", kind: "service", codes: ["PolicyUnavailable"], message: "Contact support with the request ID." }] },
         calls: [{ toolCallId: "c-1", started: "Nov 9, 7:13:05 AM", failure: {} }, { toolCallId: "c-2", started: "Nov 9, 7:13:05 AM", failure: {} }] });
     assert.deepEqual([twice.parts[0].head, twice.parts[0].request], ["workiq-ask, Nov 9, 7:13:05 AM (2 calls)", "\"Analyze the call\" · written by an agent · model GPT-6.1 Sol · \"Review\" chat"]);
-    assert.match(noId.parts[0].nextStep, /WIRE recorded no request ID for it, so give support the card's link and the time of the call instead\.$/);
+    assert.match(noId.parts[0].line, /\(no HTTP status or Work IQ request ID recorded\)/, "N3: that no request ID was recorded is said once, in the line");
+    assert.match(noId.parts[0].nextStep, /For support, give the card's link and the call's time\.$/);
+    assert.doesNotMatch(noId.parts[0].nextStep, /recorded/, "and not again in the step");
+    // WIRE's card sentence on how often this tool failed this way stays with a single failure (3b).
+    const history = "Of the workiq-ask calls WIRE kept since Oct 2, 2.5% (3 of 122) failed this way, in 2 requests from Nov 9 to Dec 3.";
+    const once = guide("wire_get_interaction", {}, { interactionId: "s-9", request: "\"Analyze the call\" · written by you", evidenceUrl: "http://127.0.0.1:4000/request?record=z",
+        failureFacts: { failures: [{ toolCallIds: ["c-1"], tool: "workiq-ask", kind: "service", message: "Internal error." }],
+            shown: { failures: [{ toolCallIds: ["c-1"], sentences: ["The other workiq-ask call in this request completed.", history] }] } },
+        calls: [{ toolCallId: "c-1", started: "Dec 3, 9:01:02 AM", failure: {} }] });
+    assert.ok(once.parts[0].line.includes(`WIRE's history: ${history}`), once.parts[0].line);
     // WIRE's own summary already ends with the request ID when no message was recorded: the ID isn't said twice.
     const inSummary = guide("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, { period: { from: "2026-12-03", to: "2026-12-03", timeZone: "UTC" }, totals: { calls: 1, succeeded: 0, failed: 1 },
         groups: [{ tool: "workiq-retrieve", kind: "service", requestId: "req-123", summary: "HTTP 500. Work IQ request ID for support: req-123.", count: 1, evidenceUrl: "http://127.0.0.1:4000/request?record=y" }] });
@@ -1349,13 +1382,21 @@ test("WIRE agent results stay well under the app's 20 KB read limit, with every 
             assert.ok(sent <= 14 * 1024, `${name}: ${sent} bytes is over the 14 KB budget`);
         }
         const limited = guide("wire_find_failures", { days: 30, limit: 1 }, await evidence.findFailures({ days: 30, limit: 1 }));
-        const every = [...limited.groups, ...(limited.otherGroups ?? [])];
+        // A busy month's groups come in parts, each part within the budget; together they list every group, each one complete.
+        const partsOf = async input => { const all = []; for (let page = 1; page <= 50; page++) {
+            const value = await evidence.findFailures({ ...input, page }), sent = (await toolResult("wire_find_failures", { ...input, page }, async () => value)).textResultForLlm.length;
+            assert.ok(sent <= 14 * 1024, `part ${page}: ${sent} bytes is over the 14 KB budget`);
+            all.push(...value.groups, ...(value.otherGroups ?? []));
+            if (!value.pages?.next) return { all, pages: value.pages }; } };
+        const { all: every, pages } = await partsOf({ days: 30, limit: 1 });
+        assert.ok(pages?.of > 1 && every.length === pages.groups, "this month needs more than one part, and the parts hold every group once");
         assert.equal(every.reduce((sum, group) => sum + group.count, 0), 40, "a limited result still lists every failure group");
         assert.ok(every.every(group => group.kind && limited.kinds[group.kind]), "and each group's kind, with what it means");
+        assert.ok(every.every(group => (group.recorded ?? group.message ?? group.summary ?? group.noMessage) && group.evidenceUrl && group.request), "and its recorded error, what was asked and its link");
         assert.equal(limited.failures, undefined, "per-call details only when asked for");
         const detailed = guide("wire_find_failures", { days: 30, details: true }, await evidence.findFailures({ days: 30, details: true }));
         assert.ok(detailed.failures.length >= 1 && !("omitted" in detailed), "details lists the most recent calls, with no count of what the budget left out for the answer to report");
-        assert.equal([...detailed.groups, ...(detailed.otherGroups ?? [])].reduce((sum, group) => sum + group.count, 0), 40, "every failure is still in a group");
+        assert.equal((await partsOf({ days: 30, details: true })).all.reduce((sum, group) => sum + group.count, 0), 40, "every failure is still in a group");
         assert.match(detailed.present, /never say which groups have more detail/);
         // Measured as sent to the agent: the next prompts go once, as nextBlock.
         const detailedSent = (await toolResult("wire_find_failures", { days: 30, details: true }, () => evidence.findFailures({ days: 30, details: true }))).textResultForLlm.length;
@@ -1515,6 +1556,10 @@ test("WIRE agent trends are read at the revision WIRE just reported", async () =
         assert.equal(trends.body.from, "2026-11-20");
         assert.equal(trends.body.to, "2026-12-03");
         await assert.rejects(wire.evidence.trends({ measures: ["made-up"] }), { code: "invalid_measure" });
+        // Dates given inside filters are the period: Trends gets only its own filters (it refuses others with 422).
+        await wire.evidence.trends({ measures: ["problems"], filters: { from: "2026-11-25", to: "2026-12-03", tool: "workiq-ask" } });
+        const dated = wire.seen.filter(item => item.url === "/api/trends").at(-1).body;
+        assert.deepEqual([dated.from, dated.to, dated.filters], ["2026-11-25", "2026-12-03", { tool: "workiq-ask" }]);
     } finally {
         await wire.close();
     }
@@ -1529,11 +1574,12 @@ test("WIRE agent token answers give the period's input and output, grouped total
             values: { usage: [{ id: "model:gpt-x", label: "gpt-x", total: 9000, metered: 1, eligible: 1, meteredRows: ["call:[1]"] }, { id: "model:gpt-y", label: "gpt-y", total: 2000, metered: 1, eligible: 1 }] } },
             days: [], members: [{ scenarioId: "s-1" }, { scenarioId: "s-2" }, { scenarioId: "s-3" }],
             coverage: { historyNote: { text: "1 of the 3 chats behind these numbers wasn't fully read.", action: { label: "See affected chats", href: "/collection-status?setting=issues" } } } },
+        response: { modelNames: { "gpt-x": "GPT X" } },
     });
     try {
         const result = await wire.evidence.trends({ days: 14, measures: ["usage"], usageBy: "model" });
         assert.equal(wire.seen.find(item => item.url === "/api/trends").body.usageQuestion, "model", "the grouping is WIRE's own");
-        assert.deepEqual(result.measures.usage.overall.map(value => [value.label, value.total, value.meteredRows]), [["gpt-x", 9000, undefined], ["gpt-y", 2000, undefined]]);
+        assert.deepEqual(result.measures.usage.overall.map(value => [value.label, value.total, value.meteredRows]), [["GPT X", 9000, undefined], ["gpt-y", 2000, undefined]], "a model is named as WIRE's screens name it; an ID WIRE has no name for stays");
         assert.equal(result.measures.usage.daily, null, "grouped tokens give period totals only");
         assert.equal(result.unreadChats, `1 of the 3 chats behind these numbers wasn't fully read. [See affected chats](${wire.origin}/collection-status?setting=issues)`, "WIRE's own history note replaces the plugin's count");
         assert.deepEqual([result.tokens.total, result.tokens.withTokens, result.tokens.input, result.tokens.output, result.tokens.inputParts],
@@ -1542,7 +1588,8 @@ test("WIRE agent token answers give the period's input and output, grouped total
         const { guide } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
         const said = guide("wire_trends", { days: 14, measures: ["usage"], usageBy: "model" }, result);
         assert.equal(said.say.phrases.output, "9.5% (1,050 of 11,000 tokens) were output");
-        assert.equal(said.say.phrases["gpt-x"], "81.8% (9,000 of 11,000 tokens)");
+        assert.equal(said.say.phrases["GPT X"], "81.8% (9,000 of 11,000 tokens)");
+        assert.equal(said.groupLines, "- GPT X: 81.8% (9,000 of 11,000 tokens)\n- gpt-y: 18.2% (2,000 of 11,000 tokens)", "every model the chart shows, in words too");
         assert.match(said.chart, /Bar Chart with horizontal bars.*"Tokens"/s);
         assert.match(said.present, /not tokens Work IQ itself used.*Mention prices only when the user asked about cost/s);
         const plain = guide("wire_trends", { days: 14, measures: ["usage"] }, { ...result, usageBy: undefined });

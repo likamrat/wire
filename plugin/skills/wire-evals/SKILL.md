@@ -41,7 +41,7 @@ Use the `wire.eval-cases` version 1 schema in the `eval-case-format` reference (
 
 After the reading, highlights and the chart, your reply has:
 
-1. The suggested cases, grouped by `failureClass`, followed by the cases by severity: a chart when there are 4 or more cases whose severities differ (percentage first, plain labels), otherwise one line such as "Severity: 1 high, 1 medium, 1 low." For each: title, intent, generalized prompt template, expected behaviour, pass criteria, the observed failure with the recorded error word for word, dates, severity and WIRE evidence links.
+1. The suggested cases, grouped by `failureClass`, followed by the cases by severity: a chart when there are 4 or more cases whose severities differ (percentage first, plain labels), otherwise one line such as "Severity: 1 high, 1 medium, 1 low." For each: title, intent, generalized prompt template, expected behaviour, pass criteria, the observed failure with the recorded error word for word, dates, severity and WIRE evidence links: one for every interaction the case cites (its pattern's `link` and `alsoLinks`), never only the first. A figure from the `overall` line is said there once, never repeated in a case.
 2. What the evidence can't show, starting from the result's `limits`.
 3. The whole document as one `json` block, then the result's `nextBlock` as written. After a save, that block is the document you saved, with each case's `evidence.patternIds` exactly as the save result's `casePatterns` gives them; cases from different patterns can share an evidence link, so a link never tells you a case's pattern.
 

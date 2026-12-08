@@ -27,6 +27,7 @@ Write the report as ordinary Markdown in your reply, not inside another code blo
       "title": "<tool, operation and what went wrong, in one line>",
       "kind": "failure | slowness | missing-result | pattern",
       "affected": { "tool": "<Work IQ tool>", "operation": "<operation or null>", "service": "<WIRE's service label>", "source": "<where it was recorded>" },
+      "request": "<the result's request line as written: short prompt excerpt, who wrote it, the model and the chat>",
       "recorded": { "message": "verbatim recorded message, or the result's words for a missing one", "code": "<recorded code or null>", "httpStatus": null, "mcpError": null, "requestId": null },
       "derived": { "statusInMessage": null },
       "counts": { "failed": 0, "of": 0, "unit": "Work IQ tool calls", "scope": "this request" },
@@ -51,7 +52,8 @@ Write the report as ordinary Markdown in your reply, not inside another code blo
 - **Inference stays in `interpretation`**, `reproduction` and `suggestedAction`. It restates WIRE's kind of failure and never says whose side failed (the service's, the user's) or why, which WIRE doesn't record. Reproduction steps describe the kind of request, not the user's words.
 - **suggestedAction.type**: `bug` for a Work IQ or connector defect, `eval` for a case Work IQ should be tested on, `docs` for a behaviour users need explained, `none` when nothing should change.
 - **Every finding's model and error come from the failures result itself:** each group's `request` line (or its `models`) and its `recorded` text, whole, for every group in `groups` and `otherGroups`, with no card opened one by one: ask `wire_find_failures` without `details` for the findings (it gives every group's error, models and link), and with `details` only for a group you need call by call. Never "not verified", "no error detail" or a shortened message when the result has them, and never a note about how you checked.
-- **The request** behind a finding: who wrote it, the model and the chat from the result's `request` line. The prompt excerpt or text goes in only if the user agrees; without it, the report says nothing about leaving it out. Ask first, then read it with `wire_get_prompt_text` (Copilot asks permission too), and include only the part that matters, in a `prompt` field on that finding.
+- **The request** behind a finding: the result's `request` line as given, short prompt excerpt included (who wrote it, the model and the chat too), in the finding's section and, as written, in a `request` field on that finding, so whoever files the bug knows what was asked. The excerpt is WIRE's own short one; the full prompt text goes in only if the user asks for it: ask first, then read it with `wire_get_prompt_text` (Copilot asks permission too), and include only the part that matters, in a `prompt` field on that finding.
+- **A field WIRE didn't record is said in words** in the prose, from the failure line ("no HTTP status or Work IQ request ID was recorded"), once per finding: never "null", "is null" or a field name. `null` stays in the JSON only.
 - **Hidden activity** is never included. When a result carried `hidden`, set `source.basis` to "visible activity only" and add a limit saying some activity was hidden. Never describe it or say how much.
 - Keep it tight: a finding's section is its facts, meaning and action in a few lines. Limits go once, in `limits` and one closing line, never a hedge in every section.
 - One report per request. Don't call more WIRE tools than the findings need.

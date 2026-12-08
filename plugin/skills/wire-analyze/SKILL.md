@@ -42,4 +42,4 @@ Every answer from this skill includes a chart; only a single number or a single 
 
 **Hidden activity:** when a result carries `hidden`, WIRE's aggregate is replaced by `visibleOnly`, counted over visible activity. Say the numbers cover visible activity and that some activity is hidden, without saying how much or when, and never suggest restoring it.
 
-Answer the usage question asked; don't add a failure diagnosis or look up failures the user didn't ask about. Failures appear in the success phrase, with a prompt to ask about them.
+Answer the usage question asked; don't look up failures the user didn't ask about. When the result's ready answer has a **Why calls failed** section (each failure group with its error, step and link), it stays as written: a usage answer that counts failed calls also says why they failed.
