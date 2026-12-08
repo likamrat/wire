@@ -980,6 +980,9 @@ test("the completion check never refuses: a one-line or chartless reply's summar
     assert.equal(back.postToolUse({ toolName: "task", toolArgs: { agent_type: "explore" }, toolResult: { textResultForLlm: "done" } }), undefined);
     assert.match(back.preToolUse({ toolName: "task_complete", toolArgs: { summary: "152 of the user's 174 Work IQ tool calls succeeded (87%)." } }).modifiedArgs.summary,
         /^87% \(152 of 174 Work IQ tool calls\) succeeded\./);
+    assert.match(back.preToolUse({ toolName: "task_complete", toolArgs: { summary: "Yes: 6 of 20 Work IQ tool calls this month (30%) failed, on Dec 1 and Dec 3." } }).modifiedArgs.summary,
+        /^Yes: 30% \(6 of 20 Work IQ tool calls this month\) failed, on Dec 1 and Dec 3\./, "percentage first wherever the count's percentage sits");
+    assert.match(HANDED_TURN, /any share in it percentage first, then the count in parentheses/);
     // Optional charts (collection status, one request) never hold completion.
     const status = guide("wire_collection_status", {}, { status: { lastNewDataAt: "2026-12-06T17:20:34Z",
         lastCheck: { outcome: "partial", coverage: { eligible: 1011, readable: 993, unavailable: 18, limited: 89 } } } });

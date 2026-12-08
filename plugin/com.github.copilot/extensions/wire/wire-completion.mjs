@@ -97,12 +97,14 @@ export const HANDED_BACK = "The WIRE agent's answer above came back to you, not 
 export const HANDED_CHART = "Here it is, to paste as your reply:";
 // The same separation as ANSWER_TURN: the chart's message gets a response of its own, and the completion call comes a turn later.
 export const HANDED_TURN = "Send that message with no tool calls in that response. End the response there. "
-    + "In autopilot, the app will prompt you again to finish. On that next turn, call task_complete with the one-sentence finding, without repeating the answer or the chart.";
+    + "In autopilot, the app will prompt you again to finish. On that next turn, call task_complete with the one-sentence finding, without repeating the answer or the chart, and any share in it percentage first, then the count in parentheses (\"30% (6 of 20 Work IQ tool calls) failed\"), never the count first.";
 // A WIRE summary speaks to the user ("you"), and a count with its percentage after it reads percentage first.
 const voice = text => String(text)
     .replace(/\bthe user's\b/g, "your").replace(/\bThe user's\b/g, "Your")
     .replace(/\bthe user\b/g, "you").replace(/\bThe user\b/g, "You")
-    .replace(/\b(\d[\d,]*) of (your |the )?(\d[\d,]*) ([A-Za-z][\w -]*?) (succeeded|failed|worked|completed) \((\d+(?:\.\d+)?)%\)/g, "$6% ($1 of $3 $4) $5");
+    .replace(/\b(\d[\d,]*) of (your |the )?(\d[\d,]*) ([A-Za-z][\w -]*?) (succeeded|failed|worked|completed) \((\d+(?:\.\d+)?)%\)/g, "$6% ($1 of $3 $4) $5")
+    // The same with the percentage before the verb ("6 of 20 Work IQ tool calls this month (30%) failed").
+    .replace(/\b(\d[\d,]*) of (your |the )?(\d[\d,]*) ([A-Za-z][\w -]*?) \((\d+(?:\.\d+)?)%\)/g, "$5% ($1 of $3 $4)");
 
 // Follows which agent answers in this chat: live selection events, and the history the chat had before the plugin joined.
 export function followAgent(session, guard) {
