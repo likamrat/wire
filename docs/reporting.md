@@ -487,7 +487,9 @@ choice; an out-of-range number doesn't change the page.
 
 If Save is unconfirmed, use **Check save status** rather than Save again. The
 action appears beside the warning and checks the original save receipt. A
-missing receipt isn't proof that nothing was written.
+missing receipt isn't proof that nothing was written. If the report was saved
+but WIRE can't open it right away, WIRE tries again for a few seconds, then
+says the report was saved and offers **Check save status**.
 
 Review files before sharing them outside WIRE. Local saving isn't permission to
 publish, and pattern masking can't recognize every confidential detail.
