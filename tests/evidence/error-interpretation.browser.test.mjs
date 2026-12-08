@@ -13,7 +13,7 @@ import { pdfDocumentText } from "../../lib/search-corpus-pdf.mjs";
 
 const cases = [
     ["timeout", "MCP server 'workiq': MCP error -32001: Request timed out", "failure", null, "completion-error", "allowed waiting interval"],
-    ["upstream", "MCP server 'workiq': MCP request failed: Transport send error: Transport [InventedTransport] error: unexpected server response: HTTP 503 Service Unavailable: upstream connect error or disconnect/reset before headers. reset reason: connection timeout", "failure", null, "completion-error", "before response headers"],
+    ["upstream", "MCP server 'workiq': MCP request failed: Transport send error: Transport [InventedTransport] error: unexpected server response: HTTP 503 Service Unavailable: upstream connect error or disconnect/reset before headers. reset reason: connection timeout", "failure", null, "completion-error", "never reached that service"],
     ["simple", "The field 'title' is required. Supply a non-empty title.", "BadRequest", 400, "workiq-error-json", null],
     ["unsupported", null, "UnmappedServiceFault", null, "completion-error", "no verified meaning"],
     ["access", "Access denied", "AccessDenied", 403, "workiq-error-json", "understood but refused"],
