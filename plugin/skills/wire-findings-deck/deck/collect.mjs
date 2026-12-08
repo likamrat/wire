@@ -57,19 +57,16 @@ export async function collectFindings(evidence, { days, from, to } = {}) {
     // Every failure group with its recorded error. Groups WIRE listed only in brief are read again for their own tool,
     // where they fit in full.
     const groups = [...(failures.groups ?? []), ...(failures.otherGroups ?? [])];
-    const missing = [...new Set(groups.filter(group => !recordedOf(group)).map(group => group.tool).filter(Boolean))];
+    // A group WIRE listed only in brief has no codes or status: its own tool's read has them.
+    const missing = [...new Set(groups.filter(group => !recordedOf(group) || !Array.isArray(group.codes)).map(group => group.tool).filter(Boolean))];
     const perTool = new Map(await Promise.all(missing.map(async tool => [tool, await evidence.findFailures({ ...range, tool }).catch(() => null)])));
     const failureGroups = groups.map(group => {
-        let recorded = recordedOf(group);
-        if (!recorded) {
-            const again = [...(perTool.get(group.tool)?.groups ?? []), ...(perTool.get(group.tool)?.otherGroups ?? [])]
-                .find(item => item.operation == group.operation && item.kind === group.kind && item.when === group.when && item.count === group.count);
-            recorded = again ? recordedOf(again) : null;
-        }
+        const full = Array.isArray(group.codes) && recordedOf(group) ? group
+            : [...(perTool.get(group.tool)?.groups ?? []), ...(perTool.get(group.tool)?.otherGroups ?? [])]
+                .find(item => (item.operation ?? null) === (group.operation ?? null) && item.kind === group.kind && item.when === group.when && item.count === group.count) ?? group;
         return { tool: group.tool, operation: group.operation ?? null, kind: group.kind ?? "unknown", count: group.count, when: group.when ?? null,
-            httpStatus: group.httpStatus ?? null, codes: group.codes ?? [], recorded };
+            httpStatus: full.httpStatus ?? null, codes: full.codes ?? [], recorded: recordedOf(full) ?? recordedOf(group) };
     });
-
     // Every problem pattern WIRE found, in WIRE's ranking order, with its severity and strength.
     const ranked = [...(patterns.patterns ?? [])];
     const total = ranked.length + (patterns.morePatterns?.count ?? 0);
@@ -80,7 +77,7 @@ export async function collectFindings(evidence, { days, from, to } = {}) {
     const rowOf = new Map(ranked.map(row => [row.id, row]));
     const allPatterns = details.map(item => ({
         id: item.id, kind: item.kind, tool: item.tool, operation: item.operation ?? null, service: item.service ?? null,
-        recordedAs: item.recordedAs ?? null, calls: item.calls, phrase: item.share?.phrase ?? null, when: item.when ?? null,
+        recordedAs: item.recordedAs ?? null, recorded: item.recorded?.[0]?.recorded ?? null, calls: item.calls, phrase: item.share?.phrase ?? null, when: item.when ?? null,
         severity: item.severity ?? rowOf.get(item.id)?.severity ?? null, severityWhy: item.severityWhy ?? rowOf.get(item.id)?.severityWhy ?? null,
         strength: item.strength ?? rowOf.get(item.id)?.strength ?? null, afterward: item.afterward ?? null,
     })).sort((a, b) => (order.get(a.id) ?? 99) - (order.get(b.id) ?? 99) || Number(a.id.slice(1)) - Number(b.id.slice(1)));

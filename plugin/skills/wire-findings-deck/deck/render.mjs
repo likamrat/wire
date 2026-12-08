@@ -28,13 +28,27 @@ export const rangeLabel = (from, to) => from.slice(0, 4) === to.slice(0, 4)
 const listOf = items => items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
 const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
 const opLabel = item => item.operation ? `${item.tool} ${item.operation}` : item.tool;
+// The shortest form of what WIRE recorded for a failure: its code, HTTP status or MCP error, else its error text.
+export function reasonOf(group, max = 70) {
+    if (group.codes?.length) return `code ${group.codes.join(", ")}`;
+    if (group.httpStatus) return `HTTP ${group.httpStatus}`;
+    if (group.recordedAs && !/message only/i.test(group.recordedAs)) return group.recordedAs;
+    const text = cleanRecorded(group.recorded);
+    const mcp = /MCP error (\d+)/.exec(text);
+    if (mcp) return `MCP error ${mcp[1]}`;
+    const status = /HTTP (\d{3})/.exec(text);
+    if (status) return `HTTP ${status[1]}`;
+    const code = /error code (\w+)/i.exec(text);
+    if (code) return `code ${code[1]}`;
+    if (!text) return "no error text or code recorded";
+    return text.length > max ? `${text.slice(0, max - 1).replace(/\s+\S*$/, "")}…` : text;
+}
 // Failure groups by the error WIRE recorded, largest first, each with every tool or operation that got it.
 export function errorsOf(groups) {
     const byText = new Map();
     for (const group of groups) {
-        const recorded = cleanRecorded(group.recorded);
-        if (!recorded) continue;
-        const entry = byText.get(recorded) ?? { recorded, places: [], tools: [], calls: 0, kind: group.kind };
+        const recorded = cleanRecorded(group.recorded) || reasonOf(group);
+        const entry = byText.get(recorded) ?? { recorded, reason: reasonOf(group), places: [], tools: [], calls: 0, kind: group.kind };
         if (!entry.places.includes(opLabel(group))) entry.places.push(opLabel(group));
         if (!entry.tools.includes(group.tool)) entry.tools.push(group.tool);
         entry.calls += group.count;
@@ -42,6 +56,8 @@ export function errorsOf(groups) {
     }
     return [...byText.values()].sort((a, z) => z.calls - a.calls);
 }
+// One error named in a line: where it happened and what WIRE recorded, by its code when it has one.
+const named = entry => `${entry.tools.length > 2 ? `${entry.tools.length} tools` : entry.places.join(", ")}: ${entry.reason}${entry.calls > 1 ? ` (${entry.calls} calls)` : ""}`;
 // WIRE's recorded error without the MCP server's internal ID or a support request ID, which mean nothing on a slide.
 export const cleanRecorded = text => String(text ?? "").replace(/^MCP server '[^']*':\s*/, "").replace(/\s*Work IQ request ID for support: [^\s.]+\.?/g, "").trim();
 
@@ -179,22 +195,28 @@ function bad(f, k) {
     b.push(k.t(L, 190, esc(hero), "hero", { max: R }));
     b.push(k.t(L, 242, esc(`${f.failedPhrase} failed. One row per kind of failure, with the errors WIRE recorded.`), "lede", { color: c.muted, max: R }));
     const shown = f.kinds.length > 6 ? f.kinds.slice(0, 5) : f.kinds;
-    const top = 280, gap = 10, h = Math.min(100, (820 - top - gap * (shown.length - 1)) / shown.length);
-    shown.forEach((kind, i) => {
-        const y = top + i * (h + gap);
-        b.push(k.panel(L, y, R - L, h), k.icon(KIND_ICONS[kind.kind] ?? "circle-alert", L + 26, y + 22, 26));
-        b.push(k.t(L + 70, y + 41, `<tspan class="strong">${esc(kind.label)}</tspan><tspan dx="14" fill="${c.muted}">${esc(kind.tools.map(item => `${item.tool} ${item.calls}`).join(" · "))}</tspan>`, "name", { max: R - 190 }));
-        b.push(k.t(R - 28, y + 41, esc(plural(kind.calls, "call")), "name", { anchor: "end" }));
-        // One line: the error behind most of this kind's calls, every tool or operation that got it, and how many other errors there were.
+    // Every error of each kind is named by what WIRE recorded: a kind with one error keeps its whole text, several are listed by code.
+    const width = R - L - 110;
+    const detail = kind => {
         const errors = errorsOf(f.failureGroups.filter(group => group.kind === kind.kind));
-        if (errors.length) {
-            const [top1] = errors, rest = errors.length - 1;
-            const where = top1.tools.length > 2 ? `${top1.tools.length} tools` : top1.places.join(", ");
-            const tail = rest ? ` · and ${plural(rest, "other error")}` : "";
-            b.push(k.t(L + 70, y + 70, `${esc(clip(`${where}: ${top1.recorded}`, R - L - 110 - tail.length * 9, 17))}<tspan fill="${c.muted}" class="strong">${esc(tail)}</tspan>`, "small", { color: c.muted, max: R - 28 }));
-        }
-    });
-    if (shown.length < f.kinds.length) {
+        if (!errors.length) return [];
+        const text = errors.length === 1 ? `${errors[0].places.join(", ")}: ${errors[0].recorded}` : errors.map(named).join(" · ");
+        return wrap(text, width, 17, 0.5);
+    };
+    const rows = shown.map(kind => ({ kind, lines: detail(kind) }));
+    const gap = 8, room = 846 - 276 - gap * (rows.length - 1);
+    let most = 3;
+    while (most > 1 && rows.reduce((sum, row) => sum + 54 + Math.min(row.lines.length, most) * 23, 0) > room) most--;
+    let y = 276;
+    for (const { kind, lines } of rows) {
+        const kept = lines.length > most ? [...lines.slice(0, most - 1), clip(lines.slice(most - 1).join(" "), width, 17)] : lines;
+        const h = 54 + kept.length * 23;
+        b.push(k.panel(L, y, R - L, h), k.icon(KIND_ICONS[kind.kind] ?? "circle-alert", L + 26, y + 18, 26));
+        b.push(k.t(L + 70, y + 38, `<tspan class="strong">${esc(kind.label)}</tspan><tspan dx="14" fill="${c.muted}">${esc(kind.tools.map(item => `${item.tool} ${item.calls}`).join(" · "))}</tspan>`, "name", { max: R - 190 }));
+        b.push(k.t(R - 28, y + 38, esc(plural(kind.calls, "call")), "name", { anchor: "end" }));
+        kept.forEach((line, j) => b.push(k.t(L + 70, y + 64 + j * 23, esc(line), "small", { color: c.muted, max: R - 28 })));
+        y += h + gap;
+    }    if (shown.length < f.kinds.length) {
         const rest = f.kinds.slice(5), y = top + 5 * (h + gap);
         b.push(k.panel(L, y, R - L, h), k.icon("circle-alert", L + 26, y + 22, 26));
         b.push(k.t(L + 70, y + 41, `<tspan class="strong">${plural(rest.length, "more kind")}</tspan><tspan dx="14" fill="${c.muted}">${esc(rest.map(item => item.label).join(" · "))}</tspan>`, "name", { max: R - 190 }));
@@ -241,32 +263,56 @@ function when(f, k) {
         if (!row) last = label.x;
     }
     // What WIRE recorded on each of those days, from the failures that happened only that day.
-    const cardsTop = 574, gap = 24, w = (R - L - gap * (bursts.days.length - 1)) / bursts.days.length, hc = 288;
+    const cardsTop = 574, gap = 24, w = (R - L - gap * (bursts.days.length - 1)) / bursts.days.length, hc = 300;
     const kindLabel = kind => f.kindLabels?.[kind] ?? f.kinds.find(item => item.kind === kind)?.label ?? "Other recorded error";
     bursts.days.forEach((day, i) => {
         const x = L + i * (w + gap), label = dayLabel(day.date);
         b.push(k.panel(x, cardsTop, w, hc), k.icon("calendar-days", x + 24, cardsTop + 22, 22));
         b.push(k.t(x + 58, cardsTop + 40, `<tspan class="strong">${esc(label)}</tspan><tspan dx="10" fill="${c.muted}">${esc(plural(day.failedCalls, "failed call"))}</tspan>`, "name", { max: x + w - 16 }));
-        const own = f.failureGroups.filter(group => group.when === label);
-        const shown = errorsOf(own).slice(0, 3);
-        // A day with fewer kinds of error gives each one more lines of its recorded text.
-        const room = shown.length === 1 ? 4 : shown.length === 2 ? 2 : 1;
-        let y = cardsTop + 82;
-        for (const entry of shown) {
-            const head = `${kindLabel(entry.kind)} · ${entry.tools.length > 1 ? `${entry.tools.length} tools` : entry.tools[0]} · ${plural(entry.calls, "call")}`;
-            b.push(k.t(x + 24, y, esc(clip(head, w - 48, 18, 0.5)), "small strong", { max: x + w - 16 }));
+        const own = f.failureGroups.filter(group => group.when === label), all = errorsOf(own);
+        // Failures WIRE dates as a range that includes this day: some of their calls were this day, so they're named too.
+        const at = f.days.findIndex(item => item.date === day.date);
+        const spanning = f.failureGroups.filter(group => {
+            const [first, last] = String(group.when ?? "").split("–");
+            if (!last) return false;
+            const from = f.days.findIndex(item => dayLabel(item.date) === first), to = f.days.findIndex(item => dayLabel(item.date) === last);
+            return from >= 0 && to >= 0 && from <= at && at <= to;
+        });
+        const counted = own.reduce((sum, group) => sum + group.count, 0), spread = day.failedCalls - counted;
+        // Every error that day is named by what WIRE recorded. When there's room, each gets its recorded text in full;
+        // otherwise each gets one line with its code, so none is folded into a count.
+        const span = spanning.map(group => `${opLabel(group)}: ${reasonOf(group, 50)} (${group.when})`);
+        const spanHead = spread > 0 ? `Plus ${plural(spread, "call")} from failures that ran over several days${span.length ? ":" : "."}` : null;
+        const spanLines = spread > 0 ? [...wrap(spanHead, w - 48, 15.5, 0.47), ...span.flatMap(line => wrap(line, w - 48, 15.5, 0.47))] : [];
+        const linesOf = (entry, room) => {
             const lines = wrap(entry.recorded, w - 48, 15.5, 0.47);
-            const kept = lines.length > room ? [...lines.slice(0, room - 1), clip(lines.slice(room - 1).join(" "), w - 48, 15.5)] : lines;
-            kept.forEach((line, j) => b.push(k.t(x + 24, y + 24 + j * 21, esc(line), "tiny", { color: c.muted, max: x + w - 16 })));
-            if (entry.tools.length > 2) b.push(k.t(x + 24, y + 24 + kept.length * 21, esc(clip(entry.tools.join(", "), w - 48, 15.5)), "tiny", { color: c.muted, max: x + w - 16 }));
-            y += 34 + (kept.length + (entry.tools.length > 2 ? 1 : 0)) * 21;
+            return lines.length > room ? [...lines.slice(0, room - 1), clip(lines.slice(room - 1).join(" "), w - 48, 15.5)] : lines;
+        };
+        const roomFor = n => n === 1 ? 4 : n === 2 ? 2 : 1;
+        const fullHeight = all.length <= 3 ? all.reduce((sum, entry) => sum + 34 + (linesOf(entry, roomFor(all.length)).length + (entry.tools.length > 2 ? 1 : 0)) * 21, 0) : Infinity;
+        let y = cardsTop + 82;
+        const bottom = cardsTop + hc - 16 - spanLines.length * 21;
+        if (y + fullHeight - 20 <= bottom) {
+            for (const entry of all) {
+                const head = `${kindLabel(entry.kind)} · ${entry.tools.length > 1 ? `${entry.tools.length} tools` : entry.tools[0]} · ${plural(entry.calls, "call")}`;
+                b.push(k.t(x + 24, y, esc(clip(head, w - 48, 18, 0.5)), "small strong", { max: x + w - 16 }));
+                const kept = linesOf(entry, roomFor(all.length));
+                kept.forEach((line, j) => b.push(k.t(x + 24, y + 24 + j * 21, esc(line), "tiny", { color: c.muted, max: x + w - 16 })));
+                if (entry.tools.length > 2) b.push(k.t(x + 24, y + 24 + kept.length * 21, esc(clip(entry.tools.join(", "), w - 48, 15.5)), "tiny", { color: c.muted, max: x + w - 16 }));
+                y += 34 + (kept.length + (entry.tools.length > 2 ? 1 : 0)) * 21;
+            }
+        } else {
+            // One entry per error: its kind, then the tool and what WIRE recorded, wrapped rather than cut.
+            y -= 6;
+            for (const entry of all) {
+                const label = kindLabel(entry.kind), where = entry.tools.length > 2 ? `${entry.tools.length} tools` : entry.tools.join(", ");
+                const lines = wrap(`${label} · ${where}: ${entry.reason}${entry.calls > 1 ? ` (${entry.calls} calls)` : ""}`, w - 48, 15.5, 0.5);
+                lines.forEach((line, j) => b.push(k.t(x + 24, y + j * 20, j ? esc(line) : `<tspan class="strong">${esc(label)}</tspan><tspan fill="${c.muted}">${esc(line.slice(label.length))}</tspan>`, "tiny", { color: c.muted, max: x + w - 16 })));
+                y += lines.length * 20 + 4;
+            }
         }
-        const counted = own.reduce((sum, group) => sum + group.count, 0), notShown = counted - shown.reduce((sum, entry) => sum + entry.calls, 0);
-        const spread = day.failedCalls - counted;
-        const more = [notShown > 0 && `${plural(notShown, "call")} with other errors`, spread > 0 && `${plural(spread, "call")} from problems that spanned several days`].filter(Boolean);
-        const moreLines = more.length ? wrap(`Plus ${more.join(" and ")}.`, w - 48, 15.5, 0.47).slice(0, 2) : [];
-        moreLines.forEach((line, j) => b.push(k.t(x + 24, cardsTop + hc - 22 - (moreLines.length - 1 - j) * 21, esc(line), "tiny", { color: c.muted, max: x + w - 16 })));
-    });    return k.svg(`When it went wrong: ${hero}`, b);
+        spanLines.forEach((line, j) => b.push(k.t(x + 24, cardsTop + hc - 22 - (spanLines.length - 1 - j) * 21, esc(line), "tiny", { color: j === 0 ? c.ink : c.muted, max: x + w - 16 })));    });
+    return k.svg(`When it went wrong: ${hero}`, b);
 }
 
 function ugly(f, k) {
@@ -287,26 +333,29 @@ function ugly(f, k) {
             const x = L + i * (w + gap);
             b.push(k.panel(x, top, w, hc, BRAND.high), k.icon(SERVICE_ICONS[s.category] ?? "circle-question-mark", x + p, top + 30, 26));
             b.push(k.caps(x + p + 40, top + 50, s.label, { color: c.ink, max: x + w - 16 }));
-            b.push(k.t(x + p, top + 150, `${s.successPercent}%`, "big"));
-            b.push(k.t(x + p, top + 192, esc(`(${s.succeeded} of ${s.calls} calls) succeeded`), "point", { max: x + w - 16 }));
-            b.push(`<rect x="${x + p}" y="${top + 218}" width="${w - 2 * p}" height="1" fill="${c.rule}"/>`);
-            const own = f.patterns.filter(item => item.service === s.label).sort((a, z) => z.calls - a.calls).slice(0, 3);
-            own.forEach((item, j) => {
-                const y = top + 254 + j * 52, isStuck = stuck.includes(item);
+            b.push(k.t(x + p, top + 132, `${s.successPercent}%`, "big"));
+            b.push(k.t(x + p, top + 170, esc(`(${s.succeeded} of ${s.calls} calls) succeeded`), "point", { max: x + w - 16 }));
+            b.push(`<rect x="${x + p}" y="${top + 190}" width="${w - 2 * p}" height="1" fill="${c.rule}"/>`);
+            // Each problem by its kind, where it happened and what WIRE recorded; a service with more than three names the rest below.
+            const own = f.patterns.filter(item => item.service === s.label).sort((a, z) => z.calls - a.calls);
+            const full = own.length > 3 ? own.slice(0, 2) : own, rest = own.slice(full.length);
+            full.forEach((item, j) => {
+                const y = top + 224 + j * 66, isStuck = stuck.includes(item);
                 b.push(k.icon(KIND_ICONS[item.kind] ?? "circle-alert", x + p, y - 18, 22, isStuck ? c.failure : c.muted));
                 b.push(k.t(x + p + 34, y, `<tspan class="strong">${esc(kindLabel(item.kind))}</tspan><tspan dx="10" fill="${c.muted}">${esc(plural(item.calls, "call"))} · ${esc(item.when ?? "")}</tspan>`, "small", { max: x + w - 16 }));
                 b.push(k.t(x + p + 34, y + 22, esc(clip(opLabel(item), w - 2 * p - 34, 15.5)), "tiny", { color: isStuck ? c.failure : c.muted, max: x + w - 16 }));
+                b.push(k.t(x + p + 34, y + 42, esc(clip(reasonOf(item, 60), w - 2 * p - 34, 15.5)), "tiny", { color: isStuck ? c.failure : c.muted, max: x + w - 16 }));
             });
+            if (rest.length) wrap(`Also ${rest.map(item => `${opLabel(item)}: ${reasonOf(item, 40)} (${plural(item.calls, "call")})`).join(" · ")}.`, w - 2 * p, 15.5, 0.47).slice(0, 3)
+                .forEach((line, j) => b.push(k.t(x + p, top + 224 + 2 * 66 + j * 21, esc(line), "tiny", { color: c.ink, max: x + w - 16 })));
         });
-    }
-    if (stuck.length) {
+    }    if (stuck.length) {
         const y = weak.length ? top + hc + 26 : top;
-        const names = stuck.map(item => `${opLabel(item)} (${item.when})`);
-        b.push(k.panel(L, y, R - L, 92, BRAND.high), k.icon("rotate-ccw", L + 28, y + 34, 24, c.failure));
+        const names = wrap(stuck.map(item => `${opLabel(item)}: ${reasonOf(item, 50)} (${item.when})`).join(" · "), R - L - 100, 17, 0.47);
+        b.push(k.panel(L, y, R - L, 68 + names.length * 24, BRAND.high), k.icon("rotate-ccw", L + 28, y + 30, 24, c.failure));
         b.push(k.t(L + 70, y + 41, `<tspan class="strong">${esc(`No later call completed after ${plural(stuck.length, "problem")}`)}</tspan>${weak.length && stuck.some(item => weak.some(s => s.label === item.service)) ? `<tspan dx="12" fill="${c.muted}">marked in orange above</tspan>` : ""}`, "name", { max: R - 24 }));
-        b.push(k.t(L + 70, y + 70, esc(clip(names.join(" · "), R - L - 100, 17)), "small", { color: c.muted, max: R - 24 }));
-    }
-    return k.svg(`The ugly: ${hero}`, b);
+        names.forEach((line, j) => b.push(k.t(L + 70, y + 70 + j * 24, esc(line), "small", { color: c.muted, max: R - 24 })));
+    }    return k.svg(`The ugly: ${hero}`, b);
 }
 
 const STYLE = font => `

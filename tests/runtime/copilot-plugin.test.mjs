@@ -2099,9 +2099,14 @@ test("a deck slide states only what its evidence shows, and a slide with nothing
     assert.doesNotMatch(burst.html, /MCP server &#39;x&#39;|MCP server 'x'/);
     assert.match(burst.html, /No later call completed after 1 problem/);
     const spread = { ...base, days: [day("2026-12-01", 3), day("2026-12-02", 3), day("2026-12-03", 1), day("2026-12-04", 1), day("2026-12-05", 0), day("2026-12-06", 0)],
-        services: [base.services[1]], patterns: [] };
+        services: [base.services[1]], patterns: [], failureGroups: [
+            ...["Timeout", "BadRequest", "Forbidden", "InternalServerError"].map((code, i) => ({ tool: `workiq-t${i}`, operation: null, kind: "invalid", count: 1, when: "Dec 1", httpStatus: null, codes: [code], recorded: `Code ${code}; the error text wasn't saved.` })),
+            { tool: "workiq-fetch", operation: "/shares/{id}/driveItem", kind: "access", count: 2, when: "Dec 1–Dec 2", httpStatus: null, codes: ["accessDenied"], recorded: null }] };
     const bursty = renderDeck(spread, assets);
     assert.ok(bursty.titles.includes("When it went wrong: Most failures came on 2 days"), "two days with 75% of failed calls lead a timeline");
+    for (const code of ["code Timeout", "code BadRequest", "code Forbidden", "code InternalServerError", "workiq-fetch /shares/{id}/driveItem: code accessDenied (Dec 1–Dec 2)"])
+        assert.ok(bursty.html.includes(code), `a crowded day still names every recorded code: ${code}`);
+    assert.doesNotMatch(bursty.html, /with other errors|other errors?\b/, "no error is folded into a count");
     assert.ok(!bursty.titles.some(title => title.startsWith("The good")), "no service held up, so there's no good slide");
     assert.throws(() => renderDeck({ ...base, totals: null }, assets), /no Work IQ tool calls/);
 });
