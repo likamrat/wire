@@ -232,7 +232,7 @@ const guides = {
             + (week.groups?.length ? "answered in full: open with `partsReading` as written, once, as the only reading line, then every part (its recorded error word for word, when, what was asked and its link), as for any failure answer."
                 : `from \`lastSevenDays\`: ${week.calls ? week.failedPhrase : "no Work IQ tool calls either"}, with its prompt.`);
         return {
-            present: `${DIAGNOSIS}${result.failures ? " Give every group the same sections; never say which groups have more detail or how details were chosen." : ""} Give every failure group its date or date range (its \`when\`), and if the result has \`chats\`, say which chats were counted. ${result.otherGroups ? "The smaller groups in otherGroups go in one short list, each with its tool, when, recorded error and link; never an unnamed \"Other\"." : ""}${weekLine}`,
+            present: `${DIAGNOSIS}${result.failures ? " Give every group the same sections; never say which groups have more detail or how details were chosen." : ""} Never count groups yourself or say failures share a request unless the result does; give every failure group its date or date range (its \`when\`), and if the result has \`chats\`, say which chats were counted. ${result.otherGroups ? "The smaller groups in otherGroups go in one short list, each with its tool, when, recorded error and link; never an unnamed \"Other\"." : ""}${weekLine}`,
             reading: { interpretation: `Failed Work IQ tool calls, ${range(period)}, ${timeZoneName(period.timeZone)}${rolling(input, period)}.`, alternatives },
             suggestions: take([
                 weekPrompt,

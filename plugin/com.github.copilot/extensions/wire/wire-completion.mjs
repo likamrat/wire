@@ -108,7 +108,7 @@ const filled = asked => {
 };
 // Copilot handed the question to the WIRE agent: hidden context for Copilot's own reply, never shown to the user.
 // The WIRE agent's answer comes back to Copilot as a tool result, which the user doesn't see as a reply: Copilot posts it whole.
-export const HANDED_BACK = "The WIRE agent's answer above came back to you, not to the user: the user sees only your own messages. Post it as your reply, whole and as written: "
+export const HANDED_BACK = "The WIRE agent's answer above came back to you, not to the user: the user sees only your own messages. Post it as your reply, whole and character for character, with no sentence of your own before or after it (no short answer, lead-in or recap: never restate its counts, groups, dates or which request a failure came from in your words): "
     + "its reading, every figure, recorded error, next step and link, and its chart block, which draws only in a message of yours, never in task_complete. "
     + "Add nothing of your own (no restating in other words, no counts, causes or next steps of your own), speak to the user as \"you\", and keep every rate percentage first, then the count in parentheses.";
 export const HANDED_CHART = "Here it is, to paste as your reply:";
