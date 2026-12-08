@@ -135,5 +135,9 @@ test("a failure's recorded code, status or returned entries name its reason; a m
     const groups = buildActivityAnalytics(records, { filters: { scope: "all" }, timeContext: { timeZone: "UTC", locale: "en-US" } }).failureReasons;
     // A group shows a code only when every call in it recorded that code.
     assert.equal(groups.find(group => group.id === "workiq-fetch|access").code, null);
+    // Every call's own code or status is still listed, so a mixed group names what its calls recorded.
+    assert.deepEqual([...groups.find(group => group.id === "workiq-fetch|access").codes].sort(), ["Forbidden", "HTTP 403"]);
+    assert.deepEqual(groups.find(group => group.id === "workiq-fetch|withheld").codes, []);
+    assert.equal(groups.find(group => group.id === "workiq-fetch|withheld").uncodedCalls, 1);
     assert.equal(groups.find(group => group.id === "workiq-fetch|service").code, "InternalServerError");
 });
