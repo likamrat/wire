@@ -251,8 +251,10 @@ overview, in the preview and the saved output.
   nothing estimates unrecorded tokens or billed spend.
 - Report totals add input and output across model requests. Each request's
   input includes the conversation, instructions and tool results it re-read,
-  so the totals show the work behind the response.   Analyze shows only the input
-    each prompt added.
+  so the totals show the work behind the response. Analyze shows only the input
+  each prompt added.
+- Token tables name each model as Analyze does, such as **GPT-6.1 Sol**. A
+  model WIRE has no name for shows its recorded ID or **Other model**.
 - A JSON-only token overview needs a WIRE reader that supports it. To read the
   full result with older software, include HTML or PDF in **Formats** and open
   that file.
