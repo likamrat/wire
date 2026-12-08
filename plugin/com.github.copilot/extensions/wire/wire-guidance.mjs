@@ -199,7 +199,7 @@ const EVAL_ANSWER = "Required: call WIRE's tools without announcing them: no \"I
     + "and never merge an MCP error with an HTTP status into one case. A pattern's kind is WIRE's family for the recorded error; when recordedAs names an HTTP status, the case is about that status. "
     + "Expected behaviour and pass criteria describe what Work IQ should do on that first attempt, for the failure recorded; never require or claim that a retry succeeds. "
     + "Give each pattern's dates (from its why, or when in details), and name the service only when the pattern has one. "
-    + "Write the result's `overall` line in the reply as written (its phrases are required), and link evidence with the full `link` addresses (http://…), never a bare /request path. "
+    + "Write the result's `overall` line in the reply as written (its phrases are required), and link evidence by pasting each evidence entry's `md` whole (or its full `link`), never retyped, shortened or put under a label of your own, never a bare /request path. "
     + "In the JSON, each case's observedFailure has `recorded`: every recorded error of its patterns, word for word, and `summary`: your plain-words description. "
     + "If the result has `chats`, say which chats were counted. In one reply, in this order: the overall line, the chart, the cases, then the cases by severity: with 4 or more cases whose severities differ, a second chart block "
     + "(a Bar Chart with one bar per severity, labelled High, Medium and Low, counts from your own cases and a percentage-first title such as \"High: 50% (2 of 4 cases)\", in chart-format's shape); "

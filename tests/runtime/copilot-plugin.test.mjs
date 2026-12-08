@@ -1723,6 +1723,7 @@ test("WIRE's eval patterns stay small, count each problem kind once and give det
             + "the same tool and operation was called again later in 1 of 2 interactions, and none of those later calls completed.", "the pattern's own counts, never \"in some of them\"");
         assert.equal(full.evidence[0].wireView, `/request?record=${BOOKMARK.replace(/.$/, "3")}`);
         assert.equal(full.evidence[0].link, `${wire.origin}/request?record=${BOOKMARK.replace(/.$/, "3")}`);
+        assert.equal(full.evidence[0].md, `[Open in WIRE](${full.evidence[0].link})`, "a ready link to paste whole, never retyped");
         assert.equal(full.evidence[0].request, "\"hidden request words\" · written by you · model not recorded", "each named failure says what was asked and by whom");
         assert.deepEqual(full.recorded.map(({ recorded, mcpError, calls }) => ({ recorded, mcpError, calls })), [{ recorded: wire.TIMEOUT, mcpError: "1004", calls: 2 }]);
         const retrieve = (await wire.evidence.evalPatterns({ days: 7, tool: "workiq-retrieve", kind: "timeout" })).patterns[0];

@@ -263,7 +263,8 @@ function row(pattern, origin) {
 function detail(pattern, origin) {
     const { interactionIds, lastAt, kindLabel: _label, services: _services, recovered: _recovered, ...rest } = pattern;
     return { ...rest, ...strength(pattern), ...severity(pattern), ...(criteriaNote(pattern) && { criteria: criteriaNote(pattern) }), recorded: pattern.recorded.slice(0, 5),
-        evidence: pattern.evidence.map(entry => ({ ...entry, ...(origin && entry.wireView && { link: `${origin}${entry.wireView}` }) })) };
+        // Each link also as a ready Markdown link to paste whole, so no answer retypes an address.
+        evidence: pattern.evidence.map(entry => ({ ...entry, ...(origin && entry.wireView && { link: `${origin}${entry.wireView}`, md: `[Open in WIRE](${origin}${entry.wireView})` }) })) };
 }
 
 // A case to copy: the agent writes the generalized parts; wire_save_eval_cases fills WIRE's facts from patternIds.
