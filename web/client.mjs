@@ -5428,16 +5428,19 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         const shown = figureReasonsOpen ? reasons : [...reasons.slice(0, 3), ...(chosenReason && !reasons.slice(0, 3).includes(chosenReason) ? [chosenReason] : [])];
         for (const group of shown) {
             // The shared code, else the codes its calls recorded (most frequent first), so a reason is never just its kind.
-            // Calls that recorded none are counted, so one listed code isn't read as every call's.
+            // The row names the leading code on its own short line; the tooltip and accessible name list every code,
+            // and how many calls recorded none, so one listed code isn't read as every call's.
             const codes = (group.code ? [group.code] : group.codes ?? []).filter(code => code && !group.title?.includes(code));
             const uncoded = group.code ? 0 : group.uncodedCalls ?? 0, coded = group.calls - uncoded;
-            const codeText = !codes.length ? ""
-                : codes.length === 1 && uncoded ? `${codes[0]} for ${format.format(coded)} of ${format.format(group.calls)}`
-                : (codes.length > 2 ? `${codes.slice(0, 2).join(", ")} and ${format.format(codes.length - 2)} more` : codes.join(", "))
-                    + (uncoded ? `; ${format.format(uncoded)} without a code` : "");
-            const tool = group.tool ?? "Tool not identified", reason = [group.title, codeText].filter(Boolean).join(" · ");
+            const codeLine = !codes.length ? ""
+                : codes.length > 1 ? `${codes[0]} +${format.format(codes.length - 1)} more`
+                : uncoded ? `${codes[0]}, ${format.format(coded)} of ${format.format(group.calls)}` : codes[0];
+            const codeDetail = !codes.length ? "" : `recorded ${codes.length === 1 ? "code" : "codes"} ${codes.join(", ")}`
+                + (uncoded ? `; ${format.format(uncoded)} of ${format.format(group.calls)} ${group.calls === 1 ? "call" : "calls"} recorded none` : "");
+            const tool = group.tool ?? "Tool not identified", reason = [group.title, codeDetail].filter(Boolean).join(", ");
             const label = el("span", "");
-            label.append(el("span", "analyze-figure-tool", tool), el("span", "analyze-figure-reason", reason));
+            label.append(el("span", "analyze-figure-tool", tool), el("span", "analyze-figure-reason", group.title));
+            if (codeLine) label.append(el("span", "analyze-figure-reason analyze-figure-code", codeLine));
             const row = filterRow({ key: "failure", value: group.id, active: route.failure === group.id, label: "", part: group.calls, whole: failedCalls,
                 description: `the ${format.format(group.interactions)} ${group.interactions === 1 ? "interaction" : "interactions"} where ${group.tool ?? "a tool"} failed: ${reason}` });
             row.querySelector(".analyze-figure-label").replaceChildren(label);
