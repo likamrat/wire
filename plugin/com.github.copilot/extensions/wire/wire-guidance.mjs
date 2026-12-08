@@ -61,7 +61,7 @@ const WEEK_READING = "Required: `partsReading` (or, without it, `reading.interpr
     + "End with `nextBlock` as written and no sentence of your own about it.";
 const DIAGNOSIS = "Required, when explaining why something failed: what WIRE recorded (tool, when, the error word for word); what it means, starting from WIRE's kind of failure for it (its `kindTitle`) as given: never another reading of the error text that contradicts it, and anything further labelled as your reading "
     + "and only as far as the recorded error and WIRE's counts support it (never a cause WIRE didn't record, such as \"temporary\", \"an outage\", \"your prompt\" or whose side failed; when the evidence doesn't say why, say so); "
-    + "later calls only as `laterInChat` states them, and recurrence only from its numbers (never \"a one-off\" by impression); what the user can do next, never left out: one concrete step for every failure or failure group, even when the cause is unknown (each part's `nextStep`), never hedged on an identifier WIRE didn't record (no \"the request ID, if available\"); and a failure's `limit` only when it's present, as WIRE's note on the step; no section on what WIRE can't tell.";
+    + "later calls only as `laterInChat` states them, and recurrence only from its numbers (never \"a one-off\" by impression); what the user can do next, never left out: one concrete step for every failure or failure group, even when the cause is unknown (each part's `nextStep`), never hedged on an identifier WIRE didn't record (no \"the request ID, if available\"); and a failure's `limit` only when it's present, as WIRE's note on the step; no section on what WIRE can't tell. A group here without its error or link is looked up (its tool and date) first; never say what a result left out.";
 const TOKENS = "Required: give token figures from `tokens` and prompt sizes from `promptSizes`, with numbers written in full (\"126,408,285 tokens\"), and shares from say.phrases. "
     + "Say once, plainly, that an interaction's tokens are its whole model usage, not tokens Work IQ itself used, with the \"tokens counted\" phrase. "
     + "Only when the user asks about input, output or cache: give tokens.inputParts (read from cache, written to cache, fresh) and say plainly that most input is the conversation re-read from cache on each model request. "
@@ -897,7 +897,7 @@ const KIND_STEPS = {
     invalid: "Report it with the card's link: the service didn't accept the request Work IQ sent.",
 };
 const stepFor = item => (/contact support/i.test(item.recorded ?? "") ? "Retry once; if it fails again, contact support with the card's link, as the message says."
-    : KIND_STEPS[item.kind] ?? "Open the card in WIRE and retry; if it keeps failing, report it with the card's link.")
+    : KIND_STEPS[item.kind] ?? "Retry the request in Copilot; if it keeps failing, report it with the card's link.")
     + (item.requestId && !String(item.recorded ?? "").includes(item.requestId) ? ` Work IQ request ID for support: ${item.requestId}.`
         // A message that asks for a request ID WIRE didn't record: say so, and give support what WIRE has instead.
         : !item.requestId && /request id/i.test(item.recorded ?? "") ? " WIRE recorded no request ID for it, so give support the card's link and the time of the call instead." : "");

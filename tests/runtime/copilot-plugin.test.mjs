@@ -272,6 +272,9 @@ test("results whose ready text would be the whole answer send the agent parts to
     assert.equal(sentFour.parts.length, 4);
     assert.match(sentFour.parts[3].line, /^- \*\*workiq-search_paths, Dec 3\*\* · .*Request: "Prompt 3" · written by you · model GPT-6\.1 Sol · "Chat 3" chat · .*\[Open in WIRE\]\(http:\/\/127\.0\.0\.1:4000\/request\?record=g3\)$/);
     assert.deepEqual([sentFour.groups[0].message, sentFour.groups[3].message, sentFour.groups[3].request], ["(in parts)", "(in parts)", "(in parts)"], "a group's own part stands in for its error and request");
+    // A failure of no known kind is retried in Copilot, never "in WIRE", which only shows what was recorded.
+    const unknownKind = guide("wire_find_failures", { days: 7 }, { ...four, groups: [{ ...four.groups[0], kind: "unknown", message: "Recorded error code BadRequest." }] });
+    assert.match(unknownKind.parts[0].line, /What you can do: Retry the request in Copilot; if it keeps failing, report it with the card's link\./);
     // One tool's failures say so: in the rate's unit, the reading line and the chart subtitle ("Work IQ" kept as written).
     const oneTool = guide("wire_find_failures", { days: 7, tool: "workiq-ask" }, { ...four, filters: { tool: "workiq-ask", service: null } });
     assert.equal(oneTool.say.phrases.failed, "50% (4 of 8 workiq-ask calls) failed");
