@@ -3907,6 +3907,19 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             }
         }
     }
+    // A confirmed save is read back from stored activity. Collection can change that activity mid-read
+    // (a routine catch-up), so the read, which repeats nothing, gets a few short retries before WIRE asks for Check save status.
+    const savedReadBackDelaysMs = [1000, 2000, 4000];
+    async function readSavedBack(publication) {
+        let loaded = await load({ afterExport: true });
+        for (const delay of savedReadBackDelaysMs) {
+            if (loaded || !api.isCurrent(publication)) return loaded;
+            await new Promise(resolve => setTimeout(resolve, delay));
+            if (!api.isCurrent(publication)) return false;
+            loaded = await load({ afterExport: true });
+        }
+        return loaded;
+    }
     function applyRoute(next, { keepFocus = false, restorePosition = false, originPosition = historyPosition, reset = false, paging = null, reportSetup = false, cardTarget = null, revealReferenceRecords = false } = {}) {
         const publication = api.publicationToken();
         if (clearingAccess || !publication) { workspaceState.route = readRoute(); return false; }
@@ -10758,12 +10771,12 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 if (!matched) throw new Error("The saved report receipt did not match the dispatched report.");
                 activePreview = null;
                 presentation.setPage(savedLibraryPageKey(), 0);
-                const loaded = await load({ afterExport: true });
+                const loaded = await readSavedBack(publication);
                 if (!api.isCurrent(publication)) return;
                 if (!loaded) {
-                    reportJourney.failed("The report save was confirmed, but its availability could not be checked. Read saved history before downloading; do not save it again.");
+                    reportJourney.failed("Your report was saved. WIRE couldn't show it in the list yet because it was busy reading your activity. Choose Check save status to show it; don't save it again.");
                     offerSaveRecovery();
-                    announce("The report save was confirmed. Current saved files could not be checked; use Retry without repeating the save.", "stale", true);
+                    announce("Your report was saved. Choose Check save status to show it; don't save it again.", "stale", true);
                     return;
                 }
                 const revision = workspaceState.evidence.revision;

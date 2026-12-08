@@ -637,14 +637,27 @@ test("UX-002 report/comparison labels preserve named actions, chooser eligibilit
     assert.deepEqual(await hashes([comparison]), bytes.slice(0, 1));
 });
 
+test("UX-003 a confirmed save whose read-back fails once is read again and shown as saved, never replayed", { timeout: 60000 }, async t => {
+    const { page, context, requests } = await setup(t);
+    await prepare(page);
+    // As when collection changes stored activity during the read after Save.
+    await page.route("**/api/snapshot", route => route.fulfill({ status: 409, json: { error: "Synthetic activity changed during the read" } }), { times: 1 });
+    await page.getByRole("button", { name: "Save report", exact: true }).click();
+    await page.locator("#reportsView[data-report-phase=saved]").waitFor();
+    assert.equal(await page.locator("#reportJourneyError:visible").count(), 0);
+    assert.equal(requests.filter(value => value === "/api/export").length, 1);
+    assert.equal((await loadBoardState(context)).exports.length, 1);
+});
+
 test("UX-003 confirmed save with failed availability refresh stays explicit and is never replayed", { timeout: 60000 }, async t => {
     const { page, context, requests } = await setup(t);
     const preview = await prepare(page);
-    await page.route("**/api/snapshot", route => route.fulfill({ status: 503, json: { error: "Synthetic saved-list read unavailable" } }), { times: 1 });
+    // The first read and each of its retries fail.
+    await page.route("**/api/snapshot", route => route.fulfill({ status: 503, json: { error: "Synthetic saved-list read unavailable" } }), { times: 4 });
     await page.getByRole("button", { name: "Save report", exact: true }).click();
-    await page.locator("#reportsView[data-report-phase=blocked]").waitFor();
-    assert.match(await page.locator("#reportJourneyError").textContent(), /save was confirmed.*availability could not be checked.*do not save it again/);
-    assert.match(await page.locator("#message").textContent(), /use Retry without repeating the save/);
+    await page.locator("#reportsView[data-report-phase=blocked]").waitFor({ timeout: 20000 });
+    assert.match(await page.locator("#reportJourneyError").textContent(), /Your report was saved..*Check save status.*don't save it again/);
+    assert.match(await page.locator("#message").textContent(), /Your report was saved. Choose Check save status/);
     assert.equal(await page.locator("#reportStage3 .report-save-success,#reportStage3 .report-downloads button").count(), 0);
     assert.equal((await loadBoardState(context)).exports.length, 1);
     assert.equal(requests.filter(value => value === "/api/export").length, 1);
