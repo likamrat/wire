@@ -31,8 +31,10 @@ a [Documentation](#documentation) section.
   page with its defaults. Older links that include dates or filters still open
   that scope.
 - An interaction's address keeps opening the same record after WIRE restarts or
-  updates. It stops working after you delete that activity or sign in to WIRE
-  again, and it doesn't contain the chat or record ID. An address made before
+  updates, after you sign in to WIRE again and after you change collection
+  settings, including addresses from v0.2.14. It opens only while you're
+  signed in to this WIRE, stops working after you delete any activity, and
+  doesn't contain the chat or record ID. An address made before
   v0.2.13 says so; open the interaction from Analyze instead.
 - Search words, exact calls and chat or source filters stay only in the open
   page. **Back** in the same tab returns to them; a reload or a copied address
