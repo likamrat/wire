@@ -194,17 +194,18 @@ function bad(f, k) {
         return wrap(text, width, 17, 0.5);
     };
     const rows = shown.map(kind => ({ kind, lines: detail(kind) }));
-    const gap = 8, room = 846 - 240 - gap * (rows.length - 1);
-    let most = 3;
-    while (most > 1 && rows.reduce((sum, row) => sum + 54 + Math.min(row.lines.length, most) * 23, 0) > room) most--;
-    let y = 240;
+    const gap = 6, room = 852 - 228 - gap * (rows.length - 1);
+    // Every row is the same height: the tallest row's, as far as the slide's space allows; each row's text is centred in it.
+    const most = Math.max(1, Math.min(3, Math.max(...rows.map(row => row.lines.length), 1), Math.floor((room / rows.length - 44) / 23)));
+    const h = 44 + most * 23;
+    let y = 228;
     for (const { kind, lines } of rows) {
         const kept = lines.length > most ? [...lines.slice(0, most - 1), clip(lines.slice(most - 1).join(" "), width, 17)] : lines;
-        const h = 54 + kept.length * 23;
-        b.push(k.panel(L, y, R - L, h), k.icon(KIND_ICONS[kind.kind] ?? "circle-alert", L + 26, y + 18, 26));
-        b.push(k.t(L + 70, y + 38, `<tspan class="strong">${esc(kind.label)}</tspan><tspan dx="14" fill="${c.muted}">${esc(kind.tools.map(item => `${item.tool} ${item.calls}`).join(" · "))}</tspan>`, "name", { max: R - 190 }));
-        b.push(k.t(R - 28, y + 38, esc(plural(kind.calls, "call")), "name", { anchor: "end" }));
-        kept.forEach((line, j) => b.push(k.t(L + 70, y + 64 + j * 23, esc(line), "small", { color: c.muted, max: R - 28 })));
+        const dy = (most - kept.length) * 23 / 2;
+        b.push(k.panel(L, y, R - L, h), k.icon(KIND_ICONS[kind.kind] ?? "circle-alert", L + 26, y + 13 + dy, 26));
+        b.push(k.t(L + 70, y + 33 + dy, `<tspan class="strong">${esc(kind.label)}</tspan><tspan dx="14" fill="${c.muted}">${esc(kind.tools.map(item => `${item.tool} ${item.calls}`).join(" · "))}</tspan>`, "name", { max: R - 190 }));
+        b.push(k.t(R - 28, y + 33 + dy, esc(plural(kind.calls, "call")), "name", { anchor: "end" }));
+        kept.forEach((line, n) => b.push(k.t(L + 70, y + 59 + dy + n * 23, esc(line), "small", { color: c.muted, max: R - 28 })));
         y += h + gap;
     }    if (shown.length < f.kinds.length) {
         const rest = f.kinds.slice(5), y = top + 5 * (h + gap);
