@@ -82,7 +82,8 @@ percentage first, and include a chart when they count across many
 interactions. For the same dates, its counts match WIRE's pages, including
 activity from chats WIRE no longer collects; ask for chats WIRE still collects
 to narrow them. For a failure, you get what was asked (who wrote it, the model and
-the chat), the recorded message word for word and a next step. Ask "What can
+the chat), the recorded error word for word (or why WIRE has no text for it),
+Work IQ's request ID when WIRE kept one, and a next step. Ask "What can
 you do?" for a short list. Try:
 
 > What failed in Work IQ from Dec 1 to Dec 3?

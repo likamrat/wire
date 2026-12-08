@@ -286,8 +286,11 @@ test("a short period with almost no calls also gets WIRE's last 7 days, offered 
             [["2026-12-03", "2026-12-03"], ["2026-11-27", "2026-12-03"]]);
         const { guide } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
         const said = guide("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, today);
-        assert.equal(said.suggestions[0], "What failed in Work IQ from Nov 27 to Dec 3?");
-        assert.match(said.reading.alternatives[0].reading, /^the last 7 days, including today/);
+        assert.ok(!said.suggestions?.includes("What failed in Work IQ from Nov 27 to Dec 3?") && !said.reading.alternatives.some(item => /^the last 7 days/.test(item.reading)),
+            "the last 7 days, answered in full, aren't offered again as a prompt");
+        assert.doesNotMatch(said.nextBlock ?? "", /What failed in Work IQ from Nov 27 to Dec 3\?/);
+        assert.ok(said.suggestions.includes("Compare my Work IQ reliability from Nov 20 to Nov 26 with Nov 27 to Dec 3.") && !/(on Dec 2 with Dec 3|no recorded result on Dec 3)/.test(said.nextBlock),
+            "the next prompts follow the 7 days the failures came from, not the near-empty day");
         assert.match(said.present, /last 7 days \(Nov 27 to Dec 3\) are the other reading of the user's words, answered in full: open with `partsReading` as written/);
         assert.match(said.partsReading, /^Failed Work IQ tool calls, Dec 3, [^\n]+ WIRE recorded 1 Work IQ tool call in it, 1 failed\.\nThe other reading, the last 7 days \(Nov 27 to Dec 3\): 66\.7% \(2 of 3 Work IQ tool calls\) failed\./,
             "the lead says which reading is which");
@@ -437,6 +440,18 @@ test("how each response model's Work IQ calls went comes from WIRE's own per-mod
         await wire.close();
         await older.close();
     }
+    // Named as WIRE's screens name them, in plain words, with the ID kept for filters; an ID WIRE has no name for stays as recorded.
+    const named = await fakeWire({ response: { modelNames: { "gpt-6.1-sol": "GPT-6.1 Sol" } }, responseModels: { unit: "workiq-tool-call", attribution: "x",
+        models: [counts("gpt-6.1-sol", 99, 88, 2000), counts("claude-opus-5.5", 1, 1, 1500)], severalModels: { count: 0 }, notRecorded: { count: 0 } } });
+    try {
+        assert.deepEqual((await named.evidence.query({ days: 7, groupBy: "model" })).groups.map(group => [group.label, group.model]),
+            [["GPT-6.1 Sol", "gpt-6.1-sol"], ["claude-opus-5.5", "claude-opus-5.5"]]);
+    } finally {
+        await named.close();
+    }
+    const { requestOf } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
+    assert.equal(requestOf({ userPrompt: { text: "Find the notes", authorship: { actor: "user" } } }, { responseModel: "gpt-6.2-astra" }, null, { names: { "gpt-6.2-astra": "GPT-6.2 Astra" } }),
+        "\"Find the notes\" · written by you · model GPT-6.2 Astra", "a failure's request names its model in plain words");
 });
 
 test("daily problem counts keep days with interactions but no problems, so halves add up to the period", async () => {
@@ -808,6 +823,8 @@ test("a focused WIRE answer keeps its own response turn even when a reference fi
     const quiet = createCompletionGuard(); quiet.userMessage({ content: "What failed this week?" });
     assert.deepEqual(quiet.postToolUse({ toolName: "wire_find_failures", toolResult: { textResultForLlm: JSON.stringify({ totals: { calls: 0 } }) } }), { additionalContext: NO_PROGRESS });
     assert.match(NO_PROGRESS, /^Send the user nothing until you have the whole answer: no message about what you found so far or will check next/);
+    assert.match(NO_PROGRESS, /send the whole answer as an ordinary message with no tool call in that response \(in autopilot, task_complete comes on the next turn\)/,
+        "the quiet hint never steers the answer into task_complete alone");
     assert.match(POST_FIRST, /stating only checked values \(never your working or a self-correction\)/, "no visible self-check in the answer");
     assert.match(POST_FIRST, /the main finding, as one WIRE figure states it \(never one group's tool with another's reason; "most" only past half\)/,
         "the closing sentence keeps one figure's own group, never a tool from one group with a reason from another");
@@ -1492,7 +1509,7 @@ test("the WIRE agent builds report drafts through WIRE and never prepares or sav
 
 // Recorded activity with the shapes eval patterns come from: timeouts on two tools, a call with no result,
 // an empty read, an update that answers with no body, a follow-up after a failure and a later call that completed.
-async function evalWire({ hidden = () => ({ refs: new Set(), unknown: false }), timeZone = "UTC", noReason = false } = {}) {
+async function evalWire({ hidden = () => ({ refs: new Set(), unknown: false }), timeZone = "UTC", noReason = false, refusedWith = null } = {}) {
     const PROMPT = "please summarize every message from the quarterly planning thread with the finance team";
     const TIMEOUT = "MCP server 'workiq': McpError: MCP error 1004: Work IQ took too long to respond";
     const row = (scenarioId, toolCallId, startedAt, tool, outcome, extra = {}) => ({ scenarioId, toolCallId, startedAt, tool, outcome,
@@ -1520,10 +1537,10 @@ async function evalWire({ hidden = () => ({ refs: new Set(), unknown: false }), 
         { scenarioId: "s-5", sourceSessionId: "chat-3", interactionBookmark: BOOKMARK.replace(/.$/, "4"), cardVisibilityRef: cardRef("s-5"),
             userPrompt: { text: "find something", provenance: "recorded-user-message-origin-unverified", sourceTimestamp: "2026-12-01T09:00:00Z" },
             toolCalls: [{ toolCallId: "c-8", ...failed(UPSTREAM) }], failureFacts: { failures: [{ toolCallIds: ["c-8"], tool: "workiq-ask", kind: "timeout", mcpError: null, message: UPSTREAM }] } },
-        // An access refusal with no reason recorded.
-        ...(noReason ? [{ scenarioId: "s-6", sourceSessionId: "chat-3", interactionBookmark: BOOKMARK.replace(/.$/, "5"), cardVisibilityRef: cardRef("s-6"),
+        // An access refusal with no reason recorded (or, with refusedWith, the evidence WIRE kept for it).
+        ...(noReason || refusedWith ? [{ scenarioId: "s-6", sourceSessionId: "chat-3", interactionBookmark: BOOKMARK.replace(/.$/, "5"), cardVisibilityRef: cardRef("s-6"),
             userPrompt: { text: "open a file", provenance: "recorded-user-message-origin-unverified", sourceTimestamp: "2026-12-01T10:00:00Z" },
-            toolCalls: [{ toolCallId: "c-9", failureEvidence: { reason: "error-code-recorded", code: "failure" } }],
+            toolCalls: [{ toolCallId: "c-9", failureEvidence: refusedWith ?? { reason: "error-code-recorded", code: "failure" } }],
             failureFacts: { failures: [{ toolCallIds: ["c-9"], tool: "workiq-fetch", kind: "access", mcpError: null, message: null }] } }] : []),
     ];
     const calls = [
@@ -1535,7 +1552,7 @@ async function evalWire({ hidden = () => ({ refs: new Set(), unknown: false }), 
         row("s-3", "c-6", "2026-12-03T09:00:30Z", "workiq-ask", "unknown", { promptAuthor: "agent" }),
         row("s-4", "c-7", "2026-12-03T11:00:30Z", "workiq-ask", "failure", { workload: "Unknown" }),
         row("s-5", "c-8", "2026-12-01T09:00:30Z", "workiq-ask", "failure", { durationMs: 12000, sourceSessionId: "chat-3" }),
-        ...(noReason ? [row("s-6", "c-9", "2026-12-01T10:00:30Z", "workiq-fetch", "failure", { sourceSessionId: "chat-3", workload: "Files" })] : []),
+        ...(noReason || refusedWith ? [row("s-6", "c-9", "2026-12-01T10:00:30Z", "workiq-fetch", "failure", { sourceSessionId: "chat-3", workload: "Files" })] : []),
     ];
     const server = await listen(async (req, res) => {
         for await (const chunk of req) void chunk;
@@ -1668,6 +1685,28 @@ test("a failure WIRE recorded no reason for gets pass criteria that don't assume
     } finally {
         await wire.close();
     }
+});
+
+test("a refusal WIRE kept a code for names that code, and says its text wasn't saved rather than that none was recorded", async () => {
+    const wire = await evalWire({ refusedWith: { version: 1, reason: "error-code-recorded", code: "accessDenied", messageStatus: "text-excluded" } });
+    try {
+        const [refused] = (await wire.evidence.evalPatterns({ days: 7, kind: "access" })).patterns;
+        assert.equal(refused.recordedAs, "code accessDenied");
+        assert.equal(refused.recorded, "code accessDenied; the error text wasn't saved");
+    } finally {
+        await wire.close();
+    }
+    const { guide } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+    const requestId = "85faf28c-7ca7-46a2-9892-0afec750a5e7";
+    const entry = { toolCallIds: ["c-2"], tool: "workiq-fetch", kind: "access", codes: ["accessDenied"], status: null, mcpError: null, signal: null, message: null, messageStatus: "text-excluded" };
+    const one = guide("wire_get_interaction", {}, { interactionId: "s-2", request: "\"Open the file\" · written by you", evidenceUrl: "http://127.0.0.1:4000/request?record=z",
+        failureFacts: { failures: [entry] }, calls: [{ toolCallId: "c-2", outcome: "failure", failure: { codes: ["accessDenied"], summary: "Recorded error code accessDenied.", requestId, message: null, messageStatus: "text-excluded" } }] });
+    assert.deepEqual([one.parts[0].recorded, one.parts[0].note], ["Recorded error code accessDenied.", "The error text wasn't saved."], "one request's failure says what WIRE recorded and why there's no text");
+    assert.match(one.parts[0].nextStep, new RegExp(`Work IQ request ID for support: ${requestId}\\.$`), "and Work IQ's request ID from its call");
+    assert.doesNotMatch(one.answerBlock, /no message recorded/);
+    const older = guide("wire_get_interaction", {}, { interactionId: "s-2", evidenceUrl: "http://127.0.0.1:4000/request?record=z",
+        failureFacts: { failures: [{ ...entry, codes: [], status: 404, messageStatus: "not-supplied" }] } });
+    assert.equal(older.parts[0].recorded, "HTTP 404; no message recorded", "a recorded status is kept, and no text is said only when none was supplied");
 });
 
 test("suggested eval cases save only after the user agrees, take WIRE's facts from pattern ids and say exactly what to fix", async () => {
