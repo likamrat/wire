@@ -203,17 +203,19 @@ const EVAL_ANSWER = "Required: call WIRE's tools without announcing them: no \"I
 const guides = {
     wire_find_failures(input, result) {
         const period = result.period;
+        // A short period with almost no calls: WIRE's last 7 days are the other reading of the user's words. Answered in full
+        // (it had failures), it isn't offered again as a prompt, and the next prompts follow those 7 days, not the near-empty period.
+        const week = result.lastSevenDays, answered = week?.groups?.length ? week : null;
+        const asked = answered ?? period;
         const failures = `What failed in Work IQ ${when(period.from, period.to)}?`;
         const alternatives = [
-            period.from !== period.to && { reading: "interactions with any problem, counted per day", prompt: `How did my Work IQ problems trend ${when(period.from, period.to)}?` },
-            { reading: "calls that have no recorded result", prompt: `Which Work IQ calls had no recorded result ${when(period.from, period.to)}?` },
+            asked.from !== asked.to && { reading: "interactions with any problem, counted per day", prompt: `How did my Work IQ problems trend ${when(asked.from, asked.to)}?` },
+            { reading: "calls that have no recorded result", prompt: `Which Work IQ calls had no recorded result ${when(asked.from, asked.to)}?` },
             calendarWeek(input, period, week => `What failed in Work IQ ${when(week.from, week.to)}?`),
         ].filter(Boolean);
-        const top = result.groups?.[0];
-        const n = span(period);
-        // A short period with almost no calls: WIRE's last 7 days are the other reading of the user's words. Answered in full
-        // (it had failures), it isn't offered again as a prompt.
-        const week = result.lastSevenDays, weekPrompt = week && !week.groups?.length && `What failed in Work IQ ${when(week.from, week.to)}?`;
+        const top = (answered ?? result).groups?.[0];
+        const n = span(asked);
+        const weekPrompt = week && !answered && `What failed in Work IQ ${when(week.from, week.to)}?`;
         if (weekPrompt) alternatives.unshift({ reading: `the last 7 days, including today (${range(week)})`, prompt: weekPrompt });
         const weekLine = !week ? "" : ` This period had ${result.totals?.calls ?? 0} Work IQ tool call${result.totals?.calls === 1 ? "" : "s"}, so WIRE's last 7 days (${range(week)}) are the other reading of the user's words, `
             + (week.groups?.length ? "answered in full: open with `partsReading` as written, then every part (its recorded error word for word, when, what was asked and its link), as for any failure answer."
@@ -223,9 +225,9 @@ const guides = {
             reading: { interpretation: `Failed Work IQ tool calls, ${range(period)}, ${timeZoneName(period.timeZone)}${rolling(input, period)}.`, alternatives },
             suggestions: take([
                 weekPrompt,
-                top && `Why did ${top.tool} fail ${label(dayOf(top.latest, period.timeZone)) ? `on ${label(dayOf(top.latest, period.timeZone))}` : when(period.from, period.to)}?`,
-                n && `Compare my Work IQ reliability ${n === 1 ? `on ${label(shift(period.from, -1))} with ${label(period.from)}` : `from ${label(shift(period.from, -n))} to ${label(shift(period.from, -1))} with ${label(period.from)} to ${label(period.to)}`}.`,
-                !top && `Which Work IQ tools did I use most ${when(period.from, period.to)}, and how well did each work?`,
+                top && `Why did ${top.tool} fail ${label(dayOf(top.latest, period.timeZone)) ? `on ${label(dayOf(top.latest, period.timeZone))}` : when(asked.from, asked.to)}?`,
+                n && `Compare my Work IQ reliability ${n === 1 ? `on ${label(shift(asked.from, -1))} with ${label(asked.from)}` : `from ${label(shift(asked.from, -n))} to ${label(shift(asked.from, -1))} with ${label(asked.from)} to ${label(asked.to)}`}.`,
+                !top && `Which Work IQ tools did I use most ${when(asked.from, asked.to)}, and how well did each work?`,
             ]).filter(prompt => prompt !== failures),
         };
     },

@@ -288,7 +288,9 @@ test("a short period with almost no calls also gets WIRE's last 7 days, offered 
         const said = guide("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, today);
         assert.ok(!said.suggestions?.includes("What failed in Work IQ from Nov 27 to Dec 3?") && !said.reading.alternatives.some(item => /^the last 7 days/.test(item.reading)),
             "the last 7 days, answered in full, aren't offered again as a prompt");
-        assert.doesNotMatch(said.nextBlock ?? "", /from Nov 27 to Dec 3\?/);
+        assert.doesNotMatch(said.nextBlock ?? "", /What failed in Work IQ from Nov 27 to Dec 3\?/);
+        assert.ok(said.suggestions.includes("Compare my Work IQ reliability from Nov 20 to Nov 26 with Nov 27 to Dec 3.") && !/(on Dec 2 with Dec 3|no recorded result on Dec 3)/.test(said.nextBlock),
+            "the next prompts follow the 7 days the failures came from, not the near-empty day");
         assert.match(said.present, /last 7 days \(Nov 27 to Dec 3\) are the other reading of the user's words, answered in full: open with `partsReading` as written/);
         assert.match(said.partsReading, /^Failed Work IQ tool calls, Dec 3, [^\n]+ WIRE recorded 1 Work IQ tool call in it, 1 failed\.\nThe other reading, the last 7 days \(Nov 27 to Dec 3\): 66\.7% \(2 of 3 Work IQ tool calls\) failed\./,
             "the lead says which reading is which");
