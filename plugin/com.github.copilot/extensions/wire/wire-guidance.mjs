@@ -44,7 +44,7 @@ const WEEK_READING = "Required: `partsReading` (or, without it, `reading.interpr
     + "End with `nextBlock` as written and no sentence of your own about it.";
 const DIAGNOSIS = "Required, when explaining why something failed: what WIRE recorded (tool, when, the error word for word); what it means, starting from WIRE's kind of failure for it (its `kindTitle`) as given: never another reading of the error text that contradicts it, and anything further labelled as your reading "
     + "and only as far as the recorded error and WIRE's counts support it (never a cause WIRE didn't record, such as \"temporary\", \"an outage\" or \"your prompt\"; when the evidence doesn't say why, say so); "
-    + "later calls only as `laterInChat` states them, and recurrence only from its numbers (never \"a one-off\" by impression); what the user can do next, never left out: one concrete step for every failure or failure group, even when the cause is unknown (follow the recorded message's advice, retry, open the card in WIRE, or report it with its evidence link); and a failure's `limit` only when it's present, as WIRE's note on the step; no section on what WIRE can't tell.";
+    + "later calls only as `laterInChat` states them, and recurrence only from its numbers (never \"a one-off\" by impression); what the user can do next, never left out: one concrete step for every failure or failure group, even when the cause is unknown (each part's `nextStep`); and a failure's `limit` only when it's present, as WIRE's note on the step; no section on what WIRE can't tell.";
 const TOKENS = "Required: give token figures from `tokens` and prompt sizes from `promptSizes`, with numbers written in full (\"126,408,285 tokens\"), and shares from say.phrases. "
     + "Say once, plainly, that an interaction's tokens are its whole model usage, not tokens Work IQ itself used, with the \"tokens counted\" phrase. "
     + "Only when the user asks about input, output or cache: give tokens.inputParts (read from cache, written to cache, fresh) and say plainly that most input is the conversation re-read from cache on each model request. "
@@ -232,7 +232,7 @@ const guides = {
             + (week.groups?.length ? "answered in full: open with `partsReading` as written, once, as the only reading line, then every part (its recorded error word for word, when, what was asked and its link), as for any failure answer."
                 : `from \`lastSevenDays\`: ${week.calls ? week.failedPhrase : "no Work IQ tool calls either"}, with its prompt.`);
         return {
-            present: `Open with say.phrases.overall; a failure with a code or message is never "unrecognized". ${DIAGNOSIS}${result.failures ? " Give every group the same sections; never say which groups have more detail or how details were chosen." : ""} Give every failure group its date or date range (its \`when\`), and if the result has \`chats\`, say which chats were counted. ${result.otherGroups ? "The smaller groups in otherGroups go in one short list, each with its tool, when, recorded error and link; never an unnamed \"Other\"." : ""}${weekLine}`,
+            present: `Open with say.phrases.failed; a failure with a code or message is never "unrecognized". ${DIAGNOSIS}${result.failures ? " Give every group the same sections; never say which groups have more detail or how details were chosen." : ""} Give every failure group its date or date range (its \`when\`), and if the result has \`chats\`, say which chats were counted. ${result.otherGroups ? "The smaller groups in otherGroups go in one short list, each with its tool, when, recorded error and link; never an unnamed \"Other\"." : ""}${weekLine}`,
             reading: { interpretation: `Failed Work IQ tool calls, ${range(period)}, ${timeZoneName(period.timeZone)}${rolling(input, period)}.`, alternatives },
             suggestions: take([
                 weekPrompt,
@@ -889,6 +889,8 @@ export function guide(tool, input, result) {
     let chartBlock = null, shareBlock = null;
     try { chartBlock = chart && responseType === "value" ? chartBlocks[tool]?.(input ?? {}, result) ?? null : null; } catch { chartBlock = null; }
     try { shareBlock = chart && responseType === "value" && tool === "wire_query" ? donutBlock(result) : null; } catch { shareBlock = null; }
+    // A failures answer opens with the failure rate, percentage first, never a bare count of failed calls.
+    if (tool === "wire_find_failures" && say?.phrases && result.totals?.calls) say.phrases.failed = `${pct(result.totals.failed ?? 0, result.totals.calls)}% (${result.totals.failed ?? 0} of ${result.totals.calls} ${result.countUnit ?? "Work IQ tool calls"}) failed`;
     // Each group's share of the whole, ready to quote, when the groups are parts of it (the donut's condition).
     const total = result.totals?.calls;
     if (shareBlock && say?.phrases && total) for (const group of result.groups ?? []) if (Number.isSafeInteger(group.calls))
