@@ -13,7 +13,7 @@
 | `lastCheck.coverage.excluded` | Chats WIRE didn't read, by reason, for example `archived` or `unmapped-workspace-session`. |
 | `lastCheck.outcome` | `complete` or `partial`. Partial means some sources couldn't be read in full. |
 | `sources.<origin>` | Per surface (`app`, `cli-windows`, `cli-wsl`): `approved`, `paused`, `state` (`available`, `pending`, `paused` or `not-approved`), and what WIRE holds. |
-| `lastFailure`, `lastCheckWarning`, `error` | What went wrong in the last check. Say it in plain words, as the result's `reading` does; give codes only if the user asks. `lastFailure.nextCompletedAt` is when a later check completed: collection carried on, but that check can still be partial. |
+| `lastFailure`, `lastCheckWarning`, `error` | What went wrong in the last check. Say it in plain words, as the result's `reading` does; give codes only if the user asks. `lastFailure.nextCompletedAt` is when a later check completed: collection carried on, but that check can still be partial. `lastFailure.retrying: true` means chats were changing while WIRE read them, such as a chat an agent is still writing; WIRE reads them again on its own, so collection carries on. |
 
 ## Reading rules
 

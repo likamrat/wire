@@ -160,18 +160,22 @@ test("entry notices reserve attention for setup, pause, initial import and curre
     assert.equal(error.severity, "error");
     assert.match(error.text, /cannot check.*Retained evidence/);
     assert.doesNotMatch(error.text, /Synthetic private/);
-    // The Copilot app changed its chats during a check: a passing notice, also when it stopped a publication; an error only if it recurs.
-    const changed = { ...healthy, state: "error", error: "Synthetic read refused",
-        lastFailure: { code: "COLLECTION_SOURCE_CHANGED", stage: "source-read", sourceChange: "metadata-read", repeats: 1 } };
+    // The Copilot app changed its chats during a check: a passing notice, also when it stopped a publication, while WIRE
+    // is still retrying; an error only once the changes kept every check from completing past the settle time.
+    const changed = { ...healthy, state: "collecting-on-interval", error: "Synthetic read refused",
+        lastFailure: { code: "COLLECTION_SOURCE_CHANGED", stage: "source-read", sourceChange: "metadata-read", repeats: 1, retrying: true } };
     assert.equal(model.entry(changed, { hasEvidence: true }), null);
     assert.deepEqual([model.page(changed).label, model.page(changed).severity], ["Checking history again", undefined]);
-    assert.match(model.page(changed).guidance, /Copilot app was saving changes.*WIRE will check again automatically/);
+    assert.match(model.page(changed).guidance, /Copilot app was saving changes.*still being written.*WIRE will check again automatically/);
     assert.match(model.page({ ...changed, config: { approved: true, enabled: false } }).guidance, /paused.*Refresh in Analyze/i);
-    const wrapped = { ...changed, lastFailure: { code: "wire_access_admission_failed", stage: "receipt", sourceChange: "metadata-read",
-        causeCodes: ["COLLECTION_SOURCE_CHANGED"], repeats: 3 } };
+    const retried = { ...changed, lastFailure: { code: "wire_access_admission_failed", stage: "evidence", sourceChange: "history-size",
+        causeCodes: ["COLLECTION_SOURCE_CHANGED"], repeats: 6, retrying: true } };
+    assert.equal(model.entry(retried, { hasEvidence: true }), null, "Many quick repeats while a chat is written are still routine.");
+    assert.equal(model.page(retried).label, "Checking history again");
+    const wrapped = { ...retried, state: "error", lastFailure: { ...retried.lastFailure, retrying: false } };
     const persisted = model.entry(wrapped, { hasEvidence: true });
     assert.equal(persisted.severity, "error");
-    assert.match(persisted.text, /kept changing its chats during the last 3 checks.*Showing saved activity.*close and reopen the Copilot app/);
+    assert.match(persisted.text, /kept changing its chats for several minutes.*Showing saved activity.*close and reopen the Copilot app/);
     assert.equal(model.page(wrapped).label, "Collection cannot check history");
     const unreadable = model.entry({ ...healthy, historyCoverage: { ...healthy.historyCoverage, unavailable: 10 } });
     assert.equal(unreadable.severity, "error");

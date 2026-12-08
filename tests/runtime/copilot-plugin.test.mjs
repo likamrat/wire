@@ -664,6 +664,15 @@ test("WIRE's tool results put the chart in the reply, name a donut's Other slice
     const halted = guide("wire_collection_status", {}, { status: { lastFailure: { code: "COLLECTION_SOURCE_CHANGED", stage: "source-read" } },
         times: { lastChecked: "Dec 6, 7:10 PM Los Angeles time", lastNewActivity: "Dec 6, 9:20 AM Los Angeles time" }, wireUrl: "http://127.0.0.1:4000/collection-status" });
     assert.match(halted.answerBlock, /^No\. Its last recorded failure: a chat's history changed while WIRE was reading it, so that check stopped\. It last checked on Dec 6, 7:10 PM/);
+    const times = { lastChecked: "Dec 6, 7:10 PM Los Angeles time", lastNewActivity: "Dec 6, 9:20 AM Los Angeles time" };
+    const changing = { code: "wire_access_admission_failed", stage: "evidence", sourceChange: "history-size", causeCodes: ["COLLECTION_SOURCE_CHANGED"], repeats: 6 };
+    const retrying = guide("wire_collection_status", {}, { status: { state: "collecting-on-interval", error: "Invented stopped save", lastFailure: { ...changing, retrying: true } },
+        times, wireUrl: "http://127.0.0.1:4000/collection-status" });
+    assert.match(retrying.answerBlock, /^Yes\. Collecting on schedule; a chat was changing while WIRE read it, so WIRE reads it again at its next check; it last checked on Dec 6, 7:10 PM/,
+        "a chat still being written is collection carrying on, not a No");
+    const lasting = guide("wire_collection_status", {}, { status: { state: "error", error: "Invented stopped save", lastFailure: { ...changing, retrying: false } },
+        times, wireUrl: "http://127.0.0.1:4000/collection-status" });
+    assert.match(lasting.answerBlock, /^No\. The Copilot app kept changing its chats for several minutes, so WIRE couldn't read them; WIRE's Collection status page says what to do\./);
     assert.doesNotMatch(JSON.stringify([collection, halted].map(({ answerBlock, reading }) => [answerBlock, reading])), /COLLECTION_|source-read/, "collection answers say what happened, not its codes");
     const gapLine = guide("wire_collection_status", {}, { status: { state: "paused", historyGap: "Of your 1,011 saved chats, 89 were only partly read and 18 have no history file WIRE can find, so some of their activity may be missing.",
         lastCheck: { outcome: "partial", coverage: { eligible: 1011, unavailable: 18, limited: 89 } } }, times: { lastChecked: "Dec 6, 7:10 PM Los Angeles time", lastNewActivity: "Dec 6, 9:20 AM Los Angeles time" }, wireUrl: "http://127.0.0.1:4000/collection-status" });
