@@ -388,6 +388,8 @@ test("a short period with almost no calls also gets WIRE's last 7 days, offered 
         assert.equal(line.chart_spec.chartType, "Line Chart");
         assert.deepEqual(line.data.values, [{ k: "Dec 6", n: 100 }, { k: "Dec 8 (so far)", n: 50 }]);
         assert.equal(line.chart_spec.title, "71.4% (5 of 7) of Work IQ tool calls succeeded; lowest Dec 8 (so far): 50% (2 of 4)");
+        assert.equal(byResult.seriesLines, "- Lowest days: Dec 8 (so far): 50% (2 of 4) succeeded", "the text names the lowest days with their counts, never one with no failure");
+        assert.ok(byResult.answerBlock.includes(byResult.seriesLines), "in the ready answer");
         if (weekday > 0) assert.match(periods.nextBlock, /\(other reading: the calendar weeks .* \(this week so far\)\)/);
         // Failed calls only: each group's share of the failures once, with how often its own calls failed; no success rate, no caveat.
         const failedOnly = guide("wire_query", { days: 30, groupBy: "model" }, { period: { from: "2026-11-09", to: "2026-12-08", timeZone: "UTC" }, groupBy: "model", filters: { outcomes: ["failure"] },
