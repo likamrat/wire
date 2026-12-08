@@ -159,5 +159,5 @@ test("a batch that requests the same target twice names it once with its count",
     const target = (pathTemplate, queryKeys) => ({ pathTemplate, method: "GET", apiVersion: "v1.0", queryKeys });
     const facts = { patterns: [{ pattern: { key: "batch", display: { tool: "workiq-fetch", endpoints: [
         target("/chats/{id}/messages", ["$select", "$top"]), target("/me/events", []), target("/chats/{id}/messages", ["$select", "$top"])] } } }] };
-    assert.equal(reportPatternOperation({ patternKey: "batch" }, facts), "workiq-fetch / /chats/{id}/messages ($select, $top) ×2; /me/events");
+    assert.equal(reportPatternOperation({ patternKey: "batch" }, facts), "workiq-fetch / /chats/{id}/messages ($select, $top), 2 times; /me/events");
 });
