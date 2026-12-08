@@ -41,7 +41,17 @@ function calendarWeek(input, period, ask) {
 // How many series the chart shows, as it shows them: "9 named, no Other" never reads as "the busiest eight plus Other".
 const seriesCount = result => { const named = (result.series ?? []).filter(s => s.label !== "Other").length, other = (result.series ?? []).some(s => s.label === "Other");
     return `${named} named${other ? " plus Other for the rest" : ""}`; };
-const rolling = (input, period) => !input.from && !input.to ? ` ("last ${input.days ?? 7} days" counts today as one of them)` : "";
+// Dates that are a calendar week or month get its name too, so "this month" or "last week" isn't given only as dates.
+const calendarName = period => {
+    if (!DAY.test(period?.from ?? "") || !DAY.test(period?.to ?? "")) return "";
+    const today = dayOf(new Date().toISOString(), period.timeZone ?? "UTC"), weekday = day => (new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7;
+    const monthEnd = day => shift(`${shift(`${day.slice(0, 8)}28`, 4).slice(0, 8)}01`, -1);
+    if (period.to === today && period.from !== period.to) return period.from === shift(today, -weekday(today)) ? " (this week so far)" : period.from === `${today.slice(0, 8)}01` ? " (this month so far)" : "";
+    if (weekday(period.from) === 0 && period.to === shift(period.from, 6) && period.to < today && shift(period.to, 7) >= today) return " (last calendar week)";
+    if (period.from.endsWith("-01") && period.to === monthEnd(period.from) && shift(period.to, 1) === `${today.slice(0, 8)}01`) return " (last calendar month)";
+    return "";
+};
+const rolling = (input, period) => !input.from && !input.to ? ` ("last ${input.days ?? 7} days" counts today as one of them)` : calendarName(period);
 // Readings the model chose itself (for example turning "last week" into dates) are invisible to WIRE, so the rule travels with every reading.
 const READING = "Required: the answer's first line states this reading. If you chose between readings of the user's words without asking (\"last week\" as the last 7 days or the previous calendar week; "
     + "\"errors\" as failed calls or interactions with a problem), that line names your choice, and one plain sentence names the other reading(s), not only as follow-up prompts. "
@@ -51,12 +61,12 @@ const WEEK_READING = "Required: `partsReading` (or, without it, `reading.interpr
     + "End with `nextBlock` as written and no sentence of your own about it.";
 const DIAGNOSIS = "Required, when explaining why something failed: what WIRE recorded (tool, when, the error word for word); what it means, starting from WIRE's kind of failure for it (its `kindTitle`) as given: never another reading of the error text that contradicts it, and anything further labelled as your reading "
     + "and only as far as the recorded error and WIRE's counts support it (never a cause WIRE didn't record, such as \"temporary\", \"an outage\" or \"your prompt\"; when the evidence doesn't say why, say so); "
-    + "later calls only as `laterInChat` states them, and recurrence only from its numbers (never \"a one-off\" by impression); what the user can do next, never left out: one concrete step for every failure or failure group, even when the cause is unknown (each part's `nextStep`); and a failure's `limit` only when it's present, as WIRE's note on the step; no section on what WIRE can't tell.";
+    + "later calls only as `laterInChat` states them, and recurrence only from its numbers (never \"a one-off\" by impression); what the user can do next, never left out: one concrete step for every failure or failure group, even when the cause is unknown (each part's `nextStep`), never hedged on an identifier WIRE didn't record (no \"the request ID, if available\"); and a failure's `limit` only when it's present, as WIRE's note on the step; no section on what WIRE can't tell.";
 const TOKENS = "Required: give token figures from `tokens` and prompt sizes from `promptSizes`, with numbers written in full (\"126,408,285 tokens\"), and shares from say.phrases. "
     + "Say once, plainly, that an interaction's tokens are its whole model usage, not tokens Work IQ itself used, with the \"tokens counted\" phrase. "
     + "Only when the user asks about input, output or cache: give tokens.inputParts (read from cache, written to cache, fresh) and say plainly that most input is the conversation re-read from cache on each model request. "
     + "With usageBy tool, say each tool's figure is the whole interactions that used it, so tools overlap and don't add up to the total. "
-    + "Name the largest interaction or prompt with its time and evidence link, even when not asked. For largest items, give each one's time, author as given (\"author not recorded\" stays that) and evidence link. "
+    + "Name the largest interaction or prompt with its time and evidence link, even when not asked. For largest items, give each one's size, time, author as given (\"author not recorded\" stays that) and evidence link. "
     + "Give the median size for each author (yours and agents') from say.phrases, and the largest prompts with their author, unless the user asked about one author. Whether bigger prompts fail more often comes from promptSizes.bySize, in its say.phrases, with its own caution: never a yes or no from medians alone, and never a cause; a caution about few interactions names how many. "
     + "Mention prices only when the user asked about cost; then the reply's first line says WIRE keeps token counts, not prices, so it can't give a cost, before any figure or chart, and the token totals follow; any prompt you offer asks for token totals, never a cost. "
     + "Copy every link exactly as the result gives it, character for character.";
@@ -64,12 +74,21 @@ const TOKENS = "Required: give token figures from `tokens` and prompt sizes from
 const TIMING = "When the answer gives call times: each one's typical and slowest-5% time as WIRE gives them, said once: the chart carries every group's times, the words name only what stands out, and no table repeats the chart unless the user asked for one. A timing answer gives times only, no success or failure rates unless the user asked. WIRE records how long calls took, not why: never explain or guess why a tool is slower than another (what it does, what it searches, how much it reads), not even labelled as your reading.";
 // Each service group carries WIRE's own description, for explaining a fallback; quoted for every group, it reads as a disclaimer.
 const GROUP_NOTES = "Each group's `description` and this result's instructions are for you: describe a group only when it's a fallback such as Unknown or the user asks what it means, and never tell the user how groups may overlap.";
-const MODEL_RESULTS = "Required: open with WIRE's attribution in one plain line (the result's `attribution`: a call counts under the model that answered its interaction, or its turn when the interaction used several; otherwise Several models). "
+// WIRE's rule for which model a call counts under (its own words when it gives them), carried in the reading line so it comes before the breakdown.
+const ATTRIBUTION = "A call counts under the model that answered its interaction, or the one that answered its turn when the interaction used several.";
+const MODEL_RESULTS = "Required: the reading line already says which model a call counts under and that this isn't why: say it once there, never again after the list. "
     + "Then each model's success rate from say.phrases, percentage first with counts, and its typical time when given; a model with few calls keeps its counts, never called reliable or unreliable. "
-    + "Keep Several models and Model not recorded as their own rows. Say this shows how calls went under each model, not why, and not answer quality.";
+    + "Keep Several models and Model not recorded as their own rows. Add once that it isn't answer quality.";
 const COMPARISON = "Required: give each side's success rate and the change in percentage points (say.phrases.change) in the bullets and the chart title. Give the counts; don't call a sample small, unstable or unreliable unless the user asks. "
     + "Say what differs between the sides, not why: WIRE doesn't measure causes, so never attribute the gap to tools, prompts, authors or anything else; "
     + "say plainly that the comparison shows the difference but not its cause. End with `nextBlock` as written.";
+// Each compared side in one ready line: how its calls went, percentage first both ways, and its call times when WIRE gives them.
+const sideLine = (name, side) => {
+    const t = side?.totals, share = n => `${Math.round(n / t.calls * 1000) / 10}% (${n} of ${t.calls})`;
+    if (!t?.calls) return `- ${name}: no Work IQ tool calls`;
+    return `- ${name}: ${share(t.succeeded ?? 0)} succeeded; ${share(t.failed ?? 0)} failed${side.durations ? `; typical ${side.durations.typical}, slowest 5% ${side.durations.slowest5Percent}` : ""}`;
+};
+const SIDES = "Required: write `groupLines` as written, one line per side (its success and failure rates, and its call times when given), ahead of the chart; the chart only supports them.";
 const MODELS = "Required: open with the limit in one line: WIRE records which model answered each interaction, but it can't compare how models did (no success rate or quality per model). "
     + "Only then give these numbers, labelled as usage (how often each model answered), not performance: no ranking words such as \"best\", \"led\" or \"did most\", "
     + "and a chart title and subtitle that say \"usage\" or \"interactions answered\".";
@@ -163,8 +182,11 @@ export function forAgent(tool, full) {
     // A group's request or recorded error already in its own part isn't sent twice. Parts are the first groups in order (none when
     // they're another period's, as with partsReading); a later group with the same text keeps it, or it would arrive with no error.
     const own = index => (guided.partsReading ? null : guided.parts?.[index]) ?? null;
+    // A group whose part is a whole line (its kind, link and step too) keeps only what identifies it and its counts.
+    const LINED = new Set(["kindTitle", "evidenceUrl", "latest", "httpStatus", "codes"]);
     const groups = Array.isArray(sent.groups) ? sent.groups.map((group, index) => Object.fromEntries(Object.entries(group)
-        .map(([key, value]) => [key, ["request", "message", "summary", "recorded"].includes(key) && own(index) && [own(index).request, own(index).recorded].includes(value) ? IN_PARTS : value]))) : sent.groups;
+        .filter(([key]) => !(own(index)?.line && LINED.has(key)))
+        .map(([key, value]) => [key, ["request", "message", "summary", "recorded"].includes(key) && own(index) && (own(index).line || [own(index).request, own(index).recorded].includes(value)) ? IN_PARTS : value]))) : sent.groups;
     // Each part reaches the agent as its one ready line: its separate fields would only invite rewording.
     const parts = Array.isArray(sent.parts) && sent.parts.every(part => part?.line) ? sent.parts.map(part => ({ line: part.line })) : sent.parts;
     return { ...sent, reply: COMPOSE_FIRST, ...(groups && { groups }), ...(parts && { parts }) };
@@ -195,7 +217,7 @@ const EVAL_ANSWER = "Required: call WIRE's tools without announcing them: no \"I
     + "Build cases from the strongest patterns (WIRE ranks all of them: strength and why) and write the result's `ranking` line as written; add nothing else about how they were chosen or what they leave out. "
     + "For a question about requests asked again, list `askedAgain` as written, every line (it is all of them), and say nothing about how WIRE stores or finds them (no \"pattern details\", \"flags\" or field names). "
     + "For requests the user asked again, a case gives only its afterward words (\"you wrote again in the same request in 2 of 3 interactions\"), not its phrase, which would read as a follow-up rate. "
-    + "Pattern ids (P1, P2…) are for tool calls and the JSON's `evidence.patternIds` only: in the prose, name a pattern by its tool and kind (its `label`), never its id. "
+    + "Pattern ids (P1, P2…) are for tool calls and the JSON's `evidence.patternIds` only: in the prose, name a pattern by its tool and kind (its `label`), never its id, and a tool by its name (workiq-ask), never by what you take it to do (\"search\"). Every case gives its pattern's share of the calls, from its phrase. "
     + "Every rate comes from WIRE's own text (`overall`, `byAuthor`, a phrase), copied character for character, never retyped: check each percentage against its count before you send. "
     + "When the result has `byAuthor` (asked with authors: true), write it as written before any case, not failure counts; build a case from each side (`agentWritten`: agent-written patterns), each saying whose prompts it came from (promptAuthors). "
     + "When a pattern's details have `criteria`, its pass criteria follow it. "
@@ -268,21 +290,25 @@ const guides = {
         const failuresOnly = outcomesExcludeSuccess(result);
         const groupLines = failuresOnly ? (groups.length > 1 && whole ? groups.map(group => `- ${group.label}: ${Math.round(group.calls / whole * 1000) / 10}% (${group.calls} of ${whole}) of the failed calls`
             + (group.allCalls ? `; ${Math.round(group.calls / group.allCalls * 1000) / 10}% (${group.calls} of ${group.allCalls}) of its calls failed` : "")).join("\n") : null)
-            : groups.length > 1 && whole ? groups.map(group => `- ${group.label}: ${group.calls ? `${Math.round((group.succeeded ?? 0) / group.calls * 1000) / 10}% (${group.succeeded ?? 0} of ${group.calls}) succeeded` : "none counted"}; `
-            + `${Math.round(group.calls / whole * 1000) / 10}% (${group.calls} of ${whole} Work IQ tool calls) of all calls`
-            + (allFailed ? `; ${Math.round((group.failed ?? 0) / allFailed * 1000) / 10}% (${group.failed ?? 0} of ${allFailed}) of the failed calls` : "")).join("\n") : null;
+            // Its share of the calls and how they went in one clause, so a line copied for "how much" keeps the success rate too.
+            : groups.length > 1 && whole ? groups.map(group => `- ${group.label}: ${Math.round(group.calls / whole * 1000) / 10}% (${group.calls} of ${whole} Work IQ tool calls) of all calls, `
+            + `${group.calls ? `of which ${Math.round((group.succeeded ?? 0) / group.calls * 1000) / 10}% (${group.succeeded ?? 0} of ${group.calls}) succeeded` : "none counted"}`
+            // A group with no failed call has no share of them to give ("0% (0 of 1) of the failed calls" reads as noise).
+            + (allFailed && group.failed ? `; ${Math.round(group.failed / allFailed * 1000) / 10}% (${group.failed} of ${allFailed}) of the failed calls` : "")).join("\n") : null;
         // The group whose calls went worst, named in words when it's below the whole: the line a reader would otherwise have to find in the chart.
         const okAll = result.visibleOnly?.totals?.succeeded ?? result.totals?.succeeded ?? 0, rate = g => g.calls ? (g.succeeded ?? 0) / g.calls : 1;
         const worst = groupLines && allFailed && !failuresOnly ? [...groups].filter(g => g.failed > 0).sort((a, b) => rate(a) - rate(b))[0] : null;
-        const standout = worst && rate(worst) < okAll / whole ? `${worst.label} went worst: ${Math.round(rate(worst) * 1000) / 10}% (${worst.succeeded ?? 0} of ${worst.calls}) succeeded, against ${Math.round(okAll / whole * 1000) / 10}% (${okAll} of ${whole} Work IQ tool calls) overall.` : null;
-        const presented = [result.groupBy === "model" ? (failuresOnly ? "Required: open with WIRE's attribution in one plain line (the result's `attribution`). Say this shows where failures fell, not why." : MODEL_RESULTS) : null, groups.some(group => group.typical) && TIMING, result.groupBy === "workload" && GROUP_NOTES,
+        // It joins the overall sentence in the ready answer, which every reply copies.
+        const standout = worst && rate(worst) < okAll / whole ? `${worst.label} went worst: ${Math.round(rate(worst) * 1000) / 10}% (${worst.succeeded ?? 0} of ${worst.calls}) succeeded.` : null;
+        const presented = [result.groupBy === "model" ? (failuresOnly ? "Required: the reading line already says which model a call counts under and that this shows where failures fell, not why: say it once there." : MODEL_RESULTS) : null, groups.some(group => group.typical) && TIMING, result.groupBy === "workload" && GROUP_NOTES,
             groupLines && (failuresOnly ? "Required: these are failed calls only, so no success rate and no caveat about it: write `groupLines` as written, each group's share of the failures once, percentage first, with how often its own calls failed when given; the chart only supports it."
-                : "Required: the text answers the breakdown itself, every group the chart shows: write the ready answer's lines as written, each group's success rate first, then its share; the chart only supports it."),
+                : "Required: the text answers the breakdown itself, every group the chart shows: write the ready answer's lines as written, each group's share and its success rate in the same line; the chart only supports it."),
             why && "Required: calls failed in this result, so the answer says why, even if the user didn't ask: `failureLines` as written, under a short heading after the highlights, each failure group with WIRE's kind of failure, its recorded error word for word, its next step and link, and what was asked (who wrote it, the model and the chat). Never a count of failed calls without them."].filter(Boolean);
         return {
             ...(presented.length && { present: presented.join(" ") }),
             ...(why && { failureLines: why }), ...(groupLines && { groupLines }), ...(standout && { standout }),
-            reading: { interpretation: `${outcomesExcludeSuccess(result) ? "Failed " : ""}${result.countUnit ?? "Work IQ tool calls"}${result.groupBy === "model" ? " by the response model that answered them" : ""}, ${range(period)}, ${timeZoneName(period.timeZone)}${result.asked ? "" : rolling(input, period)}.${instead(result) || (outcomesExcludeSuccess(result) ? "" : " A completed call isn't necessarily a correct answer.")}`,
+            reading: { interpretation: `${outcomesExcludeSuccess(result) ? "Failed " : ""}${result.countUnit ?? "Work IQ tool calls"}${result.groupBy === "model" ? " by the response model that answered them" : ""}, ${range(period)}, ${timeZoneName(period.timeZone)}${result.asked ? "" : rolling(input, period)}.${instead(result) || (outcomesExcludeSuccess(result) ? "" : " A completed call isn't necessarily a correct answer.")}`
+                    + (result.groupBy === "model" ? ` ${typeof result.attribution === "string" && result.attribution.trim() ? result.attribution.trim() : ATTRIBUTION} This shows ${failuresOnly ? "where failures fell" : "how calls went under each model"}, not why.` : ""),
                 alternatives: [calendarWeek(input, period, week => `Which Work IQ tools did I use most ${when(week.from, week.to)}?`)].filter(Boolean) },
             suggestions: take([
                 failing && (result.groupBy ?? "tool") === "tool" && `What failed in ${failing.label} ${when(period.from, period.to)}?`,
@@ -345,9 +371,16 @@ const guides = {
     wire_compare_periods(input, result) {
         const { baseline, later } = result;
         const lengths = [span(baseline), span(later)];
+        // Two rolling weeks ending today ("this week against last week") can also be read as calendar weeks: named as the other reading.
+        const today = DAY.test(later?.to ?? "") ? dayOf(new Date().toISOString(), result.timeZone ?? "UTC") : null;
+        const monday = today && shift(today, -((new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7));
+        const weeks = lengths[0] === 7 && lengths[1] === 7 && later.to === today && later.from !== monday && monday !== today
+            ? { reading: `the calendar weeks ${range({ from: shift(monday, -7), to: shift(monday, -1) })} and ${range({ from: monday, to: today })} (this week so far)`,
+                prompt: `Compare my Work IQ reliability from ${label(shift(monday, -7))} to ${label(shift(monday, -1))} with ${label(monday)} to ${label(today)}.` } : null;
         return {
-            present: COMPARISON,
-            reading: { interpretation: `${range(baseline)} against ${range(later)}, ${timeZoneName(result.timeZone)}. Rate changes are in percentage points.${lengths[0] !== lengths[1] ? ` The periods differ in length (${lengths[0]} and ${lengths[1]} days), so compare rates, not counts.` : ""}`, alternatives: [] },
+            present: `${COMPARISON} ${SIDES}`,
+            groupLines: [sideLine(range(baseline), baseline), sideLine(range(later), later)].join("\n"),
+            reading: { interpretation: `${range(baseline)} against ${range(later)}, ${timeZoneName(result.timeZone)}. Rate changes are in percentage points.${lengths[0] !== lengths[1] ? ` The periods differ in length (${lengths[0]} and ${lengths[1]} days), so compare rates, not counts.` : ""}`, alternatives: weeks ? [weeks] : [] },
             suggestions: take([
                 later?.totals?.failed > 0 && `What failed in Work IQ ${when(later.from, later.to)}?`,
                 `How did my Work IQ activity change day by day ${when(baseline.from, later.to)}?`,
@@ -361,7 +394,8 @@ const guides = {
         const worse = (b.totals?.successPercent ?? 100) < (a.totals?.successPercent ?? 100) ? b : a;
         const tool = worse.filters?.tools?.[0];
         return {
-            present: COMPARISON,
+            present: `${COMPARISON} ${SIDES}`,
+            groupLines: [sideLine(name(a, "side A"), a), sideLine(name(b, "side B"), b)].join("\n"),
             reading: { interpretation: `${name(a, "side A")} (${range(a.period)}) against ${name(b, "side B")} (${range(b.period)}), counted in Work IQ tool calls, ${timeZoneName(a.period.timeZone)}. Rate differences are in percentage points.`,
                 alternatives: [] },
             suggestions: take([
@@ -845,7 +879,8 @@ function failureAnswer(result, reading, suggestions) {
     const noted = (phrase, limit) => [notKeptNote(phrase), limit].filter(Boolean).join(" ") || null;
     // One request's failures take WIRE's summary of the call and its Work IQ request ID from the call they came from.
     const callOf = entry => (result.calls ?? []).find(call => call?.failure && entry.toolCallIds?.includes(call.toolCallId))?.failure ?? null;
-    const failures = (result.groups ?? []).slice(0, 3).map(group => ({ head: `${group.tool}${group.operation ? ` ${group.operation}` : ""}${group.when ? `, ${group.when}` : ""}${group.count > 1 ? ` (${group.count} calls)` : ""}`,
+    // Every failure group in full, each with what was asked when WIRE gave it: the largest first, then the rest in order.
+    const failures = (result.groups ?? []).map(group => ({ head: `${group.tool}${group.operation ? ` ${group.operation}` : ""}${group.when ? `, ${group.when}` : ""}${group.count > 1 ? ` (${group.count} calls)` : ""}`,
         recorded: group.message ?? group.summary ?? group.recorded ?? null, kindTitle: group.kindTitle ?? null, meaning: noted(!group.message && group.noMessage, group.limit), kind: group.kind ?? null, requestId: group.requestId ?? null, link: group.evidenceUrl ?? null,
         request: group.request ?? result.interactions?.find(entry => group.evidenceUrl && entry.evidenceUrl === group.evidenceUrl)?.request ?? (group.models?.length ? `model ${group.models.join(", ")}` : null) }))
         .concat((result.failureFacts?.failures ?? []).slice(0, 4).map((entry, index) => {
@@ -861,7 +896,7 @@ function failureAnswer(result, reading, suggestions) {
     if (!failures.length) return null;
     // Groups past the first three (and WIRE's smaller otherGroups) are listed one line each, then one link to all of them in WIRE:
     // never a count of groups "not shown", which reads as missing once the short list has named them.
-    const rest = [...(result.groups ?? []).slice(3).map(recordedOf), ...(result.otherGroups ?? [])];
+    const rest = result.otherGroups ?? [];
     const more = rest.length;
     const brief = group => `- ${group.tool}${group.operation ? ` ${group.operation}` : ""}${group.when ? `, ${group.when}` : ""}${group.count > 1 ? ` (${group.count} calls)` : ""}${group.models?.length ? `, model ${group.models.join(", ")}` : ""}`
         + `${group.recorded ?? group.message ?? group.summary ? `: "${group.recorded ?? group.message ?? group.summary}"` : ""}${group.evidenceUrl ? ` [Open in WIRE](${group.evidenceUrl})` : ""}`;
@@ -939,7 +974,7 @@ export function guide(tool, input, result) {
     // A breakdown's own lines (each group's share and success rate, the worst group, why calls failed) are the answer itself: they lead the
     // ready text to post, ahead of the chart, so a model that posts the ready text as written can't leave them in the data behind it.
     const lined = !failed && !extra.answerBlock && (extra.groupLines || extra.seriesLines || extra.failureLines) ? {
-        block: [extra.reading?.interpretation, say?.phrases?.overall && `Overall, ${say.phrases.overall}.`, extra.standout, extra.groupLines ?? extra.seriesLines, extra.failureLines && `**Why calls failed:**\n${extra.failureLines}`].filter(Boolean).join("\n\n"),
+        block: [extra.reading?.interpretation, tool === "wire_query" && say?.phrases?.overall ? `Overall, ${say.phrases.overall}${extra.standout ? `; ${extra.standout}` : "."}` : extra.standout, extra.groupLines ?? extra.seriesLines, extra.failureLines && `**Why calls failed:**\n${extra.failureLines}`].filter(Boolean).join("\n\n"),
         must: [...String(extra.groupLines ?? extra.seriesLines ?? "").matchAll(/\d+(?:\.\d+)?% \(\d+ of \d+\) succeeded|\d+(?:\.\d+)?% \(\d+ of \d+ [^)]*\) failed/g)].map(match => match[0]).slice(0, 8) } : null;
     const handsOver = Boolean(chartBlock || extra.listBlock || extra.answerBlock || failed?.answerBlock || lined);
     return { ...(handsOver && { reply: REPLY_FIRST }), responseType, ...result, ...(groups && { groups }), ...(extra.reading && { reading: { ...extra.reading, rule: week || result.asked ? WEEK_READING : READING } }), ...(suggestions.length && { suggestions }), ...(next && { nextBlock: next }), ...(extra.present && { present: extra.present }), ...(extra.failureLines && { failureLines: extra.failureLines }), ...(extra.seriesLines && { seriesLines: extra.seriesLines }), ...(extra.groupLines && { groupLines: extra.groupLines }), ...(extra.standout && { standout: extra.standout }), ...(extra.listBlock && { listBlock: extra.listBlock, listMark: extra.listMark }),
@@ -948,7 +983,7 @@ export function guide(tool, input, result) {
         ...(extra.coverageLine && { coverageLine: extra.coverageLine, coverage: extra.coverage }), ...(extra.verdict && { verdict: extra.verdict }),
         ...(failed && { answerBlock: failed.answerBlock, parts: failed.parts, ...(failed.more && { more: failed.more }), mustContain: failed.mustContain, ...(week && { partsReading: weekLead }),
             answer: (week ? "Required when explaining failures: write the reply yourself, opening with `partsReading` as written: it is the whole reading line (how you read the period, what it had, and that the parts are the other reading, the last 7 days), so the reading isn't stated again. "
-                : "Required when explaining failures: write the reply yourself, opening with the reading line. ") + "Then each entry in `parts`, in order, as its `line` written whole, one per failure, never merged or shortened: it already holds the error, what was asked, who wrote it, the model, the chat, the step and link (WIRE's kind of failure in it is never contradicted). With `more`, every other group (`groups` past three, then `otherGroups`) in a line: tool, when, recorded error word for word, link; then `more`'s link to all of them. Never say groups are left out or only in WIRE. "
+                : "Required when explaining failures: write the reply yourself, opening with the reading line. ") + "Then each entry in `parts`, in order, as its `line` written whole, one per failure, never merged or shortened: it already holds the error, what was asked, who wrote it, the model, the chat, the step and link (WIRE's kind of failure in it is never contradicted). With `more`, every one of `otherGroups` in a line: tool, when, recorded error word for word, link; then `more`'s link to all of them. Never say groups are left out or only in WIRE. "
                 + "Then `nextBlock` as written. Add no cause of your own: the recorded error is all WIRE knows about why." }),
         // An eval-case answer, which the completion check also holds to its JSON and a save offer.
         ...(tool === "wire_eval_patterns" && responseType === "value" && !result.details && result.overall && { evalAnswer: true }) };

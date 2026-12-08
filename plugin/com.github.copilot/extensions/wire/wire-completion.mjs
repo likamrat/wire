@@ -265,7 +265,10 @@ export function createCompletionGuard() {
             // A chart the WIRE agent drew when Copilot handed it the question stayed in its message to Copilot, so it reaches the user
             // the same way, unless the reply drew a chart of its own.
             const blocks = noChart ? [asked.block, asked.share] : drawn ? [] : handed;
-            const chart = blocks.map(block => block && findingOf(block)).filter(text => text && !summary.includes(text)).join("\n\n") || null;
+            // Next to the whole answer carried above it, the chart's finding keeps only its title and rows that answer doesn't already give.
+            const carried = needs.length && brief && whole ? whole : "";
+            const chart = blocks.map(block => block && findingOf(block)).filter(text => text && !summary.includes(text))
+                .map(text => text.split("\n").filter(line => !(carried && line.startsWith("- ") && carried.includes(line.slice(2)))).join("\n")).join("\n\n") || null;
             // Only an answer that never reached the reply is carried; a reply that gave it adds nothing new in the summary.
             // A rate the reply retyped wrong (its percentage doesn't match its count) gets WIRE's own sentence, stated as fact.
             const retyped = [...new Set([...replies.matchAll(RATE)].filter(match => !rateOk(match)).map(match => `${match[2]} of ${match[3]}`)

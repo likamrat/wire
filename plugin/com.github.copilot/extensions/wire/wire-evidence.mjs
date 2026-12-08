@@ -515,13 +515,12 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         const snapshot = { data, context: session.context, origin: session.origin };
         const failed = calls(snapshot).filter(call => call.outcome === "failure" && !hidden.has(call.interactionId)).sort(newestFirst);
         if (!failed.length) return {};
-        const { groups, otherGroups } = kindsOf(groupFailures(failed, session.context.timeZone), data, session.origin, 3);
-        // A usage answer names why its failures happened, briefly: the largest groups in full, each with what was asked (who wrote it,
-        // the model and the chat), a few more in a line each, then WIRE's list of them all.
+        const { groups } = kindsOf(groupFailures(failed, session.context.timeZone), data, session.origin, 7);
+        // A usage answer names why its failures happened: the largest groups (up to seven), each in full with what was asked (who
+        // wrote it, the model and the chat), then WIRE's list of them all.
         const asked = group => { const latest = failed.find(call => call.tool === group.tool && call.operation === group.operation && call.startedAt === group.latest);
             return latest && requestFor(snapshot, latest); };
         return { failures: { groups: groups.map(({ latest, ...group }) => ({ ...group, ...(asked({ ...group, latest }) && { request: asked({ ...group, latest }) }) })),
-            ...(otherGroups && { otherGroups: otherGroups.slice(0, 4) }),
             wireUrl: `${session.origin}${views.analyze({ ...filters, outcomes: ["failure"] })}` } };
     }
     function refuseHidden(data, id) {
@@ -788,9 +787,16 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             // With details, fewer groups in full (as few as one on a busy period) so at least one call's details fit.
             const groups = groupFailures(failed, context.timeZone);
             // With details (a report), every group's error and link come before per-call details, which take what's left.
-            const briefRoom = details ? 1250 : 950;
+            // A report names every group's recorded error, so its brief groups get more room, given back only on a very busy period.
+            let briefRoom = details ? 3000 : 950;
+            const tight = value => RESULT_BUDGET - GUIDANCE_ROOM - 2 * JSON.stringify(value).length < 2048;
+            // Groups in brief reach the agent once (no ready line repeats them), so they count once against the room for details.
+            const roomOf = value => RESULT_BUDGET - GUIDANCE_ROOM - 2 * JSON.stringify(value.groups).length - JSON.stringify(value.otherGroups ?? []).length;
+            // Room is left for at least one call's details and the result's other fields (its chats, unread chats and links).
+            const briefTight = value => roomOf(value) < 3072;
             let grouped = kindsOf(groups, snapshot.data, snapshot.origin, details ? 5 : 7, briefRoom);
-            for (let full = 4; details && full >= 1 && RESULT_BUDGET - GUIDANCE_ROOM - 2 * JSON.stringify(grouped).length < 2048; full--) grouped = kindsOf(groups, snapshot.data, snapshot.origin, full, briefRoom);
+            for (let full = 4; details && full >= 1 && tight(grouped); full--) grouped = kindsOf(groups, snapshot.data, snapshot.origin, full, briefRoom);
+            while (details && briefRoom > 1250 && briefTight(grouped)) grouped = kindsOf(groups, snapshot.data, snapshot.origin, 1, briefRoom -= 250);
             // Without details, the result also carries a ready answer (up to about 3.5 KB with its lead): fewer groups in full when they'd crowd it out.
             for (let full = 6; !details && full >= 3 && JSON.stringify(grouped).length > RESULT_BUDGET - GUIDANCE_ROOM - ANSWER_ROOM; full--) grouped = kindsOf(groups, snapshot.data, snapshot.origin, full, briefRoom);
             // Every group an answer names says what was asked: always the first three (without details, where they always fit),
