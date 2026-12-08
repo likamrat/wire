@@ -999,6 +999,7 @@ test("the completion check never refuses: a one-line or chartless reply's summar
     assert.match(HANDED_TURN, /any share in it percentage first, then the count in parentheses/);
     // After the answer, the finish turn is task_complete alone: no message correcting, repeating or adding to the reply.
     assert.match(POST_FIRST, /call task_complete on the next turn, with no other message \(no correction or repeat of the answer\)/);
+    assert.match(POST_FIRST, /^If you need another lookup first, make it with no text at all in that response \(no note on what you'll read next, no ids\)\. Otherwise/, "no progress note beside a further lookup");
     assert.match(readFileSync(new URL("../../plugin/com.github.copilot/agents/wire.agent.md", import.meta.url), "utf8"), /After the answer, send no further message \(no correction, repeat or addition\)/);
     // A rate retyped wrong in the reply: the summary states WIRE's own sentence as fact, and drops any comment on the reply's mistake.
     const retyped = createCompletionGuard();
