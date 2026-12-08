@@ -382,17 +382,21 @@ test("sidebar and content glide together through intermediate widths, reverse wi
 
 test("collapsing and expanding while scrolled keeps the section being read in place as wider charts above grow", { timeout: 45000 }, async t => {
     const { page } = await setup(t, { reducedMotion: "no-preference" });
-    // Scroll a section below the charts to the top of the reading area, as someone reading it would.
+    // Interactions opens Analyze, so the charts follow the list. Read the first section below Tool call results, whose
+    // card grows with the workspace width; a shorter window lets that section reach the top of the reading area.
+    await page.setViewportSize({ width: 1440, height: 600 }); await frames(page);
     const reading = await page.evaluate(() => {
         const header = document.querySelector(".app-header").getBoundingClientRect().bottom;
-        const chart = document.querySelector(".chart-panel").getBoundingClientRect();
-        const heading = [...document.querySelectorAll("#workspace h2")].find(node => node.checkVisibility() && node.getBoundingClientRect().top > chart.bottom);
+        const chart = document.querySelector(".analyze-outcome-summary").getBoundingClientRect();
+        const heading = [...document.querySelectorAll("#workspace :is(h2, h3)")].find(node => node.checkVisibility() && node.getBoundingClientRect().top > chart.bottom);
         heading.dataset.readingProbe = "";
         window.scrollBy(0, heading.getBoundingClientRect().top - header - 24);
         return heading.textContent.trim();
     });
     assert.ok(reading, "A section below the charts");
     await frames(page);
+    assert.ok(Math.abs(await page.locator("[data-reading-probe]").evaluate(node => node.getBoundingClientRect().top
+        - document.querySelector(".app-header").getBoundingClientRect().bottom) - 24) < 1, "The section reaches the reading position");
     const heading = page.locator("[data-reading-probe]");
     for (const collapsed of [true, false]) {
         const before = await page.evaluate(() => {

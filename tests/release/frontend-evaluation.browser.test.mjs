@@ -240,6 +240,16 @@ test("Analyze chart, controls and grouped interactions share the available works
                 listHeading: edges(el("#activityListContext")), list: edges(list),
                 rows: rows.map(edges), chartSurface: surface(chart), listSurface: surface(list),
                 borders: rows.map(row => [getComputedStyle(row).borderTopWidth, getComputedStyle(row).borderBottomWidth].map(parseFloat)),
+                // Rows sit under their day's heading: what each row's top divider separates it from.
+                above: (() => {
+                    const flow = [...list.querySelectorAll(".activity-card, .activity-day-heading")];
+                    return rows.map(row => { const before = flow[flow.indexOf(row) - 1];
+                        return before ? parseFloat(getComputedStyle(before).borderBottomWidth) : null; });
+                })(),
+                listEdge: (() => {
+                    const flow = [...list.querySelectorAll(".activity-card, .activity-day-heading")];
+                    return [parseFloat(getComputedStyle(flow[0]).borderTopWidth), parseFloat(getComputedStyle(flow.at(-1)).borderBottomWidth)];
+                })(),
                 rowShadows: rows.map(row => getComputedStyle(row).boxShadow),
                 contents: [...rows[0].querySelectorAll(".card-glance-when,.card-glance-prompt,.card-glance-outcome,.card-glance-tail,.card-glance-open")].map(edges),
                 overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
@@ -255,8 +265,9 @@ test("Analyze chart, controls and grouped interactions share the available works
         check(value.rows.every(row => row.every((x, i) => Math.abs(x - value.frame[i]) <= 1)), "row edges");
         check(value.chartSurface[0]===value.listSurface[0] && value.chartSurface[1]===value.listSurface[1]
             && value.chartSurface[4]===value.listSurface[4], "chart and list share corner, edge width and elevation");
-        check(value.borders[0][0] === 0 && value.borders.at(-1)[1] === 0
-            && value.borders.slice(1).every(([top], i) => value.borders[i][1] + top === 1), "only inter-row dividers");
+        // Nothing doubles the list's own edge, and each row is parted from the heading or row above it by exactly one line.
+        check(value.listEdge.every(width => width === 0) && value.borders.at(-1)[1] === 0
+            && value.borders.every(([top], i) => (value.above[i] ?? 0) + top === (value.above[i] === null ? 0 : 1)), "only inter-row dividers");
         check(value.rowShadows.every(x => x === "none") && value.overflow <= 0, "flat rows, no page overflow");
         check(value.contents.every(([left, right]) => left >= value.list[0] && right <= value.list[1] && right > left),
             "time, prompt, outcome and actions fit within the row");

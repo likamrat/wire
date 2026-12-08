@@ -46,6 +46,8 @@ async function setup(t, frontend, sparse = false) {
 async function measure(page, entries, prefix, readings) {
     await ready(page);
     await page.mouse.move(0, 0);
+    // Go to top or bottom floats over the scrolled edge with its fade; it isn't part of any widget's paint.
+    const floating = await page.addStyleTag({ content: ".scroll-jump {visibility:hidden !important}" });
     for (const [key, selector] of entries) {
         const card = page.locator(selector).first();
         await expect(card).toBeVisible();
@@ -53,6 +55,7 @@ async function measure(page, entries, prefix, readings) {
         if (proof) await mkdir(proof, { recursive: true });
         readings.push({ name, ...await paintedWidgetInsets(card, proof && path.join(proof, `${name}.png`)) });
     }
+    await floating.evaluate(node => node.remove());
     if (proof) await writeFile(path.join(proof, `${prefix}.json`), JSON.stringify(readings, null, 2));
 }
 function balanced(readings) {
