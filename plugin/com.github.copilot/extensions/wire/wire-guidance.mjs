@@ -38,6 +38,11 @@ function calendarWeek(input, period, ask) {
     const sunday = shift(period.to, -(weekday === 0 ? 7 : weekday)), monday = shift(sunday, -6);
     return { reading: `the previous calendar week ${range({ from: monday, to: sunday })}`, prompt: ask({ from: monday, to: sunday }) };
 }
+// Calls by result per bucket, as each bucket's calls and successes (buckets with no calls left out): the success rate over time.
+const bucketRates = result => result.splitBy !== "outcome" || !result.series?.length ? [] : (result.buckets ?? []).map(bucket => {
+    const points = result.series.flatMap(series => series.points.filter(point => point.bucket === bucket.from));
+    return { label: bucket.label, calls: points.reduce((s, p) => s + (p.calls ?? 0), 0), succeeded: points.reduce((s, p) => s + (p.succeeded ?? 0), 0) };
+}).filter(day => day.calls);
 // How many series the chart shows, as it shows them: "9 named, no Other" never reads as "the busiest eight plus Other".
 const seriesCount = result => { const named = (result.series ?? []).filter(s => s.label !== "Other").length, other = (result.series ?? []).some(s => s.label === "Other");
     return `${named} named${other ? " plus Other for the rest" : ""}`; };
@@ -334,12 +339,16 @@ const guides = {
             const failed = failing?.points.reduce((s, p) => s + p.failed, 0) ?? 0;
             // One line per series the chart shows, from the same phrases, so the text never names only the largest.
             const total = list => list.reduce((s, p) => s + (p.failed ?? 0), 0), calls = list => list.reduce((s, p) => s + (p.calls ?? 0), 0);
-            const seriesLines = result.splitBy === "outcome" ? null : result.series.map(series => {
+            // A success rate over time names its lowest buckets in words, percentage first: the dips a reader would otherwise read off the line.
+            const rated = bucketRates(result), low = [...rated].sort((a, b) => a.succeeded / a.calls - b.succeeded / b.calls || b.calls - a.calls).slice(0, 3)
+                .filter(day => day.succeeded < day.calls);
+            const lowest = rated.length > 1 && low.length ? `- Lowest ${result.bucket}s: ${low.map(day => `${day.label}: ${Math.round(day.succeeded / day.calls * 1000) / 10}% (${day.succeeded} of ${day.calls}) succeeded`).join("; ")}` : null;
+            const seriesLines = result.splitBy === "outcome" ? lowest : result.series.map(series => {
                 const n = total(series.points), of = series.calls ?? calls(series.points);
                 return `- ${series.label}: ${of ? `${Math.round(n / of * 1000) / 10}% (${n} of ${of} Work IQ tool call${of === 1 ? "" : "s"}) failed` : "no Work IQ tool calls"}`;
             }).join("\n");
             return {
-                ...(seriesLines && { seriesLines, present: "Required: the text covers every series the chart shows, not only the largest: write `seriesLines` as written (each one's failure rate, percentage first), then any week worth naming." }),
+                ...(seriesLines && { seriesLines, present: result.splitBy === "outcome" ? "Required: write `seriesLines` as written, the lowest periods with their counts, percentage first, beside the chart." : "Required: the text covers every series the chart shows, not only the largest: write `seriesLines` as written (each one's failure rate, percentage first), then any week worth naming." }),
                 reading: { interpretation: `Work IQ tool calls by ${result.splitBy}, per ${result.bucket}${result.bucket === "week" ? " (weeks start Monday)" : ""}, ${range(period)}, ${timeZoneName(period.timeZone)}: one series per ${result.splitBy}, ${seriesCount(result)}.`,
                     alternatives: [calendarWeek({ ...input, days: input.days ?? 30 }, period, range => `Show my Work IQ failures by ${result.splitBy} per ${result.bucket} ${when(range.from, range.to)}.`),
                         ...(period.from === period.to ? [] : [result.bucket === "day" ? "week" : "day"]).map(other => ({ reading: `per ${other}`, prompt: `Show my Work IQ calls by ${result.splitBy} per ${other} ${when(period.from, period.to)}.` }))].filter(Boolean) },
@@ -791,10 +800,7 @@ const chartBlocks = {
     // no rate, so it's left out rather than drawn as 0; a bucket still running keeps its "(so far)" label.
     wire_trends(input, result) {
         if (result.splitBy !== "outcome" || !result.series?.length || !result.buckets?.length) return null;
-        const days = result.buckets.map(bucket => {
-            const points = result.series.flatMap(series => series.points.filter(point => point.bucket === bucket.from));
-            return { label: bucket.label, calls: points.reduce((s, p) => s + (p.calls ?? 0), 0), succeeded: points.reduce((s, p) => s + (p.succeeded ?? 0), 0) };
-        }).filter(day => day.calls);
+        const days = bucketRates(result);
         if (days.length < 2) return null;
         const calls = days.reduce((s, d) => s + d.calls, 0), succeeded = days.reduce((s, d) => s + d.succeeded, 0);
         const lowest = [...days].sort((a, b) => a.succeeded / a.calls - b.succeeded / b.calls)[0];
