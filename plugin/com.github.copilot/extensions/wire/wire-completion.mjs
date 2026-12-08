@@ -89,23 +89,6 @@ const filled = asked => {
     return block ? block.split("\n").map(line => !line.includes("<") ? line : line.match(LINK) ? `- ${line.match(LINK).join(" · ")}` : null)
         .filter(line => line !== null).join("\n") : "";
 };
-// The lines of that answer that carry a missing part, each under its bold heading; a part no line carries stands alone.
-const carrying = (text, needs) => {
-    const out = [], placed = new Set();
-    let head = null;
-    for (const line of text.split("\n")) {
-        if (/^\*\*[^*]+\*\*$/.test(line.trim())) { head = line; continue; }
-        const parts = needs.filter(part => line.includes(part));
-        if (!parts.length) continue;
-        if (head) { out.push("", head); head = null; }
-        out.push(line);
-        parts.forEach(part => placed.add(part));
-    }
-    // A link no line carries still opens the evidence; a text fragment without its line would only be a stray quote, so it's left out.
-    for (const part of needs.filter(part => !placed.has(part) && /^https?:/.test(part))) out.push(`- [Open in WIRE](${part})`);
-    return out.join("\n").trim();
-};
-
 // Copilot handed the question to the WIRE agent: hidden context for Copilot's own reply, never shown to the user.
 export const HANDED_BACK = "The WIRE agent's answer above is already shown to the user. Don't restate it or add your own counts, causes or next steps; "
     + "reply only with what it leaves out, speaking to the user as \"you\", and with any rate percentage first, then the count in parentheses.";
@@ -190,8 +173,9 @@ export function createCompletionGuard() {
                 hint = { title: title(result?.chartBlock) ?? hint.title, reading: result?.reading?.interpretation ?? hint.reading };
                 // Only a chart the result requires is enforced; an optional one (collection status, one failed request) never is.
                 const required = result?.chartRequired ?? Boolean(result?.chart && /^Required/.test(result.chart));
-                // The first result with parts to keep answers the question; a later side lookup (collection status, say) adds none.
-                if (result?.mustContain?.length && !asked?.answer) (asked ??= { chart: false, suggestions: result.suggestions ?? [], reading: result.reading?.interpretation ?? null }).answer = { block: result.answerBlock ?? null, must: result.mustContain };
+                // The newest lookup with parts to keep is the one the reply answers from (a narrower one replaces a broad list); a later
+                // side lookup (collection status, say) adds none.
+                if (result?.mustContain?.length && (!asked?.answer || !SIDE.has(toolName))) (asked ??= { chart: false, suggestions: result.suggestions ?? [], reading: result.reading?.interpretation ?? null }).answer = { block: result.answerBlock ?? null, must: result.mustContain };
                 if (required || result?.listBlock) {
                     asked = { ...(asked?.answer && { answer: asked.answer }), chart: required, block: result.chartBlock ?? null, share: result.shareBlock ?? null,
                         list: result.listBlock ?? null, listMark: result.listMark ?? null, reading: result.reading?.interpretation ?? null, suggestions: result.suggestions ?? [] };
@@ -254,7 +238,8 @@ export function createCompletionGuard() {
             // the same way, unless the reply drew a chart of its own.
             const blocks = noChart ? [asked.block, asked.share] : drawn ? [] : handed;
             const chart = blocks.map(block => block && findingOf(block)).filter(text => text && !summary.includes(text)).join("\n\n") || null;
-            const extra = [needs.length && (brief ? whole : carrying(whole, needs)), chart,
+            // Only an answer that never reached the reply is carried; a reply that gave it adds nothing new in the summary.
+            const extra = [needs.length && brief && whole, chart,
                 fixes.length && fixes.map(url => `- Evidence link: [Open in WIRE](${url})`).join("\n"), ...evalParts].filter(Boolean);
             // A summary that narrates the agent's own work ("; I verified four requests") keeps only its finding.
             const told = summary.replace(/;\s+(?:I|I've|I'm|we)\b[^.;!?\n]*/gi, "").split("\n")

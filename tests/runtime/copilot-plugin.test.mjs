@@ -918,11 +918,18 @@ test("the completion check never refuses: a one-line or chartless reply's summar
     assert.deepEqual(after("run_program", { content: "references" }), { additionalContext: POST_FIRST }, "it follows the last tool until a reply is posted");
     guard.assistantMessage("Work IQ success fell 28.7 points this week, to 70%.");
     assert.equal(after("wire_reference", { name: "x", text: "y" }), undefined, "a posted reply ends it");
-    // A long failure list has no answer block to place a missing part under: its link is added, never a bare quoted fragment.
+    // The summary adds nothing the reply didn't give: a reply that answered keeps its summary as written, even when it left a part out.
     guard.userMessage({ content: "Where do most failures come from?" });
     guard.toolResult(JSON.stringify({ responseType: "value", mustContain: ["Can you dig up the Teams links for", "http://127.0.0.1:4000/request?record=a"] }), "wire_find_failures");
-    assert.equal(complete("workiq-fetch accounted for 40.9% (9 of 22) of failures.")?.modifiedArgs?.summary,
-        "workiq-fetch accounted for 40.9% (9 of 22) of failures.\n\n- [Open in WIRE](http://127.0.0.1:4000/request?record=a)");
+    assert.equal(complete("workiq-fetch accounted for 40.9% (9 of 22) of failures."), undefined);
+    // A narrower lookup after a broad list is the answer the reply gives: the broad list's other failures never join the summary.
+    guard.userMessage({ content: "What was the request ID for my failed ask call on Nov 9?" });
+    guard.toolResult(JSON.stringify({ responseType: "value", answerBlock: "Reading\n\n**workiq-ask, Nov 9 (2 calls)**\n- Recorded: \"MCP error 1004: Work IQ took too long to respond\"\n- What you can do: Retry later. [Open in WIRE](http://127.0.0.1:4000/request?record=t)",
+        mustContain: ["MCP error 1004: Work IQ took too long", "http://127.0.0.1:4000/request?record=t"] }), "wire_find_failures");
+    guard.toolResult(JSON.stringify({ responseType: "value", answerBlock: "Reading\n\n**workiq-ask**\n- Recorded: \"Tenant source policy could not be loaded.\"\n- What you can do: Contact support. [Open in WIRE](http://127.0.0.1:4000/request?record=p)",
+        mustContain: ["Tenant source policy could not be loaded.", "http://127.0.0.1:4000/request?record=p"] }), "wire_get_interaction");
+    guard.assistantMessage("WIRE didn't record a request ID. Recorded: \"Tenant source policy could not be loaded.\" [Open in WIRE](http://127.0.0.1:4000/request?record=p)");
+    assert.equal(complete("WIRE didn't record a request ID for the Nov 9 workiq-ask failure."), undefined);
     // A share result's skipped charts become their findings as text: the bars' title and the donut's.
     const share = guide("wire_query", {}, { period: { from: "2026-12-01", to: "2026-12-06", timeZone: "America/Los_Angeles" }, groupBy: "tool", totals: { calls: 20 },
         groups: [{ label: "workiq-retrieve", calls: 13, succeeded: 11, failed: 2 }, { label: "workiq-fetch", calls: 4, succeeded: 1, failed: 3 },
@@ -1006,9 +1013,8 @@ test("the completion check never refuses: a one-line or chartless reply's summar
     partial.userMessage({ content: "Why did my request fail on Dec 3?" });
     partial.toolResult(JSON.stringify(asked), "wire_find_failures");
     partial.assistantMessage("Failed Work IQ tool calls on Dec 3. The workiq-retrieve call recorded: \"The retrieval request could not be completed.\" Retry the request; if it fails again, report it with the card's link.");
-    const added = partial.preToolUse({ toolName: "task_complete", toolArgs: { summary: "One call failed on Dec 3." } })?.modifiedArgs?.summary ?? "";
-    assert.match(added, /record=x/, "the missing link is added");
-    assert.doesNotMatch(added, /^- Request:/m, "no bare request line");
+    // A reply that gave the answer keeps its summary: nothing appears only in the summary, even a part the reply left out.
+    assert.equal(partial.preToolUse({ toolName: "task_complete", toolArgs: { summary: "One call failed on Dec 3." } }), undefined, "the summary adds nothing new");
     assert.doesNotMatch(single.answerBlock, /WIRE's note|error of its own/, "no reading of why a failure happened, only what WIRE recorded");
     const withId = guide("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, { period: { from: "2026-12-03", to: "2026-12-03", timeZone: "UTC" }, totals: { calls: 1, succeeded: 0, failed: 1 },
         groups: [{ tool: "workiq-retrieve", kind: "service", requestId: "req-123", message: "Internal error.", count: 1, evidenceUrl: "http://127.0.0.1:4000/request?record=y" }] });
@@ -1033,12 +1039,11 @@ test("the completion check never refuses: a one-line or chartless reply's summar
     assert.equal(terse?.permissionDecision, undefined, "no refusal for a one-line reply");
     assert.equal(terse?.modifiedArgs?.summary, `One workiq-retrieve call failed on Dec 3 with a service error; retry it, then report it with its card.\n\n${single.answerBlock}`,
         "the summary carries the whole filled answer; an optional chart, which never draws there, stays out");
-    // A fuller reply that left out only the recorded message gets just that part, under the failure's heading.
+    // A fuller reply that left out only the recorded message keeps its summary as written: the summary adds nothing the reply didn't give.
     guard.userMessage();
     guard.toolResult(JSON.stringify(single));
     guard.assistantMessage(`${single.answerBlock.split("\n").filter(line => !line.startsWith("- Recorded")).join("\n")}\n\nThe service returned an internal error on this call.`);
-    assert.equal(complete("One workiq-retrieve call failed on Dec 3 with a service error.")?.modifiedArgs?.summary,
-        "One workiq-retrieve call failed on Dec 3 with a service error.\n\n**workiq-retrieve, Dec 3**\n- Recorded: \"The retrieval request could not be completed. Contact support if the problem persists.\"");
+    assert.equal(complete("One workiq-retrieve call failed on Dec 3 with a service error."), undefined);
     guard.assistantMessage(single.answerBlock.replace(/<[^>]+>/g, "filled"));
     assert.equal(complete("One workiq-retrieve call failed with a service error on Dec 3."), undefined, "a reply with the recorded message and link completes as written");
     // Search: a reply without the list gets the list in its summary, with no refusal.
