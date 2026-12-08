@@ -627,33 +627,37 @@ ${breakdownContent}:has(>.percentage-tool-list):not(:has(.percentage-bar-track))
 @container analyze-figures (min-width:38rem) {.analyze-figure-grid {grid-template-columns:repeat(2,minmax(0,1fr))}}
 @container analyze-figures (min-width:68rem) {.analyze-figure-grid {grid-template-columns:repeat(4,minmax(0,1fr))}}
 .analyze-figure {display:flex;flex-direction:column;gap:2px;min-width:0;padding:var(--space-lg) var(--space-md) var(--space-md);background:var(--screen-plot)}
-.analyze-figure-head {display:flex;align-items:center;justify-content:space-between;gap:var(--space-md);min-height:40px;padding:0 var(--space-sm) var(--space-xs)}
+/* Rows share one 48px rhythm in every figure, and every head reserves the band the Tool calls strip
+   paints in, so first rows, row centres and amounts line up across the four columns. */
+.analyze-figure-head {position:relative;display:flex;align-items:center;justify-content:space-between;gap:var(--space-md);min-height:40px;padding:0 var(--space-sm) var(--space-md)}
 .analyze-figure-head h3 {margin:0;font-size:var(--type-reading);line-height:24px;font-weight:var(--weight-medium);color:var(--ink)}
 .analyze-figure-value {font-size:var(--type-title);line-height:32px;font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--ink)}
-.analyze-figure-strip {display:flex;gap:2px;height:8px;margin:0 var(--space-sm) var(--space-xs);border-radius:2px;overflow:hidden}
+.analyze-figure-strip {position:absolute;inset:auto var(--space-sm) 2px;display:flex;gap:2px;height:6px;border-radius:2px;overflow:hidden}
 .analyze-figure-strip>span {min-width:2px;background:var(--unknown)}
 .analyze-figure-strip>.result-tone-success {background:var(--tool-positive-mark)}
 .analyze-figure-strip>.result-tone-failure {background:var(--tool-negative-mark)}
 .analyze-figure-strip>.result-tone-partial {background:var(--warning)}
-.analyze-figure-row {display:flex;align-items:center;justify-content:space-between;gap:var(--space-md);min-height:40px;padding:6px var(--space-sm);border-radius:var(--radius-small);color:var(--ink);text-decoration:none;transition:var(--control-paint-transition)}
+.analyze-figure-row {display:flex;align-items:center;justify-content:space-between;gap:var(--space-md);min-height:48px;padding:4px var(--space-sm);border-radius:var(--radius-small);color:var(--ink);text-decoration:none;transition:var(--control-paint-transition)}
 .analyze-figure-row:hover {background:color-mix(in srgb,var(--ink) 6%,transparent)}
 .analyze-figure-row[aria-current=true] {background:color-mix(in srgb,var(--accent) 13%,transparent)}
 .analyze-figure-row:focus-visible {outline:2px solid var(--focus);outline-offset:-2px}
 .analyze-figure-name {display:flex;align-items:center;gap:var(--space-sm);min-width:0}
 .analyze-figure-name>.wire-icon {flex:none;width:16px;height:16px;color:var(--accent)}
 .analyze-figure-label {min-width:0;overflow-wrap:anywhere}
-.analyze-figure-cue {display:inline-flex;flex:none}
+.analyze-figure-cue {display:inline-flex;flex:none;width:16px;line-height:inherit;font-weight:inherit}
 .analyze-figure-cue .wire-icon {width:16px;height:16px}
 .analyze-figure-cue.result-tone-success {color:var(--tool-positive)}
 .analyze-figure-cue.result-tone-failure {color:var(--tool-negative)}
-.analyze-figure-tool {display:block}
-.analyze-figure-reason {display:block;color:var(--muted)}
+/* The tool that failed leads; its recorded reason and code sit under it in quieter regular body type. */
+.analyze-figure-tool {display:block;font-weight:var(--weight-medium);line-height:20px}
+.analyze-figure-reason {display:block;line-height:20px;color:color-mix(in srgb,var(--muted) 80%,var(--screen-plot))}
 .analyze-figure-amount {flex:none;white-space:nowrap;font-variant-numeric:tabular-nums;color:var(--ink)}
 .analyze-figure-amount .percentage-value strong {font-weight:var(--weight-medium)}
 .analyze-figure-amount .percentage-value>span {color:var(--muted)}
-.analyze-figure-line {display:flex;align-items:center;justify-content:space-between;gap:var(--space-md);min-height:40px;margin:0;padding:6px var(--space-sm);color:var(--muted)}
+.analyze-figure-line {display:flex;align-items:center;justify-content:space-between;gap:var(--space-md);min-height:48px;margin:0;padding:4px var(--space-sm);color:var(--muted)}
 .analyze-figure-note {margin:var(--space-xs) var(--space-sm);color:var(--muted)}
-.analyze-figure .analyze-figure-more {align-self:flex-start;margin-top:2px}
+/* The quiet action keeps its pill paint; its words start on the rows' text edge. */
+.analyze-figure .analyze-figure-more {align-self:flex-start;min-height:48px;margin:0 0 0 calc(var(--space-sm) - var(--pill-inset))}
 .activity-day-heading {margin:var(--space-lg) var(--space-xs) var(--space-xs);font-size:var(--type-body);line-height:20px;font-weight:var(--weight-strong);color:var(--muted)}
 #activityList>.activity-day-heading:first-child,#activityList>:first-child>.activity-day-heading:first-child {margin-top:0}
 @media (forced-colors:active) {.analyze-figure-grid {background:CanvasText;border-color:CanvasText} .analyze-figure-row[aria-current=true] {outline:2px solid Highlight;outline-offset:-2px}}

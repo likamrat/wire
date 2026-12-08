@@ -238,6 +238,43 @@ test("Analyze entry alignment and disclosure remain intact at actual 200% browse
     }
 });
 
+test("the four figures share one row rhythm and each failure reason sits under the tool that failed", { timeout: 30000 }, async t => {
+    const { page } = await setup(t);
+    await expect(page.locator("#analyzeFigures .analyze-figure-reasons .analyze-figure-row").first()).toBeVisible();
+    for (const theme of ["dark", "light"]) {
+        await chooseTheme(page, theme);
+        await page.mouse.move(0, 0);
+        const figures = await page.evaluate(() => [...document.querySelectorAll("#analyzeFigures .analyze-figure")].map(figure => {
+            const rows = [...figure.querySelectorAll(".analyze-figure-row, .analyze-figure-line")].map(row => {
+                const box = row.getBoundingClientRect(), amount = row.querySelector(".analyze-figure-amount").getBoundingClientRect();
+                return { top: box.top, height: box.height, amountMiddle: amount.top + amount.height / 2 };
+            });
+            const tool = figure.querySelector(".analyze-figure-tool"), reason = figure.querySelector(".analyze-figure-reason");
+            const style = node => node && { weight: Number(getComputedStyle(node).fontWeight), color: getComputedStyle(node).color,
+                size: getComputedStyle(node).fontSize, top: node.getBoundingClientRect().top, bottom: node.getBoundingClientRect().bottom };
+            return { top: figure.getBoundingClientRect().top, rows, tool: style(tool), reason: style(reason),
+                value: figure.querySelector(".analyze-figure-value")?.textContent ?? null };
+        }));
+        assert.equal(figures.length, 4);
+        assert.ok(figures.every(figure => Math.abs(figure.top - figures[0].top) <= 1), "four columns at this width");
+        const reasons = figures[2];
+        assert.ok(reasons.value, "Why calls failed states its failed-call total like its peers");
+        // Row n starts at the same height in every figure, and the amounts share one line.
+        for (let index = 0; index < 2; index++) {
+            const rows = figures.map(figure => figure.rows[index]).filter(Boolean);
+            assert.ok(rows.length >= 2, `row ${index + 1} appears in more than one figure`);
+            for (const row of rows) {
+                assert.ok(Math.abs(row.top - rows[0].top) <= 1 && Math.abs(row.height - rows[0].height) <= 1, `row ${index + 1} aligns: ${JSON.stringify(rows)}`);
+                assert.ok(Math.abs(row.amountMiddle - rows[0].amountMiddle) <= 1, `row ${index + 1} amounts align: ${JSON.stringify(rows)}`);
+            }
+        }
+        const { tool, reason } = reasons;
+        assert.ok(tool.bottom <= reason.top + 1, "the reason sits under the tool");
+        assert.equal(tool.size, reason.size, "the reason keeps regular body size");
+        assert.ok(tool.weight > reason.weight && tool.color !== reason.color, `the tool leads the reason: ${JSON.stringify({ tool, reason })}`);
+    }
+});
+
 async function clickOutside(page, dialog) {
     const box = await dialog.boundingBox();
     assert.ok(box.x > 16 || box.y > 16, "The modal has reachable outside space");

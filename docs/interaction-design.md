@@ -129,9 +129,14 @@ workspace width, never sideways.
   the count in parentheses. The figures add no new measure.
 - **Why calls failed** groups failed Work IQ calls by tool and the card's own
   failure kind (**Throttled**, **Access refused**, **No reason recorded**).
-  Shares use all failed calls as their denominator. Three show at first; a
-  chosen reason outside them stays visible. Grouping never infers a cause the
-  reader doesn't state.
+  Each row leads with the tool in medium weight; the reason sits under it in
+  quieter regular body type, followed by the recorded code when every call in
+  the group shares it. The heading shows the failed-call total, which is the
+  denominator of every share. Three show at first; a chosen reason outside
+  them stays visible. Grouping never infers a cause the reader doesn't state.
+- Rows in all four figures share one 48px rhythm, and each head reserves the
+  band where the Tool calls strip paints, so first rows, row centres and
+  amounts line up across the columns.
 - **Tokens** shows the Token usage widget's verified totals and **Show most
   tokens first**, the same choice as the list's Sort.
 - The figures stay while the reader is open over Analyze, and the Results and
