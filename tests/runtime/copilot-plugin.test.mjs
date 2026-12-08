@@ -333,8 +333,8 @@ test("a short period with almost no calls also gets WIRE's last 7 days, offered 
         assert.match(counted.failureLines, /\n\[All failed calls in WIRE\]\(http:\/\/127\.0\.0\.1:\d+\/analyze\?.*result=failure/);
         const byService = guide("wire_query", { days: 7, groupBy: "workload" }, { period: { from: "2026-11-30", to: "2026-12-06", timeZone: "UTC" }, groupBy: "workload", totals: { calls: 20, succeeded: 14, failed: 6 },
             groups: [{ label: "Search and retrieval", calls: 13, succeeded: 11, failed: 2 }, { label: "Files", calls: 5, succeeded: 2, failed: 3 }, { label: "Discovery", calls: 2, succeeded: 1, failed: 1 }] });
-        assert.equal(byService.groupLines, "- Search and retrieval: 65% (13 of 20 Work IQ tool calls); 84.6% (11 of 13) succeeded; 33.3% (2 of 6) of the failed calls\n- Files: 25% (5 of 20 Work IQ tool calls); 40% (2 of 5) succeeded; 50% (3 of 6) of the failed calls\n"
-            + "- Discovery: 10% (2 of 20 Work IQ tool calls); 50% (1 of 2) succeeded; 16.7% (1 of 6) of the failed calls", "the text gives every group's share, success rate and share of the failures itself");
+        assert.equal(byService.groupLines, "- Search and retrieval: 84.6% (11 of 13) succeeded; 65% (13 of 20 Work IQ tool calls) of all calls; 33.3% (2 of 6) of the failed calls\n- Files: 40% (2 of 5) succeeded; 25% (5 of 20 Work IQ tool calls) of all calls; 50% (3 of 6) of the failed calls\n"
+            + "- Discovery: 50% (1 of 2) succeeded; 10% (2 of 20 Work IQ tool calls) of all calls; 16.7% (1 of 6) of the failed calls", "the text gives every group's share, success rate and share of the failures itself");
         assert.match(byService.present, /answers the breakdown itself, every group the chart shows/);
         // Failed calls only: each group's share of the failures once, with how often its own calls failed; no success rate, no caveat.
         const failedOnly = guide("wire_query", { days: 30, groupBy: "model" }, { period: { from: "2026-11-09", to: "2026-12-08", timeZone: "UTC" }, groupBy: "model", filters: { outcomes: ["failure"] },
@@ -349,6 +349,7 @@ test("a short period with almost no calls also gets WIRE's last 7 days, offered 
         const { answerText } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
         const posted = answerText(byService);
         assert.ok(posted.indexOf("Files went worst") < posted.indexOf("```chart"), "ahead of the chart");
+        assert.ok(byService.answerBlock.indexOf("Overall, 70% (14 of 20 Work IQ tool calls) succeeded.") < byService.answerBlock.indexOf("Files went worst"), "the overall rate and the worst group come first, ready to copy");
         assert.match(counted.present, /Required: calls failed in this result, so the answer says why, even if the user didn't ask: `failureLines` as written.*what was asked \(who wrote it, the model and the chat\).*Never a count of failed calls without them/);
         assert.match(counted.failureLines, /\n  - Request: "secret prompt with more words[^\n]*· model not recorded/, "each failure group says what was asked, by whom, the model and the chat");
     } finally {
@@ -671,6 +672,8 @@ test("WIRE trends split into one series per tool, service or outcome, per day or
         assert.equal(lines.seriesLines.split("\n").length, weekly.series.length);
         assert.match(lines.seriesLines, /^- workiq-fetch: \d+(\.\d)?% \(\d+ of \d+ Work IQ tool calls?\) failed/m);
         assert.match(lines.present, /covers every series the chart shows, not only the largest/);
+        assert.doesNotMatch(lines.reading.interpretation, /busiest eight/, "the reading counts the series the chart shows");
+        assert.ok(lines.reading.alternatives.some(item => /^the calendar month /.test(item.reading)), "a rolling 30 days also offers the calendar month");
     } finally {
         await wire.close();
     }
@@ -1749,6 +1752,10 @@ test("WIRE's eval patterns stay small, count each problem kind once and give det
         const retrieve = (await wire.evidence.evalPatterns({ days: 7, tool: "workiq-retrieve", kind: "timeout" })).patterns[0];
         const retried = (await wire.evidence.evalPatterns({ days: 7, details: [retrieve.id] })).details[0].afterward;
         assert.equal(retried, "Afterwards, your next request came within 30 minutes; a later call to the same tool and operation completed.");
+        // Every request where you wrote again after a problem comes back as a ready list, one line each, with its link.
+        const asked = result.askedAgain.split("\n");
+        assert.equal(asked.length, 1);
+        assert.match(asked[0], /^- Dec 2, .* · workiq-(ask|retrieve) · Timed out · written by you · model not recorded.* · \[Open in WIRE\]\(http:\/\/127\.0\.0\.1:\d+\/request\?record=/);
         // Severity is decided from WIRE's data, the same in every answer: no recovery is high however few calls, a recovery medium.
         assert.deepEqual([full.severity, full.severityWhy], ["high", "no later call to the same tool and operation completed in any of its 2 interactions"]);
         assert.deepEqual([retrieve.severity, retrieve.severityWhy], ["medium", "a later call to the same tool and operation completed"]);
