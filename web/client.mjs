@@ -5409,7 +5409,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             const strip = el("div", "analyze-figure-strip");
             strip.setAttribute("aria-hidden", "true");
             for (const key of outcomes) { const part = el("span", `result-tone-${key}`); part.style.flexGrow = String(totals[key]); strip.append(part); }
-            calls.append(strip);
+            // In the head's reserved band, so the rows below start level with the other figures' rows.
+            calls.querySelector(".analyze-figure-head").append(strip);
         }
         for (const key of outcomes) {
             const lead = el("span", `analyze-figure-cue semantic-cue result-tone-${key}`); lead.append(ux.icon(results.icon(key)));
@@ -5417,20 +5418,22 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 part: totals[key], whole: totals.count, description: `interactions with ${resultLabels[key].toLowerCase()} calls` }));
         }
         figures.push(calls);
-        // Why calls failed: failed calls grouped by tool and the card's own reason.
+        // Why calls failed: failed calls grouped by tool and the card's own reason, with the recorded code when every call shares it.
         const reasons = workspaceState.analytics.failureReasons ?? [], failedCalls = reasons.reduce((sum, group) => sum + group.calls, 0);
-        const why = figure("reasons", "Why calls failed", null);
+        const why = figure("reasons", "Why calls failed", failedCalls ? format.format(failedCalls) : null,
+            failedCalls ? `${format.format(failedCalls)} failed ${failedCalls === 1 ? "call" : "calls"}` : null);
         if (!reasons.length) why.append(el("p", "analyze-figure-note", totals.failure ? "WIRE has no reason grouping for these failed calls." : "No failed calls in this view."));
         // Top three, plus a chosen reason outside them so its selected state stays in view.
         const chosenReason = reasons.find(group => group.id === route.failure);
         const shown = figureReasonsOpen ? reasons : [...reasons.slice(0, 3), ...(chosenReason && !reasons.slice(0, 3).includes(chosenReason) ? [chosenReason] : [])];
         for (const group of shown) {
+            const tool = group.tool ?? "Tool not identified", reason = [group.title, group.code].filter(Boolean).join(" · ");
             const label = el("span", "");
-            label.append(el("span", "analyze-figure-tool", group.tool ?? "Tool not identified"), el("span", "analyze-figure-reason", group.title));
+            label.append(el("span", "analyze-figure-tool", tool), el("span", "analyze-figure-reason", reason));
             const row = filterRow({ key: "failure", value: group.id, active: route.failure === group.id, label: "", part: group.calls, whole: failedCalls,
-                description: `the ${format.format(group.interactions)} ${group.interactions === 1 ? "interaction" : "interactions"} where ${group.tool ?? "a tool"} failed: ${group.title}` });
+                description: `the ${format.format(group.interactions)} ${group.interactions === 1 ? "interaction" : "interactions"} where ${group.tool ?? "a tool"} failed: ${reason}` });
             row.querySelector(".analyze-figure-label").replaceChildren(label);
-            row.setAttribute("aria-label", `${group.tool ?? "Tool not identified"}, ${group.title}: ${row.querySelector(".analyze-figure-amount").textContent} of failed calls. ${route.failure === group.id ? "Remove the filter" : "Show only those interactions"}`);
+            row.setAttribute("aria-label", `${tool}, ${reason}: ${row.querySelector(".analyze-figure-amount").textContent} of failed calls. ${route.failure === group.id ? "Remove the filter" : "Show only those interactions"}`);
             why.append(row);
         }
         if (reasons.length > 3) {
