@@ -106,7 +106,7 @@ the selected dates, and each of their rows narrows the list. Below the list
 are activity over time, recorded outcomes, token usage, tools, services,
 response models and prompt authors. **Filters** narrows all of them.
 
-![Analyze's four figures: 16 interactions, 62.5% (10) from Human prompts and 31.3% (5) from Agent prompts; 20 tool calls, 75% (15) completed, 20% (4) failed and 5% (1) without a result; 4 calls failed, each 25% (1): workiq-fetch Not found with ErrorItemNotFound, Throttled with TooManyRequests and Timed out, and Show 1 more reason; and 1.01M tokens.](images/analyze-figures.png)
+![Analyze's four figures, each with a share bar: 16 interactions, 62.5% (10) from Human prompts and 31.3% (5) from Agent prompts; 20 tool calls, 75% (15) completed, 20% (4) failed and 5% (1) without a result; 4 calls failed, each 25% (1): workiq-fetch Not found with ErrorItemNotFound, Throttled with TooManyRequests and Timed out, and Show 1 more reason by tool; and 1.01M tokens, 74.8% (752.3K) read from cache, 23.3% (234.75K) new input and 1.9% (18.95K) output, with Show most tokens first.](images/analyze-figures.png)
 
 ### Start from the figures
 
