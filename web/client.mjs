@@ -4913,7 +4913,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         reportExperience?.sync();
         const covered = drawer && !current?.saveUnconfirmed && !current?.completed && Boolean(hiddenReportBlock());
         const editablePreview = !covered && !current?.saveUnconfirmed && !["saved", "unavailable"].includes(current?.phase);
-        reportExperience?.syncDrawer(drawer, current?.saveUnconfirmed ? "Check save status" : current?.phase === "saved"
+        reportExperience?.syncDrawer(drawer, current?.saveConfirmed ? "Report saved" : current?.saveUnconfirmed ? "Check save status" : current?.phase === "saved"
             ? "Report saved" : current?.phase === "unavailable" ? "Report unavailable" : "Report preview",
             editablePreview);
         const stage = $("reportStage3");
@@ -10836,7 +10836,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 const loaded = await readSavedBack(publication);
                 if (!api.isCurrent(publication)) return;
                 if (!loaded) {
-                    reportJourney.failed("Your report was saved. WIRE couldn't show it in the list yet because it was busy reading your activity. Choose Check save status to show it; don't save it again.");
+                    reportJourney.failed("Your report was saved. WIRE couldn't show it in the list yet because it was busy reading your activity. Choose Check save status to show it; don't save it again.", { saveConfirmed: true });
                     offerSaveRecovery();
                     announce("Your report was saved. Choose Check save status to show it; don't save it again.", "stale", true);
                     return;

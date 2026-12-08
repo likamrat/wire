@@ -493,7 +493,8 @@ body:has(#reportsView.report-file-stage:not([hidden]))>main{display:flex;flex-di
 .report-draft-background h2{margin-top:0}
 .report-preview-drawer::backdrop{background:var(--scrim, rgb(0 0 0/.27))}
 .report-preview-drawer[open]{display:flex;flex-direction:column;overflow:hidden;padding:0;scrollbar-gutter:auto;container:preview / inline-size}
-.report-preview-drawer:modal{width:100vw}
+/* Fill the viewport beside any page scrollbar; a right-anchored 100vw panel would start off-screen by the scrollbar's width. */
+.report-preview-drawer:modal{inset:0;width:auto;max-width:100%}
 .report-preview-drawer[open]:not(:modal){width:calc(100vw - var(--app-sidebar-width,216px))}
 .report-preview-drawer[open][data-maximized]{inset:0;width:100vw;height:100dvh;max-width:100vw;z-index:10}
 .report-preview-layout{position:relative;isolation:isolate;flex:1;min-height:0;overflow:clip;display:grid;grid-template-columns:minmax(0,1fr) 0rem}
@@ -622,9 +623,18 @@ body:has(#reportsView.report-file-stage:not([hidden]))>main{display:flex;flex-di
 .report-toolbar-choices{display:flex;align-items:flex-start;gap:8px;flex-wrap:wrap;margin-top:8px}
 .report-edit-toolbar .report-period-caption{margin:8px 0 0}
 .report-edit-toolbar .report-privacy-control label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-#reportJourneyError+#reportSaveBody{margin:0 0 16px}
+/* A save that needs Check save status reads as one notice: the message and its action share the notice edge and inset. */
+#reportJourneyError+#reportSaveBody{box-sizing:border-box;width:fit-content;max-width:min(100%,72ch);margin:0 0 var(--space-lg);padding:var(--space-sm) .75rem .5rem;border-inline-start:2px solid var(--danger)}
+#reportJourneyError.stale+#reportSaveBody{border-inline-start-color:var(--warning)}
+#reportJourneyError:not([hidden]):has(+#reportSaveBody){margin-block-end:0;padding-block-end:0}
+#reportJourneyError+#reportSaveBody>:first-child{margin-block-start:0}
+@media(forced-colors:active){#reportJourneyError+#reportSaveBody{border-inline-start-color:CanvasText}}
 /* A pending saved-item deletion check rides in the preview panel with the stage's own inset. */
 .report-preview-drawer>#savedItemDeletionRecovery{margin:.5rem clamp(.75rem,2vw,1.5rem) 0}
+/* The report's own messages ride there too, with the same inset. */
+.report-preview-drawer>#reportJourneyError{margin-block-start:.5rem;margin-inline:clamp(.75rem,2vw,1.5rem)}
+.report-preview-drawer>#reportJourneyError+[data-stored-refresh-retry]{margin-inline:clamp(.75rem,2vw,1.5rem);align-self:flex-start}
+.report-preview-drawer>#reportJourneyError+#reportSaveBody{margin-inline:clamp(.75rem,2vw,1.5rem)}
 .report-toolbar-group{display:inline-flex;align-items:center;gap:4px;max-width:100%;min-width:0}
 .report-toolbar-group>.report-toolbar-choice{flex:1;min-width:0;text-align:left}
 .report-toolbar-choice{display:inline-flex;align-items:center;gap:var(--pill-gap);min-height:44px;white-space:normal}

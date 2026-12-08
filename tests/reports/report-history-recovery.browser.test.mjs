@@ -8,7 +8,7 @@ import { chromium, expect } from "@playwright/test";
 import { startServer } from "../../lib/server.mjs";
 import { createExportController } from "../../lib/export.mjs";
 import { loadBoardState, updateBoardState } from "../../lib/store.mjs";
-import { privateFixture, fixture, navigateMain, selectActivityOption } from "../support/helpers.mjs";
+import { privateFixture, fixture, navigateMain, selectActivityOption, chooseTheme } from "../support/helpers.mjs";
 import { prepareLandingReport, clickReportOption } from "./report-journey-helpers.mjs";
 const digest = bytes => createHash("sha256").update(bytes).digest("hex");
 const hashes = async entries => Promise.all(entries.map(async entry => [
@@ -661,12 +661,67 @@ test("UX-003 confirmed save with failed availability refresh stays explicit and 
     assert.equal(await page.locator("#reportStage3 .report-save-success,#reportStage3 .report-downloads button").count(), 0);
     assert.equal((await loadBoardState(context)).exports.length, 1);
     assert.equal(requests.filter(value => value === "/api/export").length, 1);
+    // A confirmed save reads as saved everywhere, and its message and action sit inside the panel's inset as one notice.
+    await expect(page.locator("#reportDrawerTitle")).toHaveText("Report saved");
+    await expect(page.locator("#reportJourneyError")).toHaveClass(/\bstale\b/);
+    for (const [theme, width] of [["light", 1200], ["dark", 1200], ["dark", 390], ["light", 390]]) {
+        await page.setViewportSize({ width, height: 960 });
+        await chooseTheme(page, theme);
+        const geometry = await page.evaluate(() => {
+            const box = node => node.getBoundingClientRect();
+            const drawer = document.querySelector("#reportPreviewDrawer"), panel = box(drawer), message = box(document.querySelector("#reportJourneyError"));
+            const body = box(document.querySelector("#reportSaveBody")), action = box(document.querySelector("#reportSaveBody>button"));
+            return { panel: panel.left, right: panel.right, message: message.left, body: body.left, action: action.left, actionRight: action.right,
+                gap: body.top - message.bottom, overflow: drawer.scrollWidth - drawer.clientWidth };
+        });
+        const proof = `${theme} ${width}: ${JSON.stringify(geometry)}`;
+        assert.equal(geometry.message, geometry.body, proof);
+        assert.ok(geometry.panel >= 0 && geometry.message >= geometry.panel + 12 && geometry.action > geometry.message && geometry.actionRight <= geometry.right, proof);
+        assert.ok(Math.abs(geometry.gap) <= 1 && geometry.overflow <= 0, proof);
+        // Keyboard: the alert holds focus after Save; Tab reaches its action with a visible focus ring.
+        await page.locator("#reportJourneyError").focus();
+        await page.keyboard.press("Tab");
+        assert.equal(await button(page, "Check save status").evaluate(node => node === document.activeElement && node.matches(":focus-visible")), true, proof);
+        if (process.env.WIRE_SAVE_STATUS_PROOFS) {
+            await mkdir(process.env.WIRE_SAVE_STATUS_PROOFS, { recursive: true });
+            await page.screenshot({ path: path.join(process.env.WIRE_SAVE_STATUS_PROOFS, `saved-not-listed-${theme}-${width}.png`) });
+        }
+    }
+    await page.setViewportSize({ width: 1200, height: 960 });
+    await chooseTheme(page, "light");
     const bytes = await hashes((await loadBoardState(context)).exports);
-    const [read] = await Promise.all([page.waitForResponse(r => r.url().endsWith("/api/snapshot")), button(page, "Check save status").click()]);
-    const [receipt] = (await read.json()).exports;
+    await page.evaluate(() => {
+        window.saveStatusSeen = [];
+        const record = () => window.saveStatusSeen.push(`${document.querySelector("#reportDrawerTitle")?.textContent} | ${document.querySelector("#reportJourneyError")?.textContent}`);
+        new MutationObserver(record).observe(document.querySelector("#reportPreviewDrawer"), { subtree: true, childList: true, characterData: true });
+    });
+    // A newer read of the same activity supersedes the check's first read, as when collection reads during the check.
+    const entered = Promise.withResolvers(), release = Promise.withResolvers();
+    t.after(() => release.resolve());
+    let heldRequest;
+    await page.route("**/api/snapshot", async route => {
+        heldRequest = route.request();
+        const response = await route.fetch();
+        entered.resolve();
+        await release.promise;
+        await route.fulfill({ response });
+    }, { times: 1 });
+    await button(page, "Check save status").click();
+    await entered.promise;
+    const newerRead = page.waitForResponse(response => response.url().endsWith("/api/snapshot") && response.request() !== heldRequest);
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    await (await newerRead).finished();
+    release.resolve();
+    await page.locator("#reportsView[data-report-phase=saved]").waitFor();
+    await expect(page.locator("#reportDrawerTitle")).toHaveText("Report saved");
+    // The resolved report takes focus in the panel rather than dropping it to the page.
+    assert.equal(await page.evaluate(() => document.activeElement !== document.body && document.activeElement.checkVisibility()), true);
+    if (process.env.WIRE_SAVE_STATUS_PROOFS) await page.screenshot({ path: path.join(process.env.WIRE_SAVE_STATUS_PROOFS, "saved-after-check-light-1200.png") });
+    const seen = await page.evaluate(() => window.saveStatusSeen);
+    assert.deepEqual(seen.filter(value => /unconfirmed|not confirmed|unavailable/i.test(value)), []);
+    const [receipt] = (await loadBoardState(context)).exports;
     assert.equal(receipt.bundleId, preview.bundleId);
     assert.equal(receipt.privacyReview.localSave.contentHash, preview.localSaveRequest.contentHash);
-    await page.locator("#reportsView[data-report-phase=saved]").waitFor();
     assert.equal(requests.filter(value => value === "/api/export").length, 1);
     assert.deepEqual(await hashes((await loadBoardState(context)).exports), bytes);
 });

@@ -194,7 +194,9 @@ export function createReportJourney({ root, cancelReview, clearSelection, readCu
     let step = 1, reached = 1, phase = "draft", preview, bundle, failure = "";
     // A failure whose fix isn't reading current activity (a paired report's comparison is fixed) offers no retry.
     let failureWithoutRetry = "";
-    let saveUnconfirmed = false, contentsPresented = false;
+    // saveConfirmed: Save returned its matching receipt but the saved list couldn't be read back yet. The lock stays
+    // (nothing may be saved again), yet the outcome is known, so the screen must never call it unconfirmed.
+    let saveUnconfirmed = false, saveConfirmed = false, contentsPresented = false;
     let accessWithdrawn = false, accessGeneration = 0, savedVersion = 0, checkingSave = false, recoveryRows = null;
     const hasAccess = () => !accessWithdrawn && publicationAvailable();
     let model = { requestCount: 0, scope: "selected", scopeReady: false, scopeIssue: "", promptMode: "masked", formats: ["html"], timeLabel: "", entry: null };
@@ -209,13 +211,14 @@ export function createReportJourney({ root, cancelReview, clearSelection, readCu
             scrollers: [...panel.querySelectorAll("*")].filter(node => node.scrollLeft || node.scrollTop)
                 .map(node => ({ node, left: node.scrollLeft, top: node.scrollTop })) });
     }
-    const snapshot = () => ({ step, reached, phase, saveUnconfirmed, hasPreview: Boolean(preview), completed: Boolean(bundle), ...structuredClone(model) });
+    const snapshot = () => ({ step, reached, phase, saveUnconfirmed, saveConfirmed: saveUnconfirmed && saveConfirmed, hasPreview: Boolean(preview), completed: Boolean(bundle), ...structuredClone(model) });
     const ready = () => model.scopeReady && (model.resolveReportView === true || model.requestCount > 0);
     const isWriting = () => phase === "writing";
     const locallyReady = () => phase === "ready" && preview?.localSaveRequest?.version === 1;
     function reason(target) {
         if (isWriting()) return "Wait for the current local save to finish.";
-        if (saveUnconfirmed) return "Check save status before preparing another report. The local write may have completed.";
+        if (saveUnconfirmed) return saveConfirmed ? "Your report is saved. Choose Check save status to show it before preparing another report."
+            : "Check save status before preparing another report. The local write may have completed.";
         if (target === 1) return "";
         if (target === 3 && phase === "saved") return "";
         if (target === 2 && reached >= 2) return "";
@@ -285,6 +288,9 @@ export function createReportJourney({ root, cancelReview, clearSelection, readCu
         nodes.error.hidden = !failure;
         nodes.retry.hidden = !failure || failure === failureWithoutRetry || saveUnconfirmed || !readCurrent || isWriting();
         text(nodes.error, failure);
+        // A saved report that isn't listed yet needs an action, not an error.
+        nodes.error.classList.toggle("error", !(saveUnconfirmed && saveConfirmed));
+        nodes.error.classList.toggle("stale", saveUnconfirmed && saveConfirmed);
         if (nodes.feedback) nodes.feedback.hidden = Boolean(failure);
         nodes.reviewHost.setAttribute("aria-busy", String(phase === "scanning"));
         for (const fields of root.querySelectorAll(".report-copy-controls")) fields.disabled = isWriting() || saveUnconfirmed;
@@ -298,7 +304,7 @@ export function createReportJourney({ root, cancelReview, clearSelection, readCu
             }
         }
         text(nodes.headings[2], phase === "saved" ? "Your report is saved" : phase === "unavailable" ? "Saved report unavailable"
-            : phase === "writing" ? "Saving your report" : saveUnconfirmed ? "Save not confirmed" : reportFirst ? "Your report" : "Review and save your report");
+            : phase === "writing" ? "Saving your report" : saveUnconfirmed ? saveConfirmed ? "Your report is saved" : "Save not confirmed" : reportFirst ? "Your report" : "Review and save your report");
         nodes.headings[2].classList.add("visually-hidden");
         if (presentStep?.({ step, focus, contents: nodes.panels[1], footer: nodes.contentFooter })) return;
         if (focus) {
@@ -398,7 +404,7 @@ export function createReportJourney({ root, cancelReview, clearSelection, readCu
         suspendedControls.clear();
         savedVersion++;
         preview = bundle = undefined;
-        saveUnconfirmed = false;
+        saveUnconfirmed = saveConfirmed = false;
         step = reached = 1;
         phase = "draft";
         failure = "";
@@ -447,25 +453,58 @@ export function createReportJourney({ root, cancelReview, clearSelection, readCu
         }
         root.querySelectorAll("[data-review-control]").forEach(control => { control.disabled = true; if ("checked" in control) control.checked = false; });
     }
+    // Reading the saved list repeats nothing, so a confirmed save's read gets a few short retries when another read
+    // superseded it or activity changed underneath it.
+    const confirmedReadDelaysMs = [1000, 2000];
+    const confirmedBusy = reason => "Your report is saved. " + (reason
+        ? `WIRE couldn't read your saved reports yet: ${reason.replace(/\.?$/, ".")} `
+        : "WIRE was still reading your activity, so it couldn't show the report yet. ")
+        + "Choose Check save status again in a moment; don't save it again.";
+    function confirmedMissing(bundleId) {
+        saveUnconfirmed = saveConfirmed = false;
+        saveVerifier?.settled();
+        step = reached = 3;
+        bundle = { bundleId };
+        failure = "";
+        invalidateSavedReport(bundleId);
+    }
     async function recoverSave() {
         if (accessWithdrawn || checkingSave || !saveUnconfirmed || !saveVerifier || !readSavedReports) return false;
         const generation = accessGeneration, token = api.publicationToken();
         const current = () => !accessWithdrawn && generation === accessGeneration && api.isCurrent(token);
         if (!current()) return false;
         checkingSave = true;
+        const confirmed = saveConfirmed, bundleId = saveVerifier.saveIdentity()?.bundleId;
+        let readError = null;
+        const read = async () => {
+            try { return await readSavedReports(); }
+            catch (error) { if (!confirmed) throw error; readError = error; return null; }
+        };
         try {
-            let entries = await readSavedReports();
+            let entries = await read();
+            for (const delay of confirmed ? confirmedReadDelaysMs : []) {
+                if (Array.isArray(entries) || !current() || !saveUnconfirmed) break;
+                await new Promise(resolve => setTimeout(resolve, delay));
+                if (!current() || !saveUnconfirmed) break;
+                readError = null;
+                entries = await read();
+            }
             if (!current()) return false;
-            if (!Array.isArray(entries)) throw new Error("Saved history is unavailable. The outcome remains unconfirmed; no save was repeated.");
+            // Another path may already have shown the outcome; never paint an older status over it.
+            if (!saveUnconfirmed) return phase === "saved";
+            if (!Array.isArray(entries)) throw new Error(confirmed ? confirmedBusy(readError?.message)
+                : "Saved history is unavailable. The outcome remains unconfirmed; no save was repeated.");
             recoveryRows = entries; entries = null;
             for (let index = 0; index < recoveryRows.length; index++) {
                 const matches = await saveVerifier.matchesSaveIdentity(recoveryRows[index]);
                 if (!current()) return false;
                 if (matches) { owner.saved(recoveryRows[index]); return true; }
             }
+            // Save returned this report's receipt, so a current list without it means it was removed since, as after a normal Save.
+            if (confirmed && bundleId) { confirmedMissing(bundleId); return false; }
             throw new Error("No registered receipt is available for this report. The outcome remains unconfirmed; no save was repeated.");
         } catch (error) {
-            if (current()) { failure = error.message; paint(); }
+            if (current() && saveUnconfirmed) { failure = error.message; paint(); }
             return false;
         } finally { if (current()) { checkingSave = false; recoveryRows = null; } }
     }
@@ -474,7 +513,8 @@ export function createReportJourney({ root, cancelReview, clearSelection, readCu
         if (!accessWithdrawn) return true;
         accessWithdrawn = false; accessGeneration++;
         if (saveUnconfirmed && nodes) {
-            nodes.saveHost.append(nodes.el("p", "", "The original report save is unconfirmed. Check its status; do not save again."),
+            nodes.saveHost.append(nodes.el("p", "", saveConfirmed ? "Your report is saved. Choose Check save status to show it; don't save it again."
+                : "The original report save is unconfirmed. Check its status; do not save again."),
                 nodes.button("Check save status", recoverSave));
             step = reached = 3;
         }
@@ -694,13 +734,15 @@ export function createReportJourney({ root, cancelReview, clearSelection, readCu
             paint();
             return true;
         },
-        failed(message, { saveRejected = false, retry = true } = {}) {
+        failed(message, { saveRejected = false, retry = true, saveConfirmed: confirmed = false } = {}) {
             if (!hasAccess()) return;
             // Draft invalidation can revoke disclosure, but cannot determine a dispatched write's outcome.
             const notStarted = saveRejected && isWriting() && !saveUnconfirmed && !saveVerifier?.saveIdentity()?.unknown;
+            // Only this save's own matching receipt confirms it; a later failure never downgrades a confirmed save.
+            if (confirmed && isWriting() && !saveRejected) saveConfirmed = true;
             saveUnconfirmed ||= isWriting() && !saveRejected;
             if (notStarted) saveVerifier?.settled();
-            else if (saveUnconfirmed) saveVerifier?.uncertain();
+            else if (saveUnconfirmed && !saveConfirmed) saveVerifier?.uncertain();
             phase = "blocked";
             failure = message;
             failureWithoutRetry = retry ? "" : message;
@@ -723,7 +765,7 @@ export function createReportJourney({ root, cancelReview, clearSelection, readCu
             if (!value?.bundleId || !value.files || !Object.keys(value.files).length) throw new Error("Saved report file links are unavailable.");
             bundle = structuredClone(value);
             model.title = value.title;
-            saveUnconfirmed = false;
+            saveUnconfirmed = saveConfirmed = false;
             saveVerifier?.settled();
             const savedGeneration = ++savedVersion;
             const savedPublication = api?.publicationToken?.();

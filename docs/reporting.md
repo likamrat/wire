@@ -489,7 +489,10 @@ If Save is unconfirmed, use **Check save status** rather than Save again. The
 action appears beside the warning and checks the original save receipt. A
 missing receipt isn't proof that nothing was written. If the report was saved
 but WIRE can't open it right away, WIRE tries again for a few seconds, then
-says the report was saved and offers **Check save status**.
+says the report was saved and offers **Check save status**. That check only
+reads your saved reports: it shows the saved report, or says it's still saved
+and asks you to check again in a moment. It never calls a saved report
+unconfirmed.
 
 Review files before sharing them outside WIRE. Local saving isn't permission to
 publish, and pattern masking can't recognize every confidential detail.
