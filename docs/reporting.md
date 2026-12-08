@@ -600,6 +600,11 @@ Changing which chat text to include updates the preview, not the calls in either
 period. **Back to comparison** restores its dates, choices and reading position
 while access remains valid.
 
+If WIRE recorded new activity after Compare showed the comparison, **Create
+report** says so: go back to the comparison to see the current numbers, then
+create the report again. If the report has too many recorded details for WIRE's
+privacy check, use a shorter period, fewer interactions or a filter.
+
 To read an existing report, open **Reports > Saved library** and choose its
 name. Older comparisons between saved reports stay readable there, even if a
 source report is later deleted. Compare works on retained activity periods; it
