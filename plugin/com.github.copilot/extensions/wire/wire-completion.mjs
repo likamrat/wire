@@ -30,7 +30,9 @@ const keepSentences = (sentences, drop) => {
 export const POST_FIRST = "Your next step is an ordinary message to the user with the whole answer, starting with this result's block as written, with no tool call in that response, stating only checked values (never your working or a self-correction). "
     + "In autopilot, call task_complete on the next turn with one sentence: the main finding, as one WIRE figure states it (never one group's tool with another's reason; \"most\" only past half). An answer written only into task_complete isn't a reply.";
 // After a WIRE result with nothing ready to post: no progress line to the user between lookups, only the next call or the answer.
-export const NO_PROGRESS = "Send the user nothing until you have the whole answer: no message about what you found so far or will check next; make the next call or write the answer. The one exception is a line of why before reading prompt text or changing a draft.";
+// Once the answer is ready it is still an ordinary message, never only task_complete's summary.
+export const NO_PROGRESS = "Send the user nothing until you have the whole answer: no message about what you found so far or will check next; make the next call, or send the whole answer "
+    + "as an ordinary message with no tool call in that response (in autopilot, task_complete comes on the next turn). The one exception is a line of why before reading prompt text or changing a draft.";
 const ANSWER_TURN = "Once you have the evidence, return the complete answer as a Markdown message with no tool calls in that response. "
     + "Keep the exact evidence links and any required chart in the message itself. End the response there. "
     + "In autopilot, the app will prompt you again to finish. On that next turn, call task_complete with the one-sentence finding, without repeating the answer.";

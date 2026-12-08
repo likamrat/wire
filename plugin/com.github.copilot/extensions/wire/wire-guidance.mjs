@@ -202,9 +202,10 @@ const guides = {
         ].filter(Boolean);
         const top = result.groups?.[0];
         const n = span(period);
-        // A short period with almost no calls: WIRE's last 7 days are the other reading of the user's words.
-        const week = result.lastSevenDays, weekPrompt = week && `What failed in Work IQ ${when(week.from, week.to)}?`;
-        if (week) alternatives.unshift({ reading: `the last 7 days, including today (${range(week)})`, prompt: weekPrompt });
+        // A short period with almost no calls: WIRE's last 7 days are the other reading of the user's words. Answered in full
+        // (it had failures), it isn't offered again as a prompt.
+        const week = result.lastSevenDays, weekPrompt = week && !week.groups?.length && `What failed in Work IQ ${when(week.from, week.to)}?`;
+        if (weekPrompt) alternatives.unshift({ reading: `the last 7 days, including today (${range(week)})`, prompt: weekPrompt });
         const weekLine = !week ? "" : ` This period had ${result.totals?.calls ?? 0} Work IQ tool call${result.totals?.calls === 1 ? "" : "s"}, so WIRE's last 7 days (${range(week)}) are the other reading of the user's words, `
             + (week.groups?.length ? "answered in full: open with `partsReading` as written, then every part (its recorded error word for word, when, what was asked and its link), as for any failure answer."
                 : `from \`lastSevenDays\`: ${week.calls ? week.failedPhrase : "no Work IQ tool calls either"}, with its prompt.`);

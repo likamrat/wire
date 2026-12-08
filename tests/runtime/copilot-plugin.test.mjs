@@ -286,8 +286,9 @@ test("a short period with almost no calls also gets WIRE's last 7 days, offered 
             [["2026-12-03", "2026-12-03"], ["2026-11-27", "2026-12-03"]]);
         const { guide } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
         const said = guide("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, today);
-        assert.equal(said.suggestions[0], "What failed in Work IQ from Nov 27 to Dec 3?");
-        assert.match(said.reading.alternatives[0].reading, /^the last 7 days, including today/);
+        assert.ok(!said.suggestions?.includes("What failed in Work IQ from Nov 27 to Dec 3?") && !said.reading.alternatives.some(item => /^the last 7 days/.test(item.reading)),
+            "the last 7 days, answered in full, aren't offered again as a prompt");
+        assert.doesNotMatch(said.nextBlock ?? "", /from Nov 27 to Dec 3\?/);
         assert.match(said.present, /last 7 days \(Nov 27 to Dec 3\) are the other reading of the user's words, answered in full: open with `partsReading` as written/);
         assert.match(said.partsReading, /^Failed Work IQ tool calls, Dec 3, [^\n]+ WIRE recorded 1 Work IQ tool call in it, 1 failed\.\nThe other reading, the last 7 days \(Nov 27 to Dec 3\): 66\.7% \(2 of 3 Work IQ tool calls\) failed\./,
             "the lead says which reading is which");
@@ -808,6 +809,8 @@ test("a focused WIRE answer keeps its own response turn even when a reference fi
     const quiet = createCompletionGuard(); quiet.userMessage({ content: "What failed this week?" });
     assert.deepEqual(quiet.postToolUse({ toolName: "wire_find_failures", toolResult: { textResultForLlm: JSON.stringify({ totals: { calls: 0 } }) } }), { additionalContext: NO_PROGRESS });
     assert.match(NO_PROGRESS, /^Send the user nothing until you have the whole answer: no message about what you found so far or will check next/);
+    assert.match(NO_PROGRESS, /send the whole answer as an ordinary message with no tool call in that response \(in autopilot, task_complete comes on the next turn\)/,
+        "the quiet hint never steers the answer into task_complete alone");
     assert.match(POST_FIRST, /stating only checked values \(never your working or a self-correction\)/, "no visible self-check in the answer");
     assert.match(POST_FIRST, /the main finding, as one WIRE figure states it \(never one group's tool with another's reason; "most" only past half\)/,
         "the closing sentence keeps one figure's own group, never a tool from one group with a reason from another");
