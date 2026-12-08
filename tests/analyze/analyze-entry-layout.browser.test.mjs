@@ -275,6 +275,43 @@ test("the four figures share one row rhythm and each failure reason sits under t
     }
 });
 
+test("each figure draws its shares, and its own actions look clickable", { timeout: 30000 }, async t => {
+    const { page } = await setup(t);
+    await expect(page.locator("#analyzeFigures .analyze-figure-reasons .analyze-figure-row").first()).toBeVisible();
+    const read = () => page.evaluate(() => {
+        const percent = node => Number(node.querySelector(".analyze-figure-amount strong")?.textContent.replace("%", ""));
+        const bars = [...document.querySelectorAll(".analyze-figure-reasons .analyze-figure-row")].map(row => {
+            const bar = row.querySelector(".analyze-figure-bar"), fill = bar?.firstElementChild;
+            return { share: percent(row), drawn: bar ? 100 * fill.getBoundingClientRect().width / bar.getBoundingClientRect().width : null };
+        });
+        const strips = Object.fromEntries([...document.querySelectorAll("#analyzeFigures .analyze-figure")].map(figure =>
+            [figure.className.split(" ").at(-1), figure.querySelectorAll(".analyze-figure-strip>span").length]));
+        // This fixture has too few reasons and no token counts for the figures' own actions; style a stand-in like them.
+        if (!document.querySelector("#analyzeFigures .analyze-action")) {
+            const probe = document.createElement("button"); probe.className = "quiet analyze-action"; probe.dataset.probe = "";
+            probe.append("Show more", document.querySelector("#analyzeFigures svg").cloneNode(true));
+            document.querySelector("#analyzeFigures .analyze-figure").append(probe);
+        }
+        const actions = [...document.querySelectorAll("#analyzeFigures .analyze-action")].map(action => ({ text: action.textContent,
+            icon: Boolean(action.querySelector("svg")), outline: getComputedStyle(action, "::before").borderTopColor }));
+        return { bars, strips, actions, groups: document.querySelectorAll(".analyze-figure-group").length,
+            groupedTools: document.querySelectorAll(".analyze-figure-grouped .analyze-figure-tool").length };
+    });
+    const before = await read();
+    assert.ok(before.bars.length && before.bars.every(bar => bar.drawn !== null && Math.abs(bar.drawn - bar.share) < 1), `each reason's bar is its share: ${JSON.stringify(before.bars)}`);
+    for (const key of ["analyze-figure-interactions", "analyze-figure-calls"]) assert.ok(before.strips[key] > 0, `${key} has its split bar`);
+    assert.ok(before.actions.length && before.actions.every(action => action.icon && action.outline !== "rgba(0, 0, 0, 0)"),
+        `figure actions carry an icon and a visible outline: ${JSON.stringify(before.actions)}`);
+    const toggle = page.locator("#analyzeFigureReasonsToggle");
+    if (await toggle.count()) {
+        await toggle.click();
+        await expect(toggle).toHaveAttribute("aria-expanded", "true");
+        await expect(toggle).toBeFocused();
+        const opened = await read();
+        assert.ok(opened.groups > 0 && opened.groupedTools === 0, "opened reasons sit under their tool's heading without repeating it");
+    }
+});
+
 async function clickOutside(page, dialog) {
     const box = await dialog.boundingBox();
     assert.ok(box.x > 16 || box.y > 16, "The modal has reachable outside space");

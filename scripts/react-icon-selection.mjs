@@ -8,7 +8,7 @@ export {
     LuListFilter, LuLogIn, LuLogOut, LuMailOpen, LuMailPlus, LuMailQuestion, LuMailSearch, LuMonitor, LuPlay,
     LuReply, LuReplyAll, LuRoute, LuScanSearch, LuSend, LuSendHorizontal, LuSquareFunction, LuSquareMinus,
     LuSquarePen, LuSquarePlus, LuSquareX, LuTag, LuTags, LuTrash2, LuUpload, LuUserPlus, LuVideo,
-    LuArrowDown, LuArrowLeft, LuArrowRight, LuArrowRightLeft, LuArrowUp, LuBookOpen, LuBot, LuCalendar, LuCalendarDays, LuChartColumn,
+    LuArrowDown, LuArrowDownWideNarrow, LuArrowLeft, LuArrowRight, LuArrowRightLeft, LuArrowUp, LuBookOpen, LuBot, LuCalendar, LuCalendarDays, LuChartColumn,
     LuChartNoAxesCombined, LuCheck, LuChevronDown, LuChevronLeft, LuChevronRight, LuChevronUp,
     LuCircleCheck, LuCircleDashed, LuCircleHelp, LuCircleX, LuClipboardCheck, LuClipboardList,
     LuClipboardMinus, LuClipboardPlus, LuClock, LuCodeXml,

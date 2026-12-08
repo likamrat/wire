@@ -86,3 +86,15 @@ test("failure insights say what came later in the chat, which names only failed 
     assert.deepEqual(facts.failures.find(entry => entry.toolCallIds.includes("f1")).arguments,
         { completed: 2, onlyFailed: ["field:$select:attachments"], sameAsCompleted: 0 });
 });
+
+test("two other calls read as both or neither, never all 2 or none of the 2", () => {
+    const run = buildFailureFacts(records).get("run"), results = createRecordedResults({ screen: true }), day = value => value.slice(5, 10);
+    const sentence = completed => {
+        const copy = structuredClone(run);
+        copy.failures[0].sameToolHere = { calls: 3, completed };
+        return results.failureFacts(copy, ["r1"], { day })[0];
+    };
+    assert.equal(sentence(2), "Both other workiq-ask calls in this request completed.");
+    assert.equal(sentence(1), "1 of the 2 other workiq-ask calls in this request completed.");
+    assert.equal(sentence(0), "Neither of the other 2 workiq-ask calls in this request completed.");
+});

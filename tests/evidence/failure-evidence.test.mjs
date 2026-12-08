@@ -315,3 +315,23 @@ test("unqualified checkpoint reprocessing preserves completed automatic attempt 
     assert.equal(decision.reason, "processed");
     assert.equal(decision.next, null);
 });
+
+test("a withheld Work IQ error still keeps each returned entry's status and code, and nothing else", () => {
+    // A marking in a returned page (invented) makes the privacy screen withhold the whole error message.
+    const page = "Classification: Highly Confidential. INVENTED_PRIVATE_BODY";
+    const end = (results, extra = {}) => ({ id: "end-1", type: "tool.execution_complete", timestamp: "2026-10-27T12:24:41.000Z",
+        data: { toolCallId: "call-1", success: false, error: { code: "failure", message: "MCP server 'workiq': " + JSON.stringify({ results, requestId: "invented-request", ...extra }) } } });
+    const call = { tool: "workiq-fetch", toolCallId: "call-1", startedAt: "2026-10-27T12:24:39.000Z", requestArgs: { entityUrls: ["/me/drive/root", "/me/messages"] } };
+    const withheld = completeWorkIqCall(call, end([
+        { data: null, statusCode: 500, error: { code: "InternalServerError", message: "Error while processing response. " + page } },
+        { data: { value: page }, statusCode: 200 },
+    ]));
+    assert.deepEqual(withheld.apiResults.map(entry => [entry.statusCode, entry.errorCode]), [[500, "InternalServerError"], [200, null]]);
+    assert.equal(withheld.failureEvidence.code, "InternalServerError");
+    assert.equal(withheld.failureEvidence.diagnostic.status, "sensitive-excluded");
+    assert.doesNotMatch(JSON.stringify(withheld), /INVENTED_PRIVATE_BODY|Highly Confidential|processing response|invented-request/);
+    // A "code" that isn't code-shaped stays out; so does any entry from an envelope with unrecognized fields.
+    const prose = completeWorkIqCall(call, end([{ statusCode: 403, error: { code: "Access denied for " + page } }]));
+    assert.deepEqual(prose.apiResults.map(entry => [entry.statusCode, entry.errorCode]), [[403, null]]);
+    assert.deepEqual(completeWorkIqCall(call, end([{ statusCode: 500, error: { code: "InternalServerError", message: page } }], { trace: page })).apiResults, []);
+});

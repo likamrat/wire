@@ -138,8 +138,18 @@ workspace width, never sideways.
   missing says why: **Error text withheld as sensitive**, **Error text not
   kept**, **Error WIRE couldn't read**, or **Source gave no reason** only when
   the source sent none. The heading shows the failed-call total, which is the
-  denominator of every share. Three show at first; a chosen reason outside them
-  stays visible. Grouping never infers a cause the reader doesn't state.
+  denominator of every share. Each row has a thin bar for its share of failed
+  calls. Three show at first; a chosen reason outside them stays visible.
+  **Show N more reasons by tool** lists every reason under its tool, tools with
+  the most failed calls first, each with its own share. Grouping never infers a
+  cause the reader doesn't state.
+- Each figure draws its shares the way **Tool calls** does: a split bar under
+  the heading for **Interactions** (who asked) and **Tokens** (read from cache,
+  new input, output, as shares of all recorded tokens), with matching colour
+  cues on the rows.
+- A figure's own actions (**Show N more reasons by tool**, **Show most tokens
+  first**) and the chart's **Show all** are outlined, link-coloured buttons with
+  an icon for what they do, a hover fill and the shared focus ring.
 - Rows in all four figures share one 48px rhythm, and each head reserves the
   band where the Tool calls strip paints, so first rows, row centres and
   amounts line up across the columns.

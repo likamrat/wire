@@ -5385,7 +5385,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             return card;
         }
         // One filter row: the label with its cue, then the share and count. Choosing the active row removes its filter.
-        function filterRow({ key, value, active, lead, label, part, whole, valueText, description }) {
+        function filterRow({ key, value, active, lead, label, part, whole, valueText, description, bar = false }) {
             const next = routeFor("analyze", { widget: undefined, page: undefined, request: undefined, [key]: active ? undefined : value });
             const link = routeLink("", next, "analyze-figure-row", { keepFocus: true });
             // A stable id, so focus stays on this row when the filtered view replaces the figures.
@@ -5398,10 +5398,45 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             else amount.append(ux.countShare({ count: part, percentage: share(part, whole) }));
             if (active) { link.setAttribute("aria-current", "true"); name.append(ux.icon("select-check")); }
             link.append(name, amount);
+            if (bar && whole > 0) link.append(shareBar(part / whole));
             const words = `${active ? "Remove the filter" : "Show only"} ${description}`;
             link.setAttribute("aria-label", `${label}: ${amount.textContent}. ${words}`);
             ux.tooltip(link, words);
             return link;
+        }
+        // A thin bar under a row: its share of the figure's total, on a faint full-width track.
+        function shareBar(fraction) {
+            const track = el("span", "analyze-figure-bar"), fill = el("span");
+            track.setAttribute("aria-hidden", "true");
+            fill.style.width = `${Math.max(0, Math.min(1, fraction)) * 100}%`;
+            track.append(fill);
+            return track;
+        }
+        // The split bar in a figure's head: each part's share of the figure's value, in the rows' own cue colours.
+        function headStrip(card, parts) {
+            const strip = el("div", "analyze-figure-strip");
+            strip.setAttribute("aria-hidden", "true");
+            for (const { value, className, actor } of parts.filter(part => part.value > 0)) {
+                const part = el("span", className ?? "");
+                if (actor) part.dataset.promptActor = actor;
+                part.style.flexGrow = String(value);
+                strip.append(part);
+            }
+            card.querySelector(".analyze-figure-head").append(strip);
+        }
+        // A figure's own action (more rows, another order): link-coloured words with an icon that says what it does.
+        function figureAction(text, iconName, onClick, id) {
+            const action = button("", onClick, "quiet analyze-action");
+            action.append(el("span", "", text), ux.icon(iconName));
+            if (id) action.id = id;
+            return action;
+        }
+        // Percentage first, then the count in parentheses, compact for large token numbers; the exact count is the tooltip.
+        function compactShare(part, whole) {
+            const value = el("span", "percentage-value");
+            value.append(el("strong", "", share(part, whole)), " ", el("span", "", `(${compact.format(part)})`));
+            value.title = `${format.format(part)} of ${format.format(whole)}`;
+            return value;
         }
         const figures = [];
         // Interactions, by who sent the prompt.
@@ -5412,19 +5447,15 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             people.append(filterRow({ key: "authors", value: row.id, active: chosenAuthors === row.id, lead, label: row.label, part: row.count, whole: authors.total,
                 description: `the ${format.format(row.count)} ${row.count === 1 ? "interaction" : "interactions"} from ${row.label.toLowerCase()}` }));
         }
+        if (authors.total) headStrip(people, authors.rows.map(row => ({ value: row.count, actor: row.id })));
         if (authors.unread) people.append(el("p", "analyze-figure-note", `${format.format(authors.unread)} ${authors.unread === 1 ? "prompt has" : "prompts have"} no sender WIRE could read.`));
         figures.push(people);
         // Tool calls, by recorded outcome, before the outcome filter so every outcome stays choosable.
         const totals = workspaceState.analytics.resultFacet?.totals ?? workspaceState.analytics.totals, chosenResults = resultSelection(workspaceState.scope.filters.outcomes);
         const calls = figure("calls", "Tool calls", format.format(totals.count));
         const outcomes = visibleResultKeys().filter(key => totals[key]);
-        if (totals.count) {
-            const strip = el("div", "analyze-figure-strip");
-            strip.setAttribute("aria-hidden", "true");
-            for (const key of outcomes) { const part = el("span", `result-tone-${key}`); part.style.flexGrow = String(totals[key]); strip.append(part); }
-            // In the head's reserved band, so the rows below start level with the other figures' rows.
-            calls.querySelector(".analyze-figure-head").append(strip);
-        }
+        // In the head's reserved band, so the rows below start level with the other figures' rows.
+        if (totals.count) headStrip(calls, outcomes.map(key => ({ value: totals[key], className: `result-tone-${key}` })));
         for (const key of outcomes) {
             const lead = el("span", `analyze-figure-cue semantic-cue result-tone-${key}`); lead.append(ux.icon(results.icon(key)));
             calls.append(filterRow({ key: "result", value: key, active: chosenResults.length === 1 && chosenResults[0] === key, lead, label: resultLabels[key],
@@ -5437,9 +5468,23 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             failedCalls ? `${format.format(failedCalls)} failed ${failedCalls === 1 ? "call" : "calls"}` : null);
         if (!reasons.length) why.append(el("p", "analyze-figure-note", totals.failure ? "WIRE has no reason grouping for these failed calls." : "No failed calls in this view."));
         // Top three, plus a chosen reason outside them so its selected state stays in view.
+        // Opened, every reason is listed under its tool, tools with the most failed calls first.
         const chosenReason = reasons.find(group => group.id === route.failure);
-        const shown = figureReasonsOpen ? reasons : [...reasons.slice(0, 3), ...(chosenReason && !reasons.slice(0, 3).includes(chosenReason) ? [chosenReason] : [])];
+        const toolCalls = new Map();
+        for (const group of reasons) toolCalls.set(group.tool, (toolCalls.get(group.tool) ?? 0) + group.calls);
+        const shown = figureReasonsOpen
+            ? [...reasons].sort((a, b) => toolCalls.get(b.tool) - toolCalls.get(a.tool) || [...toolCalls.keys()].indexOf(a.tool) - [...toolCalls.keys()].indexOf(b.tool))
+            : [...reasons.slice(0, 3), ...(chosenReason && !reasons.slice(0, 3).includes(chosenReason) ? [chosenReason] : [])];
+        let currentTool;
         for (const group of shown) {
+            const tool = group.tool ?? "Tool not identified";
+            if (figureReasonsOpen && group.tool !== currentTool) {
+                currentTool = group.tool;
+                const heading = el("p", "analyze-figure-group");
+                const toolAmount = el("span", "analyze-figure-amount"); toolAmount.append(ux.countShare({ count: toolCalls.get(group.tool), percentage: share(toolCalls.get(group.tool), failedCalls) }));
+                heading.append(el("span", "analyze-figure-tool", tool), toolAmount);
+                why.append(heading);
+            }
             // The shared code, else the codes its calls recorded (most frequent first), so a reason is never just its kind.
             // The row names the leading code on its own short line; the tooltip and accessible name list every code,
             // and how many calls recorded none, so one listed code isn't read as every call's.
@@ -5450,38 +5495,56 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 : uncoded ? `${codes[0]} ${share(coded, group.calls)} (${format.format(coded)})` : codes[0];
             const codeDetail = !codes.length ? "" : `recorded ${codes.length === 1 ? "code" : "codes"} ${codes.join(", ")}`
                 + (uncoded ? `; ${format.format(uncoded)} of ${format.format(group.calls)} ${group.calls === 1 ? "call" : "calls"} recorded none` : "");
-            const tool = group.tool ?? "Tool not identified", reason = [group.title, codeDetail].filter(Boolean).join(", ");
+            const reason = [group.title, codeDetail].filter(Boolean).join(", ");
             const label = el("span", "");
-            label.append(el("span", "analyze-figure-tool", tool), el("span", "analyze-figure-reason", group.title));
+            // Under its tool's heading a row needs only the reason; on its own it names the tool first.
+            if (!figureReasonsOpen) label.append(el("span", "analyze-figure-tool", tool));
+            label.append(el("span", "analyze-figure-reason", group.title));
             if (codeLine) label.append(el("span", "analyze-figure-reason analyze-figure-code", codeLine));
-            const row = filterRow({ key: "failure", value: group.id, active: route.failure === group.id, label: "", part: group.calls, whole: failedCalls,
+            const row = filterRow({ key: "failure", value: group.id, active: route.failure === group.id, label: "", part: group.calls, whole: failedCalls, bar: true,
                 description: `the ${format.format(group.interactions)} ${group.interactions === 1 ? "interaction" : "interactions"} where ${group.tool ?? "a tool"} failed: ${reason}` });
             row.querySelector(".analyze-figure-label").replaceChildren(label);
+            if (figureReasonsOpen) row.classList.add("analyze-figure-grouped");
             row.setAttribute("aria-label", `${tool}, ${reason}: ${row.querySelector(".analyze-figure-amount").textContent} of failed calls. ${route.failure === group.id ? "Remove the filter" : "Show only those interactions"}`);
             why.append(row);
         }
         if (reasons.length > 3) {
-            const hiddenCount = reasons.length - shown.length;
-            const more = button(figureReasonsOpen ? "Show fewer reasons" : `Show ${hiddenCount} more ${hiddenCount === 1 ? "reason" : "reasons"}`, () => {
-                figureReasonsOpen = !figureReasonsOpen;
-                renderFigures(percentages.referenceModel(), usage);
-                $("analyzeFiguresContent").querySelector(".analyze-figure-more")?.focus();
-            }, "quiet analyze-figure-more");
+            const hiddenCount = reasons.length - (figureReasonsOpen ? 3 : shown.length);
+            const more = figureAction(figureReasonsOpen ? "Show fewer reasons" : `Show ${hiddenCount} more ${hiddenCount === 1 ? "reason" : "reasons"} by tool`,
+                figureReasonsOpen ? "show-fewer" : "show-more", () => {
+                    figureReasonsOpen = !figureReasonsOpen;
+                    renderFigures(percentages.referenceModel(), usage);
+                    $("analyzeFigureReasonsToggle")?.focus();
+                }, "analyzeFigureReasonsToggle");
             more.setAttribute("aria-expanded", String(figureReasonsOpen));
             why.append(more);
         }
         figures.push(why);
-        // Tokens: the same verified totals as Token usage, with one way to read the heaviest interactions first.
+        // Tokens: the same verified totals as Token usage, split into what was read from cache, new input and output,
+        // each as a share of all recorded tokens, with one way to read the heaviest interactions first.
         const tokens = figure("tokens", "Tokens", usage.metered ? compact.format(usage.total) : "None", usage.metered ? `${format.format(usage.total)} tokens` : null);
         if (usage.metered) {
-            const line = (label, value) => { const node = el("p", "analyze-figure-line", label); node.append(el("span", "analyze-figure-amount", value)); return node; };
-            if (usage.tokens?.output != null) tokens.append(line("Output", compact.format(usage.tokens.output)));
-            // Most of a long chat's total is its history read again from cache; say so beside the total.
-            if (usage.cacheReadShare != null) tokens.append(line("Input read from cache", percentageMath.percent(Math.round(usage.cacheReadShare * 1000), 1000)));
+            const line = (label, value, cue) => {
+                const node = el("p", "analyze-figure-line"), name = el("span", "analyze-figure-name");
+                if (cue) name.append(el("span", `analyze-figure-swatch ${cue}`));
+                name.append(el("span", "", label));
+                const amount = el("span", "analyze-figure-amount"); amount.append(value); node.append(name, amount);
+                return node;
+            };
+            const t = usage.tokens, split = t?.cacheRead != null && t?.output != null && usage.total > 0;
+            if (split) {
+                const parts = [["Read from cache", t.cacheRead, "token-share-cache"], ["New input", usage.total - t.cacheRead - t.output, "token-share-new"],
+                    ["Output", t.output, "token-share-output"]];
+                headStrip(tokens, parts.map(([, value, className]) => ({ value, className })));
+                for (const [label, value, className] of parts) tokens.append(line(label, compactShare(value, usage.total), className));
+            } else {
+                if (t?.output != null) tokens.append(line("Output", compact.format(t.output)));
+                if (usage.cacheReadShare != null) tokens.append(line("Input read from cache", percentageMath.percent(Math.round(usage.cacheReadShare * 1000), 1000)));
+            }
             tokens.append(line("Measured interactions", `${format.format(usage.metered)} of ${format.format(usage.eligible)}`));
             const sorted = usageSort === "tokens";
             // One reversible choice, shared with the list's Sort menu.
-            const heaviest = button(sorted ? "Show most recent first" : "Show most tokens first", () => {
+            const heaviest = figureAction(sorted ? "Show most recent first" : "Show most tokens first", "sort-order", () => {
                 if (!api.publicationToken() || clearingAccess) return;
                 usageSort = sorted ? "recent" : "tokens"; explicitUsageSort = true; activityPage = 0;
                 const select = $("activityUsageSort"); if (select) select.value = usageSort;
@@ -5489,8 +5552,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 else renderActivity();
                 renderFigures(percentages.referenceModel(), usage);
                 $("analyzeFigureTokenSort")?.focus({ preventScroll: true });
-            }, "quiet analyze-figure-more");
-            heaviest.id = "analyzeFigureTokenSort";
+            }, "analyzeFigureTokenSort");
             tokens.append(heaviest);
         } else tokens.append(el("p", "analyze-figure-note", usage.eligible ? "No verified token totals for these interactions." : "No matching interactions."));
         figures.push(tokens);
@@ -5617,7 +5679,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         $("chart").append(chart);
         dimensional.refreshView(chart);
         $("chartFooter").append(guidance);
-        if (workspaceState.analytics.otherGroup && workspaceState.route.expanded !== "true") $("chartFooter").append(ux.tooltip(button("Show all", () => go("home", { expanded: "true" }, true), "quiet"), help.actions.showAll));
+        if (workspaceState.analytics.otherGroup && workspaceState.route.expanded !== "true") { const all = button("", () => go("home", { expanded: "true" }, true), "quiet analyze-action"); all.append(el("span", "", "Show all"), ux.icon("show-more")); $("chartFooter").append(ux.tooltip(all, help.actions.showAll)); }
     }
     // Calls per GitHub Copilot source, from the same selected rows the other charts count.
     function sourceGroups() {
