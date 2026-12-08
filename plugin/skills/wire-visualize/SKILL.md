@@ -1,6 +1,6 @@
 ---
 name: wire-visualize
-description: WIRE Visualize. How every WIRE answer with numbers is shown, always with a chart. Use whenever presenting WIRE numbers, or when the user asks to see, show, chart or plot Work IQ activity, trends, failures or comparisons.
+description: WIRE Visualize. Load it in the same step as any other WIRE skill whose answer has numbers, counts, rates or a chart (analyze, trends, compare, failures, reports, eval cases), since it says how every WIRE answer with numbers is shown, always with a chart. Also when the user asks to see, show, chart or plot Work IQ activity, trends, failures or comparisons.
 ---
 
 # WIRE Visualize

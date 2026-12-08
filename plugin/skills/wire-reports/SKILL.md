@@ -5,6 +5,8 @@ description: WIRE Reports. Load whenever the user asks for a report of Work IQ a
 
 # WIRE Reports
 
+Load `wire-visualize` in the same step as this skill, before the first WIRE call: it says how this answer's numbers and chart are shown.
+
 Two kinds of report:
 
 - **A WIRE report** (sections 1–4): a draft in WIRE's Reports page. You choose the interactions; WIRE prepares the report; the user saves it. You can't prepare, save, export or delete a report.

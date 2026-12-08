@@ -1229,6 +1229,9 @@ test("every plugin skill loads: its frontmatter is plain YAML and its references
         // Every skill that opens with the reply rule keeps the whole of it: no message before the answer, and the answer in its own response.
         if (text.includes("**Your reply is the answer.**")) for (const part of [/Send the user no message before your first WIRE call or between calls/, /Send that message with no tool call in the same response; in autopilot, `task_complete` comes on the next turn/])
             assert.match(text, part, `${name}'s opening rule`);
+        // A skill whose answers carry numbers has Visualize loaded with it, or its presentation rules never arrive.
+        if (["wire-analyze", "wire-trends", "wire-compare", "wire-diagnostic", "wire-reports", "wire-evals"].includes(name))
+            assert.match(text, /Load `wire-visualize` in the same step as this skill, before the first WIRE call/, `${name} loads Visualize with it`);
         for (const [, link] of text.matchAll(/\]\(((?:\.\.\/|references\/)[^)#]+)\)/g)) {
             await open(new URL(`${name}/${link}`, root)).then(file => file.close(), () => assert.fail(`${name} links to a missing ${link}`));
         }
