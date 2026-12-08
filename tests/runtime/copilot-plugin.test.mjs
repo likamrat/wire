@@ -247,7 +247,7 @@ async function fakeWire({ conflicts = 0, timeZone = "UTC", hidden = () => ({ ref
 }
 
 test("results whose ready text would be the whole answer send the agent parts to write from; the completion check keeps the text", async () => {
-    const { toolResult, resultData, ANSWER_LEAD } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+    const { toolResult, resultData, ANSWER_LEAD, guide } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
     const failure = { period: { from: "2026-12-03", to: "2026-12-03", timeZone: "UTC" }, totals: { calls: 3, succeeded: 2, failed: 1 },
         groups: [{ tool: "workiq-retrieve", kind: "service", when: "Dec 3", count: 1, message: "The retrieval request could not be completed.", request: "\"Find the notes\" · written by you", evidenceUrl: "http://127.0.0.1:4000/request?record=x" }] };
     const search = { query: "took too long", matches: [{ category: "Recorded actions", title: "workiq-ask", recorded: "Nov 9, 4:16 PM", field: "content", evidenceUrl: "http://127.0.0.1:4000/request?record=y" }] };
@@ -269,6 +269,11 @@ test("results whose ready text would be the whole answer send the agent parts to
         .map((tool, index) => ({ tool, kind: "delivery", when: "Dec 3", count: 1, summary: "Recorded HTTP 404.", message: index === 1 ? "Internal error." : http404, evidenceUrl: `http://127.0.0.1:4000/request?record=g${index}` })) };
     const sentFour = resultData((await toolResult("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, async () => four)).textResultForLlm);
     assert.deepEqual([sentFour.groups[0].message, sentFour.groups[3].message], ["(in parts)", http404], "only a group's own part stands in for its error");
+    // Groups past the first three are listed, each with its error and link, under one link to all of them: never "N more groups in WIRE".
+    const fourth = guide("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, four);
+    assert.match(fourth.answerBlock, /\*\*The other failure groups:\*\*\n- workiq-search_paths, Dec 3: "MCP request failed: Transport send error: Client error: HTTP 404 Not Found" \[Open in WIRE\]\(http:\/\/127\.0\.0\.1:4000\/request\?record=g3\)\n\n\[All 4 failure groups in WIRE\]/);
+    assert.doesNotMatch(fourth.answerBlock + fourth.answer + JSON.stringify(fourth.more), /more failure groups?|"groups":\d/);
+    assert.match(fourth.answer, /Never say groups are left out or only in WIRE/);
     assert.equal(resultData((await toolResult("wire_collection_status", {}, async () => status)).textResultForLlm).verdict, "Yes");
 });
 

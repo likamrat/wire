@@ -806,13 +806,17 @@ function failureAnswer(result, reading, suggestions) {
                 kind: entry.kind ?? null, requestId: entry.requestId ?? call?.requestId ?? null, link: result.evidenceUrl ?? null, request: index ? null : result.request ?? null };
         }));
     if (!failures.length) return null;
-    // Groups past the first three (and WIRE's smaller otherGroups) are counted, with WIRE's view of them all.
-    const more = Math.max(0, (result.groups?.length ?? 0) - 3) + (result.otherGroups?.length ?? 0);
+    // Groups past the first three (and WIRE's smaller otherGroups) are listed one line each, then one link to all of them in WIRE:
+    // never a count of groups "not shown", which reads as missing once the short list has named them.
+    const rest = [...(result.groups ?? []).slice(3).map(recordedOf), ...(result.otherGroups ?? [])];
+    const more = rest.length;
+    const brief = group => `- ${group.tool}${group.operation ? ` ${group.operation}` : ""}${group.when ? `, ${group.when}` : ""}${group.count > 1 ? ` (${group.count} calls)` : ""}`
+        + `${group.recorded ?? group.message ?? group.summary ? `: "${group.recorded ?? group.message ?? group.summary}"` : ""}${group.evidenceUrl ? ` [Open in WIRE](${group.evidenceUrl})` : ""}`;
     const block = [reading ? `${reading}` : "<how you read the question>", "",
         ...failures.flatMap(item => [`**${item.head}**`, ...(item.request ? [`- Request: ${item.request}`] : []), item.recorded ? `- Recorded: "${item.recorded}"` : "- Recorded: no message recorded",
             ...(item.meaning ? [`- WIRE's note: ${item.meaning}`] : []),
             `- What you can do: ${stepFor(item)}${item.link ? ` [Open in WIRE](${item.link})` : ""}`, ""]),
-        ...(more ? [`${more} more failure group${more === 1 ? "" : "s"}: [Open in WIRE](${result.wireUrl})`, ""] : []),
+        ...(more ? ["**The other failure groups:**", ...rest.map(brief), "", `[All ${(result.groups?.length ?? 0) + (result.otherGroups?.length ?? 0)} failure groups in WIRE](${result.wireUrl})`, ""] : []),
         ...(suggestions.length ? ["**You could ask next:**", ...suggestions.map(prompt => `- "${prompt}"`)] : [])].join("\n").trim();
     const snippet = text => text.length <= 40 ? text : text.slice(0, 40).replace(/\s+\S*$/, "");
     // What was asked is a prompt excerpt an answer (a report, say) may leave out on purpose: never a part the summary adds back.
@@ -821,7 +825,7 @@ function failureAnswer(result, reading, suggestions) {
     // itself stays with the completion check, which carries whatever the reply left out.
     const parts = failures.map(item => ({ head: item.head, ...(item.request && { request: item.request }), recorded: item.recorded ?? "no message recorded",
         nextStep: stepFor(item), ...(item.meaning && { note: item.meaning }), ...(item.link && { link: item.link }) }));
-    return { answerBlock: block, parts, ...(more && { more: { groups: more, link: result.wireUrl } }), mustContain: [...new Set(mustContain)] };
+    return { answerBlock: block, parts, ...(more && { more: { link: result.wireUrl } }), mustContain: [...new Set(mustContain)] };
 }
 
 // The prompts an answer ends with, ready to paste. Its heading says what they are, so the agent writes no lead-in of its own
@@ -869,7 +873,7 @@ export function guide(tool, input, result) {
         ...(failed && { answerBlock: failed.answerBlock, parts: failed.parts, ...(failed.more && { more: failed.more }), mustContain: failed.mustContain, ...(week && { partsReading: weekLead }),
             answer: (week ? "Required when explaining failures: write the reply yourself, opening with `partsReading` as written: it is the whole reading line (how you read the period, what it had, and that the parts are the other reading, the last 7 days), so the reading isn't stated again. "
                 : "Required when explaining failures: write the reply yourself, opening with the reading line. ") + "For each entry in `parts`, in order: a bold heading (its `head`); \"Request:\" its `request` as written, when it has one (what was asked, who wrote it, the model and the chat); "
-                + "\"Recorded:\" its `recorded` word for word in quotes; \"WIRE's note:\" its `note` when it has one; and \"What you can do:\" its `nextStep`, then [Open in WIRE](its `link`). With `more`, one line: how many more failure groups, with [Open in WIRE](its `link`). "
+                + "\"Recorded:\" its `recorded` word for word in quotes; \"WIRE's note:\" its `note` when it has one; and \"What you can do:\" its `nextStep`, then [Open in WIRE](its `link`). With `more`, the other groups (`groups` after the first three, then `otherGroups`) one line each: its tool, when, recorded error word for word and link; then one line linking `more`'s `link` to all failure groups in WIRE. Never say groups are left out or only in WIRE: every one is in the list. "
                 + "Then `nextBlock` as written. Add no cause of your own: the recorded error is all WIRE knows about why." }),
         // An eval-case answer, which the completion check also holds to its JSON and a save offer.
         ...(tool === "wire_eval_patterns" && responseType === "value" && !result.details && result.overall && { evalAnswer: true }) };
