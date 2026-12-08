@@ -812,7 +812,7 @@ npm run test:files -- tests/search/search-text.test.mjs
 
 - `check` validates JavaScript syntax and install sources: every
   `package-lock.json` package resolves from `https://registry.npmjs.org/` with
-  an integrity hash, every install script is reviewed in `package.json`
+  a SHA-512 integrity hash, every install script is reviewed in `package.json`
   `allowScripts`, and no project `.npmrc` chooses a registry. Runtime
   validators and focused tests cover input contracts.
 - `test:files` runs only the test files you name, from the repository root.
