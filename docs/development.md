@@ -1033,8 +1033,8 @@ Rules for documentation images:
 - Close the owned runtime and browser, and remove its temporary store.
 - Keep fixture provenance with capture evidence. Add a visible caption only when
   it helps explain the task.
-- Application screenshots in Markdown use Light theme and the browser's light
-  color scheme. Theme-aware diagrams and brand assets keep their light and dark
+- Application screenshots in Markdown use the Midnight palette in Light mode
+  and the browser's light color scheme; the capture sets both. Theme-aware diagrams and brand assets keep their light and dark
   variants.
 - Capture at device scale 2 and frame the part of the screen the text
   describes. Never enlarge a smaller capture.

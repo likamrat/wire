@@ -16,6 +16,14 @@ import { createExportController } from "../../lib/export.mjs";
 import { createPanelServer } from "../../plugin/com.github.copilot/extensions/wire/panel.mjs";
 
 const output = process.env.WIRE_DOC_OUTPUT;
+// Every guide screenshot shows the Midnight palette in Light mode, in WIRE and in the plugin's framed WIRE.
+const DOC_PALETTE = "midnight";
+async function documentationAppearance(page) {
+    await page.addInitScript(palette => {
+        try { localStorage.setItem("workiq-evidence.palette.v1", palette); localStorage.setItem("workiq-evidence.theme", "light"); } catch {}
+    }, DOC_PALETTE);
+    return page;
+}
 const proof = process.env.WIRE_DOC_PROOF;
 const widgetsOnly = process.env.WIRE_DOC_CAPTURE === "widgets";
 const reportsOnly = process.env.WIRE_DOC_CAPTURE === "reports";
@@ -186,6 +194,7 @@ test("capture documentation through the normal renderer with isolated light-them
     browser = await chromium.launch();
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, deviceScaleFactor: scale,
         colorScheme: "light", timezoneId: "UTC", locale: "en-US" });
+    await documentationAppearance(page);
     await pinClock(page);
     page.setDefaultTimeout(15000);
     const errors = [], outside = [], mutations = [];
@@ -208,6 +217,7 @@ test("capture documentation through the normal renderer with isolated light-them
     async function capture(name, { locator, region, pad = 16, height, privateOnly = false, top = false, hover } = {}) {
         if (reportsOnly && !name.startsWith("report-") && name !== "saved-report") return;
         await expect(page.locator("html")).toHaveAttribute("data-evidence-theme", "light");
+        await expect(page.locator("html")).toHaveAttribute("data-evidence-palette", DOC_PALETTE);
         assert.equal(await page.evaluate(() => matchMedia("(prefers-color-scheme: light)").matches), true);
         await page.evaluate(() => document.fonts.ready);
         await page.waitForFunction(() => document.getAnimations().every(animation =>
@@ -582,6 +592,7 @@ test("capture first connection and the new-source review with an invented, unapp
     // Tall enough for the source block, the Schedule switches and the approval summary in one native capture.
     const page = await browser.newPage({ viewport: { width: 1440, height: 2000 }, deviceScaleFactor: scale,
         colorScheme: "light", timezoneId: "UTC", locale: "en-US" });
+    await documentationAppearance(page);
     page.setDefaultTimeout(15000);
     page.on("pageerror", error => errors.push(error.message));
     page.on("request", request => { if (request.method() === "POST" && /collection\/(configure|enabled|now)/.test(request.url())) writes.push(request.url()); });
@@ -661,6 +672,7 @@ test("capture the WIRE panel and Ask the WIRE agent inside a stand-in Copilot ho
     // About the width of the Copilot app's canvas panel.
     const page = await browser.newPage({ viewport: { width: 960, height: 680 }, deviceScaleFactor: scale,
         colorScheme: "light", timezoneId: "UTC", locale: "en-US", reducedMotion: "reduce" });
+    await documentationAppearance(page);
     await pinClock(page);
     page.setDefaultTimeout(15000);
     page.on("pageerror", error => errors.push(error.message));
@@ -682,6 +694,7 @@ test("capture the WIRE panel and Ask the WIRE agent inside a stand-in Copilot ho
     const wire = page.frameLocator("#wire");
     await expect(wire.locator("#workspace")).toHaveAttribute("aria-busy", "false");
     await expect(wire.locator("html")).toHaveAttribute("data-evidence-theme", "light");
+    await expect(wire.locator("html")).toHaveAttribute("data-evidence-palette", DOC_PALETTE);
     await expect(wire.locator("#activityListSummary")).toContainText("16 interactions · 20 matching tool calls");
     await capture("copilot-panel", {});
 
