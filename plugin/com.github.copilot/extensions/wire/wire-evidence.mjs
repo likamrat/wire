@@ -1000,7 +1000,16 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         },
 
         // Analyze: any combination of WIRE's own filters, layer, grouping and time buckets.
-        async query(input = {}) { return nearEmpty(input, await this.queryPeriod(input), next => this.queryPeriod(next)); },
+        async query(input = {}) {
+            const result = await nearEmpty(input, await this.queryPeriod(input), next => this.queryPeriod(next));
+            // A breakdown of failed calls only: each group's calls of every outcome too, so its failures can be read against them.
+            const outcomes = input.filters?.outcomes;
+            if (!input.groupBy || !Array.isArray(outcomes) || !outcomes.length || outcomes.includes("success") || !result?.groups?.length) return result;
+            const { outcomes: _outcomes, ...rest } = input.filters;
+            const all = await this.queryPeriod({ ...input, ...(result.period && { from: result.period.from, to: result.period.to, days: undefined }), filters: rest }).catch(() => null);
+            const calls = new Map((all?.groups ?? []).map(group => [group.label, group.calls]));
+            return { ...result, groups: result.groups.map(group => calls.has(group.label) ? { ...group, allCalls: calls.get(group.label) } : group) };
+        },
         async trends(input = {}) { return nearEmpty(input, await this.trendsPeriod(input), next => this.trendsPeriod(next)); },
 
         async queryPeriod({ days, from, to, filters = {}, layer, groupBy, bucket, limit } = {}) {
