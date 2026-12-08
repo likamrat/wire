@@ -1078,7 +1078,7 @@ To capture a subset, set `WIRE_DOC_CAPTURE`:
 | --- | --- |
 | `widgets` | Count/share widgets and the prompt reader only: Analyze, the README overview, the reader with its token breakdown and its maximized view, Search over Analyze and live period comparison with its prompt sizes, without unrelated report journeys or screen captures. One synthetic saved report supplies the Search example. |
 | `reports` | Report choices, reading, prompt sizes, copy inspection, file views and Save/Open, without recapturing Analyze, comparisons or Settings. |
-| `analyze` | Analyze, an interaction row and its reader, the token breakdown and the README overview, without creating saved-report fixtures or visiting unrelated destinations. |
+| `analyze` | Analyze's figures and charts, an interaction row and its reader, the token breakdown and the README overview, without creating saved-report fixtures or visiting unrelated destinations. |
 | `cards` | The `analyze` views plus the maximized reader, the draft picker, Search, and the **Hidden** tab with its restore actions. |
 | `plugin` | Only the WIRE panel and the Ask rows for the plugin guide. |
 

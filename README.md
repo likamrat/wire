@@ -29,7 +29,7 @@ Use those records to find patterns in your own work. If you're building an
 agent, a failed call or an unexpected follow-up can give you a concrete case
 to test that a synthetic evaluation might have missed.
 
-[![Analyze with activity, outcome and token charts beside an open interaction whose first call timed out, with the recorded reason and WIRE's interpretation.](docs/images/wire-overview.png)](docs/images/wire-overview.png)
+[![Analyze's figures for interactions, tool calls, why calls failed and tokens, beside an open interaction whose first call timed out, with the recorded reason and WIRE's interpretation.](docs/images/wire-overview.png)](docs/images/wire-overview.png)
 
 Search runs on-device without AI or provider calls. Reports save locally as
 HTML, PDF, JSON or Markdown, with detected personal details hidden by default.

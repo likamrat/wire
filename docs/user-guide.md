@@ -106,7 +106,7 @@ the selected dates, and each of their rows narrows the list. Below the list
 are activity over time, recorded outcomes, token usage, tools, services,
 response models and prompt authors. **Filters** narrows all of them.
 
-![Analyze shows 20 tool calls over 11 days: 15 completed, 4 failed and 1 had no recorded result. The reading for Tool failed shows 20% (4 of 20 tool calls).](images/analyze.png)
+![Analyze's four figures: 16 interactions, 62.5% (10) from Human prompts and 31.3% (5) from Agent prompts; 20 tool calls, 75% (15) completed, 20% (4) failed and 5% (1) without a result; why calls failed, workiq-fetch with no reason recorded 75% (3) and timed out 25% (1); and 1.01M tokens.](images/analyze-figures.png)
 
 ### Start from the figures
 
@@ -129,6 +129,8 @@ scroll down and **Go to top** while you scroll up.
 
 The charts build to their counts when Analyze opens; this isn't collection
 progress.
+
+![Analyze shows 20 tool calls over 11 days: 15 completed, 4 failed and 1 had no recorded result. The reading for Tool failed shows 20% (4 of 20 tool calls).](images/analyze.png)
 
 - The number above a daily column is that day's calls. In the example,
   November 23 had three and November 20 had none.
@@ -661,7 +663,7 @@ and the one before it, keeping the source. **Back to Trends** returns.
 On **Prompt size**, select a day and choose its count, such as **View 2
 prompts**, to list each prompt with its size.
 
-![Prompt size with November 26 selected: Human, 63 bytes, 2 of 2 prompts measured, and View 2 prompts below the chart.](images/trends-prompt-size.png)
+![Prompt size with November 26 selected: Human, 405 bytes, 2 of 2 prompts measured, and View 2 prompts below the chart.](images/trends-prompt-size.png)
 
 ### Inspect a change
 
@@ -839,7 +841,7 @@ In **Themes**, choose Light or Dark and one of five palettes for this browser.
 **Compare Light and Dark** previews both modes, and **Reset palette** restores
 Petrol & coral. Themes don't change saved reports.
 
-<img src="images/settings-display.png" alt="Themes with five compact palette previews. Petrol & coral is active in Light mode." width="744">
+<img src="images/settings-display.png" alt="Themes with five compact palette previews. Midnight is active in Light mode." width="744">
 
 ### WIRE defaults
 

@@ -288,7 +288,7 @@ test("the bundled renderer offers the same Documentation entry", async t => {
     const readme = guideLoaded(page, "readme");
     await page.locator('.docs-tree a[data-guide="readme"]').click();
     await readme;
-    const guideImage = page.getByRole("button", { name: /^Enlarge image: Analyze with activity/ });
+    const guideImage = page.getByRole("button", { name: /^Enlarge image: Analyze's figures for interactions/ });
     await page.setViewportSize({ width: 390, height: 800 });
     await guideImage.scrollIntoViewIfNeeded();
     // Images still loading above the image would move scrollY after it's read.

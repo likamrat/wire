@@ -60,7 +60,7 @@ running on Windows. If you installed the plugin from a checkout, run
 Choose **WIRE** in the app's Canvas picker. Analyze opens in the panel; if WIRE
 is stopped, the panel starts it first.
 
-<img src="images/copilot-panel.png" alt="The WIRE panel shows Analyze, with 20 Work IQ tool calls over the past week." width="480">
+<img src="images/copilot-panel.png" alt="The WIRE panel shows Analyze: 16 interactions and 20 Work IQ tool calls, with why calls failed and tokens below." width="480">
 
 On a computer without WIRE, choose **Set up and start WIRE** (Windows) or
 **Use WSL instead**. Setup needs Git, installs Node.js 24 if it's missing, and

@@ -290,6 +290,9 @@ test("capture documentation through the normal renderer with isolated light-them
     if (!reportsOnly) {
         await expect(page.locator("#activityListSummary")).toContainText("16 interactions · 20 matching tool calls");
         await expect(page.locator("#activityList article.card-glance").first()).toBeVisible();
+        // Analyze opens on the four figures above the interactions; each row narrows the list.
+        await expect(page.locator("#analyzeFigures")).toBeVisible();
+        await capture("analyze-figures", { top: true, region: [page.locator("#analyzeFigures")], pad: 12 });
         const failedLabel = page.locator("#outcomeChart").getByText("Tool failed", { exact: true });
         await capture("analyze", { region: [page.locator(".analyze-chart-grid")], pad: 12,
             hover: { target: failedLabel, tooltip: "4 of 20 tool calls" } });
@@ -527,9 +530,9 @@ test("capture documentation through the normal renderer with isolated light-them
     const promptSize = page.locator('.trends-panel[data-family="prompt-size"]');
     // The invented prompt whose sender WIRE couldn't read isn't a sender series, so 11 of the 12 prompts are charted.
     await expect(promptSize).toContainText("11 of 11 prompts measured");
-    // The day before the capture day always has two Human prompts, 63 bytes at their lower median.
+    // The day before the capture day always has two Human prompts; Trends shows their standard median.
     const yesterday = new Date(Date.parse(at(1))).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
-    const humanDay = promptSize.getByRole("button", { name: `${yesterday}: Human, 63 bytes`, exact: true });
+    const humanDay = promptSize.getByRole("button", { name: new RegExp(`^${yesterday}: Human, \\d+ bytes$`) });
     await humanDay.focus(); await humanDay.press("Enter");
     await expect(promptSize.getByRole("button", { name: "View 2 prompts", exact: true })).toBeVisible();
     await promptSize.evaluate(n => scrollBy(0, n.getBoundingClientRect().top - document.querySelector(".app-header").getBoundingClientRect().bottom - 24));
