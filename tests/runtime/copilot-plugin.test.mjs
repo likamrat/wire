@@ -797,6 +797,7 @@ test("a focused WIRE answer keeps its own response turn even when a reference fi
         assert.equal(after("wire_reference", { text: "Reference" }), undefined);
     }
     assert.deepEqual(after("wire_compare", { reply: "Write the answer." }), { additionalContext: POST_FIRST });
+    assert.match(POST_FIRST, /stating only checked values \(never your working or a self-correction\)/, "no visible self-check in the answer");
     assert.match(POST_FIRST, /the main finding, as one WIRE figure states it \(never one group's tool with another's reason; "most" only past half\)/,
         "the closing sentence keeps one figure's own group, never a tool from one group with a reason from another");
 });
