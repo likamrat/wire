@@ -798,7 +798,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             const groups = groupFailures(failed, context.timeZone);
             // With details (a report), every group's error and link come before per-call details, which take what's left.
             // A report names every group's recorded error, so its brief groups get more room, given back only on a very busy period.
-            let briefRoom = details ? 3000 : 950;
+            let briefRoom = details ? 3000 : 1300;
             const tight = value => RESULT_BUDGET - GUIDANCE_ROOM - 2 * JSON.stringify(value).length < 2048;
             // Groups in brief reach the agent once (no ready line repeats them), so they count once against the room for details.
             const roomOf = value => RESULT_BUDGET - GUIDANCE_ROOM - 2 * JSON.stringify(value.groups).length - JSON.stringify(value.otherGroups ?? []).length;
