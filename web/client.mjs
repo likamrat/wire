@@ -5434,7 +5434,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             const uncoded = group.code ? 0 : group.uncodedCalls ?? 0, coded = group.calls - uncoded;
             const codeLine = !codes.length ? ""
                 : codes.length > 1 ? `${codes[0]} +${format.format(codes.length - 1)} more`
-                : uncoded ? `${codes[0]}, ${format.format(coded)} of ${format.format(group.calls)}` : codes[0];
+                : uncoded ? `${codes[0]} ${share(coded, group.calls)} (${format.format(coded)})` : codes[0];
             const codeDetail = !codes.length ? "" : `recorded ${codes.length === 1 ? "code" : "codes"} ${codes.join(", ")}`
                 + (uncoded ? `; ${format.format(uncoded)} of ${format.format(group.calls)} ${group.calls === 1 ? "call" : "calls"} recorded none` : "");
             const tool = group.tool ?? "Tool not identified", reason = [group.title, codeDetail].filter(Boolean).join(", ");
