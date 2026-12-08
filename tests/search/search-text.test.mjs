@@ -40,6 +40,20 @@ test("field-local literal matches have truthful original ranges and deterministi
     assert.deepEqual((await rankTextSearch(items, "Power", ["interaction"], new AbortController().signal)), []);
 });
 
+test("an excerpt of a long text starts and ends on whole words", async () => {
+    const words = count => Array.from({ length: count }, (_, index) => `word${index}alpha`).join(" ");
+    for (const content of [`${words(40)} the request took too long ${words(40)}`, `${"x".repeat(300)} took too long ${"y".repeat(300)}`]) {
+        const entry = { id: "long", revision: "1", type: "reply", title: "", content, source: { label: "" } };
+        const [hit] = await rankTextSearch([indexSearchText(entry)], "took too long", [], new AbortController().signal);
+        const { excerpt, textMatch } = textSearchHit(entry, hit);
+        assert.ok(excerpt.includes("took too long"));
+        assert.equal(content.slice(textMatch.excerptStart, textMatch.excerptStart + excerpt.length), excerpt);
+        for (const at of [textMatch.excerptStart, textMatch.excerptStart + excerpt.length]) {
+            assert.ok(at === 0 || at === content.length || !/\w/.test(content[at - 1]) || !/\w/.test(content[at]), `cut mid-word at ${at}`);
+        }
+    }
+});
+
 test("length-changing Unicode normalization maps onto intact original graphemes", async () => {
     for (const [text, query, marked] of [
         ["Lead \uFB03 PowerPoint", "FFI", "\uFB03"],

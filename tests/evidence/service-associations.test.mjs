@@ -422,6 +422,9 @@ test("a failed call's recorded code is what the service returned, never Copilot'
             message: "MCP server 'x': McpError: MCP error 1004: Work IQ took too long to respond" } } }, [], "Recorded MCP error 1004."],
         [{ failureEvidence: generic, apiResults: [{ index: 0, statusCode: 403, errorCode: null }, { index: 1, statusCode: 403, errorCode: null }] },
             [], "Recorded a returned entry with HTTP 403."],
+        // A returned entry's status is kept when its code is already the call's: a code-only error never hides the status it came with.
+        [{ failureEvidence: { ...generic, code: "Forbidden" }, apiResults: [{ index: 0, statusCode: 403, errorCode: "Forbidden" }] },
+            ["Forbidden"], "Recorded error code Forbidden; a returned entry with HTTP 403."],
         [{ failureEvidence: { ...generic, messageSignal: "workiq-sign-in-required" } }, [], "Sign-in was required. No error code was recorded."],
         // A message the source sent but WIRE didn't keep is not a missing one.
         [{ failureEvidence: generic }, [], "No error code was recorded. The source sent an error message, but WIRE didn’t keep its text."],

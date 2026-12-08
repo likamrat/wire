@@ -1263,9 +1263,11 @@ export function createRecordedResults({ screen = false } = {}) {
         const mcpError = /\bMCP error (-?\d+)\b/i.exec(text)?.[1] ?? null;
         const signal = evidence.messageSignal ?? null;
         const message = diagnostic && ["recorded", "redacted"].includes(diagnostic.status) ? diagnostic.message : null;
+        // A returned entry adds what the call itself didn't say: its code when not already listed, its HTTP status when it differs.
         const parts = [codes.length && `error code ${codes.join(", ")}`, mcpError && `MCP error ${mcpError}`, status != null && `HTTP ${status}`,
-            ...returned.filter(entry => !(entry.code && codes.includes(entry.code)) && entry.status !== status)
-                .map(entry => `a returned entry with ${[entry.code, entry.status != null && `HTTP ${entry.status}`].filter(Boolean).join(", ")}`)].filter(Boolean);
+            ...new Set(returned.map(entry => ({ code: entry.code && !codes.includes(entry.code) ? entry.code : null, status: entry.status !== status ? entry.status : null }))
+                .filter(entry => entry.code || entry.status != null)
+                .map(entry => `a returned entry with ${[entry.code, entry.status != null && `HTTP ${entry.status}`].filter(Boolean).join(", ")}`))].filter(Boolean);
         const requestId = [diagnostic?.requestId, result?.diagnostic?.requestId,
             ...(Array.isArray(call.apiResults) ? call.apiResults : []).map(entry => entry?.errorDiagnostic?.requestId)].find(value => typeof value === "string") ?? null;
         const summary = (parts.length ? `Recorded ${parts.join("; ")}.`
