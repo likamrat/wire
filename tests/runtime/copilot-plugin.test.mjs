@@ -2176,6 +2176,11 @@ test("a deck slide states only what its evidence shows, and a slide with nothing
         const slides = deck.html.slice(deck.html.indexOf("<main>")).replace(/<svg x="[^"]*" y="[^"]*" width="[^"]*" height="[^"]*" viewBox="0 0 402 82"[\s\S]*?<\/svg>/g, "");
         const used = new Set(slides.match(/#[0-9a-f]{6}\b/gi).map(value => value.toLowerCase()));
         assert.deepEqual([...used].filter(value => !PALETTE.includes(value)), [], "no colour outside the palette");
+        // Text is ink or muted ink, every icon is ink and every panel has the one neutral edge: outcome colours are only in bars.
+        const { REPORT_TOKENS: T } = await import("../../plugin/skills/wire-findings-deck/deck/render.mjs");
+        assert.deepEqual([...new Set([...slides.matchAll(/<text [^>]*fill="(#[0-9a-f]{6})"/g)].map(m => m[1]))].filter(v => ![T.ink, T.muted].includes(v)), [], "text colours");
+        assert.deepEqual([...new Set([...slides.matchAll(/<g [^>]*stroke="(#[0-9a-f]{6})"/g)].map(m => m[1]))], [T.ink], "icon colour");
+        assert.deepEqual([...new Set([...slides.matchAll(/<rect [^>]*stroke="(#[0-9a-f]{6})"/g)].map(m => m[1]))], [T.rule], "panel edges");
     }
 });
 
