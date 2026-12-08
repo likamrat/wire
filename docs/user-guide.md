@@ -814,7 +814,8 @@ about five seconds, then shows **WIRE v… is ready**.
 - **Automatically check for updates** is on by default on [supported
   installations](development.md#updating-wire); otherwise choose **Check for
   updates**. **Dismiss** hides the notice until WIRE next loads.
-- If WIRE couldn't get the release notes, the reader links to GitHub. WIRE can
+- The notes match the release on GitHub, including edits made after it was
+  published. If WIRE couldn't get them, the reader links to GitHub. WIRE can
   still install the release.
 - A page left unused for over 30 minutes reloads before it checks, unless a
   dialog or unsaved edit is open; General then asks you to reload.

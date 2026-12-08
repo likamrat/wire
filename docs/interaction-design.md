@@ -1301,7 +1301,9 @@ update result and the time of the last successful check when known.
   **What's new in v…** with the success tint until those notes are opened once.
 - The reader puts **Update and restart** beside the offered version. It keeps
   the release notes when available and has one link to the exact release on
-  GitHub. When WIRE has no notes, a problem message names the version, GitHub's
+  GitHub. The notes are the text GitHub publishes now, refreshed every 30
+  minutes, so later edits reach the reader; until GitHub answers, or if it
+  can't, the text WIRE already has stays. When WIRE has no notes, a problem message names the version, GitHub's
   recorded reason (such as its rate limit) and points to that link instead of
   leaving the body blank. Back returns focus to the link that opened the
   reader. A direct reader address links to General.
