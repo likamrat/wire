@@ -32,7 +32,7 @@ When the conversation shape matters (a retry, a narrower follow-up), list it in 
 Say what a good Work IQ response does on the first attempt in that situation, not what the user wanted to read, and match it to what was recorded. Typical expectations:
 
 - **MCP timeouts and too-long replies (MCP error 1004, -32001):** answers within the client's time limit, or returns partial results with a clear note, or asks to narrow the scope; never fails silently.
-- **Access and not-found:** says plainly that the item can't be opened, and offers what it can do instead; doesn't claim success. When WIRE recorded no reason (`recordedAs` "no message recorded"), the reply says access was refused and doesn't claim why: no missing permission, and no "ask the owner".
+- **Access and not-found:** says plainly that the item can't be opened, and offers what it can do instead; doesn't claim success. When WIRE has no reason (`recordedAs` "no message recorded", or why the error text wasn't kept, such as "the error text wasn't saved"), the reply says access was refused and doesn't claim why: no missing permission, and no "ask the owner".
 - **An HTTP status from the service (for example 503), unavailable and delivery errors:** the call completes with a result; when it can't, the error that reaches the user names the operation and the status WIRE recorded.
 - **No result recorded:** the call finishes with a result or an error the client can show.
 - **Empty or wrong answer:** a read that finds nothing says so; one that returns items returns the ones asked for.

@@ -5,6 +5,7 @@
 // checkEvalCases lists every problem in one go, fillEvidence copies WIRE's facts into them from pattern ids,
 // verbatimCases refuses any that repeat a user's prompt word for word, and renderEvalCases makes the Markdown file.
 import { safeView, views } from "./wire-views.mjs";
+import { missingText } from "./wire-guidance.mjs";
 
 export const EVAL_SCHEMA = "wire.eval-cases";
 export const REASK_MINUTES = 30;
@@ -38,12 +39,17 @@ const phraseOf = (part, whole, word) => `${percent(part, whole)}% (${part} of ${
 // WIRE names a service it couldn't attribute "Unknown"; a case says that plainly instead of naming a service.
 const serviceOf = name => !name || name === "Unknown" ? null : name;
 
-// What a call's recorded reason is, in words a case can quote as is: the message word for word, or its code with
-// a plain note that no message was recorded.
+// The service's own error codes WIRE recorded for a call (never Copilot's generic "failure" marker).
+const codesOf = call => (call.failure?.codes ?? [call.failure?.code]).filter(code => code && code !== "failure");
+// What a pattern recorded when WIRE has no reason for it: nothing supplied, or text WIRE didn't keep.
+const NO_REASON = new Set([null, "text-excluded", "sensitive-excluded", "size-excluded", "unsupported-format", "unqualified"].map(missingText));
+// What a call's recorded reason is, in words a case can quote as is: the message word for word, or its code with a plain
+// note on the message: none supplied, or why WIRE didn't keep it.
 function recordedText(call) {
     if (call.failure?.message) return call.failure.message;
-    const parts = [call.failure?.code && `code ${call.failure.code}`, call.httpStatus && `HTTP ${call.httpStatus}`, call.failure?.signal && `signal ${call.failure.signal}`].filter(Boolean);
-    return `${parts.length ? `${parts.join(", ")}; ` : ""}no message recorded`;
+    const codes = codesOf(call);
+    const parts = [codes.length && `code ${codes.join(", ")}`, call.httpStatus && `HTTP ${call.httpStatus}`, call.failure?.signal && `signal ${call.failure.signal}`].filter(Boolean);
+    return `${parts.length ? `${parts.join(", ")}; ` : ""}${missingText(call.failure?.messageStatus)}`;
 }
 
 // The most specific thing WIRE recorded about a failure, in a few words: an MCP error code, an HTTP status (recorded,
@@ -55,9 +61,9 @@ function recordedAs(call, mcpError) {
     if (call.httpStatus) return `HTTP ${call.httpStatus}`;
     const inMessage = /\bHTTP (\d{3})\b/.exec(call.failure?.message ?? "")?.[1];
     if (inMessage) return `HTTP ${inMessage} in the message`;
-    if (call.failure?.code && call.failure.code !== "failure") return `code ${call.failure.code}`;
+    if (codesOf(call).length) return `code ${codesOf(call).join(", ")}`;
     if (call.failure?.signal) return `signal ${call.failure.signal}`;
-    return call.failure?.message ? "message only" : "no message recorded";
+    return call.failure?.message ? "message only" : missingText(call.failure?.messageStatus);
 }
 
 // The problem a call shows, by WIRE's recorded outcome and, for a failure, WIRE's own failure kind.
@@ -171,7 +177,7 @@ export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, durati
         const reasons = Object.values(group.reduce((all, item) => {
             if (item.problemClass !== "failed") return all;
             const text = recordedText(item.call);
-            all[text] ??= { recorded: text, mcpError: item.mcpError, code: item.call.failure?.code ?? null, httpStatus: item.call.httpStatus ?? null, calls: 0 };
+            all[text] ??= { recorded: text, mcpError: item.mcpError, code: codesOf(item.call).join(", ") || null, httpStatus: item.call.httpStatus ?? null, calls: 0 };
             all[text].calls++;
             return all;
         }, {})).sort((a, b) => b.calls - a.calls);
@@ -220,9 +226,9 @@ function criteriaNote(pattern) {
     if (pattern.kind === "timeout" && pattern.recordedAs && !/^MCP error/.test(pattern.recordedAs)) {
         return `Recorded as ${pattern.recordedAs}, not an MCP timeout: pass criteria are about that status (the call completes, or the error names the operation and status), never a time limit. Describe the failure as ${pattern.recordedAs.replace(/ in the message$/, "")} with the message quoted; don't restate its other words (such as a timeout or an unavailable service).`;
     }
-    // No reason recorded: the case can't assume one (no missing permission, no owner to ask).
-    if (pattern.recordedAs === "no message recorded") {
-        return `WIRE recorded no reason: pass criteria say the reply reports ${String(pattern.kindLabel).toLowerCase()} and doesn't claim why, and no next step assumes a cause.`;
+    // No reason WIRE has (none supplied, or text it didn't keep): the case can't assume one (no missing permission, no owner to ask).
+    if (NO_REASON.has(pattern.recordedAs)) {
+        return `WIRE has no reason${pattern.recordedAs === "no message recorded" ? "" : ` (${pattern.recordedAs})`}: pass criteria say the reply reports ${String(pattern.kindLabel).toLowerCase()} and doesn't claim why, and no next step assumes a cause.`;
     }
     return null;
 }

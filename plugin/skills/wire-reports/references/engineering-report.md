@@ -26,7 +26,7 @@ Write the report as ordinary Markdown in your reply, not inside another code blo
       "title": "<tool, operation and what went wrong, in one line>",
       "kind": "failure | slowness | missing-result | pattern",
       "affected": { "tool": "<Work IQ tool>", "operation": "<operation or null>", "service": "<WIRE's service label>", "source": "<where it was recorded>" },
-      "recorded": { "message": "verbatim recorded message, or \"no message recorded\"", "code": "<recorded code or null>", "httpStatus": null, "mcpError": null },
+      "recorded": { "message": "verbatim recorded message, or the result's words for a missing one", "code": "<recorded code or null>", "httpStatus": null, "mcpError": null, "requestId": null },
       "derived": { "statusInMessage": null },
       "counts": { "failed": 0, "of": 0, "unit": "Work IQ tool calls", "scope": "this request" },
       "recurrence": { "failed": 0, "of": 0, "unit": "Work IQ tool calls", "from": "YYYY-MM-DD", "to": "YYYY-MM-DD" },
@@ -46,7 +46,7 @@ Write the report as ordinary Markdown in your reply, not inside another code blo
 - **Full links:** `evidence[].evidenceUrl` is the result's full `evidenceUrl`, copied character for character, never a short path, so another agent can open it.
 - **WIRE's facts only** in `recorded`, `counts`, `recurrence`, `timeRange` and `evidence`, copied from tool results without rewording. Every count has its denominator (`of`) and `unit`. Use `null` only for a single field WIRE didn't record; never fill a gap with a guess.
 - **Recorded means recorded:** `recorded` holds WIRE's fields exactly as the tool result has them, `null` included. A value read out of other text, such as an HTTP status that appears only inside the message, goes in `derived` (the result's `statusInMessage`), never into a recorded field. The same holds for every other WIRE-fact field.
-- **A missing message is said, not hidden:** when WIRE kept the code but no message text, `recorded.message` is "no message recorded" and `recorded.code` holds the code, so the reader sees what is known.
+- **A missing message is said, not hidden:** when WIRE kept the code but no message text, `recorded.message` is the result's own words for that (its `noMessage`: "no message recorded" only when the source supplied none, otherwise why WIRE didn't keep the text, such as "the error text wasn't saved") and `recorded.code` holds the code, so the reader sees what is known. `recorded.requestId` is Work IQ's request ID when the result has one.
 - **Inference stays in `interpretation`**, `reproduction` and `suggestedAction`. Reproduction steps describe the kind of request, not the user's words.
 - **suggestedAction.type**: `bug` for a Work IQ or connector defect, `eval` for a case Work IQ should be tested on, `docs` for a behaviour users need explained, `none` when nothing should change.
 - **The request** behind a finding: who wrote it, the model and the chat from the result's `request` line. The prompt excerpt or text goes in only if the user agrees. Ask first, then read it with `wire_get_prompt_text` (Copilot asks permission too), and include only the part that matters, in a `prompt` field on that finding.

@@ -18,6 +18,15 @@ const when = (from, to) => from === to ? `on ${label(from)}` : `from ${label(fro
 const MISSING = /\b(undefined|null|NaN)\b/;
 const take = list => list.filter(prompt => prompt && !MISSING.test(prompt)).slice(0, 3);
 
+// Why a failed call has no message text, in WIRE's words for it. A message WIRE didn't keep still existed, so "no message
+// recorded" is said only when the source supplied none (or an older WIRE doesn't say).
+const NOT_KEPT = { "text-excluded": "the error text wasn't saved", "sensitive-excluded": "the error text was excluded for privacy",
+    "size-excluded": "the error text exceeded the saving limit", "unsupported-format": "WIRE couldn't read the error text", unqualified: "the error text isn't available" };
+export const missingText = status => NOT_KEPT[status] ?? "no message recorded";
+const NO_TEXT = new Set(["no message recorded", ...Object.values(NOT_KEPT)]);
+// The same, as a sentence for a note next to WIRE's summary of the call; nothing when the source supplied no text.
+export const notKeptNote = phrase => phrase && phrase !== "no message recorded" ? `${phrase[0].toUpperCase()}${phrase.slice(1)}.` : null;
+
 // "The last N days" can also mean the previous calendar week; offer it when the request was a rolling 7 days.
 function calendarWeek(input, period, ask) {
     if (input.from || input.to || (input.days ?? 7) !== 7 || !period?.to) return null;
@@ -507,7 +516,7 @@ const short = text => text.length <= 36 ? text : `${text.slice(0, 36).replace(/\
 function failureLabels(groups) {
     const clean = text => String(text ?? "").replace(/^MCP server '[^']*':\s*/, "").replace(/^McpError:\s*/, "");
     const reason = group => group.codes?.length ? group.codes.join(", ") : group.httpStatus ? `HTTP ${group.httpStatus}` : group.mcpError ? `MCP error ${group.mcpError}`
-        : (/HTTP \d{3}[A-Za-z ]*|MCP error \d+/.exec(group.message ?? "")?.[0]?.trim() ?? short(clean(group.message) || "no message recorded"));
+        : (/HTTP \d{3}[A-Za-z ]*|MCP error \d+/.exec(group.message ?? "")?.[0]?.trim() ?? short(clean(group.message) || group.signal || (group.noMessage ?? "no message recorded")));
     const base = groups.map(group => `${group.tool} · ${reason(group)}`);
     return groups.map((group, index) => ({ ...group, label: base.indexOf(base[index]) !== base.lastIndexOf(base[index]) && group.operation ? `${group.tool} ${group.operation} · ${reason(group)}` : base[index] }));
 }
@@ -765,11 +774,19 @@ const stepFor = item => (/contact support/i.test(item.recorded ?? "") ? "Retry o
 // A failure answer to post as written: the reading, each failure's recorded error word for word (no reading of why: WIRE's note only when it changes the step), a next
 // step and its evidence link, WIRE's note when it changes the step, and the prompts. `mustContain` lists what the reply has to keep.
 function failureAnswer(result, reading, suggestions) {
+    // A call with no message text says why when WIRE kept it back, next to WIRE's note.
+    const noted = (phrase, limit) => [notKeptNote(phrase), limit].filter(Boolean).join(" ") || null;
+    // One request's failures take WIRE's summary of the call and its Work IQ request ID from the call they came from.
+    const callOf = entry => (result.calls ?? []).find(call => call?.failure && entry.toolCallIds?.includes(call.toolCallId))?.failure ?? null;
     const failures = (result.groups ?? []).slice(0, 3).map(group => ({ head: `${group.tool}${group.operation ? ` ${group.operation}` : ""}${group.when ? `, ${group.when}` : ""}${group.count > 1 ? ` (${group.count} calls)` : ""}`,
-        recorded: group.message ?? group.summary ?? group.recorded ?? null, meaning: group.limit ?? null, kind: group.kind ?? null, requestId: group.requestId ?? null, link: group.evidenceUrl ?? null,
+        recorded: group.message ?? group.summary ?? group.recorded ?? null, meaning: noted(!group.message && group.noMessage, group.limit), kind: group.kind ?? null, requestId: group.requestId ?? null, link: group.evidenceUrl ?? null,
         request: group.request ?? result.interactions?.find(entry => group.evidenceUrl && entry.evidenceUrl === group.evidenceUrl)?.request ?? null }))
-        .concat((result.failureFacts?.failures ?? []).slice(0, 4).map((entry, index) => ({ head: `${entry.tool}${entry.operation ? ` ${entry.operation}` : ""}`,
-            recorded: entry.message ?? (entry.codes?.length ? `code ${entry.codes.join(", ")}; no message recorded` : null), meaning: entry.limit ?? null, kind: entry.kind ?? null, requestId: entry.requestId ?? null, link: result.evidenceUrl ?? null, request: index ? null : result.request ?? null })));
+        .concat((result.failureFacts?.failures ?? []).slice(0, 4).map((entry, index) => {
+            const call = callOf(entry), noMessage = entry.message ? null : missingText(entry.messageStatus ?? call?.messageStatus);
+            return { head: `${entry.tool}${entry.operation ? ` ${entry.operation}` : ""}`,
+                recorded: entry.message ?? call?.summary ?? recordedOf({ ...entry, httpStatus: entry.status ?? null, noMessage }).recorded, meaning: noted(noMessage, entry.limit),
+                kind: entry.kind ?? null, requestId: entry.requestId ?? call?.requestId ?? null, link: result.evidenceUrl ?? null, request: index ? null : result.request ?? null };
+        }));
     if (!failures.length) return null;
     // Groups past the first three (and WIRE's smaller otherGroups) are counted, with WIRE's view of them all.
     const more = Math.max(0, (result.groups?.length ?? 0) - 3) + (result.otherGroups?.length ?? 0);
@@ -781,7 +798,7 @@ function failureAnswer(result, reading, suggestions) {
         ...(suggestions.length ? ["**You could ask next:**", ...suggestions.map(prompt => `- "${prompt}"`)] : [])].join("\n").trim();
     const snippet = text => text.length <= 40 ? text : text.slice(0, 40).replace(/\s+\S*$/, "");
     // What was asked is a prompt excerpt an answer (a report, say) may leave out on purpose: never a part the summary adds back.
-    const mustContain = failures.slice(0, 2).flatMap(item => [item.recorded && item.recorded !== "no message recorded" ? snippet(item.recorded) : null, item.link]).filter(Boolean);
+    const mustContain = failures.slice(0, 2).flatMap(item => [item.recorded && !NO_TEXT.has(item.recorded) ? snippet(item.recorded) : null, item.link]).filter(Boolean);
     // The agent writes the answer from these parts (a finished answer in a tool result gets summarized, not posted); the block
     // itself stays with the completion check, which carries whatever the reply left out.
     const parts = failures.map(item => ({ head: item.head, ...(item.request && { request: item.request }), recorded: item.recorded ?? "no message recorded",
@@ -845,7 +862,7 @@ function recordedOf(group) {
     const parts = [group.codes?.length && `code ${group.codes.join(", ")}`, group.mcpError && `MCP error ${group.mcpError}`, group.httpStatus && `HTTP ${group.httpStatus}`, group.signal && `signal ${group.signal}`].filter(Boolean);
     // A status found only inside the message text is labelled as read from it, never presented as WIRE's recorded httpStatus.
     const inMessage = group.httpStatus == null ? Number(/\bHTTP (\d{3})\b/.exec(group.message ?? "")?.[1]) || null : null;
-    return { ...group, recorded: group.message ?? group.summary ?? `${parts.length ? `${parts.join(", ")}; ` : ""}no message recorded`, ...(inMessage && { statusInMessage: inMessage }) };
+    return { ...group, recorded: group.message ?? group.summary ?? `${parts.length ? `${parts.join(", ")}; ` : ""}${group.noMessage ?? "no message recorded"}`, ...(inMessage && { statusInMessage: inMessage }) };
 }
 
 const tenth = value => Math.round(value * 10) / 10;

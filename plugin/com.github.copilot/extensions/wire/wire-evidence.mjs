@@ -1,4 +1,4 @@
-import { timeZoneName } from "./wire-guidance.mjs";
+import { missingText, timeZoneName } from "./wire-guidance.mjs";
 // Read access to WIRE's recorded evidence for the WIRE agent's tools.
 // WIRE applies dates, access rules and counts; this module only reshapes its answer.
 import { mkdir, writeFile } from "node:fs/promises";
@@ -157,7 +157,8 @@ function cardTime(snapshot, scenario, own) {
 // who wrote it, the model that answered, the chat and app it came from, and when. A field WIRE didn't record says so; none is guessed.
 const SURFACES = { app: "Copilot app", "cli-windows": "Copilot CLI on Windows", "cli-wsl": "Copilot CLI in WSL" };
 // With excerpt: false (for files meant for others), the line leaves the prompt out and keeps who wrote it, the model and the chat.
-export function requestOf(scenario, row = {}, when = null, { excerpt = true } = {}) {
+// A model is named as WIRE's screens name it (its `modelNames`), in plain words; an ID WIRE has no name for stays as recorded.
+export function requestOf(scenario, row = {}, when = null, { excerpt = true, names = null } = {}) {
     if (!scenario) return null;
     const prompt = scenario.userPrompt ?? {};
     const text = String(prompt.text ?? "").replace(/\s+/g, " ").trim();
@@ -167,9 +168,10 @@ export function requestOf(scenario, row = {}, when = null, { excerpt = true } = 
     const author = actor === "user" ? "written by you" : actor === "agent" ? `written by an agent${prompt.authorship?.basis === "autopilot" ? " (autopilot)" : ""}` : "author not recorded";
     const recorded = ["recorded", "partial"].includes(scenario.originalModel?.status) ? scenario.originalModel.value : null;
     const model = row?.responseModel ?? recorded;
+    const named = model && typeof names?.[model] === "string" && names[model].trim() ? names[model].trim() : model;
     const surface = SURFACES[row?.sourceOrigin] ?? (scenario.sourceHost === "copilot-app" ? "Copilot app" : null);
     const chat = scenario.sourceSessionName ? `"${scenario.sourceSessionName}" chat${surface ? `, ${surface}` : ""}` : surface;
-    return [excerpt && asked, author, model ? `model ${model}` : "model not recorded", chat, when].filter(Boolean).join(" · ");
+    return [excerpt && asked, author, named ? `model ${named}` : "model not recorded", chat, when].filter(Boolean).join(" · ");
 }
 
 // Drops WIRE's internal row identifier lists, which are long and meaningless to a reader.
@@ -406,8 +408,8 @@ function kindsOf(groups, data, origin, full = 10) {
     const short = text => typeof text === "string" && text.length > 80 ? `${text.slice(0, 77).replace(/\s+\S*$/, "")}…` : text;
     const brief = named.slice(full).map(({ tool, operation, kind, count, when }) => ({ tool, ...(operation && { operation }), ...(kind && { kind }), count, ...(when && { when }) }));
     let room = 1100;
-    named.slice(full).forEach(({ message, summary, codes, evidenceUrl: link }, index) => {
-        const more = { recorded: short(message ?? summary ?? (codes?.length ? `code ${codes.join(", ")}; no message recorded` : "no message recorded")), ...(link && { evidenceUrl: link }) };
+    named.slice(full).forEach(({ message, summary, codes, noMessage = "no message recorded", evidenceUrl: link }, index) => {
+        const more = { recorded: short(message ?? summary ?? (codes?.length ? `code ${codes.join(", ")}; ${noMessage}` : noMessage)), ...(link && { evidenceUrl: link }) };
         const cost = JSON.stringify(more).length;
         if (cost <= room) { Object.assign(brief[index], more); room -= cost; }
     });
@@ -420,7 +422,8 @@ function groupFailures(calls, timeZone = "UTC") {
         const key = [call.tool, call.operation, reasonKey(call) ?? "unrecorded"].join("\n");
         const group = groups.get(key) ?? { tool: call.tool, operation: call.operation, httpStatus: call.httpStatus,
             ...(call.failure?.signal && { signal: call.failure.signal }), codes: call.failure?.codes ?? [], ...(call.failure?.summary && { summary: call.failure.summary }),
-            message: call.failure?.message ?? null, ...(call.failure?.requestId && { requestId: call.failure.requestId }), count: 0, earliest: null, latest: null, callIds: [] };
+            message: call.failure?.message ?? null, ...(call.failure && !call.failure.message && { noMessage: missingText(call.failure.messageStatus) }),
+            ...(call.failure?.requestId && { requestId: call.failure.requestId }), count: 0, earliest: null, latest: null, callIds: [] };
         if (call.toolCallId) group.callIds.push(call.toolCallId);
         group.count += 1;
         if (call.startedAt && (!group.latest || call.startedAt > group.latest)) group.latest = call.startedAt;
@@ -469,7 +472,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             request: (call, options) => {
                 const scenario = snapshot.data.scenarios?.find(item => item.scenarioId === call.interactionId);
                 const row = (snapshot.data.analytics?.calls ?? []).find(item => item.scenarioId === call.interactionId && item.toolCallId === call.toolCallId);
-                return scenario ? requestOf(scenario, row, null, options) : null;
+                return scenario ? requestOf(scenario, row, null, { ...options, names: snapshot.data.modelNames }) : null;
             } });
         return { snapshot, analysis, period };
     }
@@ -636,13 +639,15 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             if (!counted?.models) throw NO_MODELS();
             const hidden = hiddenIds(snapshot), hiding = anyHidden();
             const named = { "several-models": "Several models", "not-recorded": "Model not recorded", "not-verified": "Model not recorded" };
+            // Each model by the name WIRE's screens use for it; its ID stays in `model` for filters.
+            const nameOf = id => typeof snapshot.modelNames?.[id] === "string" && snapshot.modelNames[id].trim() ? snapshot.modelNames[id].trim() : id;
             // While cards are hidden, WIRE's per-model counts could include them, so each model is counted over visible calls.
             const groups = hiding
                 ? [...(analytics.calls ?? []).filter(row => !hidden.has(row.scenarioId)).reduce((all, row) => {
-                    const label = row.responseModel ?? named[row.responseModelBasis] ?? "Model not recorded";
+                    const label = row.responseModel ? nameOf(row.responseModel) : named[row.responseModelBasis] ?? "Model not recorded";
                     return all.set(label, [...(all.get(label) ?? []), row]);
                 }, new Map())].map(([label, list]) => ({ label, ...visibleTotals(list) }))
-                : [...counted.models.map(model => ({ ...model, label: model.label ?? model.id })),
+                : [...counted.models.map(model => ({ ...model, label: model.label && model.label !== model.id ? model.label : nameOf(model.id) })),
                     ...[["Several models", counted.severalModels], ["Model not recorded", counted.notRecorded]].filter(([, value]) => value?.count).map(([label, value]) => ({ ...value, label }))]
                     .map(model => ({ label: model.label, ...(model.id && { model: model.id }), calls: model.count, succeeded: model.success, failed: model.failure,
                         ...(model.unknown && { noResultRecorded: model.unknown }), ...(model.partial && { partial: model.partial }),
@@ -682,7 +687,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         if (!call) return null;
         const scenario = snapshot.data.scenarios?.find(item => item.scenarioId === call.interactionId);
         const row = (snapshot.data.analytics?.calls ?? []).find(item => item.scenarioId === call.interactionId && item.toolCallId === call.toolCallId);
-        return scenario ? requestOf(scenario, row, cardTime(snapshot, scenario, call.startedAt ? [call] : []).recorded) : null;
+        return scenario ? requestOf(scenario, row, cardTime(snapshot, scenario, call.startedAt ? [call] : []).recorded, { names: snapshot.data.modelNames }) : null;
     }
     function scenarioOf(snapshot, interactionId, record) {
         const scenario = snapshot.data.scenarios?.find(item => interactionId ? item.scenarioId === interactionId : item.interactionBookmark === record);
