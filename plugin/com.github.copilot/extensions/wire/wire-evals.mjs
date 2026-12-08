@@ -121,11 +121,12 @@ export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, durati
         const byInteraction = new Map();
         for (const call of problemCalls) byInteraction.set(call.interactionId, [...(byInteraction.get(call.interactionId) ?? []), call]);
         let followUp = 0, nextSoon = 0, retried = 0, completed = 0;
+        const askedAgain = [];
         for (const [id, own] of byInteraction) {
             const scenario = byId.get(id);
             const first = Math.min(...own.map(call => ms(call.startedAt)).filter(Number.isFinite));
             const last = Math.max(...own.map(call => ms(call.startedAt)).filter(Number.isFinite));
-            if (Number.isFinite(first) && (scenario.followUpPrompts ?? []).some(prompt => human(prompt) && ms(prompt.sourceTimestamp) > first)) followUp++;
+            if (Number.isFinite(first) && (scenario.followUpPrompts ?? []).some(prompt => human(prompt) && ms(prompt.sourceTimestamp) > first)) { followUp++; askedAgain.push(own[0]); }
             const list = chats.get(scenario.sourceSessionId) ?? [];
             const next = list[list.indexOf(scenario) + 1];
             if (next && human(next.userPrompt) && Number.isFinite(last) && ms(startOf(next)) - last <= REASK_MINUTES * 60000 && ms(startOf(next)) >= last) nextSoon++;
@@ -137,7 +138,9 @@ export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, durati
         }
         const interactions = byInteraction.size;
         const share = count => ({ interactions: count, of: interactions, phrase: phraseOf(count, interactions, "interaction") });
-        return { followUpInRequest: share(followUp), nextRequestSoon: share(nextSoon), sameCallLater: share(retried), sameCallCompletedLater: share(completed) };
+        // Not enumerable: the per-interaction list goes with the counts without being read as one of them.
+        return Object.defineProperty({ followUpInRequest: share(followUp), nextRequestSoon: share(nextSoon), sameCallLater: share(retried), sameCallCompletedLater: share(completed) },
+            "askedAgain", { value: askedAgain, enumerable: false });
     }
     // What happened after one pattern's calls, in words without a second rate: the pattern's own phrase is its one measure.
     function afterwardText(problemCalls) {
@@ -209,7 +212,8 @@ export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, durati
         const call = items.find(item => item.call.interactionId === id)?.call ?? visible.find(each => each.interactionId === id);
         return call ? request(call, { excerpt: false }) : null;
     };
-    return { items, visible, patterns, afterward, judged, authorOf, shared };
+    const bookmark = id => byId.get(id)?.interactionBookmark;
+    return { items, visible, patterns, afterward, judged, authorOf, shared, bookmark };
 }
 
 // How strongly a pattern supports an eval case, by WIRE's own counts: across interactions and chats or days, more than
@@ -328,6 +332,12 @@ export function evalSummary(analysis, { tool, service, kind, details, authors, o
         ...(ranked.length > 1 && { ranking: `These cases come from the strongest of the ${ranked.length} problem patterns WIRE found.` }),
         ...(overall && { overall, saveOffer: SAVE_OFFER_LINE, mustContain: [problemPhrase, ...afterPhrases.map(([phrase]) => phrase), ...(origin && firstLink ? [`${origin}/request?record=`] : [])] }),
         afterProblems: Object.fromEntries(Object.entries(after).map(([name, value]) => [name, value.phrase])),
+        // Every request where you wrote again after a problem, ready to list: when, the tool and kind, who wrote it, the model and chat, and its link.
+        ...(after.askedAgain.length && { askedAgain: after.askedAgain.map(call => {
+            const item = items.find(entry => entry.call === call);
+            const view = views.request(analysis.bookmark(call.interactionId));
+            return `- ${[call.started, `${call.tool} · ${kindLabel(item?.kind ?? "unclassified")}`, analysis.shared(call.interactionId)].filter(Boolean).join(" · ")}${origin && view ? ` · [Open in WIRE](${origin}${view})` : ""}`;
+        }).join("\n") }),
         byKind,
         // Every pattern, ranked by how strongly WIRE's counts support a case: the rows are the strongest, the rest are summed up.
         patterns: ranked.slice(0, rows).map(pattern => row(pattern, origin)),

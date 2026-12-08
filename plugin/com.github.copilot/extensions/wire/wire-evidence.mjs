@@ -788,11 +788,11 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             // With details, fewer groups in full (as few as one on a busy period) so at least one call's details fit.
             const groups = groupFailures(failed, context.timeZone);
             // With details (a report), every group's error and link come before per-call details, which take what's left.
-            const briefRoom = details ? 1400 : 1100;
+            const briefRoom = details ? 1250 : 950;
             let grouped = kindsOf(groups, snapshot.data, snapshot.origin, details ? 5 : 7, briefRoom);
             for (let full = 4; details && full >= 1 && RESULT_BUDGET - GUIDANCE_ROOM - 2 * JSON.stringify(grouped).length < 2048; full--) grouped = kindsOf(groups, snapshot.data, snapshot.origin, full, briefRoom);
             // Without details, the result also carries a ready answer (up to about 3.5 KB with its lead): fewer groups in full when they'd crowd it out.
-            for (let full = 6; !details && full >= 3 && JSON.stringify(grouped).length > RESULT_BUDGET - GUIDANCE_ROOM - ANSWER_ROOM; full--) grouped = kindsOf(groups, snapshot.data, snapshot.origin, full);
+            for (let full = 6; !details && full >= 3 && JSON.stringify(grouped).length > RESULT_BUDGET - GUIDANCE_ROOM - ANSWER_ROOM; full--) grouped = kindsOf(groups, snapshot.data, snapshot.origin, full, briefRoom);
             // Every group an answer names says what was asked: always the first three (without details, where they always fit),
             // then the rest in order while the budget lasts (keeping room for any details).
             let spare = RESULT_BUDGET - GUIDANCE_ROOM - 2 * JSON.stringify(grouped).length - (details ? 3072 : 0);
