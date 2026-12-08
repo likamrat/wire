@@ -819,7 +819,8 @@ test("an eval answer is never refused: WIRE's own parts join the closing summary
     corrected.assistantMessage("Work IQ tool calls with a problem: 46.2% (6 of 13 workiq-ask calls).\n\nSaved to C:\\x\\cases.md. Nothing was saved in WIRE.");
     const fix = "I saved 3 suggested eval cases to C:\\x\\cases.md, and the strongest covers timeouts, 23.1% (3 of 13 workiq-ask calls). "
         + "One correction to the JSON in my reply: case C3 comes from pattern P7, not P1. The saved file already has this right.";
-    assert.equal(finish(corrected, fix), undefined, "the model's own correction and its finding stay as written");
+    assert.equal(finish(corrected, fix)?.modifiedArgs?.summary, "I saved 3 suggested eval cases to C:\\x\\cases.md, and the strongest covers timeouts, 23.1% (3 of 13 workiq-ask calls). "
+        + "Case C3 comes from pattern P7, not P1. The saved file already has this right.", "the correction is kept, stated as fact, without commenting on the reply");
     const pointed = finish(corrected, "Everything is in my reply above. That covers it. Timeouts led the problems.")?.modifiedArgs?.summary;
     assert.doesNotMatch(pointed, /That covers it/, "a sentence that only refers back to a dropped one goes with it");
     // A pattern without dates of its own (as WIRE sends many) asks about the period, never "on undefined"; a failure group
@@ -983,6 +984,16 @@ test("the completion check never refuses: a one-line or chartless reply's summar
     assert.match(back.preToolUse({ toolName: "task_complete", toolArgs: { summary: "Yes: 6 of 20 Work IQ tool calls this month (30%) failed, on Dec 1 and Dec 3." } }).modifiedArgs.summary,
         /^Yes: 30% \(6 of 20 Work IQ tool calls this month\) failed, on Dec 1 and Dec 3\./, "percentage first wherever the count's percentage sits");
     assert.match(HANDED_TURN, /any share in it percentage first, then the count in parentheses/);
+    // A rate retyped wrong in the reply: the summary states WIRE's own sentence as fact, and drops any comment on the reply's mistake.
+    const retyped = createCompletionGuard();
+    retyped.userMessage({ content: "Do failures from prompts an agent wrote make different eval cases?" });
+    const byAuthor = "Your prompts' calls succeeded 87.2% (116 of 133 calls); agent-written prompts' 77.8% (7 of 9 calls), 9.4 points lower.";
+    retyped.toolResult(JSON.stringify({ responseType: "value", byAuthor }), "wire_eval_patterns");
+    retyped.assistantMessage("Your prompts' calls succeeded 87.2% (116 of 133 calls); agent-written prompts' 7.8% (7 of 9 calls), 9.4 points lower.");
+    const fixed = retyped.preToolUse({ toolName: "task_complete", toolArgs: { summary: "Agent-written prompts' calls succeeded 77.8% (7 of 9 calls). The reply above wrongly gave that rate as 7.8%." } })?.modifiedArgs?.summary;
+    assert.equal(fixed, "Agent-written prompts' calls succeeded 77.8% (7 of 9 calls).", "no visible self-correction");
+    const silent = retyped.preToolUse({ toolName: "task_complete", toolArgs: { summary: "Agent-written prompts failed more often." } })?.modifiedArgs?.summary;
+    assert.match(silent, new RegExp(byAuthor.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")), "WIRE's own sentence, word for word, when the summary doesn't give the right figure");
     // Optional charts (collection status, one request) never hold completion.
     const status = guide("wire_collection_status", {}, { status: { lastNewDataAt: "2026-12-06T17:20:34Z",
         lastCheck: { outcome: "partial", coverage: { eligible: 1011, readable: 993, unavailable: 18, limited: 89 } } } });

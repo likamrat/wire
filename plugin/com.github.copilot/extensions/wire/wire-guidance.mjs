@@ -185,6 +185,7 @@ const EVAL_ANSWER = "Required: call WIRE's tools without announcing them: no \"I
     + "That nothing is saved is said once: the saveOffer line says it, so no other line repeats it. "
     + "Build cases from the strongest patterns (WIRE ranks all of them: strength and why) and write the result's `ranking` line as written; add nothing else about how they were chosen or what they leave out. "
     + "For requests the user asked again, a case gives only its afterward words (\"you wrote again in the same request in 2 of 3 interactions\"), not its phrase, which would read as a follow-up rate. "
+    + "Every rate comes from WIRE's own text (`overall`, `byAuthor`, a phrase), copied character for character, never retyped: check each percentage against its count before you send. "
     + "When the result has `byAuthor` (asked with authors: true), write it as written before any case, not failure counts; build a case from each side (`agentWritten`: agent-written patterns), each saying whose prompts it came from (promptAuthors). "
     + "When a pattern's details have `criteria`, its pass criteria follow it. "
     + "What happened afterwards in a case comes only from that case's own pattern details (`afterward`); never apply the overall figures to one case, or one case's words to all. "
@@ -969,6 +970,6 @@ function rates(result) {
         const [first, second] = pair.map((side, index) => side.label ?? (side.from && side.to ? range(side) : ["side a", "side b"][index]));
         lines.push(["change", points === 0 ? `no change in success rate (${x}% in both)` : `${second}: ${Math.abs(points)} percentage points ${points > 0 ? "higher" : "lower"} than ${first} (${y}% against ${x}%)`]);
     }
-    return { rule: "Required: whenever you mention a rate, in a main figure or a side sentence, use these phrases as written, percentage first, then the count in parentheses, in prose, bullets, tables and titles alike. Never lead a line with a count such as \"13 successful calls\" or write \"13 of 19 (68.4%)\".",
+    return { rule: "Required: whenever you mention a rate, in a main figure or a side sentence, use these phrases as written, copied, never retyped, percentage first, then the count in parentheses, in prose, bullets, tables and titles alike. Never lead a line with a count such as \"13 successful calls\" or write \"13 of 19 (68.4%)\".",
         phrases: Object.fromEntries(lines) };
 }
