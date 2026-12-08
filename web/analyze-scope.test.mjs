@@ -230,7 +230,7 @@ test("a GitHub Copilot source choice counts as one active filter in Analyze and 
     assert.equal(paired.restrictionText, "Source: CLI (WSL)");
 });
 test("a failure reason filter is named and counted like any other restriction", () => {
-    const named = scope.describe({ applied: { layer: "tool", filters: { scope: "history", outcomes: ["failure"], failureReasons: ["workiq-fetch|throttled"] } },
+    const named = scope.describe({ applied: { layer: "tool", filters: { scope: "all", outcomes: ["failure"], failureReasons: ["workiq-fetch|throttled"] } },
         acceptedRoute: {}, snapshot: { scenarios: [], sessions: [] }, period: "All dates",
         analytics: { failureReasons: [{ id: "workiq-fetch|throttled", tool: "workiq-fetch", title: "Throttled" }] } });
     assert.deepEqual(named.restrictions, ["Outcome: Tool failed", "Failure reason: workiq-fetch · Throttled"]);
