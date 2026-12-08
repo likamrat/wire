@@ -39,14 +39,14 @@ const keepSentences = (sentences, drop) => {
 // Hidden guidance after a WIRE result that hands over an answer: some models write the whole answer into task_complete and no reply.
 // A refusal would show as a failed step, so this is the only nudge; the summary still carries the answer if it's ignored.
 export const POST_FIRST = "Your next step is an ordinary message to the user with the whole answer, starting with this result's block as written, with no tool call in that response, stating only checked values (never your working or a self-correction). "
-    + "In autopilot, call task_complete on the next turn with one sentence: the main finding, as one WIRE figure states it (never one group's tool with another's reason; \"most\" only past half). An answer written only into task_complete isn't a reply.";
+    + "In autopilot, call task_complete on the next turn, with no other message (no correction or repeat of the answer), and one sentence: the main finding, as one WIRE figure states it (never one group's tool with another's reason; \"most\" only past half). An answer written only into task_complete isn't a reply.";
 // After a WIRE result with nothing ready to post: no progress line to the user between lookups, only the next call or the answer.
 // Once the answer is ready it is still an ordinary message, never only task_complete's summary.
 export const NO_PROGRESS = "Send the user nothing until you have the whole answer: no message about what you found so far or will check next; make the next call, or send the whole answer "
     + "as an ordinary message with no tool call in that response (in autopilot, task_complete comes on the next turn). The one exception is a line of why before reading prompt text or changing a draft.";
 const ANSWER_TURN = "Once you have the evidence, return the complete answer as a Markdown message with no tool calls in that response. "
     + "Keep the exact evidence links and any required chart in the message itself. End the response there. "
-    + "In autopilot, the app will prompt you again to finish. On that next turn, call task_complete with the one-sentence finding, without repeating the answer.";
+    + "In autopilot, the app will prompt you again to finish. On that next turn, call task_complete with the one-sentence finding and send no other message: no correction, repeat or addition to the answer.";
 // Hidden context on the user's own turn in a WIRE conversation (the WIRE agent selected, or WIRE already used in this chat). The
 // extension starts on its first tool request (extension.json), so this reaches later turns only; the first question relies on the
 // same rules at the top of the WIRE agent's own instructions (wire.agent.md). Generic: it names the result fields, never a question.
