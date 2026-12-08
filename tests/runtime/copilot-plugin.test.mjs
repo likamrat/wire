@@ -844,7 +844,7 @@ test("the completion check never refuses: a one-line or chartless reply's summar
     assert.equal(complete("No match for that text."), undefined);
     assert.equal(guard.preToolUse({ toolName: "wire_query", toolArgs: {} }), undefined, "other tools are never held");
     // A result that hands over an answer gets hidden guidance to post it as a message first; others get none.
-    const { POST_FIRST, ANSWER_IN_REPLY, HANDED_OVER, createCompletionGuard: freshGuard, followAgent } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
+    const { POST_FIRST, ANSWER_IN_REPLY, HANDED_OVER, NO_PROGRESS: SILENT, createCompletionGuard: freshGuard, followAgent } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
     // The user's own turn says where a WIRE answer goes, in WIRE conversations only. Replayed in the app's recorded shapes: the
     // chat's agent picked before the plugin joined is only in the history; a sub-agent's selection carries its agentId; a
     // question Copilot hands to WIRE is a sub-agent turn whose hook input names agentType.
@@ -873,7 +873,9 @@ test("the completion check never refuses: a one-line or chartless reply's summar
     assert.deepEqual(chat.userPrompt(turn), { additionalContext: ANSWER_IN_REPLY }, "a chat that has used WIRE, with any agent");
     const after = (toolName, value) => guard.postToolUse({ toolName, toolResult: { textResultForLlm: JSON.stringify(value) } });
     guard.userMessage({ content: "Where do most failures come from?" });
-    assert.equal(after("wire_reference", { name: "x", text: "y" }), undefined, "nothing to post yet");
+    assert.deepEqual(after("wire_reference", { name: "x", text: "y" }), { additionalContext: SILENT }, "nothing to post yet, and no announcement before the next call");
+    assert.deepEqual(guard.postToolUse({ toolName: "skill", toolArgs: { skill: "wire-search" }, toolResult: { textResultForLlm: "" } }), { additionalContext: SILENT });
+    assert.equal(guard.postToolUse({ toolName: "skill", toolArgs: { skill: "other" }, toolResult: { textResultForLlm: "" } }), undefined);
     assert.deepEqual(after("wire_compare_periods", result), { additionalContext: POST_FIRST });
     assert.deepEqual(after("run_program", { content: "references" }), { additionalContext: POST_FIRST }, "it follows the last tool until a reply is posted");
     guard.assistantMessage("Work IQ success fell 28.7 points this week, to 70%.");
