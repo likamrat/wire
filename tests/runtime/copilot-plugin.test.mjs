@@ -294,12 +294,19 @@ test("a short period with almost no calls also gets WIRE's last 7 days, offered 
         assert.match(said.present, /last 7 days \(Nov 27 to Dec 3\) are the other reading of the user's words, answered in full: open with `partsReading` as written/);
         assert.match(said.partsReading, /^Failed Work IQ tool calls, Dec 3, [^\n]+ WIRE recorded 1 Work IQ tool call in it, 1 failed\.\nSo this answer uses the other reading, the last 7 days \(Nov 27 to Dec 3\): 66\.7% \(2 of 3 Work IQ tool calls\) failed\.$/,
             "the lead says which reading is which, in whole sentences that stand above a list or a report alike");
-        assert.match(said.reading.rule, /^Required: `partsReading` is this answer's reading line.*write it once.*no other line about how you read the question/, "the reading is stated once");
+        assert.match(said.reading.rule, /^Required: `partsReading` .*is this answer's reading line.*write it once.*no other line about how you read the question/, "the reading is stated once");
         assert.deepEqual([said.parts[0].recorded, Boolean(said.parts[0].link), Boolean(said.parts[0].request)], ["No permission to access it.", true, true], "the last 7 days come with errors word for word, what was asked and links");
         assert.match(said.answer, /^Required when explaining failures: write the reply yourself, opening with `partsReading` as written/);
         assert.doesNotMatch(said.present, /most from/, "no comparison word WIRE didn't give");
         const week = await wire.evidence.findFailures({ days: 7 });
         assert.equal(week.lastSevenDays, undefined, "a rolling period is already the last 7 days");
+        // The same on the Analyze path: the named near-empty period is answered with the last 7 days in full, its reading saying so once.
+        const usage = await wire.evidence.query({ from: "2026-12-03", to: "2026-12-03" });
+        assert.deepEqual([usage.period.from, usage.period.to, usage.totals.calls, usage.asked.calls], ["2026-11-27", "2026-12-03", 3, 1]);
+        const read = guide("wire_query", { from: "2026-12-03", to: "2026-12-03" }, usage).reading;
+        assert.match(read.interpretation, /Nov 27 to Dec 3, .* Dec 3 had only 1 Work IQ tool call, so this answer uses the other reading, the last 7 days\.$/);
+        assert.match(read.rule, /is this answer's reading line, already naming both readings: write it once/);
+        assert.equal((await wire.evidence.query({ days: 7 })).asked, undefined, "a rolling period is answered as asked");
     } finally {
         await wire.close();
     }
@@ -535,13 +542,14 @@ test("WIRE's tool results say how WIRE read the question and offer next prompts 
         assert.match(failures.reading.interpretation, /^Failed Work IQ tool calls, Nov 27 to Dec 3, UTC \("last 7 days" counts today/);
         assert.deepEqual(failures.reading.alternatives.map(item => item.prompt), [
             "How did my Work IQ problems trend from Nov 27 to Dec 3?",
-            "Which Work IQ calls had no recorded result from Nov 27 to Dec 3?",
             "What failed in Work IQ from Nov 23 to Nov 29?",
         ], "a rolling week can also mean the previous calendar week");
         assert.deepEqual(failures.suggestions, ["Why did workiq-fetch fail on Dec 3?", "Compare my Work IQ reliability from Nov 20 to Nov 26 with Nov 27 to Dec 3."]);
-        const dated = guide("wire_find_failures", { from: "2026-12-01", to: "2026-12-03" }, await wire.evidence.findFailures({ from: "2026-12-01", to: "2026-12-03" }));
+        // With a call that has no recorded result (the prompt is offered only then).
+        const unrecorded = value => ({ ...value, totals: { ...value.totals, noResultRecorded: 1 } });
+        const dated = guide("wire_find_failures", { from: "2026-12-01", to: "2026-12-03" }, unrecorded(await wire.evidence.findFailures({ from: "2026-12-01", to: "2026-12-03" })));
         assert.equal(dated.reading.alternatives.length, 2, "explicit dates have no calendar-week alternative");
-        const oneDay = guide("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, await wire.evidence.findFailures({ from: "2026-12-03", to: "2026-12-03" }));
+        const oneDay = guide("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, unrecorded(await wire.evidence.findFailures({ from: "2026-12-03", to: "2026-12-03" })));
         assert.deepEqual(oneDay.reading.alternatives.map(item => item.prompt), ["Which Work IQ calls had no recorded result on Dec 3?"],
             "one day reads \"on Dec 3\", and a trend over one day isn't offered");
         assert.doesNotMatch(JSON.stringify([oneDay.reading, oneDay.suggestions]), /from Dec 3 to Dec 3/);
@@ -800,9 +808,14 @@ test("an eval answer is never refused: WIRE's own parts join the closing summary
     const undated = guide("wire_eval_patterns", { days: 90 }, { period: { from: "2026-09-09", to: "2026-12-07", timeZone: "America/Los_Angeles" }, calls: 27, overall: "x",
         patterns: [{ id: "P1", label: "workiq-ask · Timed out (MCP error 1004)", kind: "timeout", recorded: "MCP error 1004: Work IQ took too long to respond" }] });
     assert.equal(undated.suggestions[0], "Why did workiq-ask fail from Sep 9 to Dec 7?");
-    const timeless = guide("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, { period: { from: "2026-12-03", to: "2026-12-03", timeZone: "UTC" },
+    const timeless = guide("wire_find_failures", { from: "2026-12-02", to: "2026-12-03" }, { period: { from: "2026-12-02", to: "2026-12-03", timeZone: "UTC" },
         totals: { calls: 2, succeeded: 1, failed: 1 }, groups: [{ tool: "workiq-retrieve", kind: "service", message: "Internal error.", count: 1 }] });
-    assert.equal(timeless.suggestions[0], "Why did workiq-retrieve fail on Dec 3?");
+    assert.equal(timeless.suggestions[0], "Why did workiq-retrieve fail from Dec 2 to Dec 3?");
+    // Never the question just answered: a one-day answer already explains that day's failures, and WIRE's count of calls
+    // with no recorded result was none.
+    const oneDay = guide("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, { period: { from: "2026-12-03", to: "2026-12-03", timeZone: "UTC" },
+        totals: { calls: 3, succeeded: 2, failed: 1, noResultRecorded: 0 }, groups: [{ tool: "workiq-retrieve", kind: "service", message: "Internal error.", count: 1, latest: "2026-12-03T09:03:18Z" }] });
+    assert.doesNotMatch(oneDay.nextBlock, /Why did workiq-retrieve fail on Dec 3\?|no recorded result/);
     assert.ok([undated, timeless].every(item => !/\b(undefined|null|NaN)\b/.test(JSON.stringify([item.suggestions, item.answerBlock ?? ""]))), "no prompt or answer offers a missing value");
 });
 test("a focused WIRE answer keeps its own response turn even when a reference finishes last", async () => {

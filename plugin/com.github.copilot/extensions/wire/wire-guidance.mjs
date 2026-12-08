@@ -40,7 +40,7 @@ const READING = "Required: the answer's first line states this reading. If you c
     + "\"errors\" as failed calls or interactions with a problem), that line names your choice, and one plain sentence names the other reading(s), not only as follow-up prompts. "
     + "End with `nextBlock` as written and no sentence of your own about it; any prompt you add is one WIRE can answer: never again a question WIRE can't (a cost becomes token totals).";
 // When WIRE answered the other reading itself (partsReading), its lead is the reading line: one line of the agent's own on top would say it twice.
-const WEEK_READING = "Required: `partsReading` is this answer's reading line, already naming both readings: write it once, as written, first, and no other line about how you read the question. "
+const WEEK_READING = "Required: `partsReading` (or, without it, `reading.interpretation`) is this answer's reading line, already naming both readings: write it once, as written, first, and no other line about how you read the question. "
     + "End with `nextBlock` as written and no sentence of your own about it.";
 const DIAGNOSIS = "Required, when explaining why something failed: what WIRE recorded (tool, when, the error word for word); what it likely means, labelled as your reading "
     + "and only as far as the recorded error and WIRE's counts support it (never a cause WIRE didn't record, such as \"temporary\", \"an outage\" or \"your prompt\"; when the evidence doesn't say why, say so); "
@@ -203,6 +203,9 @@ const EVAL_ANSWER = "Required: call WIRE's tools without announcing them: no \"I
     + "and last the result's `saveOffer` line word for word. If the user's request already asked to save, save instead (wire_save_eval_cases with userAgreed true and each case's evidence.patternIds; "
     + "WIRE fills in counts, errors and links) and give the file's full path. Otherwise save only after the user says yes. When the result has no `overall`, there is nothing to build: say so, with no cases, JSON or save offer.";
 
+// When WIRE answered a near-empty period the user named with its last 7 days (`asked`), the reading line says so: what the named
+// period had, and that these figures are the other reading.
+const instead = result => !result.asked ? "" : ` ${range(result.asked.period)} had ${result.asked.calls ? `only ${result.asked.calls} Work IQ tool call${result.asked.calls === 1 ? "" : "s"}` : "no Work IQ tool calls"}, so this answer uses the other reading, the last 7 days.`;
 const guides = {
     wire_find_failures(input, result) {
         const period = result.period;
@@ -213,7 +216,8 @@ const guides = {
         const failures = `What failed in Work IQ ${when(period.from, period.to)}?`;
         const alternatives = [
             asked.from !== asked.to && { reading: "interactions with any problem, counted per day", prompt: `How did my Work IQ problems trend ${when(asked.from, asked.to)}?` },
-            { reading: "calls that have no recorded result", prompt: `Which Work IQ calls had no recorded result ${when(asked.from, asked.to)}?` },
+            // Never a prompt whose answer WIRE already gave as none.
+            (answered || result.totals?.noResultRecorded !== 0) && { reading: "calls that have no recorded result", prompt: `Which Work IQ calls had no recorded result ${when(asked.from, asked.to)}?` },
             calendarWeek(input, period, week => `What failed in Work IQ ${when(week.from, week.to)}?`),
         ].filter(Boolean);
         const top = (answered ?? result).groups?.[0];
@@ -228,7 +232,8 @@ const guides = {
             reading: { interpretation: `Failed Work IQ tool calls, ${range(period)}, ${timeZoneName(period.timeZone)}${rolling(input, period)}.`, alternatives },
             suggestions: take([
                 weekPrompt,
-                top && `Why did ${top.tool} fail ${label(dayOf(top.latest, period.timeZone)) ? `on ${label(dayOf(top.latest, period.timeZone))}` : when(asked.from, asked.to)}?`,
+                // A one-day answer already explains that day's failures in full, so asking why one of them failed that day repeats the question.
+                top && asked.from !== asked.to && `Why did ${top.tool} fail ${label(dayOf(top.latest, period.timeZone)) ? `on ${label(dayOf(top.latest, period.timeZone))}` : when(asked.from, asked.to)}?`,
                 n && `Compare my Work IQ reliability ${n === 1 ? `on ${label(shift(asked.from, -1))} with ${label(asked.from)}` : `from ${label(shift(asked.from, -n))} to ${label(shift(asked.from, -1))} with ${label(asked.from)} to ${label(asked.to)}`}.`,
                 !top && `Which Work IQ tools did I use most ${when(asked.from, asked.to)}, and how well did each work?`,
             ]).filter(prompt => prompt !== failures),
@@ -243,7 +248,7 @@ const guides = {
         return {
             ...(result.groupBy === "model" ? { present: MODEL_RESULTS } : (groups.some(group => group.typical) || result.groupBy === "workload")
                 && { present: [groups.some(group => group.typical) && TIMING, result.groupBy === "workload" && GROUP_NOTES].filter(Boolean).join(" ") }),
-            reading: { interpretation: `${result.countUnit ?? "Work IQ tool calls"}${result.groupBy === "model" ? " by the response model that answered them" : ""}, ${range(period)}, ${timeZoneName(period.timeZone)}${rolling(input, period)}. A completed call isn't necessarily a correct answer.`,
+            reading: { interpretation: `${result.countUnit ?? "Work IQ tool calls"}${result.groupBy === "model" ? " by the response model that answered them" : ""}, ${range(period)}, ${timeZoneName(period.timeZone)}${result.asked ? "" : rolling(input, period)}.${instead(result) || " A completed call isn't necessarily a correct answer."}`,
                 alternatives: [calendarWeek(input, period, week => `Which Work IQ tools did I use most ${when(week.from, week.to)}?`)].filter(Boolean) },
             suggestions: take([
                 failing && (result.groupBy ?? "tool") === "tool" && `What failed in ${failing.label} ${when(period.from, period.to)}?`,
@@ -283,7 +288,7 @@ const guides = {
             ...(chosen.includes("models") && { present: MODELS }),
             ...(!chosen.includes("models") && (result.tokens || result.promptSizes) && { present: TOKENS + (sizeTrend ? ` ${sizeTrend}` : "") }),
             ...(!chosen.includes("models") && !result.tokens && !result.promptSizes && (direction || chosen.includes("timing")) && { present: [chosen.includes("timing") && TIMING, direction].filter(Boolean).join(" ") }),
-            reading: { interpretation: `${chosen.length ? chosen.map(measure => units[measure] ? `${measure}: ${units[measure]}` : measure).join("; ") : "Calls, failed calls and interactions per day"}, ${range(period)}, ${timeZoneName(period.timeZone)}.${partial ? " The last day isn't complete yet." : ""}`,
+            reading: { interpretation: `${chosen.length ? chosen.map(measure => units[measure] ? `${measure}: ${units[measure]}` : measure).join("; ") : "Calls, failed calls and interactions per day"}, ${range(period)}, ${timeZoneName(period.timeZone)}.${instead(result)}${partial ? " The last day isn't complete yet." : ""}`,
                 alternatives: chosen.includes("problems") ? [{ reading: "failed calls rather than interactions", prompt: `What failed in Work IQ ${when(period.from, period.to)}?` }] : [] },
             // Next prompts that follow from this question only, never one this result already answers (the prompt-size measure
             // already gives the largest prompts, so its next step is the period's tokens).
@@ -857,7 +862,7 @@ export function guide(tool, input, result) {
     const shown = chartBlock ? PASTE + (VARIANTS[tool]?.({ ...result, shareBlock }) ?? "") : chart;
     const chartRequired = Boolean(shown) && !CHART_OPTIONAL.has(tool);
     const handsOver = Boolean(chartBlock || extra.listBlock || extra.answerBlock || failed?.answerBlock);
-    return { ...(handsOver && { reply: REPLY_FIRST }), responseType, ...result, ...(groups && { groups }), ...(extra.reading && { reading: { ...extra.reading, rule: week ? WEEK_READING : READING } }), ...(suggestions.length && { suggestions }), ...(next && { nextBlock: next }), ...(extra.present && { present: extra.present }), ...(extra.listBlock && { listBlock: extra.listBlock, listMark: extra.listMark }),
+    return { ...(handsOver && { reply: REPLY_FIRST }), responseType, ...result, ...(groups && { groups }), ...(extra.reading && { reading: { ...extra.reading, rule: week || result.asked ? WEEK_READING : READING } }), ...(suggestions.length && { suggestions }), ...(next && { nextBlock: next }), ...(extra.present && { present: extra.present }), ...(extra.listBlock && { listBlock: extra.listBlock, listMark: extra.listMark }),
         ...(say && { say }), ...(shown && { chart: shown, chartRequired }), ...(chartBlock && { chartBlock }), ...(shareBlock && { shareBlock }),
         ...(extra.answerBlock && { answerBlock: extra.answerBlock, mustContain: extra.mustContain, answer: extra.answer }),
         ...(extra.coverageLine && { coverageLine: extra.coverageLine, coverage: extra.coverage }), ...(extra.verdict && { verdict: extra.verdict }),

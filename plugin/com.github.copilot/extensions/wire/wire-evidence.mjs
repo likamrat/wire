@@ -476,7 +476,20 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             } });
         return { snapshot, analysis, period };
     }
-    function refuseHidden(data, id) {
+    // A short calendar period the user named ("this week" on a Monday, "today") with almost no calls is answered with WIRE's
+    // last 7 days in full, as the other reading of their words; `asked` keeps what the named period had, for the reading line.
+    async function nearEmpty(input, result, again) {
+        const named = result?.period;
+        if (input.days !== undefined || input.groupBy === "model" || !named?.from || !named?.to) return result;
+        if ((Date.parse(named.to) - Date.parse(named.from)) / 86400000 >= 6) return result;
+        const count = value => value?.totals?.calls ?? value?.visibleOnly?.totals?.calls ?? 0;
+        if (count(result) > 2) return result;
+        const week = periodFilters({ days: 7 }, { now: now(), timeZone: timeContext().timeZone });
+        if (week.from >= named.from && week.to === named.to) return result;
+        const wide = await again({ ...input, days: undefined, from: week.from, to: week.to, filters: { ...(input.filters ?? {}), from: week.from, to: week.to } });
+        if (count(wide) <= count(result)) return result;
+        return { ...wide, asked: { period: named, calls: count(result), failed: result.totals?.failed ?? result.visibleOnly?.totals?.failed ?? 0, wireUrl: result.wireUrl } };
+    }    function refuseHidden(data, id) {
         if (hiddenIds(data).has(id)) throw new WireToolError("interaction_hidden", HIDDEN_ONE);
     }
     // A trend split into one series per value of a dimension, counted from WIRE's own call rows in one read:
@@ -953,7 +966,10 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         },
 
         // Analyze: any combination of WIRE's own filters, layer, grouping and time buckets.
-        async query({ days, from, to, filters = {}, layer, groupBy, bucket, limit } = {}) {
+        async query(input = {}) { return nearEmpty(input, await this.queryPeriod(input), next => this.queryPeriod(next)); },
+        async trends(input = {}) { return nearEmpty(input, await this.trendsPeriod(input), next => this.trendsPeriod(next)); },
+
+        async queryPeriod({ days, from, to, filters = {}, layer, groupBy, bucket, limit } = {}) {
             if (groupBy === "model") return byModel({ days, from, to, filters });
             const { from: _from, to: _to, ...rest } = filters;
             const period = periodFilters({ days, from: from ?? _from, to: to ?? _to }, { now: now(), timeZone: timeContext().timeZone });
@@ -1005,7 +1021,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         },
 
         // Trends: WIRE's measures over a period, as totals and a daily series.
-        async trends({ days = 30, from, to, measures, filters = {}, splitBy, bucket = "day", usageBy } = {}) {
+        async trendsPeriod({ days = 30, from, to, measures, filters = {}, splitBy, bucket = "day", usageBy } = {}) {
             const period = periodFilters({ days, from, to }, { now: now(), timeZone: timeContext().timeZone });
             if (!period.from || !period.to) throw new WireToolError("invalid_period", "Trends needs both a start and an end date.");
             if (splitBy) return splitTrends({ period, filters, splitBy, bucket });
