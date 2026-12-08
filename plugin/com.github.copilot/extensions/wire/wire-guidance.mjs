@@ -252,8 +252,11 @@ const guides = {
         const why = failureLines(result.failures);
         // One line per group the chart shows, its share of the calls and how they went, so the text answers the breakdown itself.
         const whole = result.visibleOnly?.totals?.calls ?? result.totals?.calls ?? 0;
-        const groupLines = result.groupBy !== "model" && groups.length > 1 && whole ? groups.map(group => `- ${group.label}: ${Math.round(group.calls / whole * 1000) / 10}% (${group.calls} of ${whole} Work IQ tool calls); `
-            + `${group.calls ? `${Math.round((group.succeeded ?? 0) / group.calls * 1000) / 10}% (${group.succeeded ?? 0} of ${group.calls}) succeeded` : "none counted"}`).join("\n") : null;
+        // With failures, each group's share of them too, so a "by model" or "by tool" failure report opens with its summary.
+        const allFailed = result.visibleOnly?.totals?.failed ?? result.totals?.failed ?? 0;
+        const groupLines = groups.length > 1 && whole ? groups.map(group => `- ${group.label}: ${Math.round(group.calls / whole * 1000) / 10}% (${group.calls} of ${whole} Work IQ tool calls); `
+            + `${group.calls ? `${Math.round((group.succeeded ?? 0) / group.calls * 1000) / 10}% (${group.succeeded ?? 0} of ${group.calls}) succeeded` : "none counted"}`
+            + (allFailed ? `; ${Math.round((group.failed ?? 0) / allFailed * 1000) / 10}% (${group.failed ?? 0} of ${allFailed}) of the failed calls` : "")).join("\n") : null;
         const presented = [result.groupBy === "model" ? MODEL_RESULTS : null, groups.some(group => group.typical) && TIMING, result.groupBy === "workload" && GROUP_NOTES,
             groupLines && "Required: the text answers the breakdown itself, every group the chart shows: write `groupLines` as written (each one's share, then its success rate, percentage first); the chart only supports it.",
             why && "Required: calls failed in this result, so the answer says why, even if the user didn't ask: `failureLines` as written, under a short heading after the highlights, each failure group with WIRE's kind of failure, its recorded error word for word, its next step and link, and what was asked (who wrote it, the model and the chat). Never a count of failed calls without them."].filter(Boolean);

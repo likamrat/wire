@@ -331,10 +331,10 @@ test("a short period with almost no calls also gets WIRE's last 7 days, offered 
         const counted = guide("wire_query", { days: 7, groupBy: "tool" }, await wire.evidence.query({ days: 7, groupBy: "tool" }));
         assert.match(counted.failureLines, /^- \*\*workiq-fetch \/shares\/\{id\}\/driveItem, Dec 2–Dec 3 \(2 calls\):\*\* "No permission to access it\." .*\[Open in WIRE\]\(http:\/\/127\.0\.0\.1:\d+\/request\?record=/);
         assert.match(counted.failureLines, /\n\[All failed calls in WIRE\]\(http:\/\/127\.0\.0\.1:\d+\/analyze\?.*result=failure/);
-        const byService = guide("wire_query", { days: 7, groupBy: "workload" }, { period: { from: "2026-11-30", to: "2026-12-06", timeZone: "UTC" }, groupBy: "workload", totals: { calls: 20 },
+        const byService = guide("wire_query", { days: 7, groupBy: "workload" }, { period: { from: "2026-11-30", to: "2026-12-06", timeZone: "UTC" }, groupBy: "workload", totals: { calls: 20, failed: 6 },
             groups: [{ label: "Search and retrieval", calls: 13, succeeded: 11, failed: 2 }, { label: "Files", calls: 5, succeeded: 2, failed: 3 }, { label: "Discovery", calls: 2, succeeded: 1, failed: 1 }] });
-        assert.equal(byService.groupLines, "- Search and retrieval: 65% (13 of 20 Work IQ tool calls); 84.6% (11 of 13) succeeded\n- Files: 25% (5 of 20 Work IQ tool calls); 40% (2 of 5) succeeded\n"
-            + "- Discovery: 10% (2 of 20 Work IQ tool calls); 50% (1 of 2) succeeded", "the text gives every group's share and success rate itself");
+        assert.equal(byService.groupLines, "- Search and retrieval: 65% (13 of 20 Work IQ tool calls); 84.6% (11 of 13) succeeded; 33.3% (2 of 6) of the failed calls\n- Files: 25% (5 of 20 Work IQ tool calls); 40% (2 of 5) succeeded; 50% (3 of 6) of the failed calls\n"
+            + "- Discovery: 10% (2 of 20 Work IQ tool calls); 50% (1 of 2) succeeded; 16.7% (1 of 6) of the failed calls", "the text gives every group's share, success rate and share of the failures itself");
         assert.match(byService.present, /answers the breakdown itself, every group the chart shows/);
         assert.match(counted.present, /Required: calls failed in this result, so the answer says why, even if the user didn't ask: `failureLines` as written.*what was asked \(who wrote it, the model and the chat\).*Never a count of failed calls without them/);
         assert.match(counted.failureLines, /\n  - Request: "secret prompt with more words[^\n]*· model not recorded/, "each failure group says what was asked, by whom, the model and the chat");
