@@ -106,7 +106,7 @@ the selected dates, and each of their rows narrows the list. Below the list
 are activity over time, recorded outcomes, token usage, tools, services,
 response models and prompt authors. **Filters** narrows all of them.
 
-![Analyze's four figures: 16 interactions, 62.5% (10) from Human prompts and 31.3% (5) from Agent prompts; 20 tool calls, 75% (15) completed, 20% (4) failed and 5% (1) without a result; why calls failed, workiq-fetch with no reason recorded 75% (3) and timed out 25% (1); and 1.01M tokens.](images/analyze-figures.png)
+![Analyze's four figures: 16 interactions, 62.5% (10) from Human prompts and 31.3% (5) from Agent prompts; 20 tool calls, 75% (15) completed, 20% (4) failed and 5% (1) without a result; 4 calls failed, each 25% (1): workiq-fetch Not found with ErrorItemNotFound, Throttled with TooManyRequests and Timed out, and Show 1 more reason; and 1.01M tokens.](images/analyze-figures.png)
 
 ### Start from the figures
 
@@ -114,7 +114,7 @@ response models and prompt authors. **Filters** narrows all of them.
 | --- | --- |
 | **Interactions** | **Human prompts** or **Agent prompts** shows only the interactions that person or agent asked. |
 | **Tool calls** | **Tool completed** or **Tool failed** shows the interactions with calls of that outcome. |
-| **Why calls failed** | The number beside the title is how many calls failed. Each row names the tool that failed, such as **workiq-fetch**, with the reason under it in the same words its cards use and the recorded code below that, such as **Service error** and **InternalServerError**. When its calls recorded different codes, the row shows the most frequent and how many more; point to the row to see them all. Choose one to see the interactions behind it. **Show more reasons** lists the rest. |
+| **Why calls failed** | The number beside the title is how many calls failed. Each row names the tool that failed, such as **workiq-fetch**, with the reason under it in the same words its cards use and the recorded code below that, such as **Service error** and **InternalServerError**. When its calls recorded different codes, the row shows the most frequent and how many more; point to the row to see them all. When WIRE has no reason to show, the row says why, such as **Error text not kept**, or **Source gave no reason** when the source sent none. Choose one to see the interactions behind it. A link such as **Show 1 more reason** lists the rest. |
 | **Tokens** | The verified token total, output and how many interactions WIRE could measure. **Show most tokens first** sorts the list by tokens. |
 
 Choosing a row again, or removing its chip, removes that filter. Rows combine,
@@ -210,8 +210,11 @@ For a request with failed calls, the reader shows:
   often that tool failed the same way across everything WIRE kept. For example:
   "Of the workiq-ask calls WIRE kept since Sep 8, 9.3% (5 of 54) timed out, in
   3 requests from Nov 9 to Dec 3." These are counts, not a diagnosis.
-- For a service error, the next step names Work IQ's request ID when the call
-  recorded one. Give it to Work IQ support if the error keeps happening.
+- For a service error, the next step names Work IQ's request ID, or the time
+  the call started when it recorded none. Give it to Work IQ support if the
+  error keeps happening. **Call details** shows the request ID too. For
+  failures saved before WIRE kept request IDs, WIRE adds the ID when the chat's
+  history still has it.
 - Up to three more counted lines, each only when WIRE has the fact:
   - **Later in this chat**: whether a later call to the same tool and operation
     in that chat completed, and how soon. For example: "100% (3 of 3) of the
@@ -228,8 +231,9 @@ For a request with failed calls, the reader shows:
 If WIRE doesn't recognize an error, it keeps Work IQ's words. If Copilot
 couldn't deliver the call to Work IQ, for example because the connector
 answered **HTTP 404 Not Found**, the reader quotes Copilot instead. If no reason
-was saved, it says so; a reason still in the chat's history is read once
-on its own. The reader shows the full wording, code and status.
+was saved, it says why, such as **Error text withheld as sensitive**; a reason
+still in the chat's history is read once on its own. The reader shows the full
+wording, code and status.
 
 ### Calls without a result
 
