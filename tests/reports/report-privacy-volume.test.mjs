@@ -5,7 +5,7 @@ import { readFile } from "node:fs/promises";
 import { fixture, privateFixture } from "../support/helpers.mjs";
 import { createExportController } from "../../lib/export.mjs";
 import { loadBoardState } from "../../lib/store.mjs";
-import { scanTree, scanReportMetadata } from "../../lib/privacy.mjs";
+import { scanTree, scanReportMetadata, PRIVACY_SCAN_LIMITS } from "../../lib/privacy.mjs";
 import { buildReportFacts } from "../../lib/assessment-read-model.mjs";
 import { evaluationGeneratedHashes } from "../../lib/report-facts.mjs";
 import { makeSnapshot } from "../evaluation/assessment-contract-fixtures.mjs";
@@ -96,8 +96,10 @@ test("closed-schema facts validate every nested field before text de-duplication
 });
 
 test("untrusted structural and text budgets remain bounded by the original scanner limits", () => {
-    assert.throws(() => scanTree(Array(100001).fill(0)), /too many recorded details/);
-    assert.throws(() => scanReportMetadata({ untrusted: Array(100001).fill(0) }), /too many recorded details/);
+    const { fields } = PRIVACY_SCAN_LIMITS;
+    assert.doesNotThrow(() => scanTree(Array(Math.floor((fields - 1) / 2)).fill(0)));
+    assert.throws(() => scanTree(Array(fields).fill(0)), /too many recorded details/);
+    assert.throws(() => scanReportMetadata({ untrusted: Array(fields).fill(0) }), /too many recorded details/);
     assert.throws(() => scanReportMetadata({ untrusted: "x".repeat(4 * 1024 * 1024 + 1) }), /too much text/);
     assert.throws(() => scanReportMetadata({ untrusted: undefined }), /Unknown, circular or unscanned/);
 });
