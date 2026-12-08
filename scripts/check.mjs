@@ -30,7 +30,9 @@ async function checkInstallSources() {
         if (entry.resolved && !entry.resolved.startsWith("https://registry.npmjs.org/")) {
             problems.push(`package-lock.json ${key} resolves to ${entry.resolved}; use https://registry.npmjs.org/ URLs.`);
         }
-        if (entry.resolved && !entry.integrity) problems.push(`package-lock.json ${key} has no integrity hash.`);
+        if (entry.resolved && !/^sha512-[A-Za-z0-9+/]{86}==$/.test(entry.integrity ?? "")) {
+            problems.push(`package-lock.json ${key} needs a SHA-512 integrity hash; found ${entry.integrity ?? "none"}.`);
+        }
         const name = entry.name ?? key.replace(/^.*node_modules\//, "");
         if (entry.hasInstallScript && !allowed.has(name)) {
             problems.push(`${name} has an install script; review it and record it in package.json allowScripts.`);
