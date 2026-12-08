@@ -479,7 +479,9 @@ export function checkEvalCases(document) {
 export function fillEvidence(document, analysis, { scenarios, hidden }) {
     const problems = [], used = new Set();
     const byPattern = new Map(analysis.patterns.map(pattern => [pattern.id, pattern]));
-    const byRecord = new Map((scenarios ?? []).map(scenario => [scenario.interactionBookmark, scenario.scenarioId]));
+    // A record names its interaction by today's link or any earlier form WIRE still recognizes (a link made before a sign-in).
+    const byRecord = new Map((scenarios ?? []).flatMap(scenario => [scenario.interactionBookmark, ...(Array.isArray(scenario.earlierBookmarks) ? scenario.earlierBookmarks : [])]
+        .map(record => [record, scenario.scenarioId])));
     const known = new Set((scenarios ?? []).map(scenario => scenario.scenarioId));
     const cases = document.cases.map(item => {
         const patterns = item.evidence.patternIds.map(id => byPattern.get(id));

@@ -1565,6 +1565,24 @@ test("WIRE agent trends are read at the revision WIRE just reported", async () =
     }
 });
 
+test("a link made before a WIRE sign-in still opens its interaction, continuing as today's link", async () => {
+    const OLD = "interaction-bookmark-v2-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", NOW = "interaction-bookmark-v2-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    const wire = await fakeWire({ extra: { "s-2": { interactionBookmark: NOW, earlierBookmarks: [OLD] } } });
+    try {
+        const read = await wire.evidence.getInteraction({ record: OLD });
+        assert.deepEqual([read.interactionId, read.evidenceUrl], ["s-2", `${wire.origin}/request?record=${NOW}`]);
+        const [card] = await wire.evidence.cards([OLD]);
+        assert.deepEqual([card.record, card.interactionId, card.wireView], [OLD, "s-2", `/request?record=${NOW}`]);
+        await assert.rejects(wire.evidence.getInteraction({ record: "interaction-bookmark-v2-cccccccccccccccccccccccccccccccc" }), { code: "interaction_not_found" });
+        const { fillEvidence } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evals.mjs");
+        const document = { source: { period: { from: "2026-12-01", to: "2026-12-03" } }, cases: [{ id: "C1", observedFailure: { summary: "A refusal." }, evidence: { patternIds: [], interactions: [{ record: OLD }] } }] };
+        const filled = fillEvidence(document, { patterns: [], items: [] }, { scenarios: [{ scenarioId: "s-2", interactionBookmark: NOW, earlierBookmarks: [OLD] }], hidden: new Set() });
+        assert.deepEqual(filled.document.cases[0].evidence.interactions.map(entry => [entry.interactionId, entry.wireView]), [["s-2", `/request?record=${NOW}`]], "an eval file names it by today's link");
+    } finally {
+        await wire.close();
+    }
+});
+
 test("WIRE agent token answers give the period's input and output, grouped totals and the largest prompts", async () => {
     const usage = (fresh, cacheRead, cacheWrite, output) => ({ tokens: { freshInput: fresh, cacheRead, cacheWrite, output }, total: fresh + cacheRead + cacheWrite + output });
     const wire = await fakeWire({

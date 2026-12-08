@@ -79,6 +79,8 @@ export function evidenceUrl(origin, scenario) {
     const view = views.request(scenario?.interactionBookmark);
     return view ? `${origin}${view}` : null;
 }
+// A record reference names an interaction by today's link or an earlier form WIRE still recognizes (one made before a sign-in).
+const namesRecord = (item, record) => Boolean(record) && (item.interactionBookmark === record || (Array.isArray(item.earlierBookmarks) && item.earlierBookmarks.includes(record)));
 
 function index(scenarios) {
     const byId = new Map(), calls = new Map();
@@ -760,7 +762,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         return scenario ? requestOf(scenario, row, cardTime(snapshot, scenario, call.startedAt ? [call] : []).recorded, { names: snapshot.data.modelNames }) : null;
     }
     function scenarioOf(snapshot, interactionId, record) {
-        const scenario = snapshot.data.scenarios?.find(item => interactionId ? item.scenarioId === interactionId : item.interactionBookmark === record);
+        const scenario = snapshot.data.scenarios?.find(item => interactionId ? item.scenarioId === interactionId : namesRecord(item, record));
         // A v1 link was tied to one WIRE run, so it stops opening once WIRE restarts or updates.
         if (!scenario && !interactionId && /^interaction-bookmark-v1-/.test(record ?? "")) throw new WireToolError("interaction_not_found", "That link was made before WIRE last restarted or updated, so it no longer opens a card. Find the request by its date or tool.");
         if (!scenario || (!interactionId && !record)) throw new WireToolError("interaction_not_found", "WIRE has no recorded interaction with that reference in your current activity.");
@@ -894,7 +896,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             const snapshot = await read();
             const all = calls(snapshot), hidden = hiddenIds(snapshot.data);
             return records.map(record => {
-                const scenario = snapshot.data.scenarios?.find(item => item.interactionBookmark === record);
+                const scenario = snapshot.data.scenarios?.find(item => namesRecord(item, record));
                 if (!scenario) return { record, found: false };
                 if (hidden.has(scenario.scenarioId)) return { record, hidden: true };
                 const own = all.filter(call => call.interactionId === scenario.scenarioId);
@@ -903,7 +905,8 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                     record, interactionId: scenario.scenarioId, ...cardTime(snapshot, scenario, own),
                     calls: own.length, failed: own.filter(call => call.outcome === "failure").length, problems: problems.length,
                     problemTools: [...new Set(problems.map(call => call.tool).filter(Boolean))],
-                    wireView: views.request(record),
+                    // An earlier link continues as today's one.
+                    wireView: views.request(scenario.interactionBookmark),
                 };
             });
         },
