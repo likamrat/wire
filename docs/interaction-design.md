@@ -139,6 +139,23 @@ workspace width, never sideways.
 - In the list, the most recent order files rows under their day's heading and
   each row keeps only its time of day; other sorts keep the full date on rows.
 
+### Go to top or bottom
+
+On Analyze's home, a small round arrow follows the direction of scrolling:
+**Go to bottom** while someone scrolls down, **Go to top** while they scroll up.
+
+- It sits centred on the workspace column's lower or upper edge, over a soft
+  fade of the content behind it, so it never covers the reader, navigation or
+  notices. On narrow screens it steps aside while a notice is showing.
+- It's hidden at the very top or bottom and when the page doesn't scroll.
+  It never takes focus. While shown it's in the tab order with its action as
+  its name; while hidden it's inert.
+- It fades in with a short rise and out in place, in the notice's timing.
+  Activating it scrolls smoothly; under reduced motion the page moves at once
+  and the control only fades. A keyboard user continues from the page title
+  (top) or the last control on the page (bottom).
+- Guide, Compare and other pages don't show it.
+
 ### Tool call results
 
 For comparable tool calls, the ring centers the total and unit. Beside it, a

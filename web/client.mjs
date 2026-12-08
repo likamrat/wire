@@ -645,6 +645,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     const analyzeReferenceEntry = assessmentFactories.mountAnalyzeReferenceEntry({
         host: $("analyzeReferenceEntry"), trigger: $("openChartReference"), openReference: openChartReference,
     });
+    const scrollJump = assessmentFactories.mountScrollJump({ host: $("workspace"), icon: name => ux.icon(name), focusTop: () => $("pageTitle") });
     const analyzeControls = assessmentFactories.mountAnalyzeControls(ux, {
         api, motionTiming: sidebar.timing,
         closeSelect: () => selectControls?.close(), closeNavigation: () => sidebar.close(false),
@@ -4710,6 +4711,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     });
     function renderNavigation(references) {
         analyzeReferenceEntry.show(analyzeStripVisible());
+        scrollJump.present(analyzeStripVisible() && underlyingRoute().analyzeSection !== "guide");
         analyzeControls.context({ analyze: workspaceState.route.view === "analyze", compare: workspaceState.route.view === "analyze" && workspaceState.route.compare === "periods",
             ordinary: workspaceState.route.view === "analyze" && workspaceState.route.compare !== "periods" && (semanticQuery === null || semanticBound) });
         const finishRecoveryPresentation = assessmentUI?.prepareRecoveryPresentation();
@@ -11784,6 +11786,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         cancelAnimationFrame(sidebarColumnFrame);
         sidebarColumnFrame = null;
         sidebarAnimation = sidebarColumnAnimation = sidebarColumnAnchor = null;
+        scrollJump.present(false);
         sidebarIdentity = sidebarOrigin = sidebarReadingFocus = contextOwner = cardEntry = reportPickerOrigin = null;
         sidebarExit = null; requestRenderKey = null; requestInvalidated = true;
         for (const node of document.querySelectorAll("iframe")) { node.removeAttribute("src"); node.srcdoc = ""; node.title = ""; node.remove(); }

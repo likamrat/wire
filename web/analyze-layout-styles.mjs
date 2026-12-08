@@ -656,4 +656,30 @@ ${breakdownContent}:has(>.percentage-tool-list):not(:has(.percentage-bar-track))
 .analyze-figure .analyze-figure-more {align-self:flex-start;margin-top:2px}
 .activity-day-heading {margin:var(--space-lg) var(--space-xs) var(--space-xs);font-size:var(--type-body);line-height:20px;font-weight:var(--weight-strong);color:var(--muted)}
 #activityList>.activity-day-heading:first-child,#activityList>:first-child>.activity-day-heading:first-child {margin-top:0}
-@media (forced-colors:active) {.analyze-figure-grid {background:CanvasText;border-color:CanvasText} .analyze-figure-row[aria-current=true] {outline:2px solid Highlight;outline-offset:-2px}}`;
+@media (forced-colors:active) {.analyze-figure-grid {background:CanvasText;border-color:CanvasText} .analyze-figure-row[aria-current=true] {outline:2px solid Highlight;outline-offset:-2px}}
+/* Go to top or bottom on Analyze's home: a round control over a soft fade of the content edge, in the notice's timing. */
+.scroll-jump {position:sticky;z-index:2;block-size:0;pointer-events:none;opacity:0;visibility:hidden;
+ transition:opacity 320ms ease-in,visibility 0s linear 320ms}
+.scroll-jump-top {top:var(--app-header-height,77px)}
+.scroll-jump-bottom {bottom:0}
+.scroll-jump[data-visible=true] {opacity:1;visibility:visible;transition:opacity 220ms cubic-bezier(.2,0,0,1),visibility 0s}
+.scroll-jump::before {content:"";position:absolute;inset-inline:0;block-size:72px;pointer-events:none}
+.scroll-jump-top::before {top:0;background:linear-gradient(to bottom,var(--page) 12%,color-mix(in srgb,var(--page) 0%,transparent))}
+.scroll-jump-bottom::before {bottom:0;background:linear-gradient(to top,var(--page) 12%,color-mix(in srgb,var(--page) 0%,transparent))}
+.scroll-jump>.scroll-jump-button {position:absolute;inset-inline-start:50%;display:grid;place-items:center;inline-size:44px;block-size:44px;padding:0;margin:0;
+ border:0;border-radius:50%;background:none;color:var(--ink);cursor:pointer;pointer-events:auto;transform:translate(-50%,0);
+ transition:transform 220ms cubic-bezier(.2,0,0,1)}
+.scroll-jump-top .scroll-jump-button {top:var(--space-md)}
+.scroll-jump-bottom .scroll-jump-button {bottom:var(--space-md)}
+.scroll-jump:not([data-visible=true]) .scroll-jump-button {transform:translate(-50%,6px)}
+.scroll-jump-top:not([data-visible=true]) .scroll-jump-button {transform:translate(-50%,-6px)}
+.scroll-jump>.scroll-jump-button::before {content:"";position:absolute;inset:4px;border-radius:50%;border:1px solid var(--toast-edge);
+ background:var(--toast-paper);box-shadow:var(--toast-shadow);transition:var(--control-paint-transition)}
+.scroll-jump>.scroll-jump-button:is(:hover,:active) {border:0;background:none;color:var(--ink)}
+.scroll-jump>.scroll-jump-button:hover::before {background:color-mix(in srgb,var(--ink) 7%,var(--toast-paper))}
+.scroll-jump>.scroll-jump-button:active::before {background:color-mix(in srgb,var(--ink) 12%,var(--toast-paper))}
+.scroll-jump-button:focus-visible {outline:2px solid var(--focus);outline-offset:-2px}
+.scroll-jump-button>.wire-icon {position:relative;inline-size:18px;block-size:18px}
+@media(width < 40rem) {body:has(.wire-toasts>.wire-toast:not([inert])) .scroll-jump-bottom {opacity:0;visibility:hidden}}
+@media(prefers-reduced-motion:reduce) {.scroll-jump>.scroll-jump-button,.scroll-jump:not([data-visible=true])>.scroll-jump-button {transform:translate(-50%,0);transition:none}}
+@media(forced-colors:active) {.scroll-jump::before {background:none} .scroll-jump>.scroll-jump-button::before {border-color:ButtonText;background:ButtonFace;box-shadow:none}}`;

@@ -125,6 +125,14 @@ Undo after Hide, the update offer and **WIRE updated** are one toast
   least three seconds remain. A notice that appears under a resting pointer
   isn't held until the pointer moves.
 
+The Analyze home's **Go to top** and **Go to bottom** arrow uses the same
+floating surface (`--toast-paper`, `--toast-edge`, `--toast-shadow`) on a 36px
+round face inside a 44px target, with an 18px Lucide arrow. The page ground
+fades in behind it over 72px so the content edge recedes rather than being cut.
+It fades in over 220ms with a 6px rise and out over 320ms; reduced motion keeps
+the fade and drops the rise and the smooth scroll. See
+[Go to top or bottom](interaction-design.md#go-to-top-or-bottom).
+
 ### Problem messages
 
 Every problem, limitation, missing-evidence or next-step message answers three

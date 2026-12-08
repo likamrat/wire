@@ -122,6 +122,9 @@ so **Agent prompts** with **Tool failed** shows agent interactions that had a
 failed call. In the list, interactions are grouped under their day, newest
 first, and each row shows its time.
 
+On a long page, a round arrow appears as you scroll: **Go to bottom** while you
+scroll down and **Go to top** while you scroll up.
+
 ### Read the charts
 
 The charts build to their counts when Analyze opens; this isn't collection
