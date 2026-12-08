@@ -264,12 +264,14 @@ test("results whose ready text would be the whole answer send the agent parts to
     assert.deepEqual(sent.parts[0], { line: "- **workiq-retrieve, Dec 3** · Recorded: \"The retrieval request could not be completed.\" · Request: \"Find the notes\" · written by you · "
         + "What you can do: Retry the request; if it fails again, report it with the card's link. [Open in WIRE](http://127.0.0.1:4000/request?record=x)" });
     assert.equal(sent.groups[0].request, "(in parts)", "a part's request isn't sent twice");
-    // A fourth group has no part of its own: it keeps its recorded error even when a part has the same text.
+    // Every group, the fourth too, is a full line with what was asked; a group past the parts (none here) would keep its own error.
     const http404 = "MCP request failed: Transport send error: Client error: HTTP 404 Not Found";
     const four = { ...failure, totals: { calls: 8, succeeded: 4, failed: 4 }, groups: ["workiq-fetch", "workiq-retrieve", "workiq-ask", "workiq-search_paths"]
-        .map((tool, index) => ({ tool, kind: "delivery", when: "Dec 3", count: 1, summary: "Recorded HTTP 404.", message: index === 1 ? "Internal error." : http404, evidenceUrl: `http://127.0.0.1:4000/request?record=g${index}` })) };
+        .map((tool, index) => ({ tool, kind: "delivery", when: "Dec 3", count: 1, summary: "Recorded HTTP 404.", message: index === 1 ? "Internal error." : http404, request: `"Prompt ${index}" · written by you · model GPT-6.1 Sol · "Chat ${index}" chat`, evidenceUrl: `http://127.0.0.1:4000/request?record=g${index}` })) };
     const sentFour = resultData((await toolResult("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, async () => four)).textResultForLlm);
-    assert.deepEqual([sentFour.groups[0].message, sentFour.groups[3].message], ["(in parts)", http404], "only a group's own part stands in for its error");
+    assert.equal(sentFour.parts.length, 4);
+    assert.match(sentFour.parts[3].line, /^- \*\*workiq-search_paths, Dec 3\*\* · .*Request: "Prompt 3" · written by you · model GPT-6\.1 Sol · "Chat 3" chat · .*\[Open in WIRE\]\(http:\/\/127\.0\.0\.1:4000\/request\?record=g3\)$/);
+    assert.deepEqual([sentFour.groups[0].message, sentFour.groups[3].message, sentFour.groups[3].request], ["(in parts)", "(in parts)", "(in parts)"], "a group's own part stands in for its error and request");
     // WIRE's kind of failure reaches every part as given, so a reading of the error text never contradicts it.
     const delivered = guide("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, { ...failure, groups: [{ ...failure.groups[0], kind: "delivery", kindTitle: "Not delivered to Work IQ", message: http404 }] });
     assert.equal(delivered.parts[0].kindTitle, "Not delivered to Work IQ");
@@ -278,8 +280,9 @@ test("results whose ready text would be the whole answer send the agent parts to
     assert.equal(delivered.say.phrases.failed, "33.3% (1 of 3 Work IQ tool calls) failed", "a failures answer opens with the failure rate, percentage first");
     assert.match(delivered.answer, /each entry in `parts`, in order, as its `line` written whole.*never contradicted/);
     assert.match(delivered.present, /starting from WIRE's kind of failure for it \(its `kindTitle`.*never another reading of the error text that contradicts it/);
-    // Groups past the first three are listed, each with its error and link, under one link to all of them: never "N more groups in WIRE".
-    const fourth = guide("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, four);
+    // Groups WIRE gave only in brief are listed, each with its error and link, under one link to all of them: never "N more groups in WIRE".
+    const fourth = guide("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, { ...four, groups: four.groups.slice(0, 3),
+        otherGroups: [{ tool: "workiq-search_paths", when: "Dec 3", count: 1, recorded: http404, evidenceUrl: "http://127.0.0.1:4000/request?record=g3" }] });
     assert.match(fourth.answerBlock, /\*\*The other failure groups:\*\*\n- workiq-search_paths, Dec 3: "MCP request failed: Transport send error: Client error: HTTP 404 Not Found" \[Open in WIRE\]\(http:\/\/127\.0\.0\.1:4000\/request\?record=g3\)\n\n\[All 4 failure groups in WIRE\]/);
     assert.doesNotMatch(fourth.answerBlock + fourth.answer + JSON.stringify(fourth.more), /more failure groups?|"groups":\d/);
     assert.match(fourth.answer, /Never say groups are left out or only in WIRE/);
@@ -334,9 +337,26 @@ test("a short period with almost no calls also gets WIRE's last 7 days, offered 
         assert.match(counted.failureLines, /\n\[All failed calls in WIRE\]\(http:\/\/127\.0\.0\.1:\d+\/analyze\?.*result=failure/);
         const byService = guide("wire_query", { days: 7, groupBy: "workload" }, { period: { from: "2026-11-30", to: "2026-12-06", timeZone: "UTC" }, groupBy: "workload", totals: { calls: 20, succeeded: 14, failed: 6 },
             groups: [{ label: "Search and retrieval", calls: 13, succeeded: 11, failed: 2 }, { label: "Files", calls: 5, succeeded: 2, failed: 3 }, { label: "Discovery", calls: 2, succeeded: 1, failed: 1 }] });
-        assert.equal(byService.groupLines, "- Search and retrieval: 84.6% (11 of 13) succeeded; 65% (13 of 20 Work IQ tool calls) of all calls; 33.3% (2 of 6) of the failed calls\n- Files: 40% (2 of 5) succeeded; 25% (5 of 20 Work IQ tool calls) of all calls; 50% (3 of 6) of the failed calls\n"
-            + "- Discovery: 50% (1 of 2) succeeded; 10% (2 of 20 Work IQ tool calls) of all calls; 16.7% (1 of 6) of the failed calls", "the text gives every group's share, success rate and share of the failures itself");
+        assert.equal(byService.groupLines, "- Search and retrieval: 65% (13 of 20 Work IQ tool calls) of all calls, of which 84.6% (11 of 13) succeeded; 33.3% (2 of 6) of the failed calls\n- Files: 25% (5 of 20 Work IQ tool calls) of all calls, of which 40% (2 of 5) succeeded; 50% (3 of 6) of the failed calls\n"
+            + "- Discovery: 10% (2 of 20 Work IQ tool calls) of all calls, of which 50% (1 of 2) succeeded; 16.7% (1 of 6) of the failed calls", "the text gives every group's share with its success rate in one clause, and its share of the failures");
         assert.match(byService.present, /answers the breakdown itself, every group the chart shows/);
+        // A group with no failed call gives no share of the failures; a month so far is named as one, not only as dates.
+        const utcToday = new Intl.DateTimeFormat("en-CA", { timeZone: "UTC", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+        const monthStart = `${utcToday.slice(0, 8)}01`;
+        const quiet = guide("wire_query", { from: monthStart, to: utcToday, groupBy: "tool" }, { period: { from: monthStart, to: utcToday, timeZone: "UTC" }, groupBy: "tool", totals: { calls: 7, succeeded: 6, failed: 1 },
+            groups: [{ label: "workiq-retrieve", calls: 6, succeeded: 5, failed: 1 }, { label: "workiq-ask", calls: 1, succeeded: 1, failed: 0 }] });
+        assert.match(quiet.groupLines, /^- workiq-ask: 14\.3% \(1 of 7 Work IQ tool calls\) of all calls, of which 100% \(1 of 1\) succeeded$/m);
+        if (monthStart !== utcToday) assert.match(quiet.reading.interpretation, /\(this (month|week) so far\)\./);
+        // Each compared side is a ready line with both rates, percentage first, and its call times.
+        const sides = guide("wire_compare", {}, { a: { label: "workiq-ask", period: { from: "2026-11-09", to: "2026-12-08", timeZone: "UTC" }, totals: { calls: 13, succeeded: 7, failed: 6 }, durations: { typical: "12 s", slowest5Percent: "1 min" } },
+            b: { label: "workiq-retrieve", period: { from: "2026-11-09", to: "2026-12-08", timeZone: "UTC" }, totals: { calls: 122, succeeded: 114, failed: 8 } } });
+        assert.equal(sides.groupLines, "- workiq-ask: 53.8% (7 of 13) succeeded; 46.2% (6 of 13) failed; typical 12 s, slowest 5% 1 min\n- workiq-retrieve: 93.4% (114 of 122) succeeded; 6.6% (8 of 122) failed");
+        assert.ok(sides.answerBlock.includes(sides.groupLines), "the sides are part of the ready answer");
+        // Two rolling weeks ending today also name the calendar weeks as the other reading (unless today is Monday).
+        const weekday = (new Date(`${utcToday}T00:00:00Z`).getUTCDay() + 6) % 7;
+        const back = days => new Date(Date.parse(`${utcToday}T00:00:00Z`) - days * 86400000).toISOString().slice(0, 10);
+        const periods = guide("wire_compare_periods", {}, { timeZone: "UTC", baseline: { from: back(13), to: back(7), totals: { calls: 10, succeeded: 9, failed: 1 } }, later: { from: back(6), to: utcToday, totals: { calls: 5, succeeded: 4, failed: 1 } } });
+        if (weekday > 0) assert.match(periods.nextBlock, /\(other reading: the calendar weeks .* \(this week so far\)\)/);
         // Failed calls only: each group's share of the failures once, with how often its own calls failed; no success rate, no caveat.
         const failedOnly = guide("wire_query", { days: 30, groupBy: "model" }, { period: { from: "2026-11-09", to: "2026-12-08", timeZone: "UTC" }, groupBy: "model", filters: { outcomes: ["failure"] },
             totals: { calls: 19, succeeded: 0, failed: 19 }, groups: [{ label: "GPT-6.1 Sol", calls: 11, succeeded: 0, failed: 11, allCalls: 99 }, { label: "GPT-6.2 Astra", calls: 8, succeeded: 0, failed: 8, allCalls: 19 }] });
@@ -344,13 +364,13 @@ test("a short period with almost no calls also gets WIRE's last 7 days, offered 
         assert.doesNotMatch(failedOnly.answerBlock + failedOnly.present, /succeeded|success rate from|completed call isn't/);
         assert.match(failedOnly.reading.interpretation, /^Failed Work IQ tool calls by the response model/);
         // The lines lead the ready text the model posts as written, ahead of the chart, with the group that went worst named.
-        assert.equal(byService.standout, "Files went worst: 40% (2 of 5) succeeded, against 70% (14 of 20 Work IQ tool calls) overall.");
+        assert.equal(byService.standout, "Files went worst: 40% (2 of 5) succeeded.");
         assert.ok(byService.answerBlock.includes(byService.groupLines) && byService.answerBlock.includes(byService.standout), "the breakdown is part of the answer to post, not only the data behind it");
         assert.deepEqual(byService.mustContain, ["84.6% (11 of 13) succeeded", "40% (2 of 5) succeeded", "50% (1 of 2) succeeded"]);
         const { answerText } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
         const posted = answerText(byService);
         assert.ok(posted.indexOf("Files went worst") < posted.indexOf("```chart"), "ahead of the chart");
-        assert.ok(byService.answerBlock.indexOf("Overall, 70% (14 of 20 Work IQ tool calls) succeeded.") < byService.answerBlock.indexOf("Files went worst"), "the overall rate and the worst group come first, ready to copy");
+        assert.ok(byService.answerBlock.includes("Overall, 70% (14 of 20 Work IQ tool calls) succeeded; Files went worst: 40% (2 of 5) succeeded."), "the worst group is part of the overall sentence, ready to copy");
         assert.match(counted.present, /Required: calls failed in this result, so the answer says why, even if the user didn't ask: `failureLines` as written.*what was asked \(who wrote it, the model and the chat\).*Never a count of failed calls without them/);
         assert.match(counted.failureLines, / · Request: "secret prompt with more words[^\n]*· model not recorded/, "each failure group says what was asked, by whom, the model and the chat");
     } finally {
@@ -487,7 +507,9 @@ test("how each response model's Work IQ calls went comes from WIRE's own per-mod
         const { guide } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
         const said = guide("wire_query", { days: 7, groupBy: "model" }, result);
         assert.equal(said.say.phrases["claude-opus-5.5"], "100% (1 of 1 Work IQ tool call) succeeded", "a small sample keeps its counts");
-        assert.match(said.present, /attribution.*not why, and not answer quality/s);
+        // WIRE's attribution is part of the reading line, so it comes before the breakdown rather than after the list.
+        assert.match(said.reading.interpretation, /A Work IQ tool call counts under the model that answered its interaction\. This shows how calls went under each model, not why\.$/);
+        assert.match(said.present, /reading line already says which model a call counts under.*never again after the list.*isn't answer quality/s);
         assert.match(said.chartBlock, /"title":"gpt-6.1-sol: 88.9% \(88 of 99\) of its Work IQ tool calls succeeded"/);
         await assert.rejects(older.evidence.query({ days: 7, groupBy: "model" }), { code: "compare_unsupported_dimension" }, "a WIRE without per-model counts gives the model rejection");
     } finally {
@@ -917,11 +939,13 @@ test("the completion check never refuses: a one-line or chartless reply's summar
     guard.assistantMessage("Work IQ success dropped this week to 70% (14 of 20 calls) from 98.7% last week.");
     const first = complete("Work IQ success fell 28.7 points this week, to 70%.");
     assert.equal(first?.permissionDecision, undefined, "never a refusal");
-    assert.equal(first?.modifiedArgs?.summary, "Work IQ success fell 28.7 points this week, to 70%.\n\n**70% (14 of 20) succeeded, against 98.7% (75 of 76): 28.7 points lower**\n- Nov 23 to Nov 29: 98.7% (75 of 76) succeeded\n- Nov 30 to Dec 6: 70% (14 of 20) succeeded", "the title and each row, percentage first");
+    // The one-line reply also left out each side's line, so the whole ready answer comes first, then the chart's title (its rows are in those lines).
+    assert.equal(first?.modifiedArgs?.summary, "Work IQ success fell 28.7 points this week, to 70%.\n\nNov 23 to Nov 29 against Nov 30 to Dec 6, Los Angeles time. Rate changes are in percentage points.\n\n"
+        + "- Nov 23 to Nov 29: 98.7% (75 of 76) succeeded; 1.3% (1 of 76) failed\n- Nov 30 to Dec 6: 70% (14 of 20) succeeded; 30% (6 of 20) failed\n\n**70% (14 of 20) succeeded, against 98.7% (75 of 76): 28.7 points lower**", "each side percentage first, then the title");
     // A pointer summary is led by the chart's finding instead of the pointer.
     const second = complete("The full answer and chart are in the reply above.");
     assert.equal(second?.permissionDecision, undefined);
-    assert.match(second?.modifiedArgs?.summary, /^70% \(14 of 20\) succeeded, against 98\.7% \(75 of 76\): 28\.7 points lower\n\n\*\*70%/);
+    assert.match(second?.modifiedArgs?.summary, /^70% \(14 of 20\) succeeded, against 98\.7% \(75 of 76\): 28\.7 points lower\n\nNov 23 to Nov 29 against/);
     // A reply that drew the chart, or a recoloured copy of it, completes at once; so does a question that asked for no chart.
     guard.userMessage();
     guard.toolResult(JSON.stringify(result));
