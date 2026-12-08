@@ -41,5 +41,6 @@ Every answer built on WIRE's counts (activity, failures across a period, trends,
 ## Rules for the numbers
 
 - Plot only values a WIRE tool returned. Never interpolate missing days or estimate partial ones; mark a day whose `complete` is false as incomplete.
+- **What, never why:** WIRE records counts, times and recorded errors, not their causes. Never explain why a tool is slower, busier or fails more (what it does, what it searches, how much it reads, its inputs), not even labelled as your reading. For a duration, say how long calls took; when the user asks why, say WIRE records how long calls took, not why.
 - One chart per answer unless the user asked for several.
 - While some activity is hidden, label charts "visible activity" and never plot or annotate anything about hidden activity.

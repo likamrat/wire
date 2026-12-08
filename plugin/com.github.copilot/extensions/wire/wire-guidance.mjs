@@ -41,6 +41,8 @@ const TOKENS = "Required: give token figures from `tokens` and prompt sizes from
     + "Give the median size for each author (yours and agents') from say.phrases, and the largest prompts with their author, unless the user asked about one author. Whether bigger prompts fail more often comes from promptSizes.bySize, in its say.phrases, with its own caution: never a yes or no from medians alone, and never a cause; a caution about few interactions names how many. "
     + "Mention prices only when the user asked about cost; then the reply's first line says WIRE keeps token counts, not prices, so it can't give a cost, before any figure or chart, and the token totals follow; any prompt you offer asks for token totals, never a cost. "
     + "Copy every link exactly as the result gives it, character for character.";
+// Durations come without causes: a model otherwise explains a slow tool by what it does, which WIRE never recorded.
+const TIMING = "Required for call times: give each one's typical and slowest-5% time as WIRE gives them. WIRE records how long calls took, not why: never explain or guess why a tool is slower than another (what it does, what it searches, how much it reads), not even labelled as your reading.";
 const MODEL_RESULTS = "Required: open with WIRE's attribution in one plain line (the result's `attribution`: a call counts under the model that answered its interaction, or its turn when the interaction used several; otherwise Several models). "
     + "Then each model's success rate from say.phrases, percentage first with counts, and its typical time when given; a model with few calls keeps its counts, never called reliable or unreliable. "
     + "Keep Several models and Model not recorded as their own rows. Say this shows how calls went under each model, not why, and not answer quality.";
@@ -217,7 +219,7 @@ const guides = {
         const failing = groups.filter(group => group.failed > 0).sort((a, b) => b.failed - a.failed)[0];
         const top = groups[0];
         return {
-            ...(result.groupBy === "model" && { present: MODEL_RESULTS }),
+            ...(result.groupBy === "model" ? { present: MODEL_RESULTS } : groups.some(group => group.typical) && { present: TIMING }),
             reading: { interpretation: `${result.countUnit ?? "Work IQ tool calls"}${result.groupBy === "model" ? " by the response model that answered them" : ""}, ${range(period)}, ${timeZoneName(period.timeZone)}${rolling(input, period)}. A completed call isn't necessarily a correct answer.`,
                 alternatives: [calendarWeek(input, period, week => `Which Work IQ tools did I use most ${when(week.from, week.to)}?`)].filter(Boolean) },
             suggestions: take([
@@ -257,7 +259,7 @@ const guides = {
             ...(tokens ?? {}),
             ...(chosen.includes("models") && { present: MODELS }),
             ...(!chosen.includes("models") && (result.tokens || result.promptSizes) && { present: TOKENS + (sizeTrend ? ` ${sizeTrend}` : "") }),
-            ...(!chosen.includes("models") && !result.tokens && !result.promptSizes && direction && { present: direction }),
+            ...(!chosen.includes("models") && !result.tokens && !result.promptSizes && (direction || chosen.includes("timing")) && { present: [chosen.includes("timing") && TIMING, direction].filter(Boolean).join(" ") }),
             reading: { interpretation: `${chosen.length ? chosen.map(measure => units[measure] ? `${measure}: ${units[measure]}` : measure).join("; ") : "Calls, failed calls and interactions per day"}, ${range(period)}, ${timeZoneName(period.timeZone)}.${partial ? " The last day isn't complete yet." : ""}`,
                 alternatives: chosen.includes("problems") ? [{ reading: "failed calls rather than interactions", prompt: `What failed in Work IQ ${when(period.from, period.to)}?` }] : [] },
             // Next prompts that follow from this question only, never one this result already answers (the prompt-size measure

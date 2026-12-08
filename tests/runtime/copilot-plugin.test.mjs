@@ -598,6 +598,10 @@ test("WIRE's tool results put the chart in the reply, name a donut's Other slice
         "a ready block is the default; a completion summary is never where the chart goes");
     const spec = result => JSON.parse(result.chartBlock.replace(/^```chart\n|\n```$/g, ""));
     assert.match(spec(query).chart_spec.title, /^workiq-retrieve led: 65% \(13 of 20\)/, "chart titles are percentage first"); 
+    const timed = guide("wire_query", {}, { period: { from: "2026-12-01", to: "2026-12-06", timeZone: "UTC" }, groupBy: "tool", totals: { calls: 20 },
+        groups: [{ ...group("workiq-ask", 13), typical: "18.6 s", slowest5Percent: "1 min 30 s" }, { ...group("workiq-fetch", 7), typical: "1.3 s", slowest5Percent: "8.6 s" }], otherGroup: null });
+    assert.match(timed.present, /WIRE records how long calls took, not why: never explain or guess why a tool is slower.*not even labelled as your reading/,
+        "call times come without a cause WIRE never recorded");
     const byService = guide("wire_query", {}, { period: { from: "2026-11-23", to: "2026-11-29", timeZone: "America/Los_Angeles" }, groupBy: "workload", totals: { calls: 30 },
         groups: [group("Unknown", 3), group("Calendar", 20), group("Multiple workloads", 7)] });
     const served = spec(byService);

@@ -8,7 +8,7 @@ Definitions follow WIRE's own chart guide. Quote the unit with every number.
 | `problems` | Errors & failures | **Interactions** with a failed tool or an explicit application or API error, divided by all matching interactions. Unknown results aren't failures. Completion isn't answer correctness. |
 | `tools` | Tool usage | Reach: interactions that used each tool (tools overlap). Call share: share of all matching calls. |
 | `services` | Services | Share of matching calls per Microsoft 365 service. A call can involve several services. Discovery is preparation, not service execution. |
-| `timing` | Call duration | Median and 95th percentile of tool start-to-completion time. Missing samples aren't zero. This isn't prompt-to-answer time. |
+| `timing` | Call duration | Median and 95th percentile of tool start-to-completion time. Missing samples aren't zero. This isn't prompt-to-answer time. WIRE records how long calls took, not why: never explain a slow tool. |
 | `authors` | Prompt authors | Interactions by who sent the prompt (Human or Agent). The sender is who asked, not who ran the tool. |
 | `prompt-size` | Prompt size | Daily median prompt size per author. Each prompt counts once, on its first matching call date. Only complete text counts. |
 | `models` | Response models | Interactions per recorded model, including missing names. Models can overlap. |
