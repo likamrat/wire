@@ -63,6 +63,7 @@ const READING = "Required: the answer's first line states this reading. If you c
     + "End with `nextBlock` as written and no sentence of your own about it; any prompt you add is one WIRE can answer: never again a question WIRE can't (a cost becomes token totals).";
 // When WIRE answered the other reading itself (partsReading), its lead is the reading line: one line of the agent's own on top would say it twice.
 const WEEK_READING = "Required: `partsReading` (or, without it, `reading.interpretation`) is this answer's reading line, already naming both readings: write it once, as written, first, and no other line about how you read the question. "
+    + "The period asked had almost no calls, so the answer is the last 7 days WIRE gives here, in this same reply: never stop at the near-empty period, and never look up collection status for it. "
     + "End with `nextBlock` as written and no sentence of your own about it.";
 const DIAGNOSIS = "Required, when explaining why something failed: what WIRE recorded (tool, when, the error word for word); what it means, starting from WIRE's kind of failure for it (its `kindTitle`) as given: never another reading of the error text that contradicts it, and anything further labelled as your reading "
     + "and only as far as the recorded error and WIRE's counts support it (never a cause WIRE didn't record, such as \"temporary\", \"an outage\", \"your prompt\" or whose side failed; when the evidence doesn't say why, say so); "
