@@ -263,6 +263,12 @@ test("results whose ready text would be the whole answer send the agent parts to
     assert.deepEqual(sent.parts[0], { head: "workiq-retrieve, Dec 3", request: "\"Find the notes\" · written by you", recorded: "The retrieval request could not be completed.",
         nextStep: "Retry the request; if it fails again, report it with the card's link.", link: "http://127.0.0.1:4000/request?record=x" });
     assert.equal(sent.groups[0].request, "(in parts)", "a part's request isn't sent twice");
+    // A fourth group has no part of its own: it keeps its recorded error even when a part has the same text.
+    const http404 = "MCP request failed: Transport send error: Client error: HTTP 404 Not Found";
+    const four = { ...failure, totals: { calls: 8, succeeded: 4, failed: 4 }, groups: ["workiq-fetch", "workiq-retrieve", "workiq-ask", "workiq-search_paths"]
+        .map((tool, index) => ({ tool, kind: "delivery", when: "Dec 3", count: 1, summary: "Recorded HTTP 404.", message: index === 1 ? "Internal error." : http404, evidenceUrl: `http://127.0.0.1:4000/request?record=g${index}` })) };
+    const sentFour = resultData((await toolResult("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, async () => four)).textResultForLlm);
+    assert.deepEqual([sentFour.groups[0].message, sentFour.groups[3].message], ["(in parts)", http404], "only a group's own part stands in for its error");
     assert.equal(resultData((await toolResult("wire_collection_status", {}, async () => status)).textResultForLlm).verdict, "Yes");
 });
 
@@ -797,6 +803,11 @@ test("a focused WIRE answer keeps its own response turn even when a reference fi
         assert.equal(after("wire_reference", { text: "Reference" }), undefined);
     }
     assert.deepEqual(after("wire_compare", { reply: "Write the answer." }), { additionalContext: POST_FIRST });
+    // A result with nothing ready yet (an empty period, before the next lookup) gets no progress line to the user.
+    const { NO_PROGRESS } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
+    const quiet = createCompletionGuard(); quiet.userMessage({ content: "What failed this week?" });
+    assert.deepEqual(quiet.postToolUse({ toolName: "wire_find_failures", toolResult: { textResultForLlm: JSON.stringify({ totals: { calls: 0 } }) } }), { additionalContext: NO_PROGRESS });
+    assert.match(NO_PROGRESS, /^Send the user nothing until you have the whole answer: no message about what you found so far or will check next/);
     assert.match(POST_FIRST, /stating only checked values \(never your working or a self-correction\)/, "no visible self-check in the answer");
     assert.match(POST_FIRST, /the main finding, as one WIRE figure states it \(never one group's tool with another's reason; "most" only past half\)/,
         "the closing sentence keeps one figure's own group, never a tool from one group with a reason from another");

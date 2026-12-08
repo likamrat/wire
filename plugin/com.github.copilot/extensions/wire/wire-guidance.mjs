@@ -43,6 +43,8 @@ const TOKENS = "Required: give token figures from `tokens` and prompt sizes from
     + "Copy every link exactly as the result gives it, character for character.";
 // Durations come without causes: a model otherwise explains a slow tool by what it does, which WIRE never recorded.
 const TIMING = "When the answer gives call times: each one's typical and slowest-5% time as WIRE gives them. WIRE records how long calls took, not why: never explain or guess why a tool is slower than another (what it does, what it searches, how much it reads), not even labelled as your reading.";
+// Each service group carries WIRE's own description, for explaining a fallback; quoted for every group, it reads as a disclaimer.
+const GROUP_NOTES = "Each group's `description` and this result's instructions are for you: describe a group only when it's a fallback such as Unknown or the user asks what it means, and never tell the user how groups may overlap.";
 const MODEL_RESULTS = "Required: open with WIRE's attribution in one plain line (the result's `attribution`: a call counts under the model that answered its interaction, or its turn when the interaction used several; otherwise Several models). "
     + "Then each model's success rate from say.phrases, percentage first with counts, and its typical time when given; a model with few calls keeps its counts, never called reliable or unreliable. "
     + "Keep Several models and Model not recorded as their own rows. Say this shows how calls went under each model, not why, and not answer quality.";
@@ -137,10 +139,11 @@ export function forAgent(tool, full) {
     const guided = nextOnce(full);
     if (!COMPOSE.has(tool) || !guided || !(guided.answerBlock || guided.listBlock)) return guided;
     const { answerBlock, listBlock, ...sent } = guided;
-    // A group's request or recorded error already in `parts` isn't sent twice.
-    const said = new Set((guided.parts ?? []).flatMap(part => [part.request, part.recorded]).filter(Boolean));
-    const groups = Array.isArray(sent.groups) ? sent.groups.map(group => Object.fromEntries(Object.entries(group)
-        .map(([key, value]) => [key, ["request", "message", "summary", "recorded"].includes(key) && said.has(value) ? IN_PARTS : value]))) : sent.groups;
+    // A group's request or recorded error already in its own part isn't sent twice. Parts are the first groups in order (none when
+    // they're another period's, as with partsReading); a later group with the same text keeps it, or it would arrive with no error.
+    const own = index => (guided.partsReading ? null : guided.parts?.[index]) ?? null;
+    const groups = Array.isArray(sent.groups) ? sent.groups.map((group, index) => Object.fromEntries(Object.entries(group)
+        .map(([key, value]) => [key, ["request", "message", "summary", "recorded"].includes(key) && own(index) && [own(index).request, own(index).recorded].includes(value) ? IN_PARTS : value]))) : sent.groups;
     return { ...sent, reply: COMPOSE_FIRST, ...(groups && { groups }) };
 }
 export function answerText(guided) {
@@ -223,7 +226,8 @@ const guides = {
         const failing = groups.filter(group => group.failed > 0).sort((a, b) => b.failed - a.failed)[0];
         const top = groups[0];
         return {
-            ...(result.groupBy === "model" ? { present: MODEL_RESULTS } : groups.some(group => group.typical) && { present: TIMING }),
+            ...(result.groupBy === "model" ? { present: MODEL_RESULTS } : (groups.some(group => group.typical) || result.groupBy === "workload")
+                && { present: [groups.some(group => group.typical) && TIMING, result.groupBy === "workload" && GROUP_NOTES].filter(Boolean).join(" ") }),
             reading: { interpretation: `${result.countUnit ?? "Work IQ tool calls"}${result.groupBy === "model" ? " by the response model that answered them" : ""}, ${range(period)}, ${timeZoneName(period.timeZone)}${rolling(input, period)}. A completed call isn't necessarily a correct answer.`,
                 alternatives: [calendarWeek(input, period, week => `Which Work IQ tools did I use most ${when(week.from, week.to)}?`)].filter(Boolean) },
             suggestions: take([
