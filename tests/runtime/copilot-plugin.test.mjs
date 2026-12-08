@@ -1275,11 +1275,11 @@ test("the WIRE panel's Analyze page, cards and last-clicked card resolve 'this c
     assert.deepEqual(seen.cards.map(card => card.record), [other, BOOKMARK]);
     assert.equal(seen.cardsWithProblems, 1);
     assert.match(seen.note, /One card on screen has problems/);
-    // A page opened above its cards: the page's first cards stand in, and the note says they're further down.
+    // A page whose cards are out of view: the page's first cards stand in, and the note says they aren't in view.
     view.update("/", null, { cards: [], listed: [other, third] });
     seen = await view.describe();
     assert.deepEqual([seen.cards.map(card => card.record), seen.cardsWithProblems], [[other, third], 1]);
-    assert.match(seen.note, /^One card further down this page \(none is scrolled into view yet\) has problems/);
+    assert.match(seen.note, /^One card on this page but not in view right now has problems/);
     view.update("/", null, { cards: [BOOKMARK, third] });
     seen = await view.describe();
     assert.equal(seen.cardsWithProblems, 2);

@@ -19,8 +19,8 @@ function loopback(origin) {
 export function createCopilotHost({ win = window, doc = document, timeoutMs = 20000, viewMs = 1000 } = {}) {
     let host = null, lastView = null, onHost = () => {}, record = null, focused = null;
     const pending = new Map();
-    // The cards in view, and the page's first cards in list order (Analyze opens on its charts, with
-    // the cards below them), as opaque record references only.
+    // The cards in view, and the page's first cards in list order (cards can be on the page but out of view,
+    // scrolled past or below charts), as opaque record references only.
     function cards() {
         const height = win.innerHeight || doc.documentElement.clientHeight, seen = [], listed = [];
         for (const card of doc.querySelectorAll("[data-interaction-record]")) {

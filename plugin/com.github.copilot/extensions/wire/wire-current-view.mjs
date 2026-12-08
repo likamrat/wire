@@ -29,7 +29,7 @@ export function createCurrentView({ evidence, findWire, hiddenCards = null, now 
             const page = current.view.slice(1).split("?")[0];
             const result = { open: true, page: PAGE_NAMES[page] ?? page, view: current.view, ...(wire && { url: `${wire.origin}${current.view}` }), reportedAt: current.at };
             const shown = current.cards.length ? current.cards : current.listed;
-            const where = current.cards.length || !shown.length ? "on screen" : "further down this page (none is scrolled into view yet)";
+            const where = current.cards.length || !shown.length ? "on screen" : "on this page but not in view right now";
             const records = [...new Set([current.focused, ...shown].filter(Boolean))];
             let cards;
             try { cards = await evidence.cards(records); }

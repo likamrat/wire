@@ -185,12 +185,20 @@ test("the WIRE panel tells the agent which cards are on screen and which one the
     await expect(card).toBeVisible();
     const record = await card.getAttribute("data-interaction-record");
     assert.match(record, /^interaction-bookmark-v2-[0-9a-f]{32}$/);
-    // Analyze opens on its charts with the cards below them: before any scroll, the agent already knows the page's cards.
-    await expect.poll(() => views.at(-1)?.[2]?.listed?.includes(record)).toBe(true);
-    assert.deepEqual(views.at(-1)[2].cards, [], "the panel opens above the cards");
+    // Analyze opens on Interactions with the cards in view: from the first report, before any scroll, the agent knows them.
+    await expect.poll(() => views.at(-1)?.[2]?.cards?.includes(record)).toBe(true);
+    assert.ok(views.at(-1)[2].listed.includes(record));
     let seen = await current.describe();
     assert.equal(seen.cardsWithProblems, 1);
-    assert.match(seen.note, /^One card further down this page \(none is scrolled into view yet\) has problems/);
+    assert.match(seen.note, /^One card on screen has problems/);
+    // Scrolled past the cards (to the charts below them): no card on screen, and the page's cards still stand in, said as out of view.
+    const frame = copilot.frames().find(item => item.url().startsWith(app.runtime.url));
+    await frame.evaluate(() => window.scrollTo(0, document.scrollingElement.scrollHeight));
+    await expect.poll(() => views.at(-1)?.[2]?.cards?.length).toBe(0);
+    assert.ok(views.at(-1)[2].listed.includes(record), "a card on the page but out of view is still listed");
+    seen = await current.describe();
+    assert.equal(seen.cardsWithProblems, 1);
+    assert.match(seen.note, /^One card on this page but not in view right now has problems/);
     await card.scrollIntoViewIfNeeded();
     await expect.poll(() => views.at(-1)?.[2]?.cards?.includes(record)).toBe(true);
     assert.ok(views.every(([path]) => !/invented/i.test(path)), "the panel receives addresses, not recorded text");
