@@ -20,14 +20,14 @@ test("incremental privacy text budget is cumulative and cannot publish a partial
     assert.ok(scanTree([text]));
     const scan = createArrayPrivacyScan();
     scan.append(text);
-    assert.throws(() => scan.append(text), error => error.status === 422 && /text limit exceeded/.test(error.message));
+    assert.throws(() => scan.append(text), error => error.status === 422 && /too much text/.test(error.message));
     assert.throws(() => scan.finish(), { status: 422 });
 });
 
 test("incremental privacy field budget and unsupported-value failures stay terminal", () => {
     const scan = createArrayPrivacyScan();
     for (let index = 0; index < 24999; index++) scan.append({ text: "x" });
-    assert.throws(() => scan.append({ text: "x" }), error => error.status === 422 && /field limit exceeded/.test(error.message));
+    assert.throws(() => scan.append({ text: "x" }), error => error.status === 422 && /too many recorded details/.test(error.message));
     assert.throws(() => scan.finish(), { status: 422 });
     const invalid = createArrayPrivacyScan();
     assert.throws(() => invalid.append({ hidden: undefined }), { status: 422 });

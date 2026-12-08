@@ -96,8 +96,8 @@ test("closed-schema facts validate every nested field before text de-duplication
 });
 
 test("untrusted structural and text budgets remain bounded by the original scanner limits", () => {
-    assert.throws(() => scanTree(Array(100001).fill(0)), /field limit exceeded/);
-    assert.throws(() => scanReportMetadata({ untrusted: Array(100001).fill(0) }), /field limit exceeded/);
-    assert.throws(() => scanReportMetadata({ untrusted: "x".repeat(4 * 1024 * 1024 + 1) }), /text limit exceeded/);
+    assert.throws(() => scanTree(Array(100001).fill(0)), /too many recorded details/);
+    assert.throws(() => scanReportMetadata({ untrusted: Array(100001).fill(0) }), /too many recorded details/);
+    assert.throws(() => scanReportMetadata({ untrusted: "x".repeat(4 * 1024 * 1024 + 1) }), /too much text/);
     assert.throws(() => scanReportMetadata({ untrusted: undefined }), /Unknown, circular or unscanned/);
 });

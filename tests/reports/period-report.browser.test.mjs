@@ -338,3 +338,39 @@ for (const lostSaveResponse of [false, true]) test(lostSaveResponse
         await writeFile(path.join(process.env.WIRE_PERIOD_REPORT_PROOFS, "proof.json"), JSON.stringify({ comparison: live.comparison, fonts, extracted, requests }, null, 2));
     }
 });
+
+test("a paired report prepares when a failed call recorded a status without a message; a refusal points back to the comparison", { timeout: 90000 }, async t => {
+    const fixture = periodFixture();
+    fixture.records[0].toolCalls.find(call => call.toolCallId === "period-calendar").requestArgs = { entityUrls: ["/me/calendarView"] };
+    // As in a Work IQ error body with an HTTP status and no error text: the failure reading has no message.
+    fixture.records[2].toolCalls[0].failureEvidence = { version: 1, origin: "completion.toolError", reason: "tool-error", code: null, httpStatus: null,
+        messageStatus: "recorded", messageSignal: null, diagnostic: { version: 1, source: "workiq-error-json", status: "recorded", statusCode: 503 } };
+    const { context } = await privateFixture(t, fixture.records);
+    let server, browser, refuse = false;
+    t.after(async () => { await browser?.close(); await server?.close(); });
+    server = await startServer(context, createExportController(context), { port: 0, collector: { timers: false } });
+    browser = await chromium.launch();
+    const profile = await browser.newContext({ viewport: { width: 1365, height: 1000 }, timezoneId: "America/New_York", reducedMotion: "reduce" });
+    const page = await profile.newPage();
+    page.setDefaultTimeout(12000);
+    const errors = []; page.on("pageerror", error => errors.push(error.message));
+    await profile.route("**/api/preview", route => refuse
+        ? route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ error: "WIRE recorded new activity after Compare showed this comparison, so its numbers may have changed. Go back to the comparison to see the current numbers, then create the report again." }) })
+        : route.continue());
+    await page.goto(server.url + "#analyze?services=Files&includeMissingService=true");
+    await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
+    await restoreLegacySearch(page, periodQuery);
+    await compareAnalyzePeriods(page, ["2026-03-07", "2026-03-07"], ["2026-03-08", "2026-03-09"]);
+    const prepared = page.waitForResponse(r => r.url().endsWith("/api/preview"));
+    await page.locator("#createPeriodReport").click();
+    assert.equal((await (await prepared).json()).error, undefined);
+    await expect(page.locator("#reportsView")).toHaveAttribute("data-report-phase", "ready");
+    await page.locator("#reportLibraryLink").click();
+    refuse = true;
+    await page.locator("#createPeriodReport").click();
+    await expect(page.locator("#reportJourneyError")).toHaveText(/Go back to the comparison.*No files were written\.$/);
+    // The comparison is fixed, so reading activity again can't help; the way back is the comparison.
+    await expect(page.getByRole("button", { name: "Read current activity", exact: true })).toBeHidden();
+    await expect(page.locator("#reportLibraryLink")).toHaveText("Back to comparison");
+    assert.deepEqual(errors, []);
+});

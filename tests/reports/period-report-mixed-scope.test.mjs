@@ -88,7 +88,7 @@ test("F12 mixed current/legacy comparison freezes exact accepted order without r
     }
     const tampered = structuredClone(live);
     tampered.periods.baseline.assessment.metrics[0].eligibleUnitRefs.reverse();
-    assert.throws(() => acceptPeriodReport(state, tampered), /differs from the accepted/);
+    assert.throws(() => acceptPeriodReport(state, tampered), /no longer matches WIRE's recorded activity/);
 });
 
 test("F12 ordered report assembly keeps current-before-legacy deduplication intact", () => {

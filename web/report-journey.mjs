@@ -192,6 +192,8 @@ export function createReportJourney({ root, cancelReview, clearSelection, readCu
     const questions = ["Activity to include", "Choose contents", reportFirst ? "Your report" : "Review and save your report"];
     const number = new Intl.NumberFormat();
     let step = 1, reached = 1, phase = "draft", preview, bundle, failure = "";
+    // A failure whose fix isn't reading current activity (a paired report's comparison is fixed) offers no retry.
+    let failureWithoutRetry = "";
     let saveUnconfirmed = false, contentsPresented = false;
     let accessWithdrawn = false, accessGeneration = 0, savedVersion = 0, checkingSave = false, recoveryRows = null;
     const hasAccess = () => !accessWithdrawn && publicationAvailable();
@@ -281,7 +283,7 @@ export function createReportJourney({ root, cancelReview, clearSelection, readCu
         text(nodes.prepareIssue, model.prepareIssue || "");
         nodes.prepareIssue.hidden = Boolean(preview) || !model.prepareIssue;
         nodes.error.hidden = !failure;
-        nodes.retry.hidden = !failure || saveUnconfirmed || !readCurrent || isWriting();
+        nodes.retry.hidden = !failure || failure === failureWithoutRetry || saveUnconfirmed || !readCurrent || isWriting();
         text(nodes.error, failure);
         if (nodes.feedback) nodes.feedback.hidden = Boolean(failure);
         nodes.reviewHost.setAttribute("aria-busy", String(phase === "scanning"));
@@ -692,7 +694,7 @@ export function createReportJourney({ root, cancelReview, clearSelection, readCu
             paint();
             return true;
         },
-        failed(message, { saveRejected = false } = {}) {
+        failed(message, { saveRejected = false, retry = true } = {}) {
             if (!hasAccess()) return;
             // Draft invalidation can revoke disclosure, but cannot determine a dispatched write's outcome.
             const notStarted = saveRejected && isWriting() && !saveUnconfirmed && !saveVerifier?.saveIdentity()?.unknown;
@@ -701,6 +703,7 @@ export function createReportJourney({ root, cancelReview, clearSelection, readCu
             else if (saveUnconfirmed) saveVerifier?.uncertain();
             phase = "blocked";
             failure = message;
+            failureWithoutRetry = retry ? "" : message;
             preview = undefined;
             reached = Math.min(reached, 2);
             if (nodes) {
