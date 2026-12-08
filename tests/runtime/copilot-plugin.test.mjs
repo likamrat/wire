@@ -273,6 +273,7 @@ test("results whose ready text would be the whole answer send the agent parts to
     const delivered = guide("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, { ...failure, groups: [{ ...failure.groups[0], kind: "delivery", kindTitle: "Not delivered to Work IQ", message: http404 }] });
     assert.equal(delivered.parts[0].kindTitle, "Not delivered to Work IQ");
     assert.match(delivered.answerBlock, /- What happened: Not delivered to Work IQ/);
+    assert.match(delivered.present, /^Open with say\.phrases\.overall; a failure with a code or message is never "unrecognized"/);
     assert.match(delivered.answer, /"What happened:" its `kindTitle` as written.*never contradicts it/);
     assert.match(delivered.present, /starting from WIRE's kind of failure for it \(its `kindTitle`.*never another reading of the error text that contradicts it/);
     // Groups past the first three are listed, each with its error and link, under one link to all of them: never "N more groups in WIRE".

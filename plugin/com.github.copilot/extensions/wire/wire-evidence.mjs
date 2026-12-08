@@ -139,7 +139,8 @@ function projectCall(row, evidence, origin, local = () => null) {
         applicationError: result?.applicationError ?? null,
         failure: row.outcome === "failure" ? failureDetail(call, row) : null,
         // WIRE's own name for what kind of failure this was ("Not delivered to Work IQ"), as its card shows it.
-        ...(row.outcome === "failure" && row.failureTitle && { failureTitle: row.failureTitle }),
+        // Only a kind that says something: a failure WIRE couldn't classify ("Unrecognized error") is named by its recorded code or message instead.
+        ...(row.outcome === "failure" && row.failureTitle && !["unknown", "not-recorded"].includes(row.failureKind) && { failureTitle: row.failureTitle }),
         evidenceUrl: evidenceUrl(origin, scenario),
     };
 }
