@@ -627,7 +627,7 @@ ${breakdownContent}:has(>.percentage-tool-list):not(:has(.percentage-bar-track))
 @container analyze-figures (min-width:38rem) {.analyze-figure-grid {grid-template-columns:repeat(2,minmax(0,1fr))}}
 @container analyze-figures (min-width:68rem) {.analyze-figure-grid {grid-template-columns:repeat(4,minmax(0,1fr))}}
 .analyze-figure {display:flex;flex-direction:column;gap:2px;min-width:0;padding:var(--space-lg) var(--space-md) var(--space-md);background:var(--screen-plot)}
-/* Rows share one 48px rhythm in every figure, and every head reserves the band the Tool calls strip
+/* Rows share one 56px rhythm in every figure (room for a reason's share bar in the row's foot), and every head reserves the band the Tool calls strip
    paints in, so first rows, row centres and amounts line up across the four columns. */
 .analyze-figure-head {position:relative;display:flex;align-items:center;justify-content:space-between;gap:var(--space-md);min-height:40px;padding:0 var(--space-sm) var(--space-md)}
 .analyze-figure-head h3 {margin:0;font-size:var(--type-reading);line-height:24px;font-weight:var(--weight-medium);color:var(--ink)}
@@ -644,7 +644,7 @@ ${breakdownContent}:has(>.percentage-tool-list):not(:has(.percentage-bar-track))
 .analyze-figure-strip>.result-tone-success {background:var(--tool-positive-mark)}
 .analyze-figure-strip>.result-tone-failure {background:var(--tool-negative-mark)}
 .analyze-figure-strip>.result-tone-partial {background:var(--warning)}
-.analyze-figure-row {position:relative;display:flex;align-items:center;justify-content:space-between;gap:var(--space-md);min-height:48px;padding:4px var(--space-sm);border-radius:var(--radius-small);color:var(--ink);text-decoration:none;transition:var(--control-paint-transition)}
+.analyze-figure-row {position:relative;display:flex;align-items:center;justify-content:space-between;gap:var(--space-md);min-height:56px;padding:8px var(--space-sm);border-radius:var(--radius-small);color:var(--ink);text-decoration:none;transition:var(--control-paint-transition)}
 .analyze-figure-row:hover {background:color-mix(in srgb,var(--ink) 6%,transparent)}
 .analyze-figure-row[aria-current=true] {background:color-mix(in srgb,var(--accent) 13%,transparent)}
 .analyze-figure-row:focus-visible {outline:2px solid var(--focus);outline-offset:-2px}
@@ -661,11 +661,10 @@ ${breakdownContent}:has(>.percentage-tool-list):not(:has(.percentage-bar-track))
 .analyze-figure-amount {flex:none;white-space:nowrap;font-variant-numeric:tabular-nums;color:var(--ink)}
 .analyze-figure-amount .percentage-value strong {font-weight:var(--weight-medium)}
 .analyze-figure-amount .percentage-value>span {color:var(--muted)}
-.analyze-figure-line {display:flex;align-items:center;justify-content:space-between;gap:var(--space-md);min-height:48px;margin:0;padding:4px var(--space-sm);color:var(--muted)}
+.analyze-figure-line {display:flex;align-items:center;justify-content:space-between;gap:var(--space-md);min-height:56px;margin:0;padding:8px var(--space-sm);color:var(--muted)}
 .analyze-figure-note {margin:var(--space-xs) var(--space-sm);color:var(--muted)}
-/* A reason's share of failed calls: a thin bar along the row's foot, on a faint full-width track,
-   inside the row's own padding so the figures keep one row rhythm. */
-.analyze-figure-bar {position:absolute;inset:auto var(--space-sm) 1px;height:3px;border-radius:2px;background:color-mix(in srgb,var(--ink) 9%,transparent);overflow:hidden}
+/* A reason's share of failed calls: a thin bar in the row's foot padding, on a faint full-width track. */
+.analyze-figure-bar {position:absolute;inset:auto var(--space-sm) 2px;height:3px;border-radius:2px;background:color-mix(in srgb,var(--ink) 9%,transparent);overflow:hidden}
 .analyze-figure-bar>span {display:block;height:100%;min-width:2px;border-radius:inherit;background:var(--tool-negative-mark)}
 /* Opened, reasons sit under their tool: the tool and its share head each group. */
 .analyze-figure-group {display:flex;align-items:baseline;justify-content:space-between;gap:var(--space-md);margin:var(--space-md) 0 0;padding:var(--space-xs) var(--space-sm) 0;border-top:1px solid var(--surface-divider)}
