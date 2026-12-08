@@ -343,14 +343,20 @@ const guides = {
             // A success rate over time names its lowest buckets in words, percentage first: the dips a reader would otherwise read off the line.
             const rated = bucketRates(result), low = [...rated].sort((a, b) => a.succeeded / a.calls - b.succeeded / b.calls || b.calls - a.calls).slice(0, 3)
                 .filter(day => day.succeeded < day.calls);
-            const lowest = rated.length > 1 && low.length ? `- Lowest ${result.bucket}s: ${low.map(day => `${day.label}: ${Math.round(day.succeeded / day.calls * 1000) / 10}% (${day.succeeded} of ${day.calls}) succeeded`).join("; ")}` : null;
+            const allCalls = rated.reduce((s, d) => s + d.calls, 0), allOk = rated.reduce((s, d) => s + d.succeeded, 0);
+            // The overall rate leads, in words: the chart's title isn't the only place it's said.
+            const lowest = rated.length > 1 ? [`Overall, ${Math.round(allOk / allCalls * 1000) / 10}% (${allOk} of ${allCalls} Work IQ tool calls) succeeded.`,
+                ...(low.length ? [`- Lowest ${result.bucket}s: ${low.map(day => `${day.label}: ${Math.round(day.succeeded / day.calls * 1000) / 10}% (${day.succeeded} of ${day.calls}) succeeded`).join("; ")}`] : [])].join("\n\n") : null;
             const seriesLines = result.splitBy === "outcome" ? lowest : result.series.map(series => {
                 const n = total(series.points), of = series.calls ?? calls(series.points);
                 return `- ${series.label}: ${of ? `${Math.round(n / of * 1000) / 10}% (${n} of ${of} Work IQ tool call${of === 1 ? "" : "s"}) failed` : "no Work IQ tool calls"}`;
             }).join("\n");
             return {
-                ...(seriesLines && { seriesLines, present: result.splitBy === "outcome" ? "Required: write `seriesLines` as written, the lowest periods with their counts, percentage first, beside the chart." : "Required: the text covers every series the chart shows, not only the largest: write `seriesLines` as written (each one's failure rate, percentage first), then any week worth naming." }),
-                reading: { interpretation: `Work IQ tool calls by ${result.splitBy}, per ${result.bucket}${result.bucket === "week" ? " (weeks start Monday)" : ""}, ${range(period)}, ${timeZoneName(period.timeZone)}: one series per ${result.splitBy}, ${seriesCount(result)}.`,
+                ...(seriesLines && { seriesLines, present: result.splitBy === "outcome" ? "Required: write `seriesLines` as written (the overall rate, then the lowest periods with their counts, percentage first) beside the chart." : "Required: the text covers every series the chart shows, not only the largest: write `seriesLines` as written (each one's failure rate, percentage first), then any week worth naming." }),
+                // The reading describes the chart drawn: for calls by result, that's the success rate per bucket, one line.
+                reading: { interpretation: result.splitBy === "outcome" && rated.length > 1
+                    ? `Success rate of Work IQ tool calls per ${result.bucket}${result.bucket === "week" ? " (weeks start Monday)" : ""}${scopeOf(input, result)}, ${range(period)}, ${timeZoneName(period.timeZone)}, as one line; ${result.bucket}s without calls are left out.`
+                    : `Work IQ tool calls by ${result.splitBy}, per ${result.bucket}${result.bucket === "week" ? " (weeks start Monday)" : ""}, ${range(period)}, ${timeZoneName(period.timeZone)}: one series per ${result.splitBy}, ${seriesCount(result)}.`,
                     alternatives: [calendarWeek({ ...input, days: input.days ?? 30 }, period, range => `Show my Work IQ failures by ${result.splitBy} per ${result.bucket} ${when(range.from, range.to)}.`),
                         ...(period.from === period.to ? [] : [result.bucket === "day" ? "week" : "day"]).map(other => ({ reading: `per ${other}`, prompt: `Show my Work IQ calls by ${result.splitBy} per ${other} ${when(period.from, period.to)}.` }))].filter(Boolean) },
                 suggestions: take([
