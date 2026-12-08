@@ -137,13 +137,13 @@ function glance(f, k) {
     b.push(k.t(L, 242, esc(`${f.totals.calls.toLocaleString("en-US")} Work IQ tool calls${f.interactions ? ` in ${f.interactions.toLocaleString("en-US")} interactions` : ""}.`), "lede", { color: c.muted, max: R }));
     const cards = [{ glyph: "circle-check", label: "Succeeded", stat: `${f.totals.successPercent}%`,
         lines: [`(${f.totals.succeeded} of ${f.totals.calls} Work IQ tool calls)`],
-        note: f.baseline && change != null ? `${change === 0 ? "The same as" : `${Math.abs(change)} points ${change < 0 ? "lower" : "higher"} than`} ${rangeLabel(f.baseline.from, f.baseline.to).replace(/, \d{4}$/, "")} (${f.baseline.successPercent}%)` : null }];
+        note: f.baseline && change != null ? `${change === 0 ? "Same as" : change < 0 ? "Down from" : "Up from"} ${f.baseline.successPercent}% in ${rangeLabel(f.baseline.from, f.baseline.to).replace(/, \d{4}$/, "")}` : null }];
     if (f.problems) cards.push({ glyph: "triangle-alert", label: "Interactions with a problem", stat: f.problems.phrase.split(" ")[0],
         lines: [f.problems.phrase.slice(f.problems.phrase.indexOf("("))], edge: BRAND.high });
     const follow = f.after?.followUp, later = f.after?.completedLater;
-    if (follow) cards.push({ glyph: "user-round", label: "You followed up", stat: follow.split(" ")[0],
-        lines: [`${follow.slice(follow.indexOf("(")).replace(/\)$/, " with a problem)")} in the same request`],
-        note: later ? `In ${later.split(" (")[0]} (${later.split(" (")[1].replace(/ interactions\)$/, ")")}, a later call to the same tool and operation completed` : null });
+    if (follow) cards.push({ glyph: "user-round", label: "You wrote again", stat: follow.split(" ")[0],
+        lines: [follow.slice(follow.indexOf("(")).replace(/\)$/, " with a problem)")],
+        note: later ? `A retry worked in ${later.split(" (")[0]} (${later.split(" (")[1].replace(/ interactions\)$/, ")")}` : null });
     const gap = 28, w = (R - L - gap * (cards.length - 1)) / cards.length, y = 286, h = 420, p = 36;
     cards.forEach((card, index) => {
         const x = L + index * (w + gap);
@@ -153,7 +153,6 @@ function glance(f, k) {
         for (const text of card.lines) for (const part of wrap(text, w - 2 * p, 22)) { b.push(k.t(x + p, line, esc(part), "name", { max: x + w - 20 })); line += 30; }
         if (card.note) { line += 14; for (const part of wrap(card.note, w - 2 * p, 18)) { b.push(k.t(x + p, line, esc(part), "small", { color: c.muted, max: x + w - 20 })); line += 26; } }
     });
-    if (f.unreadChats) b.push(k.icon("info", L, 746, 20, c.muted), k.t(L + 32, 763, esc(f.unreadChats), "detail", { color: c.muted, max: R }));
     return k.svg(`At a glance: ${hero}`, b);
 }
 
@@ -166,7 +165,7 @@ function good(f, k) {
     b.push(k.t(L, 190, esc(hero), "hero", { max: R }));
     const top = 250, rh = 82, h = 76 + held.length * rh;
     b.push(k.panel(L, top, R - L, h));
-    b.push(k.caps(L + 400, top + 44, "Succeeded and failed calls"), k.caps(R - 330, top + 44, "Succeeded", { anchor: "end" }), k.caps(R - 40, top + 44, "Typical call", { anchor: "end" }));
+    b.push(k.caps(L + 400, top + 44, "Succeeded and failed calls"), k.caps(R - 330, top + 44, "Succeeded", { anchor: "end" }), k.caps(R - 40, top + 44, "Typical time", { anchor: "end" }));
     held.forEach((s, i) => {
         const y = top + 66 + i * rh;
         if (i) b.push(`<rect x="${L + 32}" y="${y - 4}" width="${R - L - 64}" height="1" fill="${c.rule}"/>`);
@@ -273,7 +272,7 @@ function when(f, k) {
         // Every error that day is named by what WIRE recorded. When there's room, each gets its recorded text in full;
         // otherwise each gets one line with its code, so none is folded into a count.
         const span = spanning.map(group => `${opLabel(group)}: ${reasonOf(group, 50)} (${group.when})`);
-        const spanHead = spread > 0 ? `Plus ${plural(spread, "call")} from failures that ran over several days${span.length ? ":" : "."}` : null;
+        const spanHead = spread > 0 ? `Also ongoing (${plural(spread, "call")})${span.length ? ":" : ""}` : null;
         const spanLines = spread > 0 ? [...wrap(spanHead, w - 48, 15.5, 0.47), ...span.flatMap(line => wrap(line, w - 48, 15.5, 0.47))] : [];
         const linesOf = (entry, room) => {
             const lines = wrap(entry.recorded, w - 48, 15.5, 0.47);
@@ -312,7 +311,7 @@ function ugly(f, k) {
     const stuck = f.patterns.filter(item => /^no later call/i.test(item.severityWhy ?? ""));
     if (!weak.length && !stuck.length) return null;
     const b = [k.header("The ugly")];
-    const hero = weak.length ? `${listOf(weak.map(s => s.label))} ${weak.length === 1 ? "was" : "were"} the weakest` : "Problems that didn't recover";
+    const hero = weak.length ? `${listOf(weak.map(s => s.label))} ${weak.length === 1 ? "was" : "were"} the weakest` : `${plural(stuck.length, "problem")} never recovered`;
     b.push(k.t(L, 190, esc(hero), "hero", { max: R }));
     const kindLabel = kind => f.kindLabels?.[kind] ?? f.kinds.find(item => item.kind === kind)?.label ?? "Other recorded error";
     const top = 250, gap = 28, hc = stuck.length ? 440 : 520;
@@ -333,7 +332,7 @@ function ugly(f, k) {
                 b.push(k.icon(KIND_ICONS[item.kind] ?? "circle-alert", x + p, y - 18, 22, isStuck ? c.failure : c.muted));
                 b.push(k.t(x + p + 34, y, `<tspan class="strong">${esc(kindLabel(item.kind))}</tspan><tspan dx="10" fill="${c.muted}">${esc(plural(item.calls, "call"))} · ${esc(item.when ?? "")}</tspan>`, "small", { max: x + w - 16 }));
                 b.push(k.t(x + p + 34, y + 22, esc(clip(opLabel(item), w - 2 * p - 34, 15.5)), "tiny", { color: isStuck ? c.failure : c.muted, max: x + w - 16 }));
-                b.push(k.t(x + p + 34, y + 42, esc(clip(reasonOf(item, 60), w - 2 * p - 34, 15.5)), "tiny", { color: isStuck ? c.failure : c.muted, max: x + w - 16 }));
+                b.push(k.t(x + p + 34, y + 42, esc(clip(`${reasonOf(item, 40)}${isStuck ? " · never recovered" : ""}`, w - 2 * p - 34, 15.5)), "tiny", { color: isStuck ? c.failure : c.muted, max: x + w - 16 }));
             });
             if (rest.length) wrap(`Also ${rest.map(item => `${opLabel(item)}: ${reasonOf(item, 40)} (${plural(item.calls, "call")})`).join(" · ")}.`, w - 2 * p, 15.5, 0.47).slice(0, 3)
                 .forEach((line, j) => b.push(k.t(x + p, top + 224 + 2 * 66 + j * 21, esc(line), "tiny", { color: c.ink, max: x + w - 16 })));
@@ -342,7 +341,7 @@ function ugly(f, k) {
         const y = weak.length ? top + hc + 26 : top;
         const names = wrap(stuck.map(item => `${opLabel(item)}: ${reasonOf(item, 50)} (${item.when})`).join(" · "), R - L - 100, 17, 0.47);
         b.push(k.panel(L, y, R - L, 68 + names.length * 24, BRAND.high), k.icon("rotate-ccw", L + 28, y + 30, 24, c.failure));
-        b.push(k.t(L + 70, y + 41, `<tspan class="strong">${esc(`No later call completed after ${plural(stuck.length, "problem")}`)}</tspan>`, "name", { max: R - 24 }));
+        b.push(k.t(L + 70, y + 41, `<tspan class="strong">${esc(`${plural(stuck.length, "problem")} never recovered: no retry worked`)}</tspan>`, "name", { max: R - 24 }));
         names.forEach((line, j) => b.push(k.t(L + 70, y + 70 + j * 24, esc(line), "small", { color: c.muted, max: R - 24 })));
     }    return k.svg(`The ugly: ${hero}`, b);
 }

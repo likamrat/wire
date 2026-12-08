@@ -2155,7 +2155,7 @@ test("a deck slide states only what its evidence shows, and a slide with nothing
     assert.match(burst.html, /Work IQ calls succeeded less often than before/);
     assert.match(burst.html, /workiq-fetch \/shares\/\{id\}\/driveItem, workiq-retrieve: HTTP 404 Not Found/, "one error on several tools reads once, without the MCP server's ID");
     assert.doesNotMatch(burst.html, /MCP server &#39;x&#39;|MCP server 'x'/);
-    assert.match(burst.html, /No later call completed after 1 problem/);
+    assert.match(burst.html, /1 problem never recovered: no retry worked/);
     const spread = { ...base, days: [day("2026-12-01", 3), day("2026-12-02", 3), day("2026-12-03", 1), day("2026-12-04", 1), day("2026-12-05", 0), day("2026-12-06", 0)],
         services: [base.services[1]], patterns: [], failureGroups: [
             ...["Timeout", "BadRequest", "Forbidden", "InternalServerError"].map((code, i) => ({ tool: `workiq-t${i}`, operation: null, kind: "invalid", count: 1, when: "Dec 1", httpStatus: null, codes: [code], recorded: `Code ${code}; the error text wasn't saved.` })),

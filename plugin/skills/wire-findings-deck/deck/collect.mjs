@@ -9,8 +9,6 @@ const daysBetween = (from, to) => Math.round((Date.parse(`${to}T12:00:00Z`) - Da
 const tenth = value => Math.round(value * 10) / 10;
 // WIRE's own phrase shape: percentage first, then the count of the true denominator.
 export const phrase = (part, whole, unit) => `${tenth(part / whole * 100).toLocaleString("en-US")}% (${part} of ${whole} ${unit})`;
-// A Markdown link in WIRE's text reads as its label on a slide.
-const plain = text => typeof text === "string" ? text.replace(/\s*\[([^\]]+)\]\([^)]+\)/g, "").trim() : null;
 
 function totalsOf(result) {
     const totals = result?.totals ?? result?.visibleOnly?.totals ?? null;
@@ -106,7 +104,6 @@ export async function collectFindings(evidence, { days, from, to } = {}) {
         problems: problem && problem.eligible ? { interactions: problem.interactions ?? problem.count, of: problem.eligible,
             phrase: phrase(problem.interactions ?? problem.count, problem.eligible, "interactions") } : null,
         after: { followUp: patterns.afterProblems?.followUpInRequest ?? null, completedLater: patterns.afterProblems?.sameCallCompletedLater ?? null },
-        unreadChats: plain(overall.unreadChats),
         services, tools,
         kindLabels: Object.fromEntries((patterns.byKind ?? []).map(kind => [kind.kind, kind.label])),
         kinds: (failedKinds.byKind ?? []).map(kind => ({ label: kind.label, kind: kind.kind, calls: kind.calls, phrase: kind.phrase,
