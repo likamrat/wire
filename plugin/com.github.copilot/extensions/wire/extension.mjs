@@ -10,7 +10,7 @@ import { createLauncher, portListening } from "./wire-launcher.mjs";
 import { createAgentHandoff } from "./wire-handoff.mjs";
 import { createHiddenCards } from "./wire-hidden.mjs";
 import { toolResult } from "./wire-guidance.mjs";
-import { createCompletionGuard, followAgent } from "./wire-completion.mjs";
+import { createCompletionGuard, followAgent, questionFrom } from "./wire-completion.mjs";
 import { readReference } from "./wire-reference.mjs";
 import { setupWindows, setupWsl } from "./wire-setup.mjs";
 
@@ -98,7 +98,7 @@ function tool(definition) {
         ...definition,
         handler: async input => {
             const supporting = completion.supporting(definition.name);
-            input = calendarWeek(definition.name, input ?? {}, completion.words(), evidence);
+            input = calendarWeek(definition.name, input ?? {}, completion.words() || await questionFrom(session, completion), evidence);
             const result = await toolResult(definition.name, supporting ? { ...input, supporting: true } : input, () => handlers[definition.name](input ?? {}));
             completion.toolResult(result.guided ? JSON.stringify(result.guided) : result.textResultForLlm, definition.name);
             return result;

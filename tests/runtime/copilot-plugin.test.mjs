@@ -336,6 +336,11 @@ test("a short period with almost no calls also gets WIRE's last 7 days, offered 
         assert.deepEqual(calendarWeek("wire_find_failures", { days: 7 }, "What failed last week?", monday), { days: 7 }, "other words keep the model's period");
         assert.deepEqual(calendarWeek("wire_find_failures", { from: "2026-12-01", to: "2026-12-08" }, "What failed this week?", monday), { from: "2026-12-01", to: "2026-12-08" }, "explicit dates stay");
         assert.deepEqual(calendarWeek("wire_search", { query: "x" }, "this week", monday), { query: "x" });
+        // A new chat's first question, sent before the plugin listened, is read back from the history (never a sub-agent's prompt).
+        const { createCompletionGuard: guardFor, questionFrom } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
+        const history = [{ type: "user.message", data: { content: "" } }, { type: "user.message", data: { content: "What failed in Work IQ this week?" } }, { type: "user.message", agentId: "sub", data: { content: "User question: …" } }];
+        assert.equal(await questionFrom({ getEvents: async () => history }, guardFor()), "What failed in Work IQ this week?");
+        assert.equal(await questionFrom({ getEvents: async () => { throw new Error("gone"); } }, guardFor()), "", "no history, no question");
         // Any answer that counts failed calls also says why: each group's recorded error, next step and link, ready to paste.
         const counted = guide("wire_query", { days: 7, groupBy: "tool" }, await wire.evidence.query({ days: 7, groupBy: "tool" }));
         assert.match(counted.failureLines, /^- \*\*workiq-fetch \/shares\/\{id\}\/driveItem, Dec 2–Dec 3 \(2 calls\):\*\* "No permission to access it\." .*\[Open in WIRE\]\(http:\/\/127\.0\.0\.1:\d+\/request\?record=/);
@@ -352,6 +357,11 @@ test("a short period with almost no calls also gets WIRE's last 7 days, offered 
             groups: [{ label: "workiq-retrieve", calls: 6, succeeded: 5, failed: 1 }, { label: "workiq-ask", calls: 1, succeeded: 1, failed: 0 }] });
         assert.match(quiet.groupLines, /^- workiq-ask: 14\.3% \(1 of 7 Work IQ tool calls\) of all calls, of which 100% \(1 of 1\) succeeded$/m);
         if (monthStart !== utcToday) assert.match(quiet.reading.interpretation, /\(this (month|week) so far\)\./);
+        // A service filter is named in the chart subtitle too, as a tool filter is.
+        const teams = guide("wire_query", { days: 30, groupBy: "tool", filters: { workloads: ["Teams"] } }, { period: { from: "2026-11-09", to: "2026-12-08", timeZone: "UTC" }, groupBy: "tool", filters: { workloads: ["Teams"] },
+            totals: { calls: 12, succeeded: 8, failed: 4 }, groups: [{ label: "workiq-fetch", calls: 9, succeeded: 6, failed: 3 }, { label: "workiq-ask", calls: 3, succeeded: 2, failed: 1 }] });
+        assert.match(JSON.parse(/```chart\n(.*)\n```/s.exec(teams.chartBlock)[1]).chart_spec.subtitle, /^Work IQ tool calls by tool, Teams only, /);
+        assert.match(teams.reading.interpretation, /, Teams only, /);
         // Each compared side is a ready line with both rates, percentage first, and its call times.
         const sides = guide("wire_compare", {}, { a: { label: "workiq-ask", period: { from: "2026-11-09", to: "2026-12-08", timeZone: "UTC" }, totals: { calls: 13, succeeded: 7, failed: 6 }, durations: { typical: "12 s", slowest5Percent: "1 min" } },
             b: { label: "workiq-retrieve", period: { from: "2026-11-09", to: "2026-12-08", timeZone: "UTC" }, totals: { calls: 122, succeeded: 114, failed: 8 } } });
@@ -1326,7 +1336,7 @@ test("WIRE agent results stay well under the app's 20 KB read limit, with every 
         // write that could promise more than they do; the other reading says which reading it is, and isn't sent twice.
         const week = guide("wire_find_failures", { days: 7 }, await evidence.findFailures({ days: 7 }));
         assert.match(week.nextBlock, /^\*\*You could ask WIRE next:\*\*\n/);
-        assert.match(week.nextBlock, /^- "What failed in Work IQ from [^"]+\?" \(other reading: the calendar week [^)]+\)$/m);
+        assert.match(week.nextBlock, /^- "What failed in Work IQ from [^"]+\?" \(other reading: the previous calendar week [^)]+\)$/m);
         assert.match(week.reading.rule, /End with `nextBlock` as written and no sentence of your own about it/);
         const weekSent = forAgent("wire_find_failures", week);
         assert.deepEqual([weekSent.suggestions, weekSent.reading.alternatives.some(item => item.prompt)], [undefined, false], "each prompt reaches the agent once, in nextBlock");

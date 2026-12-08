@@ -36,7 +36,7 @@ function calendarWeek(input, period, ask) {
     if (input.from || input.to || (input.days ?? 7) !== 7 || !period?.to) return null;
     const weekday = new Date(`${period.to}T00:00:00Z`).getUTCDay();
     const sunday = shift(period.to, -(weekday === 0 ? 7 : weekday)), monday = shift(sunday, -6);
-    return { reading: `the calendar week ${range({ from: monday, to: sunday })}`, prompt: ask({ from: monday, to: sunday }) };
+    return { reading: `the previous calendar week ${range({ from: monday, to: sunday })}`, prompt: ask({ from: monday, to: sunday }) };
 }
 // How many series the chart shows, as it shows them: "9 named, no Other" never reads as "the busiest eight plus Other".
 const seriesCount = result => { const named = (result.series ?? []).filter(s => s.label !== "Other").length, other = (result.series ?? []).some(s => s.label === "Other");
@@ -225,7 +225,7 @@ const EVAL_ANSWER = "Required: call WIRE's tools without announcing them: no \"I
     + "Build cases from the strongest patterns (WIRE ranks all of them: strength and why) and write the result's `ranking` line as written; add nothing else about how they were chosen or what they leave out. "
     + "For a question about requests asked again, list `askedAgain` as written, every line (it is all of them), and say nothing about how WIRE stores or finds them (no \"pattern details\", \"flags\" or field names). "
     + "For requests the user asked again, a case gives only its afterward words (\"you wrote again in the same request in 2 of 3 interactions\"), not its phrase, which would read as a follow-up rate. "
-    + "Number cases C1, C2, C3… in the order the reply gives them. Pattern ids (P1, P2…) are for tool calls and the JSON's `evidence.patternIds` only: in the prose, name a pattern by its tool and kind (its `label`), never its id, and a tool by its name (workiq-ask), never by what you take it to do (\"search\"). Every case gives its pattern's share of the calls, from its phrase. A pattern's call times come only from its `timing` phrase, as written: never \"each call ran\" a typical time. "
+    + "Number cases C1, C2, C3… in the order the reply gives them. A case's title says what Work IQ should do, neutrally, never that a safeguard is skipped; a step names only what the user can do, never \"re-run it in WIRE\" (WIRE only shows recorded activity). Pattern ids (P1, P2…) are for tool calls and the JSON's `evidence.patternIds` only: in the prose, name a pattern by its tool and kind (its `label`), never its id, and a tool by its name (workiq-ask), never by what you take it to do (\"search\"). Every case gives its pattern's share of the calls, from its phrase. A pattern's call times come only from its `timing` phrase, as written: never \"each call ran\" a typical time. "
     + "Every rate comes from WIRE's own text (`overall`, `byAuthor`, a phrase), copied character for character, never retyped: check each percentage against its count before you send. "
     + "When the result has `byAuthor` (asked with authors: true), write its two lines as written before any case, not failure counts; build a case from each side (`agentWritten`: agent-written patterns), each saying whose prompts it came from (promptAuthors). "
     + "When a pattern's details have `criteria`, its pass criteria follow it. "
@@ -777,7 +777,7 @@ function donutBlock(result) {
     const rows = [...kept.map(group => ({ k: group.label, n: group.calls })), ...(rest ? [{ k: "Other", n: rest }] : [])];
     const spec = { data: { values: rows }, semantic_types: { k: "Category", n: "Count" }, field_display_names: { k: "Tool", n: "Work IQ tool calls" },
         chart_spec: { chartType: "Pie Chart", title: `${rows[0].k}: ${pct(rows[0].n, total)}% (${rows[0].n} of ${total}) of Work IQ tool calls`,
-            subtitle: `Share of Work IQ tool calls by tool, ${range(result.period)}, ${timeZoneName(result.period.timeZone)}`,
+            subtitle: `Share of Work IQ tool calls by tool${scopeOf({}, result)}, ${range(result.period)}, ${timeZoneName(result.period.timeZone)}`,
             encodings: { size: { field: "n" }, color: { field: "k", sortBy: JSON.stringify(rows.map(row => row.k)) } }, chartProperties: { innerRadius: 50, showValueLabels: true } } };
     return "```chart\n" + JSON.stringify(spec) + "\n```";
 }
@@ -800,13 +800,14 @@ const chartBlocks = {
                 encodings: { x: { field: "k", sortBy: JSON.stringify(days.map(day => day.label)) }, y: { field: "n" } } } };
         return "```chart\n" + JSON.stringify(spec) + "\n```";
     },
-    wire_compare_periods(input, { baseline, later, timeZone }) {
+    wire_compare_periods(input, result) {
+        const { baseline, later, timeZone } = result;
         if (!baseline?.totals?.calls || !later?.totals?.calls) return null;
         const [x, y] = [baseline, later].map(side => side.totals.successPercent ?? pct(side.totals.succeeded, side.totals.calls));
         const points = Math.round((y - x) * 10) / 10, names = [range(baseline), range(later)];
         return block({ rows: [...outcomeRows(names[0], baseline.totals), ...outcomeRows(names[1], later.totals)], category: "Period", measure: "Work IQ tool calls", order: names,
             title: `${y}% (${later.totals.succeeded} of ${later.totals.calls}) succeeded, against ${x}% (${baseline.totals.succeeded} of ${baseline.totals.calls}): ${Math.abs(points)} points ${points < 0 ? "lower" : "higher"}`,
-            subtitle: `Work IQ tool calls, ${names[0]} and ${names[1]}, ${timeZoneName(timeZone)}` });
+            subtitle: `Work IQ tool calls${scopeOf(input, result)}, ${names[0]} and ${names[1]}, ${timeZoneName(timeZone)}` });
     },
     wire_compare(input, { a, b }) {
         if (!a?.totals?.calls || !b?.totals?.calls) return null;
@@ -829,13 +830,13 @@ const chartBlocks = {
             return block({ rows: groups.map(group => ({ k: group.label, n: group.calls })), category, measure: what, order, stacked: false,
                 horizontal: order.some(label => String(label).length > 12),
                 title: `${leader.label}: ${pct(leader.calls, total)}% (${leader.calls} of ${total}) of these calls`,
-                subtitle: `${what} by ${category.toLowerCase()}, ${range(result.period)}, ${timeZoneName(result.period.timeZone)}` });
+                subtitle: `${what} by ${category.toLowerCase()}${scopeOf(input, result)}, ${range(result.period)}, ${timeZoneName(result.period.timeZone)}` });
         }
         return block({ rows: groups.flatMap(group => outcomeRows(group.label, group)), category, measure: "Work IQ tool calls", order,
             horizontal: order.some(label => String(label).length > 12),
             title: result.groupBy === "model" ? `${leader.label}: ${leader.successPercent ?? pct(leader.succeeded, leader.calls)}% (${leader.succeeded} of ${leader.calls}) of its Work IQ tool calls succeeded`
                 : `${leader.label} led: ${pct(leader.calls, total)}% (${leader.calls} of ${total}) of Work IQ tool calls`,
-            subtitle: `Work IQ tool calls by ${category.toLowerCase()}, ${range(result.period)}, ${timeZoneName(result.period.timeZone)}` });
+            subtitle: `Work IQ tool calls by ${category.toLowerCase()}${scopeOf(input, result)}, ${range(result.period)}, ${timeZoneName(result.period.timeZone)}` });
     },
     wire_find_failures(input, result) {
         const failed = result.totals?.failed ?? 0;
