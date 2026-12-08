@@ -231,7 +231,7 @@ const STRENGTH_ORDER = { strong: 0, moderate: 1, weak: 2 };
 const USER_SIDE = new Set(["access", "sign-in"]);
 function severity(pattern) {
     const { interactions = 0, of = 0 } = pattern.recovered ?? {};
-    if (USER_SIDE.has(pattern.kind)) return { severity: "low", severityWhy: `${pattern.kindLabel}: the cause is on the user's side (an item or sign-in the account can't use)` };
+    if (USER_SIDE.has(pattern.kind)) return { severity: "low", severityWhy: `${pattern.kindLabel}: Work IQ refused the item or asked for sign-in, which is low by WIRE's rule` };
     if (!interactions) return { severity: "high", severityWhy: `no later call to the same tool and operation completed${of > 1 ? ` in any of its ${of} interactions` : ""}` };
     return { severity: "medium", severityWhy: `a later call to the same tool and operation completed${of > 1 ? ` in ${interactions} of ${of} interactions` : ""}` };
 }
@@ -248,6 +248,8 @@ function criteriaNote(pattern) {
     return null;
 }
 
+const ASKED_AGAIN_ROOM = 2400;
+
 // One short row per pattern: enough to choose candidates and quote WIRE's numbers. Empty fields are left out.
 function row(pattern, origin) {
     const view = pattern.evidence[0]?.wireView;
@@ -255,7 +257,8 @@ function row(pattern, origin) {
         id: pattern.id, label: `${pattern.tool} · ${pattern.kindLabel}${pattern.recordedAs ? ` (${pattern.recordedAs})` : ""}`, kind: pattern.kind,
         ...(pattern.operation && { operation: pattern.operation }), ...(pattern.service && { service: pattern.service }),
         ...(pattern.recordedAs && { recordedAs: pattern.recordedAs }), phrase: pattern.share.phrase,
-        ...(pattern.typical && { typical: pattern.typical }),
+        // How long its calls ran, as a ready phrase: a typical (median) time is never one call's time.
+        ...(pattern.typical && { timing: pattern.calls > 1 ? `its ${pattern.calls} calls typically ran ${pattern.typical} (the median); the longest ran ${pattern.longest}` : `the call ran ${pattern.typical}` }),
         ...(pattern.mcpErrors.length && { mcpErrors: pattern.mcpErrors }),
         ...(pattern.recorded.length && { recorded: pattern.recorded[0].recorded }),
         ...(pattern.recorded.length > 1 && { otherRecorded: pattern.recorded.length - 1 }),
@@ -333,11 +336,18 @@ export function evalSummary(analysis, { tool, service, kind, details, authors, o
         ...(overall && { overall, saveOffer: SAVE_OFFER_LINE, mustContain: [problemPhrase, ...afterPhrases.map(([phrase]) => phrase), ...(origin && firstLink ? [`${origin}/request?record=`] : [])] }),
         afterProblems: Object.fromEntries(Object.entries(after).map(([name, value]) => [name, value.phrase])),
         // Every request where you wrote again after a problem, ready to list: when, the tool and kind, who wrote it, the model and chat, and its link.
-        ...(after.askedAgain.length && { askedAgain: after.askedAgain.map(call => {
-            const item = items.find(entry => entry.call === call);
-            const view = views.request(analysis.bookmark(call.interactionId));
-            return `- ${[call.started, `${call.tool} · ${kindLabel(item?.kind ?? "unclassified")}`, analysis.shared(call.interactionId)].filter(Boolean).join(" · ")}${origin && view ? ` · [Open in WIRE](${origin}${view})` : ""}`;
-        }).join("\n") }),
+        // A long period's list stops at a size the result can carry (a usual month lists them all), with one line for the rest.
+        ...(after.askedAgain.length && { askedAgain: (() => {
+            const lines = after.askedAgain.map(call => {
+                const item = items.find(entry => entry.call === call);
+                const view = views.request(analysis.bookmark(call.interactionId));
+                return `- ${[call.started, `${call.tool} · ${kindLabel(item?.kind ?? "unclassified")}`, analysis.shared(call.interactionId)].filter(Boolean).join(" · ")}${origin && view ? ` · [Open in WIRE](${origin}${view})` : ""}`;
+            });
+            let room = ASKED_AGAIN_ROOM;
+            const kept = lines.filter(line => (room -= line.length + 1) >= 0);
+            const rest = lines.length - kept.length;
+            return [...kept, ...(rest ? [`- ${rest} more in this period: ask about a shorter period to list each one.`] : [])].join("\n");
+        })() }),
         byKind,
         // Every pattern, ranked by how strongly WIRE's counts support a case: the rows are the strongest, the rest are summed up.
         patterns: ranked.slice(0, rows).map(pattern => row(pattern, origin)),
@@ -360,6 +370,7 @@ export function evalSummary(analysis, { tool, service, kind, details, authors, o
 }
 
 // Each prompt author's share of calls that succeeded, over all their calls in scope: the comparison for "do agents' prompts fail differently from mine?".
+// One ready line per side, each with its own subject and percentage first, so neither side reads as a fragment to rephrase.
 function authorShares(analysis, inScope) {
     const sides = ["user", "agent"].map(author => {
         const own = inScope.filter(call => analysis.authorOf(call) === author);
@@ -368,8 +379,8 @@ function authorShares(analysis, inScope) {
     });
     if (!sides.every(Boolean)) return null;
     const [yours, agents] = sides, gap = Math.round(Math.abs(yours.share - agents.share) * 10) / 10;
-    return `Your prompts' calls succeeded ${yours.phrase}; agent-written prompts' ${agents.phrase}`
-        + (gap ? `, ${gap} points ${agents.share < yours.share ? "lower" : "higher"}.` : ", the same rate.");
+    return `- Your prompts: ${yours.phrase} succeeded\n- Agent-written prompts: ${agents.phrase} succeeded`
+        + (gap ? `, ${gap} points ${agents.share < yours.share ? "lower" : "higher"}` : ", the same rate");
 }
 
 const words = text => String(text ?? "").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];

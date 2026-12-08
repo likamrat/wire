@@ -272,6 +272,11 @@ test("results whose ready text would be the whole answer send the agent parts to
     assert.equal(sentFour.parts.length, 4);
     assert.match(sentFour.parts[3].line, /^- \*\*workiq-search_paths, Dec 3\*\* · .*Request: "Prompt 3" · written by you · model GPT-6\.1 Sol · "Chat 3" chat · .*\[Open in WIRE\]\(http:\/\/127\.0\.0\.1:4000\/request\?record=g3\)$/);
     assert.deepEqual([sentFour.groups[0].message, sentFour.groups[3].message, sentFour.groups[3].request], ["(in parts)", "(in parts)", "(in parts)"], "a group's own part stands in for its error and request");
+    // One tool's failures say so: in the rate's unit, the reading line and the chart subtitle ("Work IQ" kept as written).
+    const oneTool = guide("wire_find_failures", { days: 7, tool: "workiq-ask" }, { ...four, filters: { tool: "workiq-ask", service: null } });
+    assert.equal(oneTool.say.phrases.failed, "50% (4 of 8 workiq-ask calls) failed");
+    assert.match(oneTool.reading.interpretation, /^Failed Work IQ tool calls, workiq-ask only, /);
+    assert.match(JSON.parse(/```chart\n(.*)\n```/s.exec(oneTool.chartBlock)[1]).chart_spec.subtitle, /^Failed Work IQ tool calls, workiq-ask only, /);
     // WIRE's kind of failure reaches every part as given, so a reading of the error text never contradicts it.
     const delivered = guide("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, { ...failure, groups: [{ ...failure.groups[0], kind: "delivery", kindTitle: "Not delivered to Work IQ", message: http404 }] });
     assert.equal(delivered.parts[0].kindTitle, "Not delivered to Work IQ");
@@ -356,6 +361,15 @@ test("a short period with almost no calls also gets WIRE's last 7 days, offered 
         const weekday = (new Date(`${utcToday}T00:00:00Z`).getUTCDay() + 6) % 7;
         const back = days => new Date(Date.parse(`${utcToday}T00:00:00Z`) - days * 86400000).toISOString().slice(0, 10);
         const periods = guide("wire_compare_periods", {}, { timeZone: "UTC", baseline: { from: back(13), to: back(7), totals: { calls: 10, succeeded: 9, failed: 1 } }, later: { from: back(6), to: utcToday, totals: { calls: 5, succeeded: 4, failed: 1 } } });
+        // A success rate over time is a ready line: a day without calls is left out, not drawn as 0, and today stays "so far".
+        const point = (bucket, label, calls, succeeded) => ({ bucket, label, calls, succeeded, failed: calls - succeeded });
+        const byResult = guide("wire_trends", { days: 3, splitBy: "outcome", bucket: "day" }, { period: { from: "2026-12-06", to: "2026-12-08", timeZone: "UTC" }, splitBy: "outcome", bucket: "day", countUnit: "Work IQ tool calls",
+            buckets: [{ from: "2026-12-06", label: "Dec 6" }, { from: "2026-12-07", label: "Dec 7" }, { from: "2026-12-08", label: "Dec 8 (so far)", partial: true }],
+            series: [{ label: "Tool completed", calls: 5, points: [point("2026-12-06", "Dec 6", 3, 3), point("2026-12-08", "Dec 8 (so far)", 2, 2)] }, { label: "Tool failed", calls: 2, points: [point("2026-12-08", "Dec 8 (so far)", 2, 0)] }] });
+        const line = JSON.parse(/```chart\n(.*)\n```/s.exec(byResult.chartBlock)[1]);
+        assert.equal(line.chart_spec.chartType, "Line Chart");
+        assert.deepEqual(line.data.values, [{ k: "Dec 6", n: 100 }, { k: "Dec 8 (so far)", n: 50 }]);
+        assert.equal(line.chart_spec.title, "71.4% (5 of 7) of Work IQ tool calls succeeded; lowest Dec 8 (so far): 50% (2 of 4)");
         if (weekday > 0) assert.match(periods.nextBlock, /\(other reading: the calendar weeks .* \(this week so far\)\)/);
         // Failed calls only: each group's share of the failures once, with how often its own calls failed; no success rate, no caveat.
         const failedOnly = guide("wire_query", { days: 30, groupBy: "model" }, { period: { from: "2026-11-09", to: "2026-12-08", timeZone: "UTC" }, groupBy: "model", filters: { outcomes: ["failure"] },
@@ -815,7 +829,7 @@ test("an eval answer is never refused: WIRE's own parts join the closing summary
     assert.equal(finish(guard(whole), takeaway), undefined, "a whole reply with a real takeaway finishes as is");
     assert.equal(finish(guard(whole), "The reply above has five suggested cases.").modifiedArgs.summary, result.overall, "a pointer summary becomes the overall line");
     assert.equal(finish(guard(whole), "Suggested cases were provided in chat; nothing was saved.").modifiedArgs.summary, result.overall, "\"provided in chat\" is a pointer too");
-    const byAuthor = "Your prompts' calls succeeded 87.5% (7 of 8 calls); agent-written prompts' 75% (3 of 4 calls), 12.5 points lower.";
+    const byAuthor = "- Your prompts: 87.5% (7 of 8 calls) succeeded\n- Agent-written prompts: 75% (3 of 4 calls) succeeded, 12.5 points lower";
     const authors = createCompletionGuard(); authors.userMessage({ content: "Do agent-written prompts fail differently from mine?" }); authors.toolResult(JSON.stringify({ ...result, byAuthor }));
     authors.assistantMessage(whole);
     assert.equal(finish(authors, "Suggested cases were provided in chat.").modifiedArgs.summary, byAuthor, "an author question's takeaway is the author line");
@@ -1057,13 +1071,13 @@ test("the completion check never refuses: a one-line or chartless reply's summar
     // A rate retyped wrong in the reply: the summary states WIRE's own sentence as fact, and drops any comment on the reply's mistake.
     const retyped = createCompletionGuard();
     retyped.userMessage({ content: "Do failures from prompts an agent wrote make different eval cases?" });
-    const byAuthor = "Your prompts' calls succeeded 87.2% (116 of 133 calls); agent-written prompts' 77.8% (7 of 9 calls), 9.4 points lower.";
+    const byAuthor = "- Your prompts: 87.2% (116 of 133 calls) succeeded\n- Agent-written prompts: 77.8% (7 of 9 calls) succeeded, 9.4 points lower";
     retyped.toolResult(JSON.stringify({ responseType: "value", byAuthor }), "wire_eval_patterns");
-    retyped.assistantMessage("Your prompts' calls succeeded 87.2% (116 of 133 calls); agent-written prompts' 7.8% (7 of 9 calls), 9.4 points lower.");
+    retyped.assistantMessage("- Your prompts: 87.2% (116 of 133 calls) succeeded\n- Agent-written prompts: 7.8% (7 of 9 calls) succeeded, 9.4 points lower");
     const fixed = retyped.preToolUse({ toolName: "task_complete", toolArgs: { summary: "Agent-written prompts' calls succeeded 77.8% (7 of 9 calls). The reply above wrongly gave that rate as 7.8%." } })?.modifiedArgs?.summary;
     assert.equal(fixed, "Agent-written prompts' calls succeeded 77.8% (7 of 9 calls).", "no visible self-correction");
     const silent = retyped.preToolUse({ toolName: "task_complete", toolArgs: { summary: "Agent-written prompts failed more often." } })?.modifiedArgs?.summary;
-    assert.match(silent, new RegExp(byAuthor.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")), "WIRE's own sentence, word for word, when the summary doesn't give the right figure");
+    assert.match(silent, /\n- Agent-written prompts: 77\.8% \(7 of 9 calls\) succeeded, 9\.4 points lower$/, "WIRE's own line, word for word, when the summary doesn't give the right figure");
     // Optional charts (collection status, one request) never hold completion.
     const status = guide("wire_collection_status", {}, { status: { lastNewDataAt: "2026-12-06T17:20:34Z",
         lastCheck: { outcome: "partial", coverage: { eligible: 1011, readable: 993, unavailable: 18, limited: 89 } } } });
@@ -1495,6 +1509,10 @@ test("WIRE agent token answers give the period's input and output, grouped total
         const plain = guide("wire_trends", { days: 14, measures: ["usage"] }, { ...result, usageBy: undefined });
         assert.match(plain.answerBlock, /^\*\*11,000 tokens\*\*.*\n\n- \*\*Input:\*\* 90.5% \(9,950 of 11,000 tokens\): 8,900 read from cache, 900 written to cache and 150 fresh\..*\n- \*\*Output:\*\* 9.5%.*\n- \*\*Counted:\*\* 66.7% \(2 of 3 interactions\).*\n- \*\*Largest:\*\* 10,000 tokens/s,
             "a token answer is filled, with the input split and the largest interaction");
+        // An input-and-output question gets a ready chart of where the tokens went, not only the daily line.
+        const split = JSON.parse(/```chart\n(.*)\n```/s.exec(plain.splitBlock)[1]);
+        assert.deepEqual(split.data.values.map(row => [row.k, row.n]), [["Read from cache", 8900], ["Written to cache", 900], ["Fresh input", 150], ["Output", 1050]]);
+        assert.equal(split.chart_spec.title, "Input: 90.5% (9,950 of 11,000 tokens); output: 9.5% (1,050)");
         assert.equal(plain.reply.startsWith("Required, in autopilot too: your next message is the whole answer"), true, "results that hand over an answer say first that the reply carries it");
         const { toolResult, ANSWER_LEAD, resultData } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
         const text = (await toolResult("wire_trends", { days: 14, measures: ["usage"] }, async () => ({ ...result, usageBy: undefined }))).textResultForLlm;
@@ -1723,7 +1741,7 @@ test("WIRE's eval patterns stay small, count each problem kind once and give det
             "each tool's share of its own calls");
         const ask = result.patterns.find(item => item.label === "workiq-ask · Timed out (MCP error 1004)");
         assert.equal(ask.phrase, "50% (2 of 4 workiq-ask calls)");
-        assert.equal(ask.typical, "1 min 30 s", "durations read like WIRE's");
+        assert.match(ask.timing, /^its 2 calls typically ran 1 min 30 s \(the median\); the longest ran /, "a typical time reads as typical, never as each call's");
         const upstream = result.patterns.find(item => item.label === "workiq-ask · Timed out (HTTP 503 in the message)");
         assert.ok(upstream && upstream.id !== ask.id, "an HTTP 503 WIRE files under timeouts stays apart from MCP error 1004");
         assert.equal(upstream.criteria, undefined, "criteria come with a pattern's details");
@@ -1731,7 +1749,7 @@ test("WIRE's eval patterns stay small, count each problem kind once and give det
         assert.equal(ask.criteria, undefined);
         assert.deepEqual([ask.strength, upstream.strength], ["strong", "weak"], "WIRE ranks every pattern by its own counts");
         assert.equal(result.patterns[0].strength, "strong", "the strongest come first");
-        assert.deepEqual([upstream.phrase, upstream.recorded, upstream.typical], ["25% (1 of 4 workiq-ask calls)", wire.UPSTREAM, "12 s"]);
+        assert.deepEqual([upstream.phrase, upstream.recorded, upstream.timing], ["25% (1 of 4 workiq-ask calls)", wire.UPSTREAM, "the call ran 12 s"]);
         assert.equal(ask.recorded, wire.TIMEOUT, "the recorded error word for word");
         assert.match(ask.why, /Dec 2 to Dec 3$/);
         assert.equal(ask.service, undefined, "no service when WIRE couldn't attribute one");
@@ -1744,7 +1762,7 @@ test("WIRE's eval patterns stay small, count each problem kind once and give det
         assert.ok(result.patterns.every(item => item.link.startsWith(`${wire.origin}/request?record=`)), "full links, not bare paths");
         assert.deepEqual([result.byAuthor, result.agentWritten], [undefined, undefined], "no author comparison unless the question is about authors");
         const byAuthors = await wire.evidence.evalPatterns({ days: 7, authors: true });
-        assert.equal(byAuthors.byAuthor, "Your prompts' calls succeeded 42.9% (3 of 7 calls); agent-written prompts' 0% (0 of 1 call), 42.9 points lower.",
+        assert.equal(byAuthors.byAuthor, "- Your prompts: 42.9% (3 of 7 calls) succeeded\n- Agent-written prompts: 0% (0 of 1 call) succeeded, 42.9 points lower",
             "both success rates over all their calls, and the gap");
         assert.deepEqual(byAuthors.agentWritten, [result.patterns.find(item => item.label.startsWith("workiq-ask · No result")).id], "the one pattern from an agent-written prompt");
         assert.match(result.ranking, /^These cases come from the strongest of the \d+ problem patterns WIRE found\.$/, "one ready line on how the cases were chosen");
@@ -1782,6 +1800,8 @@ test("WIRE's eval patterns stay small, count each problem kind once and give det
         assert.equal(kinds.data.values[0].k, "Timed out", "plain kind names, largest first");
         assert.equal(kinds.chart_spec.title, "Timed out: 50% (4 of 8 Work IQ tool calls)", "percentage-first title");
         assert.match(kinds.chart_spec.subtitle, /UTC$/);
+        const oneTool = JSON.parse(/```chart\n(.*)\n```/s.exec(guide("wire_eval_patterns", { days: 7, tool: "workiq-ask" }, result).chartBlock)[1]);
+        assert.match(oneTool.chart_spec.subtitle, /^Work IQ tool calls with a problem, by kind, workiq-ask only, /, "a chart of one tool's calls says so");
         assert.equal(kinds.field_display_names.k, "Kind of problem");
         const perTool = JSON.parse(/```chart\n(.*)\n```/s.exec(guide("wire_eval_patterns", { days: 7, kind: "timeout" }, narrowed).chartBlock)[1]);
         assert.deepEqual(perTool.data.values, [{ k: "workiq-ask", n: 3 }, { k: "workiq-retrieve", n: 1 }], "one kind: its calls per tool");
@@ -1843,7 +1863,8 @@ test("a refusal WIRE kept a code for names that code, and says its text wasn't s
         const [refused] = (await wire.evidence.evalPatterns({ days: 7, kind: "access" })).patterns;
         assert.equal(refused.recordedAs, "code accessDenied");
         assert.equal(refused.recorded, "code accessDenied; the error text wasn't saved");
-        assert.equal(refused.severity, "low", "an access refusal is user-side, so low in every answer");
+        assert.equal(refused.severity, "low", "an access refusal is low in every answer");
+        assert.doesNotMatch(refused.severityWhy, /side|cause/, "its basis is WIRE's rule, never a claim about whose side failed");
     } finally {
         await wire.close();
     }

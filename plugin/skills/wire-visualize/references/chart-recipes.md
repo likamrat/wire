@@ -1,6 +1,6 @@
 # Which chart for which WIRE question
 
-Choose by the shape of what WIRE returned, not by what's available. When a tool result carries `chart`, that's the chart: draw it as given. Skip the chart only when the answer is a single number.
+Choose by the shape of what WIRE returned, not by what's available. When a tool result carries `chart`, that's the chart: draw it as given. Skip the chart only when the answer is a single number or a single category (a chart would be one bar); say it in the text. A chart's title or subtitle names any filter it covers (a tool, service, author or period).
 
 ## By the shape of the data
 
