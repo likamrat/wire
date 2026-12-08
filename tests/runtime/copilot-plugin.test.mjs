@@ -2168,6 +2168,15 @@ test("a deck slide states only what its evidence shows, and a slide with nothing
     assert.doesNotMatch(bursty.html, /with other errors|other errors?\b/, "no error is folded into a count");
     assert.ok(!bursty.titles.some(title => title.startsWith("The good")), "no service held up, so there's no good slide");
     assert.throws(() => renderDeck({ ...base, totals: null }, assets), /no Work IQ tool calls/);
+    // The same findings always give the same file, byte for byte: no clock, randomness or model choices in the layout.
+    assert.equal(renderDeck(spread, assets).html, bursty.html);
+    // Every colour on a slide comes from the deck's palette (the WIRE mark keeps its own artwork).
+    const { PALETTE } = await import("../../plugin/skills/wire-findings-deck/deck/render.mjs");
+    for (const deck of [burst, bursty]) {
+        const slides = deck.html.slice(deck.html.indexOf("<main>")).replace(/<svg x="[^"]*" y="[^"]*" width="[^"]*" height="[^"]*" viewBox="0 0 402 82"[\s\S]*?<\/svg>/g, "");
+        const used = new Set(slides.match(/#[0-9a-f]{6}\b/gi).map(value => value.toLowerCase()));
+        assert.deepEqual([...used].filter(value => !PALETTE.includes(value)), [], "no colour outside the palette");
+    }
 });
 
 test("the findings deck's copies of WIRE's font, lockup, icons, service icons and report tokens stay WIRE's own", async () => {

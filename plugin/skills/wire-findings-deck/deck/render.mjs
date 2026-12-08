@@ -8,8 +8,13 @@ const W = 1600, H = 900, L = 88, R = W - 88;
 // WIRE's report-facing light tokens (web/tokens.mjs `light`), never its screen tokens.
 export const REPORT_TOKENS = Object.freeze({ page: "#f4f5f9", paper: "#ffffff", canvas: "#eceef5", ink: "#222635", muted: "#515767",
     rule: "#cdd2df", success: "#086d7c", failure: "#a14d16" });
-// The lockup's own magenta (assets/wire-brand.json light palette), for the brand mark, icons and the one accent rule.
+// The lockup's own magenta (assets/wire-brand.json light palette): only the WIRE mark and the cover's rule use it.
 export const BRAND = Object.freeze({ low: "#8f2966", high: "#c6398d" });
+// The deck's whole palette. Neutral ink for text, icons and edges; teal only for calls that succeeded; the failure colour for
+// everything about failed calls (bars, icons, edges, codes). Every colour on a slide is one of these (tests check it).
+export const PALETTE = Object.freeze([...new Set([...Object.values(REPORT_TOKENS), ...Object.values(BRAND)])]);
+// Bumped whenever the slides' layout changes, so two decks with the same version and period look the same.
+export const DECK_LAYOUT = 1;
 // WIRE's service icons (web/icon-roles.mjs serviceIconSources), by service category.
 export const SERVICE_ICONS = Object.freeze({ Mail: "mail", Calendar: "calendar", Files: "folder", Teams: "users-round", People: "user-round",
     Tasks: "list-todo", Notes: "notebook", Directory: "network", Search: "search", Discovery: "book-open", Copilot: "message-circle",
@@ -91,7 +96,7 @@ export async function loadAssets() {
 function kit(assets, id) {
     const t = (x, y, value, cls, { anchor = "start", color = c.ink, max } = {}) =>
         `<text x="${x}" y="${y}" class="${cls}" fill="${color}"${anchor === "start" ? "" : ` text-anchor="${anchor}"`}${max ? ` data-max="${max}"` : ""}>${value}</text>`;
-    const icon = (name, x, y, size = 24, color = BRAND.low) => {
+    const icon = (name, x, y, size = 24, color = c.ink) => {
         const glyph = assets.glyphs[name] ?? assets.glyphs["circle-alert"];
         const inner = glyph.replace(/^<svg[^>]*>/, "").replace(/<\/svg>$/, "");
         return `<g transform="translate(${x} ${y}) scale(${size / 24})" fill="none" stroke="${color}" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</g>`;
@@ -141,11 +146,11 @@ function glance(f, k) {
         : change >= 1 ? "Work IQ calls succeeded more often than before" : "Work IQ calls succeeded about as often as before";
     b.push(k.t(L, 190, esc(hero), "hero", { max: R }));
     b.push(k.t(L, 242, esc(`${f.totals.calls.toLocaleString("en-US")} Work IQ tool calls${f.interactions ? ` in ${f.interactions.toLocaleString("en-US")} interactions` : ""}.`), "lede", { color: c.muted, max: R }));
-    const cards = [{ glyph: "circle-check", label: "Succeeded", stat: `${f.totals.successPercent}%`,
+    const cards = [{ glyph: "circle-check", tone: c.success, label: "Succeeded", stat: `${f.totals.successPercent}%`,
         lines: [`(${f.totals.succeeded} of ${f.totals.calls} Work IQ tool calls)`],
         note: f.baseline && change != null ? `${change === 0 ? "Same as" : change < 0 ? "Down from" : "Up from"} ${f.baseline.successPercent}% in ${rangeLabel(f.baseline.from, f.baseline.to).replace(/, \d{4}$/, "")}` : null }];
     if (f.problems) cards.push({ glyph: "triangle-alert", label: "Interactions with a problem", stat: f.problems.phrase.split(" ")[0],
-        lines: [f.problems.phrase.slice(f.problems.phrase.indexOf("("))], edge: BRAND.high });
+        lines: [f.problems.phrase.slice(f.problems.phrase.indexOf("("))], edge: c.failure, tone: c.failure });
     const follow = f.after?.followUp, later = f.after?.completedLater;
     if (follow) cards.push({ glyph: "user-round", label: "You wrote again", stat: follow.split(" ")[0],
         lines: [follow.slice(follow.indexOf("(")).replace(/\)$/, " with a problem)")],
@@ -153,7 +158,7 @@ function glance(f, k) {
     const gap = 28, w = (R - L - gap * (cards.length - 1)) / cards.length, y = 286, h = 420, p = 36;
     cards.forEach((card, index) => {
         const x = L + index * (w + gap);
-        b.push(k.panel(x, y, w, h, card.edge), k.lead(card.glyph, x + p, y + 54, 14.5), k.caps(after(x + p), y + 54, card.label, { color: c.ink, max: x + w - 20 }));
+        b.push(k.panel(x, y, w, h, card.edge), k.lead(card.glyph, x + p, y + 54, 14.5, ICON.lead, card.tone ?? c.ink), k.caps(after(x + p), y + 54, card.label, { color: c.ink, max: x + w - 20 }));
         b.push(k.t(x + p, y + 180, esc(card.stat), "big", { max: x + w - 20 }));
         let line = y + 236;
         for (const text of card.lines) for (const part of wrap(text, w - 2 * p, 22)) { b.push(k.t(x + p, line, esc(part), "name", { max: x + w - 20 })); line += 30; }
@@ -213,7 +218,7 @@ function bad(f, k) {
     const w = (R - L - gap * (cols - 1)) / cols, h = (bottom - top - gap * (rows - 1)) / rows, p = 30;
     kinds.forEach((kind, i) => {
         const x = L + (i % cols) * (w + gap), y = top + Math.floor(i / cols) * (h + gap);
-        b.push(k.panel(x, y, w, h), k.lead(KIND_ICONS[kind.kind] ?? "circle-alert", x + p, y + 50, 22));
+        b.push(k.panel(x, y, w, h), k.lead(KIND_ICONS[kind.kind] ?? "circle-alert", x + p, y + 50, 22, ICON.lead, c.failure));
         b.push(k.t(after(x + p), y + 50, esc(kind.label), "name strong", { max: x + w - 110 }));
         b.push(k.t(x + w - p, y + 50, esc(plural(kind.calls, "call")), "name", { anchor: "end", color: c.muted }));
         b.push(`<rect x="${x + p}" y="${y + 74}" width="${w - 2 * p}" height="1" fill="${c.rule}"/>`);
@@ -262,7 +267,7 @@ function when(f, k) {
     const burstSet = new Set(bursts.days.map(day => day.date)), labels = [];
     f.days.forEach((day, i) => {
         const x = x0 + i * step + (step - bw) / 2, hgt = day.failedCalls / most * (ch - 40);
-        if (day.failedCalls) b.push(`<rect x="${x}" y="${top + ch - hgt}" width="${bw}" height="${hgt}" rx="3" fill="${c.failure}" opacity="${burstSet.has(day.date) ? 1 : 0.55}"/>`,
+        if (day.failedCalls) b.push(`<rect x="${x}" y="${top + ch - hgt}" width="${bw}" height="${hgt}" rx="3" fill="${c.failure}"/>`,
             k.t(x + bw / 2, top + ch - hgt - 10, String(day.failedCalls), "small strong", { anchor: "middle" }));
         if (i === 0 || i === f.days.length - 1 || burstSet.has(day.date)) labels.push({ x: x + bw / 2, text: dayLabel(day.date) });
     });
@@ -318,7 +323,7 @@ function ugly(f, k) {
         const w = (R - L - gap * (weak.length - 1)) / weak.length, p = 34;
         weak.forEach((s, i) => {
             const x = L + i * (w + gap);
-            b.push(k.panel(x, top, w, hc, BRAND.high), k.lead(SERVICE_ICONS[s.category] ?? "circle-question-mark", x + p, top + 50, 14.5));
+            b.push(k.panel(x, top, w, hc, c.failure), k.lead(SERVICE_ICONS[s.category] ?? "circle-question-mark", x + p, top + 50, 14.5));
             b.push(k.caps(after(x + p), top + 50, s.label, { color: c.ink, max: x + w - 16 }));
             b.push(k.t(x + p, top + 132, `${s.successPercent}%`, "big"));
             b.push(k.t(x + p, top + 170, esc(`(${s.succeeded} of ${s.calls} calls) succeeded`), "point", { max: x + w - 16 }));
@@ -340,7 +345,7 @@ function ugly(f, k) {
         // Every problem no retry recovered from, in equal columns.
         const y = weak.length ? top + hc + 24 : top, cols = Math.min(4, stuck.length), rowsN = Math.ceil(stuck.length / cols);
         const bh = 74 + rowsN * 62, cw = (R - L - 56 - 28 * (cols - 1)) / cols;
-        b.push(k.panel(L, y, R - L, bh, BRAND.high), k.lead("rotate-ccw", L + 28, y + 44, 22, ICON.lead, c.failure));
+        b.push(k.panel(L, y, R - L, bh, c.failure), k.lead("rotate-ccw", L + 28, y + 44, 22, ICON.lead, c.failure));
         b.push(k.t(after(L + 28), y + 44, esc(`${plural(stuck.length, "problem")} never recovered: no retry worked`), "name strong", { max: R - 28 }));
         stuck.forEach((item, n) => errorEntry(k, L + 28 + (n % cols) * (cw + 28), y + 88 + Math.floor(n / cols) * 62, cw,
             { title: reasonOf(item, 30), right: item.when, sub: opLabel(item) }, { color: c.failure }));
@@ -369,7 +374,7 @@ main{display:grid;gap:28px;justify-items:center;padding:28px 0 96px}
 .caps{font-size:14.5px;font-weight:600;letter-spacing:.14em}
 nav{position:fixed;inset:auto 0 0 0;display:flex;justify-content:center;gap:14px;align-items:center;padding:12px;background:${c.paper};border-top:1px solid ${c.rule};font-size:15px}
 nav button{font:inherit;color:${c.ink};background:${c.paper};border:1px solid ${c.rule};border-radius:6px;min-width:44px;min-height:36px;cursor:pointer}
-nav button:focus-visible{outline:2px solid ${BRAND.low};outline-offset:2px}
+nav button:focus-visible{outline:2px solid ${c.ink};outline-offset:2px}
 @media print{@page{size:1600px 900px;margin:0}html{background:#fff}main{display:block;padding:0}nav{display:none}.frame{width:1600px;height:900px;border-radius:0;box-shadow:none;break-after:page}}
 `;
 
@@ -388,7 +393,7 @@ export function renderDeck(findings, assets) {
     const title = `My Work IQ findings, ${rangeLabel(findings.period.from, findings.period.to)}`;
     const html = `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="generator" content="WIRE findings deck"><title>${esc(title)}</title><style>${STYLE(assets.font)}</style></head>
+<meta name="generator" content="WIRE findings deck, layout ${DECK_LAYOUT}"><title>${esc(title)}</title><style>${STYLE(assets.font)}</style></head>
 <body><main>
 ${slides.map((svg, index) => `<section class="frame" id="slide-${index + 1}" aria-label="Slide ${index + 1} of ${slides.length}">${svg}</section>`).join("\n")}
 </main>
