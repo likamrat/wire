@@ -836,7 +836,7 @@ function failureAnswer(result, reading, suggestions) {
     const callOf = entry => (result.calls ?? []).find(call => call?.failure && entry.toolCallIds?.includes(call.toolCallId))?.failure ?? null;
     const failures = (result.groups ?? []).slice(0, 3).map(group => ({ head: `${group.tool}${group.operation ? ` ${group.operation}` : ""}${group.when ? `, ${group.when}` : ""}${group.count > 1 ? ` (${group.count} calls)` : ""}`,
         recorded: group.message ?? group.summary ?? group.recorded ?? null, kindTitle: group.kindTitle ?? null, meaning: noted(!group.message && group.noMessage, group.limit), kind: group.kind ?? null, requestId: group.requestId ?? null, link: group.evidenceUrl ?? null,
-        request: group.request ?? result.interactions?.find(entry => group.evidenceUrl && entry.evidenceUrl === group.evidenceUrl)?.request ?? null }))
+        request: group.request ?? result.interactions?.find(entry => group.evidenceUrl && entry.evidenceUrl === group.evidenceUrl)?.request ?? (group.models?.length ? `model ${group.models.join(", ")}` : null) }))
         .concat((result.failureFacts?.failures ?? []).slice(0, 4).map((entry, index) => {
             const call = callOf(entry), noMessage = entry.message ? null : missingText(entry.messageStatus ?? call?.messageStatus);
             // Every matching call counts: the head says how many and when, from the calls themselves.
@@ -852,7 +852,7 @@ function failureAnswer(result, reading, suggestions) {
     // never a count of groups "not shown", which reads as missing once the short list has named them.
     const rest = [...(result.groups ?? []).slice(3).map(recordedOf), ...(result.otherGroups ?? [])];
     const more = rest.length;
-    const brief = group => `- ${group.tool}${group.operation ? ` ${group.operation}` : ""}${group.when ? `, ${group.when}` : ""}${group.count > 1 ? ` (${group.count} calls)` : ""}`
+    const brief = group => `- ${group.tool}${group.operation ? ` ${group.operation}` : ""}${group.when ? `, ${group.when}` : ""}${group.count > 1 ? ` (${group.count} calls)` : ""}${group.models?.length ? `, model ${group.models.join(", ")}` : ""}`
         + `${group.recorded ?? group.message ?? group.summary ? `: "${group.recorded ?? group.message ?? group.summary}"` : ""}${group.evidenceUrl ? ` [Open in WIRE](${group.evidenceUrl})` : ""}`;
     const block = [reading ? `${reading}` : "<how you read the question>", "",
         ...failures.flatMap(item => [`**${item.head}**`, ...(item.request ? [`- Request: ${item.request}`] : []), item.recorded ? `- Recorded: "${item.recorded}"` : "- Recorded: no message recorded",
@@ -878,7 +878,7 @@ function failureLines(failures) {
     if (!all.length) return null;
     const line = group => {
         const note = notKeptNote(!group.message && group.noMessage);
-        return `- **${group.tool}${group.operation ? ` ${group.operation}` : ""}${group.when ? `, ${group.when}` : ""}${group.count > 1 ? ` (${group.count} calls)` : ""}:** `
+        return `- **${group.tool}${group.operation ? ` ${group.operation}` : ""}${group.when ? `, ${group.when}` : ""}${group.count > 1 ? ` (${group.count} calls)` : ""}${!group.request && group.models?.length ? `, model ${group.models.join(", ")}` : ""}:** `
             + `${group.kindTitle ? `${group.kindTitle}. ` : ""}"${group.recorded}"${note ? ` ${note}` : ""} ${stepFor(group)}${group.evidenceUrl ? ` [Open in WIRE](${group.evidenceUrl})` : ""}`
             + (group.request ? `\n  - Request: ${group.request}` : "");
     };
@@ -936,7 +936,7 @@ export function guide(tool, input, result) {
         ...(extra.coverageLine && { coverageLine: extra.coverageLine, coverage: extra.coverage }), ...(extra.verdict && { verdict: extra.verdict }),
         ...(failed && { answerBlock: failed.answerBlock, parts: failed.parts, ...(failed.more && { more: failed.more }), mustContain: failed.mustContain, ...(week && { partsReading: weekLead }),
             answer: (week ? "Required when explaining failures: write the reply yourself, opening with `partsReading` as written: it is the whole reading line (how you read the period, what it had, and that the parts are the other reading, the last 7 days), so the reading isn't stated again. "
-                : "Required when explaining failures: write the reply yourself, opening with the reading line. ") + "For each entry in `parts`, in order: a bold heading (its `head`, call count kept); \"Request:\" its `request` as written, always, even for a one-detail question; "
+                : "Required when explaining failures: write the reply yourself, opening with the reading line. ") + "For each entry in `parts`, in order: a bold heading (its `head`, call count kept); \"Request:\" its `request` as written, for every part, even for a one-detail question; "
                 + "\"Recorded:\" its `recorded` word for word in quotes; \"What happened:\" its `kindTitle` as written (WIRE's kind of failure; your reading never contradicts it); \"WIRE's note:\" its `note` when it has one; and \"What you can do:\" its `nextStep`, then [Open in WIRE](its `link`). With `more`, every other group (`groups` past three, then `otherGroups`) in a line: tool, when, recorded error word for word, link; then `more`'s link to all of them. Never say groups are left out or only in WIRE. "
                 + "Then `nextBlock` as written. Add no cause of your own: the recorded error is all WIRE knows about why." }),
         // An eval-case answer, which the completion check also holds to its JSON and a save offer.

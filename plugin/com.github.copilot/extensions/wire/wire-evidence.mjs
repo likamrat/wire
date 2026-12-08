@@ -116,7 +116,7 @@ function namedService(group, readings) {
 
 // One tool call as WIRE counted it, joined to the failure evidence WIRE recorded for it.
 // `started` is the call's start in WIRE's time zone, so answers use the same clock as the card.
-function projectCall(row, evidence, origin, local = () => null) {
+function projectCall(row, evidence, origin, local = () => null, names = {}) {
     const scenario = evidence.byId.get(row.scenarioId);
     const call = evidence.calls.get(`${row.scenarioId}\n${row.toolCallId}`);
     const result = call?.resultEvidence;
@@ -138,6 +138,8 @@ function projectCall(row, evidence, origin, local = () => null) {
         httpStatus: row.failureReading?.status ?? row.status ?? result?.statusCode ?? null,
         applicationError: result?.applicationError ?? null,
         failure: row.outcome === "failure" ? failureDetail(call, row) : null,
+        // The model that answered, named as WIRE's screens name it, so a failure list can say which model was behind each one.
+        ...(row.outcome === "failure" && row.responseModel && { model: typeof names?.[row.responseModel] === "string" && names[row.responseModel].trim() ? names[row.responseModel].trim() : row.responseModel }),
         // WIRE's own name for what kind of failure this was ("Not delivered to Work IQ"), as its card shows it.
         // Only a kind that says something: a failure WIRE couldn't classify ("Unrecognized error") is named by its recorded code or message instead.
         ...(row.outcome === "failure" && row.failureTitle && !["unknown", "not-recorded"].includes(row.failureKind) && { failureTitle: row.failureTitle }),
@@ -403,7 +405,7 @@ const fitted = summary => { let rows = 5, out = summary(rows); while (rows > 3 &
 
 // Each group's kind of failure as WIRE classified it on the card (for example "delivery": Copilot couldn't deliver the call,
 // so Work IQ never ran it) and one example's evidence link. The meanings of the kinds present are listed once.
-function kindsOf(groups, data, origin, full = 10) {
+function kindsOf(groups, data, origin, full = 10, briefRoom = 1100) {
     const facts = new Map(), cards = new Map();
     for (const scenario of data?.scenarios ?? []) for (const entry of scenario.failureFacts?.failures ?? []) for (const id of entry.toolCallIds ?? []) {
         facts.set(id, entry); cards.set(id, scenario);
@@ -419,10 +421,13 @@ function kindsOf(groups, data, origin, full = 10) {
     // Each in brief names its recorded error (shortened) and evidence link while they fit a small budget (all of them on a usual
     // month), so the answer can list them instead of an unnamed "Other"; past that, a group keeps its tool, kind, count and dates.
     const short = text => typeof text === "string" && text.length > 80 ? `${text.slice(0, 77).replace(/\s+\S*$/, "")}…` : text;
-    const brief = named.slice(full).map(({ tool, operation, kind, count, when }) => ({ tool, ...(operation && { operation }), ...(kind && { kind }), count, ...(when && { when }) }));
-    let room = 1100;
+    const brief = named.slice(full).map(({ tool, operation, kind, count, when, models }) => ({ tool, ...(operation && { operation }), ...(kind && { kind }), count, ...(when && { when }), ...(models?.length && { models }) }));
+    // A group's recorded error is kept whole (a shortened error is no longer WIRE's words), with its link, while a budget sized for a usual month lasts.
+    // Each group in brief keeps its recorded error whole (a shortened error is no longer WIRE's words) and its link, one budget for both,
+    // sized for a usual month; past it (a very busy period), a group keeps its tool, kind, count and dates, and WIRE's list of all failures has the rest.
+    let room = briefRoom;
     named.slice(full).forEach(({ message, summary, codes, noMessage = "no message recorded", evidenceUrl: link }, index) => {
-        const more = { recorded: short(message ?? summary ?? (codes?.length ? `code ${codes.join(", ")}; ${noMessage}` : noMessage)), ...(link && { evidenceUrl: link }) };
+        const more = { recorded: message ?? summary ?? (codes?.length ? `code ${codes.join(", ")}; ${noMessage}` : noMessage), ...(link && { evidenceUrl: link }) };
         const cost = JSON.stringify(more).length;
         if (cost <= room) { Object.assign(brief[index], more); room -= cost; }
     });
@@ -435,11 +440,12 @@ function groupFailures(calls, timeZone = "UTC") {
         const key = [call.tool, call.operation, reasonKey(call) ?? "unrecorded"].join("\n");
         const group = groups.get(key) ?? { tool: call.tool, operation: call.operation, httpStatus: call.httpStatus,
             ...(call.failure?.signal && { signal: call.failure.signal }), codes: call.failure?.codes ?? [], ...(call.failure?.summary && { summary: call.failure.summary }),
-            message: call.failure?.message ?? null, ...(call.failure && !call.failure.message && { noMessage: missingText(call.failure.messageStatus) }),
+            message: call.failure?.message ?? null, ...(call.failure && !call.failure.message && { noMessage: missingText(call.failure.messageStatus) }), models: [],
             ...(call.failureTitle && { kindTitle: call.failureTitle }),
             ...(call.failure?.requestId && { requestId: call.failure.requestId }), count: 0, earliest: null, latest: null, callIds: [] };
         if (call.toolCallId) group.callIds.push(call.toolCallId);
         group.count += 1;
+        if (call.model && !group.models.includes(call.model)) group.models.push(call.model);
         if (call.startedAt && (!group.latest || call.startedAt > group.latest)) group.latest = call.startedAt;
         if (call.startedAt && (!group.earliest || call.startedAt < group.earliest)) group.earliest = call.startedAt;
         groups.set(key, group);
@@ -447,7 +453,7 @@ function groupFailures(calls, timeZone = "UTC") {
     // The days each group's failures fall on, on WIRE's clock, as an answer can quote them.
     const day = iso => new Intl.DateTimeFormat("en-US", { timeZone, month: "short", day: "numeric" }).format(new Date(iso));
     return [...groups.values()].sort((a, b) => b.count - a.count)
-        .map(({ earliest, ...group }) => ({ ...group, ...(group.latest && { when: day(earliest) === day(group.latest) ? day(group.latest) : `${day(earliest)}–${day(group.latest)}` }) }));
+        .map(({ earliest, models, ...group }) => ({ ...group, ...(models.length && { models }), ...(group.latest && { when: day(earliest) === day(group.latest) ? day(group.latest) : `${day(earliest)}–${day(group.latest)}` }) }));
 }
 
 // Archived or deleted chats count only while their Settings switch is on in WIRE; say so, so an answer matches WIRE's own view.
@@ -722,7 +728,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         const { timeZone, locale } = snapshot.context ?? {};
         const format = new Intl.DateTimeFormat(locale, { timeZone, month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit" });
         const local = value => value && !Number.isNaN(Date.parse(value)) ? format.format(new Date(value)) : null;
-        return (snapshot.data.analytics?.calls ?? []).map(row => projectCall(row, evidence, snapshot.origin, local));
+        return (snapshot.data.analytics?.calls ?? []).map(row => projectCall(row, evidence, snapshot.origin, local, snapshot.data.modelNames));
     }
     // The request line for one projected call, from its interaction and WIRE's own row for that call.
     function requestFor(snapshot, call) {
@@ -781,8 +787,10 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             // Whatever the groups and the guidance around them leave of the budget, at least a little.
             // With details, fewer groups in full (as few as one on a busy period) so at least one call's details fit.
             const groups = groupFailures(failed, context.timeZone);
-            let grouped = kindsOf(groups, snapshot.data, snapshot.origin, details ? 5 : 7);
-            for (let full = 4; details && full >= 1 && RESULT_BUDGET - GUIDANCE_ROOM - 2 * JSON.stringify(grouped).length < 2048; full--) grouped = kindsOf(groups, snapshot.data, snapshot.origin, full);
+            // With details (a report), every group's error and link come before per-call details, which take what's left.
+            const briefRoom = details ? 1400 : 1100;
+            let grouped = kindsOf(groups, snapshot.data, snapshot.origin, details ? 5 : 7, briefRoom);
+            for (let full = 4; details && full >= 1 && RESULT_BUDGET - GUIDANCE_ROOM - 2 * JSON.stringify(grouped).length < 2048; full--) grouped = kindsOf(groups, snapshot.data, snapshot.origin, full, briefRoom);
             // Without details, the result also carries a ready answer (up to about 3.5 KB with its lead): fewer groups in full when they'd crowd it out.
             for (let full = 6; !details && full >= 3 && JSON.stringify(grouped).length > RESULT_BUDGET - GUIDANCE_ROOM - ANSWER_ROOM; full--) grouped = kindsOf(groups, snapshot.data, snapshot.origin, full);
             // Every group an answer names says what was asked: always the first three (without details, where they always fit),
