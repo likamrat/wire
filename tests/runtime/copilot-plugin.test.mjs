@@ -997,6 +997,9 @@ test("the completion check never refuses: a one-line or chartless reply's summar
     assert.match(back.preToolUse({ toolName: "task_complete", toolArgs: { summary: "Yes: 6 of 20 Work IQ tool calls this month (30%) failed, on Dec 1 and Dec 3." } }).modifiedArgs.summary,
         /^Yes: 30% \(6 of 20 Work IQ tool calls this month\) failed, on Dec 1 and Dec 3\./, "percentage first wherever the count's percentage sits");
     assert.match(HANDED_TURN, /any share in it percentage first, then the count in parentheses/);
+    // After the answer, the finish turn is task_complete alone: no message correcting, repeating or adding to the reply.
+    assert.match(POST_FIRST, /call task_complete on the next turn, with no other message \(no correction or repeat of the answer\)/);
+    assert.match(readFileSync(new URL("../../plugin/com.github.copilot/agents/wire.agent.md", import.meta.url), "utf8"), /After the answer, send no further message \(no correction, repeat or addition\)/);
     // A rate retyped wrong in the reply: the summary states WIRE's own sentence as fact, and drops any comment on the reply's mistake.
     const retyped = createCompletionGuard();
     retyped.userMessage({ content: "Do failures from prompts an agent wrote make different eval cases?" });
