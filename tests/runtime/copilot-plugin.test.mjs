@@ -336,6 +336,12 @@ test("a short period with almost no calls also gets WIRE's last 7 days, offered 
         assert.equal(byService.groupLines, "- Search and retrieval: 65% (13 of 20 Work IQ tool calls); 84.6% (11 of 13) succeeded; 33.3% (2 of 6) of the failed calls\n- Files: 25% (5 of 20 Work IQ tool calls); 40% (2 of 5) succeeded; 50% (3 of 6) of the failed calls\n"
             + "- Discovery: 10% (2 of 20 Work IQ tool calls); 50% (1 of 2) succeeded; 16.7% (1 of 6) of the failed calls", "the text gives every group's share, success rate and share of the failures itself");
         assert.match(byService.present, /answers the breakdown itself, every group the chart shows/);
+        // Failed calls only: each group's share of the failures once, with how often its own calls failed; no success rate, no caveat.
+        const failedOnly = guide("wire_query", { days: 30, groupBy: "model" }, { period: { from: "2026-11-09", to: "2026-12-08", timeZone: "UTC" }, groupBy: "model", filters: { outcomes: ["failure"] },
+            totals: { calls: 19, succeeded: 0, failed: 19 }, groups: [{ label: "GPT-6.1 Sol", calls: 11, succeeded: 0, failed: 11, allCalls: 99 }, { label: "GPT-6.2 Astra", calls: 8, succeeded: 0, failed: 8, allCalls: 19 }] });
+        assert.equal(failedOnly.groupLines, "- GPT-6.1 Sol: 57.9% (11 of 19) of the failed calls; 11.1% (11 of 99) of its calls failed\n- GPT-6.2 Astra: 42.1% (8 of 19) of the failed calls; 42.1% (8 of 19) of its calls failed");
+        assert.doesNotMatch(failedOnly.answerBlock + failedOnly.present, /succeeded|success rate from|completed call isn't/);
+        assert.match(failedOnly.reading.interpretation, /^Failed Work IQ tool calls by the response model/);
         // The lines lead the ready text the model posts as written, ahead of the chart, with the group that went worst named.
         assert.equal(byService.standout, "Files went worst: 40% (2 of 5) succeeded, against 70% (14 of 20 Work IQ tool calls) overall.");
         assert.ok(byService.answerBlock.includes(byService.groupLines) && byService.answerBlock.includes(byService.standout), "the breakdown is part of the answer to post, not only the data behind it");

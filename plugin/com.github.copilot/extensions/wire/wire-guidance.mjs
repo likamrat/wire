@@ -254,20 +254,25 @@ const guides = {
         const whole = result.visibleOnly?.totals?.calls ?? result.totals?.calls ?? 0;
         // With failures, each group's share of them too, so a "by model" or "by tool" failure report opens with its summary.
         const allFailed = result.visibleOnly?.totals?.failed ?? result.totals?.failed ?? 0;
-        const groupLines = groups.length > 1 && whole ? groups.map(group => `- ${group.label}: ${Math.round(group.calls / whole * 1000) / 10}% (${group.calls} of ${whole} Work IQ tool calls); `
+        // Failed calls only: each group's share of the failures once, then how often its own calls failed, when WIRE gave its calls.
+        const failuresOnly = outcomesExcludeSuccess(result);
+        const groupLines = failuresOnly ? (groups.length > 1 && whole ? groups.map(group => `- ${group.label}: ${Math.round(group.calls / whole * 1000) / 10}% (${group.calls} of ${whole}) of the failed calls`
+            + (group.allCalls ? `; ${Math.round(group.calls / group.allCalls * 1000) / 10}% (${group.calls} of ${group.allCalls}) of its calls failed` : "")).join("\n") : null)
+            : groups.length > 1 && whole ? groups.map(group => `- ${group.label}: ${Math.round(group.calls / whole * 1000) / 10}% (${group.calls} of ${whole} Work IQ tool calls); `
             + `${group.calls ? `${Math.round((group.succeeded ?? 0) / group.calls * 1000) / 10}% (${group.succeeded ?? 0} of ${group.calls}) succeeded` : "none counted"}`
             + (allFailed ? `; ${Math.round((group.failed ?? 0) / allFailed * 1000) / 10}% (${group.failed ?? 0} of ${allFailed}) of the failed calls` : "")).join("\n") : null;
         // The group whose calls went worst, named in words when it's below the whole: the line a reader would otherwise have to find in the chart.
         const okAll = result.visibleOnly?.totals?.succeeded ?? result.totals?.succeeded ?? 0, rate = g => g.calls ? (g.succeeded ?? 0) / g.calls : 1;
-        const worst = groupLines && allFailed ? [...groups].filter(g => g.failed > 0).sort((a, b) => rate(a) - rate(b))[0] : null;
+        const worst = groupLines && allFailed && !failuresOnly ? [...groups].filter(g => g.failed > 0).sort((a, b) => rate(a) - rate(b))[0] : null;
         const standout = worst && rate(worst) < okAll / whole ? `${worst.label} went worst: ${Math.round(rate(worst) * 1000) / 10}% (${worst.succeeded ?? 0} of ${worst.calls}) succeeded, against ${Math.round(okAll / whole * 1000) / 10}% (${okAll} of ${whole} Work IQ tool calls) overall.` : null;
-        const presented = [result.groupBy === "model" ? MODEL_RESULTS : null, groups.some(group => group.typical) && TIMING, result.groupBy === "workload" && GROUP_NOTES,
-            groupLines && "Required: the text answers the breakdown itself, every group the chart shows: write `groupLines` as written (each one's share, then its success rate, percentage first); the chart only supports it.",
+        const presented = [result.groupBy === "model" ? (failuresOnly ? "Required: open with WIRE's attribution in one plain line (the result's `attribution`). Say this shows where failures fell, not why." : MODEL_RESULTS) : null, groups.some(group => group.typical) && TIMING, result.groupBy === "workload" && GROUP_NOTES,
+            groupLines && (failuresOnly ? "Required: these are failed calls only, so no success rate and no caveat about it: write `groupLines` as written, each group's share of the failures once, percentage first, with how often its own calls failed when given; the chart only supports it."
+                : "Required: the text answers the breakdown itself, every group the chart shows: write `groupLines` as written (each one's share, then its success rate, percentage first); the chart only supports it."),
             why && "Required: calls failed in this result, so the answer says why, even if the user didn't ask: `failureLines` as written, under a short heading after the highlights, each failure group with WIRE's kind of failure, its recorded error word for word, its next step and link, and what was asked (who wrote it, the model and the chat). Never a count of failed calls without them."].filter(Boolean);
         return {
             ...(presented.length && { present: presented.join(" ") }),
             ...(why && { failureLines: why }), ...(groupLines && { groupLines }), ...(standout && { standout }),
-            reading: { interpretation: `${result.countUnit ?? "Work IQ tool calls"}${result.groupBy === "model" ? " by the response model that answered them" : ""}, ${range(period)}, ${timeZoneName(period.timeZone)}${result.asked ? "" : rolling(input, period)}.${instead(result) || " A completed call isn't necessarily a correct answer."}`,
+            reading: { interpretation: `${outcomesExcludeSuccess(result) ? "Failed " : ""}${result.countUnit ?? "Work IQ tool calls"}${result.groupBy === "model" ? " by the response model that answered them" : ""}, ${range(period)}, ${timeZoneName(period.timeZone)}${result.asked ? "" : rolling(input, period)}.${instead(result) || (outcomesExcludeSuccess(result) ? "" : " A completed call isn't necessarily a correct answer.")}`,
                 alternatives: [calendarWeek(input, period, week => `Which Work IQ tools did I use most ${when(week.from, week.to)}?`)].filter(Boolean) },
             suggestions: take([
                 failing && (result.groupBy ?? "tool") === "tool" && `What failed in ${failing.label} ${when(period.from, period.to)}?`,
