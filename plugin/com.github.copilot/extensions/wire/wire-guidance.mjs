@@ -170,7 +170,7 @@ export function answerText(guided) {
     const once = value => Array.isArray(value) ? value.map(group => !group || typeof group !== "object" ? group
         : Object.fromEntries(Object.entries(group).map(([key, text]) => [key, SAID.includes(key) && typeof text === "string" && text.length > 12 && guided.answerBlock?.includes(text) ? SHOWN : text]))) : value;
     const data = Object.fromEntries(Object.entries(guided).filter(([key]) => key !== "reply")
-        .map(([key, value]) => [key, ["answerBlock", "listBlock"].includes(key) || (guided.chartRequired && ["chartBlock", "shareBlock"].includes(key)) ? SHOWN : key === "groups" ? once(value) : value]));
+        .map(([key, value]) => [key, ["answerBlock", "listBlock"].includes(key) || (["groupLines", "seriesLines", "failureLines", "standout"].includes(key) && guided.answerBlock?.includes(value)) || (guided.chartRequired && ["chartBlock", "shareBlock"].includes(key)) ? SHOWN : key === "groups" ? once(value) : value]));
     return `${ANSWER_LEAD}\n\n${parts.join("\n\n")}\n\n${DATA_MARK}\n${JSON.stringify(data)}`;
 }
 // The JSON object in a tool's text, whether it's all JSON or a ready answer followed by its data.
@@ -257,12 +257,16 @@ const guides = {
         const groupLines = groups.length > 1 && whole ? groups.map(group => `- ${group.label}: ${Math.round(group.calls / whole * 1000) / 10}% (${group.calls} of ${whole} Work IQ tool calls); `
             + `${group.calls ? `${Math.round((group.succeeded ?? 0) / group.calls * 1000) / 10}% (${group.succeeded ?? 0} of ${group.calls}) succeeded` : "none counted"}`
             + (allFailed ? `; ${Math.round((group.failed ?? 0) / allFailed * 1000) / 10}% (${group.failed ?? 0} of ${allFailed}) of the failed calls` : "")).join("\n") : null;
+        // The group whose calls went worst, named in words when it's below the whole: the line a reader would otherwise have to find in the chart.
+        const okAll = result.visibleOnly?.totals?.succeeded ?? result.totals?.succeeded ?? 0, rate = g => g.calls ? (g.succeeded ?? 0) / g.calls : 1;
+        const worst = groupLines && allFailed ? [...groups].filter(g => g.failed > 0).sort((a, b) => rate(a) - rate(b))[0] : null;
+        const standout = worst && rate(worst) < okAll / whole ? `${worst.label} went worst: ${Math.round(rate(worst) * 1000) / 10}% (${worst.succeeded ?? 0} of ${worst.calls}) succeeded, against ${Math.round(okAll / whole * 1000) / 10}% (${okAll} of ${whole} Work IQ tool calls) overall.` : null;
         const presented = [result.groupBy === "model" ? MODEL_RESULTS : null, groups.some(group => group.typical) && TIMING, result.groupBy === "workload" && GROUP_NOTES,
             groupLines && "Required: the text answers the breakdown itself, every group the chart shows: write `groupLines` as written (each one's share, then its success rate, percentage first); the chart only supports it.",
             why && "Required: calls failed in this result, so the answer says why, even if the user didn't ask: `failureLines` as written, under a short heading after the highlights, each failure group with WIRE's kind of failure, its recorded error word for word, its next step and link, and what was asked (who wrote it, the model and the chat). Never a count of failed calls without them."].filter(Boolean);
         return {
             ...(presented.length && { present: presented.join(" ") }),
-            ...(why && { failureLines: why }), ...(groupLines && { groupLines }),
+            ...(why && { failureLines: why }), ...(groupLines && { groupLines }), ...(standout && { standout }),
             reading: { interpretation: `${result.countUnit ?? "Work IQ tool calls"}${result.groupBy === "model" ? " by the response model that answered them" : ""}, ${range(period)}, ${timeZoneName(period.timeZone)}${result.asked ? "" : rolling(input, period)}.${instead(result) || " A completed call isn't necessarily a correct answer."}`,
                 alternatives: [calendarWeek(input, period, week => `Which Work IQ tools did I use most ${when(week.from, week.to)}?`)].filter(Boolean) },
             suggestions: take([
@@ -906,9 +910,14 @@ export function guide(tool, input, result) {
         ? failureAnswer({ ...result, ...(groups && { groups }) }, extra.reading?.interpretation, suggestions) : null;
     const shown = chartBlock ? PASTE + (VARIANTS[tool]?.({ ...result, shareBlock }) ?? "") : chart;
     const chartRequired = Boolean(shown) && !CHART_OPTIONAL.has(tool);
-    const handsOver = Boolean(chartBlock || extra.listBlock || extra.answerBlock || failed?.answerBlock);
-    return { ...(handsOver && { reply: REPLY_FIRST }), responseType, ...result, ...(groups && { groups }), ...(extra.reading && { reading: { ...extra.reading, rule: week || result.asked ? WEEK_READING : READING } }), ...(suggestions.length && { suggestions }), ...(next && { nextBlock: next }), ...(extra.present && { present: extra.present }), ...(extra.failureLines && { failureLines: extra.failureLines }), ...(extra.seriesLines && { seriesLines: extra.seriesLines }), ...(extra.groupLines && { groupLines: extra.groupLines }), ...(extra.listBlock && { listBlock: extra.listBlock, listMark: extra.listMark }),
-        ...(say && { say }), ...(shown && { chart: shown, chartRequired }), ...(chartBlock && { chartBlock }), ...(shareBlock && { shareBlock }),
+    // A breakdown's own lines (each group's share and success rate, the worst group, why calls failed) are the answer itself: they lead the
+    // ready text to post, ahead of the chart, so a model that posts the ready text as written can't leave them in the data behind it.
+    const lined = !failed && !extra.answerBlock && (extra.groupLines || extra.seriesLines || extra.failureLines) ? {
+        block: [extra.reading?.interpretation, extra.groupLines ?? extra.seriesLines, extra.standout, extra.failureLines && `**Why calls failed:**\n${extra.failureLines}`].filter(Boolean).join("\n\n"),
+        must: [...String(extra.groupLines ?? extra.seriesLines ?? "").matchAll(/\d+(?:\.\d+)?% \(\d+ of \d+\) succeeded|\d+(?:\.\d+)?% \(\d+ of \d+ [^)]*\) failed/g)].map(match => match[0]).slice(0, 8) } : null;
+    const handsOver = Boolean(chartBlock || extra.listBlock || extra.answerBlock || failed?.answerBlock || lined);
+    return { ...(handsOver && { reply: REPLY_FIRST }), responseType, ...result, ...(groups && { groups }), ...(extra.reading && { reading: { ...extra.reading, rule: week || result.asked ? WEEK_READING : READING } }), ...(suggestions.length && { suggestions }), ...(next && { nextBlock: next }), ...(extra.present && { present: extra.present }), ...(extra.failureLines && { failureLines: extra.failureLines }), ...(extra.seriesLines && { seriesLines: extra.seriesLines }), ...(extra.groupLines && { groupLines: extra.groupLines }), ...(extra.standout && { standout: extra.standout }), ...(extra.listBlock && { listBlock: extra.listBlock, listMark: extra.listMark }),
+        ...(say && { say }), ...(shown && { chart: shown, chartRequired }), ...(lined && { answerBlock: lined.block, mustContain: lined.must }), ...(chartBlock && { chartBlock }), ...(shareBlock && { shareBlock }),
         ...(extra.answerBlock && { answerBlock: extra.answerBlock, mustContain: extra.mustContain, answer: extra.answer }),
         ...(extra.coverageLine && { coverageLine: extra.coverageLine, coverage: extra.coverage }), ...(extra.verdict && { verdict: extra.verdict }),
         ...(failed && { answerBlock: failed.answerBlock, parts: failed.parts, ...(failed.more && { more: failed.more }), mustContain: failed.mustContain, ...(week && { partsReading: weekLead }),
