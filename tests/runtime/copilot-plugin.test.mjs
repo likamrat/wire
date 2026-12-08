@@ -2054,6 +2054,76 @@ test("suggested eval cases save only after the user agrees, take WIRE's facts fr
     }
 });
 
+test("a findings deck is one HTML file of WIRE's own counts, with no prompt text, and nothing saved in WIRE", async () => {
+    const { saveFindingsDeck } = await import("../../plugin/skills/wire-findings-deck/deck/save.mjs");
+    const wire = await evalWire();
+    const directory = await mkdtemp(path.join(os.tmpdir(), "wire-deck-"));
+    try {
+        const result = await saveFindingsDeck(wire.evidence, { days: 30 }, { directory: () => directory, now: () => new Date("2026-12-03T12:00:00Z"), timeZoneName: () => "UTC" });
+        assert.equal(result.saved, true);
+        assert.equal(path.dirname(result.file), directory);
+        const html = readFileSync(result.file, "utf8");
+        assert.match(html, /My Work IQ findings/);
+        assert.ok(result.slideTitles.includes("The bad: 50% of calls failed, all one way"), "4 of 8 calls failed, all timed out; a call with no result or an empty one isn't a failure");
+        for (const words of [wire.PROMPT, "try again", "hidden request words", "chat-1"]) assert.ok(!html.includes(words), `no prompt text or chat: ${words}`);
+        assert.ok(result.answerBlock.includes(result.file) && result.answerBlock.includes("Nothing was saved in WIRE"));
+        assert.deepEqual(result.mustContain, [result.file, "Nothing was saved in WIRE"]);
+        await assert.rejects(saveFindingsDeck(createWireEvidence({ findWire: async () => null }), {}, { directory: () => directory }), { code: "wire_unavailable" });
+    } finally {
+        await wire.close();
+        await rm(directory, { recursive: true, force: true });
+    }
+});
+
+test("a deck slide states only what its evidence shows, and a slide with nothing to show is left out", async () => {
+    const { renderDeck, loadAssets } = await import("../../plugin/skills/wire-findings-deck/deck/render.mjs");
+    const assets = await loadAssets();
+    const day = (date, failedCalls) => ({ date, failedCalls, interactions: 1 });
+    const base = {
+        period: { from: "2026-12-01", to: "2026-12-06", timeZone: "UTC" }, visibleOnly: false, interactions: 6,
+        totals: { calls: 40, succeeded: 32, failed: 8, successPercent: 80, phrase: "80% (32 of 40 Work IQ tool calls)" }, failedPhrase: "20% (8 of 40 Work IQ tool calls)",
+        baseline: { from: "2026-11-25", to: "2026-11-30", calls: 20, succeeded: 19, failed: 1, successPercent: 95 }, change: -15, problems: null, after: {},
+        services: [{ label: "Calendar", category: "Calendar", calls: 30, succeeded: 30, failed: 0, successPercent: 100, typical: "1.2 s" },
+            { label: "Files", category: "Files", calls: 10, succeeded: 2, failed: 8, successPercent: 20, typical: "1.8 s" }],
+        kinds: [{ label: "Not delivered", kind: "delivery", calls: 8, phrase: "20% (8 of 40 Work IQ tool calls)", tools: [{ tool: "workiq-fetch", calls: 5 }, { tool: "workiq-retrieve", calls: 3 }] }],
+        failureGroups: [{ tool: "workiq-fetch", operation: "/shares/{id}/driveItem", kind: "delivery", count: 5, when: "Dec 2", recorded: "MCP server 'x': HTTP 404 Not Found" },
+            { tool: "workiq-retrieve", operation: null, kind: "delivery", count: 3, when: "Dec 2", recorded: "MCP server 'x': HTTP 404 Not Found" }],
+        patterns: [{ id: "P1", kind: "delivery", tool: "workiq-fetch", operation: "/shares/{id}/driveItem", service: "Files", calls: 5, when: "Dec 2", severityWhy: "no later call to the same tool and operation completed" }],
+        days: [day("2026-12-01", 0), day("2026-12-02", 8), day("2026-12-03", 0), day("2026-12-04", 0), day("2026-12-05", 0), day("2026-12-06", 0)],
+    };
+    const burst = renderDeck(base, assets);
+    assert.deepEqual(burst.titles.map(title => title.split(":")[0]), ["My Work IQ findings", "At a glance", "The good", "The bad", "The ugly"],
+        "one day with every failure is no timeline finding, and next-steps or methodology slides never appear");
+    assert.match(burst.html, /Work IQ calls succeeded less often than before/);
+    assert.match(burst.html, /workiq-fetch \/shares\/\{id\}\/driveItem, workiq-retrieve: HTTP 404 Not Found/, "one error on several tools reads once, without the MCP server's ID");
+    assert.doesNotMatch(burst.html, /MCP server &#39;x&#39;|MCP server 'x'/);
+    assert.match(burst.html, /No later call completed after 1 problem/);
+    const spread = { ...base, days: [day("2026-12-01", 3), day("2026-12-02", 3), day("2026-12-03", 1), day("2026-12-04", 1), day("2026-12-05", 0), day("2026-12-06", 0)],
+        services: [base.services[1]], patterns: [] };
+    const bursty = renderDeck(spread, assets);
+    assert.ok(bursty.titles.includes("When it went wrong: Most failures came on 2 days"), "two days with 75% of failed calls lead a timeline");
+    assert.ok(!bursty.titles.some(title => title.startsWith("The good")), "no service held up, so there's no good slide");
+    assert.throws(() => renderDeck({ ...base, totals: null }, assets), /no Work IQ tool calls/);
+});
+
+test("the findings deck's copies of WIRE's font, lockup, icons, service icons and report tokens stay WIRE's own", async () => {
+    const deck = "../../plugin/skills/wire-findings-deck/deck/";
+    const { REPORT_TOKENS, SERVICE_ICONS } = await import(`${deck}render.mjs`);
+    const same = (copy, original) => assert.ok(readFileSync(new URL(`${deck}assets/${copy}`, import.meta.url)).equals(readFileSync(new URL(`../../${original}`, import.meta.url))), `${copy} matches ${original}`);
+    same("asta-sans-latin-variable.woff2", "assets/fonts/asta-sans-latin-variable.woff2");
+    same("OFL.txt", "assets/fonts/OFL.txt");
+    same("wire-logo.svg", "docs/images/wire-readme-logo.svg");
+    const glyphs = JSON.parse(readFileSync(new URL("../../assets/react-icons-lucide.json", import.meta.url), "utf8")).glyphs;
+    for (const [name, glyph] of Object.entries(JSON.parse(readFileSync(new URL(`${deck}assets/icons.json`, import.meta.url), "utf8")).glyphs)) assert.equal(glyph, glyphs[name], name);
+    const { serviceIconSources } = await import("../../web/icon-roles.mjs");
+    for (const [service, icon] of Object.entries(SERVICE_ICONS)) assert.equal(icon, serviceIconSources[service], service);
+    const tokens = readFileSync(new URL("../../web/tokens.mjs", import.meta.url), "utf8");
+    const light = /const light = `([\s\S]*?)`;/.exec(tokens)[1];
+    const role = name => new RegExp(`--${name}:(#[0-9a-f]{6})`).exec(light)[1];
+    assert.deepEqual(REPORT_TOKENS, { page: role("page"), paper: role("paper"), canvas: role("canvas"), ink: role("ink"), muted: role("muted"),
+        rule: role("rule"), success: role("chart-success"), failure: role("chart-failure") }, "report-facing tokens, never screen tokens");
+});
+
 test("setup uses Node.js only when nodejs.org's published checksum matches", async () => {
     const { ensureNode } = await import("../../plugin/com.github.copilot/extensions/wire/wire-setup.mjs");
     const toolsDir = await mkdtemp(path.join(os.tmpdir(), "wire-node-"));

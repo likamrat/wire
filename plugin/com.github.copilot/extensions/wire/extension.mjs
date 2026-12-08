@@ -9,10 +9,12 @@ import { createWireFetch } from "./wire-transport.mjs";
 import { createLauncher, portListening } from "./wire-launcher.mjs";
 import { createAgentHandoff } from "./wire-handoff.mjs";
 import { createHiddenCards } from "./wire-hidden.mjs";
-import { toolResult } from "./wire-guidance.mjs";
+import { toolResult, timeZoneName } from "./wire-guidance.mjs";
 import { createCompletionGuard, followAgent, questionFrom } from "./wire-completion.mjs";
 import { readReference } from "./wire-reference.mjs";
 import { setupWindows, setupWsl } from "./wire-setup.mjs";
+// The findings deck skill keeps its renderer beside its SKILL.md.
+import { saveFindingsDeck } from "../../../skills/wire-findings-deck/deck/save.mjs";
 
 const [declaration] = manifest.canvases;
 const fetchImpl = createWireFetch();
@@ -91,6 +93,7 @@ const handlers = {
     wire_reference: input => readReference(input),
     wire_eval_patterns: input => evidence.evalPatterns(input),
     wire_save_eval_cases: input => evidence.saveEvalCases(input),
+    wire_save_findings_deck: input => saveFindingsDeck(evidence, input, { timeZoneName }),
 };
 
 function tool(definition) {

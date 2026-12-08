@@ -19,6 +19,7 @@ const lines = {
     "wire-collection": "Whether WIRE's data is current and complete",
     "wire-visualize": "The chart in every answer with numbers",
     "wire-evals": "Suggested Work IQ eval cases from recurring failures, saved to a file when you ask",
+    "wire-findings-deck": "An HTML slide deck of your Work IQ findings: what held up, what failed, when and where",
 };
 
 const skills = (await readdir(new URL("plugin/skills/", root), { withFileTypes: true }))
