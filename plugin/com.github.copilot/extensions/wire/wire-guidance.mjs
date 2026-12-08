@@ -165,7 +165,9 @@ export function forAgent(tool, full) {
     const own = index => (guided.partsReading ? null : guided.parts?.[index]) ?? null;
     const groups = Array.isArray(sent.groups) ? sent.groups.map((group, index) => Object.fromEntries(Object.entries(group)
         .map(([key, value]) => [key, ["request", "message", "summary", "recorded"].includes(key) && own(index) && [own(index).request, own(index).recorded].includes(value) ? IN_PARTS : value]))) : sent.groups;
-    return { ...sent, reply: COMPOSE_FIRST, ...(groups && { groups }) };
+    // Each part reaches the agent as its one ready line: its separate fields would only invite rewording.
+    const parts = Array.isArray(sent.parts) && sent.parts.every(part => part?.line) ? sent.parts.map(part => ({ line: part.line })) : sent.parts;
+    return { ...sent, reply: COMPOSE_FIRST, ...(groups && { groups }), ...(parts && { parts }) };
 }
 export function answerText(guided) {
     if (!guided?.reply) return null;
@@ -863,11 +865,12 @@ function failureAnswer(result, reading, suggestions) {
     const more = rest.length;
     const brief = group => `- ${group.tool}${group.operation ? ` ${group.operation}` : ""}${group.when ? `, ${group.when}` : ""}${group.count > 1 ? ` (${group.count} calls)` : ""}${group.models?.length ? `, model ${group.models.join(", ")}` : ""}`
         + `${group.recorded ?? group.message ?? group.summary ? `: "${group.recorded ?? group.message ?? group.summary}"` : ""}${group.evidenceUrl ? ` [Open in WIRE](${group.evidenceUrl})` : ""}`;
+    // One line per failure that holds everything about it (what happened, the error, what was asked and by whom, the model and chat, the
+    // step, the link), so an answer that copies the line keeps its request facts: there's no separate request line to drop.
+    const lineOf = item => `- **${item.head}**${item.kindTitle ? ` · ${item.kindTitle}` : ""} · Recorded: "${item.recorded ?? "no message recorded"}"`
+        + `${item.request ? ` · Request: ${item.request}` : ""}${item.meaning ? ` · WIRE's note: ${item.meaning}` : ""} · What you can do: ${stepFor(item)}${item.link ? ` [Open in WIRE](${item.link})` : ""}`;
     const block = [reading ? `${reading}` : "<how you read the question>", "",
-        ...failures.flatMap(item => [`**${item.head}**`, ...(item.request ? [`- Request: ${item.request}`] : []), item.recorded ? `- Recorded: "${item.recorded}"` : "- Recorded: no message recorded",
-            ...(item.kindTitle ? [`- What happened: ${item.kindTitle}`] : []),
-            ...(item.meaning ? [`- WIRE's note: ${item.meaning}`] : []),
-            `- What you can do: ${stepFor(item)}${item.link ? ` [Open in WIRE](${item.link})` : ""}`, ""]),
+        ...failures.map(lineOf), "",
         ...(more ? ["**The other failure groups:**", ...rest.map(brief), "", `[All ${(result.groups?.length ?? 0) + (result.otherGroups?.length ?? 0)} failure groups in WIRE](${result.wireUrl})`, ""] : []),
         ...(suggestions.length ? ["**You could ask next:**", ...suggestions.map(prompt => `- "${prompt}"`)] : [])].join("\n").trim();
     const snippet = text => text.length <= 40 ? text : text.slice(0, 40).replace(/\s+\S*$/, "");
@@ -875,7 +878,7 @@ function failureAnswer(result, reading, suggestions) {
     const mustContain = failures.slice(0, 2).flatMap(item => [item.recorded && !NO_TEXT.has(item.recorded) ? snippet(item.recorded) : null, item.link]).filter(Boolean);
     // The agent writes the answer from these parts (a finished answer in a tool result gets summarized, not posted); the block
     // itself stays with the completion check, which carries whatever the reply left out.
-    const parts = failures.map(item => ({ head: item.head, ...(item.request && { request: item.request }), recorded: item.recorded ?? "no message recorded", ...(item.kindTitle && { kindTitle: item.kindTitle }),
+    const parts = failures.map(item => ({ line: lineOf(item), head: item.head, ...(item.request && { request: item.request }), recorded: item.recorded ?? "no message recorded", ...(item.kindTitle && { kindTitle: item.kindTitle }),
         nextStep: stepFor(item), ...(item.meaning && { note: item.meaning }), ...(item.link && { link: item.link }) }));
     return { answerBlock: block, parts, ...(more && { more: { link: result.wireUrl } }), mustContain: [...new Set(mustContain)] };
 }
@@ -889,7 +892,7 @@ function failureLines(failures) {
         const note = notKeptNote(!group.message && group.noMessage);
         return `- **${group.tool}${group.operation ? ` ${group.operation}` : ""}${group.when ? `, ${group.when}` : ""}${group.count > 1 ? ` (${group.count} calls)` : ""}${!group.request && group.models?.length ? `, model ${group.models.join(", ")}` : ""}:** `
             + `${group.kindTitle ? `${group.kindTitle}. ` : ""}"${group.recorded}"${note ? ` ${note}` : ""} ${stepFor(group)}${group.evidenceUrl ? ` [Open in WIRE](${group.evidenceUrl})` : ""}`
-            + (group.request ? `\n  - Request: ${group.request}` : "");
+            + (group.request ? ` · Request: ${group.request}` : "");
     };
     return [...all.map(line), ...(failures.wireUrl ? [`[All failed calls in WIRE](${failures.wireUrl})`] : [])].join("\n");
 }
@@ -945,8 +948,7 @@ export function guide(tool, input, result) {
         ...(extra.coverageLine && { coverageLine: extra.coverageLine, coverage: extra.coverage }), ...(extra.verdict && { verdict: extra.verdict }),
         ...(failed && { answerBlock: failed.answerBlock, parts: failed.parts, ...(failed.more && { more: failed.more }), mustContain: failed.mustContain, ...(week && { partsReading: weekLead }),
             answer: (week ? "Required when explaining failures: write the reply yourself, opening with `partsReading` as written: it is the whole reading line (how you read the period, what it had, and that the parts are the other reading, the last 7 days), so the reading isn't stated again. "
-                : "Required when explaining failures: write the reply yourself, opening with the reading line. ") + "For each entry in `parts`, in order: a bold heading (its `head`, call count kept); \"Request:\" its `request` as written, for every part, even for a one-detail question; "
-                + "\"Recorded:\" its `recorded` word for word in quotes; \"What happened:\" its `kindTitle` as written (WIRE's kind of failure; your reading never contradicts it); \"WIRE's note:\" its `note` when it has one; and \"What you can do:\" its `nextStep`, then [Open in WIRE](its `link`). With `more`, every other group (`groups` past three, then `otherGroups`) in a line: tool, when, recorded error word for word, link; then `more`'s link to all of them. Never say groups are left out or only in WIRE. "
+                : "Required when explaining failures: write the reply yourself, opening with the reading line. ") + "Then each entry in `parts`, in order, as its `line` written whole, one per failure, never merged or shortened: it already holds the error, what was asked, who wrote it, the model, the chat, the step and link (WIRE's kind of failure in it is never contradicted). With `more`, every other group (`groups` past three, then `otherGroups`) in a line: tool, when, recorded error word for word, link; then `more`'s link to all of them. Never say groups are left out or only in WIRE. "
                 + "Then `nextBlock` as written. Add no cause of your own: the recorded error is all WIRE knows about why." }),
         // An eval-case answer, which the completion check also holds to its JSON and a save offer.
         ...(tool === "wire_eval_patterns" && responseType === "value" && !result.details && result.overall && { evalAnswer: true }) };

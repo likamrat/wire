@@ -260,8 +260,9 @@ test("results whose ready text would be the whole answer send the agent parts to
         assert.ok(result.guided.answerBlock || result.guided.listBlock, `${tool}: the completion check still has the finished text`);
     }
     const sent = resultData((await toolResult("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, async () => failure)).textResultForLlm);
-    assert.deepEqual(sent.parts[0], { head: "workiq-retrieve, Dec 3", request: "\"Find the notes\" · written by you", recorded: "The retrieval request could not be completed.",
-        nextStep: "Retry the request; if it fails again, report it with the card's link.", link: "http://127.0.0.1:4000/request?record=x" });
+    // Each failure reaches the agent as one ready line holding its error, what was asked and by whom, its step and link.
+    assert.deepEqual(sent.parts[0], { line: "- **workiq-retrieve, Dec 3** · Recorded: \"The retrieval request could not be completed.\" · Request: \"Find the notes\" · written by you · "
+        + "What you can do: Retry the request; if it fails again, report it with the card's link. [Open in WIRE](http://127.0.0.1:4000/request?record=x)" });
     assert.equal(sent.groups[0].request, "(in parts)", "a part's request isn't sent twice");
     // A fourth group has no part of its own: it keeps its recorded error even when a part has the same text.
     const http404 = "MCP request failed: Transport send error: Client error: HTTP 404 Not Found";
@@ -272,10 +273,10 @@ test("results whose ready text would be the whole answer send the agent parts to
     // WIRE's kind of failure reaches every part as given, so a reading of the error text never contradicts it.
     const delivered = guide("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, { ...failure, groups: [{ ...failure.groups[0], kind: "delivery", kindTitle: "Not delivered to Work IQ", message: http404 }] });
     assert.equal(delivered.parts[0].kindTitle, "Not delivered to Work IQ");
-    assert.match(delivered.answerBlock, /- What happened: Not delivered to Work IQ/);
+    assert.match(delivered.answerBlock, /^- \*\*workiq-retrieve, Dec 3\*\* · Not delivered to Work IQ · Recorded: /m);
     assert.match(delivered.present, /^Open with say\.phrases\.failed; a failure with a code or message is never "unrecognized"/);
     assert.equal(delivered.say.phrases.failed, "33.3% (1 of 3 Work IQ tool calls) failed", "a failures answer opens with the failure rate, percentage first");
-    assert.match(delivered.answer, /"What happened:" its `kindTitle` as written.*never contradicts it/);
+    assert.match(delivered.answer, /each entry in `parts`, in order, as its `line` written whole.*never contradicted/);
     assert.match(delivered.present, /starting from WIRE's kind of failure for it \(its `kindTitle`.*never another reading of the error text that contradicts it/);
     // Groups past the first three are listed, each with its error and link, under one link to all of them: never "N more groups in WIRE".
     const fourth = guide("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, four);
@@ -351,7 +352,7 @@ test("a short period with almost no calls also gets WIRE's last 7 days, offered 
         assert.ok(posted.indexOf("Files went worst") < posted.indexOf("```chart"), "ahead of the chart");
         assert.ok(byService.answerBlock.indexOf("Overall, 70% (14 of 20 Work IQ tool calls) succeeded.") < byService.answerBlock.indexOf("Files went worst"), "the overall rate and the worst group come first, ready to copy");
         assert.match(counted.present, /Required: calls failed in this result, so the answer says why, even if the user didn't ask: `failureLines` as written.*what was asked \(who wrote it, the model and the chat\).*Never a count of failed calls without them/);
-        assert.match(counted.failureLines, /\n  - Request: "secret prompt with more words[^\n]*· model not recorded/, "each failure group says what was asked, by whom, the model and the chat");
+        assert.match(counted.failureLines, / · Request: "secret prompt with more words[^\n]*· model not recorded/, "each failure group says what was asked, by whom, the model and the chat");
     } finally {
         await wire.close();
     }
