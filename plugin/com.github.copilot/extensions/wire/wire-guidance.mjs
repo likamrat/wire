@@ -179,7 +179,7 @@ export function resultData(text) {
 // How a wire-evals answer uses WIRE's numbers and when it saves, decided here so it holds whether or not the skill loaded.
 const EVAL_ANSWER = "Required: call WIRE's tools without announcing them: no \"I'll inspect…\" or \"I'll keep…\" lines before or between calls; the reply's first line is the reading. "
     + "A comparison word (most, fewest, best, led) only restates a WIRE figure of the same measure for every group compared; a kind's per-tool phrase is never that tool's total. "
-    + "A case's severity is its impact only, by the generalizing rules (no recovery means high, however few calls); next to it, give its pattern's `strength` word (strong, moderate or weak) as WIRE gives it, which says how much evidence there is, never a word of your own for it. "
+    + "A case's severity is its pattern's `severity` exactly as WIRE gives it (a case built from several patterns takes the highest of theirs), with `severityWhy` as the reason; never rate it yourself. Next to it, give its pattern's `strength` word (strong, moderate or weak) as WIRE gives it, which says how much evidence there is, never a word of your own for it. "
     + "That nothing is saved is said once: the saveOffer line says it, so no other line repeats it. "
     + "Build cases from the strongest patterns (WIRE ranks all of them: strength and why) and write the result's `ranking` line as written; add nothing else about how they were chosen or what they leave out. "
     + "For requests the user asked again, a case gives only its afterward words (\"you wrote again in the same request in 2 of 3 interactions\"), not its phrase, which would read as a follow-up rate. "

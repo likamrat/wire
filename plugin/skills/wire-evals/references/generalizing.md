@@ -44,12 +44,12 @@ Grade the outcome, not the exact path: an agent may reach a good answer another 
 
 ## Severity
 
-Severity is the impact on the user's task only, decided in this order; how often the failure happened never changes it:
+Each pattern comes with its `severity` and `severityWhy`, decided from WIRE's data, so the same failure gets the same rating in every answer. Use them as given; never rate a case yourself. A case built from several patterns takes the highest of their severities, and a saved file always carries that. WIRE decides in this order; how often the failure happened never changes it:
 
-1. **low:** the failure has a clear user-side cause (for example a link the user can't open).
-2. **high:** otherwise, when the task couldn't be completed and no later call recovered it, however few calls or interactions that was.
-3. **medium:** otherwise: a later call or a narrower request completed the task, or the failure blocked only part of it.
+1. **low:** the failure has a clear user-side cause: access was refused or sign-in was needed.
+2. **high:** otherwise, when none of the pattern's interactions had a later call to the same tool and operation complete, however few calls or interactions that was.
+3. **medium:** otherwise: a later call to the same tool and operation completed in at least one of them.
 
 How often it happened is WIRE's `strength` for the pattern, a separate thing. Give that strength word (strong, moderate or weak) with its `why` as given, next to the severity, never a word of your own for it.
 
-Say what the severity rests on in the case's `scenario` or `observedFailure.mode`.
+Say what the severity rests on (its `severityWhy`) in the case's `scenario` or `observedFailure.mode`.

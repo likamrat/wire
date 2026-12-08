@@ -1629,6 +1629,9 @@ test("WIRE's eval patterns stay small, count each problem kind once and give det
         const retrieve = (await wire.evidence.evalPatterns({ days: 7, tool: "workiq-retrieve", kind: "timeout" })).patterns[0];
         const retried = (await wire.evidence.evalPatterns({ days: 7, details: [retrieve.id] })).details[0].afterward;
         assert.equal(retried, "Afterwards, your next request came within 30 minutes; a later call to the same tool and operation completed.");
+        // Severity is decided from WIRE's data, the same in every answer: no recovery is high however few calls, a recovery medium.
+        assert.deepEqual([full.severity, full.severityWhy], ["high", "no later call to the same tool and operation completed in any of its 2 interactions"]);
+        assert.deepEqual([retrieve.severity, retrieve.severityWhy], ["medium", "a later call to the same tool and operation completed"]);
 
         const guided = guide("wire_eval_patterns", { days: 7 }, result);
         assert.match(guided.chart, /never chart or state a success rate/);
@@ -1646,7 +1649,7 @@ test("WIRE's eval patterns stay small, count each problem kind once and give det
         assert.match(present, /write the result's `ranking` line as written; add nothing else/);
     assert.match(present, /A comparison word \(most, fewest, best, led\) only restates a WIRE figure of the same measure for every group compared; a kind's per-tool phrase is never that tool's total/,
         "no headline built from one problem kind's share");
-    assert.match(present, /severity is its impact only, by the generalizing rules \(no recovery means high, however few calls\); next to it, give its pattern's `strength` word \(strong, moderate or weak\) as WIRE gives it/, "severity (impact) and WIRE's evidence strength are separate, each stated");
+    assert.match(present, /severity is its pattern's `severity` exactly as WIRE gives it \(a case built from several patterns takes the highest of theirs\), with `severityWhy` as the reason; never rate it yourself\. Next to it, give its pattern's `strength` word/, "severity (WIRE's, decided from its data) and WIRE's evidence strength are separate, each stated");
     assert.match(present, /That nothing is saved is said once: the saveOffer line says it/);
         assert.match(present, /never paraphrase it or add why it happened/);
         assert.match(present, /never require or claim that a retry succeeds/);
@@ -1696,6 +1699,7 @@ test("a refusal WIRE kept a code for names that code, and says its text wasn't s
         const [refused] = (await wire.evidence.evalPatterns({ days: 7, kind: "access" })).patterns;
         assert.equal(refused.recordedAs, "code accessDenied");
         assert.equal(refused.recorded, "code accessDenied; the error text wasn't saved");
+        assert.equal(refused.severity, "low", "an access refusal is user-side, so low in every answer");
     } finally {
         await wire.close();
     }
@@ -1778,10 +1782,11 @@ test("suggested eval cases save only after the user agrees, take WIRE's facts fr
         // A paraphrase offered as the recorded error never replaces WIRE's words; it's kept as derived.
         const upstream = (await wire.evidence.evalPatterns({ days: 7, tool: "workiq-ask", kind: "timeout" })).patterns.find(item => item.recordedAs === "HTTP 503 in the message");
         const paraphrase = "The call failed with HTTP 503 Service Unavailable; the recorded reset reason was connection timeout";
-        const reworded = await wire.evidence.saveEvalCases({ userAgreed: true, cases: document({ id: "C2", failureClass: "failed-call",
+        const reworded = await wire.evidence.saveEvalCases({ userAgreed: true, cases: document({ id: "C2", failureClass: "failed-call", severity: "low",
             observedFailure: { mode: "The service answered HTTP 503.", recorded: [paraphrase] }, evidence: { patternIds: [upstream.id] } }) });
         const kept = JSON.parse(/```json\n([\s\S]*)\n```/.exec(readFileSync(reworded.file, "utf8"))[1]).cases[0].observedFailure;
         assert.deepEqual(kept.recorded, [wire.UPSTREAM], "the recorded error word for word, as WIRE holds it");
+        assert.equal(JSON.parse(/```json\n([\s\S]*)\n```/.exec(readFileSync(reworded.file, "utf8"))[1]).cases[0].severity, "high", "a saved case carries WIRE's severity for its pattern, not the agent's");
         assert.match(path.basename(reworded.file), /-040000-2\.md$/, "a second save in the same second never overwrites the first");
         assert.deepEqual(kept.derived.notRecorded, [paraphrase]);
         assert.equal(kept.derived.summary, "The service answered HTTP 503.");

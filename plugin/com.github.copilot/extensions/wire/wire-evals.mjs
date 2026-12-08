@@ -195,6 +195,7 @@ export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, durati
             mcpErrors: [...new Set(group.map(item => item.mcpError).filter(Boolean))],
             recorded: reasons,
             afterward: afterwardText(own),
+            recovered: (({ interactions, of }) => ({ interactions, of }))(afterward(own).sameCallCompletedLater),
             evidence: own.slice(0, 5).map(call => ({ interactionId: call.interactionId, toolCallId: call.toolCallId, started: call.started,
                 ...(request(call) && { request: request(call) }),
                 wireView: views.request(byId.get(call.interactionId)?.interactionBookmark) })),
@@ -220,6 +221,16 @@ function strength(pattern) {
     return { strength: "weak", why: `one call, ${pattern.when}` };
 }
 const STRENGTH_ORDER = { strong: 0, moderate: 1, weak: 2 };
+// A case's severity, the impact on the user's task, decided from WIRE's data in one order so every answer rates the same
+// failure the same way: a user-side refusal is low; otherwise a pattern none of whose interactions had the same tool and
+// operation complete later is high, however few calls; otherwise (some recovered) medium. How often it happened is `strength`.
+const USER_SIDE = new Set(["access", "sign-in"]);
+function severity(pattern) {
+    const { interactions = 0, of = 0 } = pattern.recovered ?? {};
+    if (USER_SIDE.has(pattern.kind)) return { severity: "low", severityWhy: `${pattern.kindLabel}: the cause is on the user's side (an item or sign-in the account can't use)` };
+    if (!interactions) return { severity: "high", severityWhy: `no later call to the same tool and operation completed${of > 1 ? ` in any of its ${of} interactions` : ""}` };
+    return { severity: "medium", severityWhy: `a later call to the same tool and operation completed${of > 1 ? ` in ${interactions} of ${of} interactions` : ""}` };
+}
 // In a pattern's details: when WIRE's family for a failure says more than what was recorded (a "timed out" family for an HTTP status), the case
 // follows the recorded error: no time-limit criteria for a failure recorded as an HTTP status.
 function criteriaNote(pattern) {
@@ -245,13 +256,13 @@ function row(pattern, origin) {
         ...(pattern.recorded.length && { recorded: pattern.recorded[0].recorded }),
         ...(pattern.recorded.length > 1 && { otherRecorded: pattern.recorded.length - 1 }),
         ...(origin && view && { link: `${origin}${view}` }),
-        ...strength(pattern),
+        ...strength(pattern), ...severity(pattern),
     };
 }
 // Everything WIRE knows about a pattern, for the few the agent asks about.
 function detail(pattern, origin) {
-    const { interactionIds, lastAt, kindLabel: _label, services: _services, ...rest } = pattern;
-    return { ...rest, ...strength(pattern), ...(criteriaNote(pattern) && { criteria: criteriaNote(pattern) }), recorded: pattern.recorded.slice(0, 5),
+    const { interactionIds, lastAt, kindLabel: _label, services: _services, recovered: _recovered, ...rest } = pattern;
+    return { ...rest, ...strength(pattern), ...severity(pattern), ...(criteriaNote(pattern) && { criteria: criteriaNote(pattern) }), recorded: pattern.recorded.slice(0, 5),
         evidence: pattern.evidence.map(entry => ({ ...entry, ...(origin && entry.wireView && { link: `${origin}${entry.wireView}` }) })) };
 }
 
@@ -472,6 +483,8 @@ export function fillEvidence(document, analysis, { scenarios, hidden }) {
         const { mode, summary, recorded: _supplied, derived: _derived, ...rest } = item.observedFailure;
         return {
             ...item,
+            // Severity is WIRE's for the case's patterns (the highest of them), never the agent's own rating.
+            ...(found.length && { severity: SEVERITIES.find(level => found.some(pattern => severity(pattern).severity === level)) }),
             observedFailure: { ...rest, recorded: fromWire,
                 derived: { summary: summary ?? mode, ...(reworded.length && { notRecorded: reworded }),
                     note: "Written by the agent from WIRE's evidence; only recorded holds WIRE's own words." } },
