@@ -117,14 +117,13 @@ function kit(assets, id) {
     };
 }
 
-function cover(f, k, timeZoneLabel) {
+function cover(f, k) {
     const lh = 96, lw = lh * 402 / 82, b = [];
     b.push(k.logo((W - lw) / 2, 236, lh, "cover"));
     b.push(k.t(W / 2, 438, "My Work IQ findings", "title0", { anchor: "middle" }));
     b.push(`<rect x="${W / 2 - 28}" y="476" width="56" height="2" rx="1" fill="${BRAND.high}"/>`);
-    b.push(k.t(W / 2, 540, esc(`${rangeLabel(f.period.from, f.period.to)} · ${timeZoneLabel}`), "lede", { anchor: "middle", color: c.muted }));
-    if (f.totals) b.push(k.t(W / 2, 582, esc(`${f.totals.calls.toLocaleString("en-US")} Work IQ tool calls${f.interactions ? ` in ${f.interactions.toLocaleString("en-US")} interactions` : ""}`), "lede", { anchor: "middle", color: c.muted }));
-    b.push(k.caps(W / 2, 804, `Recorded by WIRE on this computer · No prompt text${f.visibleOnly ? " · Visible activity only" : ""}`, { anchor: "middle" }));
+    b.push(k.t(W / 2, 548, esc(rangeLabel(f.period.from, f.period.to)), "lede", { anchor: "middle", color: c.muted }));
+    if (f.visibleOnly) b.push(k.caps(W / 2, 804, "Visible activity only", { anchor: "middle" }));
     return k.svg("My Work IQ findings", b);
 }
 
@@ -135,7 +134,7 @@ function glance(f, k) {
         : change <= -1 ? "Work IQ calls succeeded less often than before"
         : change >= 1 ? "Work IQ calls succeeded more often than before" : "Work IQ calls succeeded about as often as before";
     b.push(k.t(L, 190, esc(hero), "hero", { max: R }));
-    b.push(k.t(L, 242, esc(`${f.totals.calls.toLocaleString("en-US")} Work IQ tool calls${f.interactions ? ` in ${f.interactions.toLocaleString("en-US")} interactions` : ""}, ${rangeLabel(f.period.from, f.period.to)}.`), "lede", { color: c.muted, max: R }));
+    b.push(k.t(L, 242, esc(`${f.totals.calls.toLocaleString("en-US")} Work IQ tool calls${f.interactions ? ` in ${f.interactions.toLocaleString("en-US")} interactions` : ""}.`), "lede", { color: c.muted, max: R }));
     const cards = [{ glyph: "circle-check", label: "Succeeded", stat: `${f.totals.successPercent}%`,
         lines: [`(${f.totals.succeeded} of ${f.totals.calls} Work IQ tool calls)`],
         note: f.baseline && change != null ? `${change === 0 ? "The same as" : `${Math.abs(change)} points ${change < 0 ? "lower" : "higher"} than`} ${rangeLabel(f.baseline.from, f.baseline.to).replace(/, \d{4}$/, "")} (${f.baseline.successPercent}%)` : null }];
@@ -154,10 +153,7 @@ function glance(f, k) {
         for (const text of card.lines) for (const part of wrap(text, w - 2 * p, 22)) { b.push(k.t(x + p, line, esc(part), "name", { max: x + w - 20 })); line += 30; }
         if (card.note) { line += 14; for (const part of wrap(card.note, w - 2 * p, 18)) { b.push(k.t(x + p, line, esc(part), "small", { color: c.muted, max: x + w - 20 })); line += 26; } }
     });
-    const notes = [f.unreadChats, "A completed call isn't necessarily a correct answer: WIRE records what happened, not whether the answer was right."].filter(Boolean);
-    notes.forEach((note, index) => {
-        b.push(k.icon("info", L, 738 + index * 40, 20, c.muted), k.t(L + 32, 755 + index * 40, esc(note), "detail", { color: c.muted, max: R }));
-    });
+    if (f.unreadChats) b.push(k.icon("info", L, 746, 20, c.muted), k.t(L + 32, 763, esc(f.unreadChats), "detail", { color: c.muted, max: R }));
     return k.svg(`At a glance: ${hero}`, b);
 }
 
@@ -168,8 +164,7 @@ function good(f, k) {
     const b = [k.header("The good")];
     const hero = held.length === 1 ? `${held[0].label} held up` : `${plural(held.length, "service")} held up`;
     b.push(k.t(L, 190, esc(hero), "hero", { max: R }));
-    b.push(k.t(L, 242, esc(`Services with ${RULES.goodCalls} or more calls that succeeded at least ${RULES.goodPercent}% of the time.`), "lede", { color: c.muted, max: R }));
-    const top = 286, rh = 82, h = 76 + held.length * rh;
+    const top = 250, rh = 82, h = 76 + held.length * rh;
     b.push(k.panel(L, top, R - L, h));
     b.push(k.caps(L + 400, top + 44, "Succeeded and failed calls"), k.caps(R - 330, top + 44, "Succeeded", { anchor: "end" }), k.caps(R - 40, top + 44, "Typical call", { anchor: "end" }));
     held.forEach((s, i) => {
@@ -180,10 +175,6 @@ function good(f, k) {
         b.push(k.t(R - 330, y + 46, `<tspan class="strong">${s.successPercent}%</tspan> <tspan fill="${c.muted}">(${s.succeeded} of ${s.calls})</tspan>`, "name", { anchor: "end" }));
         b.push(k.t(R - 40, y + 46, esc(s.typical ?? "—"), "name", { anchor: "end" }));
     });
-    const legendY = top + h + 44;
-    b.push(`<rect x="${L}" y="${legendY - 12}" width="14" height="14" rx="7" fill="${c.success}"/>`, k.t(L + 24, legendY, "Succeeded", "detail", { color: c.muted }));
-    b.push(`<rect x="${L + 150}" y="${legendY - 12}" width="14" height="14" rx="7" fill="${c.failure}"/>`, k.t(L + 174, legendY, "Failed", "detail", { color: c.muted }));
-    b.push(k.t(L + 270, legendY, "Typical call: the median time a call took.", "detail", { color: c.muted }));
     return k.svg(`The good: ${hero}`, b);
 }
 
@@ -191,9 +182,9 @@ function bad(f, k) {
     if (!f.kinds.length || !f.totals?.failed) return null;
     const b = [k.header("The bad")];
     const pct = f.failedPhrase.split(" ")[0];
-    const hero = f.kinds.length === 1 ? `${pct} of calls failed, all one way` : `${pct} of calls failed, in ${f.kinds.length} different ways`;
+    const count = f.failedPhrase.slice(f.failedPhrase.indexOf("("), f.failedPhrase.indexOf(" Work IQ"));
+    const hero = f.kinds.length === 1 ? `${pct} ${count}) of calls failed, all one way` : `${pct} ${count}) of calls failed in ${f.kinds.length} ways`;
     b.push(k.t(L, 190, esc(hero), "hero", { max: R }));
-    b.push(k.t(L, 242, esc(`${f.failedPhrase} failed. One row per kind of failure, with the errors WIRE recorded.`), "lede", { color: c.muted, max: R }));
     const shown = f.kinds.length > 6 ? f.kinds.slice(0, 5) : f.kinds;
     // Every error of each kind is named by what WIRE recorded: a kind with one error keeps its whole text, several are listed by code.
     const width = R - L - 110;
@@ -204,10 +195,10 @@ function bad(f, k) {
         return wrap(text, width, 17, 0.5);
     };
     const rows = shown.map(kind => ({ kind, lines: detail(kind) }));
-    const gap = 8, room = 846 - 276 - gap * (rows.length - 1);
+    const gap = 8, room = 846 - 240 - gap * (rows.length - 1);
     let most = 3;
     while (most > 1 && rows.reduce((sum, row) => sum + 54 + Math.min(row.lines.length, most) * 23, 0) > room) most--;
-    let y = 276;
+    let y = 240;
     for (const { kind, lines } of rows) {
         const kept = lines.length > most ? [...lines.slice(0, most - 1), clip(lines.slice(most - 1).join(" "), width, 17)] : lines;
         const h = 54 + kept.length * 23;
@@ -323,10 +314,8 @@ function ugly(f, k) {
     const b = [k.header("The ugly")];
     const hero = weak.length ? `${listOf(weak.map(s => s.label))} ${weak.length === 1 ? "was" : "were"} the weakest` : "Problems that didn't recover";
     b.push(k.t(L, 190, esc(hero), "hero", { max: R }));
-    b.push(k.t(L, 242, esc(weak.length ? `Services with ${RULES.weakCalls} or more calls that succeeded less than ${RULES.weakPercent}% of the time, and the problems behind them.`
-        : "No later call to the same tool and operation completed after these."), "lede", { color: c.muted, max: R }));
     const kindLabel = kind => f.kindLabels?.[kind] ?? f.kinds.find(item => item.kind === kind)?.label ?? "Other recorded error";
-    const top = 286, gap = 28, hc = stuck.length ? 418 : 500;
+    const top = 250, gap = 28, hc = stuck.length ? 440 : 520;
     if (weak.length) {
         const w = (R - L - gap * (weak.length - 1)) / weak.length, p = 34;
         weak.forEach((s, i) => {
@@ -353,7 +342,7 @@ function ugly(f, k) {
         const y = weak.length ? top + hc + 26 : top;
         const names = wrap(stuck.map(item => `${opLabel(item)}: ${reasonOf(item, 50)} (${item.when})`).join(" · "), R - L - 100, 17, 0.47);
         b.push(k.panel(L, y, R - L, 68 + names.length * 24, BRAND.high), k.icon("rotate-ccw", L + 28, y + 30, 24, c.failure));
-        b.push(k.t(L + 70, y + 41, `<tspan class="strong">${esc(`No later call completed after ${plural(stuck.length, "problem")}`)}</tspan>${weak.length && stuck.some(item => weak.some(s => s.label === item.service)) ? `<tspan dx="12" fill="${c.muted}">marked in orange above</tspan>` : ""}`, "name", { max: R - 24 }));
+        b.push(k.t(L + 70, y + 41, `<tspan class="strong">${esc(`No later call completed after ${plural(stuck.length, "problem")}`)}</tspan>`, "name", { max: R - 24 }));
         names.forEach((line, j) => b.push(k.t(L + 70, y + 70 + j * 24, esc(line), "small", { color: c.muted, max: R - 24 })));
     }    return k.svg(`The ugly: ${hero}`, b);
 }
@@ -392,9 +381,9 @@ document.querySelector("#prev").onclick=()=>go(at-1);document.querySelector("#ne
 addEventListener("keydown",e=>{if(["ArrowRight","PageDown"," "].includes(e.key)){e.preventDefault();go(at+1)}if(["ArrowLeft","PageUp"].includes(e.key)){e.preventDefault();go(at-1)}if(e.key==="Home")go(0);if(e.key==="End")go(frames.length-1)});
 `;
 
-export function renderDeck(findings, assets, { timeZoneLabel = findings.period.timeZone } = {}) {
+export function renderDeck(findings, assets) {
     if (!findings.totals) throw new Error("WIRE recorded no Work IQ tool calls in this period, so there's nothing for a deck to show.");
-    const slides = [cover(findings, kit(assets, "s0"), timeZoneLabel), glance(findings, kit(assets, "s1")), good(findings, kit(assets, "s2")),
+    const slides = [cover(findings, kit(assets, "s0")), glance(findings, kit(assets, "s1")), good(findings, kit(assets, "s2")),
         bad(findings, kit(assets, "s3")), when(findings, kit(assets, "s4")), ugly(findings, kit(assets, "s5"))].filter(Boolean);
     const title = `My Work IQ findings, ${rangeLabel(findings.period.from, findings.period.to)}`;
     const html = `<!DOCTYPE html>

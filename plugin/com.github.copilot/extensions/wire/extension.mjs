@@ -9,7 +9,7 @@ import { createWireFetch } from "./wire-transport.mjs";
 import { createLauncher, portListening } from "./wire-launcher.mjs";
 import { createAgentHandoff } from "./wire-handoff.mjs";
 import { createHiddenCards } from "./wire-hidden.mjs";
-import { toolResult, timeZoneName } from "./wire-guidance.mjs";
+import { toolResult } from "./wire-guidance.mjs";
 import { createCompletionGuard, followAgent, questionFrom } from "./wire-completion.mjs";
 import { readReference } from "./wire-reference.mjs";
 import { setupWindows, setupWsl } from "./wire-setup.mjs";
@@ -93,7 +93,7 @@ const handlers = {
     wire_reference: input => readReference(input),
     wire_eval_patterns: input => evidence.evalPatterns(input),
     wire_save_eval_cases: input => evidence.saveEvalCases(input),
-    wire_save_findings_deck: input => saveFindingsDeck(evidence, input, { timeZoneName }),
+    wire_save_findings_deck: input => saveFindingsDeck(evidence, input),
 };
 
 function tool(definition) {

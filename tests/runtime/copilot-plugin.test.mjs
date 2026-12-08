@@ -2116,15 +2116,16 @@ test("a findings deck is one HTML file of WIRE's own counts, with no prompt text
     const wire = await evalWire();
     const directory = await mkdtemp(path.join(os.tmpdir(), "wire-deck-"));
     try {
-        const result = await saveFindingsDeck(wire.evidence, { days: 30 }, { directory: () => directory, now: () => new Date("2026-12-03T12:00:00Z"), timeZoneName: () => "UTC" });
+        const result = await saveFindingsDeck(wire.evidence, { days: 30 }, { directory: () => directory, now: () => new Date("2026-12-03T12:00:00Z") });
         assert.equal(result.saved, true);
         assert.equal(path.dirname(result.file), directory);
         const html = readFileSync(result.file, "utf8");
         assert.match(html, /My Work IQ findings/);
-        assert.ok(result.slideTitles.includes("The bad: 50% of calls failed, all one way"), "4 of 8 calls failed, all timed out; a call with no result or an empty one isn't a failure");
+        assert.ok(result.slideTitles.includes("The bad: 50% (4 of 8) of calls failed, all one way"), "4 of 8 calls failed, all timed out; a call with no result or an empty one isn't a failure");
         for (const words of [wire.PROMPT, "try again", "hidden request words", "chat-1"]) assert.ok(!html.includes(words), `no prompt text or chat: ${words}`);
-        assert.ok(result.answerBlock.includes(result.file) && result.answerBlock.includes("Nothing was saved in WIRE"));
-        assert.deepEqual(result.mustContain, [result.file, "Nothing was saved in WIRE"]);
+        assert.ok(result.answerBlock.startsWith(`Saved your Work IQ findings deck for Nov 4 to Dec 3, 2026 to ${result.file}.`));
+        assert.deepEqual(result.mustContain, [result.file]);
+        for (const filler of ["Recorded by WIRE", "No prompt text", "isn't necessarily a correct answer", "Typical call: the median"]) assert.ok(!html.includes(filler), `no filler: ${filler}`);
         await assert.rejects(saveFindingsDeck(createWireEvidence({ findWire: async () => null }), {}, { directory: () => directory }), { code: "wire_unavailable" });
     } finally {
         await wire.close();
