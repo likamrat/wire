@@ -387,7 +387,9 @@ test("every repository guide opens with its own contents list folded into the ou
     const browser = await chromium.launch(); t.after(() => browser.close());
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
     const errors = []; page.on("pageerror", error => errors.push(error.message));
+    const index = guideLoaded(page, "");
     await page.goto(new URL("/documentation", app.runtime.url).href);
+    await index;
     await expect(page.locator("a[href^='/documentation?guide=']").first()).toBeAttached();
     const guides = await page.evaluate(() => [...new Set([...document.querySelectorAll("a[href^='/documentation?guide=']")]
         .map(a => new URL(a.href).searchParams.get("guide")))]);
