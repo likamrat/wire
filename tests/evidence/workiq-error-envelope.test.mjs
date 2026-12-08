@@ -76,7 +76,9 @@ test("opaque error diagnostics require a unique earlier mapped start and retain 
     const qualified = managedErrorServers([sensitive], [start], bound);
     assert.equal(qualified.get(sensitive), server);
     const compact = retainEvent(sensitive, {}, { managedErrorServers: qualified });
-    assert.deepEqual(compact.data.result.structuredContent.results, []);
+    // The withheld error keeps only each entry's status and code; its text, request IDs and data stay out.
+    assert.deepEqual(compact.data.result.structuredContent.results.map(result => [result.statusCode, result.error]), [[500, { code: "InternalServerError" }]]);
+    assert.doesNotMatch(JSON.stringify(compact), /restricted item|PRIVATE_/);
     assert.equal(compact.data.wireFailureEvidence.diagnostic.status, "sensitive-excluded");
 });
 
@@ -349,7 +351,6 @@ test("error envelopes require bounded, qualified Work IQ JSON and never mine pro
         `Example: ${supported}`, supported + " trailing prose",
         supported.replace("'workiq'", "'another-service'"),
         `MCP server 'workiq': ${JSON.stringify({ results: "HTTP/1.1 500" })}`,
-        envelope([{ ...failedResult(), data: "Bearer " + "a".repeat(40) }]),
         `MCP server 'workiq': ${JSON.stringify({ results: [failedResult()], sessionId: "PRIVATE_SESSION", note: {} })}`,
     ]) {
         const retained = events(message).map(event => retainEvent(event, { credentialExclusions: 0 }));
@@ -359,6 +360,10 @@ test("error envelopes require bounded, qualified Work IQ JSON and never mine pro
         assert.equal(call.failureEvidence.code, "failure");
         assert.doesNotMatch(JSON.stringify(retained), /PRIVATE_|Bearer/);
     }
+    // A credential in a returned page withholds the error; each entry's status and code are still kept, nothing else.
+    const screened = extract(events(envelope([{ ...failedResult(), data: "Bearer " + "a".repeat(40) }])).map(event => retainEvent(event, { credentialExclusions: 0 })))[0].toolCalls[0];
+    assert.deepEqual(screened.apiResults.map(result => [result.statusCode, result.errorCode]), [[500, "InternalServerError"]]);
+    assert.doesNotMatch(JSON.stringify(screened), /PRIVATE_|Bearer|processing response/);
     const successful = events(supported);
     successful[2].data.success = true;
     const success = extract(successful.map(event => retainEvent(event, { credentialExclusions: 0 })))[0].toolCalls[0];

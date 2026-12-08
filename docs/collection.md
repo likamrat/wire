@@ -141,6 +141,12 @@ name. WIRE reads supported diagnostics and returned entries only when:
 A connector name alone doesn't qualify an error. Response bodies and inner
 identifiers stay excluded.
 
+When the privacy screen withholds a Work IQ error (for example, a returned page
+in it carries a sensitivity marking or a credential), WIRE still keeps each
+returned entry's HTTP status and an error code that reads as a code, so the
+call is named by that code. The error's text, data and request IDs stay
+withheld.
+
 ### GitHub Copilot CLI sources
 
 The GitHub Copilot CLI on Windows and in WSL writes the same chat history
