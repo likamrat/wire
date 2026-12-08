@@ -44,10 +44,12 @@ Grade the outcome, not the exact path: an agent may reach a good answer another 
 
 ## Severity
 
-- **high:** the task couldn't be completed and the pattern recurs across interactions or chats, or no later call recovered.
-- **medium:** recurs but a later call or a narrower request completed, or it blocks only part of the task.
-- **low:** a single occurrence, or a clear user-side cause (for example a link the user can't open).
+Severity is the impact on the user's task only, decided in this order; how often the failure happened never changes it:
 
-Severity is the impact, by the rules above; how much evidence there is is WIRE's `strength` for the pattern, a separate thing. Give that strength word (strong, moderate or weak) with its `why` as given, next to the severity, never a word of your own for it.
+1. **low:** the failure has a clear user-side cause (for example a link the user can't open).
+2. **high:** otherwise, when the task couldn't be completed and no later call recovered it, however few calls or interactions that was.
+3. **medium:** otherwise: a later call or a narrower request completed the task, or the failure blocked only part of it.
+
+How often it happened is WIRE's `strength` for the pattern, a separate thing. Give that strength word (strong, moderate or weak) with its `why` as given, next to the severity, never a word of your own for it.
 
 Say what the severity rests on in the case's `scenario` or `observedFailure.mode`.
