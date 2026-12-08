@@ -596,6 +596,7 @@ test("WIRE's tool results put the chart in the reply, name a donut's Other slice
         groups: [group("workiq-retrieve", 13), group("workiq-fetch", 4), group("workiq-search_paths", 2), group("workiq-fetch_blob", 1)], otherGroup: null });
     assert.match(query.chart, /^Required: paste chartBlock into your reply exactly as written, before you end the turn.*completion summary, a status line or the WIRE panel never replaces it.*mentioned only when it's in your reply/,
         "a ready block is the default; a completion summary is never where the chart goes");
+    assert.match(query.chart, /describe only the chart drawn.*never tell the user which chart rules you followed or what you avoided/, "the chart is described as drawn, never as a checklist");
     const spec = result => JSON.parse(result.chartBlock.replace(/^```chart\n|\n```$/g, ""));
     assert.match(spec(query).chart_spec.title, /^workiq-retrieve led: 65% \(13 of 20\)/, "chart titles are percentage first"); 
     const timed = guide("wire_query", {}, { period: { from: "2026-12-01", to: "2026-12-06", timeZone: "UTC" }, groupBy: "tool", totals: { calls: 20 },
@@ -788,6 +789,8 @@ test("a focused WIRE answer keeps its own response turn even when a reference fi
         assert.equal(after("wire_reference", { text: "Reference" }), undefined);
     }
     assert.deepEqual(after("wire_compare", { reply: "Write the answer." }), { additionalContext: POST_FIRST });
+    assert.match(POST_FIRST, /the main finding, as one WIRE figure states it \(never one group's tool with another's reason; "most" only past half\)/,
+        "the closing sentence keeps one figure's own group, never a tool from one group with a reason from another");
 });
 
 test("the completion check never refuses: a one-line or chartless reply's summary carries the whole answer, and a skipped chart's finding as text", async () => {

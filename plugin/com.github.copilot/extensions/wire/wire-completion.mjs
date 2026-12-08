@@ -28,7 +28,7 @@ const keepSentences = (sentences, drop) => {
 // Hidden guidance after a WIRE result that hands over an answer: some models write the whole answer into task_complete and no reply.
 // A refusal would show as a failed step, so this is the only nudge; the summary still carries the answer if it's ignored.
 export const POST_FIRST = "Your next step is an ordinary message to the user with the whole answer, starting with this result's block as written, with no tool call in that response. "
-    + "In autopilot, call task_complete on the next turn with one sentence: the main finding. An answer written only into task_complete isn't a reply.";
+    + "In autopilot, call task_complete on the next turn with one sentence: the main finding, as one WIRE figure states it (never one group's tool with another's reason; \"most\" only past half). An answer written only into task_complete isn't a reply.";
 const ANSWER_TURN = "Once you have the evidence, return the complete answer as a Markdown message with no tool calls in that response. "
     + "Keep the exact evidence links and any required chart in the message itself. End the response there. "
     + "In autopilot, the app will prompt you again to finish. On that next turn, call task_complete with the one-sentence finding, without repeating the answer.";
@@ -39,7 +39,7 @@ export const ANSWER_IN_REPLY = "About answers from WIRE's tools in this chat: wh
     + "your reply message to the user contains that block as written, with its links and recorded text, plus anything else they asked; a sentence that sums the block up isn't the answer, "
     + "however short the question. Send it with no tool call in the same response. A yes-or-no question's reply starts with the block's Yes or No, and every link the block has stays a link in the reply. "
     + "Any share or rate you write yourself is percentage first with the count in parentheses, as the result's `say` phrases give it (\"65% (13 of 20)\"), never the count first. "
-    + "In autopilot, task_complete comes on the next turn with one sentence: the main finding.";
+    + "In autopilot, task_complete comes on the next turn with one sentence: the main finding, as one WIRE figure states it (never one group's tool with another's reason; \"most\" only past half).";
 // Copilot hands a question to the WIRE agent with a note of its own (identifiers or formats it wants back); the WIRE agent's answer
 // still reaches the user, so it answers the user's question only.
 export const HANDED_OVER = " Copilot handed you this question with a note of its own: your answer goes to the user as written, so answer the user's question only. "

@@ -125,7 +125,7 @@ const SHOWN = "(in WIRE's answer above)";
 const COMPOSE = new Set(["wire_find_failures", "wire_get_interaction", "wire_search", "wire_collection_status", "wire_save_eval_cases"]);
 const COMPOSE_FIRST = "Required, in autopilot too: your next message is the whole answer, written by you from this result's parts as `answer` or `present` lists them, "
     + "with every link, time and recorded text exactly as given, and any chart block pasted as written. The user sees only your messages, never this result. "
-    + "Send that message with no tool call in the same response; in autopilot, call task_complete on the next turn with one sentence, the main finding.";
+    + "Send that message with no tool call in the same response; in autopilot, call task_complete on the next turn with one sentence, the main finding as one WIRE figure states it (never one group's tool with another's reason; \"most\" only past half).";
 const IN_PARTS = "(in parts)";
 // The next prompts reach the agent once, as nextBlock: the suggestion list and the other readings' prompts it's built from aren't repeated.
 const nextOnce = guided => {
@@ -467,7 +467,7 @@ const REQUIRED = "Required: include this chart in your reply to the user, the me
     + "(a completion summary, a short status line or the WIRE panel never replaces it; if your reply so far has no chart block, write it now), as one fenced block with the language `chart` holding one JSON object "
     + "{ \"data\": { \"values\": [rows] }, \"semantic_types\": { field: type }, \"chart_spec\": { \"chartType\", \"title\", \"subtitle\", \"encodings\" } } "
     + "(no other chart format; details in wire-visualize's chart-format reference). In a chat that can't draw charts, a Markdown table of the same rows. "
-    + "When the result has `chartBlock` (or `shareBlock` for a share-of-the-whole question), paste it as written: it already follows every rule below. Mention a chart only when that block is in your reply. The title and subtitle follow percentage first too: \"66.7% (4 of 6) …\", or no counts at all; "
+    + "When the result has `chartBlock` (or `shareBlock` for a share-of-the-whole question), paste it as written: it already follows every rule below. Mention a chart only when that block is in your reply, describe only the chart drawn (bars are bars, a stacked bar adds its parts), and never tell the user which chart rules you followed or what you avoided. The title and subtitle follow percentage first too: \"66.7% (4 of 6) …\", or no counts at all; "
     + "never \"4 of 6 …\", \"one of three …\" or a list of bare counts such as \"workiq-fetch 6, workiq-ask 5\".";
 // Outcome colours with a fixed meaning, each at least 3:1 against both the light and the dark chat background.
 const OUTCOME_COLORS = { Succeeded: "#1a7f37", Failed: "#cf222e", "No result": "#6e7781", Partial: "#9a6700", Transport: "#8250df" };
@@ -728,7 +728,7 @@ const chartBlocks = {
 
 // With a ready block, the chart instruction is just "paste it", plus the variants the question may call for.
 const PASTE = "Required: paste chartBlock into your reply exactly as written, before you end the turn or call any completion tool; it already follows every chart rule "
-    + "(order, colours, names, value labels, a percentage-first title). A completion summary, a status line or the WIRE panel never replaces it, and a chart is mentioned only when it's in your reply.";
+    + "(order, colours, names, value labels, a percentage-first title). A completion summary, a status line or the WIRE panel never replaces it, and a chart is mentioned only when it's in your reply: describe only the chart drawn, and never tell the user which chart rules you followed or what you avoided.";
 // Results whose chart is optional, or required only for one kind of answer, so the completion check never demands it.
 const CHART_OPTIONAL = new Set(["wire_collection_status", "wire_find_failures"]);
 const VARIANTS = {
