@@ -183,46 +183,59 @@ function good(f, k) {
     return k.svg(`The good: ${hero}`, b);
 }
 
+// One error as two lines: what WIRE recorded (its code, status or message) and, quieter, where it happened and how often.
+// Returns the height it used.
+// One finding as two lines: what WIRE recorded (its code, status or message) with a value at the right (a count or dates),
+// then, quieter, where it happened. The same entry is used on every slide. Returns the height it used.
+function errorEntry(k, x, y, w, { title, right, sub }, { color = c.ink, muted = c.muted, titleLines = 1, subLines = 1 } = {}) {
+    const room = w - String(right ?? "").length * 9 - 16;
+    const lines = wrap(title, room, 18, 0.5);
+    const kept = lines.length > titleLines ? [...lines.slice(0, titleLines - 1), clip(lines.slice(titleLines - 1).join(" "), room, 18)] : lines;
+    kept.forEach((line, n) => k.out.push(k.t(x, y + n * 23, esc(line), "small strong", { color, max: x + room })));
+    if (right) k.out.push(k.t(x + w, y, esc(right), "small", { anchor: "end", color: muted }));
+    const subs = sub ? wrap(sub, w, 15.5, 0.5) : [];
+    const where = subs.length > subLines ? [...subs.slice(0, subLines - 1), clip(subs.slice(subLines - 1).join(" "), w, 15.5, 0.5)] : subs;
+    where.forEach((line, n) => k.out.push(k.t(x, y + kept.length * 23 + n * 20, esc(line), "tiny", { color: muted, max: x + w })));
+    return kept.length * 23 + where.length * 20;
+}
+const ENTRY = 51;
 function bad(f, k) {
     if (!f.kinds.length || !f.totals?.failed) return null;
-    const b = [k.header("The bad")];
+    const b = k.out = [k.header("The bad")];
     const pct = f.failedPhrase.split(" ")[0];
     const count = f.failedPhrase.slice(f.failedPhrase.indexOf("("), f.failedPhrase.indexOf(" Work IQ"));
     const hero = f.kinds.length === 1 ? `${pct} ${count}) of calls failed, all one way` : `${pct} ${count}) of calls failed in ${f.kinds.length} ways`;
     b.push(k.t(L, 190, esc(hero), "hero", { max: R }));
-    const shown = f.kinds.length > 6 ? f.kinds.slice(0, 5) : f.kinds;
-    // Every error of each kind is named by what WIRE recorded: a kind with one error keeps its whole text, several are listed by code.
-    const width = R - L - 110;
-    const detail = kind => {
-        const errors = errorsOf(f.failureGroups.filter(group => group.kind === kind.kind));
-        if (!errors.length) return [];
-        const text = errors.length === 1 ? `${errors[0].places.join(", ")}: ${errors[0].recorded}` : errors.map(named).join(" · ");
-        return wrap(text, width, 17, 0.5);
-    };
-    const rows = shown.map(kind => ({ kind, lines: detail(kind) }));
-    const gap = 6, room = 852 - 228 - gap * (rows.length - 1);
-    // Every row is the same height: the tallest row's, as far as the slide's space allows; each row's text is centred in it.
-    const most = Math.max(1, Math.min(3, Math.max(...rows.map(row => row.lines.length), 1), Math.floor((room / rows.length - 44) / 23)));
-    const h = 44 + most * 23;
-    let y = 228;
-    for (const { kind, lines } of rows) {
-        const kept = lines.length > most ? [...lines.slice(0, most - 1), clip(lines.slice(most - 1).join(" "), width, 17)] : lines;
-        // The text block (title cap height to the last line's descent) sits on the row's midline, as the icon does.
-        const base = y + h / 2 - (45.4 + (kept.length - 1) * 23) / 2 + 15.4;
-        b.push(k.panel(L, y, R - L, h), k.centred(KIND_ICONS[kind.kind] ?? "circle-alert", L + 28, y, h));
-        b.push(k.t(after(L + 28), base, `<tspan class="strong">${esc(kind.label)}</tspan><tspan dx="14" fill="${c.muted}">${esc(kind.tools.map(item => `${item.tool} ${item.calls}`).join(" · "))}</tspan>`, "name", { max: R - 190 }));
-        b.push(k.t(R - 28, base, esc(plural(kind.calls, "call")), "name", { anchor: "end" }));
-        kept.forEach((line, n) => b.push(k.t(after(L + 28), base + 26 + n * 23, esc(line), "small", { color: c.muted, max: R - 28 })));
-        y += h + gap;
-    }    if (shown.length < f.kinds.length) {
-        const rest = f.kinds.slice(5), y = top + 5 * (h + gap);
-        b.push(k.panel(L, y, R - L, h), k.centred("circle-alert", L + 28, y, h));
-        b.push(k.t(after(L + 28), y + h / 2 + 8, `<tspan class="strong">${plural(rest.length, "more kind")}</tspan><tspan dx="14" fill="${c.muted}">${esc(rest.map(item => item.label).join(" · "))}</tspan>`, "name", { max: R - 190 }));
-        b.push(k.t(R - 28, y + 41, esc(plural(rest.reduce((sum, item) => sum + item.calls, 0), "call")), "name", { anchor: "end" }));
-    }
+    // One equal card per kind of failure, in a grid of up to three columns; a seventh kind and beyond share the last card.
+    const kinds = f.kinds.length > 6 ? [...f.kinds.slice(0, 5), { label: plural(f.kinds.length - 5, "more kind"), kind: "unknown",
+        calls: f.kinds.slice(5).reduce((sum, item) => sum + item.calls, 0), members: f.kinds.slice(5).map(item => item.kind) }] : f.kinds;
+    const cols = Math.min(3, kinds.length), rows = Math.ceil(kinds.length / cols), gap = 24, top = 236, bottom = 852;
+    const w = (R - L - gap * (cols - 1)) / cols, h = (bottom - top - gap * (rows - 1)) / rows, p = 30;
+    kinds.forEach((kind, i) => {
+        const x = L + (i % cols) * (w + gap), y = top + Math.floor(i / cols) * (h + gap);
+        b.push(k.panel(x, y, w, h), k.lead(KIND_ICONS[kind.kind] ?? "circle-alert", x + p, y + 50, 22));
+        b.push(k.t(after(x + p), y + 50, esc(kind.label), "name strong", { max: x + w - 110 }));
+        b.push(k.t(x + w - p, y + 50, esc(plural(kind.calls, "call")), "name", { anchor: "end", color: c.muted }));
+        b.push(`<rect x="${x + p}" y="${y + 74}" width="${w - 2 * p}" height="1" fill="${c.rule}"/>`);
+        const errors = errorsOf(f.failureGroups.filter(group => (kind.members ?? [kind.kind]).includes(group.kind)));
+        // Entries fill the card; when they can't all fit, the rest are named one line each so no code is dropped.
+        let ey = y + 110;
+        const limit = y + h - 22;
+        errors.forEach((entry, n) => {
+            if (ey > limit) return;
+            const left = errors.length - n;
+            if (ey + 44 + (left > 1 ? 48 : 0) > limit + 8 && left > 1) {
+                const rest = wrap(`Also ${errors.slice(n).map(item => `${item.reason} (${item.tools.join(", ")})`).join(" · ")}`, w - 2 * p, 15.5, 0.5);
+                rest.slice(0, Math.max(1, Math.floor((limit - ey) / 21) + 1)).forEach((line, m) => b.push(k.t(x + p, ey + m * 21, esc(line), "tiny", { color: c.ink, max: x + w - p })));
+                ey = Infinity;
+                return;
+            }
+            ey += errorEntry(k, x + p, ey, w - 2 * p, { title: entry.reason, right: plural(entry.calls, "call"), sub: entry.places.join(", ") },
+                { titleLines: left === 1 ? 2 : 1, subLines: errors.length <= 2 ? 3 : 1 }) + 18;
+        });
+    });
     return k.svg(`The bad: ${hero}`, b);
 }
-
 // The days most failed calls fell on, when a few days hold at least half of them.
 export function burstsOf(f) {
     const failed = f.totals?.failed ?? 0;
@@ -236,13 +249,13 @@ export function burstsOf(f) {
 function when(f, k) {
     const bursts = burstsOf(f);
     if (!bursts) return null;
-    const b = [k.header("When it went wrong")];
+    const b = k.out = [k.header("When it went wrong")];
     const hero = `Most failures came on ${plural(bursts.days.length, "day")}`;
     b.push(k.t(L, 190, esc(hero), "hero", { max: R }));
     const share = `${Math.round(bursts.calls / bursts.of * 1000) / 10}% (${bursts.calls} of ${bursts.of} failed calls)`;
     b.push(k.t(L, 242, esc(`${share} were on ${listOf(bursts.days.map(day => dayLabel(day.date)))}.`), "lede", { color: c.muted, max: R }));
     // Failed calls per day, every day of the period, from zero.
-    const top = 300, ch = 180, x0 = L + 40, x1 = R - 16, most = Math.max(...f.days.map(day => day.failedCalls), 1);
+    const top = 300, ch = 72, x0 = L + 40, x1 = R - 16, most = Math.max(...f.days.map(day => day.failedCalls), 1);
     const step = (x1 - x0) / f.days.length, bw = Math.max(4, Math.min(30, step * 0.62));
     b.push(k.panel(L, top - 34, R - L, ch + 104), k.caps(L + 24, top - 4, "Failed calls per day"));
     b.push(`<rect x="${x0 - 8}" y="${top + ch}" width="${x1 - x0 + 16}" height="1.25" fill="${c.rule}"/>`);
@@ -260,57 +273,35 @@ function when(f, k) {
         b.push(k.t(label.x, top + ch + 28 + row * 22, esc(label.text), "small", { anchor: "middle", color: c.muted }));
         if (!row) last = label.x;
     }
-    // What WIRE recorded on each of those days, from the failures that happened only that day.
-    const cardsTop = 574, gap = 24, w = (R - L - gap * (bursts.days.length - 1)) / bursts.days.length, hc = 300;
+    // What WIRE recorded on each of those days: each error that day, then what was still going on from earlier or later days.
+    const cardsTop = top + ch + 90, gap = 24, w = (R - L - gap * (bursts.days.length - 1)) / bursts.days.length, hc = 852 - cardsTop, p = 28;
     const kindLabel = kind => f.kindLabels?.[kind] ?? f.kinds.find(item => item.kind === kind)?.label ?? "Other recorded error";
     bursts.days.forEach((day, i) => {
         const x = L + i * (w + gap), label = dayLabel(day.date);
-        b.push(k.panel(x, cardsTop, w, hc), k.lead("calendar-days", x + 24, cardsTop + 40, 22));
-        b.push(k.t(after(x + 24), cardsTop + 40, `<tspan class="strong">${esc(label)}</tspan><tspan dx="10" fill="${c.muted}">${esc(plural(day.failedCalls, "failed call"))}</tspan>`, "name", { max: x + w - 16 }));
-        const own = f.failureGroups.filter(group => group.when === label), all = errorsOf(own);
-        // Failures WIRE dates as a range that includes this day: some of their calls were this day, so they're named too.
+        b.push(k.panel(x, cardsTop, w, hc), k.lead("calendar-days", x + p, cardsTop + 44, 22));
+        b.push(k.t(after(x + p), cardsTop + 44, `<tspan class="strong">${esc(label)}</tspan>`, "name", { max: x + w - 120 }));
+        b.push(k.t(x + w - p, cardsTop + 44, esc(plural(day.failedCalls, "failed call")), "name", { anchor: "end", color: c.muted }));
+        b.push(`<rect x="${x + p}" y="${cardsTop + 66}" width="${w - 2 * p}" height="1" fill="${c.rule}"/>`);
+        const own = errorsOf(f.failureGroups.filter(group => group.when === label));
         const at = f.days.findIndex(item => item.date === day.date);
-        const spanning = f.failureGroups.filter(group => {
+        const ongoing = f.failureGroups.filter(group => {
             const [first, last] = String(group.when ?? "").split("–");
             if (!last) return false;
             const from = f.days.findIndex(item => dayLabel(item.date) === first), to = f.days.findIndex(item => dayLabel(item.date) === last);
             return from >= 0 && to >= 0 && from <= at && at <= to;
         });
-        const counted = own.reduce((sum, group) => sum + group.count, 0), spread = day.failedCalls - counted;
-        // Every error that day is named by what WIRE recorded. When there's room, each gets its recorded text in full;
-        // otherwise each gets one line with its code, so none is folded into a count.
-        const span = spanning.map(group => `${opLabel(group)}: ${reasonOf(group, 50)} (${group.when})`);
-        const spanHead = spread > 0 ? `Also ongoing (${plural(spread, "call")})${span.length ? ":" : ""}` : null;
-        const spanLines = spread > 0 ? [...wrap(spanHead, w - 48, 15.5, 0.47), ...span.flatMap(line => wrap(line, w - 48, 15.5, 0.47))] : [];
-        const linesOf = (entry, room) => {
-            const lines = wrap(entry.recorded, w - 48, 15.5, 0.47);
-            return lines.length > room ? [...lines.slice(0, room - 1), clip(lines.slice(room - 1).join(" "), w - 48, 15.5)] : lines;
-        };
-        const roomFor = n => n === 1 ? 4 : n === 2 ? 2 : 1;
-        const fullHeight = all.length <= 3 ? all.reduce((sum, entry) => sum + 34 + (linesOf(entry, roomFor(all.length)).length + (entry.tools.length > 2 ? 1 : 0)) * 21, 0) : Infinity;
-        let y = cardsTop + 82;
-        const bottom = cardsTop + hc - 16 - spanLines.length * 21;
-        if (y + fullHeight - 20 <= bottom) {
-            for (const entry of all) {
-                const head = `${kindLabel(entry.kind)} · ${entry.tools.length > 1 ? `${entry.tools.length} tools` : entry.tools[0]} · ${plural(entry.calls, "call")}`;
-                b.push(k.t(x + 24, y, esc(clip(head, w - 48, 18, 0.5)), "small strong", { max: x + w - 16 }));
-                const kept = linesOf(entry, roomFor(all.length));
-                kept.forEach((line, j) => b.push(k.t(x + 24, y + 24 + j * 21, esc(line), "tiny", { color: c.muted, max: x + w - 16 })));
-                if (entry.tools.length > 2) b.push(k.t(x + 24, y + 24 + kept.length * 21, esc(clip(entry.tools.join(", "), w - 48, 15.5)), "tiny", { color: c.muted, max: x + w - 16 }));
-                y += 34 + (kept.length + (entry.tools.length > 2 ? 1 : 0)) * 21;
-            }
-        } else {
-            // One entry per error: its kind, then the tool and what WIRE recorded, wrapped rather than cut.
-            y -= 6;
-            for (const entry of all) {
-                const label = kindLabel(entry.kind), where = entry.tools.length > 2 ? `${entry.tools.length} tools` : entry.tools.join(", ");
-                const lines = wrap(`${label} · ${where}: ${entry.reason}${entry.calls > 1 ? ` (${entry.calls} calls)` : ""}`, w - 48, 15.5, 0.5);
-                lines.forEach((line, j) => b.push(k.t(x + 24, y + j * 20, j ? esc(line) : `<tspan class="strong">${esc(label)}</tspan><tspan fill="${c.muted}">${esc(line.slice(label.length))}</tspan>`, "tiny", { color: c.muted, max: x + w - 16 })));
-                y += lines.length * 20 + 4;
-            }
+        const entries = [...own.map(entry => ({ title: entry.reason, right: plural(entry.calls, "call"), sub: `${kindLabel(entry.kind)} · ${entry.tools.join(", ")}` })),
+            ...ongoing.map(group => ({ title: reasonOf(group), right: group.when, sub: `${kindLabel(group.kind)} · ${opLabel(group)}`, ongoing: true }))];
+        // Two-line entries when they fit; otherwise one line each, still naming every code, its count or dates and its tool.
+        const need = lines => 92 + entries.length * (ENTRY + 20 * (lines - 1)) + (ongoing.length ? 30 : 0);
+        const roomy = need(1) <= hc - 6, subLines = need(2) <= hc - 6 ? 2 : 1;
+        let y = cardsTop + 92, marked = false;
+        for (const entry of entries) {
+            if (entry.ongoing && !marked) { b.push(k.caps(x + p, y + 2, "Also ongoing")); y += 30; marked = true; }
+            if (roomy) y += errorEntry(k, x + p, y, w - 2 * p, entry, { subLines }) + 8;
+            else { errorEntry(k, x + p, y, w - 2 * p, { title: `${entry.title} · ${entry.sub.split(" · ").pop()}`, right: entry.right }); y += 30; }
         }
-        spanLines.forEach((line, j) => b.push(k.t(x + 24, cardsTop + hc - 22 - (spanLines.length - 1 - j) * 21, esc(line), "tiny", { color: j === 0 ? c.ink : c.muted, max: x + w - 16 })));    });
-    return k.svg(`When it went wrong: ${hero}`, b);
+    });    return k.svg(`When it went wrong: ${hero}`, b);
 }
 
 function ugly(f, k) {
@@ -318,11 +309,11 @@ function ugly(f, k) {
         .sort((a, z) => a.successPercent - z.successPercent || z.calls - a.calls).slice(0, 3);
     const stuck = f.patterns.filter(item => /^no later call/i.test(item.severityWhy ?? ""));
     if (!weak.length && !stuck.length) return null;
-    const b = [k.header("The ugly")];
+    const b = k.out = [k.header("The ugly")];
     const hero = weak.length ? `${listOf(weak.map(s => s.label))} ${weak.length === 1 ? "was" : "were"} the weakest` : `${plural(stuck.length, "problem")} never recovered`;
     b.push(k.t(L, 190, esc(hero), "hero", { max: R }));
     const kindLabel = kind => f.kindLabels?.[kind] ?? f.kinds.find(item => item.kind === kind)?.label ?? "Other recorded error";
-    const top = 250, gap = 28, hc = stuck.length ? 440 : 520;
+    const top = 240, gap = 28, hc = stuck.length ? 420 : 560;
     if (weak.length) {
         const w = (R - L - gap * (weak.length - 1)) / weak.length, p = 34;
         weak.forEach((s, i) => {
@@ -332,25 +323,27 @@ function ugly(f, k) {
             b.push(k.t(x + p, top + 132, `${s.successPercent}%`, "big"));
             b.push(k.t(x + p, top + 170, esc(`(${s.succeeded} of ${s.calls} calls) succeeded`), "point", { max: x + w - 16 }));
             b.push(`<rect x="${x + p}" y="${top + 190}" width="${w - 2 * p}" height="1" fill="${c.rule}"/>`);
-            // Each problem by its kind, where it happened and what WIRE recorded; a service with more than three names the rest below.
+            // Each problem as one entry: what WIRE recorded and how many calls, then its kind and where. Problems that never
+            // recovered are in the failure colour; a service with more than three keeps one line each so every code is named.
             const own = f.patterns.filter(item => item.service === s.label).sort((a, z) => z.calls - a.calls);
-            const full = own.length > 3 ? own.slice(0, 2) : own, rest = own.slice(full.length);
-            full.forEach((item, j) => {
-                const y = top + 224 + j * 66, isStuck = stuck.includes(item);
-                b.push(k.lead(KIND_ICONS[item.kind] ?? "circle-alert", x + p, y, 18, ICON.list, isStuck ? c.failure : c.muted));
-                b.push(k.t(after(x + p, ICON.list), y, `<tspan class="strong">${esc(kindLabel(item.kind))}</tspan><tspan dx="10" fill="${c.muted}">${esc(plural(item.calls, "call"))} · ${esc(item.when ?? "")}</tspan>`, "small", { max: x + w - 16 }));
-                b.push(k.t(after(x + p, ICON.list), y + 22, esc(clip(opLabel(item), w - 2 * p - 36, 15.5)), "tiny", { color: isStuck ? c.failure : c.muted, max: x + w - 16 }));
-                b.push(k.t(after(x + p, ICON.list), y + 42, esc(clip(`${reasonOf(item, 40)}${isStuck ? " · never recovered" : ""}`, w - 2 * p - 36, 15.5)), "tiny", { color: isStuck ? c.failure : c.muted, max: x + w - 16 }));
+            let y = top + 226;
+            own.forEach((item, n) => {
+                const isStuck = stuck.includes(item), entry = { title: reasonOf(item, 40), right: plural(item.calls, "call"),
+                    sub: `${kindLabel(item.kind)} · ${opLabel(item)}${isStuck ? " · never recovered" : ""}` };
+                const colors = isStuck ? { color: c.failure, muted: c.failure } : {};
+                if (own.length <= 3) y += errorEntry(k, x + p, y, w - 2 * p, entry, { ...colors, subLines: own.length <= 2 ? 2 : 1 }) + 14;
+                else { errorEntry(k, x + p, y, w - 2 * p, { title: `${entry.title} · ${item.tool}`, right: entry.right }, colors); y += 30; }
             });
-            if (rest.length) wrap(`Also ${rest.map(item => `${opLabel(item)}: ${reasonOf(item, 40)} (${plural(item.calls, "call")})`).join(" · ")}.`, w - 2 * p, 15.5, 0.47).slice(0, 3)
-                .forEach((line, j) => b.push(k.t(x + p, top + 224 + 2 * 66 + j * 21, esc(line), "tiny", { color: c.ink, max: x + w - 16 })));
         });
-    }    if (stuck.length) {
-        const y = weak.length ? top + hc + 26 : top;
-        const names = wrap(stuck.map(item => `${opLabel(item)}: ${reasonOf(item, 50)} (${item.when})`).join(" · "), R - L - 100, 17, 0.47);
-        b.push(k.panel(L, y, R - L, 68 + names.length * 24, BRAND.high), k.lead("rotate-ccw", L + 28, y + 41, 22, ICON.lead, c.failure));
-        b.push(k.t(after(L + 28), y + 41, `<tspan class="strong">${esc(`${plural(stuck.length, "problem")} never recovered: no retry worked`)}</tspan>`, "name", { max: R - 24 }));
-        names.forEach((line, j) => b.push(k.t(after(L + 28), y + 70 + j * 24, esc(line), "small", { color: c.muted, max: R - 24 })));
+    }
+    if (stuck.length) {
+        // Every problem no retry recovered from, in equal columns.
+        const y = weak.length ? top + hc + 24 : top, cols = Math.min(4, stuck.length), rowsN = Math.ceil(stuck.length / cols);
+        const bh = 74 + rowsN * 62, cw = (R - L - 56 - 28 * (cols - 1)) / cols;
+        b.push(k.panel(L, y, R - L, bh, BRAND.high), k.lead("rotate-ccw", L + 28, y + 44, 22, ICON.lead, c.failure));
+        b.push(k.t(after(L + 28), y + 44, esc(`${plural(stuck.length, "problem")} never recovered: no retry worked`), "name strong", { max: R - 28 }));
+        stuck.forEach((item, n) => errorEntry(k, L + 28 + (n % cols) * (cw + 28), y + 88 + Math.floor(n / cols) * 62, cw,
+            { title: reasonOf(item, 30), right: item.when, sub: opLabel(item) }, { color: c.failure }));
     }    return k.svg(`The ugly: ${hero}`, b);
 }
 
