@@ -488,6 +488,12 @@ metadata.
   match the saved call's start, completion, time, tool and request exactly;
   only the call's error fields change, and only to a readable reason. A chat
   whose history is gone keeps what was saved. No Check or Confirm is needed.
+  Version 2 also adds Work IQ's request ID to a failed call saved before WIRE
+  kept it. Only the ID is added, and only to a saved error that reads back from
+  its completion exactly as saved; nothing else about the call changes. The
+  chat's checkpoint records which calls were restored and which completions
+  had no request ID to give. An error WIRE excluded as sensitive stays
+  excluded, and its request ID isn't read either.
 - Installing this reader doesn't rewrite already-consumed historical
   completions.
 
@@ -1065,7 +1071,8 @@ The decoder also recognizes:
 - the `ask` failure envelope with a null response and separate
   `error`/`errorCode`;
 - a complete `fetch` results batch with a session ID. Each returned error stays
-  with its own entry; WIRE does not keep the batch's session or request ID;
+  with its own entry and keeps Work IQ's request ID for the call; WIRE doesn't
+  keep the batch's session ID;
 - an error-only completion with a session ID and optional request ID. The
   screened error belongs to the failing tool, not to an inferred API request;
 - an empty `fetch_blob` response carrying a nested error and status;
@@ -1076,7 +1083,8 @@ The decoder also recognizes:
   stays with that result, separate from the invocation error. Empty retrieval
   hits aren't returned API entries.
 
-It keeps the screened diagnostic, not conversation IDs, request IDs, recovery
+It keeps the screened diagnostic and Work IQ's request ID (only a UUID, the
+reference Work IQ support asks for), not conversation IDs, recovery
 instructions or encoded file contents. Work IQ can add correlation or
 processing fields, such as a session ID, beside a recognized error, batch or
 status. WIRE skips those other fields unread rather than discarding the

@@ -72,7 +72,7 @@ test("managed error completions and typed retrieval results keep separate reason
     for (const message of messages.slice(0, 3)) await expect(picked).toContainText(message);
     await expect(picked.locator(".card-problem-tool")).toHaveText(["workiq-search_paths", "workiq-fetch", "workiq-retrieve", "workiq-fetch"]);
     await expect(picked.locator(".card-problem-codes")).toHaveText(["LookupError0", "LookupError1", "LookupError2"]);
-    await expect(picked.locator(".card-problem-overflow")).toContainText("workiq-retrieve (Call #5, unrecognized error), workiq-retrieve (Call #6, unrecognized error), workiq-retrieve (Call #7, unrecognized error).");
+    await expect(picked.locator(".card-problem-overflow")).toContainText("workiq-retrieve (Call #5, other error), workiq-retrieve (Call #6, other error), workiq-retrieve (Call #7, other error).");
     await expect(picked.locator(".card-problem-area a")).toHaveCount(0);
     await page.goto(app.runtime.url);
     const card = page.locator("#activityList article").filter({ hasText: prompt });
@@ -300,7 +300,7 @@ test("a failed call's recorded reason says what happened, what it means and what
     await readCall("Summarize the invented launch notes.", 1);
     const novel = page.locator('[data-tool-call-id="novel"]');
     await expect(novel).toContainText("workiq-ask");
-    await expect(novel.locator(".reader-failure-kind")).toHaveText("Unrecognized error");
+    await expect(novel.locator(".reader-failure-kind")).toHaveText("Other error");
     await expect(novel).toContainText("Recorded reason: MCP server 'cc-invented': McpError: MCP error 1099: Invented new condition");
     await expect(novel.locator(".reader-failure-guide")).toContainText("What you can do: Nothing in WIRE can run the call again. To retry, ask Copilot again in that chat. The full error is in Call details.");
     // As on a real Dec 1 chat: Copilot's MCP client couldn't deliver the call, so Copilot is named as the reporter, not Work IQ.

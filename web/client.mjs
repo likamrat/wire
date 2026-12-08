@@ -6892,7 +6892,7 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
             const rowsList = el("dl", "card-problem-rows"), steps = [];
             const titleOf = (group, guide) => group.tone === "unknown" ? results.missingResultReason(sourceCallFor(group.rows[0]))
                 : guide?.title ?? (group.entries.length ? "Returned errors" : !group.rows.every(r => r.outcome === "failure") ? "Result error"
-                    : group.message ? "No recorded reason" : "Failed");
+                    : group.message ? results.failureClass(sourceCallFor(group.rows[0])).title : "Failed");
             let previousTool, previousTitle;
             for (const group of shown) {
                 const first = group.rows[0], tool = first.tool || "Tool not recorded", failed = group.rows.every(r => r.outcome === "failure");

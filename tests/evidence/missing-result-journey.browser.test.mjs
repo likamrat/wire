@@ -207,7 +207,7 @@ test("each call without a usable result says what happened, why and what to do, 
     }
     reasons = await picked(chats.folder.prompt);
     await expect(problemOf(reasons).locator(".card-problem-tool")).toHaveText("workiq-fetch");
-    await expect(kindOf(reasons)).toHaveText("No recorded reason");
+    await expect(kindOf(reasons)).toHaveText("Error WIRE couldn’t read");
     await page.goto(runtime.url);
     await ready();
 

@@ -128,7 +128,12 @@ workspace width, never sideways.
 - Counts are the widgets' own accepted readings, with the percentage first and
   the count in parentheses. The figures add no new measure.
 - **Why calls failed** groups failed Work IQ calls by tool and the card's own
-  failure kind (**Throttled**, **Access refused**, **No reason recorded**).
+  failure kind (**Throttled**, **Access refused**, **Service error**). A call's
+  recorded code or status names its kind; when the call itself has none, the
+  error its returned entries answered with does. A group shows a code only when
+  every call in it recorded that code. A reason that's missing says why:
+  **Error text withheld as sensitive**, **Error text not kept**, **Error WIRE
+  couldn't read**, or **Source gave no reason** only when the source sent none.
   Shares use all failed calls as their denominator. Three show at first; a
   chosen reason outside them stays visible. Grouping never infers a cause the
   reader doesn't state.
