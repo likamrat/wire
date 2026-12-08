@@ -22,7 +22,7 @@ Choose by the shape of what WIRE returned, not by what's available. When a tool 
 | **Two dimensions** | one measure across two categories (services × outcome, tool × day) | Heatmap | x = one, y = other, color = value | `wire_trends` `splitBy`, `wire_query` |
 | **Distribution** | how values spread (durations) | Boxplot (per group) or Histogram (one set) | x = label, y = seconds | groups' `medianMs`/`p95Ms` ÷ 1,000, call durations |
 | Distribution | two measures per item (calls vs failure rate) | Scatter Plot | x = one measure, y = the other | `wire_query` groups |
-| **Exact values** | the user asked for the numbers, or more than 8 rows | Table | `encodings: {}` | any |
+| **Exact values** | the user asked for the numbers, or more than 8 rows | Table, instead of a chart, never both | `encodings: {}` | any |
 | **One interaction** | what one card did | No chart: a short call table, then open the reader | — | `wire_get_interaction` |
 
 ## Rules

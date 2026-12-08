@@ -89,27 +89,12 @@ const filled = asked => {
     return block ? block.split("\n").map(line => !line.includes("<") ? line : line.match(LINK) ? `- ${line.match(LINK).join(" · ")}` : null)
         .filter(line => line !== null).join("\n") : "";
 };
-// The lines of that answer that carry a missing part, each under its bold heading; a part no line carries stands alone.
-const carrying = (text, needs) => {
-    const out = [], placed = new Set();
-    let head = null;
-    for (const line of text.split("\n")) {
-        if (/^\*\*[^*]+\*\*$/.test(line.trim())) { head = line; continue; }
-        const parts = needs.filter(part => line.includes(part));
-        if (!parts.length) continue;
-        if (head) { out.push("", head); head = null; }
-        out.push(line);
-        parts.forEach(part => placed.add(part));
-    }
-    // A link no line carries still opens the evidence; a text fragment without its line would only be a stray quote, so it's left out.
-    for (const part of needs.filter(part => !placed.has(part) && /^https?:/.test(part))) out.push(`- [Open in WIRE](${part})`);
-    return out.join("\n").trim();
-};
-
 // Copilot handed the question to the WIRE agent: hidden context for Copilot's own reply, never shown to the user.
-export const HANDED_BACK = "The WIRE agent's answer above is already shown to the user. Don't restate it or add your own counts, causes or next steps; "
-    + "reply only with what it leaves out, speaking to the user as \"you\", and with any rate percentage first, then the count in parentheses.";
-export const HANDED_CHART = "Its chart didn't draw: the app draws a chart only in a message of yours, never in task_complete. Return a Markdown message with this chart block exactly as written:";
+// The WIRE agent's answer comes back to Copilot as a tool result, which the user doesn't see as a reply: Copilot posts it whole.
+export const HANDED_BACK = "The WIRE agent's answer above came back to you, not to the user: the user sees only your own messages. Post it as your reply, whole and as written: "
+    + "its reading, every figure, recorded error, next step and link, and its chart block, which draws only in a message of yours, never in task_complete. "
+    + "Add nothing of your own (no restating in other words, no counts, causes or next steps of your own), speak to the user as \"you\", and keep every rate percentage first, then the count in parentheses.";
+export const HANDED_CHART = "Here it is, to paste as your reply:";
 // The same separation as ANSWER_TURN: the chart's message gets a response of its own, and the completion call comes a turn later.
 export const HANDED_TURN = "Send that message with no tool calls in that response. End the response there. "
     + "In autopilot, the app will prompt you again to finish. On that next turn, call task_complete with the one-sentence finding, without repeating the answer or the chart.";
@@ -128,7 +113,7 @@ export function followAgent(session, guard) {
 export function createCompletionGuard() {
     let asked = null, drawn = false, listed = false, looked = false, pending = null, replies = "", hint = { title: null, reading: null };
     const links = new Set();
-    let evals = null, counted = false, saved = null, askedUser = false, question = "", used = false, selected = false, live = false, handed = [];
+    let evals = null, counted = false, saved = null, askedUser = false, question = "", used = false, selected = false, live = false, handed = [], handedText = "";
     // The chat's own agent, from the app's subagent.selected and subagent.deselected events. A sub-agent's events carry its
     // agentId and say nothing about who answers the user.
     const choose = event => {
@@ -153,15 +138,15 @@ export function createCompletionGuard() {
         userMessage(data) {
             if (data && !String(data.content ?? "").trim()) return;
             asked = null; drawn = listed = looked = false; pending = null; replies = ""; hint = { title: null, reading: null }; question = String(data?.content ?? "");
-            evals = saved = null; counted = askedUser = false; handed = [];
+            evals = saved = null; counted = askedUser = false; handed = []; handedText = "";
         },
-        // A sub-agent's message (WIRE handed a question by Copilot) shows in the chat, so its text counts as given, but the app
-        // never draws its chart: that chart's figures still reach the summary unless Copilot's own reply draws one.
+        // A sub-agent's message (WIRE handed a question by Copilot) goes back to Copilot as a tool result, not to the user, so it isn't a reply:
+        // Copilot is handed it to post whole, and its chart's figures reach the summary unless Copilot's own reply draws one.
         assistantMessage(content, event = null) {
             if (typeof content !== "string" || !content.trim()) return;
             if (event?.agentId) {
+                handedText = content.trim();
                 handed = [...content.matchAll(/```chart\n[\s\S]*?\n```/g)].map(match => match[0]);
-                replies += "\n" + content.replace(/```chart\n[\s\S]*?\n```/g, "");
                 return;
             }
             replies += "\n" + content;
@@ -190,8 +175,9 @@ export function createCompletionGuard() {
                 hint = { title: title(result?.chartBlock) ?? hint.title, reading: result?.reading?.interpretation ?? hint.reading };
                 // Only a chart the result requires is enforced; an optional one (collection status, one failed request) never is.
                 const required = result?.chartRequired ?? Boolean(result?.chart && /^Required/.test(result.chart));
-                // The first result with parts to keep answers the question; a later side lookup (collection status, say) adds none.
-                if (result?.mustContain?.length && !asked?.answer) (asked ??= { chart: false, suggestions: result.suggestions ?? [], reading: result.reading?.interpretation ?? null }).answer = { block: result.answerBlock ?? null, must: result.mustContain };
+                // The newest lookup with parts to keep is the one the reply answers from (a narrower one replaces a broad list); a later
+                // side lookup (collection status, say) adds none.
+                if (result?.mustContain?.length && (!asked?.answer || !SIDE.has(toolName))) (asked ??= { chart: false, suggestions: result.suggestions ?? [], reading: result.reading?.interpretation ?? null }).answer = { block: result.answerBlock ?? null, must: result.mustContain };
                 if (required || result?.listBlock) {
                     asked = { ...(asked?.answer && { answer: asked.answer }), chart: required, block: result.chartBlock ?? null, share: result.shareBlock ?? null,
                         list: result.listBlock ?? null, listMark: result.listMark ?? null, reading: result.reading?.interpretation ?? null, suggestions: result.suggestions ?? [] };
@@ -209,8 +195,8 @@ export function createCompletionGuard() {
                     pending = sent?.listMark || sent?.verdict || sent?.parts?.length === 1 || sent?.shareBlock ? ANSWER_TURN : POST_FIRST;
                 }
             }
-            // Copilot handed the question to the WIRE agent, whose answer already shows; only its chart doesn't draw.
-            if (toolName === "task" && isWireAgent({ name: toolArgs?.agent_type })) return { additionalContext: HANDED_BACK + (handed.length ? ` ${HANDED_CHART}\n\n${handed.join("\n\n")}\n\n${HANDED_TURN}` : "") };
+            // Copilot handed the question to the WIRE agent, whose answer came back to Copilot only: Copilot posts it whole.
+            if (toolName === "task" && isWireAgent({ name: toolArgs?.agent_type })) return { additionalContext: HANDED_BACK + (handedText ? ` ${HANDED_CHART}\n\n${handedText}\n\n${HANDED_TURN}` : ` ${HANDED_TURN}`) };
             if (toolName === "task_complete") return undefined;
             // A reference or a WIRE skill is read just before the next WIRE call, where an announcement ("I'll search…") would go.
             const wireStep = /^wire_/.test(toolName ?? "") || (toolName === "skill" && /^wire-/.test(toolArgs?.skill ?? ""));
@@ -254,7 +240,8 @@ export function createCompletionGuard() {
             // the same way, unless the reply drew a chart of its own.
             const blocks = noChart ? [asked.block, asked.share] : drawn ? [] : handed;
             const chart = blocks.map(block => block && findingOf(block)).filter(text => text && !summary.includes(text)).join("\n\n") || null;
-            const extra = [needs.length && (brief ? whole : carrying(whole, needs)), chart,
+            // Only an answer that never reached the reply is carried; a reply that gave it adds nothing new in the summary.
+            const extra = [needs.length && brief && whole, chart,
                 fixes.length && fixes.map(url => `- Evidence link: [Open in WIRE](${url})`).join("\n"), ...evalParts].filter(Boolean);
             // A summary that narrates the agent's own work ("; I verified four requests") keeps only its finding.
             const told = summary.replace(/;\s+(?:I|I've|I'm|we)\b[^.;!?\n]*/gi, "").split("\n")

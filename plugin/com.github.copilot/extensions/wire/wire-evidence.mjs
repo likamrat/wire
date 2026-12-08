@@ -476,6 +476,29 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             } });
         return { snapshot, analysis, period };
     }
+    // A short calendar period the user named ("this week" on a Monday, "today") with almost no calls is answered with WIRE's
+    // last 7 days in full, as the other reading of their words; `asked` keeps what the named period had, for the reading line.
+    async function nearEmpty(input, result, again) {
+        const named = result?.period;
+        if (input.days !== undefined || input.groupBy === "model" || !named?.from || !named?.to) return result;
+        if ((Date.parse(named.to) - Date.parse(named.from)) / 86400000 >= 6) return result;
+        const count = value => value?.totals?.calls ?? value?.visibleOnly?.totals?.calls ?? 0;
+        if (count(result) > 2) return result;
+        const week = periodFilters({ days: 7 }, { now: now(), timeZone: timeContext().timeZone });
+        if (week.from >= named.from && week.to === named.to) return result;
+        const wide = await again({ ...input, days: undefined, from: week.from, to: week.to, filters: { ...(input.filters ?? {}), from: week.from, to: week.to } });
+        if (count(wide) <= count(result)) return result;
+        return { ...wide, asked: { period: named, calls: count(result), failed: result.totals?.failed ?? result.visibleOnly?.totals?.failed ?? 0, wireUrl: result.wireUrl } };
+    }    // Why the counted calls that failed did so: each group's recorded error, when and evidence link, so an answer that reports
+    // failed calls (usage by service, say) can always say why, not only how many.
+    function whyFailed(data, session, hidden, filters) {
+        const failed = calls({ data, context: session.context, origin: session.origin })
+            .filter(call => call.outcome === "failure" && !hidden.has(call.interactionId)).sort(newestFirst);
+        if (!failed.length) return {};
+        const { groups, otherGroups } = kindsOf(groupFailures(failed, session.context.timeZone), data, session.origin, 3);
+        return { failures: { groups: groups.map(({ latest, ...group }) => group), ...(otherGroups && { otherGroups }),
+            wireUrl: `${session.origin}${views.analyze({ ...filters, outcomes: ["failure"] })}` } };
+    }
     function refuseHidden(data, id) {
         if (hiddenIds(data).has(id)) throw new WireToolError("interaction_hidden", HIDDEN_ONE);
     }
@@ -953,7 +976,10 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         },
 
         // Analyze: any combination of WIRE's own filters, layer, grouping and time buckets.
-        async query({ days, from, to, filters = {}, layer, groupBy, bucket, limit } = {}) {
+        async query(input = {}) { return nearEmpty(input, await this.queryPeriod(input), next => this.queryPeriod(next)); },
+        async trends(input = {}) { return nearEmpty(input, await this.trendsPeriod(input), next => this.trendsPeriod(next)); },
+
+        async queryPeriod({ days, from, to, filters = {}, layer, groupBy, bucket, limit } = {}) {
             if (groupBy === "model") return byModel({ days, from, to, filters });
             const { from: _from, to: _to, ...rest } = filters;
             const period = periodFilters({ days, from: from ?? _from, to: to ?? _to }, { now: now(), timeZone: timeContext().timeZone });
@@ -974,7 +1000,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 // WIRE's aggregate can include hidden activity; while any card is hidden, only a visible-only summary is shared.
                 if (anyHidden()) {
                     const rows = (analytics.calls ?? []).filter(row => !hidden.has(row.scenarioId));
-                    return { ...base, visibleOnly: visibleSummary(rows, { service: serviceOf, interaction: row => row.scenarioId, readings: analytics.serviceReadings }),
+                    return { ...base, visibleOnly: visibleSummary(rows, { service: serviceOf, interaction: row => row.scenarioId, readings: analytics.serviceReadings }), ...whyFailed(snapshot, session, hidden, merged),
                         ...withUnread(snapshot, session.origin, rows, { ranges: [period], timeZone: session.context.timeZone, hiding: anyHidden() }), ...withheld(true) };
                 }
                 return {
@@ -1000,12 +1026,13 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                     ...(caveats(analytics).length && { caveats: caveats(analytics) }),
                     ...(!merged.chatStates && chatsCounted(snapshot) && { chats: chatsCounted(snapshot) }),
                     ...withUnread(snapshot, session.origin, analytics.calls ?? [], { ranges: [period], timeZone: session.context.timeZone, hiding: anyHidden() }),
+                    ...whyFailed(snapshot, session, hidden, merged),
                 };
             });
         },
 
         // Trends: WIRE's measures over a period, as totals and a daily series.
-        async trends({ days = 30, from, to, measures, filters = {}, splitBy, bucket = "day", usageBy } = {}) {
+        async trendsPeriod({ days = 30, from, to, measures, filters = {}, splitBy, bucket = "day", usageBy } = {}) {
             const period = periodFilters({ days, from, to }, { now: now(), timeZone: timeContext().timeZone });
             if (!period.from || !period.to) throw new WireToolError("invalid_period", "Trends needs both a start and an end date.");
             if (splitBy) return splitTrends({ period, filters, splitBy, bucket });

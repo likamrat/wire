@@ -67,7 +67,7 @@ Values in `<…>` stand for what WIRE fills in. You write the generalized parts;
 |---|---|
 | `status` | Always `suggested`. |
 | `failureClass` | `failed-call`, `timeout`, `no-result`, `incomplete`, `retried-after-failure` or `empty-or-wrong-answer`. |
-| `severity` | `high`, `medium` or `low` (see the `generalizing` reference). |
+| `severity` | `high`, `medium` or `low`: the pattern's `severity` as WIRE gives it, the highest when a case uses several (see the `generalizing` reference). |
 | `input.promptTemplate` | Generalized, with at least one `{placeholder}`; every placeholder explained in `input.placeholders`. |
 | `preconditions`, `expectedBehavior` | Lists of plain statements. |
 | `passCriteria[]` | `check` plus `grader`: `code`, `model` or `human`. |

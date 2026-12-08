@@ -247,7 +247,7 @@ async function fakeWire({ conflicts = 0, timeZone = "UTC", hidden = () => ({ ref
 }
 
 test("results whose ready text would be the whole answer send the agent parts to write from; the completion check keeps the text", async () => {
-    const { toolResult, resultData, ANSWER_LEAD } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+    const { toolResult, resultData, ANSWER_LEAD, guide } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
     const failure = { period: { from: "2026-12-03", to: "2026-12-03", timeZone: "UTC" }, totals: { calls: 3, succeeded: 2, failed: 1 },
         groups: [{ tool: "workiq-retrieve", kind: "service", when: "Dec 3", count: 1, message: "The retrieval request could not be completed.", request: "\"Find the notes\" · written by you", evidenceUrl: "http://127.0.0.1:4000/request?record=x" }] };
     const search = { query: "took too long", matches: [{ category: "Recorded actions", title: "workiq-ask", recorded: "Nov 9, 4:16 PM", field: "content", evidenceUrl: "http://127.0.0.1:4000/request?record=y" }] };
@@ -269,6 +269,11 @@ test("results whose ready text would be the whole answer send the agent parts to
         .map((tool, index) => ({ tool, kind: "delivery", when: "Dec 3", count: 1, summary: "Recorded HTTP 404.", message: index === 1 ? "Internal error." : http404, evidenceUrl: `http://127.0.0.1:4000/request?record=g${index}` })) };
     const sentFour = resultData((await toolResult("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, async () => four)).textResultForLlm);
     assert.deepEqual([sentFour.groups[0].message, sentFour.groups[3].message], ["(in parts)", http404], "only a group's own part stands in for its error");
+    // Groups past the first three are listed, each with its error and link, under one link to all of them: never "N more groups in WIRE".
+    const fourth = guide("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, four);
+    assert.match(fourth.answerBlock, /\*\*The other failure groups:\*\*\n- workiq-search_paths, Dec 3: "MCP request failed: Transport send error: Client error: HTTP 404 Not Found" \[Open in WIRE\]\(http:\/\/127\.0\.0\.1:4000\/request\?record=g3\)\n\n\[All 4 failure groups in WIRE\]/);
+    assert.doesNotMatch(fourth.answerBlock + fourth.answer + JSON.stringify(fourth.more), /more failure groups?|"groups":\d/);
+    assert.match(fourth.answer, /Never say groups are left out or only in WIRE/);
     assert.equal(resultData((await toolResult("wire_collection_status", {}, async () => status)).textResultForLlm).verdict, "Yes");
 });
 
@@ -292,13 +297,26 @@ test("a short period with almost no calls also gets WIRE's last 7 days, offered 
         assert.ok(said.suggestions.includes("Compare my Work IQ reliability from Nov 20 to Nov 26 with Nov 27 to Dec 3.") && !/(on Dec 2 with Dec 3|no recorded result on Dec 3)/.test(said.nextBlock),
             "the next prompts follow the 7 days the failures came from, not the near-empty day");
         assert.match(said.present, /last 7 days \(Nov 27 to Dec 3\) are the other reading of the user's words, answered in full: open with `partsReading` as written/);
-        assert.match(said.partsReading, /^Failed Work IQ tool calls, Dec 3, [^\n]+ WIRE recorded 1 Work IQ tool call in it, 1 failed\.\nThe other reading, the last 7 days \(Nov 27 to Dec 3\): 66\.7% \(2 of 3 Work IQ tool calls\) failed\./,
-            "the lead says which reading is which");
+        assert.match(said.partsReading, /^Failed Work IQ tool calls, Dec 3, [^\n]+ WIRE recorded 1 Work IQ tool call in it, 1 failed\.\nSo this answer uses the other reading, the last 7 days \(Nov 27 to Dec 3\): 66\.7% \(2 of 3 Work IQ tool calls\) failed\.$/,
+            "the lead says which reading is which, in whole sentences that stand above a list or a report alike");
+        assert.match(said.reading.rule, /^Required: `partsReading` .*is this answer's reading line.*write it once.*no other line about how you read the question/, "the reading is stated once");
         assert.deepEqual([said.parts[0].recorded, Boolean(said.parts[0].link), Boolean(said.parts[0].request)], ["No permission to access it.", true, true], "the last 7 days come with errors word for word, what was asked and links");
         assert.match(said.answer, /^Required when explaining failures: write the reply yourself, opening with `partsReading` as written/);
         assert.doesNotMatch(said.present, /most from/, "no comparison word WIRE didn't give");
         const week = await wire.evidence.findFailures({ days: 7 });
         assert.equal(week.lastSevenDays, undefined, "a rolling period is already the last 7 days");
+        // The same on the Analyze path: the named near-empty period is answered with the last 7 days in full, its reading saying so once.
+        const usage = await wire.evidence.query({ from: "2026-12-03", to: "2026-12-03" });
+        assert.deepEqual([usage.period.from, usage.period.to, usage.totals.calls, usage.asked.calls], ["2026-11-27", "2026-12-03", 3, 1]);
+        const read = guide("wire_query", { from: "2026-12-03", to: "2026-12-03" }, usage).reading;
+        assert.match(read.interpretation, /Nov 27 to Dec 3, .* Dec 3 had only 1 Work IQ tool call, so this answer uses the other reading, the last 7 days\.$/);
+        assert.match(read.rule, /is this answer's reading line, already naming both readings: write it once/);
+        assert.equal((await wire.evidence.query({ days: 7 })).asked, undefined, "a rolling period is answered as asked");
+        // Any answer that counts failed calls also says why: each group's recorded error, next step and link, ready to paste.
+        const counted = guide("wire_query", { days: 7, groupBy: "tool" }, await wire.evidence.query({ days: 7, groupBy: "tool" }));
+        assert.match(counted.failureLines, /^- \*\*workiq-fetch \/shares\/\{id\}\/driveItem, Dec 2–Dec 3 \(2 calls\):\*\* "No permission to access it\." .*\[Open in WIRE\]\(http:\/\/127\.0\.0\.1:\d+\/request\?record=/);
+        assert.match(counted.failureLines, /\n\[All failed calls in WIRE\]\(http:\/\/127\.0\.0\.1:\d+\/analyze\?.*result=failure/);
+        assert.match(counted.present, /Whenever the answer mentions failed calls, it says why: `failureLines` as written.*Never a count of failed calls without them/);
     } finally {
         await wire.close();
     }
@@ -534,13 +552,14 @@ test("WIRE's tool results say how WIRE read the question and offer next prompts 
         assert.match(failures.reading.interpretation, /^Failed Work IQ tool calls, Nov 27 to Dec 3, UTC \("last 7 days" counts today/);
         assert.deepEqual(failures.reading.alternatives.map(item => item.prompt), [
             "How did my Work IQ problems trend from Nov 27 to Dec 3?",
-            "Which Work IQ calls had no recorded result from Nov 27 to Dec 3?",
             "What failed in Work IQ from Nov 23 to Nov 29?",
         ], "a rolling week can also mean the previous calendar week");
         assert.deepEqual(failures.suggestions, ["Why did workiq-fetch fail on Dec 3?", "Compare my Work IQ reliability from Nov 20 to Nov 26 with Nov 27 to Dec 3."]);
-        const dated = guide("wire_find_failures", { from: "2026-12-01", to: "2026-12-03" }, await wire.evidence.findFailures({ from: "2026-12-01", to: "2026-12-03" }));
+        // With a call that has no recorded result (the prompt is offered only then).
+        const unrecorded = value => ({ ...value, totals: { ...value.totals, noResultRecorded: 1 } });
+        const dated = guide("wire_find_failures", { from: "2026-12-01", to: "2026-12-03" }, unrecorded(await wire.evidence.findFailures({ from: "2026-12-01", to: "2026-12-03" })));
         assert.equal(dated.reading.alternatives.length, 2, "explicit dates have no calendar-week alternative");
-        const oneDay = guide("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, await wire.evidence.findFailures({ from: "2026-12-03", to: "2026-12-03" }));
+        const oneDay = guide("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, unrecorded(await wire.evidence.findFailures({ from: "2026-12-03", to: "2026-12-03" })));
         assert.deepEqual(oneDay.reading.alternatives.map(item => item.prompt), ["Which Work IQ calls had no recorded result on Dec 3?"],
             "one day reads \"on Dec 3\", and a trend over one day isn't offered");
         assert.doesNotMatch(JSON.stringify([oneDay.reading, oneDay.suggestions]), /from Dec 3 to Dec 3/);
@@ -632,6 +651,8 @@ test("WIRE's tool results put the chart in the reply, name a donut's Other slice
         groups: [{ ...group("workiq-ask", 13), typical: "18.6 s", slowest5Percent: "1 min 30 s" }, { ...group("workiq-fetch", 7), typical: "1.3 s", slowest5Percent: "8.6 s" }], otherGroup: null });
     assert.match(timed.present, /WIRE records how long calls took, not why: never explain or guess why a tool is slower.*not even labelled as your reading/,
         "call times come without a cause WIRE never recorded");
+    assert.match(timed.present, /said once: the chart carries every group's times.*no table repeats the chart unless the user asked for one\. A timing answer gives times only, no success or failure rates unless the user asked/,
+        "each time once, and no rates nobody asked for");
     const byService = guide("wire_query", {}, { period: { from: "2026-11-23", to: "2026-11-29", timeZone: "America/Los_Angeles" }, groupBy: "workload", totals: { calls: 30 },
         groups: [group("Unknown", 3), group("Calendar", 20), group("Multiple workloads", 7)] });
     const served = spec(byService);
@@ -686,7 +707,7 @@ test("WIRE's tool results put the chart in the reply, name a donut's Other slice
     assert.doesNotMatch(JSON.stringify([oneFailure.reading, oneFailure.chart, oneFailure.chartBlock]), /America\/Los_Angeles/, "readings name the zone as WIRE's screens do");
     assert.match(oneFailure.reading.interpretation, /Los Angeles time/);
     const search = guide("wire_search", { query: "took too long" }, { total: 3, matches: [{ category: "Recorded actions" }, { category: "Recorded actions" }, { category: "Recorded actions" }] });
-    assert.match(search.present, /^Required: .*even when there's only one: Recorded actions \(3\)\./, "Search matches sit under their category name and count");
+    assert.match(search.present, /^Required: .*open with `found` as written \(matches, not calls or requests.*even when there's only one: Recorded actions \(3 matches\)\./, "Search matches sit under their category name and count, counted as matches");
     const compared = guide("wire_compare", {}, { countUnit: "Work IQ tool calls", a: { label: "Your prompts", period: { from: "2026-11-30", to: "2026-12-06", timeZone: "UTC" },
         totals: { calls: 19, succeeded: 13, failed: 6, successPercent: 68.4 } }, b: { label: "Agent prompts", period: { from: "2026-11-30", to: "2026-12-06", timeZone: "UTC" },
         totals: { calls: 1, succeeded: 1, failed: 0, successPercent: 100 } } });
@@ -806,9 +827,14 @@ test("an eval answer is never refused: WIRE's own parts join the closing summary
     const undated = guide("wire_eval_patterns", { days: 90 }, { period: { from: "2026-09-09", to: "2026-12-07", timeZone: "America/Los_Angeles" }, calls: 27, overall: "x",
         patterns: [{ id: "P1", label: "workiq-ask · Timed out (MCP error 1004)", kind: "timeout", recorded: "MCP error 1004: Work IQ took too long to respond" }] });
     assert.equal(undated.suggestions[0], "Why did workiq-ask fail from Sep 9 to Dec 7?");
-    const timeless = guide("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, { period: { from: "2026-12-03", to: "2026-12-03", timeZone: "UTC" },
+    const timeless = guide("wire_find_failures", { from: "2026-12-02", to: "2026-12-03" }, { period: { from: "2026-12-02", to: "2026-12-03", timeZone: "UTC" },
         totals: { calls: 2, succeeded: 1, failed: 1 }, groups: [{ tool: "workiq-retrieve", kind: "service", message: "Internal error.", count: 1 }] });
-    assert.equal(timeless.suggestions[0], "Why did workiq-retrieve fail on Dec 3?");
+    assert.equal(timeless.suggestions[0], "Why did workiq-retrieve fail from Dec 2 to Dec 3?");
+    // Never the question just answered: a one-day answer already explains that day's failures, and WIRE's count of calls
+    // with no recorded result was none.
+    const oneDay = guide("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, { period: { from: "2026-12-03", to: "2026-12-03", timeZone: "UTC" },
+        totals: { calls: 3, succeeded: 2, failed: 1, noResultRecorded: 0 }, groups: [{ tool: "workiq-retrieve", kind: "service", message: "Internal error.", count: 1, latest: "2026-12-03T09:03:18Z" }] });
+    assert.doesNotMatch(oneDay.nextBlock, /Why did workiq-retrieve fail on Dec 3\?|no recorded result/);
     assert.ok([undated, timeless].every(item => !/\b(undefined|null|NaN)\b/.test(JSON.stringify([item.suggestions, item.answerBlock ?? ""]))), "no prompt or answer offers a missing value");
 });
 test("a focused WIRE answer keeps its own response turn even when a reference finishes last", async () => {
@@ -906,11 +932,18 @@ test("the completion check never refuses: a one-line or chartless reply's summar
     assert.deepEqual(after("run_program", { content: "references" }), { additionalContext: POST_FIRST }, "it follows the last tool until a reply is posted");
     guard.assistantMessage("Work IQ success fell 28.7 points this week, to 70%.");
     assert.equal(after("wire_reference", { name: "x", text: "y" }), undefined, "a posted reply ends it");
-    // A long failure list has no answer block to place a missing part under: its link is added, never a bare quoted fragment.
+    // The summary adds nothing the reply didn't give: a reply that answered keeps its summary as written, even when it left a part out.
     guard.userMessage({ content: "Where do most failures come from?" });
     guard.toolResult(JSON.stringify({ responseType: "value", mustContain: ["Can you dig up the Teams links for", "http://127.0.0.1:4000/request?record=a"] }), "wire_find_failures");
-    assert.equal(complete("workiq-fetch accounted for 40.9% (9 of 22) of failures.")?.modifiedArgs?.summary,
-        "workiq-fetch accounted for 40.9% (9 of 22) of failures.\n\n- [Open in WIRE](http://127.0.0.1:4000/request?record=a)");
+    assert.equal(complete("workiq-fetch accounted for 40.9% (9 of 22) of failures."), undefined);
+    // A narrower lookup after a broad list is the answer the reply gives: the broad list's other failures never join the summary.
+    guard.userMessage({ content: "What was the request ID for my failed ask call on Nov 9?" });
+    guard.toolResult(JSON.stringify({ responseType: "value", answerBlock: "Reading\n\n**workiq-ask, Nov 9 (2 calls)**\n- Recorded: \"MCP error 1004: Work IQ took too long to respond\"\n- What you can do: Retry later. [Open in WIRE](http://127.0.0.1:4000/request?record=t)",
+        mustContain: ["MCP error 1004: Work IQ took too long", "http://127.0.0.1:4000/request?record=t"] }), "wire_find_failures");
+    guard.toolResult(JSON.stringify({ responseType: "value", answerBlock: "Reading\n\n**workiq-ask**\n- Recorded: \"Tenant source policy could not be loaded.\"\n- What you can do: Contact support. [Open in WIRE](http://127.0.0.1:4000/request?record=p)",
+        mustContain: ["Tenant source policy could not be loaded.", "http://127.0.0.1:4000/request?record=p"] }), "wire_get_interaction");
+    guard.assistantMessage("WIRE didn't record a request ID. Recorded: \"Tenant source policy could not be loaded.\" [Open in WIRE](http://127.0.0.1:4000/request?record=p)");
+    assert.equal(complete("WIRE didn't record a request ID for the Nov 9 workiq-ask failure."), undefined);
     // A share result's skipped charts become their findings as text: the bars' title and the donut's.
     const share = guide("wire_query", {}, { period: { from: "2026-12-01", to: "2026-12-06", timeZone: "America/Los_Angeles" }, groupBy: "tool", totals: { calls: 20 },
         groups: [{ label: "workiq-retrieve", calls: 13, succeeded: 11, failed: 2 }, { label: "workiq-fetch", calls: 4, succeeded: 1, failed: 3 },
@@ -941,7 +974,8 @@ test("the completion check never refuses: a one-line or chartless reply's summar
     back.userMessage({ content: "Where do most failures come from?" });
     back.assistantMessage(`The full answer…\n\n${top}`, { agentId: "wire-sub-agent" });
     const hint = back.postToolUse({ toolName: "task", toolArgs: { agent_type: "wire:wire" }, toolResult: { textResultForLlm: "done" } });
-    assert.ok(hint.additionalContext.startsWith(HANDED_BACK) && hint.additionalContext.includes(top), "the hidden context carries the chart to post");
+    assert.ok(hint.additionalContext.startsWith(HANDED_BACK) && hint.additionalContext.includes(`The full answer…\n\n${top}`), "the hidden context carries the WIRE agent's whole answer to post, chart included");
+    assert.match(HANDED_BACK, /came back to you, not to the user.*Post it as your reply, whole and as written/, "the answer reaches the visible reply, never only the sub-agent's result");
     assert.ok(hint.additionalContext.endsWith(HANDED_TURN), "the chart goes in a message with no tool call, and task_complete comes on the next turn, never in the same response");
     assert.equal(back.postToolUse({ toolName: "task", toolArgs: { agent_type: "explore" }, toolResult: { textResultForLlm: "done" } }), undefined);
     assert.match(back.preToolUse({ toolName: "task_complete", toolArgs: { summary: "152 of the user's 174 Work IQ tool calls succeeded (87%)." } }).modifiedArgs.summary,
@@ -994,9 +1028,8 @@ test("the completion check never refuses: a one-line or chartless reply's summar
     partial.userMessage({ content: "Why did my request fail on Dec 3?" });
     partial.toolResult(JSON.stringify(asked), "wire_find_failures");
     partial.assistantMessage("Failed Work IQ tool calls on Dec 3. The workiq-retrieve call recorded: \"The retrieval request could not be completed.\" Retry the request; if it fails again, report it with the card's link.");
-    const added = partial.preToolUse({ toolName: "task_complete", toolArgs: { summary: "One call failed on Dec 3." } })?.modifiedArgs?.summary ?? "";
-    assert.match(added, /record=x/, "the missing link is added");
-    assert.doesNotMatch(added, /^- Request:/m, "no bare request line");
+    // A reply that gave the answer keeps its summary: nothing appears only in the summary, even a part the reply left out.
+    assert.equal(partial.preToolUse({ toolName: "task_complete", toolArgs: { summary: "One call failed on Dec 3." } }), undefined, "the summary adds nothing new");
     assert.doesNotMatch(single.answerBlock, /WIRE's note|error of its own/, "no reading of why a failure happened, only what WIRE recorded");
     const withId = guide("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, { period: { from: "2026-12-03", to: "2026-12-03", timeZone: "UTC" }, totals: { calls: 1, succeeded: 0, failed: 1 },
         groups: [{ tool: "workiq-retrieve", kind: "service", requestId: "req-123", message: "Internal error.", count: 1, evidenceUrl: "http://127.0.0.1:4000/request?record=y" }] });
@@ -1021,19 +1054,18 @@ test("the completion check never refuses: a one-line or chartless reply's summar
     assert.equal(terse?.permissionDecision, undefined, "no refusal for a one-line reply");
     assert.equal(terse?.modifiedArgs?.summary, `One workiq-retrieve call failed on Dec 3 with a service error; retry it, then report it with its card.\n\n${single.answerBlock}`,
         "the summary carries the whole filled answer; an optional chart, which never draws there, stays out");
-    // A fuller reply that left out only the recorded message gets just that part, under the failure's heading.
+    // A fuller reply that left out only the recorded message keeps its summary as written: the summary adds nothing the reply didn't give.
     guard.userMessage();
     guard.toolResult(JSON.stringify(single));
     guard.assistantMessage(`${single.answerBlock.split("\n").filter(line => !line.startsWith("- Recorded")).join("\n")}\n\nThe service returned an internal error on this call.`);
-    assert.equal(complete("One workiq-retrieve call failed on Dec 3 with a service error.")?.modifiedArgs?.summary,
-        "One workiq-retrieve call failed on Dec 3 with a service error.\n\n**workiq-retrieve, Dec 3**\n- Recorded: \"The retrieval request could not be completed. Contact support if the problem persists.\"");
+    assert.equal(complete("One workiq-retrieve call failed on Dec 3 with a service error."), undefined);
     guard.assistantMessage(single.answerBlock.replace(/<[^>]+>/g, "filled"));
     assert.equal(complete("One workiq-retrieve call failed with a service error on Dec 3."), undefined, "a reply with the recorded message and link completes as written");
     // Search: a reply without the list gets the list in its summary, with no refusal.
     const found = guide("wire_search", { query: "took too long" }, { total: 3, matches: [
         { category: "Recorded actions", title: "workiq-ask", recorded: "Nov 9, 4:16 PM", count: 2, evidenceUrl: "http://127.0.0.1:4000/request?record=a" },
         { category: "Recorded actions", title: "workiq-ask", recorded: "Nov 23, 2:38 PM", evidenceUrl: "http://127.0.0.1:4000/request?record=b" }] });
-    assert.equal(found.listBlock, "**Recorded actions (2)**\n- workiq-ask · Nov 9, 4:16 PM · 2 matches · [Open in WIRE](http://127.0.0.1:4000/request?record=a)\n"
+    assert.equal(found.listBlock, "WIRE Search found 3 matches in 2 interactions for \"took too long\".\n\n**Recorded actions (3 matches in 2 interactions)**\n- workiq-ask · Nov 9, 4:16 PM · matched 2 times in this interaction · [Open in WIRE](http://127.0.0.1:4000/request?record=a)\n"
         + "- workiq-ask · Nov 23, 2:38 PM · [Open in WIRE](http://127.0.0.1:4000/request?record=b)");
     guard.userMessage({ content: "Where have I seen \"took too long\"?" });
     guard.toolResult(JSON.stringify(found));
@@ -1235,6 +1267,9 @@ test("every plugin skill loads: its frontmatter is plain YAML and its references
         // Every skill that opens with the reply rule keeps the whole of it: no message before the answer, and the answer in its own response.
         if (text.includes("**Your reply is the answer.**")) for (const part of [/Send the user no message before your first WIRE call or between calls/, /Send that message with no tool call in the same response; in autopilot, `task_complete` comes on the next turn/])
             assert.match(text, part, `${name}'s opening rule`);
+        // A skill whose answers carry numbers has Visualize loaded with it, or its presentation rules never arrive.
+        if (["wire-analyze", "wire-trends", "wire-compare", "wire-diagnostic", "wire-reports", "wire-evals"].includes(name))
+            assert.match(text, /Load `wire-visualize` in the same step as this skill, before the first WIRE call/, `${name} loads Visualize with it`);
         for (const [, link] of text.matchAll(/\]\(((?:\.\.\/|references\/)[^)#]+)\)/g)) {
             await open(new URL(`${name}/${link}`, root)).then(file => file.close(), () => assert.fail(`${name} links to a missing ${link}`));
         }
@@ -1635,6 +1670,9 @@ test("WIRE's eval patterns stay small, count each problem kind once and give det
         const retrieve = (await wire.evidence.evalPatterns({ days: 7, tool: "workiq-retrieve", kind: "timeout" })).patterns[0];
         const retried = (await wire.evidence.evalPatterns({ days: 7, details: [retrieve.id] })).details[0].afterward;
         assert.equal(retried, "Afterwards, your next request came within 30 minutes; a later call to the same tool and operation completed.");
+        // Severity is decided from WIRE's data, the same in every answer: no recovery is high however few calls, a recovery medium.
+        assert.deepEqual([full.severity, full.severityWhy], ["high", "no later call to the same tool and operation completed in any of its 2 interactions"]);
+        assert.deepEqual([retrieve.severity, retrieve.severityWhy], ["medium", "a later call to the same tool and operation completed"]);
 
         const guided = guide("wire_eval_patterns", { days: 7 }, result);
         assert.match(guided.chart, /never chart or state a success rate/);
@@ -1652,7 +1690,7 @@ test("WIRE's eval patterns stay small, count each problem kind once and give det
         assert.match(present, /write the result's `ranking` line as written; add nothing else/);
     assert.match(present, /A comparison word \(most, fewest, best, led\) only restates a WIRE figure of the same measure for every group compared; a kind's per-tool phrase is never that tool's total/,
         "no headline built from one problem kind's share");
-    assert.match(present, /severity is its impact only, by the generalizing rules \(no recovery means high, however few calls\); next to it, give its pattern's `strength` word \(strong, moderate or weak\) as WIRE gives it/, "severity (impact) and WIRE's evidence strength are separate, each stated");
+    assert.match(present, /severity is its pattern's `severity` exactly as WIRE gives it \(a case built from several patterns takes the highest of theirs\), with `severityWhy` as the reason; never rate it yourself\. Next to it, give its pattern's `strength` word/, "severity (WIRE's, decided from its data) and WIRE's evidence strength are separate, each stated");
     assert.match(present, /That nothing is saved is said once: the saveOffer line says it/);
         assert.match(present, /never paraphrase it or add why it happened/);
         assert.match(present, /never require or claim that a retry succeeds/);
@@ -1702,6 +1740,7 @@ test("a refusal WIRE kept a code for names that code, and says its text wasn't s
         const [refused] = (await wire.evidence.evalPatterns({ days: 7, kind: "access" })).patterns;
         assert.equal(refused.recordedAs, "code accessDenied");
         assert.equal(refused.recorded, "code accessDenied; the error text wasn't saved");
+        assert.equal(refused.severity, "low", "an access refusal is user-side, so low in every answer");
     } finally {
         await wire.close();
     }
@@ -1784,10 +1823,11 @@ test("suggested eval cases save only after the user agrees, take WIRE's facts fr
         // A paraphrase offered as the recorded error never replaces WIRE's words; it's kept as derived.
         const upstream = (await wire.evidence.evalPatterns({ days: 7, tool: "workiq-ask", kind: "timeout" })).patterns.find(item => item.recordedAs === "HTTP 503 in the message");
         const paraphrase = "The call failed with HTTP 503 Service Unavailable; the recorded reset reason was connection timeout";
-        const reworded = await wire.evidence.saveEvalCases({ userAgreed: true, cases: document({ id: "C2", failureClass: "failed-call",
+        const reworded = await wire.evidence.saveEvalCases({ userAgreed: true, cases: document({ id: "C2", failureClass: "failed-call", severity: "low",
             observedFailure: { mode: "The service answered HTTP 503.", recorded: [paraphrase] }, evidence: { patternIds: [upstream.id] } }) });
         const kept = JSON.parse(/```json\n([\s\S]*)\n```/.exec(readFileSync(reworded.file, "utf8"))[1]).cases[0].observedFailure;
         assert.deepEqual(kept.recorded, [wire.UPSTREAM], "the recorded error word for word, as WIRE holds it");
+        assert.equal(JSON.parse(/```json\n([\s\S]*)\n```/.exec(readFileSync(reworded.file, "utf8"))[1]).cases[0].severity, "high", "a saved case carries WIRE's severity for its pattern, not the agent's");
         assert.match(path.basename(reworded.file), /-040000-2\.md$/, "a second save in the same second never overwrites the first");
         assert.deepEqual(kept.derived.notRecorded, [paraphrase]);
         assert.equal(kept.derived.summary, "The service answered HTTP 503.");

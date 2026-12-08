@@ -1,6 +1,6 @@
 ---
 name: wire-visualize
-description: WIRE Visualize. How every WIRE answer with numbers is shown, always with a chart. Use whenever presenting WIRE numbers, or when the user asks to see, show, chart or plot Work IQ activity, trends, failures or comparisons.
+description: WIRE Visualize. Load it in the same step as any other WIRE skill whose answer has numbers, counts, rates or a chart (analyze, trends, compare, failures, reports, eval cases), since it says how every WIRE answer with numbers is shown, always with a chart. Also when the user asks to see, show, chart or plot Work IQ activity, trends, failures or comparisons.
 ---
 
 # WIRE Visualize
@@ -43,4 +43,5 @@ Every answer built on WIRE's counts (activity, failures across a period, trends,
 - Plot only values a WIRE tool returned. Never interpolate missing days or estimate partial ones; mark a day whose `complete` is false as incomplete.
 - **What, never why:** WIRE records counts, times and recorded errors, not their causes. Never explain why a tool is slower, busier or fails more (what it does, what it searches, how much it reads, its inputs), not even labelled as your reading. For a duration, say how long calls took; when the user asks why, say WIRE records how long calls took, not why.
 - One chart per answer unless the user asked for several.
+- **Each figure once, and only the measure asked:** the chart carries every group's values; the highlights name only what stands out, and no table or list repeats what the chart shows unless the user asked for one. Answer the measure asked: times for a timing question, shares for a share question, never a success or failure rate the user didn't ask for.
 - While some activity is hidden, label charts "visible activity" and never plot or annotate anything about hidden activity.
