@@ -392,6 +392,16 @@ test("a target-less Copilot question is Asked Copilot, and every category readin
     assert.deepEqual(record, before);
 });
 
+test("a category's \"No action needed\" never stands for calls that failed", () => {
+    const ok = { workload: "Discovery", outcome: "success" }, failed = { workload: "Discovery", outcome: "failure" };
+    assert.match(serviceCategories.groupReading("Discovery", [ok, ok]).nextStep, /^No action needed\./, "where its service is counted, when every call went through");
+    assert.equal(serviceCategories.groupReading("Discovery", [ok, failed]).nextStep,
+        "Open the failed call to read the recorded error. It prepares a later call, which is counted under its own service.");
+    assert.match(serviceCategories.groupReading("Discovery", [failed, failed]).nextStep, /^Open the failed calls to read/);
+    assert.match(serviceCategories.reading(failed).nextStep, /^Open the failed call to read the recorded error\./);
+    assert.match(serviceCategories.reading(ok).nextStep, /^No action needed\./);
+});
+
 test("call results carry plain outcome wording instead of bare result IDs", () => {
     const model = buildActivityAnalytics([serviceEvidenceFixture()]);
     assert.deepEqual(Object.keys(model.outcomeReadings), ["success", "failure", "unknown", "partial", "other", "transport"]);
