@@ -634,10 +634,17 @@ ${breakdownContent}:has(>.percentage-tool-list):not(:has(.percentage-bar-track))
 .analyze-figure-value {font-size:var(--type-title);line-height:32px;font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--ink)}
 .analyze-figure-strip {position:absolute;inset:auto var(--space-sm) 2px;display:flex;gap:2px;height:6px;border-radius:2px;overflow:hidden}
 .analyze-figure-strip>span {min-width:2px;background:var(--unknown)}
+.analyze-figure-strip>[data-prompt-actor] {background:var(--prompt-author-ink)}
+.analyze-figure-cue[data-prompt-actor] .wire-icon {color:var(--prompt-author-ink)}
+/* Token parts, lightest to darkest: input read from cache in the quantity hue, new input in the accent, output in ink. */
+:is(.analyze-figure-strip>span,.analyze-figure-swatch).token-share-cache {background:var(--outcome-quantity)}
+:is(.analyze-figure-strip>span,.analyze-figure-swatch).token-share-new {background:var(--accent)}
+:is(.analyze-figure-strip>span,.analyze-figure-swatch).token-share-output {background:var(--ink)}
+.analyze-figure-swatch {flex:none;width:10px;height:10px;border-radius:2px}
 .analyze-figure-strip>.result-tone-success {background:var(--tool-positive-mark)}
 .analyze-figure-strip>.result-tone-failure {background:var(--tool-negative-mark)}
 .analyze-figure-strip>.result-tone-partial {background:var(--warning)}
-.analyze-figure-row {display:flex;align-items:center;justify-content:space-between;gap:var(--space-md);min-height:48px;padding:4px var(--space-sm);border-radius:var(--radius-small);color:var(--ink);text-decoration:none;transition:var(--control-paint-transition)}
+.analyze-figure-row {position:relative;display:flex;align-items:center;justify-content:space-between;gap:var(--space-md);min-height:48px;padding:4px var(--space-sm);border-radius:var(--radius-small);color:var(--ink);text-decoration:none;transition:var(--control-paint-transition)}
 .analyze-figure-row:hover {background:color-mix(in srgb,var(--ink) 6%,transparent)}
 .analyze-figure-row[aria-current=true] {background:color-mix(in srgb,var(--accent) 13%,transparent)}
 .analyze-figure-row:focus-visible {outline:2px solid var(--focus);outline-offset:-2px}
@@ -656,8 +663,22 @@ ${breakdownContent}:has(>.percentage-tool-list):not(:has(.percentage-bar-track))
 .analyze-figure-amount .percentage-value>span {color:var(--muted)}
 .analyze-figure-line {display:flex;align-items:center;justify-content:space-between;gap:var(--space-md);min-height:48px;margin:0;padding:4px var(--space-sm);color:var(--muted)}
 .analyze-figure-note {margin:var(--space-xs) var(--space-sm);color:var(--muted)}
-/* The quiet action keeps its pill paint; its words start on the rows' text edge. */
-.analyze-figure .analyze-figure-more {align-self:flex-start;min-height:48px;margin:0 0 0 calc(var(--space-sm) - var(--pill-inset))}
+/* A reason's share of failed calls: a thin bar along the row's foot, on a faint full-width track,
+   inside the row's own padding so the figures keep one row rhythm. */
+.analyze-figure-bar {position:absolute;inset:auto var(--space-sm) 1px;height:3px;border-radius:2px;background:color-mix(in srgb,var(--ink) 9%,transparent);overflow:hidden}
+.analyze-figure-bar>span {display:block;height:100%;min-width:2px;border-radius:inherit;background:var(--tool-negative-mark)}
+/* Opened, reasons sit under their tool: the tool and its share head each group. */
+.analyze-figure-group {display:flex;align-items:baseline;justify-content:space-between;gap:var(--space-md);margin:var(--space-md) 0 0;padding:var(--space-xs) var(--space-sm) 0;border-top:1px solid var(--surface-divider)}
+.analyze-figure-group:first-of-type {margin-top:0;border-top:0}
+.analyze-figure-grouped {padding-inline-start:calc(var(--space-sm) + var(--space-md))}
+.analyze-figure-grouped>.analyze-figure-bar {inset-inline-start:calc(var(--space-sm) + var(--space-md))}
+/* An Analyze widget's own action (more rows, another order, all groups): link-coloured words and an icon that says
+   what happens, a subtle fill on hover and the shared focus ring, so it reads as clickable without an underline. */
+.analyze-action.quiet {--pill-hover:var(--hover);--pill-border:color-mix(in srgb,var(--accent) 38%,transparent);--pill-hover-border:var(--accent);display:inline-flex;align-items:center;gap:6px;color:var(--accent);font-weight:var(--weight-medium)}
+.analyze-action .wire-icon {flex:none;width:16px;height:16px}
+.analyze-action.quiet:is(:hover,:active):not(:disabled) {color:var(--accent)}
+.analyze-figure .analyze-action {align-self:flex-start;margin-top:var(--space-xs)}
+@media (forced-colors:active) {.analyze-action {color:LinkText} .analyze-figure-bar>span,.analyze-figure-strip>span,.analyze-figure-swatch {background:CanvasText}}
 .activity-day-heading {margin:var(--space-lg) var(--space-xs) var(--space-xs);font-size:var(--type-body);line-height:20px;font-weight:var(--weight-strong);color:var(--muted)}
 #activityList>.activity-day-heading:first-child,#activityList>:first-child>.activity-day-heading:first-child {margin-top:0}
 @media (forced-colors:active) {.analyze-figure-grid {background:CanvasText;border-color:CanvasText} .analyze-figure-row[aria-current=true] {outline:2px solid Highlight;outline-offset:-2px}}

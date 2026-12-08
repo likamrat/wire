@@ -39,6 +39,7 @@ export const uxIconSources = Object.freeze({
     "zoom-in": "plus", "zoom-out": "minus",
     "reader-maximize": "maximize-2", "reader-restore": "minimize-2",
     "chart-collapse": "chevron-up",
+    "show-more": "chevron-down", "show-fewer": "chevron-up", "sort-order": "arrow-down-wide-narrow",
     "move-up": "chevron-up", "move-down": "chevron-down", "scroll-top": "arrow-up", "scroll-bottom": "arrow-down",
     calendar: "calendar-days",
     search: "search", filter: "funnel", clock: "clock", "time-zone": "globe", connection: "plug", database: "database",
@@ -60,7 +61,7 @@ export const serviceIconRole = service => "service:" + service.toLowerCase().rep
 
 export function iconSize(role) {
     return role.startsWith("navigation-") || role.startsWith("settings-") || role === "search-analysis" ? 24
-        : role.startsWith("doc-") || role.startsWith("search-") || role.startsWith("chat-state-") || role.endsWith("-compact") || ["info", "reason-help", "chevron", "disclosure", "select-check", "pending-small", "sun", "moon", "ask-agent"].includes(role) ? 16 : 20;
+        : role.startsWith("doc-") || role.startsWith("search-") || role.startsWith("chat-state-") || role.endsWith("-compact") || ["info", "reason-help", "chevron", "disclosure", "show-more", "show-fewer", "sort-order", "select-check", "pending-small", "sun", "moon", "ask-agent"].includes(role) ? 16 : 20;
 }
 
 // Lucide's canonical names have changed since the family shipped in React Icons.
