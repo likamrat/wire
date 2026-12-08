@@ -10,7 +10,7 @@ A report the agent writes in the conversation, structured so another agent or a 
 4. When the failures result has `partsReading` (the period asked had almost no calls), its `parts` are the last 7 days: they are the report's findings, never an empty report. `partsReading` is the report's reading line: write it once, as written, before the report, with no reading line of your own.
 5. After the report, at most: one sentence offering a WIRE draft for a report the user can save, then the result's `nextBlock` as written. Nothing introduces or describes the prompts: they ask WIRE questions, they don't file bugs or make drafts.
 
-Write the report as ordinary Markdown in your reply, not inside another code block, so the `json` block stays its own block. Just before the report, say in one line that it lives in this chat only and nothing was saved in WIRE.
+Write the report as ordinary Markdown in your reply, not inside another code block, so the `json` block stays its own block. A chart in the report is a WIRE result's `chartBlock` (or `shareBlock`) copied character for character, never retyped or built by hand; when no result has one for what you want to show, use a short table instead. Just before the report, say in one line that it lives in this chat only and nothing was saved in WIRE.
 
 ## Schema (`wire.engineering-report` version 1)
 

@@ -42,7 +42,7 @@ const READING = "Required: the answer's first line states this reading. If you c
 // When WIRE answered the other reading itself (partsReading), its lead is the reading line: one line of the agent's own on top would say it twice.
 const WEEK_READING = "Required: `partsReading` (or, without it, `reading.interpretation`) is this answer's reading line, already naming both readings: write it once, as written, first, and no other line about how you read the question. "
     + "End with `nextBlock` as written and no sentence of your own about it.";
-const DIAGNOSIS = "Required, when explaining why something failed: what WIRE recorded (tool, when, the error word for word); what it likely means, labelled as your reading "
+const DIAGNOSIS = "Required, when explaining why something failed: what WIRE recorded (tool, when, the error word for word); what it means, starting from WIRE's kind of failure for it (its `kindTitle`) as given: never another reading of the error text that contradicts it, and anything further labelled as your reading "
     + "and only as far as the recorded error and WIRE's counts support it (never a cause WIRE didn't record, such as \"temporary\", \"an outage\" or \"your prompt\"; when the evidence doesn't say why, say so); "
     + "later calls only as `laterInChat` states them, and recurrence only from its numbers (never \"a one-off\" by impression); what the user can do next, never left out: one concrete step for every failure or failure group, even when the cause is unknown (follow the recorded message's advice, retry, open the card in WIRE, or report it with its evidence link); and a failure's `limit` only when it's present, as WIRE's note on the step; no section on what WIRE can't tell.";
 const TOKENS = "Required: give token figures from `tokens` and prompt sizes from `promptSizes`, with numbers written in full (\"126,408,285 tokens\"), and shares from say.phrases. "
@@ -250,7 +250,7 @@ const guides = {
         const top = groups[0];
         const why = failureLines(result.failures);
         const presented = [result.groupBy === "model" ? MODEL_RESULTS : null, groups.some(group => group.typical) && TIMING, result.groupBy === "workload" && GROUP_NOTES,
-            why && "Whenever the answer mentions failed calls, it says why: `failureLines` as written, under a short heading after the highlights, each failure group with its recorded error word for word, its next step and link. Never a count of failed calls without them."].filter(Boolean);
+            why && "Whenever the answer mentions failed calls, it says why: `failureLines` as written, under a short heading after the highlights, each failure group with WIRE's kind of failure, its recorded error word for word, its next step and link, and what was asked (who wrote it, the model and the chat). Never a count of failed calls without them."].filter(Boolean);
         return {
             ...(presented.length && { present: presented.join(" ") }),
             ...(why && { failureLines: why }),
@@ -413,12 +413,12 @@ const guides = {
         const shown = result.matches ?? [];
         const found = `WIRE Search found ${tally(shown)} for "${result.query ?? input.query ?? ""}"${result.omitted ? `, plus ${result.omitted} more not listed` : ""}.`;
         // The match list ready to paste: a heading per category with its count, one line per match with its time and link.
-        const line = match => `- ${[match.title, match.recorded, match.field && `in the ${match.field}`, match.count > 1 && `matched ${match.count} times in this interaction`].filter(Boolean).join(" · ")}`
+        const line = match => `- ${[match.title, match.recorded, match.field && `in the ${match.field}`, match.count > 1 && `matched ${match.count} times in this interaction`, match.quote && `"${match.quote}"`].filter(Boolean).join(" · ")}`
             + (match.evidenceUrl ?? match.wireUrl ? ` · [Open in WIRE](${match.evidenceUrl ?? match.wireUrl})` : "");
         const listBlock = [found, ...[...byCategory].map(([category, list]) => `**${category} (${tally(list)})**\n${list.map(line).join("\n")}`)].join("\n\n")
             + (result.unsearched ? `\n\n${result.unsearched}` : "");
         return { listBlock, listMark: [...byCategory.keys()][0], found, present: `Required: write the reply yourself from \`matches\`: open with \`found\` as written (matches, not calls or requests: one interaction can match more than once), then the matches, before you complete, under these category headings, with their counts as written, in this order, even when there's only one: ${groups.join("; ")}. `
-            + "Under each heading, one line per match: its title, when (its `recorded`), where the text appears, how many times it matched in that interaction when `count` is over 1, and its evidence link." };
+            + "Under each heading, one line per match: its title, when (its `recorded`), where the text appears, how many times it matched in that interaction when `count` is over 1, its `quote` in quote marks exactly as given (whole: anything in quote marks is WIRE's text, so a shortened text goes without them), and its evidence link." };
     },
 
     wire_eval_patterns(input, result) {
@@ -775,7 +775,7 @@ const chartBlocks = {
 
 // With a ready block, the chart instruction is just "paste it", plus the variants the question may call for.
 const PASTE = "Required: paste chartBlock into your reply exactly as written, before you end the turn or call any completion tool; it already follows every chart rule "
-    + "(order, colours, names, value labels, a percentage-first title). A completion summary, a status line or the WIRE panel never replaces it, and a chart is mentioned only when it's in your reply: describe only the chart drawn, and never tell the user which chart rules you followed or what you avoided.";
+    + "(order, colours, names, value labels, a percentage-first title), so copy it character for character, never retyped or rebuilt, in a report too. A completion summary, a status line or the WIRE panel never replaces it, and a chart is mentioned only when it's in your reply: describe only the chart drawn, and never tell the user which chart rules you followed or what you avoided.";
 // Results whose chart is optional, or required only for one kind of answer, so the completion check never demands it.
 const CHART_OPTIONAL = new Set(["wire_collection_status", "wire_find_failures"]);
 const VARIANTS = {
@@ -808,7 +808,7 @@ function failureAnswer(result, reading, suggestions) {
     // One request's failures take WIRE's summary of the call and its Work IQ request ID from the call they came from.
     const callOf = entry => (result.calls ?? []).find(call => call?.failure && entry.toolCallIds?.includes(call.toolCallId))?.failure ?? null;
     const failures = (result.groups ?? []).slice(0, 3).map(group => ({ head: `${group.tool}${group.operation ? ` ${group.operation}` : ""}${group.when ? `, ${group.when}` : ""}${group.count > 1 ? ` (${group.count} calls)` : ""}`,
-        recorded: group.message ?? group.summary ?? group.recorded ?? null, meaning: noted(!group.message && group.noMessage, group.limit), kind: group.kind ?? null, requestId: group.requestId ?? null, link: group.evidenceUrl ?? null,
+        recorded: group.message ?? group.summary ?? group.recorded ?? null, kindTitle: group.kindTitle ?? null, meaning: noted(!group.message && group.noMessage, group.limit), kind: group.kind ?? null, requestId: group.requestId ?? null, link: group.evidenceUrl ?? null,
         request: group.request ?? result.interactions?.find(entry => group.evidenceUrl && entry.evidenceUrl === group.evidenceUrl)?.request ?? null }))
         .concat((result.failureFacts?.failures ?? []).slice(0, 4).map((entry, index) => {
             const call = callOf(entry), noMessage = entry.message ? null : missingText(entry.messageStatus ?? call?.messageStatus);
@@ -825,6 +825,7 @@ function failureAnswer(result, reading, suggestions) {
         + `${group.recorded ?? group.message ?? group.summary ? `: "${group.recorded ?? group.message ?? group.summary}"` : ""}${group.evidenceUrl ? ` [Open in WIRE](${group.evidenceUrl})` : ""}`;
     const block = [reading ? `${reading}` : "<how you read the question>", "",
         ...failures.flatMap(item => [`**${item.head}**`, ...(item.request ? [`- Request: ${item.request}`] : []), item.recorded ? `- Recorded: "${item.recorded}"` : "- Recorded: no message recorded",
+            ...(item.kindTitle ? [`- What happened: ${item.kindTitle}`] : []),
             ...(item.meaning ? [`- WIRE's note: ${item.meaning}`] : []),
             `- What you can do: ${stepFor(item)}${item.link ? ` [Open in WIRE](${item.link})` : ""}`, ""]),
         ...(more ? ["**The other failure groups:**", ...rest.map(brief), "", `[All ${(result.groups?.length ?? 0) + (result.otherGroups?.length ?? 0)} failure groups in WIRE](${result.wireUrl})`, ""] : []),
@@ -834,7 +835,7 @@ function failureAnswer(result, reading, suggestions) {
     const mustContain = failures.slice(0, 2).flatMap(item => [item.recorded && !NO_TEXT.has(item.recorded) ? snippet(item.recorded) : null, item.link]).filter(Boolean);
     // The agent writes the answer from these parts (a finished answer in a tool result gets summarized, not posted); the block
     // itself stays with the completion check, which carries whatever the reply left out.
-    const parts = failures.map(item => ({ head: item.head, ...(item.request && { request: item.request }), recorded: item.recorded ?? "no message recorded",
+    const parts = failures.map(item => ({ head: item.head, ...(item.request && { request: item.request }), recorded: item.recorded ?? "no message recorded", ...(item.kindTitle && { kindTitle: item.kindTitle }),
         nextStep: stepFor(item), ...(item.meaning && { note: item.meaning }), ...(item.link && { link: item.link }) }));
     return { answerBlock: block, parts, ...(more && { more: { link: result.wireUrl } }), mustContain: [...new Set(mustContain)] };
 }
@@ -847,7 +848,8 @@ function failureLines(failures) {
     const line = group => {
         const note = notKeptNote(!group.message && group.noMessage);
         return `- **${group.tool}${group.operation ? ` ${group.operation}` : ""}${group.when ? `, ${group.when}` : ""}${group.count > 1 ? ` (${group.count} calls)` : ""}:** `
-            + `"${group.recorded}"${note ? ` ${note}` : ""} ${stepFor(group)}${group.evidenceUrl ? ` [Open in WIRE](${group.evidenceUrl})` : ""}`;
+            + `${group.kindTitle ? `${group.kindTitle}. ` : ""}"${group.recorded}"${note ? ` ${note}` : ""} ${stepFor(group)}${group.evidenceUrl ? ` [Open in WIRE](${group.evidenceUrl})` : ""}`
+            + (group.request ? `\n  - Request: ${group.request}` : "");
     };
     return [...all.map(line), ...(failures.wireUrl ? [`[All failed calls in WIRE](${failures.wireUrl})`] : [])].join("\n");
 }
@@ -897,7 +899,7 @@ export function guide(tool, input, result) {
         ...(failed && { answerBlock: failed.answerBlock, parts: failed.parts, ...(failed.more && { more: failed.more }), mustContain: failed.mustContain, ...(week && { partsReading: weekLead }),
             answer: (week ? "Required when explaining failures: write the reply yourself, opening with `partsReading` as written: it is the whole reading line (how you read the period, what it had, and that the parts are the other reading, the last 7 days), so the reading isn't stated again. "
                 : "Required when explaining failures: write the reply yourself, opening with the reading line. ") + "For each entry in `parts`, in order: a bold heading (its `head`); \"Request:\" its `request` as written, when it has one (what was asked, who wrote it, the model and the chat); "
-                + "\"Recorded:\" its `recorded` word for word in quotes; \"WIRE's note:\" its `note` when it has one; and \"What you can do:\" its `nextStep`, then [Open in WIRE](its `link`). With `more`, the other groups (`groups` after the first three, then `otherGroups`) one line each: its tool, when, recorded error word for word and link; then one line linking `more`'s `link` to all failure groups in WIRE. Never say groups are left out or only in WIRE: every one is in the list. "
+                + "\"Recorded:\" its `recorded` word for word in quotes; \"What happened:\" its `kindTitle` as written (WIRE's kind of failure; your reading never contradicts it); \"WIRE's note:\" its `note` when it has one; and \"What you can do:\" its `nextStep`, then [Open in WIRE](its `link`). With `more`, every other group (`groups` past three, then `otherGroups`) in a line: tool, when, recorded error word for word, link; then `more`'s link to all of them. Never say groups are left out or only in WIRE. "
                 + "Then `nextBlock` as written. Add no cause of your own: the recorded error is all WIRE knows about why." }),
         // An eval-case answer, which the completion check also holds to its JSON and a save offer.
         ...(tool === "wire_eval_patterns" && responseType === "value" && !result.details && result.overall && { evalAnswer: true }) };

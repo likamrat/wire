@@ -6,6 +6,9 @@ import { ANSWER_LEAD, resultData } from "./wire-guidance.mjs";
 // completion summary, which the app shows as the closing message, carries just those parts in place of a pointer to the reply. A summary that only points at the reply becomes the answer's finding:
 // the WIRE chart's title, else the reply's first sentence of substance, else WIRE's reading.
 const DRAWN = /```chart\b|^\s*\|[\s:|-]*-{3}/m;
+// A chart block counts as drawn only when the app can read it: a retyped block with a stray brace never draws.
+const TABLE = /^\s*\|[\s:|-]*-{3}/m;
+const draws = text => TABLE.test(text) || [...String(text).matchAll(/```chart\n([\s\S]*?)\n```/g)].some(([, json]) => { try { return Boolean(JSON.parse(json)?.chart_spec); } catch { return false; } });
 const LINK = /\[[^\]]+\]\((https?:[^)\s]+)\)/g;
 // A summary that only points at the reply says nothing of its own.
 const POINTER = /\babove\b|\bearlier\b|\bin (the|my|this) (reply|answer|message|response)\b|\b(see|in) (the|my) (reply|answer)\b|\b(provided|given|shown|listed|included) in (the )?chat\b/i;
@@ -165,12 +168,14 @@ export function createCompletionGuard() {
             }
             replies += "\n" + content;
             pending = null;
-            if (DRAWN.test(content)) drawn = true;
+            if (draws(content)) drawn = true;
             if (asked?.listMark && content.includes(`${asked.listMark} (`) && /\]\(https?:/.test(content)) listed = true;
         },
         // The JSON a WIRE tool returned to the model; the newest chart or list a result asked for is the one that counts.
         // Collection status looked up after another WIRE result in the same question only supports that answer.
         supporting(toolName) { return toolName === "wire_collection_status" && looked; },
+        // The user's own words for the question being answered, for readings only WIRE should decide ("this week").
+        words() { return question; },
         toolResult(text, toolName) {
             used = true;
             if (toolName && !SIDE.has(toolName)) looked = true;

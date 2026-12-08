@@ -269,6 +269,12 @@ test("results whose ready text would be the whole answer send the agent parts to
         .map((tool, index) => ({ tool, kind: "delivery", when: "Dec 3", count: 1, summary: "Recorded HTTP 404.", message: index === 1 ? "Internal error." : http404, evidenceUrl: `http://127.0.0.1:4000/request?record=g${index}` })) };
     const sentFour = resultData((await toolResult("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, async () => four)).textResultForLlm);
     assert.deepEqual([sentFour.groups[0].message, sentFour.groups[3].message], ["(in parts)", http404], "only a group's own part stands in for its error");
+    // WIRE's kind of failure reaches every part as given, so a reading of the error text never contradicts it.
+    const delivered = guide("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, { ...failure, groups: [{ ...failure.groups[0], kind: "delivery", kindTitle: "Not delivered to Work IQ", message: http404 }] });
+    assert.equal(delivered.parts[0].kindTitle, "Not delivered to Work IQ");
+    assert.match(delivered.answerBlock, /- What happened: Not delivered to Work IQ/);
+    assert.match(delivered.answer, /"What happened:" its `kindTitle` as written.*never contradicts it/);
+    assert.match(delivered.present, /starting from WIRE's kind of failure for it \(its `kindTitle`.*never another reading of the error text that contradicts it/);
     // Groups past the first three are listed, each with its error and link, under one link to all of them: never "N more groups in WIRE".
     const fourth = guide("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, four);
     assert.match(fourth.answerBlock, /\*\*The other failure groups:\*\*\n- workiq-search_paths, Dec 3: "MCP request failed: Transport send error: Client error: HTTP 404 Not Found" \[Open in WIRE\]\(http:\/\/127\.0\.0\.1:4000\/request\?record=g3\)\n\n\[All 4 failure groups in WIRE\]/);
@@ -312,11 +318,19 @@ test("a short period with almost no calls also gets WIRE's last 7 days, offered 
         assert.match(read.interpretation, /Nov 27 to Dec 3, .* Dec 3 had only 1 Work IQ tool call, so this answer uses the other reading, the last 7 days\.$/);
         assert.match(read.rule, /is this answer's reading line, already naming both readings: write it once/);
         assert.equal((await wire.evidence.query({ days: 7 })).asked, undefined, "a rolling period is answered as asked");
+        // "This week" is the calendar week so far, whatever period the model passed: WIRE then decides about the last 7 days.
+        const { calendarWeek } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
+        const monday = { thisWeek: () => ({ from: "2026-12-07", to: "2026-12-08" }) };
+        assert.deepEqual(calendarWeek("wire_find_failures", { days: 7, tool: "workiq-ask" }, "What failed in Work IQ this week?", monday), { tool: "workiq-ask", from: "2026-12-07", to: "2026-12-08" });
+        assert.deepEqual(calendarWeek("wire_find_failures", { days: 7 }, "What failed last week?", monday), { days: 7 }, "other words keep the model's period");
+        assert.deepEqual(calendarWeek("wire_find_failures", { from: "2026-12-01", to: "2026-12-08" }, "What failed this week?", monday), { from: "2026-12-01", to: "2026-12-08" }, "explicit dates stay");
+        assert.deepEqual(calendarWeek("wire_search", { query: "x" }, "this week", monday), { query: "x" });
         // Any answer that counts failed calls also says why: each group's recorded error, next step and link, ready to paste.
         const counted = guide("wire_query", { days: 7, groupBy: "tool" }, await wire.evidence.query({ days: 7, groupBy: "tool" }));
         assert.match(counted.failureLines, /^- \*\*workiq-fetch \/shares\/\{id\}\/driveItem, Dec 2–Dec 3 \(2 calls\):\*\* "No permission to access it\." .*\[Open in WIRE\]\(http:\/\/127\.0\.0\.1:\d+\/request\?record=/);
         assert.match(counted.failureLines, /\n\[All failed calls in WIRE\]\(http:\/\/127\.0\.0\.1:\d+\/analyze\?.*result=failure/);
-        assert.match(counted.present, /Whenever the answer mentions failed calls, it says why: `failureLines` as written.*Never a count of failed calls without them/);
+        assert.match(counted.present, /Whenever the answer mentions failed calls, it says why: `failureLines` as written.*what was asked \(who wrote it, the model and the chat\).*Never a count of failed calls without them/);
+        assert.match(counted.failureLines, /\n  - Request: "secret prompt with more words[^\n]*· model not recorded/, "each failure group says what was asked, by whom, the model and the chat");
     } finally {
         await wire.close();
     }
@@ -642,6 +656,7 @@ test("WIRE's tool results put the chart in the reply, name a donut's Other slice
     const group = (label, calls) => ({ label, calls, succeeded: calls, failed: 0 });
     const query = guide("wire_query", {}, { period: { from: "2026-12-01", to: "2026-12-06", timeZone: "UTC" }, groupBy: "tool", totals: { calls: 20 },
         groups: [group("workiq-retrieve", 13), group("workiq-fetch", 4), group("workiq-search_paths", 2), group("workiq-fetch_blob", 1)], otherGroup: null });
+    assert.match(query.chart, /copy it character for character, never retyped or rebuilt, in a report too/, "a ready chart is never rebuilt by hand");
     assert.match(query.chart, /^Required: paste chartBlock into your reply exactly as written, before you end the turn.*completion summary, a status line or the WIRE panel never replaces it.*mentioned only when it's in your reply/,
         "a ready block is the default; a completion summary is never where the chart goes");
     assert.match(query.chart, /describe only the chart drawn.*never tell the user which chart rules you followed or what you avoided/, "the chart is described as drawn, never as a checklist");
@@ -969,6 +984,13 @@ test("the completion check never refuses: a one-line or chartless reply's summar
         + "- workiq-ask · MCP error 1004: 13.6% (3 of 22) of failed Work IQ tool calls\n- workiq-fetch · HTTP 404: 9.1% (2 of 22) of failed Work IQ tool calls");
     handover.assistantMessage(`Here it is:\n\n${top}`);
     assert.equal(handover.preToolUse({ toolName: "task_complete", toolArgs: { summary: "Failures are spread out." } }), undefined, "a chart drawn in Copilot's own reply needs nothing more");
+    // A chart block retyped with a stray brace never draws, so it doesn't count as the chart: its finding reaches the summary as text.
+    const broken = createCompletionGuard();
+    broken.userMessage({ content: "Where do most failures come from?" });
+    broken.assistantMessage(`Reading this as failed calls…\n\n${top}`, { agentId: "wire-sub-agent" });
+    broken.assistantMessage(`Here it is:\n\n${top.replace(/\}\n```$/, "}}\n```")}`);
+    assert.match(broken.preToolUse({ toolName: "task_complete", toolArgs: { summary: "Failures are spread out." } })?.modifiedArgs?.summary ?? "",
+        /\*\*13\.6% \(3 of 22\) of failures: workiq-ask · MCP error 1004\*\*/);
     // Copilot's reply after the handover gets hidden context with the chart to post, and its summary speaks to "you", percentage first.
     const { HANDED_BACK, HANDED_TURN } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
     const back = createCompletionGuard();
@@ -1081,6 +1103,10 @@ test("the completion check never refuses: a one-line or chartless reply's summar
         { category: "Recorded actions", title: "workiq-ask", recorded: "Nov 23, 2:38 PM", evidenceUrl: "http://127.0.0.1:4000/request?record=b" }] });
     assert.equal(found.listBlock, "WIRE Search found 3 matches in 2 interactions for \"took too long\".\n\n**Recorded actions (3 matches in 2 interactions)**\n- workiq-ask · Nov 9, 4:16 PM · matched 2 times in this interaction · [Open in WIRE](http://127.0.0.1:4000/request?record=a)\n"
         + "- workiq-ask · Nov 23, 2:38 PM · [Open in WIRE](http://127.0.0.1:4000/request?record=b)");
+    const quoted = guide("wire_search", { query: "took too long" }, { total: 1, matches: [{ category: "Recorded actions", title: "workiq-ask", recorded: "Nov 9, 4:16 PM",
+        quote: "MCP server 'cc-x': McpError: MCP error 1004: Work IQ took too long to respond", evidenceUrl: "http://127.0.0.1:4000/request?record=a" }] });
+    assert.match(quoted.listBlock, / · "MCP server 'cc-x': McpError: MCP error 1004: Work IQ took too long to respond" · \[Open in WIRE\]/, "the matched text, whole, in quote marks");
+    assert.match(quoted.present, /its `quote` in quote marks exactly as given \(whole: anything in quote marks is WIRE's text, so a shortened text goes without them\)/);
     guard.userMessage({ content: "Where have I seen \"took too long\"?" });
     guard.toolResult(JSON.stringify(found));
     guard.assistantMessage("Two failed workiq-ask calls, on Nov 9 and Nov 23, both timed out.");
