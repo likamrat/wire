@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer } from "node:http";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { mkdir, mkdtemp, open, readdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -2013,6 +2013,30 @@ test("setup uses Node.js only when nodejs.org's published checksum matches", asy
         assert.deepEqual(await readdir(toolsDir), [], "a mismatched download is never written");
     } finally {
         await rm(toolsDir, { recursive: true, force: true });
+    }
+});
+
+test("setup says why a refused npm install or a blocked Node.js download stopped", async () => {
+    const { commandLine, ensureNode } = await import("../../plugin/com.github.copilot/extensions/wire/wire-setup.mjs");
+    const dir = await mkdtemp(path.join(os.tmpdir(), "wire-setup-npm-"));
+    try {
+        await writeFile(path.join(dir, "package.json"), JSON.stringify({ name: "fixture", version: "1.0.0", dependencies: { "left-pad": "1.3.0" } }));
+        await writeFile(path.join(dir, "package-lock.json"), JSON.stringify({ name: "fixture", version: "1.0.0", lockfileVersion: 3, packages: {
+            "": { name: "fixture", version: "1.0.0", dependencies: { "left-pad": "1.3.0" } },
+            "node_modules/left-pad": { version: "1.3.0", resolved: "https://feed.example.invalid/npm/registry/left-pad/-/left-pad-1.3.0.tgz",
+                integrity: "sha512-XI5MPzVNApjAyhQzphX8BkmKsKUxD4LdyK24iZeQEQjeR6Q/0Gg/u8rh5RVZDtqLA+i0WkfTOUc9fWqgv8z4Q==" } } }));
+        const npm = path.join(path.dirname(process.execPath), "node_modules", "npm", "bin", "npm-cli.js");
+        const cli = process.env.npm_execpath?.endsWith("npm-cli.js") ? process.env.npm_execpath : existsSync(npm) ? npm
+            : path.resolve(path.dirname(process.execPath), "../lib/node_modules/npm/bin/npm-cli.js");
+        await assert.rejects(commandLine(process.execPath, [cli, "ci", "--no-audit", "--no-fund"],
+            { cwd: dir, env: { npm_config_allow_remote: "none", npm_config_cache: path.join(dir, "cache") } }),
+            { message: /exited with 1: npm EALLOWREMOTE: Fetching packages of type "remote" have been disabled$/ });
+
+        const offline = async () => { throw new TypeError("fetch failed", { cause: Object.assign(new Error("getaddrinfo"), { code: "ENOTFOUND" }) }); };
+        await assert.rejects(ensureNode({ toolsDir: path.join(dir, "node"), platform: "win32", arch: "x64", fetchImpl: offline, useSystem: false }),
+            { message: "Couldn't reach nodejs.org to download Node.js 24 (ENOTFOUND). Install Node.js 24 or newer yourself, then try again." });
+    } finally {
+        await rm(dir, { recursive: true, force: true });
     }
 });
 

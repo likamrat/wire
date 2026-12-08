@@ -15,15 +15,26 @@ const NODE_MAJOR = 24;
 
 export class SetupError extends Error {}
 
-function commandLine(file, args, { cwd, env, onLine = () => {}, timeoutMs = 20 * 60000 } = {}) {
+// npm ends a failure with its log's location; its error code and the line after it say why.
+function failureReason(output) {
+    const lines = output.trim().split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+    const at = lines.findIndex(line => /npm (?:error|ERR!) code E[A-Z0-9_]+$/.test(line));
+    if (at >= 0) {
+        const [code, why] = lines.slice(at, at + 2).map(line => line.replace(/^.*?npm (?:error|ERR!) (?:code )?/, ""));
+        return why ? `npm ${code}: ${why}` : `npm ${code}`;
+    }
+    return lines.filter(line => !/complete log of this run|^npm (?:error|ERR!)$/.test(line)).at(-1) ?? "";
+}
+
+export function commandLine(file, args, { cwd, env, onLine = () => {}, timeoutMs = 20 * 60000 } = {}) {
     return new Promise((resolve, reject) => {
         const child = spawn(file, args, { cwd, env: { ...process.env, ...env }, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
         let tail = "";
         const timer = setTimeout(() => child.kill(), timeoutMs);
-        const read = chunk => { tail = (tail + chunk).slice(-2000); for (const line of String(chunk).split(/\r?\n/)) if (line.trim()) onLine(line.trim()); };
+        const read = chunk => { tail = (tail + chunk).slice(-8000); for (const line of String(chunk).split(/\r?\n/)) if (line.trim()) onLine(line.trim()); };
         child.stdout.on("data", read); child.stderr.on("data", read);
         child.on("error", error => { clearTimeout(timer); reject(error); });
-        child.on("exit", code => { clearTimeout(timer); code === 0 ? resolve() : reject(new SetupError(`${path.basename(file)} exited with ${code}: ${tail.trim().split(/\r?\n/).at(-1) ?? ""}`)); });
+        child.on("exit", code => { clearTimeout(timer); code === 0 ? resolve() : reject(new SetupError(`${path.basename(file)} exited with ${code}: ${failureReason(tail)}`)); });
     });
 }
 
@@ -53,7 +64,16 @@ async function onPath(name, { platform = process.platform } = {}) {
 export async function ensureNode({ toolsDir, platform = process.platform, arch = process.arch, fetchImpl = fetch, report = () => {}, useSystem = true }) {
     const system = useSystem ? await onPath(platform === "win32" ? "node.exe" : "node", { platform }) : null;
     if (system && (await nodeVersion(system)) >= NODE_MAJOR) return system;
-    const index = await (await fetchImpl("https://nodejs.org/dist/index.json")).json();
+    // Managed networks often block nodejs.org; say so and how to continue instead of "fetch failed".
+    const download = async url => {
+        const instead = `Install Node.js ${NODE_MAJOR} or newer yourself, then try again.`;
+        let response;
+        try { response = await fetchImpl(url); }
+        catch (error) { throw new SetupError(`Couldn't reach nodejs.org to download Node.js ${NODE_MAJOR} (${error.cause?.code ?? error.message}). ${instead}`); }
+        if (!response.ok) throw new SetupError(`nodejs.org refused the Node.js ${NODE_MAJOR} download (HTTP ${response.status}). ${instead}`);
+        return response;
+    };
+    const index = await (await download("https://nodejs.org/dist/index.json")).json();
     const release = index.find(item => item.version.startsWith(`v${NODE_MAJOR}.`) && item.lts);
     if (!release) throw new SetupError(`nodejs.org didn't list a Node.js ${NODE_MAJOR} release.`);
     const cpu = arch === "arm64" ? "arm64" : "x64";
@@ -64,11 +84,10 @@ export async function ensureNode({ toolsDir, platform = process.platform, arch =
     if (existsSync(binary) && (await nodeVersion(binary)) >= NODE_MAJOR) return binary;
     report("Downloading Node.js");
     const base = `https://nodejs.org/dist/${release.version}/`;
-    const sums = await (await fetchImpl(base + "SHASUMS256.txt")).text();
+    const sums = await (await download(base + "SHASUMS256.txt")).text();
     const expected = sums.split("\n").map(line => line.trim().split(/\s+/)).find(([, entry]) => entry === file)?.[0];
     if (!/^[a-f0-9]{64}$/.test(expected ?? "")) throw new SetupError("nodejs.org didn't publish a checksum for this download.");
-    const response = await fetchImpl(base + file);
-    if (!response.ok) throw new SetupError(`Downloading Node.js failed (${response.status}).`);
+    const response = await download(base + file);
     const bytes = Buffer.from(await response.arrayBuffer());
     if (createHash("sha256").update(bytes).digest("hex") !== expected) throw new SetupError("The Node.js download didn't match its published checksum, so it wasn't used.");
     await mkdir(toolsDir, { recursive: true });

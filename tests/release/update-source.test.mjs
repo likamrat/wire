@@ -127,3 +127,36 @@ test("main offers each exact commit; public offers require a published tag on ma
     assert.equal(git(root, "rev-parse", "HEAD"), installed);
     assert.notEqual(later, tip);
 });
+
+test("an update whose npm install is refused names npm's reason", async t => {
+    const tmp = await mkdtemp(path.join(os.tmpdir(), "wire-update-npm-"));
+    const saved = { remote: process.env.npm_config_allow_remote, cache: process.env.npm_config_cache };
+    t.after(async () => {
+        for (const [key, value] of [["npm_config_allow_remote", saved.remote], ["npm_config_cache", saved.cache]]) {
+            if (value === undefined) delete process.env[key]; else process.env[key] = value;
+        }
+        await rm(tmp, { recursive: true, force: true });
+    });
+    const origin = path.join(tmp, "origin"), root = path.join(tmp, "clone"), stage = path.join(tmp, "stage");
+    await mkdir(path.join(origin, "lib"), { recursive: true }); await mkdir(stage);
+    const git = (cwd, ...args) => execFileSync("git", ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+        "-c", "commit.gpgSign=false", ...args], { cwd, stdio: ["ignore","pipe","pipe"] }).toString().trim();
+    git(origin, "init", "-b", "main");
+    await writeFile(path.join(origin, "lib", "update-compatibility.json"), "{}");
+    await writeFile(path.join(origin, "package.json"), JSON.stringify({ name: "fixture", version: "1.0.0", dependencies: { "left-pad": "1.3.0" } }));
+    git(origin, "add", "."); git(origin, "commit", "-m", "Installed");
+    const installed = git(origin, "rev-parse", "HEAD");
+    git(tmp, "clone", origin, root);
+    // A lockfile URL outside the configured registry, as a private feed once wrote.
+    await writeFile(path.join(origin, "package-lock.json"), JSON.stringify({ name: "fixture", version: "1.0.0", lockfileVersion: 3, packages: {
+        "": { name: "fixture", version: "1.0.0", dependencies: { "left-pad": "1.3.0" } },
+        "node_modules/left-pad": { version: "1.3.0", resolved: "https://feed.example.invalid/npm/registry/left-pad/-/left-pad-1.3.0.tgz",
+            integrity: "sha512-XI5MPzVNApjAyhQzphX8BkmKsKUxD4LdyK24iZeQEQjeR6Q/0Gg/u8rh5RVZDtqLA+i0WkfTOUc9fWqgv8z4Q==" } } }));
+    git(origin, "add", "."); git(origin, "commit", "-m", "Candidate");
+    const source = createUpdateSource({ fixtureRemote: origin, channel: "main" });
+    const offer = await source.checkMain(root, installed);
+    process.env.npm_config_allow_remote = "none";
+    process.env.npm_config_cache = path.join(tmp, "npm-cache");
+    await assert.rejects(source.stageMain(root, offer, stage),
+        /could not be installed\. This computer's npm settings refuse a package source the update asks for\. \(npm EALLOWREMOTE\) WIRE is still running\./);
+});
