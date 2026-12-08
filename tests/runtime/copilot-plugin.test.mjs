@@ -960,7 +960,8 @@ test("the completion check never refuses: a one-line or chartless reply's summar
     back.userMessage({ content: "Where do most failures come from?" });
     back.assistantMessage(`The full answer…\n\n${top}`, { agentId: "wire-sub-agent" });
     const hint = back.postToolUse({ toolName: "task", toolArgs: { agent_type: "wire:wire" }, toolResult: { textResultForLlm: "done" } });
-    assert.ok(hint.additionalContext.startsWith(HANDED_BACK) && hint.additionalContext.includes(top), "the hidden context carries the chart to post");
+    assert.ok(hint.additionalContext.startsWith(HANDED_BACK) && hint.additionalContext.includes(`The full answer…\n\n${top}`), "the hidden context carries the WIRE agent's whole answer to post, chart included");
+    assert.match(HANDED_BACK, /came back to you, not to the user.*Post it as your reply, whole and as written/, "the answer reaches the visible reply, never only the sub-agent's result");
     assert.ok(hint.additionalContext.endsWith(HANDED_TURN), "the chart goes in a message with no tool call, and task_complete comes on the next turn, never in the same response");
     assert.equal(back.postToolUse({ toolName: "task", toolArgs: { agent_type: "explore" }, toolResult: { textResultForLlm: "done" } }), undefined);
     assert.match(back.preToolUse({ toolName: "task_complete", toolArgs: { summary: "152 of the user's 174 Work IQ tool calls succeeded (87%)." } }).modifiedArgs.summary,
