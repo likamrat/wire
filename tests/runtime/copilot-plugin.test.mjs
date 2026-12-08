@@ -336,6 +336,11 @@ test("a short period with almost no calls also gets WIRE's last 7 days, offered 
         assert.deepEqual(calendarWeek("wire_find_failures", { days: 7 }, "What failed last week?", monday), { days: 7 }, "other words keep the model's period");
         assert.deepEqual(calendarWeek("wire_find_failures", { from: "2026-12-01", to: "2026-12-08" }, "What failed this week?", monday), { from: "2026-12-01", to: "2026-12-08" }, "explicit dates stay");
         assert.deepEqual(calendarWeek("wire_search", { query: "x" }, "this week", monday), { query: "x" });
+        // A success rate over time is WIRE's calls by result per day, whatever measure the model picked; other questions keep theirs.
+        const { successOverTime } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
+        assert.deepEqual(successOverTime("wire_trends", { days: 30, measures: ["problems"] }, "Show me a chart of my Work IQ success rate by day over the last 30 days."), { days: 30, splitBy: "outcome", bucket: "day" });
+        assert.deepEqual(successOverTime("wire_trends", { days: 30, measures: ["problems"] }, "How have my Work IQ failures changed over the last month?"), { days: 30, measures: ["problems"] });
+        assert.deepEqual(successOverTime("wire_trends", { days: 30, measures: ["usage"] }, "success rate by day and tokens"), { days: 30, measures: ["usage"] });
         // A new chat's first question, sent before the plugin listened, is read back from the history (never a sub-agent's prompt).
         const { createCompletionGuard: guardFor, questionFrom } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
         const history = [{ type: "user.message", data: { content: "" } }, { type: "user.message", data: { content: "What failed in Work IQ this week?" } }, { type: "user.message", agentId: "sub", data: { content: "User question: …" } }];

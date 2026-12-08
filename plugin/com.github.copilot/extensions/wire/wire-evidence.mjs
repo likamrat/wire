@@ -65,6 +65,16 @@ export function calendarWeek(name, input, words, evidence) {
     return { ...rest, ...evidence.thisWeek() };
 }
 
+// A success rate over time is WIRE's calls by result per day (or week), whatever measure the model picked for it: the problems
+// measure counts interactions with a problem, which isn't the rate asked for.
+const OVER_TIME = /\b(by|per|each|every)\s+(day|week)\b|\b(daily|weekly|over time|trend|day by day|week by week)\b/i;
+export function successOverTime(name, input, words) {
+    if (name !== "wire_trends" || input.splitBy || !/\bsuccess(ful)?\s+rates?\b|\bsucceed(ed)?\b/i.test(words ?? "") || !OVER_TIME.test(words ?? "")) return input;
+    if ((input.measures ?? []).some(measure => !["problems", "rhythm"].includes(measure))) return input;
+    const { measures, ...rest } = input;
+    return { ...rest, splitBy: "outcome", bucket: /\b(week|weekly)\b/i.test(words) && !/\b(day|daily)\b/i.test(words) ? "week" : "day" };
+}
+
 export function evidenceUrl(origin, scenario) {
     const view = views.request(scenario?.interactionBookmark);
     return view ? `${origin}${view}` : null;
