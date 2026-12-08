@@ -11,15 +11,23 @@ const LINK = /\[[^\]]+\]\((https?:[^)\s]+)\)/g;
 const POINTER = /\babove\b|\bearlier\b|\bin (the|my|this) (reply|answer|message|response)\b|\b(see|in) (the|my) (reply|answer)\b|\b(provided|given|shown|listed|included) in (the )?chat\b/i;
 // A sentence about the work rather than its finding ("Completed the analysis.", "I searched WIRE…").
 const PROCESS = /^\s*(I\b|I'|Completed|Delivered|Answered|Provided|Searched|Finished|Done|Here)/i;
-// A correction the model makes to its own reply ("C3 comes from P7, not P1") is the summary's most important line: never dropped.
+// A correction stated as fact ("C3 comes from P7, not P1") is the summary's most important line: never dropped. One that comments on the
+// reply ("the reply above wrongly gave…") is dropped: the summary states the right figure, never the mistake.
 const CORRECTION = /\b(correction|corrected|should (be|read|say)|instead of|mislabel\w*|mistake|typo|wrong(ly)?)\b|,\s*not\s+[^,.;!?]+[.!?]?\s*$/i;
 // A sentence carrying WIRE's figure (percentage first, count in parentheses) is a finding, even when it opens with "I".
 const FIGURE = /\d+(\.\d+)?% \(\d/;
 // Sentences a summary keeps: a dropped sentence takes any next one that only refers back to it ("The file already has this right.").
+// A correction that comments on the reply keeps only what it states as fact ("One correction to my reply: C3 comes from P7." keeps
+// "C3 comes from P7."); with no fact left ("The reply above wrongly gave 7.8%."), it goes.
+const asFact = sentence => {
+    if (!CORRECTION.test(sentence) || !POINTER.test(sentence)) return sentence;
+    const fact = sentence.includes(":") ? sentence.slice(sentence.lastIndexOf(":") + 1).trim() : "";
+    return fact && !POINTER.test(fact) ? fact[0].toUpperCase() + fact.slice(1) : sentence;
+};
 const keepSentences = (sentences, drop) => {
     let dropped = false;
-    return sentences.filter(sentence => {
-        const out = CORRECTION.test(sentence) ? false : drop(sentence) && !FIGURE.test(sentence) ? true : dropped && /\b(it|this|that|these|those|they|them)\b/i.test(sentence);
+    return sentences.map(asFact).filter(sentence => {
+        const out = CORRECTION.test(sentence) && !POINTER.test(sentence) ? false : drop(sentence) && !FIGURE.test(sentence) ? true : dropped && /\b(it|this|that|these|those|they|them)\b/i.test(sentence);
         dropped = out;
         return !out;
     });
@@ -51,6 +59,10 @@ export const HANDED_OVER = " Copilot handed you this question with a note of its
 // Lookups that don't answer a question on their own.
 const SIDE = new Set(["wire_status", "wire_current_view", "wire_reference", "wire_collection_status"]);
 const RECORD = /https?:\/\/[^\s"'()<>\\]+\/request\?record=[A-Za-z0-9-]+/g;
+// A rate as WIRE writes it ("77.8% (7 of 9 calls)"); one whose percentage doesn't match its count was retyped wrong.
+const RATE = /(\d+(?:\.\d+)?)% \((\d[\d,]*) of (\d[\d,]*)/g;
+const num = text => Number(String(text).replace(/,/g, ""));
+const rateOk = ([, pct, n, m]) => !num(m) || Math.abs(num(pct) - num(n) / num(m) * 100) < 0.06;
 const common = (a, b) => { let i = 0; while (i < a.length && a[i] === b[i]) i++; return i; };
 // Eval answers (wire-evals): the parts WIRE can fill are its overall line, evidence links, and the saved path or save line.
 // They join the closing summary when the reply left them out; nothing about them is ever refused.
@@ -115,7 +127,7 @@ export function followAgent(session, guard) {
 export function createCompletionGuard() {
     let asked = null, drawn = false, listed = false, looked = false, pending = null, replies = "", hint = { title: null, reading: null };
     const links = new Set();
-    let evals = null, counted = false, saved = null, askedUser = false, question = "", used = false, selected = false, live = false, handed = [], handedText = "";
+    let evals = null, counted = false, saved = null, askedUser = false, question = "", used = false, selected = false, live = false, handed = [], handedText = "", rates = new Map();
     // The chat's own agent, from the app's subagent.selected and subagent.deselected events. A sub-agent's events carry its
     // agentId and say nothing about who answers the user.
     const choose = event => {
@@ -140,7 +152,7 @@ export function createCompletionGuard() {
         userMessage(data) {
             if (data && !String(data.content ?? "").trim()) return;
             asked = null; drawn = listed = looked = false; pending = null; replies = ""; hint = { title: null, reading: null }; question = String(data?.content ?? "");
-            evals = saved = null; counted = askedUser = false; handed = []; handedText = "";
+            evals = saved = null; counted = askedUser = false; handed = []; handedText = ""; rates = new Map();
         },
         // A sub-agent's message (WIRE handed a question by Copilot) goes back to Copilot as a tool result, not to the user, so it isn't a reply:
         // Copilot is handed it to post whole, and its chart's figures reach the summary unless Copilot's own reply draws one.
@@ -163,6 +175,11 @@ export function createCompletionGuard() {
             used = true;
             if (toolName && !SIDE.has(toolName)) looked = true;
             for (const [url] of String(text ?? "").matchAll(RECORD)) links.add(url);
+            // WIRE's own sentences with a rate, by their count, for a reply that retyped one wrong.
+            const walk = value => typeof value === "string" ? value.split(/(?<=[.!?])\s+|\n/).forEach(sentence => {
+                for (const match of sentence.matchAll(RATE)) if (rateOk(match) && !rates.has(`${match[2]} of ${match[3]}`)) rates.set(`${match[2]} of ${match[3]}`, sentence.trim());
+            }) : value && typeof value === "object" ? Object.values(value).forEach(walk) : null;
+            walk(resultData(text));
             try {
                 const result = JSON.parse(text);
                 // An eval lookup after another WIRE count supports that answer, and a count after an eval lookup is the answer: no eval parts then.
@@ -243,7 +260,11 @@ export function createCompletionGuard() {
             const blocks = noChart ? [asked.block, asked.share] : drawn ? [] : handed;
             const chart = blocks.map(block => block && findingOf(block)).filter(text => text && !summary.includes(text)).join("\n\n") || null;
             // Only an answer that never reached the reply is carried; a reply that gave it adds nothing new in the summary.
-            const extra = [needs.length && brief && whole, chart,
+            // A rate the reply retyped wrong (its percentage doesn't match its count) gets WIRE's own sentence, stated as fact.
+            const retyped = [...new Set([...replies.matchAll(RATE)].filter(match => !rateOk(match)).map(match => `${match[2]} of ${match[3]}`)
+                .filter(key => rates.has(key) && ![...rates.get(key).matchAll(RATE)].some(right => `${right[2]} of ${right[3]}` === key && summary.includes(right[0])))
+                .map(key => rates.get(key)))];
+            const extra = [needs.length && brief && whole, chart, ...retyped,
                 fixes.length && fixes.map(url => `- Evidence link: [Open in WIRE](${url})`).join("\n"), ...evalParts].filter(Boolean);
             // A summary that narrates the agent's own work ("; I verified four requests") keeps only its finding.
             const told = summary.replace(/;\s+(?:I|I've|I'm|we)\b[^.;!?\n]*/gi, "").split("\n")

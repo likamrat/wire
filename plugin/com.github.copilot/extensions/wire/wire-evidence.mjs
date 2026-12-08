@@ -496,7 +496,8 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             .filter(call => call.outcome === "failure" && !hidden.has(call.interactionId)).sort(newestFirst);
         if (!failed.length) return {};
         const { groups, otherGroups } = kindsOf(groupFailures(failed, session.context.timeZone), data, session.origin, 3);
-        return { failures: { groups: groups.map(({ latest, ...group }) => group), ...(otherGroups && { otherGroups }),
+        // A usage answer names why its failures happened, briefly: the largest groups in full, a few more in a line each, then WIRE's list of them all.
+        return { failures: { groups: groups.map(({ latest, ...group }) => group), ...(otherGroups && { otherGroups: otherGroups.slice(0, 4) }),
             wireUrl: `${session.origin}${views.analyze({ ...filters, outcomes: ["failure"] })}` } };
     }
     function refuseHidden(data, id) {
