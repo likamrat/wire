@@ -16,6 +16,9 @@ export const SERVICE_ICONS = Object.freeze({ Mail: "mail", Calendar: "calendar",
     "Multiple workloads": "grid-2x2", "Platform metadata": "code-xml", Unknown: "circle-question-mark" });
 const KIND_ICONS = { timeout: "clock", access: "shield-alert", delivery: "unplug", service: "octagon-alert", invalid: "circle-x", unknown: "circle-alert" };
 const c = REPORT_TOKENS;
+// Icon sizes by role, and the one gap between an icon and its text.
+const ICON = { lead: 24, list: 20 }, GAP = 16;
+const after = (x, size = ICON.lead) => x + size + GAP;
 
 // Who a "good" or "weak" service is, stated on the slide so the reader knows the rule.
 export const RULES = Object.freeze({ goodCalls: 10, goodPercent: 90, weakCalls: 5, weakPercent: 80, burstDays: 3 });
@@ -102,6 +105,9 @@ function kit(assets, id) {
     const caps = (x, y, value, options = {}) => t(x, y, esc(String(value).toUpperCase()), "caps", { color: c.muted, ...options });
     return {
         t, icon, logo, caps,
+        // One rule for every icon: it leads a line of text, centred on that line's cap height, or it marks a row, centred in it.
+        lead: (name, x, baseline, px, size = ICON.lead, color) => icon(name, x, baseline - 0.35 * px - size / 2, size, color),
+        centred: (name, x, top, height, size = ICON.lead, color) => icon(name, x, top + (height - size) / 2, size, color),
         panel: (x, y, w, h, edge = c.rule) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="14" fill="${c.paper}" stroke="${edge}" stroke-width="1.25"/>`,
         well: (x, y, w, h) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="10" fill="${c.page}"/>`,
         bar: (x, y, w, h, ok, fail) => {
@@ -147,7 +153,7 @@ function glance(f, k) {
     const gap = 28, w = (R - L - gap * (cards.length - 1)) / cards.length, y = 286, h = 420, p = 36;
     cards.forEach((card, index) => {
         const x = L + index * (w + gap);
-        b.push(k.panel(x, y, w, h, card.edge), k.icon(card.glyph, x + p, y + 34, 26), k.caps(x + p + 40, y + 54, card.label, { color: c.ink, max: x + w - 20 }));
+        b.push(k.panel(x, y, w, h, card.edge), k.lead(card.glyph, x + p, y + 54, 14.5), k.caps(after(x + p), y + 54, card.label, { color: c.ink, max: x + w - 20 }));
         b.push(k.t(x + p, y + 180, esc(card.stat), "big", { max: x + w - 20 }));
         let line = y + 236;
         for (const text of card.lines) for (const part of wrap(text, w - 2 * p, 22)) { b.push(k.t(x + p, line, esc(part), "name", { max: x + w - 20 })); line += 30; }
@@ -169,7 +175,7 @@ function good(f, k) {
     held.forEach((s, i) => {
         const y = top + 66 + i * rh;
         if (i) b.push(`<rect x="${L + 32}" y="${y - 4}" width="${R - L - 64}" height="1" fill="${c.rule}"/>`);
-        b.push(k.icon(SERVICE_ICONS[s.category] ?? "circle-question-mark", L + 36, y + 24, 26), k.t(L + 82, y + 46, esc(s.label), "name", { max: L + 380 }));
+        b.push(k.lead(SERVICE_ICONS[s.category] ?? "circle-question-mark", L + 32, y + 46, 22), k.t(after(L + 32), y + 46, esc(s.label), "name", { max: L + 380 }));
         b.push(k.bar(L + 400, y + 32, 420, 14, s.succeeded, s.failed));
         b.push(k.t(R - 330, y + 46, `<tspan class="strong">${s.successPercent}%</tspan> <tspan fill="${c.muted}">(${s.succeeded} of ${s.calls})</tspan>`, "name", { anchor: "end" }));
         b.push(k.t(R - 40, y + 46, esc(s.typical ?? "—"), "name", { anchor: "end" }));
@@ -201,16 +207,17 @@ function bad(f, k) {
     let y = 228;
     for (const { kind, lines } of rows) {
         const kept = lines.length > most ? [...lines.slice(0, most - 1), clip(lines.slice(most - 1).join(" "), width, 17)] : lines;
-        const dy = (most - kept.length) * 23 / 2;
-        b.push(k.panel(L, y, R - L, h), k.icon(KIND_ICONS[kind.kind] ?? "circle-alert", L + 26, y + 13 + dy, 26));
-        b.push(k.t(L + 70, y + 33 + dy, `<tspan class="strong">${esc(kind.label)}</tspan><tspan dx="14" fill="${c.muted}">${esc(kind.tools.map(item => `${item.tool} ${item.calls}`).join(" · "))}</tspan>`, "name", { max: R - 190 }));
-        b.push(k.t(R - 28, y + 33 + dy, esc(plural(kind.calls, "call")), "name", { anchor: "end" }));
-        kept.forEach((line, n) => b.push(k.t(L + 70, y + 59 + dy + n * 23, esc(line), "small", { color: c.muted, max: R - 28 })));
+        // The text block (title cap height to the last line's descent) sits on the row's midline, as the icon does.
+        const base = y + h / 2 - (45.4 + (kept.length - 1) * 23) / 2 + 15.4;
+        b.push(k.panel(L, y, R - L, h), k.centred(KIND_ICONS[kind.kind] ?? "circle-alert", L + 28, y, h));
+        b.push(k.t(after(L + 28), base, `<tspan class="strong">${esc(kind.label)}</tspan><tspan dx="14" fill="${c.muted}">${esc(kind.tools.map(item => `${item.tool} ${item.calls}`).join(" · "))}</tspan>`, "name", { max: R - 190 }));
+        b.push(k.t(R - 28, base, esc(plural(kind.calls, "call")), "name", { anchor: "end" }));
+        kept.forEach((line, n) => b.push(k.t(after(L + 28), base + 26 + n * 23, esc(line), "small", { color: c.muted, max: R - 28 })));
         y += h + gap;
     }    if (shown.length < f.kinds.length) {
         const rest = f.kinds.slice(5), y = top + 5 * (h + gap);
-        b.push(k.panel(L, y, R - L, h), k.icon("circle-alert", L + 26, y + 22, 26));
-        b.push(k.t(L + 70, y + 41, `<tspan class="strong">${plural(rest.length, "more kind")}</tspan><tspan dx="14" fill="${c.muted}">${esc(rest.map(item => item.label).join(" · "))}</tspan>`, "name", { max: R - 190 }));
+        b.push(k.panel(L, y, R - L, h), k.centred("circle-alert", L + 28, y, h));
+        b.push(k.t(after(L + 28), y + h / 2 + 8, `<tspan class="strong">${plural(rest.length, "more kind")}</tspan><tspan dx="14" fill="${c.muted}">${esc(rest.map(item => item.label).join(" · "))}</tspan>`, "name", { max: R - 190 }));
         b.push(k.t(R - 28, y + 41, esc(plural(rest.reduce((sum, item) => sum + item.calls, 0), "call")), "name", { anchor: "end" }));
     }
     return k.svg(`The bad: ${hero}`, b);
@@ -258,8 +265,8 @@ function when(f, k) {
     const kindLabel = kind => f.kindLabels?.[kind] ?? f.kinds.find(item => item.kind === kind)?.label ?? "Other recorded error";
     bursts.days.forEach((day, i) => {
         const x = L + i * (w + gap), label = dayLabel(day.date);
-        b.push(k.panel(x, cardsTop, w, hc), k.icon("calendar-days", x + 24, cardsTop + 22, 22));
-        b.push(k.t(x + 58, cardsTop + 40, `<tspan class="strong">${esc(label)}</tspan><tspan dx="10" fill="${c.muted}">${esc(plural(day.failedCalls, "failed call"))}</tspan>`, "name", { max: x + w - 16 }));
+        b.push(k.panel(x, cardsTop, w, hc), k.lead("calendar-days", x + 24, cardsTop + 40, 22));
+        b.push(k.t(after(x + 24), cardsTop + 40, `<tspan class="strong">${esc(label)}</tspan><tspan dx="10" fill="${c.muted}">${esc(plural(day.failedCalls, "failed call"))}</tspan>`, "name", { max: x + w - 16 }));
         const own = f.failureGroups.filter(group => group.when === label), all = errorsOf(own);
         // Failures WIRE dates as a range that includes this day: some of their calls were this day, so they're named too.
         const at = f.days.findIndex(item => item.date === day.date);
@@ -320,8 +327,8 @@ function ugly(f, k) {
         const w = (R - L - gap * (weak.length - 1)) / weak.length, p = 34;
         weak.forEach((s, i) => {
             const x = L + i * (w + gap);
-            b.push(k.panel(x, top, w, hc, BRAND.high), k.icon(SERVICE_ICONS[s.category] ?? "circle-question-mark", x + p, top + 30, 26));
-            b.push(k.caps(x + p + 40, top + 50, s.label, { color: c.ink, max: x + w - 16 }));
+            b.push(k.panel(x, top, w, hc, BRAND.high), k.lead(SERVICE_ICONS[s.category] ?? "circle-question-mark", x + p, top + 50, 14.5));
+            b.push(k.caps(after(x + p), top + 50, s.label, { color: c.ink, max: x + w - 16 }));
             b.push(k.t(x + p, top + 132, `${s.successPercent}%`, "big"));
             b.push(k.t(x + p, top + 170, esc(`(${s.succeeded} of ${s.calls} calls) succeeded`), "point", { max: x + w - 16 }));
             b.push(`<rect x="${x + p}" y="${top + 190}" width="${w - 2 * p}" height="1" fill="${c.rule}"/>`);
@@ -330,10 +337,10 @@ function ugly(f, k) {
             const full = own.length > 3 ? own.slice(0, 2) : own, rest = own.slice(full.length);
             full.forEach((item, j) => {
                 const y = top + 224 + j * 66, isStuck = stuck.includes(item);
-                b.push(k.icon(KIND_ICONS[item.kind] ?? "circle-alert", x + p, y - 18, 22, isStuck ? c.failure : c.muted));
-                b.push(k.t(x + p + 34, y, `<tspan class="strong">${esc(kindLabel(item.kind))}</tspan><tspan dx="10" fill="${c.muted}">${esc(plural(item.calls, "call"))} · ${esc(item.when ?? "")}</tspan>`, "small", { max: x + w - 16 }));
-                b.push(k.t(x + p + 34, y + 22, esc(clip(opLabel(item), w - 2 * p - 34, 15.5)), "tiny", { color: isStuck ? c.failure : c.muted, max: x + w - 16 }));
-                b.push(k.t(x + p + 34, y + 42, esc(clip(`${reasonOf(item, 40)}${isStuck ? " · never recovered" : ""}`, w - 2 * p - 34, 15.5)), "tiny", { color: isStuck ? c.failure : c.muted, max: x + w - 16 }));
+                b.push(k.lead(KIND_ICONS[item.kind] ?? "circle-alert", x + p, y, 18, ICON.list, isStuck ? c.failure : c.muted));
+                b.push(k.t(after(x + p, ICON.list), y, `<tspan class="strong">${esc(kindLabel(item.kind))}</tspan><tspan dx="10" fill="${c.muted}">${esc(plural(item.calls, "call"))} · ${esc(item.when ?? "")}</tspan>`, "small", { max: x + w - 16 }));
+                b.push(k.t(after(x + p, ICON.list), y + 22, esc(clip(opLabel(item), w - 2 * p - 36, 15.5)), "tiny", { color: isStuck ? c.failure : c.muted, max: x + w - 16 }));
+                b.push(k.t(after(x + p, ICON.list), y + 42, esc(clip(`${reasonOf(item, 40)}${isStuck ? " · never recovered" : ""}`, w - 2 * p - 36, 15.5)), "tiny", { color: isStuck ? c.failure : c.muted, max: x + w - 16 }));
             });
             if (rest.length) wrap(`Also ${rest.map(item => `${opLabel(item)}: ${reasonOf(item, 40)} (${plural(item.calls, "call")})`).join(" · ")}.`, w - 2 * p, 15.5, 0.47).slice(0, 3)
                 .forEach((line, j) => b.push(k.t(x + p, top + 224 + 2 * 66 + j * 21, esc(line), "tiny", { color: c.ink, max: x + w - 16 })));
@@ -341,9 +348,9 @@ function ugly(f, k) {
     }    if (stuck.length) {
         const y = weak.length ? top + hc + 26 : top;
         const names = wrap(stuck.map(item => `${opLabel(item)}: ${reasonOf(item, 50)} (${item.when})`).join(" · "), R - L - 100, 17, 0.47);
-        b.push(k.panel(L, y, R - L, 68 + names.length * 24, BRAND.high), k.icon("rotate-ccw", L + 28, y + 30, 24, c.failure));
-        b.push(k.t(L + 70, y + 41, `<tspan class="strong">${esc(`${plural(stuck.length, "problem")} never recovered: no retry worked`)}</tspan>`, "name", { max: R - 24 }));
-        names.forEach((line, j) => b.push(k.t(L + 70, y + 70 + j * 24, esc(line), "small", { color: c.muted, max: R - 24 })));
+        b.push(k.panel(L, y, R - L, 68 + names.length * 24, BRAND.high), k.lead("rotate-ccw", L + 28, y + 41, 22, ICON.lead, c.failure));
+        b.push(k.t(after(L + 28), y + 41, `<tspan class="strong">${esc(`${plural(stuck.length, "problem")} never recovered: no retry worked`)}</tspan>`, "name", { max: R - 24 }));
+        names.forEach((line, j) => b.push(k.t(after(L + 28), y + 70 + j * 24, esc(line), "small", { color: c.muted, max: R - 24 })));
     }    return k.svg(`The ugly: ${hero}`, b);
 }
 
