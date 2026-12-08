@@ -803,10 +803,10 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             // Groups in brief reach the agent once (no ready line repeats them), so they count once against the room for details.
             const roomOf = value => RESULT_BUDGET - GUIDANCE_ROOM - 2 * JSON.stringify(value.groups).length - JSON.stringify(value.otherGroups ?? []).length;
             // Room is left for at least one call's details and the result's other fields (its chats, unread chats and links).
-            const briefTight = value => roomOf(value) < 3072;
+            const briefTight = value => roomOf(value) < 3584;
             let grouped = kindsOf(groups, snapshot.data, snapshot.origin, details ? 5 : 7, briefRoom);
             for (let full = 4; details && full >= 1 && tight(grouped); full--) grouped = kindsOf(groups, snapshot.data, snapshot.origin, full, briefRoom);
-            while (details && briefRoom > 1250 && briefTight(grouped)) grouped = kindsOf(groups, snapshot.data, snapshot.origin, 1, briefRoom -= 250);
+            while (details && briefRoom > 1000 && briefTight(grouped)) grouped = kindsOf(groups, snapshot.data, snapshot.origin, 1, briefRoom -= 250);
             // Without details, the result also carries a ready answer (up to about 3.5 KB with its lead): fewer groups in full when they'd crowd it out.
             for (let full = 6; !details && full >= 3 && JSON.stringify(grouped).length > RESULT_BUDGET - GUIDANCE_ROOM - ANSWER_ROOM; full--) grouped = kindsOf(groups, snapshot.data, snapshot.origin, full, briefRoom);
             // Every group an answer names says what was asked: always the first three (without details, where they always fit),
@@ -827,9 +827,13 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 detail = detailFor(count);
                 if (JSON.stringify(detail).length <= room) break;
             }
+            // Each model's failed calls (the model that answered the call's interaction), for a report that says which model was behind them.
+            const byModel = Object.entries(failed.reduce((all, call) => ({ ...all, [call.model ?? "Model not recorded"]: (all[call.model ?? "Model not recorded"] ?? 0) + 1 }), {}))
+                .map(([label, count]) => ({ label, count })).sort((a, b) => (a.label === "Model not recorded") - (b.label === "Model not recorded") || b.count - a.count);
             const result = {
                 period: { ...period, timeZone: context.timeZone },
                 filters: { tool: tool ?? null, service: service ?? null },
+                ...(details && byModel.length > 1 && { byModel }),
                 // While any card is hidden, totals are counted over visible calls only, so the list can't be subtracted from them.
                 totals: hiding ? visibleTotals(visible) : totals(snapshot.data.analytics?.totals),
                 countUnit: snapshot.data.analytics?.unit ?? "Work IQ tool calls",

@@ -275,6 +275,14 @@ test("results whose ready text would be the whole answer send the agent parts to
     // A failure of no known kind is retried in Copilot, never "in WIRE", which only shows what was recorded.
     const unknownKind = guide("wire_find_failures", { days: 7 }, { ...four, groups: [{ ...four.groups[0], kind: "unknown", message: "Recorded error code BadRequest." }] });
     assert.match(unknownKind.parts[0].line, /What you can do: Retry the request in Copilot; if it keeps failing, report it with the card's link\./);
+    // A recorded code a message doesn't name is printed with it, never dropped (Copilot's generic "failure" marker isn't a code).
+    const coded = guide("wire_find_failures", { days: 7 }, { ...four, groups: [{ ...four.groups[1], codes: ["InternalError", "failure"], message: "The retrieval request could not be completed." }] });
+    assert.match(coded.parts[0].line, / · Recorded: code InternalError, "The retrieval request could not be completed\." · /);
+    // A report's failures by model come ready, chart and lines, for a question about which model was behind them.
+    const byModel = guide("wire_find_failures", { days: 30, details: true }, { ...four, totals: { calls: 99, succeeded: 80, failed: 19 }, byModel: [{ label: "GPT-6.1 Sol", count: 11 }, { label: "GPT-6.2 Astra", count: 8 }] });
+    assert.equal(byModel.modelLines, "- GPT-6.1 Sol: 57.9% (11 of 19) of the failed calls\n- GPT-6.2 Astra: 42.1% (8 of 19) of the failed calls");
+    assert.match(JSON.parse(/```chart\n(.*)\n```/s.exec(byModel.modelBlock)[1]).chart_spec.title, /^GPT-6\.1 Sol: 57\.9% \(11 of 19\) of the failed calls$/);
+    assert.match(byModel.chart, /which model was behind the failures.*paste modelBlock instead/);
     // One tool's failures say so: in the rate's unit, the reading line and the chart subtitle ("Work IQ" kept as written).
     const oneTool = guide("wire_find_failures", { days: 7, tool: "workiq-ask" }, { ...four, filters: { tool: "workiq-ask", service: null } });
     assert.equal(oneTool.say.phrases.failed, "50% (4 of 8 workiq-ask calls) failed");
@@ -351,7 +359,7 @@ test("a short period with almost no calls also gets WIRE's last 7 days, offered 
         assert.equal(await questionFrom({ getEvents: async () => { throw new Error("gone"); } }, guardFor()), "", "no history, no question");
         // Any answer that counts failed calls also says why: each group's recorded error, next step and link, ready to paste.
         const counted = guide("wire_query", { days: 7, groupBy: "tool" }, await wire.evidence.query({ days: 7, groupBy: "tool" }));
-        assert.match(counted.failureLines, /^- \*\*workiq-fetch \/shares\/\{id\}\/driveItem, Dec 2–Dec 3 \(2 calls\):\*\* "No permission to access it\." .*\[Open in WIRE\]\(http:\/\/127\.0\.0\.1:\d+\/request\?record=/);
+        assert.match(counted.failureLines, /^- \*\*workiq-fetch \/shares\/\{id\}\/driveItem, Dec 2–Dec 3 \(2 calls\):\*\* HTTP 403, "No permission to access it\." .*\[Open in WIRE\]\(http:\/\/127\.0\.0\.1:\d+\/request\?record=/);
         assert.match(counted.failureLines, /\n\[All failed calls in WIRE\]\(http:\/\/127\.0\.0\.1:\d+\/analyze\?.*result=failure/);
         const byService = guide("wire_query", { days: 7, groupBy: "workload" }, { period: { from: "2026-11-30", to: "2026-12-06", timeZone: "UTC" }, groupBy: "workload", totals: { calls: 20, succeeded: 14, failed: 6 },
             groups: [{ label: "Search and retrieval", calls: 13, succeeded: 11, failed: 2 }, { label: "Files", calls: 5, succeeded: 2, failed: 3 }, { label: "Discovery", calls: 2, succeeded: 1, failed: 1 }] });
@@ -1358,6 +1366,7 @@ test("WIRE agent results stay well under the app's 20 KB read limit, with every 
         assert.match(week.nextBlock, /^\*\*You could ask WIRE next:\*\*\n/);
         assert.match(week.nextBlock, /^- "What failed in Work IQ from [^"]+\?" \(other reading: the previous calendar week [^)]+\)$/m);
         assert.match(week.reading.rule, /End with `nextBlock` as written and no sentence of your own about it/);
+        assert.match(week.reading.interpretation, /\("last 7 days" counts today as one of them; the other reading is the previous calendar week [^)]+\)\.$/, "the reading line names the other reading itself");
         const weekSent = forAgent("wire_find_failures", week);
         assert.deepEqual([weekSent.suggestions, weekSent.reading.alternatives.some(item => item.prompt)], [undefined, false], "each prompt reaches the agent once, in nextBlock");
     } finally {
@@ -1806,7 +1815,7 @@ test("WIRE's eval patterns stay small, count each problem kind once and give det
         const detailed = await wire.evidence.evalPatterns({ days: 7, details: [ask.id, "P99"] });
         assert.deepEqual(detailed.unknownIds, ["P99"]);
         const [full] = detailed.details;
-        assert.equal(full.afterward, "Afterwards, you wrote again in the same request in 1 of 2 interactions; your next request came within 30 minutes in 1 of 2 interactions; "
+        assert.equal(full.afterward, "You wrote again in the same request in 1 of 2 interactions; your next request came within 30 minutes in 1 of 2 interactions; "
             + "the same tool and operation was called again later in 1 of 2 interactions, and none of those later calls completed.", "the pattern's own counts, never \"in some of them\"");
         assert.equal(full.evidence[0].wireView, `/request?record=${BOOKMARK.replace(/.$/, "3")}`);
         assert.equal(full.evidence[0].link, `${wire.origin}/request?record=${BOOKMARK.replace(/.$/, "3")}`);
@@ -1815,7 +1824,7 @@ test("WIRE's eval patterns stay small, count each problem kind once and give det
         assert.deepEqual(full.recorded.map(({ recorded, mcpError, calls }) => ({ recorded, mcpError, calls })), [{ recorded: wire.TIMEOUT, mcpError: "1004", calls: 2 }]);
         const retrieve = (await wire.evidence.evalPatterns({ days: 7, tool: "workiq-retrieve", kind: "timeout" })).patterns[0];
         const retried = (await wire.evidence.evalPatterns({ days: 7, details: [retrieve.id] })).details[0].afterward;
-        assert.equal(retried, "Afterwards, your next request came within 30 minutes; a later call to the same tool and operation completed.");
+        assert.equal(retried, "Your next request came within 30 minutes; a later call to the same tool and operation completed.");
         // Every request where you wrote again after a problem comes back as a ready list, one line each, with its link.
         const asked = result.askedAgain.split("\n");
         assert.equal(asked.length, 1);

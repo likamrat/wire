@@ -153,7 +153,9 @@ export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, durati
             how(counts.sameCallCompletedLater) !== null ? `a later call to the same tool and operation completed${how(counts.sameCallCompletedLater)}`
                 : how(counts.sameCallLater) !== null ? `the same tool and operation was called again later${how(counts.sameCallLater)}, and none of those later calls completed` : null,
         ].filter(Boolean);
-        return facts.length ? `Afterwards, ${facts.join("; ")}.` : "WIRE recorded nothing more in that chat afterwards.";
+        // No lead word of its own ("Afterwards, …"): a case that labels the line would say it twice.
+        const said = facts.join("; ");
+        return facts.length ? `${said[0].toUpperCase()}${said.slice(1)}.` : "WIRE recorded nothing more in that chat afterwards.";
     }
 
     const items = visible.map(call => {
