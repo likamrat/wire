@@ -33,6 +33,16 @@ async function manifest(root) {
     await visit();
     return { root, files, sourceIdentity: digest(files) };
 }
+// Like the operator's plan, the source manifest pins WIRE's runtime modules. The
+// rest of the checkout (builds, test output, other tests' temporary links)
+// isn't the composed source and changes while other test files run.
+async function sourceManifest(root) {
+    const files = [];
+    for (const folder of ["lib", "scripts", "web"]) for (const name of (await readdir(path.join(root, folder))).sort()) {
+        if (name.endsWith(".mjs")) files.push({ path: path.join(folder, name), sha256: hash(await readFile(path.join(root, folder, name))) });
+    }
+    return { root, files, sourceIdentity: digest(files) };
+}
 async function setup(t, variant = "direct", { checkpointCompanion = false, absentTargetEvent = false, batchOrigins = 1, originalFields } = {}) {
     const plan = variant === "plan-agent", mode = variant === "mode-user", attachment = variant === "attachment-user";
     const legacy = ["legacy-agent", "archived-agent"].includes(variant), linkedPair = variant === "v10-linked-pair", senderPair = variant === "v12-sender-pair";
@@ -270,7 +280,7 @@ async function setup(t, variant = "direct", { checkpointCompanion = false, absen
             ({ path: path.relative(app.context.dataDir, file), sha256: hash(await readFile(file)) }))),
         targets: [target, ...(companionTarget ? [companionTarget] : [])] };
     const planFile = path.join(app.root, "origin-plan.json"), sourceManifestFile = path.join(app.root, "source-manifest.json");
-    const source = await manifest(path.resolve(import.meta.dirname, "../.."));
+    const source = await sourceManifest(path.resolve(import.meta.dirname, "../.."));
     await writeFile(planFile, JSON.stringify(repairPlan)); await writeFile(sourceManifestFile, JSON.stringify(source));
     await app.stop();
     return { app, state, plan: repairPlan, target, companionTarget, sourceBytes, indexFile, checkpointFile,
