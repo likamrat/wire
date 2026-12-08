@@ -1599,6 +1599,8 @@ test("WIRE's eval patterns stay small, count each problem kind once and give det
         assert.match(present, /One measure per pattern/);
         assert.match(present, /without announcing them/);
         assert.match(present, /write the result's `ranking` line as written; add nothing else/);
+    assert.match(present, /A comparison word \(most, fewest, best, led\) only restates a WIRE figure of the same measure for every group compared; a kind's per-tool phrase is never that tool's total/,
+        "no headline built from one problem kind's share");
         assert.match(present, /never paraphrase it or add why it happened/);
         assert.match(present, /never require or claim that a retry succeeds/);
         assert.match(guide("wire_eval_patterns", {}, result).present, /saveOffer/);
