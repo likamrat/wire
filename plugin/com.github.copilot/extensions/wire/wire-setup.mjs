@@ -125,7 +125,8 @@ function npmCli(node) {
 
 /**
  * Sets up WIRE on Windows. Paths are WIRE's standards unless a test supplies its own.
- * Returns { installation, store, host } once WIRE's Windows host is registered.
+ * Returns { installation, store, host, notice } once WIRE's Windows host is registered; notice says when
+ * app control refused WIRE.exe and WIRE uses its Node.js launcher instead.
  */
 export async function setupWindows({ localAppData = process.env.LOCALAPPDATA, port = 4000, repository = WIRE_REPOSITORY,
     report = () => {}, fetchImpl = fetch } = {}) {
@@ -153,9 +154,13 @@ export async function setupWindows({ localAppData = process.env.LOCALAPPDATA, po
     report("Registering WIRE's launcher");
     const { stdout } = await run(node, [path.join(installation, "scripts", "windows-host", "install.mjs"),
         "--installation", installation, "--data-dir", store, "--port", String(port), "--git", git], { cwd: installation, windowsHide: true, env: { ...process.env, ...env } });
-    const host = stdout.trim().split(/\r?\n/).at(-1);
-    if (!host?.endsWith("WIRE.exe")) throw new SetupError("WIRE's launcher wasn't registered.");
-    return { installation, store, host };
+    const lines = stdout.trim().split(/\r?\n/);
+    const host = lines.at(-1);
+    if (!host?.endsWith("WIRE.exe") && !host?.endsWith("binding.json")) throw new SetupError("WIRE's launcher wasn't registered.");
+    // App control refused WIRE.exe; the notice says what was blocked and that WIRE uses Node.js instead.
+    const notice = lines.find(line => line.startsWith("WIRE-HOST-NOTICE: "))?.slice(18) ?? null;
+    if (notice) report(notice);
+    return { installation, store, host, notice };
 }
 
 // Sets up and starts WIRE inside the default WSL distribution with WIRE's standard Linux folders.

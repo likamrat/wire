@@ -115,6 +115,8 @@ internal static class WireHost {
     [STAThread]
     static int Main(string[] args) {
         try {
+            // Setup runs this once to learn whether Windows lets WIRE.exe run; it shows nothing.
+            if (args.Length == 1 && args[0] == "probe") return 0;
             if (args.Length == 1 && args[0] == "stop") return Stop();
             string selected = null;
             if (args.Length == 2 && args[0] == "start-main" && Regex.IsMatch(args[1], @"\A(?:[0-9a-f]{40}|[0-9a-f]{64})\z")) selected = args[1];

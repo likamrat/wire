@@ -69,8 +69,8 @@ function show(state) {
   activity.dataset.state = ["missing", "failed"].includes(state.stage) ? (state.stage === "failed" ? "failed" : "idle") : "working";
   $("setup").hidden = state.stage !== "missing" || !state.canInstall;
   const text = {
-    starting: ["Starting WIRE", "WIRE opens here in a moment."],
-    waiting: ["Starting WIRE", "WIRE opens here in a moment."],
+    starting: ["Starting WIRE", state.message || "WIRE opens here in a moment."],
+    waiting: ["Starting WIRE", state.message || "WIRE opens here in a moment."],
     installing: ["Setting up WIRE", state.message || "This takes a few minutes the first time."],
     ready: ["Opening WIRE", ""],
     missing: state.canInstall ? ["WIRE isn't set up on this computer", state.message || "Set it up once and it opens here."]

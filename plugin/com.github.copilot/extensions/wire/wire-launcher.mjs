@@ -28,10 +28,17 @@ export async function localAppData({ wsl = isWsl(), env = process.env, exec = ru
     }
 }
 
-// The Windows host bound to this port that ran most recently.
-export async function findWindowsHost({ port, appData }) {
+// The Windows host bound to this port that ran most recently. A host is WIRE.exe, or a Node.js launcher
+// (background.mjs) when app control wouldn't build or run WIRE.exe; `notice` says why.
+export async function findWindowsHost({ port, appData, wsl = isWsl() }) {
     if (!appData) return null;
     const base = path.join(appData.local, "WIRE", "WindowsHost");
+    // binding.json holds Windows paths; read them here only when this process can resolve them.
+    const readable = windows => {
+        const prefix = appData.windows.toLowerCase() + "\\";
+        if (windows.toLowerCase().startsWith(prefix)) return path.join(appData.local, ...windows.slice(prefix.length).split("\\"));
+        return wsl ? null : windows;
+    };
     let names;
     try { names = await readdir(base); } catch { return null; }
     const hosts = [];
@@ -39,9 +46,16 @@ export async function findWindowsHost({ port, appData }) {
         const home = path.join(base, name);
         try {
             const binding = JSON.parse(await readFile(path.join(home, "binding.json"), "utf8"));
-            if (binding?.port !== port || !existsSync(path.join(home, "WIRE.exe"))) continue;
+            if (binding?.port !== port) continue;
+            const hostDir = `${appData.windows}\\WIRE\\WindowsHost\\${name}`;
+            const exe = binding.launcher !== "node" && existsSync(path.join(home, "WIRE.exe")) ? `"${hostDir}\\WIRE.exe"` : null;
+            const script = typeof binding.root === "string" ? `${binding.root}\\scripts\\windows-host\\background.mjs` : null;
+            const local = script && readable(script);
+            const background = !binding.developmentMain && typeof binding.node === "string" && local && existsSync(local)
+                ? `"${binding.node}" "${script}" "${hostDir}"` : null;
+            if (!exe && !background) continue;
             const used = await stat(path.join(home, "owner")).catch(() => stat(path.join(home, "binding.json")));
-            hosts.push({ home, exe: `${appData.windows}\\WIRE\\WindowsHost\\${name}\\WIRE.exe`, store: binding.store, used: used.mtimeMs });
+            hosts.push({ home, exe, background, notice: exe ? null : binding.fallback ?? null, store: binding.store, used: used.mtimeMs });
         } catch {}
     }
     return hosts.sort((a, b) => b.used - a.used)[0] ?? null;
@@ -70,14 +84,16 @@ async function lastError(home, since) {
     }
 }
 
-// Starts one command line through WMI so it isn't part of Copilot's process tree.
-export async function launchDetached(commandLine, { exec = run } = {}) {
+// Starts one command line through WMI so it isn't part of Copilot's process tree. A hidden start is
+// detached from any console, so a console program like node.exe shows no window or taskbar entry.
+export async function launchDetached(commandLine, { exec = run, hidden = false } = {}) {
     const command = commandLine.replaceAll("'", "''");
+    const startup = hidden ? "; ProcessStartupInformation = (New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ ShowWindow = [uint16]0; CreateFlags = [uint32]8 })" : "";
     const { stdout } = await exec("powershell.exe",
-        [...POWERSHELL, `$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = '${command}' }; "$($r.ReturnValue) $($r.ProcessId)"`],
+        [...POWERSHELL, `$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = '${command}'${startup} }; "$($r.ReturnValue) $($r.ProcessId)"`],
         { windowsHide: true, timeout: 30000 });
     const [code] = stdout.trim().split(/\s+/).map(Number);
-    if (code !== 0) throw new Error(`Windows refused to start WIRE (code ${code}).`);
+    if (code !== 0) throw Object.assign(new Error(`Windows refused to start WIRE (code ${code}).`), { windowsCode: code });
 }
 
 // True when something accepts connections on the port. A WIRE busy with another request can miss the health check while
@@ -120,13 +136,20 @@ export function createLauncher({ port, findWire, appData = () => localAppData(),
         const inWsl = !running && !host && await wsl();
         if (!running && !host && !inWsl) return set({ stage: "missing" });
         const started = now();
-        if (running || host && await hostOwned(host.home)) set({ stage: "waiting" });
+        let notice = host?.notice ?? null;
+        if (running || host?.exe && await hostOwned(host.home)) set({ stage: "waiting" });
         else {
-            set({ stage: "starting" });
-            try { await launch(host ? `"${host.exe}"` : WSL_START); }
-            catch (error) { return set({ stage: "failed", message: error.message }); }
-            set({ stage: "waiting" });
+            set({ stage: "starting", ...(notice && { message: notice }) });
+            try { await (host ? launch(host.exe ?? host.background, { hidden: !host.exe }) : launch(WSL_START)); }
+            catch (error) {
+                if (!host?.exe || !host.background) return set({ stage: "failed", message: error.message });
+                // App control can refuse WIRE.exe after it was installed; the host's Node.js launcher needs no new executable.
+                notice = `Windows refused to start WIRE.exe${error.windowsCode === undefined ? "" : ` (code ${error.windowsCode})`}; an app-control policy usually does this. WIRE starts hidden through Node.js instead and works the same.`;
+                try { await launch(host.background, { hidden: true }); }
+                catch (second) { return set({ stage: "failed", message: `Windows refused to start WIRE.exe and WIRE's Node.js launcher. ${second.message}` }); }
+            }
         }
+        set({ stage: "waiting", ...(notice && { message: notice }) });
         while (now() - started < timeoutMs) {
             const wire = await findWire();
             if (wire) return set({ stage: "ready", url: `${wire.origin}/` });

@@ -120,12 +120,16 @@ test("the plugin's update mark is WIRE's own", async () => {
     assert.equal(copy.replaceAll("\r\n", "\n"), `${updateMark.trim()}\n`, "regenerate the copy from lib/branding.mjs");
 });
 
-async function fakeHost(port, { owned = false } = {}) {
+async function fakeHost(port, { owned = false, exe = true, binding = {} } = {}) {
     const root = await mkdtemp(path.join(os.tmpdir(), "wire-host-"));
     const home = path.join(root, "WIRE", "WindowsHost", "abc");
     await mkdir(home, { recursive: true });
-    await writeFile(path.join(home, "binding.json"), JSON.stringify({ port, store: "C:\\store" }));
-    await writeFile(path.join(home, "WIRE.exe"), "");
+    const scripts = path.join(root, "WorkIQEvidence", "installation-main", "scripts", "windows-host");
+    await mkdir(scripts, { recursive: true });
+    await writeFile(path.join(scripts, "background.mjs"), "");
+    await writeFile(path.join(home, "binding.json"), JSON.stringify({ port, store: "C:\\store", node: "C:\\Node\\node.exe",
+        root: "C:\\Local\\WorkIQEvidence\\installation-main", ...binding }));
+    if (exe) await writeFile(path.join(home, "WIRE.exe"), "");
     const lock = owned ? await open(path.join(home, "owner"), "w") : null;
     return { appData: { windows: "C:\\Local", local: root }, home, lock, close: async () => { await lock?.close(); await rm(root, { recursive: true, force: true }); } };
 }
@@ -143,6 +147,41 @@ test("the plugin starts WIRE once through its Windows host and waits for it", as
         assert.deepEqual(launches, ["\"C:\\Local\\WIRE\\WindowsHost\\abc\\WIRE.exe\""]);
     } finally {
         await host.close();
+    }
+});
+
+test("when app control refuses WIRE.exe, the plugin starts WIRE hidden through Node.js and says why", async () => {
+    const background = ["\"C:\\Node\\node.exe\" \"C:\\Local\\WorkIQEvidence\\installation-main\\scripts\\windows-host\\background.mjs\" \"C:\\Local\\WIRE\\WindowsHost\\abc\"", { hidden: true }];
+    const fallback = "Windows blocked WIRE.exe, WIRE's small Windows launcher, from running (Windows refused WIRE.exe: EACCES). An app-control policy usually does this. WIRE starts hidden through Node.js instead and works the same.";
+    const start = (host, launch) => {
+        let up = false, seen = [];
+        const launcher = createLauncher({ port: 4000, listening: async () => false, appData: async () => host.appData, pollMs: 1, sleep: async () => {}, wsl: async () => false,
+            findWire: async () => { seen.push(launcher.status().message); return up ? { origin: "http://127.0.0.1:4000" } : null; },
+            launch: async (...args) => { await launch(...args); setTimeout(() => { up = true; }, 5); } });
+        return { launcher, seen };
+    };
+    const installed = await fakeHost(4000, { exe: false, binding: { launcher: "node", fallback } });
+    try {
+        const launches = [];
+        const { launcher, seen } = start(installed, async (...args) => { launches.push(args); });
+        assert.equal((await launcher.ensure()).stage, "ready");
+        assert.deepEqual(launches, [background], "setup's Node.js launcher, hidden; no WIRE.exe");
+        assert.equal(seen[0], fallback, "the panel names what was blocked while WIRE starts");
+    } finally {
+        await installed.close();
+    }
+    const refused = await fakeHost(4000);
+    try {
+        const launches = [];
+        const { launcher, seen } = start(refused, async (...args) => {
+            launches.push(args);
+            if (launches.length === 1) throw Object.assign(new Error("Windows refused to start WIRE (code 2)."), { windowsCode: 2 });
+        });
+        assert.equal((await launcher.ensure()).stage, "ready");
+        assert.deepEqual(launches, [["\"C:\\Local\\WIRE\\WindowsHost\\abc\\WIRE.exe\"", { hidden: false }], background]);
+        assert.equal(seen[0], "Windows refused to start WIRE.exe (code 2); an app-control policy usually does this. WIRE starts hidden through Node.js instead and works the same.");
+    } finally {
+        await refused.close();
     }
 });
 

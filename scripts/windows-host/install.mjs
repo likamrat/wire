@@ -5,9 +5,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
-async function install() {
+// Returns the lines the command prints. Tests may name a compiler that is missing, as on a computer without csc.exe.
+export async function install(args = process.argv.slice(2), { compiler: chosenCompiler } = {}) {
     if (process.platform !== "win32") throw Error("The WIRE Windows host must be installed on native Windows.");
-    const { values } = parseArgs({ options: { installation: { type: "string" }, "data-dir": { type: "string" },
+    const { values } = parseArgs({ args, options: { installation: { type: "string" }, "data-dir": { type: "string" },
         git: { type: "string" }, port: { type: "string", default: "4000" }, "start-installed": { type: "boolean" },
         "development-main": { type: "boolean" } } });
     if (values["development-main"] && values["start-installed"]) throw Error("A development binding cannot select an installed release launcher.");
@@ -26,7 +27,6 @@ async function install() {
     const binding = { root, store, port: Number(values.port), git, node: await realpath(process.execPath), installed: values["start-installed"] === true,
         ...(values["development-main"] && { developmentMain: true }) };
     const bridge = new URL("managed.mjs", import.meta.url), source = new URL("WireHost.cs", import.meta.url);
-    const id = createHash("sha256").update(JSON.stringify(binding)).update(await readFile(source)).update(await readFile(bridge)).digest("hex").slice(0, 20);
     const appData = await realpath(process.env.LOCALAPPDATA), base = path.join(appData, "WIRE", "WindowsHost");
     for (const protectedRoot of [root, store]) {
         const relative = path.relative(protectedRoot, base);
@@ -39,13 +39,35 @@ async function install() {
         const info = await lstat(dir);
         if (!info.isDirectory() || info.isSymbolicLink() || await realpath(dir) !== dir) throw Error("The WIRE host directory is not a local unredirected directory.");
     }
-    const destination = path.join(base, id), stage = await mkdtemp(path.join(base, "install-"));
+    const stage = await mkdtemp(path.join(base, "install-"));
+    let destination;
     try {
         const framework = process.arch === "ia32" ? "Framework" : "Framework64";
-        const compiler = path.join(process.env.SystemRoot, "Microsoft.NET", framework, "v4.0.30319", "csc.exe");
-        run(compiler, ["/nologo", "/target:winexe", "/optimize+", "/reference:System.Runtime.Serialization.dll",
-            "/reference:System.Windows.Forms.dll", `/out:${path.join(stage, "WIRE.exe")}`, fileURLToPath(source)]);
-        await copyFile(bridge, path.join(stage, "managed.mjs"));
+        const compiler = chosenCompiler ?? path.join(process.env.SystemRoot, "Microsoft.NET", framework, "v4.0.30319", "csc.exe");
+        const exe = path.join(stage, "WIRE.exe");
+        // App control (AppLocker, WDAC, Smart App Control) can refuse to build or run a new executable. WIRE then
+        // starts through background.mjs with the Node.js it already uses, hidden and without a console.
+        const why = (error, name) => error.code === "ENOENT" ? `${name} isn't on this computer`
+            : typeof error.code === "string" ? `Windows refused ${name}: ${error.code}`
+            : (`${error.stdout ?? ""}\n${error.stderr ?? ""}`.trim().split(/\r?\n/)[0] || `${name} exited with code ${error.status}`).slice(0, 200);
+        let blocked = null;
+        try {
+            run(compiler, ["/nologo", "/target:winexe", "/optimize+", "/reference:System.Runtime.Serialization.dll",
+                "/reference:System.Windows.Forms.dll", `/out:${exe}`, fileURLToPath(source)]);
+        } catch (error) { blocked = `Windows couldn't build WIRE.exe, WIRE's small Windows launcher (${why(error, "csc.exe")})`; }
+        if (!blocked) {
+            try { run(exe, ["probe"]); }
+            catch (error) { blocked = `Windows blocked WIRE.exe, WIRE's small Windows launcher, from running (${why(error, "WIRE.exe")}). An app-control policy usually does this`; }
+        }
+        if (blocked) {
+            if (binding.developmentMain) throw Error(`${blocked}. A development host needs WIRE.exe, so nothing was installed.`);
+            await access(path.join(root, "scripts", "windows-host", "background.mjs"));
+            await rm(exe, { force: true });
+            Object.assign(binding, { launcher: "node", fallback: `${blocked}. WIRE starts hidden through Node.js instead and works the same.` });
+        }
+        const id = createHash("sha256").update(JSON.stringify(binding)).update(await readFile(source)).update(await readFile(bridge)).digest("hex").slice(0, 20);
+        destination = path.join(base, id);
+        if (!blocked) await copyFile(bridge, path.join(stage, "managed.mjs"));
         await writeFile(path.join(stage, "binding.json"), JSON.stringify(binding, null, 2));
         try { await rename(stage, destination); }
         catch (error) {
@@ -53,7 +75,10 @@ async function install() {
             throw Error(`This binding was not replaced. Check the existing Windows host at ${destination}.`);
         }
     } finally { await rm(stage, { recursive: true, force: true }); }
-    console.log(path.join(destination, "WIRE.exe"));
+    return [...(binding.fallback ? [`WIRE-HOST-NOTICE: ${binding.fallback}`] : []), path.join(destination, binding.fallback ? "binding.json" : "WIRE.exe")];
 }
-try { await install(); }
-catch (error) { console.error(error.stderr?.toString().trim() || error.stdout?.toString().trim() || error.message); process.exitCode = 1; }
+const invoked = process.argv[1] ? path.resolve(process.argv[1]) : "";
+if (invoked.toLowerCase() === fileURLToPath(import.meta.url).toLowerCase()) {
+    try { for (const line of await install()) console.log(line); }
+    catch (error) { console.error(error.stderr?.toString().trim() || error.stdout?.toString().trim() || error.message); process.exitCode = 1; }
+}
