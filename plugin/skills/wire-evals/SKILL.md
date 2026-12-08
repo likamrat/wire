@@ -37,7 +37,7 @@ Prompt text is private. Work from outcome evidence: tool, operation, service, re
 
 ## 4. Write the cases
 
-Use the `wire.eval-cases` version 1 schema in the `eval-case-format` reference (`wire_reference`); its example is one case to copy. Every case has `status` "suggested" and lists the `evidence.patternIds` it comes from. Don't label cases as new or already known.
+Use the `wire.eval-cases` version 1 schema in the `eval-case-format` reference (`wire_reference`); its example is one case to copy. Every case has `status` "suggested" and lists the `evidence.patternIds` it comes from. Pattern ids stay in tool calls and the JSON: the prose names a pattern by its tool and kind (its `label`), never "P3". Don't label cases as new or already known.
 
 After the reading, highlights and the chart, your reply has:
 

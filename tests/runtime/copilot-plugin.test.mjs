@@ -1731,6 +1731,7 @@ test("WIRE's eval patterns stay small, count each problem kind once and give det
     assert.match(present, /A comparison word \(most, fewest, best, led\) only restates a WIRE figure of the same measure for every group compared; a kind's per-tool phrase is never that tool's total/,
         "no headline built from one problem kind's share");
     assert.match(present, /severity is its pattern's `severity` exactly as WIRE gives it \(a case built from several patterns takes the highest of theirs\), with `severityWhy` as the reason; never rate it yourself\. Next to it, give its pattern's `strength` word/, "severity (WIRE's, decided from its data) and WIRE's evidence strength are separate, each stated");
+    assert.match(present, /Pattern ids \(P1, P2…\) are for tool calls and the JSON's `evidence.patternIds` only: in the prose, name a pattern by its tool and kind/, "no internal ids in the prose");
     assert.match(present, /That nothing is saved is said once: the saveOffer line says it/);
         assert.match(present, /never paraphrase it or add why it happened/);
         assert.match(present, /never require or claim that a retry succeeds/);
