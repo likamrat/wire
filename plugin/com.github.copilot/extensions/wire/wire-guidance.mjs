@@ -250,11 +250,16 @@ const guides = {
         const failing = groups.filter(group => group.failed > 0).sort((a, b) => b.failed - a.failed)[0];
         const top = groups[0];
         const why = failureLines(result.failures);
+        // One line per group the chart shows, its share of the calls and how they went, so the text answers the breakdown itself.
+        const whole = result.visibleOnly?.totals?.calls ?? result.totals?.calls ?? 0;
+        const groupLines = result.groupBy !== "model" && groups.length > 1 && whole ? groups.map(group => `- ${group.label}: ${Math.round(group.calls / whole * 1000) / 10}% (${group.calls} of ${whole} Work IQ tool calls); `
+            + `${group.calls ? `${Math.round((group.succeeded ?? 0) / group.calls * 1000) / 10}% (${group.succeeded ?? 0} of ${group.calls}) succeeded` : "none counted"}`).join("\n") : null;
         const presented = [result.groupBy === "model" ? MODEL_RESULTS : null, groups.some(group => group.typical) && TIMING, result.groupBy === "workload" && GROUP_NOTES,
-            why && "Whenever the answer mentions failed calls, it says why: `failureLines` as written, under a short heading after the highlights, each failure group with WIRE's kind of failure, its recorded error word for word, its next step and link, and what was asked (who wrote it, the model and the chat). Never a count of failed calls without them."].filter(Boolean);
+            groupLines && "Required: the text answers the breakdown itself, every group the chart shows: write `groupLines` as written (each one's share, then its success rate, percentage first); the chart only supports it.",
+            why && "Required: calls failed in this result, so the answer says why, even if the user didn't ask: `failureLines` as written, under a short heading after the highlights, each failure group with WIRE's kind of failure, its recorded error word for word, its next step and link, and what was asked (who wrote it, the model and the chat). Never a count of failed calls without them."].filter(Boolean);
         return {
             ...(presented.length && { present: presented.join(" ") }),
-            ...(why && { failureLines: why }),
+            ...(why && { failureLines: why }), ...(groupLines && { groupLines }),
             reading: { interpretation: `${result.countUnit ?? "Work IQ tool calls"}${result.groupBy === "model" ? " by the response model that answered them" : ""}, ${range(period)}, ${timeZoneName(period.timeZone)}${result.asked ? "" : rolling(input, period)}.${instead(result) || " A completed call isn't necessarily a correct answer."}`,
                 alternatives: [calendarWeek(input, period, week => `Which Work IQ tools did I use most ${when(week.from, week.to)}?`)].filter(Boolean) },
             suggestions: take([
@@ -271,7 +276,14 @@ const guides = {
             const failing = [...result.series].filter(series => series.label !== "Other")
                 .sort((x, y) => y.points.reduce((s, p) => s + p.failed, 0) - x.points.reduce((s, p) => s + p.failed, 0))[0];
             const failed = failing?.points.reduce((s, p) => s + p.failed, 0) ?? 0;
+            // One line per series the chart shows, from the same phrases, so the text never names only the largest.
+            const total = list => list.reduce((s, p) => s + (p.failed ?? 0), 0), calls = list => list.reduce((s, p) => s + (p.calls ?? 0), 0);
+            const seriesLines = result.splitBy === "outcome" ? null : result.series.map(series => {
+                const n = total(series.points), of = series.calls ?? calls(series.points);
+                return `- ${series.label}: ${of ? `${Math.round(n / of * 1000) / 10}% (${n} of ${of} Work IQ tool call${of === 1 ? "" : "s"}) failed` : "no Work IQ tool calls"}`;
+            }).join("\n");
             return {
+                ...(seriesLines && { seriesLines, present: "Required: the text covers every series the chart shows, not only the largest: write `seriesLines` as written (each one's failure rate, percentage first), then any week worth naming." }),
                 reading: { interpretation: `Work IQ tool calls by ${result.splitBy}, per ${result.bucket}${result.bucket === "week" ? " (weeks start Monday)" : ""}, ${range(period)}, ${timeZoneName(period.timeZone)}: one series per ${result.splitBy}, the busiest eight plus Other.`,
                     alternatives: (period.from === period.to ? [] : [result.bucket === "day" ? "week" : "day"]).map(other => ({ reading: `per ${other}`, prompt: `Show my Work IQ calls by ${result.splitBy} per ${other} ${when(period.from, period.to)}.` })) },
                 suggestions: take([
@@ -893,7 +905,7 @@ export function guide(tool, input, result) {
     const shown = chartBlock ? PASTE + (VARIANTS[tool]?.({ ...result, shareBlock }) ?? "") : chart;
     const chartRequired = Boolean(shown) && !CHART_OPTIONAL.has(tool);
     const handsOver = Boolean(chartBlock || extra.listBlock || extra.answerBlock || failed?.answerBlock);
-    return { ...(handsOver && { reply: REPLY_FIRST }), responseType, ...result, ...(groups && { groups }), ...(extra.reading && { reading: { ...extra.reading, rule: week || result.asked ? WEEK_READING : READING } }), ...(suggestions.length && { suggestions }), ...(next && { nextBlock: next }), ...(extra.present && { present: extra.present }), ...(extra.failureLines && { failureLines: extra.failureLines }), ...(extra.listBlock && { listBlock: extra.listBlock, listMark: extra.listMark }),
+    return { ...(handsOver && { reply: REPLY_FIRST }), responseType, ...result, ...(groups && { groups }), ...(extra.reading && { reading: { ...extra.reading, rule: week || result.asked ? WEEK_READING : READING } }), ...(suggestions.length && { suggestions }), ...(next && { nextBlock: next }), ...(extra.present && { present: extra.present }), ...(extra.failureLines && { failureLines: extra.failureLines }), ...(extra.seriesLines && { seriesLines: extra.seriesLines }), ...(extra.groupLines && { groupLines: extra.groupLines }), ...(extra.listBlock && { listBlock: extra.listBlock, listMark: extra.listMark }),
         ...(say && { say }), ...(shown && { chart: shown, chartRequired }), ...(chartBlock && { chartBlock }), ...(shareBlock && { shareBlock }),
         ...(extra.answerBlock && { answerBlock: extra.answerBlock, mustContain: extra.mustContain, answer: extra.answer }),
         ...(extra.coverageLine && { coverageLine: extra.coverageLine, coverage: extra.coverage }), ...(extra.verdict && { verdict: extra.verdict }),
