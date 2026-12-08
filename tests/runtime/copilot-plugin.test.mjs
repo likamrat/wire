@@ -351,17 +351,30 @@ test("results whose ready text would be the whole answer send the agent parts to
     assert.equal(resultData((await toolResult("wire_collection_status", {}, async () => status)).textResultForLlm).verdict, "Yes");
 });
 
-test("a short period with almost no calls also gets WIRE's last 7 days, offered as the other reading", async () => {
+test("a relative period with almost no calls also gets WIRE's last 7 days; a named day or range is answered as named", async () => {
     const wire = await fakeWire({ byPeriod: true });
     try {
-        const today = await wire.evidence.findFailures({ from: "2026-12-03", to: "2026-12-03" });
+        // A day or range the user named is never replaced, even when it's nearly empty or empty.
+        const named = await wire.evidence.findFailures({ from: "2026-12-03", to: "2026-12-03" });
+        assert.deepEqual([named.period.from, named.period.to, named.totals.calls, named.lastSevenDays], ["2026-12-03", "2026-12-03", 1, undefined]);
+        const namedQuery = await wire.evidence.query({ from: "2026-11-29", to: "2026-11-30" });
+        assert.deepEqual([namedQuery.period.from, namedQuery.period.to, namedQuery.totals.calls, namedQuery.asked], ["2026-11-29", "2026-11-30", 0, undefined]);
+        const namedTrend = await wire.evidence.trends({ from: "2026-11-30", to: "2026-11-30", splitBy: "tool" });
+        assert.deepEqual([namedTrend.period.from, namedTrend.series.length, namedTrend.asked], ["2026-11-30", 0, undefined]);
+        const { guide: said0 } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+        const empty = said0("wire_query", { from: "2026-11-29", to: "2026-11-30" }, namedQuery);
+        assert.match(empty.answerBlock, /WIRE recorded no Work IQ activity between Nov 29 and Nov 30, so there's nothing to count for it\./);
+        assert.equal(empty.chartBlock, undefined);
+        assert.match(said0("wire_find_failures", { from: "2026-11-30", to: "2026-11-30" }, await wire.evidence.findFailures({ from: "2026-11-30", to: "2026-11-30" })).answerBlock,
+            /WIRE recorded no Work IQ activity on Nov 30, so there's nothing to count or explain for it\./);
+        const today = await wire.evidence.findFailures({ from: "2026-12-03", to: "2026-12-03", relative: true });
         assert.equal(today.totals.calls, 1);
         const { groups: weekGroups, wireUrl: weekUrl, ...weekCounts } = today.lastSevenDays;
         assert.deepEqual(weekCounts, { from: "2026-11-27", to: "2026-12-03", calls: 3, failed: 2, failedPhrase: "66.7% (2 of 3 Work IQ tool calls) failed" }, "WIRE's own counts for the rolling week");
         assert.deepEqual([weekGroups[0].tool, weekGroups[0].message, weekGroups[0].when, Boolean(weekGroups[0].evidenceUrl), Boolean(weekGroups[0].request)],
             ["workiq-fetch", "No permission to access it.", "Dec 2–Dec 3", true, true], "the other reading in full: each group's recorded error, when, what was asked and its link");
         assert.match(weekUrl, /\/analyze\?.*from=2026-11-27.*to=2026-12-03/);
-        assert.deepEqual(wire.seen.filter(item => item.url === "/api/snapshot").map(item => [item.body.filters.from, item.body.filters.to]),
+        assert.deepEqual(wire.seen.filter(item => item.url === "/api/snapshot").slice(-2).map(item => [item.body.filters.from, item.body.filters.to]),
             [["2026-12-03", "2026-12-03"], ["2026-11-27", "2026-12-03"]]);
         const { guide } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
         const said = guide("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, today);
@@ -380,22 +393,23 @@ test("a short period with almost no calls also gets WIRE's last 7 days, offered 
         const week = await wire.evidence.findFailures({ days: 7 });
         assert.equal(week.lastSevenDays, undefined, "a rolling period is already the last 7 days");
         // The same on the Analyze path: the named near-empty period is answered with the last 7 days in full, its reading saying so once.
-        const usage = await wire.evidence.query({ from: "2026-12-03", to: "2026-12-03" });
+        const usage = await wire.evidence.query({ from: "2026-12-03", to: "2026-12-03", relative: true });
         assert.deepEqual([usage.period.from, usage.period.to, usage.totals.calls, usage.asked.calls], ["2026-11-27", "2026-12-03", 3, 1]);
         const read = guide("wire_query", { from: "2026-12-03", to: "2026-12-03" }, usage).reading;
         assert.match(read.interpretation, /Nov 27 to Dec 3, .* Dec 3 had only 1 Work IQ tool call, so this answer uses the other reading, the last 7 days\.$/);
         assert.match(read.rule, /is this answer's reading line, already naming both readings: write it once/);
         assert.equal((await wire.evidence.query({ days: 7 })).asked, undefined, "a rolling period is answered as asked");
         // Trends too: a split trend of the near-empty day is answered with the last 7 days, and says so in its reading.
-        const split = await wire.evidence.trends({ from: "2026-12-03", to: "2026-12-03", splitBy: "tool" });
+        const split = await wire.evidence.trends({ from: "2026-12-03", to: "2026-12-03", splitBy: "tool", relative: true });
         assert.deepEqual([split.period.from, split.period.to, split.asked.calls], ["2026-11-27", "2026-12-03", 1]);
         assert.match(guide("wire_trends", { from: "2026-12-03", to: "2026-12-03", splitBy: "tool" }, split).reading.interpretation, /Dec 3 had only 1 Work IQ tool call, so this answer uses the other reading, the last 7 days\.$/);
         // "This week" is the calendar week so far, whatever period the model passed: WIRE then decides about the last 7 days.
         const { calendarWeek } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
         const monday = { thisWeek: () => ({ from: "2026-12-07", to: "2026-12-08" }) };
-        assert.deepEqual(calendarWeek("wire_find_failures", { days: 7, tool: "workiq-ask" }, "What failed in Work IQ this week?", monday), { tool: "workiq-ask", from: "2026-12-07", to: "2026-12-08" });
+        assert.deepEqual(calendarWeek("wire_find_failures", { days: 7, tool: "workiq-ask" }, "What failed in Work IQ this week?", monday), { tool: "workiq-ask", from: "2026-12-07", to: "2026-12-08", relative: true });
+        assert.deepEqual(calendarWeek("wire_query", { from: "2026-11-30", to: "2026-11-30" }, "How did my calls go on Nov 30?", monday), { from: "2026-11-30", to: "2026-11-30" }, "a named day is never relative");
         assert.deepEqual(calendarWeek("wire_find_failures", { days: 7 }, "What failed last week?", monday), { days: 7 }, "other words keep the model's period");
-        assert.deepEqual(calendarWeek("wire_find_failures", { from: "2026-12-01", to: "2026-12-08" }, "What failed this week?", monday), { from: "2026-12-01", to: "2026-12-08" }, "explicit dates stay");
+        assert.deepEqual(calendarWeek("wire_find_failures", { from: "2026-12-01", to: "2026-12-08" }, "What failed this week?", monday), { from: "2026-12-01", to: "2026-12-08", relative: true }, "explicit dates stay");
         assert.deepEqual(calendarWeek("wire_search", { query: "x" }, "this week", monday), { query: "x" });
         // A success rate over time is WIRE's calls by result per day, whatever measure the model picked; other questions keep theirs.
         const { successOverTime } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");

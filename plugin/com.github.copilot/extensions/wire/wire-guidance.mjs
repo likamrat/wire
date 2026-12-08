@@ -1169,15 +1169,23 @@ export function guide(tool, input, result) {
         : responseType === "value" && ((tool === "wire_find_failures" && result.totals?.failed) || (tool === "wire_get_interaction" && result.failureFacts?.failures?.length))
         ? failureAnswer({ ...result, ...(groups && { groups }) }, extra.reading?.interpretation, suggestions) : null;
     const shown = chartBlock ? PASTE + (VARIANTS[tool]?.({ ...result, shareBlock, modelBlock, askedAgainBlock }) ?? "") : chart;
+    // A named day or range with no activity is answered as that range, plainly: never replaced by another period.
+    const callsIn = result.totals?.calls ?? result.visibleOnly?.totals?.calls ?? (Array.isArray(result.series) ? result.series.reduce((sum, s) => sum + (s.calls ?? 0), 0) : null)
+        ?? result.visibleOnly?.daily?.reduce((sum, day) => sum + (day.calls ?? 0), 0) ?? null;
+    const emptyBlock = responseType === "value" && !laterPage && ["wire_query", "wire_trends", "wire_find_failures"].includes(tool) && callsIn === 0 && !result.asked
+        && !result.lastSevenDays?.calls && result.period?.from && result.period?.to
+        ? [extra.reading?.interpretation, `WIRE recorded no Work IQ activity ${result.period.from === result.period.to ? `on ${label(result.period.from)}` : `between ${label(result.period.from)} and ${label(result.period.to)}`}, so there's nothing to count${tool === "wire_find_failures" ? " or explain" : ""} for it.`, next].filter(Boolean).join("\n\n") : null;
     const chartRequired = Boolean(shown) && !CHART_OPTIONAL.has(tool);
     // A breakdown's own lines (each group's share and success rate, the worst group, why calls failed) are the answer itself: they lead the
     // ready text to post, ahead of the chart, so a model that posts the ready text as written can't leave them in the data behind it.
     const lined = !failed && !extra.answerBlock && (extra.groupLines || extra.seriesLines || extra.failureLines) ? {
         block: [extra.reading?.interpretation, tool === "wire_query" && say?.phrases?.overall ? `Overall, ${say.phrases.overall}${extra.standout ? `; ${extra.standout}` : "."}` : extra.standout, extra.groupLines ?? extra.seriesLines, extra.failureLines && `**Why calls failed:**\n${extra.failureLines}`].filter(Boolean).join("\n\n"),
         must: [...String(extra.groupLines ?? extra.seriesLines ?? "").matchAll(/\d+(?:\.\d+)?% \(\d+ of \d+\) succeeded|\d+(?:\.\d+)?% \(\d+ of \d+ [^)]*\) failed/g)].map(match => match[0]).slice(0, 8) } : null;
-    const handsOver = Boolean(chartBlock || extra.listBlock || extra.answerBlock || failed?.answerBlock || lined);
+    const handsOver = Boolean(chartBlock || extra.listBlock || extra.answerBlock || failed?.answerBlock || lined || emptyBlock);
     return { ...(handsOver && { reply: REPLY_FIRST }), responseType, ...result, ...(groups && { groups }), ...(extra.reading && { reading: { ...extra.reading, rule: week || result.asked ? WEEK_READING : READING } }), ...(suggestions.length && { suggestions }), ...(next && { nextBlock: next }), ...(extra.present && { present: extra.present }), ...(extra.failureLines && { failureLines: extra.failureLines }), ...(extra.seriesLines && { seriesLines: extra.seriesLines }), ...(extra.groupLines && { groupLines: extra.groupLines }), ...(extra.timeLines && { timeLines: extra.timeLines }), ...(extra.standout && { standout: extra.standout }), ...(extra.listBlock && { listBlock: extra.listBlock, listMark: extra.listMark }),
         ...(say && { say }), ...(shown && { chart: shown, chartRequired }), ...(lined && { answerBlock: lined.block, mustContain: lined.must }), ...(chartBlock && { chartBlock }), ...(shareBlock && { shareBlock }), ...(modelBlock && { modelBlock, modelLines }), ...(askedAgainBlock && { askedAgainBlock }),
+        ...(emptyBlock && { answerBlock: emptyBlock, mustContain: [emptyBlock.split("\n\n")[1].split(",")[0]],
+            answer: "Required: the reply is answerBlock as written: the period asked had no Work IQ activity, so it says so for that period only; never figures from another period, and no chart." }),
         ...(extra.answerBlock && { answerBlock: extra.answerBlock, mustContain: extra.mustContain, answer: extra.answer, ...(extra.splitBlock && { splitBlock: extra.splitBlock }) }),
         ...(extra.coverageLine && { coverageLine: extra.coverageLine, coverage: extra.coverage }), ...(extra.verdict && { verdict: extra.verdict }),
         ...(failed && { answerBlock: failed.answerBlock, parts: failed.parts, ...(failed.more && { more: failed.more, otherParts: failed.otherParts }), ...(failed.pages && { pages: failed.pages }), mustContain: failed.mustContain, ...(week && { partsReading: weekLead }),

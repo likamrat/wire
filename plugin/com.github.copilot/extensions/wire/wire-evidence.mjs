@@ -58,11 +58,16 @@ export function periodFilters({ from, to, days } = {}, { now, timeZone }) {
 // "This week" is the calendar week so far, whatever period the model passed for it, so WIRE (not the model's reading) decides when
 // that week is nearly empty and the last 7 days answer it instead.
 const WEEK_TOOLS = new Set(["wire_find_failures", "wire_query", "wire_trends"]);
+// Only a period relative to now ("this week", "this month", "today", "so far") may be answered with the last 7 days when it's
+// nearly empty, and the answer says so; a day or range the user named is always answered as named, even when it's empty.
+const RELATIVE = /\b(this|so far this) (week|month)\b|\btoday\b|\bso far\b/i;
 export function calendarWeek(name, input, words, evidence) {
-    if (!WEEK_TOOLS.has(name) || !/\b(this|so far this) week\b/i.test(words ?? "") || /\blast week\b/i.test(words ?? "")) return input;
+    if (!WEEK_TOOLS.has(name)) return input;
+    const relative = RELATIVE.test(words ?? "") && !/\blast (week|month)\b/i.test(words ?? "") ? { relative: true } : {};
+    if (!/\b(this|so far this) week\b/i.test(words ?? "") || /\blast week\b/i.test(words ?? "")) return { ...input, ...relative };
     const { days, from, to, ...rest } = input;
-    if (from || to || (days !== undefined && days !== 7)) return input;
-    return { ...rest, ...evidence.thisWeek() };
+    if (from || to || (days !== undefined && days !== 7)) return { ...input, ...relative };
+    return { ...rest, ...evidence.thisWeek(), ...relative };
 }
 
 // A success rate over time is WIRE's calls by result per day (or week), whatever measure the model picked for it: the problems
@@ -515,7 +520,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
     // last 7 days in full, as the other reading of their words; `asked` keeps what the named period had, for the reading line.
     async function nearEmpty(input, result, again) {
         const named = result?.period;
-        if (input.days !== undefined || input.groupBy === "model" || !named?.from || !named?.to) return result;
+        if (input.relative !== true || input.days !== undefined || input.groupBy === "model" || !named?.from || !named?.to) return result;
         if ((Date.parse(named.to) - Date.parse(named.from)) / 86400000 >= 6) return result;
         // Calls the named period had: WIRE's totals, a split trend's series, or the visible-only daily counts.
         const count = value => value?.totals?.calls ?? value?.visibleOnly?.totals?.calls
@@ -780,7 +785,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             return wire ? { running: true, url: `${wire.origin}/`, build: wire.build } : { running: false };
         },
 
-        async findFailures({ days, from, to, tool, service, limit = 5, details = false, page = 1 } = {}) {
+        async findFailures({ days, from, to, tool, service, limit = 5, details = false, page = 1, relative = false } = {}) {
             const context = timeContext();
             const period = periodFilters({ days, from, to }, { now: now(), timeZone: context.timeZone });
             const filters = { ...period, ...(tool && { tools: [tool] }), ...(service && { workloads: [service] }) };
@@ -865,7 +870,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             };
             // A short calendar period ("this week" on a Monday, "today") with almost no calls: WIRE's figures for the last 7 days
             // too, so the answer can give the other reading of the user's words instead of only "nothing happened".
-            const short = days === undefined && period.from && period.to && (Date.parse(period.to) - Date.parse(period.from)) / 86400000 < 6;
+            const short = relative === true && days === undefined && period.from && period.to && (Date.parse(period.to) - Date.parse(period.from)) / 86400000 < 6;
             if (short && visible.length <= 2 && at === 1) {
                 const week = periodFilters({ days: 7 }, { now: now(), timeZone: context.timeZone });
                 if (week.from < period.from || week.to !== period.to) {
