@@ -431,9 +431,14 @@ test("invalid explicit binding cannot boot a success-shaped unbound runtime", as
 });
 
 test("a pending native-timer watch expires at the original capability deadline without another request or event", async t => {
-    const app = await fixture(t, { sessionTtlMs: 200 }), panel = await app.panel();
+    const ttlMs = 200, app = await fixture(t, { sessionTtlMs: ttlMs });
+    // The capability clock moves only when the test says so; the watch's native timer stays real.
+    t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+    const panel = await app.panel();
     const seed = (await app.watch(panel.capability)).body;
-    const result = await app.watch(panel.capability, cursor(seed));
+    const { pending } = await startWatch(app, panel.capability, cursor(seed));
+    t.mock.timers.tick(ttlMs);
+    const result = await pending;
     assert.equal(result.code, 403);
     assert.equal(result.body.code, "session_expired");
     const fresh = await app.panel();

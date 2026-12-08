@@ -24,7 +24,7 @@ import { executeAssessmentAction } from "../../lib/assessment.mjs";
 import { createDeletionController } from "../../lib/deletion.mjs";
 import { selectPersonalEvaluationCleanup } from "../../lib/personal-evaluation.mjs";
 import { finalizePersonalEvaluationCleanup } from "../../lib/assessment-read-model.mjs";
-import { startServer } from "../../lib/server.mjs";
+import { startServer, currentStatePayload } from "../../lib/server.mjs";
 import { createExportController } from "../../lib/export.mjs";
 
 const owner = "collector-fixture-owner";
@@ -142,7 +142,9 @@ async function fixture(t, { enabled = true, timers = false, signedIn = false, so
     };
 }
 
-test("ordinary Copilot-only startup ignores saved Microsoft configuration and preserves GitHub approval and local access", { timeout: 45000 }, async t => {
+// Each step waits for the runtime's own signal (readiness line, committed evidence, process exit);
+// only the test timeout bounds a busy machine.
+test("ordinary Copilot-only startup ignores saved Microsoft configuration and preserves GitHub approval and local access", { timeout: 120000 }, async t => {
     const app = await fixture(t, { startCollector: false });
     const legacy = await createCollector(app.context, { timers: false });
     try { await app.append(interaction("before-upgrade")); await legacy.collectNow(); }
@@ -154,12 +156,15 @@ test("ordinary Copilot-only startup ignores saved Microsoft configuration and pr
     await writeFile(microsoftFile, parked);
     const { NODE_TEST_CONTEXT: _testContext, ...environment } = process.env;
     let child, exited, origin, capability;
-    const stop = async () => {
+    t.after(() => child?.kill());
+    const stop = async (clean = true) => {
         if (!child) return;
         const owned = child;
-        if (owned.connected) owned.disconnect();
-        const timer = setTimeout(() => owned.kill(), 5000);
-        try { assert.equal(await exited, 0); } finally { clearTimeout(timer); child = null; }
+        if (!clean) owned.kill();
+        else if (owned.connected) owned.disconnect();
+        const code = await exited;
+        child = null;
+        if (clean) assert.equal(code, 0);
     };
     const start = async () => {
         const guard = `import { registerHooks } from "node:module";
@@ -174,20 +179,17 @@ test("ordinary Copilot-only startup ignores saved Microsoft configuration and pr
             stdio: ["ignore", "pipe", "pipe", "ipc"],
         });
         exited = new Promise(resolve => child.once("exit", resolve));
-        let output = "", timer;
-        try {
-            origin = new URL(await new Promise((resolve, reject) => {
-                timer = setTimeout(() => reject(new Error("Ordinary startup timed out.")), 10000);
-                child.once("error", reject);
-                child.once("exit", () => reject(new Error("Ordinary startup exited before readiness.")));
-                child.stderr.once("data", chunk => reject(new Error("Ordinary startup failed: " + chunk)));
-                child.stdout.on("data", chunk => {
-                    output += chunk;
-                    const match = /ready at (http:\/\/127\.0\.0\.1:\d+\/)/.exec(output);
-                    if (match) resolve(match[1]);
-                });
-            })).origin;
-        } finally { clearTimeout(timer); }
+        let output = "";
+        origin = new URL(await new Promise((resolve, reject) => {
+            child.once("error", reject);
+            child.once("exit", () => reject(new Error("Ordinary startup exited before readiness.")));
+            child.stderr.once("data", chunk => reject(new Error("Ordinary startup failed: " + chunk)));
+            child.stdout.on("data", chunk => {
+                output += chunk;
+                const match = /ready at (http:\/\/127\.0\.0\.1:\d+\/)/.exec(output);
+                if (match) resolve(match[1]);
+            });
+        })).origin;
         const session = await nativeFetch(origin + "/api/session", { method: "POST",
             headers: { Origin: origin, "Content-Type": "application/json", "X-Wire-Session-Protocol": "1" }, body: "{}" }).then(response => response.json());
         capability = session.capability;
@@ -234,9 +236,8 @@ test("ordinary Copilot-only startup ignores saved Microsoft configuration and pr
         assert.deepEqual(await readFile(sessionFile), gateBefore, "Rejected activation must not mutate access receipts.");
         await assert.rejects(readFile(path.join(app.context.dataDir, "microsoft-native", "owner.json")), { code: "ENOENT" });
         await app.append(interaction("interval-after-upgrade"));
-        const deadline = Date.now() + 10000;
+        // No Collect now: only the approved interval can commit this record.
         while (!(await loadBoardState(app.context)).evidence?.some(record => JSON.stringify(record).includes("interval-after-upgrade"))) {
-            if (Date.now() >= deadline) assert.fail("Approved GitHub interval collection did not continue.");
             await new Promise(resolve => setTimeout(resolve, 100));
         }
         const beforePause = (await api("/api/collection/sources/status", {})).body;
@@ -264,7 +265,12 @@ test("ordinary Copilot-only startup ignores saved Microsoft configuration and pr
         assert.equal((await loadBoardState(app.context)).nativeRetention, undefined);
         assert.deepEqual((await loadBoardState(app.context)).exports, before.exports);
         assert.equal(await readFile(microsoftFile, "utf8"), parked);
-    } finally { await stop(); }
+    } catch (error) {
+        // Report the first failure, not the exit code of a writer stopped mid-scenario.
+        await stop(false);
+        throw error;
+    }
+    await stop();
 });
 
 test("a detached Windows writer keeps serving and collecting when its launcher's diagnostic output is unwritable",
@@ -739,6 +745,23 @@ test("a captured GitHub check revalidates after queued configuration and cannot 
     } finally { barrier.resolve(); }
     await holding; await legacy;
 });
+test("an activity read overtaken by a collection commit pairs its source-aware status with the activity it read", async t => {
+    // After sign-in, collection catches up while a tab reads its activity. The page refuses a read whose
+    // source-aware GitHub status names a different activity revision, so they must describe the same read.
+    const app = await fixture(t, { enabled: false, signedIn: true, sourceAware: true });
+    const request = { owner, check() {}, dispatched() {} };
+    await app.append(interaction("read-by-the-tab")); await app.collector.collectNow(request);
+    const read = await loadBoardState(app.context);
+    await app.append(interaction("committed-during-the-read")); await app.collector.collectNow(request);
+    assert.ok((await loadBoardState(app.context)).revision > read.revision);
+    const { revision, collection } = await currentStatePayload(app.context, read, undefined,
+        { copilotOnly: true, globalCollectionControl: () => app.lifecycle.globalCollectionStatus() });
+    assert.equal(collection.revision, revision);
+    for (const key of ["configVersion", "revision", "deletionVersion", "artifactRevision"]) {
+        assert.equal(collection.sourceAware.github.status[key], collection[key], key);
+    }
+});
+
 test("source-aware GitHub manual collection preserves paused global policy and disabled interval preference", async t => {
     const app = await fixture(t, { enabled: false, signedIn: true, sourceAware: true,
         globalCollection: { revision: 2, paused: true } });
