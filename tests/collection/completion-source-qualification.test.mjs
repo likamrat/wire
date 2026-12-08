@@ -458,6 +458,44 @@ test("after an update, ordinary collection adds Work IQ's request ID to a failed
     assert.deepEqual((await loadBoardState(app.context)).evidence[0].toolCalls[0], saved);
 });
 
+test("after an update, ordinary collection adds a withheld Work IQ error's entry statuses and codes, once, and nothing else", async t => {
+    const now = Date.now() - 60000, at = ms => new Date(now + ms).toISOString();
+    // An invented returned page with a sensitivity marking makes the privacy screen withhold the error.
+    const message = "MCP server 'workiq': " + JSON.stringify({ results: [
+        { data: null, statusCode: 500, error: { code: "InternalServerError", message: "Error while processing response." } },
+        { data: { value: "Classification: Highly Confidential. INVENTED_PRIVATE_PAGE" }, statusCode: 200 },
+    ], requestId: "500e97db-b7ab-4e78-bac6-a51a040a1adf" });
+    const app = await installation(t, { events: [
+        { id: "startup", type: "session.start", timestamp: at(0), data: { sessionId: sourceId, version: 1 } },
+        { id: "prompt", type: "user.message", timestamp: at(1), parentId: "startup", data: { content: "Fetch the invented messages." } },
+        { id: "start", type: "tool.execution_start", timestamp: at(2), parentId: "prompt", data: { toolCallId: "call", toolName: "workiq-fetch",
+            mcpToolName: "fetch", mcpServerName: "workiq", turnId: "turn", arguments: { entityUrls: ["/me/messages", "/me/drive/root"] } } },
+        { id: "completion", type: "tool.execution_complete", timestamp: at(3), parentId: "start", data: { toolCallId: "call", turnId: "turn",
+            success: false, error: { message, code: "failure" } } },
+    ] });
+    const { call: collected } = await finish(app);
+    assert.deepEqual(collected.apiResults.map(entry => [entry.statusCode, entry.errorCode]), [[500, "InternalServerError"], [200, null]]);
+    assert.equal(collected.failureEvidence.diagnostic.status, "sensitive-excluded");
+    await app.collector.close();
+    // As an older WIRE saved it: the whole error withheld, no entries and only Copilot's "failure".
+    const older = call => ({ ...call, apiResults: [], failureEvidence: { ...call.failureEvidence, code: "failure", reason: "error-details-excluded" } });
+    const initial = await loadBoardState(app.context);
+    await replaceEvidence(app.context, records => ({ records: records.map(record => ({ ...record, toolCalls: record.toolCalls.map(older) })),
+        importCoverage: initial.importCoverage }));
+    const before = (await loadBoardState(app.context)).evidence[0];
+    await app.restart();
+    const { call: restored } = await finish(app);
+    assert.deepEqual(restored.apiResults, collected.apiResults);
+    assert.equal(restored.failureEvidence.code, "InternalServerError");
+    assert.deepEqual(restored.failureEvidence.diagnostic, collected.failureEvidence.diagnostic, "the error stays withheld");
+    const after = (await loadBoardState(app.context)).evidence[0];
+    assert.deepEqual({ ...after, toolCalls: [] }, { ...before, toolCalls: [] }, "nothing else in the interaction changes");
+    assert.doesNotMatch(JSON.stringify(after), /INVENTED_PRIVATE_PAGE|Highly Confidential|processing response/);
+    const index = JSON.parse(await fs.readFile(path.join(app.context.dataDir, "collector", "index.json"), "utf8"));
+    assert.deepEqual(index.sources[sourceId].failureReasonRead.restored, ["call"]);
+    assert.equal((await app.collector.collectNow()).metrics.lastBytesRead, 0, "The chat is read again only once");
+});
+
 test("Check chats for missing calls reads an app chat's saved calls past 32 MiB in continued steps", { timeout: 120000 }, async t => {
     const source = sourceEvents({ server: "cc-invented" });
     // About 35 MiB of other entries before the call, so its result lies past one step's 32 MiB.
