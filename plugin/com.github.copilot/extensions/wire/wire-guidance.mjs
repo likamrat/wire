@@ -148,7 +148,9 @@ const nextOnce = guided => {
     return { ...rest, ...(rest.reading && { reading: { ...rest.reading, alternatives: (rest.reading.alternatives ?? []).map(item => item && typeof item === "object" ? { reading: item.reading } : item) } }) };
 };
 export function forAgent(tool, full) {
-    const guided = nextOnce(full);
+    // Failed-call groups reach the agent once, as their ready lines.
+    const { failures: _failures, ...lined } = full ?? {};
+    const guided = nextOnce(full?.failureLines ? lined : full);
     if (!COMPOSE.has(tool) || !guided || !(guided.answerBlock || guided.listBlock)) return guided;
     const { answerBlock, listBlock, ...sent } = guided;
     // A group's request or recorded error already in its own part isn't sent twice. Parts are the first groups in order (none when
@@ -245,9 +247,12 @@ const guides = {
         const groups = result.visibleOnly ? result.visibleOnly.byTool : result.groups ?? [];
         const failing = groups.filter(group => group.failed > 0).sort((a, b) => b.failed - a.failed)[0];
         const top = groups[0];
+        const why = failureLines(result.failures);
+        const presented = [result.groupBy === "model" ? MODEL_RESULTS : null, groups.some(group => group.typical) && TIMING, result.groupBy === "workload" && GROUP_NOTES,
+            why && "Whenever the answer mentions failed calls, it says why: `failureLines` as written, under a short heading after the highlights, each failure group with its recorded error word for word, its next step and link. Never a count of failed calls without them."].filter(Boolean);
         return {
-            ...(result.groupBy === "model" ? { present: MODEL_RESULTS } : (groups.some(group => group.typical) || result.groupBy === "workload")
-                && { present: [groups.some(group => group.typical) && TIMING, result.groupBy === "workload" && GROUP_NOTES].filter(Boolean).join(" ") }),
+            ...(presented.length && { present: presented.join(" ") }),
+            ...(why && { failureLines: why }),
             reading: { interpretation: `${result.countUnit ?? "Work IQ tool calls"}${result.groupBy === "model" ? " by the response model that answered them" : ""}, ${range(period)}, ${timeZoneName(period.timeZone)}${result.asked ? "" : rolling(input, period)}.${instead(result) || " A completed call isn't necessarily a correct answer."}`,
                 alternatives: [calendarWeek(input, period, week => `Which Work IQ tools did I use most ${when(week.from, week.to)}?`)].filter(Boolean) },
             suggestions: take([
@@ -828,6 +833,19 @@ function failureAnswer(result, reading, suggestions) {
     return { answerBlock: block, parts, ...(more && { more: { link: result.wireUrl } }), mustContain: [...new Set(mustContain)] };
 }
 
+// Why a count's failed calls failed, one line per group, ready to paste: what WIRE recorded word for word, the next step and the
+// evidence link, then one link to all of them in WIRE. An answer that reports failures never gives only their number.
+function failureLines(failures) {
+    const all = [...(failures?.groups ?? []).map(recordedOf), ...(failures?.otherGroups ?? [])];
+    if (!all.length) return null;
+    const line = group => {
+        const note = notKeptNote(!group.message && group.noMessage);
+        return `- **${group.tool}${group.operation ? ` ${group.operation}` : ""}${group.when ? `, ${group.when}` : ""}${group.count > 1 ? ` (${group.count} calls)` : ""}:** `
+            + `"${group.recorded}"${note ? ` ${note}` : ""} ${stepFor(group)}${group.evidenceUrl ? ` [Open in WIRE](${group.evidenceUrl})` : ""}`;
+    };
+    return [...all.map(line), ...(failures.wireUrl ? [`[All failed calls in WIRE](${failures.wireUrl})`] : [])].join("\n");
+}
+
 // The prompts an answer ends with, ready to paste. Its heading says what they are, so the agent writes no lead-in of its own
 // that could promise more than the prompts do; another reading of the user's words says which reading it asks for.
 const NEXT_HEADING = "**You could ask WIRE next:**";
@@ -866,7 +884,7 @@ export function guide(tool, input, result) {
     const shown = chartBlock ? PASTE + (VARIANTS[tool]?.({ ...result, shareBlock }) ?? "") : chart;
     const chartRequired = Boolean(shown) && !CHART_OPTIONAL.has(tool);
     const handsOver = Boolean(chartBlock || extra.listBlock || extra.answerBlock || failed?.answerBlock);
-    return { ...(handsOver && { reply: REPLY_FIRST }), responseType, ...result, ...(groups && { groups }), ...(extra.reading && { reading: { ...extra.reading, rule: week || result.asked ? WEEK_READING : READING } }), ...(suggestions.length && { suggestions }), ...(next && { nextBlock: next }), ...(extra.present && { present: extra.present }), ...(extra.listBlock && { listBlock: extra.listBlock, listMark: extra.listMark }),
+    return { ...(handsOver && { reply: REPLY_FIRST }), responseType, ...result, ...(groups && { groups }), ...(extra.reading && { reading: { ...extra.reading, rule: week || result.asked ? WEEK_READING : READING } }), ...(suggestions.length && { suggestions }), ...(next && { nextBlock: next }), ...(extra.present && { present: extra.present }), ...(extra.failureLines && { failureLines: extra.failureLines }), ...(extra.listBlock && { listBlock: extra.listBlock, listMark: extra.listMark }),
         ...(say && { say }), ...(shown && { chart: shown, chartRequired }), ...(chartBlock && { chartBlock }), ...(shareBlock && { shareBlock }),
         ...(extra.answerBlock && { answerBlock: extra.answerBlock, mustContain: extra.mustContain, answer: extra.answer }),
         ...(extra.coverageLine && { coverageLine: extra.coverageLine, coverage: extra.coverage }), ...(extra.verdict && { verdict: extra.verdict }),

@@ -489,7 +489,17 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         const wide = await again({ ...input, days: undefined, from: week.from, to: week.to, filters: { ...(input.filters ?? {}), from: week.from, to: week.to } });
         if (count(wide) <= count(result)) return result;
         return { ...wide, asked: { period: named, calls: count(result), failed: result.totals?.failed ?? result.visibleOnly?.totals?.failed ?? 0, wireUrl: result.wireUrl } };
-    }    function refuseHidden(data, id) {
+    }    // Why the counted calls that failed did so: each group's recorded error, when and evidence link, so an answer that reports
+    // failed calls (usage by service, say) can always say why, not only how many.
+    function whyFailed(data, session, hidden, filters) {
+        const failed = calls({ data, context: session.context, origin: session.origin })
+            .filter(call => call.outcome === "failure" && !hidden.has(call.interactionId)).sort(newestFirst);
+        if (!failed.length) return {};
+        const { groups, otherGroups } = kindsOf(groupFailures(failed, session.context.timeZone), data, session.origin, 3);
+        return { failures: { groups: groups.map(({ latest, ...group }) => group), ...(otherGroups && { otherGroups }),
+            wireUrl: `${session.origin}${views.analyze({ ...filters, outcomes: ["failure"] })}` } };
+    }
+    function refuseHidden(data, id) {
         if (hiddenIds(data).has(id)) throw new WireToolError("interaction_hidden", HIDDEN_ONE);
     }
     // A trend split into one series per value of a dimension, counted from WIRE's own call rows in one read:
@@ -990,7 +1000,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 // WIRE's aggregate can include hidden activity; while any card is hidden, only a visible-only summary is shared.
                 if (anyHidden()) {
                     const rows = (analytics.calls ?? []).filter(row => !hidden.has(row.scenarioId));
-                    return { ...base, visibleOnly: visibleSummary(rows, { service: serviceOf, interaction: row => row.scenarioId, readings: analytics.serviceReadings }),
+                    return { ...base, visibleOnly: visibleSummary(rows, { service: serviceOf, interaction: row => row.scenarioId, readings: analytics.serviceReadings }), ...whyFailed(snapshot, session, hidden, merged),
                         ...withUnread(snapshot, session.origin, rows, { ranges: [period], timeZone: session.context.timeZone, hiding: anyHidden() }), ...withheld(true) };
                 }
                 return {
@@ -1016,6 +1026,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                     ...(caveats(analytics).length && { caveats: caveats(analytics) }),
                     ...(!merged.chatStates && chatsCounted(snapshot) && { chats: chatsCounted(snapshot) }),
                     ...withUnread(snapshot, session.origin, analytics.calls ?? [], { ranges: [period], timeZone: session.context.timeZone, hiding: anyHidden() }),
+                    ...whyFailed(snapshot, session, hidden, merged),
                 };
             });
         },

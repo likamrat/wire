@@ -312,6 +312,11 @@ test("a short period with almost no calls also gets WIRE's last 7 days, offered 
         assert.match(read.interpretation, /Nov 27 to Dec 3, .* Dec 3 had only 1 Work IQ tool call, so this answer uses the other reading, the last 7 days\.$/);
         assert.match(read.rule, /is this answer's reading line, already naming both readings: write it once/);
         assert.equal((await wire.evidence.query({ days: 7 })).asked, undefined, "a rolling period is answered as asked");
+        // Any answer that counts failed calls also says why: each group's recorded error, next step and link, ready to paste.
+        const counted = guide("wire_query", { days: 7, groupBy: "tool" }, await wire.evidence.query({ days: 7, groupBy: "tool" }));
+        assert.match(counted.failureLines, /^- \*\*workiq-fetch \/shares\/\{id\}\/driveItem, Dec 2–Dec 3 \(2 calls\):\*\* "No permission to access it\." .*\[Open in WIRE\]\(http:\/\/127\.0\.0\.1:\d+\/request\?record=/);
+        assert.match(counted.failureLines, /\n\[All failed calls in WIRE\]\(http:\/\/127\.0\.0\.1:\d+\/analyze\?.*result=failure/);
+        assert.match(counted.present, /Whenever the answer mentions failed calls, it says why: `failureLines` as written.*Never a count of failed calls without them/);
     } finally {
         await wire.close();
     }
