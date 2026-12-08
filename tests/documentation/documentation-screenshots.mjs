@@ -86,9 +86,14 @@ function documentationRecords() {
             const unknown = index === 11;
             const discovery = index === 8;
             const apiPath = ["/me/messages", "/me/drive/root", "/me/calendarView"][(index + call) % 3];
-            // The first failure keeps a recorded reason, so the guides can show WIRE explaining why a call failed.
+            // Every failure keeps a recorded reason, so the guides show WIRE explaining why each call failed.
+            // The timeout is Copilot's own error; the others are Work IQ's answer for the entry they asked for.
             const timedOut = failed && index === 0;
             const durationMs = timedOut ? 30000 : failed ? 1800 + index * 240 : 240 + index * 60;
+            const returned = failed && !timedOut ? [null,
+                { code: "ErrorItemNotFound", message: "The specified object was not found in the store." },
+                { code: "TooManyRequests", message: "Too many requests. Retry after 30 seconds." },
+                { code: "ServiceUnavailable", message: "The service is temporarily unavailable.", requestId: "4f6c2a8e-1b7d-4e3a-9c5f-2d8b6e0a7c13" }][index] : null;
             return {
                 ...row.toolCalls[0],
                 tool: discovery ? "workiq-get_schema" : "workiq-fetch",
@@ -103,9 +108,13 @@ function documentationRecords() {
                 reportedOutcome: unknown ? "unknown" : failed ? "failed" : "succeeded",
                 ...(timedOut ? { failureEvidence: { version: 1, reason: "error-code-recorded", code: "failure", messageStatus: "text-excluded",
                     diagnostic: { version: 1, source: "completion-error", status: "recorded", code: "failure",
-                        message: "MCP server 'workiq': MCP error -32001: Request timed out" } } } : {}),
+                        message: "MCP server 'workiq': MCP error -32001: Request timed out" } } }
+                    : returned ? { failureEvidence: { version: 1, reason: "error-code-recorded", code: "failure", messageStatus: "text-excluded", messageSignal: null } } : {}),
                 apiResults: unknown || discovery || timedOut ? [] : [{ index: 0, path: apiPath,
                     statusCode: failed ? [403, 404, 429, 503][index] : 200,
+                    ...(returned ? { indexKind: "response-array-position", errorCode: returned.code,
+                        errorDiagnostic: { version: 1, source: "workiq-error-json", status: "recorded", code: returned.code, message: returned.message,
+                            ...(returned.requestId ? { requestId: returned.requestId } : {}) } } : {}),
                     evidenceLevel: "intermediary-reported" }],
             };
         });
