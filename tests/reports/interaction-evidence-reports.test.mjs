@@ -49,12 +49,23 @@ test("token choices freeze across files and verified JSON-only reopening", async
         assert.doesNotMatch(content,/Est\. USD|retail cost|Unpriced|\$\d/i);
         assert.doesNotMatch(content,/private-model-name|private-receipt|private-call/);
     }
+    const asked = [];
     const preview = await controller.preview("usage-proof",undefined,{formats:["json"],promptMode:"none",usageOptions:options},
-        { kind:"all",revision:(await loadBoardState(context)).revision });
+        { kind:"all",revision:(await loadBoardState(context)).revision }, undefined,
+        { modelNames: async ids => { asked.push(...ids); return { "gpt-4.1": "GPT-4.1" }; } });
+    assert.deepEqual(asked.sort(), ["gpt-4.1", "private-model-name"]);
     await controller.review("usage-proof",preview.previewId,true);
     const saved=(await controller.confirm("usage-proof",preview.previewId,true)).bundle;
     const opened=await readSavedReportView(context,await loadBoardState(context),saved.bundleId);
     assert.match(opened.text,tokenTotal); assert.match(opened.text,/Usage by model/);
+    // A saved report names models as the screens do; an ID the catalog doesn't name keeps the disclosure fallback.
+    assert.match(opened.text,/GPT-4\.1/); assert.match(opened.text,/Other model/); assert.doesNotMatch(opened.text,/gpt-4\.1/);
+    // A report prepared without usageOptions keeps its default token breakdown, so it needs the same names.
+    asked.length = 0;
+    await controller.preview("usage-default",undefined,{formats:["json"],promptMode:"none"},
+        { kind:"all",revision:(await loadBoardState(context)).revision }, undefined,
+        { modelNames: async ids => { asked.push(...ids); return {}; } });
+    assert.deepEqual(asked.sort(), ["gpt-4.1", "private-model-name"]);
     const off=await buildSanitizedBundle([a],key,{formats:["json"],usageOptions:{tokens:false,rows:true}});
     assert.equal(off.snapshot.usageFacts,undefined); assert.doesNotMatch(off.previewHtml,/Token &amp; cache breakdown/);
 });
