@@ -24,7 +24,7 @@ import { executeAssessmentAction } from "../../lib/assessment.mjs";
 import { createDeletionController } from "../../lib/deletion.mjs";
 import { selectPersonalEvaluationCleanup } from "../../lib/personal-evaluation.mjs";
 import { finalizePersonalEvaluationCleanup } from "../../lib/assessment-read-model.mjs";
-import { startServer } from "../../lib/server.mjs";
+import { startServer, currentStatePayload } from "../../lib/server.mjs";
 import { createExportController } from "../../lib/export.mjs";
 
 const owner = "collector-fixture-owner";
@@ -745,6 +745,23 @@ test("a captured GitHub check revalidates after queued configuration and cannot 
     } finally { barrier.resolve(); }
     await holding; await legacy;
 });
+test("an activity read overtaken by a collection commit pairs its source-aware status with the activity it read", async t => {
+    // After sign-in, collection catches up while a tab reads its activity. The page refuses a read whose
+    // source-aware GitHub status names a different activity revision, so they must describe the same read.
+    const app = await fixture(t, { enabled: false, signedIn: true, sourceAware: true });
+    const request = { owner, check() {}, dispatched() {} };
+    await app.append(interaction("read-by-the-tab")); await app.collector.collectNow(request);
+    const read = await loadBoardState(app.context);
+    await app.append(interaction("committed-during-the-read")); await app.collector.collectNow(request);
+    assert.ok((await loadBoardState(app.context)).revision > read.revision);
+    const { revision, collection } = await currentStatePayload(app.context, read, undefined,
+        { copilotOnly: true, globalCollectionControl: () => app.lifecycle.globalCollectionStatus() });
+    assert.equal(collection.revision, revision);
+    for (const key of ["configVersion", "revision", "deletionVersion", "artifactRevision"]) {
+        assert.equal(collection.sourceAware.github.status[key], collection[key], key);
+    }
+});
+
 test("source-aware GitHub manual collection preserves paused global policy and disabled interval preference", async t => {
     const app = await fixture(t, { enabled: false, signedIn: true, sourceAware: true,
         globalCollection: { revision: 2, paused: true } });
