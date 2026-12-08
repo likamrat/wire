@@ -292,8 +292,9 @@ test("a short period with almost no calls also gets WIRE's last 7 days, offered 
         assert.ok(said.suggestions.includes("Compare my Work IQ reliability from Nov 20 to Nov 26 with Nov 27 to Dec 3.") && !/(on Dec 2 with Dec 3|no recorded result on Dec 3)/.test(said.nextBlock),
             "the next prompts follow the 7 days the failures came from, not the near-empty day");
         assert.match(said.present, /last 7 days \(Nov 27 to Dec 3\) are the other reading of the user's words, answered in full: open with `partsReading` as written/);
-        assert.match(said.partsReading, /^Failed Work IQ tool calls, Dec 3, [^\n]+ WIRE recorded 1 Work IQ tool call in it, 1 failed\.\nThe other reading, the last 7 days \(Nov 27 to Dec 3\): 66\.7% \(2 of 3 Work IQ tool calls\) failed\./,
-            "the lead says which reading is which");
+        assert.match(said.partsReading, /^Failed Work IQ tool calls, Dec 3, [^\n]+ WIRE recorded 1 Work IQ tool call in it, 1 failed\.\nSo this answer uses the other reading, the last 7 days \(Nov 27 to Dec 3\): 66\.7% \(2 of 3 Work IQ tool calls\) failed\.$/,
+            "the lead says which reading is which, in whole sentences that stand above a list or a report alike");
+        assert.match(said.reading.rule, /^Required: `partsReading` is this answer's reading line.*write it once.*no other line about how you read the question/, "the reading is stated once");
         assert.deepEqual([said.parts[0].recorded, Boolean(said.parts[0].link), Boolean(said.parts[0].request)], ["No permission to access it.", true, true], "the last 7 days come with errors word for word, what was asked and links");
         assert.match(said.answer, /^Required when explaining failures: write the reply yourself, opening with `partsReading` as written/);
         assert.doesNotMatch(said.present, /most from/, "no comparison word WIRE didn't give");
@@ -632,6 +633,8 @@ test("WIRE's tool results put the chart in the reply, name a donut's Other slice
         groups: [{ ...group("workiq-ask", 13), typical: "18.6 s", slowest5Percent: "1 min 30 s" }, { ...group("workiq-fetch", 7), typical: "1.3 s", slowest5Percent: "8.6 s" }], otherGroup: null });
     assert.match(timed.present, /WIRE records how long calls took, not why: never explain or guess why a tool is slower.*not even labelled as your reading/,
         "call times come without a cause WIRE never recorded");
+    assert.match(timed.present, /said once: the chart carries every group's times.*no table repeats the chart unless the user asked for one\. A timing answer gives times only, no success or failure rates unless the user asked/,
+        "each time once, and no rates nobody asked for");
     const byService = guide("wire_query", {}, { period: { from: "2026-11-23", to: "2026-11-29", timeZone: "America/Los_Angeles" }, groupBy: "workload", totals: { calls: 30 },
         groups: [group("Unknown", 3), group("Calendar", 20), group("Multiple workloads", 7)] });
     const served = spec(byService);
