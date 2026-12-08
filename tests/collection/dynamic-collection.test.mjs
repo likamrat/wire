@@ -8,6 +8,7 @@ import { randomUUID } from "node:crypto";
 import { discoverSources, validateSourcePaths } from "../../lib/source-discovery.mjs";
 import { createCollector, contextAfter } from "../../lib/collector.mjs";
 import { SOURCE_CHANGE_RETRY_MS } from "../../lib/source-reader.mjs";
+import { SOURCE_CHANGE_SETTLE_MS } from "../../lib/collection-status.mjs";
 import { loadBoardState, mergeEvidenceWithState, replaceEvidence, updateBoardState } from "../../lib/store.mjs";
 import { buildActivityAnalytics, buildRequestActivity } from "../../lib/activity-analytics.mjs";
 import { createRecordedResults } from "../../web/recorded-results.mjs";
@@ -3213,7 +3214,8 @@ test("a metadata-read refusal recovers on the next ordinary interval without cha
     await setImmediate();
     assert.deepEqual(diagnostic, { code: "COLLECTION_SOURCE_CHANGED", stage: "source-read", sourceChange: "metadata-read" });
     const refused = await collector.status();
-    assert.equal(refused.state, "error");
+    assert.equal(refused.state, "collecting-on-interval", "One refused read is retried, not a collection error.");
+    assert.equal(refused.lastFailure.retrying, true);
     assert.deepEqual(refused.cursors, statusBefore.cursors);
     assert.deepEqual(await loadBoardState(app.context), before);
     const next = new Promise(resolve => { committed = resolve; });
@@ -3229,6 +3231,52 @@ test("a metadata-read refusal recovers on the next ordinary interval without cha
     assert.deepEqual(await readFile(configFile), configBefore);
     assert.deepEqual(await loadBoardState(app.context), before);
     t.diagnostic(JSON.stringify({ diagnostic, recovery: "next scheduled interval", unchangedRevision: recovered.revision }));
+});
+
+test("chats that keep changing are retried quietly and become a collection error only past the settle time", async t => {
+    t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+    const app = await installation(t), id = app.session();
+    app.db.exec("PRAGMA journal_mode=WAL; UPDATE sessions SET title='Invented settling chat'");
+    await logFor(app, id, [event("user.message", { content: "Invented settling request" }), call()]);
+    const collector = await createCollector(app.context, { timers: false });
+    app.cleanup.push(() => collector.close());
+    await collector.configure({ ...app.config, approved: true, enabled: true, windowDays: 30, pollSeconds: 5 });
+    const log = t.mock.method(console, "error", () => {}), prepare = DatabaseSync.prototype.prepare;
+    const metadataChange = t.mock.method(DatabaseSync.prototype, "prepare", function (sql) {
+        const statement = prepare.call(this, sql);
+        if (sql === "PRAGMA user_version") {
+            const get = statement.get.bind(statement);
+            statement.get = () => {
+                const result = get();
+                app.db.exec("INSERT OR REPLACE INTO projects VALUES('unrelated-project','Invented concurrent metadata')");
+                return result;
+            };
+        }
+        return statement;
+    });
+    try {
+        // Six checks in a row stopped, as while an agent keeps writing a chat: still collecting, not a failure.
+        for (let check = 0; check < 6; check++) {
+            await assert.rejects(collector.collectNow(), { code: "COLLECTION_SOURCE_CHANGED", sourceChange: "metadata-read" });
+            t.mock.timers.tick(5000);
+        }
+        const settling = await collector.status();
+        assert.equal(settling.state, "collecting-on-interval");
+        assert.equal(settling.lastFailure.repeats, 6);
+        assert.equal(settling.lastFailure.retrying, true);
+        // No check completing for the whole settle time is a failure, with what happened.
+        t.mock.timers.tick(SOURCE_CHANGE_SETTLE_MS - 6 * 5000);
+        const lasting = await collector.status();
+        assert.equal(lasting.state, "error");
+        assert.equal(lasting.lastFailure.retrying, false);
+        assert.equal(lasting.lastFailure.since, settling.lastFailure.since);
+        assert.match(lasting.error, /changed its chats while WIRE was reading them/);
+    } finally { metadataChange.mock.restore(); log.mock.restore(); }
+    const recovered = await collector.collectNow();
+    assert.equal(recovered.state, "collecting-on-interval");
+    assert.equal(recovered.error, null);
+    assert.equal(recovered.lastFailure.retrying, undefined, "A completed check ends the run of changes.");
+    assert.ok(recovered.lastFailure.nextCompletedAt);
 });
 
 test("incompatible required metadata fails before histories, retaining evidence, cursor, receipt and approval", async t => {

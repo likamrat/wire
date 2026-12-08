@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { startServer } from "../../lib/server.mjs";
 import { createExportController } from "../../lib/export.mjs";
-import { createCollectionStatus } from "../../lib/collection-status.mjs";
+import { createCollectionStatus, SOURCE_CHANGE_SETTLE_MS } from "../../lib/collection-status.mjs";
 import { createCollector, collectionSummary } from "../../lib/collector.mjs";
 import { createCopilotRuntimeAccess } from "../../lib/runtime-access.mjs";
 import { loadBoardState } from "../../lib/store.mjs";
@@ -73,12 +73,16 @@ async function statusFixture(t) {
     collector = await createCollector(context, { timers: false, cliDetection: {} });
     await configureCheckedSource(collector, config);
     const before = await loadBoardState(context), diagnostics = await refuseMetadataRead(t, collector, db);
-    // These cases check that an old status can't hide a current error, so the app keeps changing its chats for three checks.
+    // These cases check that an old status can't hide a current error, so the app keeps changing its chats for three checks
+    // and no check completes for the whole settle time.
     for (let check = 2; check <= 3; check++) diagnostics.push(...await refuseMetadataRead(t, collector, db));
+    t.mock.timers.enable({ apis: ["Date"], now: Date.now() + SOURCE_CHANGE_SETTLE_MS });
     const failed = collectionSummary(await collector.status());
     assert.equal(failed.state, "error");
     assert.equal(failed.lastFailure.repeats, 3);
+    assert.equal(failed.lastFailure.retrying, false);
     assert.deepEqual(diagnostics[0][1], { code: "COLLECTION_SOURCE_CHANGED", stage: "source-read", sourceChange: "metadata-read" });
+    t.mock.timers.reset();
     const recovered = collectionSummary(await collector.collectNow());
     assert.equal(recovered.error, null);
     assert.equal(recovered.revision, failed.revision, "Collector recovery need not change retained evidence.");
@@ -161,8 +165,13 @@ test("Analyze stays quiet for one changed metadata check, explains repeated chan
             }
             await page.goto(runtime.url);
             await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
-            // Only changes that persist across three checks are an error, with what to do about them.
+            // Repeated changes are still retried quietly, as while an agent keeps writing a chat.
             for (let check = 2; check <= 3; check++) log.push(...await refuseMetadataRead(t, runtime.collector, db));
+            await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+            await expect(page.locator("#collectionStatus")).toHaveText("Checking history again");
+            await expect(notice).toBeHidden();
+            // Only changes that keep every check from completing past the settle time are an error, with what to do about them.
+            t.mock.timers.enable({ apis: ["Date"], now: Date.now() + SOURCE_CHANGE_SETTLE_MS });
             await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
             await expect(notice).toBeVisible();
             await expect(page.locator("#periodResult")).toContainText(/Work IQ tool calls?/i);
@@ -170,7 +179,7 @@ test("Analyze stays quiet for one changed metadata check, explains repeated chan
             assert.deepEqual((await loadBoardState(context)).evidence, retained.evidence);
             const retainedNotice = notice.locator("[role=status]");
             await expect(page.getByText(await retainedNotice.innerText(), { exact: true }).filter({ visible: true })).toHaveCount(1);
-            await expect(retainedNotice).toContainText(/Copilot app kept changing its chats during the last 3 checks/);
+            await expect(retainedNotice).toContainText(/Copilot app kept changing its chats for several minutes/);
             await expect(retainedNotice).toContainText(/showing saved activity/i);
             await expect(retainedNotice).toContainText(/close and reopen the Copilot app/);
             await expect(action).toBeVisible();
@@ -208,12 +217,14 @@ test("Analyze stays quiet for one changed metadata check, explains repeated chan
             });
             assert.deepEqual((await loadBoardState(context)).evidence, retained.evidence);
             const { lastFailure, lastCheck } = await runtime.collector.status();
-            assert.deepEqual(lastFailure, { ...log.at(-1)[1], failedAt: log.at(-1)[2], nextCompletedAt: lastCheck.completedAt, repeats: 3 });
+            assert.deepEqual(lastFailure, { ...log.at(-1)[1], failedAt: log.at(-1)[2], nextCompletedAt: lastCheck.completedAt, repeats: 3, since: log[0][2] });
             assert.ok(Date.parse(lastFailure.failedAt) <= Date.parse(lastFailure.nextCompletedAt));
+            t.mock.timers.reset();
             await page.goForward();
             await expect(page).toHaveURL(new URL("/collection-status", runtime.url).href);
             await expect(page.locator("#collectionStatus")).toHaveText("Collecting on schedule");
         } finally {
+            t.mock.timers.reset();
             await browser?.close(); await runtime?.close();
             for (const work of cleanup) await work();
         }

@@ -905,8 +905,9 @@ Changing the source's paths turns them off until you approve again.
   status** for the reason. Your saved activity stays available, and the next
   check resumes where WIRE stopped.
 - **Checking history again** means the Copilot app was saving while WIRE read
-  its chat list. WIRE retries on its own. If it lasts more than a few minutes,
-  close and reopen the Copilot app.
+  its chats, for example while an agent is still writing a chat. WIRE retries
+  on its own and is still collecting. If no check completes for several
+  minutes, it shows **Collection cannot check history** with what to do.
 - **HTTP recorder** shows a saved network diagnostic, if any. It's separate
   from collection.
 

@@ -330,10 +330,14 @@ const guides = {
         // The answer to post: a plain verdict with both times first, then one line on unread chats with where to look. Its times must stay.
         const times = result.times ?? {}, clock = text => /\d{1,2}:\d{2}\s?[AP]M/.exec(text ?? "")?.[0];
         const seen = `it last checked on ${times.lastChecked ?? "a time WIRE didn't record"} and last found new Work IQ activity on ${times.lastNewActivity ?? "a date WIRE didn't record"}`;
+        // A chat still being written stops checks for a while; WIRE reads it again on its own, so collection carries on.
+        const retrying = failure?.retrying === true && !failure.nextCompletedAt;
         const halted = status.state === "stopped" ? `No. Collection is stopped in WIRE, so new activity isn't being picked up; ${seen}.`
             : status.state === "paused" ? `Collecting only when you choose Refresh in WIRE; ${seen}.`
-            : status.error || failure?.code && !failure.nextCompletedAt ? `No. ${failure?.code ? plainFailure(failure) : "WIRE reports a collection error."} ${seen[0].toUpperCase()}${seen.slice(1)}.` : null;
-        const verdict = halted ?? `Yes. Collecting on schedule; ${seen}.`;
+            : (status.error || failure?.code && !failure.nextCompletedAt) && !retrying ? `No. ${failure?.code ? plainFailure(failure) : "WIRE reports a collection error."} ${seen[0].toUpperCase()}${seen.slice(1)}.` : null;
+        const verdict = halted ?? (retrying
+            ? `Yes. Collecting on schedule; a chat was changing while WIRE read it, so WIRE reads it again at its next check; ${seen}.`
+            : `Yes. Collecting on schedule; ${seen}.`);
         const link = `[Collection status](${result.wireUrl ?? ""})`;
         // The first line carries the verdict and its link, so a reply that keeps only one line still keeps both.
         const lead = `${verdict} ${link}`;
@@ -421,6 +425,7 @@ const guides = {
 // A recorded collection failure in plain words. Codes stay on WIRE's Collection status page.
 function plainFailure(failure) {
     const changed = failure.code === "COLLECTION_SOURCE_CHANGED" || failure.causeCodes?.includes?.("COLLECTION_SOURCE_CHANGED") || failure.cause?.code === "COLLECTION_SOURCE_CHANGED";
+    if (changed && failure.retrying === false) return "The Copilot app kept changing its chats for several minutes, so WIRE couldn't read them; WIRE's Collection status page says what to do.";
     return changed ? "Its last recorded failure: a chat's history changed while WIRE was reading it, so that check stopped."
         : "Its last recorded failure: a check stopped with an error, which WIRE's Collection status page shows in full.";
 }

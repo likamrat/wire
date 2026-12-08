@@ -186,9 +186,15 @@ tool failure or proof of sign-out. `COLLECTION_SOURCE_CHANGED` at
 changed during its bounded read. The reader reads again from scratch up to
 three times within the check (`SOURCE_CHANGE_RETRY_MS`), each read fenced as
 before; profile reads and database replacement are not retried. A check whose
-retries run out shows `Checking history again` without an Analyze warning;
-`lastFailure.repeats` counts consecutive source-change failures, and only
-three in a row are shown as this error. An enabled collector can recover on
+retries run out shows `Checking history again` without an Analyze warning.
+A chat still being written, for example by an agent, can also stop a check
+(`history-size` or `history-times`), alone or by stopping its publication.
+`lastFailure.repeats` counts consecutive source-change failures and
+`lastFailure.since` is when that run began. While it is shorter than
+`SOURCE_CHANGE_SETTLE_MS` (5 minutes), `lastFailure.retrying` is `true`, the
+collector's state stays `collecting-on-interval` and the WIRE agent answers
+that collection carries on. Only when no check completes for that long is it
+shown as this error, with `retrying: false`. An enabled collector can recover on
 its next ordinary interval without Refresh or reapproval. A publication that
 a source change stopped is never replayed. Persistent failures still
 need their actual source error investigated; retained evidence and frozen
