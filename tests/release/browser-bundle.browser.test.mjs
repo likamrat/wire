@@ -169,9 +169,10 @@ test(`bundled delivery preserves synchronous held-node clearance after another p
     }).then(response => response.json());
     await send("/api/access/command", { schemaVersion: 1, action: "wire-sign-in",
         operationId: randomUUID(), generation: current.generation }, session.capability);
-    await expect(page.locator("#requestContent")).toContainText("This interaction is unavailable");
-    await expect(page.locator("#workspace")).toBeHidden();
+    // The same link opens the same interaction again once WIRE is signed in.
+    await expect(page.locator("#requestContent")).toContainText("SYNTHETIC_PRIVATE_PROMPT");
     assert.equal(page.url(), ordinary);
+    assert.equal(await page.evaluate(() => window.heldPrivateNodes.every(node => node.data === "")), true);
     await page.locator("#closeContextSidebar").click();
     await navigateMain(page, "analyze");
     await expect(page.locator("#activityList")).toContainText("SYNTHETIC_PRIVATE_PROMPT");

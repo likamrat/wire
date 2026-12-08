@@ -4,7 +4,10 @@ import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { chromium, expect } from "@playwright/test";
 import { createCopilotRuntimeAccess } from "../../lib/runtime-access.mjs";
-import { startServer } from "../../lib/server.mjs";
+import { startServer, currentStatePayload } from "../../lib/server.mjs";
+import { loadBoardState } from "../../lib/store.mjs";
+import { assessmentRef } from "../../lib/assessment-read-model.mjs";
+import { activityDeletionVersion } from "../../lib/deletion-identities.mjs";
 import { createExportController } from "../../lib/export.mjs";
 import { fixture, privateFixture } from "../support/helpers.mjs";
 
@@ -267,7 +270,7 @@ test("an open page keeps its activity while another client reads a store with ma
     await expect(page.locator("#activityList .card-glance-open").first()).toBeVisible();
 });
 
-test("an interaction link opens its card after a real restart, but not after a new sign-in, in another store, or from before the update", { timeout: 60000 }, async t => {
+test("an interaction link opens its card after a restart and a new sign-in, including a link from before v0.2.15, but not while signed out or in another store", { timeout: 90000 }, async t => {
     const cleanup = [], errors = [];
     let access, runtime, browser;
     // Registered before anything starts, so a failing setup step cannot leave a server or browser running.
@@ -297,14 +300,24 @@ test("an interaction link opens its card after a real restart, but not after a n
     await page.goto(origin + "/");
     const card = page.locator('.card-glance-open[href*="record="]').first();
     const href = new URL(await card.getAttribute("href"), origin), link = href.pathname + href.search;
-    assert.match(href.searchParams.get("record"), /^interaction-bookmark-v2-[0-9a-f]{32}$/);
+    const record = href.searchParams.get("record");
+    assert.match(record, /^interaction-bookmark-v2-[0-9a-f]{32}$/);
     await open(link);
     await expect(reader).toContainText("SYNTHETIC_PRIVATE_PROMPT");
+    // The form v0.2.14 published: it also named the WIRE sign-in ("initial" before any) and the source binding.
+    const state = await loadBoardState(context), deletion = activityDeletionVersion(state);
+    const identity = item => [item.sourceHost ?? null, item.sourceSessionId ?? null, item.userPrompt?.sourceEventId ?? null, item.scenarioId];
+    const scenario = (await currentStatePayload(context, state)).scenarios.find(item =>
+        assessmentRef(state, "interaction-bookmark-v2", [["copilot-local"], deletion, ...identity(item)]) === record);
+    const before = `/request?record=${assessmentRef(state, "interaction-bookmark-v2", [["copilot-local", "initial"], null, deletion, ...identity(scenario)])}`;
 
     // A restart starts a new access generation, which v1 links were bound to.
     origin = await restart(context);
     await open(link);
     await expect(reader).toContainText("SYNTHETIC_PRIVATE_PROMPT");
+    await open(before);
+    await expect(reader).toContainText("SYNTHETIC_PRIVATE_PROMPT");
+    await expect(page).toHaveURL(new RegExp(`/request\\?record=${record}$`));
 
     await open("/request?record=interaction-bookmark-v1-" + "0".repeat(32));
     await expect(reader).toContainText("This link was made before a WIRE update");
@@ -313,15 +326,24 @@ test("an interaction link opens its card after a real restart, but not after a n
     await page.goto(origin + "/");
     await gate("Sign out of this instance");
     await expect(page.locator("#message")).toContainText("signed out");
+    for (const address of [link, before]) {
+        await page.goto(origin + address);
+        await expect(page.locator("#accessShell")).toBeVisible();
+        await expect(page.locator("body")).not.toContainText("SYNTHETIC_PRIVATE_PROMPT");
+    }
+    await page.goto(origin + "/");
     await gate("Sign in to WIRE");
     await expect(page.locator(".card-glance-open").first()).toBeVisible();
-    await open(link);
-    await expect(reader).toContainText("This interaction is unavailable");
-    await expect(reader).not.toContainText("SYNTHETIC_PRIVATE_PROMPT");
+    for (const address of [link, before]) {
+        await open(address);
+        await expect(reader).toContainText("SYNTHETIC_PRIVATE_PROMPT");
+    }
 
     const other = await privateFixture({ after: work => cleanup.push(work) });
     origin = await restart(other.context);
-    await open(link);
-    await expect(reader).toContainText("This interaction is unavailable");
-    await expect(reader).not.toContainText("SYNTHETIC_PRIVATE_PROMPT");
+    for (const address of [link, before]) {
+        await open(address);
+        await expect(reader).toContainText("This interaction is unavailable");
+        await expect(reader).not.toContainText("SYNTHETIC_PRIVATE_PROMPT");
+    }
 });

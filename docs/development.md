@@ -898,15 +898,19 @@ permission to read it.
 
 An ordinary retained interaction may use `/request?record=…`. Its locator
 (`interaction-bookmark-v2-…`) is a purpose-separated HMAC using the store's
-existing pseudonym key, the WIRE sign-in that read it, source binding, deletion
-epoch and exact record identity. The sign-in part is the last completed WIRE
-sign-in's operation ID, which survives restarts and updates. So a link keeps
-opening the same card for the same signed-in user on the same store, and stops
-after any deletion, a new sign-in or in another store.
+existing pseudonym key, the deletion epoch and the exact record identity. So a
+link keeps opening the same card on the same store across restarts, updates, a
+new WIRE sign-in and collection-setting changes. It opens only while WIRE is
+signed in, and stops after any deletion or in another store.
 
 - Resolve it only in the currently admitted snapshot, with no lookup API,
   separate registry or write.
 - A missing or ambiguous match is unavailable.
+- Before v0.2.15 the locator also named the WIRE sign-in it was made under (the
+  last completed sign-in's operation ID) and the source binding. Each snapshot
+  record lists those earlier forms, one per sign-in the store has completed, in
+  `earlierBookmarks`; the page and plugin open them as the same card and
+  continue with the current link. They still stop after a deletion.
 - An `interaction-bookmark-v1-…` link came from WIRE before v0.2.13 and was bound
   to the access generation, which every start advanced. It never resolves; the
   page says it was made before an update and to open the card from Analyze.

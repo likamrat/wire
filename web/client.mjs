@@ -234,21 +234,28 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
     function bookmarkIndex(snapshot) {
         if (!snapshot) return null;
         if (!bookmarkIndexes.has(snapshot)) {
-            const byId = new Map(), byRef = new Map();
+            const byId = new Map(), byRef = new Map(), earlier = new Map();
             for (const record of snapshot.scenarios) {
                 const ref = record.interactionBookmark, id = record.scenarioId;
                 if (!paths.validBookmark(ref) || typeof id !== "string" || !id) continue;
                 byId.set(id, byId.has(id) ? null : ref);
                 byRef.set(ref, byRef.has(ref) ? null : id);
+                // Links WIRE made before v0.2.15 open the same interaction under its current link.
+                for (const old of Array.isArray(record.earlierBookmarks) ? record.earlierBookmarks : []) {
+                    if (paths.validBookmark(old)) earlier.set(old, earlier.has(old) ? null : id);
+                }
             }
-            bookmarkIndexes.set(snapshot, { byId, byRef });
+            bookmarkIndexes.set(snapshot, { byId, byRef, earlier });
         }
         return bookmarkIndexes.get(snapshot);
     }
     function resolveBookmark(route, snapshot) {
         if (route.view !== "request" || route.bookmark === undefined) return route;
         const index = bookmarkIndex(snapshot), id = index?.byRef.get(route.bookmark);
-        return { ...route, request: id && index.byId.get(id) === route.bookmark ? id : undefined };
+        if (id && index.byId.get(id) === route.bookmark) return { ...route, request: id };
+        const earlier = !id && !index?.byRef.has(route.bookmark) ? index?.earlier.get(route.bookmark) : null;
+        const current = earlier && index.byId.get(earlier);
+        return current && index.byRef.get(current) === earlier ? { ...route, bookmark: current, request: earlier } : { ...route, request: undefined };
     }
     let acceptedAddress = null;
     const [incomingView, incomingQuery = ""] = currentAddress().split("?");
@@ -7179,8 +7186,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
         body.replaceChildren();
         if (workspaceState.route.bookmark && !workspaceState.route.request) {
             body.append(paths.legacyBookmark(workspaceState.route.bookmark)
-                ? empty("This link was made before a WIRE update", "Links from earlier versions stopped working when WIRE restarted. Open the interaction from Analyze; links WIRE makes now keep working after restarts and updates.")
-                : empty("This interaction is unavailable", "It may have been deleted, or the link was made in another WIRE store or before you signed in again. Open a current interaction from Analyze."));
+                ? empty("This link was made before a WIRE update", "Links from earlier versions stopped working when WIRE restarted. Open the interaction from Analyze; links WIRE makes now keep working after restarts, updates and signing in again.")
+                : empty("This interaction is unavailable", "It may have been deleted, or the link was made in another WIRE store. Open a current interaction from Analyze."));
             $("contextSidebarFooter").replaceChildren();
             return;
         }
