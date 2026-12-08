@@ -680,7 +680,7 @@ test("WIRE's tool results put the chart in the reply, name a donut's Other slice
     assert.doesNotMatch(JSON.stringify([oneFailure.reading, oneFailure.chart, oneFailure.chartBlock]), /America\/Los_Angeles/, "readings name the zone as WIRE's screens do");
     assert.match(oneFailure.reading.interpretation, /Los Angeles time/);
     const search = guide("wire_search", { query: "took too long" }, { total: 3, matches: [{ category: "Recorded actions" }, { category: "Recorded actions" }, { category: "Recorded actions" }] });
-    assert.match(search.present, /^Required: .*even when there's only one: Recorded actions \(3\)\./, "Search matches sit under their category name and count");
+    assert.match(search.present, /^Required: .*open with `found` as written \(matches, not calls or requests.*even when there's only one: Recorded actions \(3 matches\)\./, "Search matches sit under their category name and count, counted as matches");
     const compared = guide("wire_compare", {}, { countUnit: "Work IQ tool calls", a: { label: "Your prompts", period: { from: "2026-11-30", to: "2026-12-06", timeZone: "UTC" },
         totals: { calls: 19, succeeded: 13, failed: 6, successPercent: 68.4 } }, b: { label: "Agent prompts", period: { from: "2026-11-30", to: "2026-12-06", timeZone: "UTC" },
         totals: { calls: 1, succeeded: 1, failed: 0, successPercent: 100 } } });
@@ -1027,7 +1027,7 @@ test("the completion check never refuses: a one-line or chartless reply's summar
     const found = guide("wire_search", { query: "took too long" }, { total: 3, matches: [
         { category: "Recorded actions", title: "workiq-ask", recorded: "Nov 9, 4:16 PM", count: 2, evidenceUrl: "http://127.0.0.1:4000/request?record=a" },
         { category: "Recorded actions", title: "workiq-ask", recorded: "Nov 23, 2:38 PM", evidenceUrl: "http://127.0.0.1:4000/request?record=b" }] });
-    assert.equal(found.listBlock, "**Recorded actions (2)**\n- workiq-ask · Nov 9, 4:16 PM · 2 matches · [Open in WIRE](http://127.0.0.1:4000/request?record=a)\n"
+    assert.equal(found.listBlock, "WIRE Search found 3 matches in 2 interactions for \"took too long\".\n\n**Recorded actions (3 matches in 2 interactions)**\n- workiq-ask · Nov 9, 4:16 PM · matched 2 times in this interaction · [Open in WIRE](http://127.0.0.1:4000/request?record=a)\n"
         + "- workiq-ask · Nov 23, 2:38 PM · [Open in WIRE](http://127.0.0.1:4000/request?record=b)");
     guard.userMessage({ content: "Where have I seen \"took too long\"?" });
     guard.toolResult(JSON.stringify(found));

@@ -383,19 +383,27 @@ const guides = {
     },
 
     wire_search(input, result) {
-        const counts = new Map();
-        for (const match of result.matches ?? []) counts.set(match.category ?? "Other matches", (counts.get(match.category ?? "Other matches") ?? 0) + 1);
-        if (!counts.size) return {};
-        const groups = [...counts].map(([category, count]) => `${category} (${count})`);
-        // The match list ready to paste: a heading per category with its count, one line per match with its time and link.
+        // Each line is one interaction's matches of the same text, so a heading counts matches (WIRE's own count), never lines,
+        // and says in how many interactions when that differs; the found line gives both, so no count is read as calls.
+        const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "es"}`;
+        const tally = list => {
+            const matches = list.reduce((sum, match) => sum + (match.count ?? 1), 0);
+            const interactions = new Set(list.map((match, index) => match.interactionId ?? `line-${index}`)).size;
+            return matches === interactions ? plural(matches, "match") : `${plural(matches, "match")} in ${interactions} interactions`;
+        };
         const byCategory = new Map();
         for (const match of result.matches ?? []) byCategory.set(match.category ?? "Other matches", [...(byCategory.get(match.category ?? "Other matches") ?? []), match]);
-        const line = match => `- ${[match.title, match.recorded, match.field && `in the ${match.field}`, match.count > 1 && `${match.count} matches`].filter(Boolean).join(" · ")}`
+        if (!byCategory.size) return {};
+        const groups = [...byCategory].map(([category, list]) => `${category} (${tally(list)})`);
+        const shown = result.matches ?? [];
+        const found = `WIRE Search found ${tally(shown)} for "${result.query ?? input.query ?? ""}"${result.omitted ? `, plus ${result.omitted} more not listed` : ""}.`;
+        // The match list ready to paste: a heading per category with its count, one line per match with its time and link.
+        const line = match => `- ${[match.title, match.recorded, match.field && `in the ${match.field}`, match.count > 1 && `matched ${match.count} times in this interaction`].filter(Boolean).join(" · ")}`
             + (match.evidenceUrl ?? match.wireUrl ? ` · [Open in WIRE](${match.evidenceUrl ?? match.wireUrl})` : "");
-        const listBlock = [...byCategory].map(([category, list]) => `**${category} (${list.length})**\n${list.map(line).join("\n")}`).join("\n\n")
+        const listBlock = [found, ...[...byCategory].map(([category, list]) => `**${category} (${tally(list)})**\n${list.map(line).join("\n")}`)].join("\n\n")
             + (result.unsearched ? `\n\n${result.unsearched}` : "");
-        return { listBlock, listMark: [...byCategory.keys()][0], present: `Required: write the reply yourself from \`matches\`: one line on what was found, then the matches, before you complete, under these category headings, with their counts, in this order, even when there's only one: ${groups.join("; ")}. `
-            + "Under each heading, one line per match: its title, when (its `recorded`), where the text appears, `count` when the same text matched several times in that interaction, and its evidence link." };
+        return { listBlock, listMark: [...byCategory.keys()][0], found, present: `Required: write the reply yourself from \`matches\`: open with \`found\` as written (matches, not calls or requests: one interaction can match more than once), then the matches, before you complete, under these category headings, with their counts as written, in this order, even when there's only one: ${groups.join("; ")}. `
+            + "Under each heading, one line per match: its title, when (its `recorded`), where the text appears, how many times it matched in that interaction when `count` is over 1, and its evidence link." };
     },
 
     wire_eval_patterns(input, result) {
