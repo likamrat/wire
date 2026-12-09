@@ -1,6 +1,6 @@
 ---
 name: wire-collection
-description: WIRE Collection. Load first, before wire_collection_status or wire_status, when the user asks whether WIRE's data is current or complete, such as why recent activity, a chat or a day is missing, whether WIRE is still collecting or up to date, when it last checked, why chats were left out or unreadable, or whether WIRE is running at all.
+description: WIRE Collection. Load first, before wire_collection_status or wire_status, when the user asks whether WIRE's data is current or complete, such as why recent activity, a chat or a day is missing, whether WIRE is still collecting or up to date, when it last checked, why chats were left out or unreadable, or whether WIRE is running at all, or whether the WIRE plugin is up to date.
 ---
 
 # WIRE Collection
@@ -12,7 +12,8 @@ Whether WIRE has the activity the user expects, and if not, why. WIRE reports it
 ## 1. Ask WIRE once
 
 - `wire_collection_status` (one call) answers almost every question here: whether collection runs, when it last checked, when it last found new activity, the window it checked, coverage and each source's state. See the `collection-status` reference (`wire_reference`).
-- `wire_status` only when the question is whether WIRE is running, or which build it is.
+- `wire_status` only when the question is whether WIRE is running, which build it is, or whether the WIRE plugin is up to date or Copilot's plugin Update did nothing.
+- If `wire_status` returns `plugin.localCopy`, give its `plugin.notice` and its `plugin.fix` command exactly as written, whatever the user asked.
 - If a tool reports `wire_unavailable`, WIRE isn't running: tell the user to start WIRE. Don't answer from memory.
 
 ## 2. Match the question to the answer

@@ -55,7 +55,8 @@ releases; they change only the plugin.
 
 In WSL, install the plugin in the WSL CLI too. It uses the WIRE instance
 running on Windows. If **Update** doesn't change **wire**'s version, it was
-installed from a folder: run `copilot plugin uninstall wire@` (this removes
+installed from a folder, and the WIRE panel says so above WIRE with the command
+that fixes it. Or run `copilot plugin uninstall wire@` (this removes
 only that copy), then the install commands, and turn **wire** on.
 
 ## Open WIRE in Copilot

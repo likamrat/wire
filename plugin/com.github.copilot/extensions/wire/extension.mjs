@@ -13,6 +13,7 @@ import { toolResult } from "./wire-guidance.mjs";
 import { createCompletionGuard, followAgent, questionFrom } from "./wire-completion.mjs";
 import { readReference } from "./wire-reference.mjs";
 import { setupWindows, setupWsl } from "./wire-setup.mjs";
+import { pluginSource } from "./wire-plugin-source.mjs";
 // The findings deck skill keeps its renderer beside its SKILL.md.
 import { saveFindingsDeck } from "../../../skills/wire-findings-deck/deck/save.mjs";
 
@@ -51,8 +52,11 @@ const evidence = createWireEvidence({ findWire: wireForTools, fetchImpl, hiddenC
 const handoff = createAgentHandoff({ session: () => session, cardTime: async record => (await evidence.cards([record]))[0]?.recorded ?? null });
 const currentView = createCurrentView({ evidence, findWire, hiddenCards });
 const completion = createCompletionGuard();
+// Set when this plugin runs from a local copy, which Update can't reach (wire-plugin-source.mjs).
+const localCopy = pluginSource();
 
 const panels = createPanelServer({
+    notice: localCopy,
     // Opening the canvas is the start action; status never retries a failed start.
     status: async () => {
         const wire = await findWire();
@@ -75,7 +79,8 @@ const panels = createPanelServer({
 const handlers = {
     wire_status: async () => {
         const wire = await findWire();
-        return wire ? { running: true, url: `${wire.origin}/`, build: wire.build } : { running: false, start: launcher.status() };
+        const plugin = localCopy ? { plugin: localCopy } : {};
+        return wire ? { running: true, url: `${wire.origin}/`, build: wire.build, ...plugin } : { running: false, start: launcher.status(), ...plugin };
     },
     wire_current_view: () => currentView.describe(),
     wire_query: input => evidence.query(input),

@@ -56,6 +56,31 @@ test("the start screen follows WIRE's start and hands over to the requested page
         assert.match(framed.headers.get("content-security-policy"), /frame-src http:\/\/127\.0\.0\.1:4999/);
         assert.match(html, /"wireUrl":"http:\/\/127\.0\.0\.1:4999\/trends\?measure=problems"/);
         assert.equal((await fetch(new URL("/install?target=windows", url), { method: "POST" })).status, 404, "no setup without an installer");
+        assert.doesNotMatch(html, /class="notice"/, "a marketplace install shows WIRE alone");
+    } finally {
+        await panels.close();
+    }
+});
+
+test("a plugin running from a local copy says so above WIRE and in wire_status, with the fix", async () => {
+    const { pluginSource } = await import("../../plugin/com.github.copilot/extensions/wire/wire-plugin-source.mjs");
+    const local = pluginSource("C:\\Users\\you\\.copilot\\installed-plugins\\_direct\\plugin-2feeb1cd\\");
+    assert.equal(local?.localCopy, true);
+    assert.equal(pluginSource("/home/you/.copilot/installed-plugins/_direct/plugin-2feeb1cd")?.localCopy, true, "a WSL CLI copy");
+    assert.match(local.notice, /local copy, so Copilot's Update can't bring you new versions/);
+    assert.equal(local.fix, "copilot plugin marketplace add likamrat/wire; copilot plugin install wire@wire; copilot plugin enable wire@wire; copilot plugin uninstall wire@");
+    for (const root of ["C:\\Users\\you\\.copilot\\installed-plugins\\wire\\wire\\", "/home/you/.copilot/installed-plugins/wire/wire",
+        "C:\\src\\wire\\plugin\\", "C:\\Users\\_direct\\installed-plugins\\wire\\wire"]) {
+        assert.equal(pluginSource(root), null, `${root} is a marketplace install or a --plugin-dir checkout`);
+    }
+    assert.equal(pluginSource(), null, "this checkout's plugin isn't an install");
+    const source = readFileSync(new URL("../../plugin/com.github.copilot/extensions/wire/extension.mjs", import.meta.url), "utf8");
+    assert.match(source, /notice: localCopy,/);
+    assert.match(source, /const plugin = localCopy \? \{ plugin: localCopy \} : \{\};/);
+    const panels = createPanelServer({ status: async () => ({ stage: "ready" }), wireUrl: async () => "http://127.0.0.1:4999/", notice: { ...local, notice: `${local.notice} <b>` } });
+    try {
+        const html = await (await fetch(await panels.panelUrl(null, { ready: true }))).text();
+        assert.match(html, /<div class="notice" role="status"><p>This WIRE plugin is a local copy[^<]*&lt;b&gt;<\/p><code>copilot plugin marketplace add likamrat\/wire; [^<]*uninstall wire@<\/code><\/div><iframe/);
     } finally {
         await panels.close();
     }

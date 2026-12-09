@@ -25,7 +25,7 @@
         {
             "name": "wire_status",
             "title": "Check WIRE",
-            "description": "Load the wire-collection skill first. Check whether the user's WIRE (Work IQ Request Explorer) is running and get its address. Read-only.",
+            "description": "Load the wire-collection skill first. Check whether the user's WIRE (Work IQ Request Explorer) is running and get its address, and whether this WIRE plugin is a local copy that Copilot's Update can't reach. Read-only.",
             "parameters": {
                 "type": "object",
                 "additionalProperties": false,

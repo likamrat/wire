@@ -97,19 +97,31 @@ $("wsl").addEventListener("click", () => post("/install?target=wsl"));
 </body>
 </html>`;
 
+const escapeHtml = text => String(text).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+
+// A notice above WIRE, such as the plugin running from a local copy: plain words, then the command that fixes it.
+function noticeBar(notice) {
+    if (!notice) return "";
+    return `<div class="notice" role="status"><p>${escapeHtml(notice.notice)}</p><code>${escapeHtml(notice.fix)}</code></div>`;
+}
+
 // Frames WIRE and relays its Copilot-only requests. Only messages from the framed WIRE are accepted,
 // and only this page can reach the relay endpoints (a per-server token in the page, same origin).
-function framePage(wireUrl, token, nonce) {
+function framePage(wireUrl, token, nonce, notice = null) {
     const config = JSON.stringify({ wireUrl, token }).replaceAll("<", "\\u003c");
     return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <title>WIRE</title>
-<style>html, body { margin:0; height:100%; overflow:hidden; background:#dbe8e7; } iframe { display:block; width:100%; height:100%; border:0; }</style>
+<style>html, body { margin:0; height:100%; overflow:hidden; background:#dbe8e7; } body { display:flex; flex-direction:column; }
+iframe { display:block; width:100%; flex:1; min-height:0; border:0; }
+.notice { padding:10px 16px; background:#fcfefd; color:#202d32; border-bottom:1px solid #596f73; font:14px/1.5 var(--font-sans, "Segoe UI", system-ui, sans-serif); }
+.notice p { margin:0 0 6px; } .notice code { display:block; user-select:all; overflow-wrap:anywhere; font:13px/1.5 ui-monospace, Consolas, monospace; }
+@media (prefers-color-scheme: dark) { html, body { background:#111e20; } .notice { background:#213537; color:#edf4f4; border-color:#a5bbbc; } }</style>
 </head>
 <body>
-<iframe id="wire" title="WIRE"></iframe>
+${noticeBar(notice)}<iframe id="wire" title="WIRE"></iframe>
 <script nonce="${nonce}">
 const { wireUrl, token } = ${config};
 const frame = document.getElementById("wire");
@@ -150,8 +162,9 @@ async function readJson(req, limit = 65536) {
  * - status(view): { stage, url?, message? } while WIRE starts; install(target) begins a user-approved setup.
  * - wireUrl(view): the WIRE address for a panel, or null while WIRE isn't answering.
  * - ask(request): hands a card's problems to the WIRE agent; onView(path, record, { cards, listed, focused }): the page WIRE shows now.
+ * - notice: { notice, fix } shown above WIRE, or null.
  */
-export function createPanelServer({ status, wireUrl, ask = null, onView = () => {}, install = null }) {
+export function createPanelServer({ status, wireUrl, ask = null, onView = () => {}, install = null, notice = null }) {
     let started;
     const token = randomBytes(24).toString("hex");
     function start() {
@@ -172,7 +185,7 @@ export function createPanelServer({ status, wireUrl, ask = null, onView = () => 
                         const nonce = randomBytes(16).toString("base64");
                         res.setHeader("Content-Security-Policy", `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; frame-src ${new URL(target).origin}; connect-src 'self'; base-uri 'none'; form-action 'none'`);
                         res.setHeader("Content-Type", "text/html; charset=utf-8");
-                        return res.end(framePage(target, token, nonce));
+                        return res.end(framePage(target, token, nonce, notice));
                     }
                     if (req.method === "POST" && ["/ask", "/view"].includes(url.pathname)) {
                         if (req.headers["x-wire-panel"] !== token || req.headers.origin !== self) return json(403, { ok: false });
