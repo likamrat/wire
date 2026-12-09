@@ -814,6 +814,15 @@ test("WIRE's tool results say how WIRE read the question and offer next prompts 
             timeSeries: { bucket: "month", points: [month("2025-12-01", "2025-12-31", 0, 0), month("2026-01-01", "2026-01-31", 0, 0), month("2026-09-01", "2026-09-30", 159, 18), month("2026-12-01", "2026-12-09", 20, 6)] } });
         assert.match(monthly.answerBlock, /- Dec 1, 2025 to Jan 31, 2026: no Work IQ tool calls\n- 2026-09-01…2026-09-30: 11\.3% \(18 of 159 Work IQ tool calls\) failed\n- 2026-12-01…2026-12-09: 30% \(6 of 20 Work IQ tool calls\) failed/);
         assert.match(monthly.present, /never a bare count such as "18 calls failed"/);
+        // Failed calls only, over time: each period's failures against its calls, and a chart of failures, never "0% succeeded".
+        const failing = (from, to, calls, allCalls) => ({ from, to, label: `${from}…${to}`, calls, succeeded: 0, failed: calls, allCalls });
+        const onlyFailed = guide("wire_query", { from: "2026-09-01", to: "2026-10-31", bucket: "month", filters: { outcomes: ["failure"] } }, { period: { from: "2026-09-01", to: "2026-10-31", timeZone: "UTC" },
+            filters: { outcomes: ["failure"] }, totals: { calls: 29, succeeded: 0, failed: 29 }, groups: [{ label: "workiq-fetch", calls: 29, succeeded: 0, failed: 29 }],
+            timeSeries: { bucket: "month", points: [failing("2026-09-01", "2026-09-30", 18, 159), failing("2026-10-01", "2026-10-31", 11, 140)] } });
+        assert.match(onlyFailed.answerBlock, /- 2026-09-01…2026-09-30: 11\.3% \(18 of 159 Work IQ tool calls\) failed\n- 2026-10-01…2026-10-31: 7\.9% \(11 of 140 Work IQ tool calls\) failed/);
+        const failedChart = JSON.parse(/```chart\n(.*)\n```/s.exec(onlyFailed.chartBlock)[1]).chart_spec;
+        assert.equal(failedChart.title, "9.7% (29 of 299) of Work IQ tool calls failed; highest 2026-09-01…2026-09-30: 11.3% (18 of 159)");
+        assert.doesNotMatch(onlyFailed.chartBlock, /Succeeded/);
         // A failures answer's summary of where they came from is WIRE's, by tool over every group; none of the model's own.
         const where = guide("wire_find_failures", {}, { ...await wire.evidence.findFailures({}), failedByTool: [{ tool: "workiq-fetch", count: 7 }, { tool: "workiq-ask", count: 5 }] });
         assert.equal(where.whereLine, "By tool: workiq-fetch 58.3% (7 of 12 failed Work IQ tool calls); workiq-ask 41.7% (5 of 12 failed Work IQ tool calls).");
@@ -1598,6 +1607,8 @@ test("skills point to their reference pages by name through wire_reference, whic
         for (const [, ref] of text.matchAll(/`([a-z0-9-]+)` reference \(`wire_reference`\)/g)) assert.ok(known.has(ref), `${name} names an existing reference: ${ref}`);
     }
     assert.match((await readReference({ name: "chart-format" })).text, /^# Inline chart format/);
+    // When the app can't load WIRE's skills in a chat, a skill's own instructions are read the same way, without the skill-list frontmatter.
+    assert.match((await readReference({ name: "wire-analyze" })).text, /^# WIRE Analyze\n/);
     await assert.rejects(readReference({ name: "../../etc/passwd" }), { code: "reference_not_found" });
 });
 

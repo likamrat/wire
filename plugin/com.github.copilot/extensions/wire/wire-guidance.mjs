@@ -404,13 +404,16 @@ const guides = {
         // How failures changed over time: each bucket's failure rate in words, percentage first, so no month or week is given as a bare
         // count of failed calls. A run of buckets with no calls is one line.
         const points = result.timeSeries?.points ?? [], yearly = yearLong(period?.from, period?.to);
+        // Failed calls only: each period's failures against all its calls, when WIRE gave them (allCalls).
+        const rated = !failuresOnly || points.every(point => !point.calls || Number.isSafeInteger(point.allCalls));
+        const callsOf = point => failuresOnly ? point.allCalls ?? point.calls : point.calls, badOf = point => failuresOnly ? point.calls : point.failed ?? 0;
         const runs = [];
         for (const point of points) {
             const last = runs.at(-1);
-            if (!point.calls && last && !last.calls && DAY.test(last.from ?? "") && DAY.test(point.to ?? "")) { last.to = point.to; last.merged = true; } else runs.push({ ...point });
+            if (!callsOf(point) && last && !callsOf(last) && DAY.test(last.from ?? "") && DAY.test(point.to ?? "")) { last.to = point.to; last.merged = true; } else runs.push({ ...point });
         }
-        const bucketLines = !timing && !failuresOnly && allFailed && points.length > 1 ? `**By ${result.timeSeries.bucket ?? "day"}:**\n` + runs.map(run => run.calls
-            ? `- ${run.label ?? run.from}: ${pct(run.failed ?? 0, run.calls)}% (${run.failed ?? 0} of ${run.calls} Work IQ tool call${run.calls === 1 ? "" : "s"}) failed`
+        const bucketLines = !timing && rated && allFailed && points.length > 1 ? `**By ${result.timeSeries.bucket ?? "day"}:**\n` + runs.map(run => callsOf(run)
+            ? `- ${run.label ?? run.from}: ${pct(badOf(run), callsOf(run))}% (${badOf(run)} of ${callsOf(run)} Work IQ tool call${callsOf(run) === 1 ? "" : "s"}) failed`
             : `- ${run.merged ? periodLabel(run.from, run.to, yearly) : run.label ?? run.from}: no Work IQ tool calls`).join("\n") : null;
         const presented = [result.groupBy === "model" ? (failuresOnly ? "Required: the reading line already says which model a call counts under and that this shows where failures fell, not why: say it once there." : MODEL_RESULTS) : null, groups.some(group => group.typical) && TIMING, result.groupBy === "workload" && GROUP_NOTES,
             groupLines && !timing && (failuresOnly ? "Required: these are failed calls only, so no success rate and no caveat about it: write `groupLines` as written, each group's share of the failures once, percentage first, with how often its own calls failed when given; the chart only supports it."
@@ -1074,7 +1077,18 @@ const chartBlocks = {
         const points = result.timeSeries?.points ?? [];
         if (groups.length < 2 && total && points.length > 1) {
             const order = points.map(point => point.label ?? point.from);
-            return block({ rows: points.flatMap(point => outcomeRows(point.label ?? point.from, point)), category: result.timeSeries.bucket === "week" ? "Week" : result.timeSeries.bucket === "month" ? "Month" : "Day",
+            const unit = result.timeSeries.bucket === "week" ? "Week" : result.timeSeries.bucket === "month" ? "Month" : "Day";
+            // Failed calls only: bars of failed calls per period, titled by the failure rate when WIRE gave each period's calls, never a
+            // "Succeeded" segment or a success rate of calls that were all failures.
+            if (outcomesExcludeSuccess(result)) {
+                const all = points.every(point => !point.calls || Number.isSafeInteger(point.allCalls)) ? points.reduce((sum, point) => sum + (point.allCalls ?? 0), 0) : null;
+                const worst = [...points].filter(point => point.calls).sort((p, q) => (all ? q.calls / q.allCalls - p.calls / p.allCalls : q.calls - p.calls))[0];
+                return block({ rows: points.map(point => ({ k: point.label ?? point.from, n: point.calls ?? 0 })), category: unit, measure: "Failed Work IQ tool calls", order, stacked: false,
+                    title: all ? `${pct(total, all)}% (${total} of ${all}) of Work IQ tool calls failed; highest ${worst.label ?? worst.from}: ${pct(worst.calls, worst.allCalls)}% (${worst.calls} of ${worst.allCalls})`
+                        : `${worst.label ?? worst.from}: ${pct(worst.calls, total)}% (${worst.calls} of ${total}) of the failed calls`,
+                    subtitle: `Failed Work IQ tool calls per ${result.timeSeries.bucket ?? "day"}${scopeOf(input, result)}, ${range(result.period)}, ${timeZoneName(result.period.timeZone)}` });
+            }
+            return block({ rows: points.flatMap(point => outcomeRows(point.label ?? point.from, point)), category: unit,
                 measure: "Work IQ tool calls", order,
                 title: `${result.totals?.successPercent ?? pct(result.totals?.succeeded ?? 0, total)}% (${result.totals?.succeeded ?? 0} of ${total}) of Work IQ tool calls succeeded`,
                 subtitle: `Work IQ tool calls by result, per ${result.timeSeries.bucket ?? "day"}${scopeOf(input, result)}, ${range(result.period)}, ${timeZoneName(result.period.timeZone)}` });

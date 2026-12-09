@@ -1124,13 +1124,17 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         // Analyze: any combination of WIRE's own filters, layer, grouping and time buckets.
         async query(input = {}) {
             const result = await nearEmpty(input, await this.queryPeriod(input), next => this.queryPeriod(next));
-            // A breakdown of failed calls only: each group's calls of every outcome too, so its failures can be read against them.
+            // A breakdown of failed calls only: each group's calls of every outcome too, and over time each period's calls, so its
+            // failures can be read against them as a rate.
             const outcomes = input.filters?.outcomes;
-            if (!input.groupBy || !Array.isArray(outcomes) || !outcomes.length || outcomes.includes("success") || !result?.groups?.length) return result;
+            const series = Boolean(input.bucket && result?.timeSeries?.points?.length);
+            if ((!input.groupBy && !series) || !Array.isArray(outcomes) || !outcomes.length || outcomes.includes("success") || !(result?.groups?.length || series)) return result;
             const { outcomes: _outcomes, ...rest } = input.filters;
             const all = await this.queryPeriod({ ...input, ...(result.period && { from: result.period.from, to: result.period.to, days: undefined }), filters: rest }).catch(() => null);
             const calls = new Map((all?.groups ?? []).map(group => [group.label, group.calls]));
-            return { ...result, groups: result.groups.map(group => calls.has(group.label) ? { ...group, allCalls: calls.get(group.label) } : group) };
+            const perPoint = new Map((all?.timeSeries?.points ?? []).map(point => [point.from, point.calls]));
+            return { ...result, ...(input.groupBy && { groups: result.groups.map(group => calls.has(group.label) ? { ...group, allCalls: calls.get(group.label) } : group) }),
+                ...(series && perPoint.size && { timeSeries: { ...result.timeSeries, points: result.timeSeries.points.map(point => perPoint.has(point.from) ? { ...point, allCalls: perPoint.get(point.from) } : point) } }) };
         },
         async trends(input = {}) {
             if (input.outcomesAsked) throw new WireToolError("outcomes_not_trend", "How calls went over a period is WIRE's Analyze breakdown (each tool's share, success rate and the failures behind them), not a trend over time.");

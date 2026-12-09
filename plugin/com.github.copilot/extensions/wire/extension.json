@@ -1549,7 +1549,7 @@
         {
             "name": "wire_reference",
             "title": "Read a WIRE skill reference",
-            "description": "Read one of the WIRE skills' reference pages by name (for example chart-format, measures, failure-reasons, wire-facts), when a WIRE skill points to it. Read-only.",
+            "description": "Read one of the WIRE skills' reference pages by name (for example chart-format, measures, failure-reasons, wire-facts), when a WIRE skill points to it, or a WIRE skill's own instructions by the skill's name (for example wire-analyze) when the skill tool can't load it. Read-only.",
             "parameters": {
                 "type": "object",
                 "additionalProperties": false,
