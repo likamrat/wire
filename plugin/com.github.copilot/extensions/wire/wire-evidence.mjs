@@ -82,7 +82,7 @@ export function calendarWeek(name, input, words, evidence) {
     // Tokens asked about by where they went (input, output, cache) are charted that way; otherwise tokens per day.
     if (name === "wire_trends" && /\b(input|output|cached?)\b/i.test(words ?? "")) input = { ...input, tokenSplit: true };
     // Calls per period asked for (not how they went): charted as each period's calls.
-    if (name === "wire_trends" && /\bcalls\b/i.test(words ?? "") && /\b(per|each|by|every)\s+(day|week)\b|\b(daily|weekly|week by week|day by day)\b/i.test(words ?? "")
+    if (["wire_trends", "wire_query"].includes(name) && /\bcalls\b/i.test(words ?? "") && /\b(per|each|by|every)\s+(day|week)\b|\b(daily|weekly|week by week|day by day)\b/i.test(words ?? "")
         && !/\b(success|succeed\w*|rates?|fail\w*|errors?|problems?|went|go)\b/i.test(words ?? "")) input = { ...input, countsAsked: true };
     // "Errors" or "problems" read as failed calls: the other reading, interactions with a problem, is named in the answer.
     if (name === "wire_find_failures" && /\b(errors?|problems?|issues?)\b/i.test(words ?? "")) input = { ...input, errorsAsked: true };

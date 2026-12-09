@@ -381,7 +381,9 @@ const guides = {
         const top = groups[0];
         // A timing question gets times only: no failure list and no success rates it didn't ask for.
         const timing = input.about === "timing";
-        const why = timing ? null : failureLines(result.failures);
+        // Calls per period asked for (not how they went): each period's calls lead, with no breakdown or failure list nobody asked for.
+        const counting = Boolean(input.countsAsked && input.bucket) && !timing && !outcomesExcludeSuccess(result) && (result.timeSeries?.points?.length ?? 0) > 1;
+        const why = timing || counting ? null : failureLines(result.failures);
         // One line per group the chart shows, its share of the calls and how they went, so the text answers the breakdown itself.
         const whole = result.visibleOnly?.totals?.calls ?? result.totals?.calls ?? 0;
         // With failures, each group's share of them too, so a "by model" or "by tool" failure report opens with its summary.
@@ -429,7 +431,17 @@ const guides = {
             : `- Other (every group not listed): ${pct(other.calls, whole)}% (${other.calls} of ${whole} Work IQ tool calls) of all calls, of which ${pct(other.succeeded ?? 0, other.calls)}% (${other.succeeded ?? 0} of ${other.calls}) succeeded`
                 + (allFailed && other.failed ? `; ${pct(other.failed, allFailed)}% (${other.failed} of ${allFailed}) of the failed calls` : "")) : null;
         const split = groupLines && [groupLines, otherLine].filter(Boolean).join("\n");
-        const lines = (input.bucket ? [bucketLines, split] : [split, bucketLines]).filter(Boolean).join("\n\n") || null;
+        const countLines = counting ? `**By ${result.timeSeries.bucket ?? "day"}:**\n` + points.map(point => point.calls
+            ? `- ${point.label ?? point.from}: ${point.calls} Work IQ tool call${point.calls === 1 ? "" : "s"}, ${pct(point.succeeded ?? 0, point.calls)}% (${point.succeeded ?? 0} of ${point.calls}) succeeded`
+            : `- ${point.label ?? point.from}: no Work IQ tool calls`).join("\n") : null;
+        const lines = counting ? countLines : (input.bucket ? [bucketLines, split] : [split, bucketLines]).filter(Boolean).join("\n\n") || null;
+        if (counting) return {
+            present: `Required: write the ready answer's per-${result.timeSeries.bucket ?? "day"} lines as written: every ${result.timeSeries.bucket ?? "day"} the chart shows, partial and empty ones included, each with its calls; no breakdown or failure list the user didn't ask for.`,
+            groupLines: countLines,
+            reading: { interpretation: `Work IQ tool calls per ${result.timeSeries.bucket ?? "day"}${result.timeSeries.bucket === "week" ? " (weeks start Monday)" : ""}${scopeOf(input, result)}, ${range(period)}, ${timeZoneName(period.timeZone)}${result.asked ? "" : rolling(input, period)}.`,
+                alternatives: [calendarWeek(input, period, sameQuestion(input, result))].filter(Boolean) },
+            suggestions: take([failing && `What failed in Work IQ ${when(period.from, period.to)}?`]),
+        };
         return {
             ...((presented.length || bucketLines) && { present: [...presented, bucketLines && "Required: how failures changed over time is said only from the ready answer's per-period lines, each failure rate percentage first with its count in parentheses; never a bare count such as \"18 calls failed\"."].filter(Boolean).join(" ") }),
             ...(timeLines && { timeLines }),
@@ -1138,9 +1150,12 @@ const chartBlocks = {
                         : `${worst.label ?? worst.from}: ${pct(worst.calls, total)}% (${worst.calls} of ${total}) of the failed calls`,
                     subtitle: `Failed Work IQ tool calls per ${result.timeSeries.bucket ?? "day"}${scopeOf(input, result)}, ${range(result.period)}, ${timeZoneName(result.period.timeZone)}` });
             }
+            const busiest = [...points].sort((p, q) => (q.calls ?? 0) - (p.calls ?? 0))[0];
             return block({ rows: points.flatMap(point => outcomeRows(point.label ?? point.from, point)), category: unit,
                 measure: "Work IQ tool calls", order,
-                title: input.bucket && result.totals?.failed && worstPoint(points) ? `${pct(result.totals.failed, total)}% (${result.totals.failed} of ${total}) of Work IQ tool calls failed; highest ${worstPoint(points).label ?? worstPoint(points).from}: ${pct(worstPoint(points).failed, worstPoint(points).calls)}% (${worstPoint(points).failed} of ${worstPoint(points).calls})`
+                // Calls per period asked for: titled by the calls and the busiest period, not by how they went.
+                title: input.countsAsked && busiest?.calls ? `${total} Work IQ tool calls; most in ${busiest.label ?? busiest.from}: ${pct(busiest.calls, total)}% (${busiest.calls} of ${total})`
+                    : input.bucket && result.totals?.failed && worstPoint(points) ? `${pct(result.totals.failed, total)}% (${result.totals.failed} of ${total}) of Work IQ tool calls failed; highest ${worstPoint(points).label ?? worstPoint(points).from}: ${pct(worstPoint(points).failed, worstPoint(points).calls)}% (${worstPoint(points).failed} of ${worstPoint(points).calls})`
                     : `${result.totals?.successPercent ?? pct(result.totals?.succeeded ?? 0, total)}% (${result.totals?.succeeded ?? 0} of ${total}) of Work IQ tool calls succeeded`,
                 subtitle: `Work IQ tool calls by result, per ${result.timeSeries.bucket ?? "day"}${scopeOf(input, result)}, ${range(result.period)}, ${timeZoneName(result.period.timeZone)}` });
         }

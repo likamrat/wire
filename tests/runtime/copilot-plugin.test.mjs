@@ -596,6 +596,16 @@ test("a relative period with almost no calls also gets WIRE's last 7 days; a nam
             timeSeries: { bucket: "month", points: [{ from: "2026-10-01", to: "2026-10-31", label: "Oct 2026", calls: 2, allCalls: 20 }, { from: "2026-11-01", to: "2026-11-30", label: "Nov 2026", calls: 6, allCalls: 10 }] } });
         assert.deepEqual(JSON.parse(/```chart\n(.*)\n```/s.exec(failedMonthly.chartBlock)[1]).data.values.map(row => row.k), ["Oct 2026", "Nov 2026"]);
         assert.ok(failedMonthly.groupLines.startsWith("**By month:**\n- Oct 2026: 10% (2 of 20 Work IQ tool calls) failed"));
+        // Calls per week asked for through Analyze: each week's calls lead, with no breakdown or failure list nobody asked for.
+        const weeklyCalls = guide("wire_query", { from: "2026-11-01", to: "2026-11-14", bucket: "week", countsAsked: true }, { period: { from: "2026-11-01", to: "2026-11-14", timeZone: "UTC" }, groupBy: "workload",
+            totals: { calls: 30, succeeded: 26, failed: 4 }, groups: [{ label: "Files", calls: 5, succeeded: 3, failed: 2 }, { label: "Mail", calls: 25, succeeded: 23, failed: 2 }],
+            failures: { groups: [{ tool: "workiq-fetch", count: 4, message: "Not found.", evidenceUrl: "http://127.0.0.1:4000/request?record=x" }] },
+            timeSeries: { bucket: "week", points: [{ from: "2026-11-01", to: "2026-11-01", label: "Nov 1 (partial)", calls: 0, succeeded: 0, failed: 0 }, { from: "2026-11-02", to: "2026-11-08", label: "Nov 2–8", calls: 30, succeeded: 26, failed: 4 }] } });
+        assert.equal(weeklyCalls.groupLines, "**By week:**\n- Nov 1 (partial): no Work IQ tool calls\n- Nov 2–8: 30 Work IQ tool calls, 86.7% (26 of 30) succeeded");
+        assert.equal(weeklyCalls.failureLines, undefined);
+        assert.doesNotMatch(weeklyCalls.answerBlock, /worst|Files|Why calls failed/);
+        assert.equal(JSON.parse(/```chart\n(.*)\n```/s.exec(weeklyCalls.chartBlock)[1]).chart_spec.title, "30 Work IQ tool calls; most in Nov 2–8: 100% (30 of 30)");
+        assert.equal(flags("wire_query", { bucket: "week" }, "Show my Work IQ calls week by week in November.", monday).countsAsked, true);
         // "Errors" read as failed calls names the other reading in the answer itself.
         assert.equal(flags("wire_find_failures", { days: 7 }, "What errors did I have last week?", monday).errorsAsked, true);
         if (weekday > 0) assert.match(periods.nextBlock, /\(other reading: the calendar weeks .* \(this week so far\)\)/);
@@ -1725,6 +1735,8 @@ test("every tool the plugin declares is registered with exactly the declared met
     assert.deepEqual([...handlers.matchAll(/^\s*(wire_\w+):/gm)].map(match => match[1]).sort(), [...names].sort(), "every declared tool has a handler, and no other");
     for (const item of manifest.tools) {
         assert.ok(item.description && item.parameters?.type === "object", `${item.name} declares a description and an object schema`);
+        // A description is read before any hook runs, and its skill step is said to the model, never to be passed on to the user.
+        if (/^(First )?[Ll]oad the wire-/.test(item.description)) assert.match(item.description, /^First load the wire-[^.]* skill, without a message about it\./, item.name);
         for (const [key, property] of Object.entries(item.parameters.properties ?? {})) assert.ok(property.type || property.enum || property.anyOf, `${item.name}.${key} has a type`);
     }
 });
