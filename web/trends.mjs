@@ -643,6 +643,12 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
                 const to = value.coverage.latestMatchingDate;
                 return await read({ ...next, initial: false, range: { from: time.addDays(to, -6), to }, period: "latest" });
             }
+            // A long period opens on its latest 90-day page. When that page has no activity, open the page with the latest activity instead.
+            if (next.offset === undefined && value.totals.calls && !value.days.some(day => day.calls || day.interactions)) {
+                const latest = value.members.reduce((max, member) => member.date >= request.from && member.date <= request.to && member.date > max ? member.date : max, "");
+                const page = latest ? latestOffset({ from: request.from, to: latest }) : request.offset;
+                if (page !== request.offset) return await read({ ...next, offset: page });
+            }
             evidenceReturn = null;
             localChoices.close(false); datePicker.close(false);
             if (dialog.open) { dialogOrigin = null; dialog.close(); scrub(dialogBody); scrub(dialogTitle); }
@@ -1382,7 +1388,7 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
             }
             pairActive = false; entryKey = entry.key; routeScopeKey = routeKey; evidenceReturn = null; homeBack.hidden = false;
             const start = entry.date && entry.date >= entry.range.from && entry.date <= entry.range.to
-                ? 90 * Math.floor((Date.parse(entry.date) - Date.parse(entry.range.from)) / (86400000 * 90)) : latestOffset(entry.range);
+                ? 90 * Math.floor((Date.parse(entry.date) - Date.parse(entry.range.from)) / (86400000 * 90)) : undefined;
             void read({ entry, period: entry.period, range: entry.range, filters: entry.filters, offset: start }); return;
         }
         if (routeScopeKey !== routeKey && (routeScope || routeScopeKey !== undefined)) {

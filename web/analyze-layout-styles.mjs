@@ -12,10 +12,10 @@ export const analyzeLayoutStyles = `
 .analyze-dashboard>.analyze-usage {grid-column:1/-1}
 .wire-frontend-react .analyze-dashboard>.analyze-usage {margin-top:16px}
 .token-history {display:grid;grid-template-columns:max-content minmax(0,1fr);column-gap:10px;color:var(--ink);font-variant-numeric:tabular-nums;font-size:var(--type-small)}
-.token-history-scale {display:grid;position:relative;height:var(--plot-height);color:var(--muted);text-align:end}
+.token-history-scale {grid-area:1/1;display:grid;position:relative;height:var(--plot-height);color:var(--muted);text-align:end}
 .token-history-scale span {grid-area:1 / 1;position:relative;align-self:start;transform:translateY(-50%)}
 .token-history {--day-lane:max(var(--day-min-pitch),calc(100cqi / var(--days)));--plot-height:calc(max(44px,1.2rem + 16px) + 12px + min(var(--day-column-width) * 1.25,var(--day-lane) * .8));position:relative;padding-block-start:var(--space-sm)}
-.token-history-scroll {min-width:0;max-width:100%;overflow-x:auto;overscroll-behavior-inline:contain;padding-bottom:8px}
+.token-history-scroll {grid-area:1/2;min-width:0;max-width:100%;overflow-x:auto;overscroll-behavior-inline:contain;padding-bottom:8px}
 .token-history-strip {display:grid;width:max-content;min-width:100%}
 .token-history-plot {position:relative;height:var(--plot-height);min-width:0;contain:inline-size;cursor:default}
 .token-history-plot svg {width:100%;height:100%;display:block;overflow:visible}
@@ -29,6 +29,9 @@ export const analyzeLayoutStyles = `
 .token-history-dates {display:grid;grid-template-columns:repeat(var(--days),minmax(max-content,1fr));color:var(--accent)}
 .token-history-dates time {min-width:max(3.75em,calc(var(--day-column-width) + var(--space-sm)));padding:4px 4px 0;box-sizing:border-box;text-align:center;white-space:nowrap}
 .token-history-pages {grid-column:1/-1;display:flex;justify-content:space-between}
+.token-history-empty {grid-area:1/2;align-self:start;display:grid;place-items:center;height:var(--plot-height);margin:0;padding:0 var(--space-md);color:var(--muted);text-align:center;text-wrap:pretty;pointer-events:none}
+.token-history-empty[hidden] {display:none}
+.token-history[data-empty-window] :is(.token-history-plot svg,.token-history-scale span) {visibility:hidden}
 .token-day-reading {padding:6px var(--space-md);background:var(--floating-paper);color:var(--ink);border:1px solid var(--control);border-radius:var(--radius-small);box-shadow:var(--surface-shadow);font-size:var(--type-small);font-weight:var(--weight-regular)}
 .token-day-reading {position:absolute;grid-column:2;z-index:var(--layer-tooltip);display:grid;gap:2px;width:max-content;max-width:min(18rem,100%);box-sizing:border-box;overflow-wrap:anywhere;opacity:0;pointer-events:none}
 #evidence-tooltip[data-tone=chart] {--tooltip-gap:var(--space-md);max-width:min(18rem,calc(100% - 2 * var(--tooltip-gap)))}

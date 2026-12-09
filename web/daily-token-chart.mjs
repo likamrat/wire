@@ -38,14 +38,18 @@ export function renderDailyTokenChart(el, host, calendar, summary, { columns, fo
     slider.setAttribute("aria-label","Inspect daily token usage");slider.dataset.scope=scopeKey;
     const labels=el("div","token-history-dates"),scroll=el("div","token-history-scroll"),strip=el("div","token-history-strip");
     const pageNav=el("div","token-history-pages"),earlier=el("button","quiet","Earlier days"),later=el("button","quiet","Later days");
+    // A window with no measured day says so instead of drawing an empty plot on the period's scale.
+    const emptyNote=el("p","token-history-empty");emptyNote.setAttribute("role","status");emptyNote.hidden=true;
     earlier.type=later.type="button";
     function draw(i) {
         first=Math.floor(i/windowSize)*windowSize;count=Math.min(windowSize,span+1-first);
         wrap.style.setProperty("--days",String(count));labels.replaceChildren();series.replaceChildren();
+        let shown=0;
         for(let n=first;n<first+count;n++){
             const date=dateAt(n),d=days.get(date),label=el("time","",formatDate(date));
             label.dateTime=date;labels.append(label);
             if(!d?.metered)continue;
+            shown++;
             if(d.total===0){
                 mark("circle",{cx:x(n),cy:y(0),r:3,class:"token-zero","data-measured-day":date},series);
                 continue;
@@ -54,11 +58,16 @@ export function renderDailyTokenChart(el, host, calendar, summary, { columns, fo
                 width:columns.mark ?? columns.width,rx:3,class:"token-column","data-measured-day":date},series);
         }
         earlier.disabled=first===0;later.disabled=first+count>span;
+        const before=measured.some(d=>dayIndex(d.date)-start<first), after=measured.some(d=>dayIndex(d.date)-start>=first+count);
+        const where=[after&&"Later days",before&&"Earlier days"].filter(Boolean).join(" or ");
+        emptyNote.textContent=shown?"":`No token counts were measured from ${formatDate(dateAt(first),true)} to ${formatDate(dateAt(first+count-1),true)}.`
+            +(where?` Choose ${where} to see the days that have them.`:"");
+        emptyNote.hidden=Boolean(shown);wrap.toggleAttribute("data-empty-window",!shown);
     }
     const detail=el("div","token-day-reading"), dateHost=el("span","token-day-date"), reading=el("span","token-day-value");
     detail.append(dateHost,reading);
     slider.setAttribute("aria-description",`${summary.metered?number(summary.total)+" tokens":"No verified token totals"} in this period. ${number(summary.metered)} of ${number(summary.eligible)} interactions measured.`);
-    plot.append(svg,slider);strip.append(plot,labels);scroll.append(strip);wrap.append(axis,scroll,detail);
+    plot.append(svg,slider);strip.append(plot,labels);scroll.append(strip);wrap.append(axis,scroll,emptyNote,detail);
     if(span>=windowSize){pageNav.append(earlier,later);wrap.append(pageNav);}
     const previous=host.querySelector(".usage-date-slider"), focused=previous && host.ownerDocument.activeElement===previous;
     const saved=previous?.dataset.scope===scopeKey?previous.valueAsNumber:NaN;
@@ -183,8 +192,11 @@ export function renderDailyTokenChart(el, host, calendar, summary, { columns, fo
     wrap.addEventListener("focusout",e=>{if(!wrap.contains(e.relatedTarget)){pinned=false;reveal(false);}});
     wrap.addEventListener("pointerleave",()=>{pinned=false;if(!wrap.querySelector(":focus-visible"))reveal(false);});
     wrap.addEventListener("keydown",e=>{if(e.key==="Escape" && inspecting){dismissOnEscape(e);e.stopPropagation();}});
-    inspect(Number.isInteger(saved)&&saved>=0&&saved<=span?saved:0);
+    // Open on the latest measured day, so a long period starts where its token counts are.
+    const latestMeasured=measured.length?Math.max(0,Math.min(span,dayIndex(measured.at(-1).date)-start)):span;
+    const restoring=Number.isInteger(saved)&&saved>=0&&saved<=span;
+    inspect(restoring?saved:latestMeasured);
     reveal(false);host.replaceChildren(wrap);
-    scroll.scrollLeft=savedScroll??0;
+    if(restoring)scroll.scrollLeft=savedScroll??0;else{scroll.scrollLeft=scroll.scrollWidth;bringIntoView();}
     if(focused)slider.focus({preventScroll:true});
 }

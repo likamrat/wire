@@ -803,6 +803,25 @@ test("a duration label on a gridline is knocked out of it and the chart reads in
     await expect(card).toContainText("seconds");
 });
 
+test("a long period opens on the 90-day page with its latest activity, not an empty last page", async t => {
+    const records=[10,12].map((day,i)=>{
+        const r=fixture(`early-page-${i}`),stamp=`2026-08-${day}T18:00:00Z`;
+        Object.assign(r.toolCalls[0],{startedAt:stamp,durationMs:1000,completedAt:new Date(Date.parse(stamp)+1000).toISOString(),completionEventId:`early-end-${i}`});
+        return r;
+    });
+    const {page}=await setup(t,false,{records,now:"2026-11-24T18:00:00Z"});
+    const region=page.locator("#trendsView"), card=panelOf(page,"rhythm");
+    await page.locator("#trendsPeriod").click(); await region.getByRole("button",{name:"Custom dates",exact:true}).click();
+    await page.getByLabel("Trends from",{exact:true}).fill("2026-08-01"); await page.getByLabel("Trends to",{exact:true}).fill("2026-11-24");
+    await page.getByRole("button",{name:"Apply dates",exact:true}).click(); await expect(region).toHaveAttribute("aria-busy","false");
+    await expect(region.locator(".trends-paging")).toContainText("1–90 of 116");
+    await expect(card.locator("[data-date-tick]").first()).toHaveAttribute("data-date-tick","2026-08-01");
+    await expect(card.getByRole("button",{name:/Aug 10, 2026: .*1 call/}).first()).toBeAttached();
+    // Paging stays the reader's choice: Later days shows the empty dates it asks for.
+    await region.getByRole("button",{name:"Later days"}).click(); await expect(region).toHaveAttribute("aria-busy","false");
+    await expect(region.locator(".trends-paging")).toContainText("91–116 of 116");
+});
+
 test("service columns share their card surface and group sparse readings over their date", async t => {
     const { page, index } = await setup(t,true);
     await index.getByRole("button",{name:"Services",exact:true}).click();

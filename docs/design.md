@@ -315,7 +315,10 @@ Give Analyze's activity and token charts the same card surface, heading inset,
 column width and space between the baseline and its dates. Activity stacks
 recorded outcomes and labels each total above its column. Token usage uses
 one quantity color and a labeled token scale, with a baseline dot for a
-measured zero and no mark for unavailable metering. Its reading and the
+measured zero and no mark for unavailable metering. Token usage opens on its
+latest measured day. A 90-day page with no measured day says so in plain words,
+names the dates and points to the page that has token counts, instead of
+drawing an empty plot on the period's scale. Its reading and the
 activity chart's tooltip share the floating surface, regular type and quiet
 edge: exact date first, then the recorded count. Keep the pointer and date
 axis clear; outcome colors still describe recorded completion or failure.

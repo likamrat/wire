@@ -569,7 +569,9 @@ Every civil day stays separate in the selected IANA zone.
 - Encoding and size changes preserve the user's reading position.
 - Gap days keep labels without invented bars.
 - Long ranges still page at 90 days after establishing complete membership,
-  without a new range limit.
+  without a new range limit. A period opens on its latest page; when that page
+  has no activity, it opens on the page with the latest activity instead.
+  Earlier days and Later days then go where the reader asks.
 
 ### What the chart says
 

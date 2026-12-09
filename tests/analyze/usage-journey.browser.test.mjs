@@ -402,12 +402,13 @@ test("the Analyze time axis names every selected day, including empty dates and 
     const iso=(from,i)=>new Date(Date.parse(from+"T00:00:00Z")+i*86400000).toISOString().slice(0,10);
     for(const [from,length] of [["2026-09-04",81],["2026-12-30",7],["2024-02-28",3],["2025-03-08",1],["2025-03-08",103]]){
         await page.goto(new URL(`/?range=custom&from=${from}&to=${iso(from,length-1)}`,runtime.url).href);
-        const dates=Array.from({length},(_,i)=>iso(from,i));await expect(labels).toHaveCount(Math.min(length,90));
+        const dates=Array.from({length},(_,i)=>iso(from,i));await expect(labels).toHaveCount(length>90?length-90:length);
         const read=()=>labels.evaluateAll(nodes=>nodes.map(n=>n.dateTime));
-        assert.deepEqual(await read(),dates.slice(0,90));
+        // These dates have no token counts, so a long period opens on its latest window.
+        assert.deepEqual(await read(),dates.slice(length>90?90:0));
         if(length>90){
-            await chart.getByRole("button",{name:"Later days"}).click();assert.deepEqual(await read(),dates.slice(90));
             await chart.getByRole("button",{name:"Earlier days"}).click();assert.deepEqual(await read(),dates.slice(0,90));
+            await chart.getByRole("button",{name:"Later days"}).click();assert.deepEqual(await read(),dates.slice(90));
         }
         await slider.press("End");await expect(slider).toHaveValue(String(length-1));
         await expect(labels.last()).toBeInViewport();
@@ -416,6 +417,37 @@ test("the Analyze time axis names every selected day, including empty dates and 
         await slider.press("Escape");await expect(chart.locator(".token-day-reading")).toHaveCSS("opacity","0");
         await expect(chart).not.toContainText(/interactions measured/);
     }
+});
+
+for(const frontend of ["react","bundled"])test(`${frontend}: Token usage opens on the dates with token counts and says when a window has none`,async t=>{
+    const cleanup=[];t.after(async()=>{for(const close of cleanup.reverse())await close();});
+    const {runtime}=await usagePreview({after:f=>cleanup.push(f)},frontend);
+    const browser=await chromium.launch();cleanup.push(()=>browser.close());
+    const page=await browser.newPage({viewport:{width:1200,height:900},timezoneId:"UTC"});
+    // The fixture's activity is in the last three weeks; 120 days put the earliest 90-day window before any of it.
+    const iso=(from,i)=>new Date(Date.parse(from+"T00:00:00Z")+i*86400000).toISOString().slice(0,10);
+    const to=new Date().toISOString().slice(0,10), from=iso(to,-119);
+    await page.goto(new URL(`/?range=custom&from=${from}&to=${to}`,runtime.url).href);
+    const chart=page.locator("#analyzeUsage"),note=chart.locator(".token-history-empty");
+    await expect(chart.locator(".token-column").first()).toBeVisible();
+    await expect(note).toBeHidden();
+    await expect(chart.locator(".token-history-dates time").last()).toHaveAttribute("datetime",to);
+    for(const theme of ["light","dark"]){
+        await chooseTheme(page,theme);
+        if(process.env.WIRE_USAGE_PROOFS)await chart.screenshot({path:path.join(process.env.WIRE_USAGE_PROOFS,`${frontend}-token-latest-${theme}.png`)});
+    }
+    await chart.getByRole("button",{name:"Earlier days"}).click();
+    await expect(chart.locator(".token-history-dates time").first()).toHaveAttribute("datetime",from);
+    await expect(note).toBeVisible();
+    await expect(note).toHaveText(/^No token counts were measured from .+\. Choose Later days to see the days that have them\.$/);
+    await expect(chart.locator(".token-history-plot svg")).toBeHidden();
+    await expect(chart.locator(".token-history-scale span").first()).toBeHidden();
+    for(const theme of ["light","dark"]){
+        await chooseTheme(page,theme);
+        if(process.env.WIRE_USAGE_PROOFS)await chart.screenshot({path:path.join(process.env.WIRE_USAGE_PROOFS,`${frontend}-token-empty-window-${theme}.png`)});
+    }
+    await chart.getByRole("button",{name:"Later days"}).click();
+    await expect(note).toBeHidden();await expect(chart.locator(".token-column").first()).toBeVisible();
 });
 
 for(const frontend of ["bundled","react"])test(`${frontend}: both Analyze date axes clear real scrollbars and columns retain their dated scale`,async t=>{
