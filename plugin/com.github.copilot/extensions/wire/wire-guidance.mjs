@@ -955,6 +955,15 @@ const chartBlocks = {
     wire_query(input, result) {
         const groups = result.visibleOnly ? (result.groupBy === "workload" ? result.visibleOnly.byService : result.visibleOnly.byTool) : result.groups ?? [];
         const total = result.visibleOnly?.totals?.calls ?? result.totals?.calls ?? 0;
+        // No breakdown to chart: calls by result over time, every point kept in order (a chart drawn by hand can drop days).
+        const points = result.timeSeries?.points ?? [];
+        if (groups.length < 2 && total && points.length > 1) {
+            const order = points.map(point => point.label ?? point.from);
+            return block({ rows: points.flatMap(point => outcomeRows(point.label ?? point.from, point)), category: result.timeSeries.bucket === "week" ? "Week" : result.timeSeries.bucket === "month" ? "Month" : "Day",
+                measure: "Work IQ tool calls", order,
+                title: `${result.totals?.successPercent ?? pct(result.totals?.succeeded ?? 0, total)}% (${result.totals?.succeeded ?? 0} of ${total}) of Work IQ tool calls succeeded`,
+                subtitle: `Work IQ tool calls by result, per ${result.timeSeries.bucket ?? "day"}${scopeOf(input, result)}, ${range(result.period)}, ${timeZoneName(result.period.timeZone)}` });
+        }
         if (groups.length < 2 || !total) return null;
         const order = [...groups].sort((p, q) => (p.label === "Other") - (q.label === "Other") || q.calls - p.calls).map(group => group.label);
         const leader = groups.find(group => group.label === order[0]);

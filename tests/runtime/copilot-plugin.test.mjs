@@ -448,6 +448,12 @@ test("a relative period with almost no calls also gets WIRE's last 7 days; a nam
             totals: { calls: 12, succeeded: 8, failed: 4 }, groups: [{ label: "workiq-fetch", calls: 9, succeeded: 6, failed: 3 }, { label: "workiq-ask", calls: 3, succeeded: 2, failed: 1 }] });
         assert.match(JSON.parse(/```chart\n(.*)\n```/s.exec(teams.chartBlock)[1]).chart_spec.subtitle, /^Work IQ tool calls by tool, Teams only, /);
         assert.match(teams.reading.interpretation, /, Teams only, /);
+        // One service with no breakdown asked for is split by tool; a single group's answer charts its days, every one kept.
+        await wire.evidence.query({ days: 30, filters: { workloads: ["Teams"] } });
+        assert.equal(wire.seen.filter(item => item.url === "/api/snapshot").at(-1).body.groupBy, "tool");
+        const daily = guide("wire_query", { days: 3 }, { period: { from: "2026-12-01", to: "2026-12-03", timeZone: "UTC" }, groupBy: "workload", totals: { calls: 3, succeeded: 2, failed: 1, successPercent: 66.7 },
+            groups: [{ label: "Teams", calls: 3, succeeded: 2, failed: 1 }], timeSeries: { bucket: "day", points: ["Dec 1", "Dec 2", "Dec 3"].map((label, i) => ({ label, calls: 1, succeeded: i ? 1 : 0, failed: i ? 0 : 1 })) } });
+        assert.deepEqual(JSON.parse(JSON.parse(/```chart\n(.*)\n```/s.exec(daily.chartBlock)[1]).chart_spec.encodings.x.sortBy), ["Dec 1", "Dec 2", "Dec 3"]);
         // Next prompts stay on the service asked about.
         assert.ok(teams.suggestions.length && teams.suggestions.every(prompt => /calls to Teams/.test(prompt)), teams.suggestions.join(" | "));
         // Each compared side is a ready line with both rates, percentage first, and its call times.
