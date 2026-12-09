@@ -7,6 +7,7 @@ on the source, checking a change and troubleshooting a local installation.
 **Contents**
 
 - [Run locally](#run-locally)
+- [Install with a coding agent](#install-with-a-coding-agent)
 - [Windows, WSL and Linux](#windows-wsl-and-linux)
 - [Changing the local port](#changing-the-local-port)
 - [Keep development data separate](#keep-development-data-separate)
@@ -543,6 +544,157 @@ The simulation verifies the running revision. No GitHub release, account
 connection or change to your usual WIRE installation is involved. It waits up to
 20 minutes for the update, then stays open two minutes after verification so you
 can inspect the result.
+
+<!-- macos-support:start -->
+
+## Install with a coding agent
+
+Paste this prompt into a new chat in the GitHub Copilot CLI or the Copilot app.
+The agent installs WIRE and the WIRE plugin, starts WIRE on port 4000 and
+checks each step. If a check fails, it stops and tells you what went wrong.
+It asks before installing anything other than WIRE, and never reads your chat
+history.
+
+You need Git, Node.js 24 or newer and the GitHub Copilot CLI. If one is
+missing, the agent says how to install it and waits for your answer.
+
+The agent never approves your Copilot source. When it finishes, open WIRE and
+approve the source yourself; WIRE reads nothing until you do.
+
+```text
+Install WIRE (Work IQ Request Explorer) and its GitHub Copilot plugin on this computer, then prove both work.
+
+Rules:
+- Work one step at a time. After every step, check the result.
+- If a check fails or anything is unclear, STOP. Tell me what failed, what you saw and what I can do.
+- Never guess. Never use sudo or administrator rights. Never delete, move or overwrite anything.
+- Ask me before installing any software other than WIRE itself.
+- Never open or read my Copilot chat history files.
+
+Settings (use these unless I changed them):
+- PORT = 4000. The WIRE plugin only looks for WIRE on port 4000.
+- REPO = https://github.com/likamrat/wire.git
+- macOS (these paths contain a space, so always put them in double quotes):
+  - INSTALL = ~/Library/Application Support/WorkIQEvidence/installation-main
+  - DATA = ~/Library/Application Support/WorkIQEvidence/data
+  - LOG = ~/Library/Application Support/WorkIQEvidence/wire.log
+- Linux and WSL:
+  - INSTALL = ~/.local/share/WorkIQEvidence/installation-main
+  - DATA = ~/.local/share/WorkIQEvidence/data
+  - LOG = ~/.local/share/WorkIQEvidence/wire.log
+- Windows:
+  - INSTALL = %LOCALAPPDATA%\WorkIQEvidence\installation-main
+  - DATA = %LOCALAPPDATA%\WorkIQEvidence\data
+  - There is no LOG on Windows. If WIRE.exe fails, it writes last-error.txt next to itself.
+
+Step 1. Check this computer.
+- Report the OS name and version, the CPU type (uname -m, or the Windows architecture) and the shell.
+- Supported: macOS (Apple silicon or Intel), Linux, WSL, Windows 10 or 11. Anything else: stop.
+
+Step 2. Check tools. Do not install anything yet.
+- git --version. On macOS, if Git is missing, tell me to run xcode-select --install, then stop.
+- node --version must be v24 or newer. If Node is missing or older, stop and offer one option:
+  - macOS: the official Node.js 24 LTS installer from https://nodejs.org, or brew install node@24 if Homebrew is present.
+  - Linux: the official Node.js 24 download or nvm.
+  - Windows: winget install OpenJS.NodeJS.LTS
+  Install only after I say yes, then check again.
+- npm --version must work.
+- copilot --version (GitHub Copilot CLI). If it's missing, stop and point me to
+  https://docs.github.com/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli
+  (macOS: brew install --cask copilot-cli, or npm install -g @github/copilot).
+- curl --version (on Windows, curl.exe --version).
+
+Step 3. Check whether WIRE is already here.
+- Request http://127.0.0.1:PORT/health.
+  - JSON with "service":"workiq-evidence" means WIRE is already running. Don't install or start another. Report "build" and go to Step 7.
+  - If something else answers on PORT, stop and tell me.
+- If INSTALL already exists:
+  - If git -C INSTALL remote get-url origin is the likamrat/wire repository, reuse it. Report git -C INSTALL log -1 --format="%H %cs". Don't pull or change it. Go to Step 5.
+  - Otherwise stop: "INSTALL already exists and isn't WIRE. Nothing was changed."
+- If DATA exists and isn't empty, it is an earlier WIRE store. Keep it as it is.
+
+Step 4. Download WIRE.
+- Create the parent folder of INSTALL, then run: git clone --quiet REPO INSTALL
+- Check: INSTALL/package.json exists and its "name" is "work-iq-evidence".
+
+Step 5. Build WIRE. In INSTALL run:
+- npm ci --no-audit --no-fund
+- npm run build
+Both must exit with code 0. If one fails, show its last 20 lines and stop.
+PDF export is optional. Don't run npx playwright install unless I ask.
+
+Step 6. Start WIRE so it keeps running after this chat ends.
+- Create DATA if it's missing.
+- macOS, Linux and WSL: WIRE must outlive your command.
+  - Run the start command with your shell tool's detached mode (a background process that outlives the
+    command), not as a plain "&" job inside a normal command. A plain background job is stopped when that
+    command ends. This always happens inside a one-off wsl.exe call.
+  - Create LOG's folder. Then, from INSTALL:
+    - Linux and WSL:
+      WORKIQ_EVIDENCE_DATA_DIR="DATA" setsid -f node scripts/launch.mjs --port PORT >> "LOG" 2>&1 < /dev/null
+    - macOS (it has no setsid):
+      WORKIQ_EVIDENCE_DATA_DIR="DATA" nohup node scripts/launch.mjs --port PORT >> "LOG" 2>&1 < /dev/null &
+  - After 10 seconds, check that a process still listens on PORT (lsof -ti tcp:PORT).
+    If none does, show the last 30 lines of LOG and try once more in detached mode. If that fails too, stop.
+- Windows: from INSTALL run
+  node scripts\windows-host\install.mjs --installation "INSTALL" --data-dir "DATA" --port PORT
+  - Its last line is the path to WIRE.exe. Start that WIRE.exe with no arguments.
+  - If the last line ends in binding.json instead, Windows blocked WIRE.exe. Then start
+    node scripts\launch.mjs --port PORT as a detached process with WORKIQ_EVIDENCE_DATA_DIR=DATA.
+- Check http://127.0.0.1:PORT/health every 5 seconds for up to 3 minutes.
+  Pass: JSON with "service":"workiq-evidence" and "protocol":1.
+- If it never passes, stop and show why:
+  - macOS, Linux and WSL: the last 30 lines of LOG.
+  - Windows: last-error.txt next to WIRE.exe, if it exists.
+
+Step 7. Install the WIRE plugin.
+- Run copilot plugin list. If wire@wire is listed, don't reinstall. Report its version.
+- Otherwise run:
+  - copilot plugin marketplace add likamrat/wire
+  - copilot plugin install wire@wire
+- Check: copilot plugin list shows wire@wire.
+
+Step 8. Report where Copilot keeps history here. Check existence only; never open these files.
+- Copilot home is COPILOT_HOME if set, otherwise ~/.copilot. Report yes or no, with the full path, for:
+  - <Copilot home>/data.db
+  - <Copilot home>/session-state
+- macOS only: list the names of folders under ~/Library/Application Support whose name contains
+  "Copilot" or "GitHub", and say whether any of them directly contains a file named data.db.
+
+Step 9. Final report.
+- A short table: each step, ✅ or ❌, and one line of evidence.
+- Then tell me:
+  1. Open http://127.0.0.1:PORT in a browser. In WIRE, approve the Copilot source myself. WIRE reads nothing until I do. Never approve it for me.
+  2. Quit and reopen the GitHub Copilot app, then open the WIRE canvas.
+  3. On macOS, Linux and WSL: the WIRE panel can't set up or start WIRE yet. Start WIRE with the Step 6 command before opening the canvas.
+  4. How to start WIRE again after a restart (the exact Step 6 command, with DATA filled in), and how to stop it.
+     macOS, Linux and WSL: lsof -ti tcp:PORT gives the process ID; kill <that ID> stops WIRE cleanly.
+     Windows: run the same WIRE.exe followed by stop.
+  5. Anything that didn't work on this computer.
+```
+
+### On macOS
+
+WIRE doesn't fully support macOS yet, and this prompt is the way to run it on
+a Mac for now. It has been tested on Windows and on Linux in WSL, not yet on a
+Mac.
+
+- Start WIRE only with the start command from the agent's final report. It
+  points WIRE at its data folder; a plain `npm start` opens a different,
+  empty one.
+- WIRE doesn't start again after you restart the Mac. Run the same start
+  command.
+- The WIRE panel's **Set up and start WIRE** doesn't work. Start WIRE first,
+  then open the panel.
+- In-app updates are off. To update, stop WIRE, run
+  `git pull --ff-only origin main`, `npm ci` and `npm run build` in its
+  install folder, then run the start command again.
+- The plugin only finds WIRE on port 4000. On another port, WIRE works in a
+  browser but not in the panel.
+- Copilot CLI chats are labelled **GitHub Copilot CLI (Windows)**. Only the
+  label is wrong.
+
+<!-- macos-support:end -->
 
 ## Windows, WSL and Linux
 

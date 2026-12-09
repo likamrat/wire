@@ -147,12 +147,17 @@ test("every guide's contents list names its top-level sections, one bullet each,
     execFileSync(process.execPath, ["scripts/build-doc-contents.mjs", "--check"], { cwd: new URL("../..", import.meta.url), stdio: "pipe" });
 });
 
-test("no guide, Help topic or document diagram says WIRE runs on macOS", () => {
+test("no guide, Help topic or document diagram mentions macOS outside a marked support note", () => {
     const root = new URL("../..", import.meta.url);
     const files = execFileSync("git", ["ls-files", "README.md", "CONTRIBUTING.md", "SECURITY.md", "docs", "plugin/*.md", "plugin/**/*.md",
         "web/wire-help.mjs", "scripts/build-doc-diagrams.mjs"], { cwd: root, encoding: "utf8" }).split("\n")
         .filter(file => /\.(md|svg|mjs)$/.test(file));
     assert.ok(files.includes("docs/architecture.md") && files.includes("docs/images/wire-runtime.svg"));
-    const found = files.flatMap(file => [...readFileSync(new URL(file, root), "utf8").matchAll(/\b(macOS|Mac)\b/gi)].map(match => `${file}: ${match[0]}`));
+    // macOS isn't fully supported: only the marked notes that say so, and the install prompt they hold, may name it.
+    const outsideNotes = text => text.replace(/<!-- macos-support:start -->[\s\S]*?<!-- macos-support:end -->/g, "");
+    const found = files.flatMap(file => [...outsideNotes(readFileSync(new URL(file, root), "utf8")).matchAll(/\b(macOS|Mac)\b/gi)].map(match => `${file}: ${match[0]}`));
+    const notes = files.flatMap(file => [...readFileSync(new URL(file, root), "utf8").matchAll(/<!-- macos-support:start -->([\s\S]*?)<!-- macos-support:end -->/g)].map(match => [file, match[1]]));
+    assert.ok(notes.some(([file]) => file === "README.md"));
+    for (const [file, note] of notes) assert.match(note, /doesn't fully support macOS|can't set up or start WIRE/, file);
     assert.deepEqual(found, []);
 });

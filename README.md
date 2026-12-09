@@ -65,6 +65,13 @@ Work IQ eval cases. WIRE itself runs on your computer (Windows,
 WSL or Linux), reads the Copilot app or CLI history stored there, and
 also opens in your browser.
 
+<!-- macos-support:start -->
+> [!NOTE]
+> WIRE doesn't fully support macOS yet. To run it on a Mac, use the
+> [install prompt](docs/development.md#install-with-a-coding-agent). It also lists
+> what doesn't work on a Mac yet.
+<!-- macos-support:end -->
+
 ### Add the WIRE plugin
 
 1. In a terminal, run:
@@ -100,24 +107,8 @@ npm start
 WIRE opens at `localhost:4000`. Keep the terminal running, or use the
 [Windows launcher without a terminal](docs/development.md#start-wire-on-windows-without-a-terminal).
 
-<details>
-<summary><b>Or ask your coding agent to set it up</b></summary>
-
-```text
-Set up and run WIRE locally from the main branch of
-https://github.com/likamrat/wire.
-
-Follow README.md and docs/development.md for this machine. Check for
-Node.js 24+ and a running WIRE instance before installing or starting
-anything. Preserve existing work and data.
-
-Use npm ci, npm run build and npm start for a new installation. Open the printed local
-URL and verify that WIRE loads. Leave it running and tell me how to
-reopen it. Ask me when setup choices need my input. Leave source
-approval and reply-saving consent to me in WIRE.
-```
-
-</details>
+**With a coding agent:** paste the [install prompt](docs/development.md#install-with-a-coding-agent)
+into the Copilot CLI or app. It checks each step and stops if one fails.
 
 ### Connect your history
 

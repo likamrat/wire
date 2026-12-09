@@ -70,6 +70,11 @@ On a computer without WIRE, choose **Set up and start WIRE** (Windows) or
 **Use WSL instead**. Setup needs Git, installs Node.js 24 if it's missing, and
 takes a few minutes. Then [connect your history](user-guide.md#connect-local-history).
 
+<!-- macos-support:start -->
+On macOS the panel can't set up or start WIRE. Install and start it with the
+[install prompt](development.md#install-with-a-coding-agent) first.
+<!-- macos-support:end -->
+
 ## Ask the WIRE agent
 
 - **Pick the agent.** In the Copilot app, choose **WIRE** in the agent picker.
