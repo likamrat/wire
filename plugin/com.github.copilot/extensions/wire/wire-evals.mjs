@@ -48,7 +48,10 @@ const NO_REASON = new Set([null, "text-excluded", "sensitive-excluded", "size-ex
 function recordedText(call) {
     if (call.failure?.message) return call.failure.message;
     const codes = codesOf(call);
-    const parts = [codes.length && `code ${codes.join(", ")}`, call.httpStatus && `HTTP ${call.httpStatus}`, call.failure?.signal && `signal ${call.failure.signal}`].filter(Boolean);
+    const parts = [codes.length && `code ${codes.join(", ")}`, call.httpStatus && `HTTP ${call.httpStatus}`,
+        // A status only a returned entry recorded, said as that (as WIRE's failure list says it).
+        ...(call.failure?.returnedStatuses ?? []).filter(status => status !== call.httpStatus).map(status => `a returned entry with HTTP ${status}`),
+        call.failure?.signal && `signal ${call.failure.signal}`].filter(Boolean);
     return `${parts.length ? `${parts.join(", ")}; ` : ""}${missingText(call.failure?.messageStatus)}`;
 }
 
@@ -182,7 +185,8 @@ export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, durati
         const reasons = Object.values(group.reduce((all, item) => {
             if (item.problemClass !== "failed") return all;
             const text = recordedText(item.call);
-            all[text] ??= { recorded: text, mcpError: item.mcpError, code: codesOf(item.call).join(", ") || null, httpStatus: item.call.httpStatus ?? null, calls: 0 };
+            all[text] ??= { recorded: text, mcpError: item.mcpError, code: codesOf(item.call).join(", ") || null, httpStatus: item.call.httpStatus ?? null,
+                ...(item.call.failure?.returnedStatuses?.length && { returnedStatuses: item.call.failure.returnedStatuses }), calls: 0 };
             all[text].calls++;
             // Work IQ's request ID for support, when any of these calls recorded one (never said missing when WIRE has it).
             const id = item.call.failure?.requestId;
@@ -244,6 +248,10 @@ function severity(pattern) {
 // In a pattern's details: when WIRE's family for a failure says more than what was recorded (a "timed out" family for an HTTP status), the case
 // follows the recorded error: no time-limit criteria for a failure recorded as an HTTP status.
 // Every distinct Work IQ request ID a pattern's calls recorded (they can differ call by call).
+const notRecordedOf = pattern => { const reasons = pattern.recorded ?? [], text = reasons.map(reason => reason.recorded).join(" ");
+    const missing = [!reasons.some(reason => reason.httpStatus != null || reason.returnedStatuses?.length) && !/\b(HTTP|status)\s?\d{3}\b/i.test(text) && "HTTP status",
+        !requestIdsOf(pattern).length && "Work IQ request ID"].filter(Boolean);
+    return missing.length ? `no ${missing.join(" or ")} recorded` : null; };
 const requestIdsOf = pattern => [...new Set((pattern.recorded ?? []).flatMap(reason => reason.requestIds ?? []))];
 function criteriaNote(pattern) {
     // Work IQ refused on purpose (a policy or safeguard blocked the request): the case keeps the block. What Work IQ should do is
@@ -276,6 +284,8 @@ function row(pattern, origin) {
         ...(pattern.mcpErrors.length && { mcpErrors: pattern.mcpErrors }),
         ...(pattern.recorded.length && { recorded: pattern.recorded[0].recorded }),
         ...(requestIdsOf(pattern).length === 1 && { requestId: requestIdsOf(pattern)[0] }), ...(requestIdsOf(pattern).length > 1 && { requestIds: requestIdsOf(pattern) }),
+        // What the pattern's calls didn't record, said once from the same facts as WIRE's failure list (never "no request ID" when one exists).
+        ...(pattern.problemClass === "failed" && notRecordedOf(pattern) && { notRecorded: notRecordedOf(pattern) }),
         // A case from a blocked request keeps the block, said where every answer reads it, not only in details.
         ...(/^The recorded error says Work IQ blocked/.test(criteriaNote(pattern) ?? "") && { criteria: "Blocked on purpose: keep the block." }),
         ...(pattern.recorded.length > 1 && { otherRecorded: pattern.recorded.length - 1 }),

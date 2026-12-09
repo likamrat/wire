@@ -252,7 +252,7 @@ const EVAL_ANSWER = "Required: call WIRE's tools without announcing them: no \"I
     + "When the result has `byAuthor` (asked with authors: true), write its two lines as written before any case, not failure counts; build a case from each side (`agentWritten`: agent-written patterns), each saying whose prompts it came from (promptAuthors). "
     + "When a pattern's details have `criteria`, its pass criteria follow it. "
     + "A pattern with `criteria` about a blocked request keeps the block in its case (a clear refusal and next step, never that the call completes). "
-    + "A pattern's `requestId` (or every one of its `requestIds`) is Work IQ's request ID for support: give it where support is mentioned; never say WIRE recorded none. "
+    + "A pattern's `requestId` (or every one of its `requestIds`) is Work IQ's request ID for support: give it where support is mentioned. What a pattern didn't record comes only from its `notRecorded` (absent: it recorded both); never say WIRE recorded no HTTP status or request ID otherwise. "
     + "What happened afterwards in a case comes only from that case's own pattern details (`afterward`); never apply the overall figures to one case, or one case's words to all. "
     + "What WIRE can't show: at most two short lines, each about these cases and what the user can do about it; no generic lines such as \"this shows what failed, not why\". "
     + "Suggested eval cases only, grouped by failure class, each labelled Suggested; never quote or paraphrase a user's prompt. "
@@ -290,6 +290,9 @@ const sameQuestion = (input, result) => range => {
     return { model: `Compare how the different models did for my ${calls} ${span}.`, workload: `How much did I use Work IQ by service ${span}${scoped(input, result) ? `, for ${calls}` : ""}?` }[result.groupBy]
         ?? (scoped(input, result) ? `How did my ${calls} go ${span}?` : `Which Work IQ tools did I use most ${span}?`);
 };
+// Trends measures in plain words: a reading never opens with WIRE's internal measure names ("usage:", "prompt-size:").
+const PLAIN_MEASURES = { timing: "how long Work IQ tool calls took", tools: "Work IQ tool calls by tool", services: "Work IQ tool calls by service", authors: "Work IQ tool calls by prompt author" };
+const sentenceCase = text => text ? `${text[0].toUpperCase()}${text.slice(1)}` : text;
 const guides = {
     wire_find_failures(input, result) {
         const period = result.period;
@@ -420,7 +423,7 @@ const guides = {
         const problemDays = result.visibleOnly?.daily?.map(day => ({ date: day.date, count: day.failedCalls }))
             ?? (result.measures?.problems?.daily ?? []).map(day => ({ date: day.date, count: day.values?.[0]?.count ?? 0 }));
         const worst = [...problemDays].sort((a, b) => (b.count ?? 0) - (a.count ?? 0))[0];
-        const units = { problems: "interactions with a problem", rhythm: "tool calls per day", models: "interactions answered by each model (usage, not performance)", "prompt-size": "prompt size in characters",
+        const units = { problems: "interactions with a problem", rhythm: "Work IQ tool calls per day", models: "interactions answered by each model (usage, not performance)", "prompt-size": "prompt sizes in characters",
             usage: result.usageBy === "tool" ? "tokens of interactions of 30,000 tokens or more, by the Work IQ tools they used (tools overlap)" : `tokens used by interactions that called Work IQ${result.usageBy ? `, by ${result.usageBy === "author" ? "prompt author" : result.usageBy}` : ""}` };
         const chosen = Object.keys(result.measures ?? {});
         const partial = Object.values(result.measures ?? {}).some(measure => measure.daily?.at(-1)?.complete === false);
@@ -446,7 +449,7 @@ const guides = {
                 + (usageLines ? ` Required: write \`groupLines\` as written: every ${result.usageBy === "author" ? "prompt author" : result.usageBy} the chart shows, with its tokens${result.usageBy === "tool" ? "" : " and share, percentage first"}.` : "")
                 + (largestLines ? " Required: for the largest prompts, write their lines in `groupLines` as written, under their heading, which says whose prompts they are: never \"your\" prompts when an agent wrote them." : "") }),
             ...(!chosen.includes("models") && !result.tokens && !result.promptSizes && (direction || chosen.includes("timing")) && { present: [chosen.includes("timing") && TIMING, direction].filter(Boolean).join(" ") }),
-            reading: { interpretation: `${chosen.length ? chosen.map(measure => units[measure] ? `${measure}: ${units[measure]}` : measure).join("; ") : "Calls, failed calls and interactions per day"}, ${range(period)}${named}, ${timeZoneName(period.timeZone)}.${instead(result)}${partial ? " The last day isn't complete yet." : ""}`,
+            reading: { interpretation: `${chosen.length ? sentenceCase(chosen.map(measure => units[measure] ?? PLAIN_MEASURES[measure] ?? measure).join("; ")) : "Calls, failed calls and interactions per day"}, ${range(period)}${named}, ${timeZoneName(period.timeZone)}.${instead(result)}${partial ? " The last day isn't complete yet." : ""}`,
                 alternatives: chosen.includes("problems") ? [{ reading: "failed calls rather than interactions", prompt: `What failed in Work IQ ${when(period.from, period.to)}?` }] : [] },
             // Next prompts that follow from this question only, never one this result already answers (the prompt-size measure
             // already gives the largest prompts, so its next step is the period's tokens).

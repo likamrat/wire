@@ -1890,6 +1890,7 @@ test("an eval case from a request Work IQ blocked on purpose keeps the block and
     try {
         const blocked = (await wire.evidence.evalPatterns({ days: 7 })).patterns.find(pattern => pattern.recorded === message);
         assert.deepEqual([blocked.requestId, blocked.criteria], ["500e97db-b7ab-4e78-bac6-a51a040a1adf", "Blocked on purpose: keep the block."]);
+        assert.equal(blocked.notRecorded, "no HTTP status recorded", "what wasn't recorded is said from the same facts as the failure list, and a recorded request ID never is");
         const [detail] = (await wire.evidence.evalPatterns({ days: 7, details: [blocked.id] })).details;
         assert.match(detail.criteria, /the request stays blocked.*contact support with Work IQ request ID 500e97db-b7ab-4e78-bac6-a51a040a1adf.*never that the call completes/);
         assert.equal(detail.recorded[0].requestId, "500e97db-b7ab-4e78-bac6-a51a040a1adf");
@@ -2038,6 +2039,15 @@ test("a refusal WIRE kept a code for names that code, and says its text wasn't s
         assert.doesNotMatch(refused.severityWhy, /side|cause/, "its basis is WIRE's rule, never a claim about whose side failed");
     } finally {
         await wire.close();
+    }
+    // The same refusal with the status and request ID WIRE kept on its returned entry: the pattern says them, as the failure list does.
+    const kept = await evalWire({ refusedWith: { version: 1, reason: "error-code-recorded", code: "accessDenied", messageStatus: "text-excluded" },
+        reading: { codes: ["accessDenied"], status: null, returned: [{ status: 403, code: "accessDenied" }], messageStatus: "text-excluded", requestId: "67fe468d-f3d5-4cdc-8980-20f86732fa22", codeRecorded: true } });
+    try {
+        const [refused] = (await kept.evidence.evalPatterns({ days: 7, kind: "access" })).patterns;
+        assert.deepEqual([refused.recorded, refused.requestId, refused.notRecorded], ["code accessDenied, a returned entry with HTTP 403; the error text wasn't saved", "67fe468d-f3d5-4cdc-8980-20f86732fa22", undefined]);
+    } finally {
+        await kept.close();
     }
     const { guide } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
     const requestId = "85faf28c-7ca7-46a2-9892-0afec750a5e7";
