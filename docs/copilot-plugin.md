@@ -94,11 +94,12 @@ you do?" for a short list. Try:
 
 > Which of last month's failures would make good eval cases?
 
-> Make me a deck of my Work IQ findings for the last 30 days.
+> Make me a dark deck of my Work IQ findings since September.
 
-The deck is one HTML file in Documents\WIRE decks: what held up, every kind of
-failure with its recorded error, the days failures clustered on and the weakest
-services. WIRE counts every figure, and the file has no prompt text.
+The deck is one HTML file in Documents\WIRE decks, for any period, light or dark:
+what held up, every kind of failure with its recorded error, when failures
+clustered and the weakest services. WIRE counts every figure, the same period
+always gives the same slides, and the file has no prompt text.
 
 ## Skills
 

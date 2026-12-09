@@ -8,25 +8,25 @@ import { loadAssets, rangeLabel, renderDeck } from "./render.mjs";
 
 export const deckDirectory = () => path.join(os.homedir(), "Documents", "WIRE decks");
 
-export async function saveFindingsDeck(evidence, { days, from, to } = {}, { directory = deckDirectory, now = () => new Date() } = {}) {
-    const findings = await collectFindings(evidence, { days, from, to });
+export async function saveFindingsDeck(evidence, { days, from, to, theme = "light" } = {}, { directory = deckDirectory, now = () => new Date() } = {}) {
+    const findings = await collectFindings(evidence, { days, from, to }, now());
     const label = rangeLabel(findings.period.from, findings.period.to);
     if (!findings.totals) {
         return { saved: false, period: { ...findings.period, label },
             reason: `WIRE recorded no Work IQ tool calls from ${label}, so there's nothing for a deck to show. Nothing was saved.` };
     }
-    const deck = renderDeck(findings, await loadAssets());
+    const deck = renderDeck(findings, await loadAssets(), { theme });
     const stamp = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: findings.period.timeZone, year: "numeric", month: "2-digit", day: "2-digit",
         hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }).formatToParts(now()).map(part => [part.type, part.value]));
     const folder = directory();
     await mkdir(folder, { recursive: true });
-    const file = path.join(folder, `wire-findings-${stamp.year}-${stamp.month}-${stamp.day}-${stamp.hour}${stamp.minute}${stamp.second}.html`);
+    const file = path.join(folder, `wire-findings-${findings.period.from}-to-${findings.period.to}${theme === "dark" ? "-dark" : ""}-${stamp.year}${stamp.month}${stamp.day}-${stamp.hour}${stamp.minute}${stamp.second}.html`);
     await writeFile(file, deck.html, { encoding: "utf8", flag: "wx" });
-    const headline = deck.titles.slice(1).map(title => `- ${title.replace(/^[^:]+: /, "")}`);
-    const answerBlock = [`Saved your Work IQ findings deck for ${label} to ${file}.`, "", ...headline].join("\n");
+    const headline = [...new Set(deck.titles.slice(1).map(title => `- ${title.replace(/^[^:]+: /, "")}`))];
+    const answerBlock = [`Saved your Work IQ findings deck for ${label}${theme === "dark" ? " (dark)" : ""} to ${file}.`, "", ...headline].join("\n");
     return {
         saved: true, file, slides: deck.slides, slideTitles: deck.titles,
-        period: { ...findings.period, label },
+        period: { ...findings.period, label }, theme,
         ...(findings.visibleOnly && { hidden: "Some activity is hidden in WIRE, so the deck covers visible activity only." }),
         answerBlock, mustContain: [file],
         answer: "Required: post `answerBlock` as written, as your whole reply, adding the `hidden` line when present. Nothing else: no figures, caveats or tips of your own.",

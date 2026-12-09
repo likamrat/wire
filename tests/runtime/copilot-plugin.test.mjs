@@ -2141,6 +2141,11 @@ test("a findings deck is one HTML file of WIRE's own counts, with no prompt text
         assert.deepEqual(result.mustContain, [result.file]);
         for (const filler of ["Recorded by WIRE", "No prompt text", "isn't necessarily a correct answer", "Typical call: the median"]) assert.ok(!html.includes(filler), `no filler: ${filler}`);
         await assert.rejects(saveFindingsDeck(createWireEvidence({ findWire: async () => null }), {}, { directory: () => directory }), { code: "wire_unavailable" });
+        const { deckRange } = await import("../../plugin/skills/wire-findings-deck/deck/collect.mjs");
+        const at = new Date("2026-12-03T20:00:00");
+        assert.deepEqual(deckRange({ from: "2026-10-01" }, at), { from: "2026-10-01", to: "2026-12-03" }, "since a date runs to today");
+        assert.deepEqual(deckRange({ to: "2026-11-15" }, at), { from: "2026-10-17", to: "2026-11-15" }, "until a date is the 30 days ending on it");
+        assert.deepEqual(deckRange({ days: 365 }, at), { days: 365 });
     } finally {
         await wire.close();
         await rm(directory, { recursive: true, force: true });
@@ -2148,7 +2153,7 @@ test("a findings deck is one HTML file of WIRE's own counts, with no prompt text
 });
 
 test("a deck slide states only what its evidence shows, and a slide with nothing to show is left out", async () => {
-    const { renderDeck, loadAssets } = await import("../../plugin/skills/wire-findings-deck/deck/render.mjs");
+    const { renderDeck, loadAssets, REPORT_TOKENS: T0 } = await import("../../plugin/skills/wire-findings-deck/deck/render.mjs");
     const assets = await loadAssets();
     const day = (date, failedCalls) => ({ date, failedCalls, interactions: 1 });
     const base = {
@@ -2182,6 +2187,22 @@ test("a deck slide states only what its evidence shows, and a slide with nothing
     assert.doesNotMatch(bursty.html, /with other errors|other errors?\b/, "no error is folded into a count");
     assert.ok(!bursty.titles.some(title => title.startsWith("The good")), "no service held up, so there's no good slide");
     assert.throws(() => renderDeck({ ...base, totals: null }, assets), /no Work IQ tool calls/);
+    // Dark: the same slides in WIRE's dark diagram neutrals and dark outcome colours, with the dark WIRE mark.
+    const { DARK_TOKENS, DARK_PALETTE, bucketsOf, burstsOf } = await import("../../plugin/skills/wire-findings-deck/deck/render.mjs");
+    const dark = renderDeck(spread, assets, { theme: "dark" });
+    assert.deepEqual(dark.titles, bursty.titles);
+    const darkSlides = dark.html.slice(dark.html.indexOf("<main>")).replace(/<svg x="[^"]*" y="[^"]*" width="[^"]*" height="[^"]*" viewBox="0 0 402 82"[\s\S]*?<\/svg>/g, "");
+    assert.deepEqual([...new Set(darkSlides.match(/#[0-9a-f]{6}\b/gi).map(v => v.toLowerCase()))].filter(v => !DARK_PALETTE.includes(v)), [], "dark uses only its palette");
+    assert.ok(darkSlides.includes(`fill="${DARK_TOKENS.page}"`) && !darkSlides.includes(`fill="${T0.page}"`));
+    assert.throws(() => renderDeck(spread, assets, { theme: "sepia" }), /light or dark/);
+    // A long period is grouped by week or month, and the groups add up to the period's failed calls.
+    const year = Array.from({ length: 365 }, (_, i) => day(new Date(Date.parse("2025-12-09T12:00:00Z") + i * 86400000).toISOString().slice(0, 10), i % 40 === 0 ? 2 : 0));
+    const months = bucketsOf(year);
+    assert.equal(months.unit, "month");
+    assert.equal(months.buckets.reduce((sum, bucket) => sum + bucket.failedCalls, 0), year.reduce((sum, d) => sum + d.failedCalls, 0));
+    assert.equal(bucketsOf(year.slice(0, 90)).unit, "week");
+    assert.equal(bucketsOf(year.slice(0, 30)).unit, "day");
+    assert.equal(burstsOf({ totals: { failed: 3 }, days: year.slice(0, 30), dailyComplete: false }), null, "no timeline when the days don't add up");
     // The same findings always give the same file, byte for byte: no clock, randomness or model choices in the layout.
     assert.equal(renderDeck(spread, assets).html, bursty.html);
     // Every colour on a slide comes from the deck's palette (the WIRE mark keeps its own artwork).

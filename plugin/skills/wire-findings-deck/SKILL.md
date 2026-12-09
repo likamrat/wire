@@ -1,32 +1,49 @@
 ---
 name: wire-findings-deck
-description: WIRE findings deck. Load when the user asks for a deck, slides, a presentation or a shiproom-style summary of their Work IQ findings or WIRE activity, saved as an HTML file they can present or share. Not for a WIRE report draft (wire-reports) or an answer in the chat (wire-analyze).
+description: WIRE findings deck. Load when the user asks for a deck, slides, a presentation or a shiproom-style summary of their Work IQ findings or WIRE activity, for any period and in a light or dark theme, saved as an HTML file they can present or share. Not for a WIRE report draft (wire-reports) or an answer in the chat (wire-analyze).
 ---
 
 # WIRE findings deck
 
-One tool, `wire_save_findings_deck`, builds the deck from WIRE's own evidence and saves it as one HTML file in the user's Documents\WIRE decks folder. You don't write slides, figures or HTML: WIRE counts and draws everything, so every number on a slide is one WIRE's tools return.
+One tool, `wire_save_findings_deck`, builds the deck from WIRE's own evidence and saves it as one HTML file in the user's Documents\WIRE decks folder. You don't write slides, figures, charts or HTML: WIRE counts and draws everything, and the layout is fixed, so the same period and theme always give the same file.
 
 **Your reply is the answer.** Send the user no message before your first WIRE call or between calls. Send that message with no tool call in the same response; in autopilot, `task_complete` comes on the next turn with one sentence: where the deck was saved.
 
+## The period
+
+Pass the period the user named, as they named it. Without one, the last 30 days.
+
+| The user says | Pass |
+|---|---|
+| "the last N days" | `days` |
+| "this week", "this month", "this year" | `from` the period's first day (weeks start on Monday) and `to` today |
+| a named month, quarter or year, or two dates | `from` and `to` |
+| "since" a date | `from` only (runs to today) |
+| "until" or "up to" a date | `to` only (the 30 days ending on it) |
+
+Calendar words are read on the user's local calendar, as the `answer-patterns` reference (`wire_reference`) describes; when it gives two readings (such as "last week"), name the one you chose in your reply. Never shorten, widen or swap the period: a period with no recorded activity saves no deck, and the result says so.
+
+## The theme
+
+`theme` is `light` unless the user asks for dark. For both, call the tool twice.
+
 ## What the deck holds
 
-The design is fixed (WIRE's report style, light, 16:9). Each slide states a finding as its title, and a slide with nothing to show is left out rather than padded:
+Each slide states a finding as its title; a slide with nothing to show is left out.
 
 1. **Cover:** the period.
 2. **At a glance:** the success rate against the same number of days just before, the share of interactions with a problem, and how often the user wrote again after one.
-3. **The good:** services with 10 or more calls that succeeded at least 90% of the time, with their typical call time.
-4. **The bad:** every kind of failure, its calls, the tools it hit and the error WIRE recorded.
-5. **When it went wrong:** failed calls per day, and what failed on the days most failures fell on (only when a few days hold at least half of them).
-6. **The ugly:** services with 5 or more calls that succeeded less than 80% of the time, the problems behind each, and the problems no later call recovered from.
+3. **The good:** services with many calls that rarely failed, with their typical call time.
+4. **The bad:** every kind of failure, its calls, and each recorded code, status or message with where it happened. Many kinds continue on a second slide.
+5. **When it went wrong:** failed calls per day, week or month (by the period's length), and what failed in the few periods most failures fell in, when they hold at least half of them.
+6. **The ugly:** the services that failed most, the problems behind each, and the problems no retry recovered from (their own slide when there are many).
 
-It has no prompt text, chat names, models or request IDs, so it can be shared. It carries no next-steps, methodology, provenance or disclaimer text.
+The deck has no prompt text, chat names, models or request IDs, so it can be shared.
 
 ## Steps
 
-1. **Period:** the user's dates as `from`/`to`, or their "last N days" as `days`; without one, the last 30 days. Don't ask about design, slides or format.
-2. **Save:** call `wire_save_findings_deck` once. Copilot asks the user to allow writing the file; that's their consent, so don't ask again with `ask_user`.
-3. **Reply:** post the result's `answerBlock` as written: the full path and what the slides say, plus its `hidden` line when present. Nothing else: no figures, caveats, tips or chart of your own.
-4. **Nothing saved:** when `saved` is false, give its `reason` as written.
+1. Call `wire_save_findings_deck` once per theme asked for. Copilot asks the user to allow writing the file; that's their consent, so don't ask again with `ask_user`. Don't ask about design or slides.
+2. Post the result's `answerBlock` as written: the full path and what the slides say, plus its `hidden` line when present. Nothing else: no figures, caveats, tips or chart of your own.
+3. When `saved` is false, give its `reason` as written.
 
-When the user wants different slides or other figures, say the deck's slides are fixed and offer that question as a WIRE answer in the chat instead (for example "Which Work IQ tools failed most last month?"). Never open the file or the WIRE panel unless the user asks.
+When the user wants other slides or figures, say the deck's slides are fixed and offer that question as a WIRE answer in the chat instead (for example "Which Work IQ tools failed most last month?"). Open the file or the WIRE panel only when the user asks.

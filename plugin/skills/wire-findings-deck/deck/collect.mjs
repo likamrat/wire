@@ -26,20 +26,44 @@ function recordedOf(group) {
     return group.summary ?? null;
 }
 
-export async function collectFindings(evidence, { days, from, to } = {}) {
-    const range = from || to ? { from, to } : { days: days ?? 30 };
-    const [overall, byService, byTool, failures, patterns, trends, failedKinds] = await Promise.all([
-        evidence.query({ ...range }),
-        evidence.query({ ...range, groupBy: "workload" }),
-        evidence.query({ ...range, groupBy: "tool" }),
-        evidence.findFailures({ ...range }),
-        evidence.evalPatterns({ ...range }),
-        evidence.trends({ ...range, measures: ["problems"] }),
+// Today on this computer's clock, as WIRE's agent tools read it.
+const today = (now = new Date()) => new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+
+// Any period a person can name: the last N days, a from-to range, "since" a date (to today) or "until" a date (30 days ending on it).
+export function deckRange({ days, from, to } = {}, now = new Date()) {
+    if (from && to) return { from, to };
+    if (from) return { from, to: today(now) > from ? today(now) : from };
+    if (to) return { from: shiftDay(to, -29), to };
+    return { days: days ?? 30 };
+}
+
+export async function collectFindings(evidence, input = {}, now = new Date()) {
+    const range = deckRange(input, now);
+    // Exactly the period asked: the per-period reads, never the answer tools' swap of a nearly empty period for another one.
+    const query = (evidence.queryPeriod ?? evidence.query).bind(evidence), trendsOf = (evidence.trendsPeriod ?? evidence.trends).bind(evidence);
+    // One read at a time, so a deck never takes more of WIRE's connections than one answer does.
+    const reads = [
+        () => query({ ...range }),
+        () => query({ ...range, groupBy: "workload" }),
+        () => query({ ...range, groupBy: "tool" }),
+        () => evidence.findFailures({ ...range }),
+        () => evidence.evalPatterns({ ...range }),
+        () => trendsOf({ ...range, measures: ["problems"] }),
+        // Failed calls per day, counted from WIRE's call rows: complete for any period length.
+        () => trendsOf({ ...range, splitBy: "outcome", bucket: "day" }),
         // Failed calls only: WIRE's problem kinds also cover calls with no result or an empty one, which didn't fail.
-        evidence.evalPatterns({ ...range, kind: "failed" }),
-    ]);
+        () => evidence.evalPatterns({ ...range, kind: "failed" }),
+    ];
+    const results = [];
+    for (const read of reads) results.push(await read());
+    const [overall, byService, byTool, failures, patterns, trends, daily, failedKinds] = results;
     const period = overall.period;
     if (!period?.from || !DAY.test(period.from) || !DAY.test(period.to)) throw new Error("WIRE didn't return the period it counted.");
+    // Every read must cover the period asked; a deck for other days is never saved.
+    const asked = range.from ? range : period;
+    for (const read of [overall, byService, byTool, failures, patterns, trends, daily, failedKinds]) {
+        if (read?.asked || (read?.period && (read.period.from !== asked.from || read.period.to !== asked.to))) throw new Error(`WIRE answered for different days than ${asked.from} to ${asked.to}, so no deck was saved.`);
+    }
     const totals = totalsOf(overall);
     const visibleOnly = Boolean(overall.visibleOnly);
 
@@ -57,7 +81,8 @@ export async function collectFindings(evidence, { days, from, to } = {}) {
     const groups = [...(failures.groups ?? []), ...(failures.otherGroups ?? [])];
     // A group WIRE listed only in brief has no codes or status: its own tool's read has them.
     const missing = [...new Set(groups.filter(group => !recordedOf(group) || !Array.isArray(group.codes)).map(group => group.tool).filter(Boolean))];
-    const perTool = new Map(await Promise.all(missing.map(async tool => [tool, await evidence.findFailures({ ...range, tool }).catch(() => null)])));
+    const perTool = new Map();
+    for (const tool of missing) perTool.set(tool, await evidence.findFailures({ ...range, tool }).catch(() => null));
     const failureGroups = groups.map(group => {
         const full = Array.isArray(group.codes) && recordedOf(group) ? group
             : [...(perTool.get(group.tool)?.groups ?? []), ...(perTool.get(group.tool)?.otherGroups ?? [])]
@@ -81,11 +106,14 @@ export async function collectFindings(evidence, { days, from, to } = {}) {
     })).sort((a, b) => (order.get(a.id) ?? 99) - (order.get(b.id) ?? 99) || Number(a.id.slice(1)) - Number(b.id.slice(1)));
 
     // Failed calls on every day of the period, oldest first, days without activity at 0.
-    const daily = new Map((trends?.measures?.problems?.daily ?? []).map(day => [day.date, day.values?.[0] ?? {}]));
+    const failedOn = new Map();
+    for (const series of daily?.series ?? []) for (const point of series.points ?? []) failedOn.set(point.bucket, (failedOn.get(point.bucket) ?? 0) + (point.failed ?? 0));
     const timeline = Array.from({ length }, (_, index) => {
-        const date = shiftDay(period.from, index), value = daily.get(date) ?? {};
-        return { date, failedCalls: value.failedCalls ?? 0, interactions: value.eligible ?? 0 };
+        const date = shiftDay(period.from, index);
+        return { date, failedCalls: failedOn.get(date) ?? 0 };
     });
+    // The days must add up to the period's failed calls; otherwise the timeline isn't shown.
+    const dailyComplete = totals ? timeline.reduce((sum, day) => sum + day.failedCalls, 0) === totals.failed : false;
 
     const services = (byService.groups ?? byService.visibleOnly?.byService ?? []).map(group => ({
         label: group.label, category: group.category ?? group.label, calls: group.calls, succeeded: group.succeeded, failed: group.failed,
@@ -110,7 +138,7 @@ export async function collectFindings(evidence, { days, from, to } = {}) {
             tools: (kind.tools ?? []).map(item => ({ tool: item.tool, calls: item.calls })) })),
         failureGroups,
         patterns: allPatterns,
-        days: timeline,
+        days: timeline, dailyComplete,
         wireUrl: failures.wireUrl ?? null,
     };
 }
