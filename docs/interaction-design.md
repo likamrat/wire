@@ -856,7 +856,10 @@ area. Short prompts need no excerpt control.
   intent or outcomes between interactions.
 
 The call reader places **Call duration** beside the ordinal and tool name.
-Use one unit (milliseconds below a second, seconds otherwise). Entry duration
+Use one unit (milliseconds below a second, seconds otherwise). A time inside an
+explanation sentence (a failure, stop, timeout or later call) reads in seconds:
+tenths below 10 seconds, "under 0.1 seconds" below 50 ms and whole seconds
+above, so a quick call never reads as 0 seconds. Entry duration
 belongs to its own result. Keep returned entries in recorded order, including
 when one is selected. Where every retained entry lacks its own path or duration,
 state the common gap once. Keep the specific problem with the entry that reported

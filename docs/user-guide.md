@@ -229,6 +229,8 @@ For a request with failed calls, the reader shows:
     $select; these did."
   - **Timing**, for a timeout: how many calls of the same tool ran longer and
     still completed. WIRE doesn't record the deadline itself.
+- Times in these explanations read to a tenth below 10 seconds, such as
+  **0.4 seconds**, and the quickest calls read **under 0.1 seconds**.
 
 If WIRE doesn't recognize an error, it keeps Work IQ's words. If Copilot
 couldn't deliver the call to Work IQ, for example because the connector

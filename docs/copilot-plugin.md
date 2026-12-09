@@ -88,13 +88,15 @@ to narrow them.
   "last week" or "last month", the answer names the reading it used and the
   other one, such as the calendar month or the last 30 days. When "this week"
   or "this month" has almost no calls yet, the answer uses the last 7 days and
-  says so.
+  says so. A period that crosses January 1 or lasts a year or more names its
+  years, such as Dec 15, 2025 to Jan 15, 2026.
 - **Failures.** For each kind of failure you get what was asked (who wrote it,
   the model and the chat), the recorded error word for word with its code and
   status (or why WIRE has no text for it), the Work IQ request IDs WIRE kept,
   a next step and a link to it in WIRE.
 - **Comparisons.** A side with fewer than 5 calls is too little data to judge,
   so the answer gives no verdict.
+- **Search.** Quotes end on whole words, with "…" where WIRE shortened the text.
 - **Next questions** keep your question's filter, period and breakdown.
 
 Ask "What can you do?" for a short list. Try:
