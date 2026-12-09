@@ -43,7 +43,7 @@ The deck has no prompt text, chat names, models or request IDs, so it can be sha
 ## Steps
 
 1. Call `wire_save_findings_deck` once per theme asked for. Copilot asks the user to allow writing the file; that's their consent, so don't ask again with `ask_user`. Don't ask about design or slides.
-2. Post the result's `answerBlock` as written: the full path and what the slides say, plus its `hidden` line when present. Nothing else: no figures, caveats, tips or chart of your own.
+2. Post the result's `answerBlock` as written: the full path, what the slides say and that nothing was saved in WIRE, plus its `hidden` line when present. Nothing else: no figures, caveats, tips or chart of your own.
 3. When `saved` is false, give its `reason` as written.
 
-When the user wants other slides or figures, say the deck's slides are fixed and offer that question as a WIRE answer in the chat instead (for example "Which Work IQ tools failed most last month?"). Open the file or the WIRE panel only when the user asks.
+The slides are fixed: they hold WIRE's findings, not recommendations, and always cover every tool and service. When the request asks for something else (recommendations, one service or tool, other figures), say so in one line before the answer, then save the deck if the rest of the request still fits; offer the other part as a WIRE answer in the chat (for example "Which Work IQ tools failed most last month?"). Open the file or the WIRE panel only when the user asks.

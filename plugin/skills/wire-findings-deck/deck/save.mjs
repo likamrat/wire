@@ -23,12 +23,13 @@ export async function saveFindingsDeck(evidence, { days, from, to, theme = "ligh
     const file = path.join(folder, `wire-findings-${findings.period.from}-to-${findings.period.to}${theme === "dark" ? "-dark" : ""}-${stamp.year}${stamp.month}${stamp.day}-${stamp.hour}${stamp.minute}${stamp.second}.html`);
     await writeFile(file, deck.html, { encoding: "utf8", flag: "wx" });
     const headline = [...new Set(deck.titles.slice(1).map(title => `- ${title.replace(/^[^:]+: /, "")}`))];
-    const answerBlock = [`Saved your Work IQ findings deck for ${label}${theme === "dark" ? " (dark)" : ""} to ${file}.`, "", ...headline].join("\n");
+    const answerBlock = [`Saved your Work IQ findings deck for ${label}${theme === "dark" ? " (dark)" : ""} to ${file}.`, "", ...headline,
+        ...(findings.totals.failed ? [] : ["- No Work IQ call failed, so the deck has no failure slides"]), "", "Nothing was saved in WIRE."].join("\n");
     return {
         saved: true, file, slides: deck.slides, slideTitles: deck.titles,
         period: { ...findings.period, label }, theme,
         ...(findings.visibleOnly && { hidden: "Some activity is hidden in WIRE, so the deck covers visible activity only." }),
-        answerBlock, mustContain: [file],
+        answerBlock, mustContain: [file, "Nothing was saved in WIRE"],
         answer: "Required: post `answerBlock` as written, as your whole reply, adding the `hidden` line when present. Nothing else: no figures, caveats or tips of your own.",
     };
 }

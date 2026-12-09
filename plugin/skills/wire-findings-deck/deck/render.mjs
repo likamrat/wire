@@ -40,7 +40,7 @@ export const RULES = Object.freeze({ goodCalls: 10, goodPercent: 90, weakCalls: 
 const esc = value => String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll("\"", "&quot;");
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 export const dayLabel = day => `${MONTHS[Number(day.slice(5, 7)) - 1]} ${Number(day.slice(8, 10))}`;
-export const rangeLabel = (from, to) => from.slice(0, 4) === to.slice(0, 4)
+export const rangeLabel = (from, to) => from === to ? `${dayLabel(from)}, ${from.slice(0, 4)}` : from.slice(0, 4) === to.slice(0, 4)
     ? `${dayLabel(from)} to ${dayLabel(to)}, ${to.slice(0, 4)}` : `${dayLabel(from)}, ${from.slice(0, 4)} to ${dayLabel(to)}, ${to.slice(0, 4)}`;
 const listOf = items => items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
 const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
@@ -156,10 +156,10 @@ function glance(f, k) {
         : change <= -1 ? "Work IQ calls succeeded less often than before"
         : change >= 1 ? "Work IQ calls succeeded more often than before" : "Work IQ calls succeeded about as often as before";
     b.push(k.t(L, 190, esc(hero), "hero", { max: R }));
-    b.push(k.t(L, 242, esc(`${f.totals.calls.toLocaleString("en-US")} Work IQ tool calls${f.interactions ? ` in ${f.interactions.toLocaleString("en-US")} interactions` : ""}.`), "lede", { color: c.muted, max: R }));
+    b.push(k.t(L, 242, esc(`${f.totals.calls.toLocaleString("en-US")} Work IQ tool calls${f.interactions ? ` in ${f.interactions.toLocaleString("en-US")} interactions` : ""}.${f.totals.failed ? "" : " None failed."}`), "lede", { color: c.muted, max: R }));
     const cards = [{ glyph: "circle-check", label: "Succeeded", stat: `${f.totals.successPercent}%`,
         lines: [`(${f.totals.succeeded} of ${f.totals.calls} Work IQ tool calls)`],
-        note: f.baseline && change != null ? `${change === 0 ? "Same as" : change < 0 ? "Down from" : "Up from"} ${f.baseline.successPercent}% in ${rangeLabel(f.baseline.from, f.baseline.to).replace(/, \d{4}$/, "")}` : null }];
+        note: f.baseline && change != null ? `${change === 0 ? "Same as" : change < 0 ? "Down from" : "Up from"} ${f.baseline.successPercent}% (${f.baseline.succeeded} of ${f.baseline.calls}) in ${rangeLabel(f.baseline.from, f.baseline.to).replace(/, \d{4}$/, "")}` : null }];
     if (f.problems) cards.push({ glyph: "triangle-alert", label: "Interactions with a problem", stat: f.problems.phrase.split(" ")[0],
         lines: [f.problems.phrase.slice(f.problems.phrase.indexOf("("))] });
     const follow = f.after?.followUp, later = f.after?.completedLater;
@@ -281,18 +281,22 @@ export function bucketsOf(days) {
 }
 const shiftDay = (day, by) => new Date(Date.parse(`${day}T12:00:00Z`) + by * 86400000).toISOString().slice(0, 10);
 
-// The few days, weeks or months most failed calls fell in, when they hold at least half of them.
+// The failed calls over the period, whenever they fall in more than one day, week or month. When a few periods hold at
+// more than half of them, those are named as where most failures came; otherwise the busiest ones are.
 export function burstsOf(f) {
     const failed = f.totals?.failed ?? 0;
     if (!failed || f.dailyComplete === false) return null;
     const { unit, buckets } = bucketsOf(f.days);
+    const busy = buckets.filter(bucket => bucket.failedCalls);
+    if (busy.length < 2) return null;
     const most = unit === "month" ? 2 : RULES.burstDays;
-    const ranked = buckets.filter(bucket => bucket.failedCalls >= 2).sort((a, z) => z.failedCalls - a.failedCalls || a.from - z.from).slice(0, most);
-    const sum = ranked.reduce((total, bucket) => total + bucket.failedCalls, 0);
-    return ranked.length && sum * 2 >= failed && ranked.length < buckets.filter(bucket => bucket.failedCalls).length
-        ? { unit, buckets, days: ranked.sort((a, z) => a.from - z.from), calls: sum, of: failed } : null;
+    const byCalls = [...busy].sort((a, z) => z.failedCalls - a.failedCalls || a.from - z.from);
+    const peaks = byCalls.filter(bucket => bucket.failedCalls >= 2).slice(0, most);
+    const sumOf = list => list.reduce((total, bucket) => total + bucket.failedCalls, 0);
+    const clustered = peaks.length > 0 && peaks.length < busy.length && sumOf(peaks) * 2 > failed;
+    const named = (clustered ? peaks : byCalls.slice(0, most)).sort((a, z) => a.from - z.from);
+    return { unit, buckets, clustered, days: named, calls: sumOf(named), of: failed, spread: busy.length };
 }
-
 // The day indexes a failure group's "when" covers ("Nov 9" or "Nov 9–Nov 23").
 const spanOf = (f, group) => {
     const [first, last = first] = String(group.when ?? "").split("–");
@@ -304,11 +308,13 @@ function when(f, k) {
     if (!bursts) return null;
     const { unit } = bursts, n = bursts.days.length;
     const b = k.out = [k.header("When it went wrong")];
-    const hero = n === 1 ? `Most failures came ${unit === "day" ? "on" : "in"} ${unit === "week" ? `the week of ${bursts.days[0].label}` : bursts.days[0].label}`
-        : `Most failures came ${unit === "day" ? "on" : "in"} ${plural(n, unit)}`;
+    const on = unit === "day" ? "on" : "in";
+    const hero = !bursts.clustered ? `Failures came on and off across ${plural(bursts.spread, unit)}`
+        : n === 1 ? `Most failures came ${on} ${unit === "week" ? `the week of ${bursts.days[0].label}` : bursts.days[0].label}`
+        : `Most failures came ${on} ${plural(n, unit)}`;
     b.push(k.t(L, 190, esc(hero), "hero", { max: R }));
     const share = `${Math.round(bursts.calls / bursts.of * 1000) / 10}% (${bursts.calls} of ${bursts.of} failed calls)`;
-    b.push(k.t(L, 242, esc(`${share} were ${unit === "day" ? "on" : "in"} ${listOf(bursts.days.map(bucket => bucket.label))}.`), "lede", { color: c.muted, max: R }));
+    b.push(k.t(L, 242, esc(`${share} were ${on} ${bursts.clustered ? "" : `the busiest ${plural(n, unit).replace(/^\d+ /, n === 1 ? "" : `${n} `)}, `}${listOf(bursts.days.map(bucket => bucket.label))}.`.replace("  ", " ")), "lede", { color: c.muted, max: R }));
     // Failed calls per bucket, every bucket of the period, on a zero baseline with each bar's value above it.
     // The chart gives the cards below the room their errors need: full height when they fit, shorter for a busy period.
     const cardW = (R - L - 24 * (bursts.days.length - 1)) / bursts.days.length, kindOf = kind => f.kindLabels?.[kind] ?? f.kinds.find(item => item.kind === kind)?.label ?? "Other recorded error";

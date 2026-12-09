@@ -2152,7 +2152,8 @@ test("a findings deck is one HTML file of WIRE's own counts, with no prompt text
         assert.ok(result.slideTitles.includes("The bad: 50% (4 of 8) of calls failed, all one way"), "4 of 8 calls failed, all timed out; a call with no result or an empty one isn't a failure");
         for (const words of [wire.PROMPT, "try again", "hidden request words", "chat-1"]) assert.ok(!html.includes(words), `no prompt text or chat: ${words}`);
         assert.ok(result.answerBlock.startsWith(`Saved your Work IQ findings deck for Nov 4 to Dec 3, 2026 to ${result.file}.`));
-        assert.deepEqual(result.mustContain, [result.file]);
+        assert.deepEqual(result.mustContain, [result.file, "Nothing was saved in WIRE"]);
+        assert.match(result.answerBlock, /\n\nNothing was saved in WIRE\.$/, "the answer itself says nothing was saved in WIRE");
         for (const filler of ["Recorded by WIRE", "No prompt text", "isn't necessarily a correct answer", "Typical call: the median"]) assert.ok(!html.includes(filler), `no filler: ${filler}`);
         await assert.rejects(saveFindingsDeck(createWireEvidence({ findWire: async () => null }), {}, { directory: () => directory }), { code: "wire_unavailable" });
         const { deckRange } = await import("../../plugin/skills/wire-findings-deck/deck/collect.mjs");
@@ -2218,6 +2219,32 @@ test("a deck slide states only what its evidence shows, and a slide with nothing
     assert.equal(bucketsOf(year.slice(0, 90)).unit, "week");
     assert.equal(bucketsOf(year.slice(0, 30)).unit, "day");
     assert.equal(burstsOf({ totals: { failed: 3 }, days: year.slice(0, 30), dailyComplete: false }), null, "no timeline when the days don't add up");
+    // Failures spread thinly still get their timeline, naming the busiest days.
+    const thin = renderDeck({ ...spread, days: [day("2026-12-01", 1), day("2026-12-02", 2), day("2026-12-03", 1), day("2026-12-04", 2), day("2026-12-05", 1), day("2026-12-06", 1)] }, assets);
+    assert.ok(thin.titles.includes("When it went wrong: Failures came on and off across 6 days"), thin.titles.join(" | "));
+    // A period with activity and no failures: no failure slides, no "null%", and the deck says none failed.
+    const clean = renderDeck({ ...base, totals: { calls: 40, succeeded: 40, failed: 0, successPercent: 100 }, failedPhrase: "0% (0 of 40 Work IQ tool calls)",
+        problems: { interactions: 0, of: 6, phrase: "0% (0 of 6 interactions)" }, after: {}, kinds: [], services: [base.services[0]], failureGroups: [], patterns: [], days: base.days.map(d => ({ ...d, failedCalls: 0 })) }, assets);
+    assert.doesNotMatch(clean.html, /null/);
+    assert.match(clean.html, /None failed\./);
+    assert.ok(!clean.titles.some(title => /The bad|When it went wrong|The ugly/.test(title)));
+    const { rangeLabel } = await import("../../plugin/skills/wire-findings-deck/deck/render.mjs");
+    assert.equal(rangeLabel("2026-12-01", "2026-12-01"), "Dec 1, 2026");
+    // Every failure group reaches the cards, including those WIRE puts on later pages of a busy period.
+    const { collectFindings } = await import("../../plugin/skills/wire-findings-deck/deck/collect.mjs");
+    const group = (tool, kind, code) => ({ tool, operation: null, kind, count: 1, when: "Dec 2", httpStatus: null, codes: [code], message: null, summary: `Recorded error code ${code}.` });
+    const period = { from: "2026-12-01", to: "2026-12-06", timeZone: "UTC" };
+    const totals = { calls: 10, succeeded: 7, failed: 3, successPercent: 70 };
+    const stub = {
+        queryPeriod: async input => ({ period: input.from ? { ...period, from: input.from, to: input.to } : period, totals, groups: [] }),
+        trendsPeriod: async input => input.splitBy ? { period, series: [{ label: "Failed", points: [{ bucket: "2026-12-02", failed: 3 }] }] }
+            : { period, totals: { calls: 10, interactions: 4 }, measures: { problems: { overall: [{ interactions: 2, eligible: 4 }] } } },
+        evalPatterns: async input => input.details ? { details: [] } : { period, interactions: 4, patterns: [], byKind: [{ label: "Invalid request", kind: "invalid", calls: 3, tools: [] }], afterProblems: {} },
+        findFailures: async ({ page = 1 }) => page === 1 ? { period, groups: [group("workiq-a", "invalid", "BadRequest")], otherGroups: [group("workiq-b", "invalid", "Forbidden")], pages: { page: 1, of: 2, next: 2 } }
+            : { period, groups: [], otherGroups: [group("workiq-c", "invalid", "InefficientFilter")], pages: { page: 2, of: 2 } },
+    };
+    const paged = await collectFindings(stub, { from: "2026-12-01", to: "2026-12-06" });
+    assert.deepEqual(paged.failureGroups.map(item => item.codes[0]), ["BadRequest", "Forbidden", "InefficientFilter"], "every page's groups");
     // The same findings always give the same file, byte for byte: no clock, randomness or model choices in the layout.
     assert.equal(renderDeck(spread, assets).html, bursty.html);
     // Every colour on a slide comes from the deck's palette (the WIRE mark keeps its own artwork).

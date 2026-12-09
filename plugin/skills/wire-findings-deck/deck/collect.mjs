@@ -41,12 +41,23 @@ export async function collectFindings(evidence, input = {}, now = new Date()) {
     const range = deckRange(input, now);
     // Exactly the period asked: the per-period reads, never the answer tools' swap of a nearly empty period for another one.
     const query = (evidence.queryPeriod ?? evidence.query).bind(evidence), trendsOf = (evidence.trendsPeriod ?? evidence.trends).bind(evidence);
+    // Every failure group, from every page WIRE splits a busy period's failures into.
+    const allFailures = async input => {
+        const first = await evidence.findFailures(input);
+        const otherGroups = [...(first.otherGroups ?? [])];
+        for (let page = first.pages?.next; page; ) {
+            const next = await evidence.findFailures({ ...input, page });
+            otherGroups.push(...(next.otherGroups ?? []), ...(next.groups ?? []));
+            page = next.pages?.next && next.pages.next > page ? next.pages.next : null;
+        }
+        return { ...first, otherGroups };
+    };
     // One read at a time, so a deck never takes more of WIRE's connections than one answer does.
     const reads = [
         () => query({ ...range }),
         () => query({ ...range, groupBy: "workload" }),
         () => query({ ...range, groupBy: "tool" }),
-        () => evidence.findFailures({ ...range }),
+        () => allFailures({ ...range }),
         () => evidence.evalPatterns({ ...range }),
         () => trendsOf({ ...range, measures: ["problems"] }),
         // Failed calls per day, counted from WIRE's call rows: complete for any period length.
@@ -69,7 +80,7 @@ export async function collectFindings(evidence, input = {}, now = new Date()) {
 
     // The same number of days just before, for the change in the success rate.
     const length = daysBetween(period.from, period.to);
-    const before = await evidence.query({ from: shiftDay(period.from, -length), to: shiftDay(period.from, -1) });
+    const before = await query({ from: shiftDay(period.from, -length), to: shiftDay(period.from, -1) });
     const baselineTotals = totalsOf(before);
     const baseline = baselineTotals ? { from: before.period.from, to: before.period.to, ...baselineTotals } : null;
 
@@ -82,7 +93,7 @@ export async function collectFindings(evidence, input = {}, now = new Date()) {
     // A group WIRE listed only in brief has no codes or status: its own tool's read has them.
     const missing = [...new Set(groups.filter(group => !recordedOf(group) || !Array.isArray(group.codes)).map(group => group.tool).filter(Boolean))];
     const perTool = new Map();
-    for (const tool of missing) perTool.set(tool, await evidence.findFailures({ ...range, tool }).catch(() => null));
+    for (const tool of missing) perTool.set(tool, await allFailures({ ...range, tool }).catch(() => null));
     const failureGroups = groups.map(group => {
         const full = Array.isArray(group.codes) && recordedOf(group) ? group
             : [...(perTool.get(group.tool)?.groups ?? []), ...(perTool.get(group.tool)?.otherGroups ?? [])]
@@ -131,7 +142,8 @@ export async function collectFindings(evidence, input = {}, now = new Date()) {
         change: baseline && totals ? tenth(totals.successPercent - baseline.successPercent) : null,
         problems: problem && problem.eligible ? { interactions: problem.interactions ?? problem.count, of: problem.eligible,
             phrase: phrase(problem.interactions ?? problem.count, problem.eligible, "interactions") } : null,
-        after: { followUp: patterns.afterProblems?.followUpInRequest ?? null, completedLater: patterns.afterProblems?.sameCallCompletedLater ?? null },
+        // What happened after a problem, only when there was one (WIRE's phrases have no percentage when nothing failed).
+        after: problem?.interactions ? { followUp: patterns.afterProblems?.followUpInRequest ?? null, completedLater: patterns.afterProblems?.sameCallCompletedLater ?? null } : {},
         services, tools,
         kindLabels: Object.fromEntries((patterns.byKind ?? []).map(kind => [kind.kind, kind.label])),
         kinds: (failedKinds.byKind ?? []).map(kind => ({ label: kind.label, kind: kind.kind, calls: kind.calls, phrase: kind.phrase,
