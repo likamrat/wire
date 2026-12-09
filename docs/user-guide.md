@@ -910,7 +910,9 @@ To change **Token records** for the Copilot app:
 
 Turning them off keeps totals already counted, and approving them doesn't
 recount chats already read ([count those](collection.md#count-tokens-in-chats-already-read)).
-Changing the source's paths turns them off until you approve again.
+They stay on when you switch between Copilot app projects that use different
+GitHub accounts. Signing out the account that approved them, or changing the
+source's paths, turns them off until you approve again.
 
 ### Collection status
 
