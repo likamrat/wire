@@ -145,6 +145,9 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
     let notesTag = null, notesText;
     // A refused update permission stops only this page's peer watch; coordination still makes it follow a restart.
     let coordination = false, peerWatch, peerTimer, peerStatus, peersRefused = false;
+    // The tab holding the shared update watch keeps its lock's release here; others keep a queued request.
+    let leading, leadRequest, peerChannel;
+    const sharedPeers = typeof BroadcastChannel === "function" && typeof navigator.locks?.request === "function";
     let panelVerified = false, restoredReceipt = false, lifetime = 0, following = false, restoredNote = "", fadeTimer;
     let locallyDismissed, attemptedHere, announced, installWait = "", nextAutomatic = 0, checkAfterRenewal = false;
     // A user action waits for a background read instead of being dropped.
@@ -612,25 +615,21 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
         void apply(true);
     }
     async function watchPeers() {
-        if (peerWatch || peerTimer || expected || !coordination || peersRefused || !panelVerified) return;
+        if (peerWatch || peerTimer) return;
+        if (expected || !coordination || peersRefused || !panelVerified) { stopLeading(); return; }
+        // One tab per browser holds the long watch and shares each answer, so open tabs don't fill the
+        // browser's six connections to WIRE and queue every other read behind them.
+        if (sharedPeers && !leading) { followPeers(); return; }
         const controller = new AbortController(), generation = lifetime;
         peerWatch = controller;
         let wait = 0;
         try {
             const statusRevision = peerStatus?.statusRevision ?? state?.statusRevision;
-            const { candidate, operation, status, automatic: auto } = await peerRequest("watch",
+            const value = await peerRequest("watch",
                 statusRevision === undefined ? {} : { statusRevision }, AbortSignal.any([controller.signal, AbortSignal.timeout(26000)]));
             if (generation !== lifetime || controller.signal.aborted || expected) return;
-            if (status && !candidate) {
-                const next = decode(status);
-                if (next.statusRevision > statusRevision && next.supported && next.installed === state?.installed) {
-                    peerStatus = next;
-                    showPeerStatus();
-                }
-                return;
-            }
-            if (sha(candidate) && uuid(operation)) joinUpdate(candidate, operation, auto === true);
-            else considerInstall();
+            try { peerChannel?.postMessage({ runtimeId, installed: state?.installed, value }); } catch { /* Other tabs keep their own state. */ }
+            peerResult(value, statusRevision);
         } catch (error) {
             // A replaced runtime no longer knows this page's grant; an unchanged one retired it. renewPage tells them
             // apart: a new runtime reloads the page into it, an unchanged one renews the page in place.
@@ -640,8 +639,46 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
             if (peerWatch === controller) peerWatch = null;
             if (!expected && generation === lifetime && coordination && !peersRefused && !controller.signal.aborted) {
                 peerTimer = setTimeout(() => { peerTimer = undefined; void watchPeers(); }, wait);
-            }
+            } else stopLeading();
         }
+    }
+    function peerResult(value, statusRevision) {
+        const { candidate, operation, status, automatic: auto } = value ?? {};
+        if (status && !candidate) {
+            const next = decode(status);
+            if (next.statusRevision > statusRevision && next.supported && next.installed === state?.installed) {
+                peerStatus = next;
+                showPeerStatus();
+            }
+            return;
+        }
+        if (sha(candidate) && uuid(operation)) joinUpdate(candidate, operation, auto === true);
+        else considerInstall();
+    }
+    // Tabs that don't hold the watch follow its answers and queue to take it over when that tab closes.
+    function followPeers() {
+        if (!peerChannel) {
+            peerChannel = new BroadcastChannel("wire-app-update-watch");
+            peerChannel.onmessage = ({ data }) => {
+                if (leading || expected || !coordination || peersRefused || !panelVerified || data?.runtimeId !== runtimeId
+                    || data.installed !== state?.installed) return;
+                try { peerResult(data.value, peerStatus?.statusRevision ?? state?.statusRevision); } catch { /* The next answer or this tab's own status read catches up. */ }
+            };
+        }
+        if (leadRequest) return;
+        const request = leadRequest = new AbortController();
+        navigator.locks.request("wire-app-update-watch", { signal: request.signal }, () => new Promise(release => {
+            if (request.signal.aborted) return release();
+            leading = release;
+            void watchPeers();
+            if (!peerWatch && !peerTimer) stopLeading();
+        })).catch(() => {}).finally(() => { if (leadRequest === request) leadRequest = undefined; });
+    }
+    function stopLeading() {
+        const release = leading;
+        leading = undefined;
+        leadRequest?.abort(); leadRequest = undefined;
+        if (typeof release === "function") release();
     }
     async function finish(message, completed = false, deferred = false) {
         clearTimeout(recoveryTimer);
@@ -796,7 +833,7 @@ export function mountAppUpdate({ capability, blocked, unsavedAreas = () => [], l
         lifetime++;
         peerStatus = undefined;
         endCheckFeedback?.();
-        peerWatch?.abort(); clearTimeout(peerTimer); peerTimer = undefined;
+        peerWatch?.abort(); clearTimeout(peerTimer); peerTimer = undefined; stopLeading();
         clearTimeout(scheduleTimer);
         // A page kept for Back needs its grant. A departing page releases only its own,
         // and keeps it while an operation it started still needs checking.

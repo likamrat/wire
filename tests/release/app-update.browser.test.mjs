@@ -1066,6 +1066,26 @@ test("a lost opening update reply rejoins the peer watch in the original documen
     await expect(page.locator("#appUpdateCheck")).toBeEnabled();
 });
 
+test("open tabs of one browser share a single update watch, follow its answers and take it over", async t => {
+    const { runtime, browser } = await managedWorkspace(t);
+    const context = await browser.newContext(); t.after(() => context.close());
+    const [caller, peer] = await Promise.all([context.newPage(), context.newPage()]);
+    const watch = "/api/app-update/watch", watchers = [];
+    let open = 0, peak = 0;
+    context.on("request", r => { if (r.url().endsWith(watch)) { watchers.push(r.frame().page()); peak = Math.max(peak, ++open); } });
+    const settle = r => { if (r.url().endsWith(watch)) open--; };
+    context.on("requestfinished", settle); context.on("requestfailed", settle);
+    await Promise.all([caller.goto(runtime.url + "settings"), peer.goto(runtime.url + "settings")]);
+    await expect(caller.locator("#appUpdateCheck")).toBeEnabled(); await expect(peer.locator("#appUpdateCheck")).toBeEnabled();
+    await expect.poll(() => watchers.length).toBe(1);
+    await caller.locator("#appUpdateCheck").click();
+    await expect(caller.locator("#appUpdateNotice")).toBeVisible();
+    await expect(peer.locator("#appUpdateNotice")).toBeVisible();
+    assert.equal(peak, 1, "one watch connection for both tabs");
+    const [leader] = watchers, other = leader === caller ? peer : caller;
+    await Promise.all([other.waitForRequest(r => r.url().endsWith(watch)), leader.close()]);
+});
+
 test("a check publishes its offer to another open view but dismissal stays local", async t => {
     const { runtime, browser, actions } = await managedWorkspace(t);
     const [caller, peer] = await Promise.all([browser.newPage(), browser.newPage()]);
