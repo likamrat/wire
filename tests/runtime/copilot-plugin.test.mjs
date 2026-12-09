@@ -332,8 +332,8 @@ test("results whose ready text would be the whole answer send the agent parts to
     const inSummary2 = guide("wire_find_failures", { days: 7 }, { ...four, groups: [{ ...four.groups[1], message: undefined, summary: `Recorded error code InternalServerError. Work IQ request ID for support: ${ids(2)[0]}.`, count: 2, requestId: ids(2)[0], requestIds: ids(2) }] });
     for (const id of ids(2)) assert.equal(inSummary2.parts[0].line.split(id).length - 1, 1, `${id} once`);
     // A group behind several models says which model was behind which failure.
-    const split = guide("wire_find_failures", { days: 7 }, { ...four, groups: [{ ...four.groups[1], count: 3, modelSplit: "GPT-6.2 Sol: 1 call (Nov 23); GPT-6.1 Sol: 2 calls (Nov 9)" }] });
-    assert.match(split.parts[0].line, / · By model: GPT-6\.2 Sol: 1 call \(Nov 23\); GPT-6\.1 Sol: 2 calls \(Nov 9\)/);
+    const split = guide("wire_find_failures", { days: 7 }, { ...four, groups: [{ ...four.groups[1], count: 2, modelSplit: "Nov 9, 7:13 AM: GPT-6.1 Sol [Open in WIRE](http://127.0.0.1:4000/request?record=a); Nov 23, 9:02 AM: GPT-6.2 Sol [Open in WIRE](http://127.0.0.1:4000/request?record=b)" }] });
+    assert.match(split.parts[0].line, / · Each failure and its model: Nov 9, 7:13 AM: GPT-6\.1 Sol \[Open in WIRE\]\(http:\/\/127\.0\.0\.1:4000\/request\?record=a\); Nov 23, 9:02 AM: GPT-6\.2 Sol /);
     // A report's failures by model come ready, chart and lines, for a question about which model was behind them.
     const byModel = guide("wire_find_failures", { days: 30, details: true }, { ...four, totals: { calls: 99, succeeded: 80, failed: 19 }, byModel: [{ label: "GPT-6.1 Sol", count: 11 }, { label: "GPT-6.2 Astra", count: 8 }] });
     assert.equal(byModel.modelLines, "- GPT-6.1 Sol: 57.9% (11 of 19) of the failed calls\n- GPT-6.2 Astra: 42.1% (8 of 19) of the failed calls");
@@ -1188,6 +1188,7 @@ test("the completion check never refuses: a one-line or chartless reply's summar
     const hint = back.postToolUse({ toolName: "task", toolArgs: { agent_type: "wire:wire" }, toolResult: { textResultForLlm: "done" } });
     assert.equal(hint.additionalContext, HANDED_BACK + HANDED_TURN, "the WIRE agent's answer is shown once: Copilot doesn't repeat it");
     assert.match(HANDED_BACK, /already shown to the user.*Don't post it again, summarize or restate it/);
+    assert.match(HANDED_TURN, /^Run no other tool about the answer: a file a WIRE tool reports as saved .* never check, open or list it with a shell, file or other tool\./, "a saved path is trusted, never checked with a shell");
     // A WIRE agent that sent no visible message: Copilot posts what came back, as written.
     const unseen = createCompletionGuard();
     unseen.userMessage({ content: "Where do most failures come from?" });

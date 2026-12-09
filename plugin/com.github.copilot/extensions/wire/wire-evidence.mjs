@@ -472,6 +472,7 @@ function groupFailures(calls, timeZone = "UTC") {
         if (call.model && !group.models.includes(call.model)) group.models.push(call.model);
         // Each model's own calls in the group, so a group behind several models says which model was behind which failure.
         if (call.model) { const own = (group.byModel ??= new Map()).get(call.model) ?? { count: 0, starts: [] }; own.count++; if (call.startedAt) own.starts.push(call.startedAt); group.byModel.set(call.model, own); }
+        (group.each ??= []).push({ at: call.startedAt ?? "", started: call.started ?? null, model: call.model ?? "model not recorded", link: call.evidenceUrl ?? null });
         if (call.startedAt && (!group.latest || call.startedAt > group.latest)) group.latest = call.startedAt;
         if (call.startedAt && (!group.earliest || call.startedAt < group.earliest)) group.earliest = call.startedAt;
         groups.set(key, group);
@@ -479,9 +480,11 @@ function groupFailures(calls, timeZone = "UTC") {
     // The days each group's failures fall on, on WIRE's clock, as an answer can quote them.
     const day = iso => new Intl.DateTimeFormat("en-US", { timeZone, month: "short", day: "numeric" }).format(new Date(iso));
     return [...groups.values()].sort((a, b) => b.count - a.count)
-        .map(({ earliest, models, requestIds, byModel, ...group }) => ({ ...group, ...(models.length && { models }), ...(requestIds?.length > 1 && { requestIds }),
-            ...(byModel?.size > 1 && { modelSplit: [...byModel].map(([model, own]) => { const days = [...new Set(own.starts.sort().map(day))];
-                return `${model}: ${own.count} call${own.count === 1 ? "" : "s"}${days.length ? ` (${days.length > 1 ? `${days[0]}–${days.at(-1)}` : days[0]})` : ""}`; }).join("; ") }), ...(group.latest && { when: day(earliest) === day(group.latest) ? day(group.latest) : `${day(earliest)}–${day(group.latest)}` }) }));
+        .map(({ earliest, models, requestIds, byModel, each = [], ...group }) => ({ ...group, ...(models.length && { models }), ...(requestIds?.length > 1 && { requestIds }),
+            // Behind several models: each failure with its own time, model and card, so every failure is attributed to its model.
+            ...(byModel?.size > 1 && { modelSplit: each.sort((p, q) => p.at.localeCompare(q.at)).slice(0, 8)
+                .map(call => `${call.started ?? "time not recorded"}: ${call.model}${call.link ? ` [Open in WIRE](${call.link})` : ""}`).join("; ")
+                + (each.length > 8 ? `; ${each.length - 8} more on the cards in WIRE` : "") }), ...(group.latest && { when: day(earliest) === day(group.latest) ? day(group.latest) : `${day(earliest)}–${day(group.latest)}` }) }));
 }
 
 // Archived or deleted chats count only while their Settings switch is on in WIRE; say so, so an answer matches WIRE's own view.
