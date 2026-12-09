@@ -770,7 +770,7 @@ test("history compatibility: token-record approval holds while its Copilot accou
         event("assistant.turn_start", { turnId: b }), event("assistant.message", { turnId: b, content: "Invented answer", toolRequests: [] }),
         event("assistant.turn_end", { turnId: b })].map((e, k) => ({ ...e, timestamp: at(n + k) }));
     const first = exchange("Summarize the invented launch notes.", 0, "a", "b"), second = exchange("List the invented owners.", 20, "c", "d");
-    const signedOut = exchange("List the invented risks.", 30, "g", "h");
+    const resignedIn = exchange("Name the invented sponsors.", 30, "i", "j"), signedOut = exchange("List the invented risks.", 60, "g", "h");
     const file = path.join(sessionRoot, id, "events.jsonl");
     await mkdir(path.dirname(file), { recursive: true });
     await writeFile(file, [event("session.start", { sessionId: id, version: 1 }), ...first].map(e => JSON.stringify(e) + "\n").join(""));
@@ -805,9 +805,27 @@ test("history compatibility: token-record approval holds while its Copilot accou
     collector = await createCollector(context, { timers: false });
     await collector.collectNow();
     assert.equal((await collector.status()).usageRecords, "on", "The approval stays on after a restart");
-    // The approving account signs out: reads stop until someone approves again.
+    // An approval saved before WIRE named the GitHub user gains that name on the next ordinary save.
+    const configFile = path.join(context.dataDir, "collector", "config.json");
+    const { user: _user, ...earlierGrant } = JSON.parse(await readFile(configFile, "utf8")).usageRecordsGrant;
+    await collector.close();
+    await writeFile(configFile, JSON.stringify({ ...JSON.parse(await readFile(configFile, "utf8")), usageRecordsGrant: earlierGrant }));
+    collector = await createCollector(context, { timers: false });
+    await collector.configure({ ...config, expectedConfigVersion: (await collector.status()).configVersion });
+    assert.equal(typeof (await collector.status()).config.usageRecordsGrant.user, "string");
+    assert.equal((await collector.status()).config.usageRecordsGrant.account, earlierGrant.account, "The save keeps the approving account");
+    // Signing out and back in as the same GitHub user gives the app's account row a new id; the approval stays.
+    const approving = db.prepare("SELECT * FROM accounts WHERE id='workspace'").get();
     db.prepare("DELETE FROM accounts WHERE id='workspace'").run();
-    indexed(signedOut, 2);
+    db.prepare("INSERT INTO accounts VALUES(?,?,?,?,?,?,?,?,?)").run(...Object.values({ ...approving, id: "workspace-again" }));
+    indexed(resignedIn, 2);
+    await appendFile(file, resignedIn.map(e => JSON.stringify(e) + "\n").join(""));
+    await collector.collectNow();
+    assert.equal((await read(resignedIn[0].data.content)).usage?.total, 10200, "Signing back in as the same user keeps the approval");
+    assert.equal((await collector.status()).usageRecords, "on");
+    // The approving account signs out: reads stop until someone approves again.
+    db.prepare("DELETE FROM accounts WHERE id='workspace-again'").run();
+    indexed(signedOut, 3);
     await appendFile(file, signedOut.map(e => JSON.stringify(e) + "\n").join(""));
     await collector.collectNow();
     assert.equal((await read(signedOut[0].data.content)).usage, null, "A signed-out account's approval doesn't pass to another account");
@@ -816,7 +834,7 @@ test("history compatibility: token-record approval holds while its Copilot accou
     const granted = (await collector.status()).config.usageRecordsGrant;
     await collector.configure({ ...config, pollSeconds: 15, expectedConfigVersion: (await collector.status()).configVersion });
     assert.deepEqual((await collector.status()).config.usageRecordsGrant, granted, "A cadence-only save keeps the original grant and never re-binds it");
-    await appendFile(file, JSON.stringify({ ...event("session.info", { infoType: "note", message: "invented" }), timestamp: at(39) }) + "\n");
+    await appendFile(file, JSON.stringify({ ...event("session.info", { infoType: "note", message: "invented" }), timestamp: at(69) }) + "\n");
     await collector.collectNow();
     assert.equal((await read(signedOut[0].data.content)).usage, null, "Saving preferences does not restore a signed-out approval");
     assert.equal((await collector.status()).usageRecords, "approval-changed");
@@ -834,14 +852,14 @@ test("history compatibility: token-record approval holds while its Copilot accou
     assert.equal((await read(signedOut[0].data.content)).usage, null, "A CLI save does not restore a signed-out approval");
     await collector.configure({ ...config, pollSeconds: 15, cliSources: {}, expectedConfigVersion: (await collector.status()).configVersion });
     await collector.configure({ ...config, usageRecords: true, expectedConfigVersion: (await collector.status()).configVersion });
-    await appendFile(file, JSON.stringify({ ...event("session.info", { infoType: "note", message: "invented" }), timestamp: at(40) }) + "\n");
+    await appendFile(file, JSON.stringify({ ...event("session.info", { infoType: "note", message: "invented" }), timestamp: at(70) }) + "\n");
     await collector.collectNow();
     assert.equal((await read(signedOut[0].data.content)).usage?.total, 10200, "A fresh approval for the current account reads again");
     assert.equal((await collector.status()).usageRecords, "on");
 
     // The approving account signing out between the index read and the commit refuses that commit.
-    const third = exchange("Name the invented reviewers.", 50, "e", "f");
-    indexed(third, 3);
+    const third = exchange("Name the invented reviewers.", 80, "e", "f");
+    indexed(third, 4);
     const { default: fsSync } = await import("node:fs"), original = fsSync.statSync;
     let switched = false;
     fsSync.statSync = (target, ...rest) => {
