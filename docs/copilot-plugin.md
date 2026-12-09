@@ -97,7 +97,8 @@ to narrow them.
   the model and the chat), when its calls failed, the recorded error word for
   word with its code and status (or why WIRE has no text for it), the Work IQ
   request IDs WIRE kept, how the other calls in that request went, a next step
-  and a link to it in WIRE. Over weeks or months, failures read as each
+  and a link to it in WIRE. Ask for a request ID, code, status or failure time
+  and the answer opens with it. Over weeks or months, failures read as each
   period's failure rate.
 - **Search.** Answers open with WIRE's total number of matches, and quotes end
   on whole words, with "…" where WIRE shortened the text.
@@ -119,10 +120,13 @@ Ask "What can you do?" for a short list. Try:
 
 The deck is one HTML file in Documents\WIRE decks, for any period, light or dark:
 what held up, every kind of failure with its recorded error, when failures
-clustered and the weakest services. WIRE counts every figure, the same period
-always gives the same slides, and the file has no prompt text. Asking for
-slides, a presentation or a PowerPoint gives the same HTML deck, which opens in
-a browser.
+clustered and the weakest services. Ask for insights or recommendations and it
+ends with **What you can do**, WIRE's next step for each kind of failure. WIRE
+counts every figure, the same period always gives the same slides, and the
+file has no prompt text. In the Copilot app the deck opens beside your chat in
+the WIRE panel; in the CLI the answer gives where it was saved. Asking for
+slides, a presentation or a PowerPoint gives the same HTML deck, which also
+opens in a browser.
 
 ## Skills
 
