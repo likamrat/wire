@@ -1932,6 +1932,11 @@ test("an eval case from a request Work IQ blocked on purpose keeps the block and
         const blocked = (await wire.evidence.evalPatterns({ days: 7 })).patterns.find(pattern => pattern.recorded === message);
         assert.deepEqual([blocked.requestId, blocked.criteria], ["500e97db-b7ab-4e78-bac6-a51a040a1adf", "Blocked on purpose: keep the block."]);
         assert.equal(blocked.notRecorded, "no HTTP status recorded", "what wasn't recorded is said from the same facts as the failure list, and a recorded request ID never is");
+        // Only the blocked pattern is said to be blocked: a timeout keeps its own outcome.
+        const others = (await wire.evidence.evalPatterns({ days: 7 })).patterns.filter(pattern => pattern !== blocked && pattern.id !== blocked.id);
+        assert.ok(others.length && others.every(pattern => !/block/i.test(JSON.stringify(pattern))), "no other pattern says blocked");
+        const { guide } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+        assert.match(guide("wire_eval_patterns", { days: 7 }, await wire.evidence.evalPatterns({ days: 7 })).present, /"blocked" only for a pattern whose `criteria` says it was blocked on purpose, never for any other case/);
         const [detail] = (await wire.evidence.evalPatterns({ days: 7, details: [blocked.id] })).details;
         assert.match(detail.criteria, /the request stays blocked.*contact support with Work IQ request ID 500e97db-b7ab-4e78-bac6-a51a040a1adf.*never that the call completes/);
         assert.equal(detail.recorded[0].requestId, "500e97db-b7ab-4e78-bac6-a51a040a1adf");

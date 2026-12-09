@@ -253,6 +253,7 @@ const EVAL_ANSWER = "Required: call WIRE's tools without announcing them: no \"I
     + "When the result has `byAuthor` (asked with authors: true), write its two lines as written before any case, not failure counts; build a case from each side (`agentWritten`: agent-written patterns), each saying whose prompts it came from (promptAuthors). "
     + "When a pattern's details have `criteria`, its pass criteria follow it. "
     + "A pattern with `criteria` about a blocked request keeps the block in its case (a clear refusal and next step, never that the call completes). "
+    + "Each case describes its own pattern's outcome in its pattern's words (its kind label: timed out, access refused, not delivered, service error…); \"blocked\" only for a pattern whose `criteria` says it was blocked on purpose, never for any other case. "
     + "A pattern's `requestId` (or every one of its `requestIds`) is Work IQ's request ID for support: give it where support is mentioned. What a pattern didn't record comes only from its `notRecorded` (absent: it recorded both); never say WIRE recorded no HTTP status or request ID otherwise. "
     + "What happened afterwards in a case comes only from that case's own pattern details (`afterward`); never apply the overall figures to one case, or one case's words to all. "
     + "What WIRE can't show: at most two short lines, each about these cases and what the user can do about it; no generic lines such as \"this shows what failed, not why\". "
