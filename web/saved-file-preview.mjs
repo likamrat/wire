@@ -489,6 +489,8 @@ export const savedFilePreviewStyles = `
 .document-format-controls{margin-inline:auto;min-width:0}.document-format-controls:empty{display:none}
 .document-file-toolbar:has(.saved-pdf-toolbar) .document-file-controls{display:contents}
 .document-file-view{display:flex;flex-direction:column;flex:1;min-width:0;min-height:0;overflow:hidden}
+/* The prepared reader is a file stage too, so a short reading pane gets the compact PDF toolbar and keeps room for the page. */
+.prepared-file-reader .document-file-view{container:file-stage / size}
 .saved-file-inspection,.saved-reader-file{display:flex;flex:1;min-width:0;min-height:0}
 .document-reading-pane{height:70dvh;min-height:24rem;max-height:56rem}
 .prepared-file-reader{display:flex;min-width:0;border:1px solid var(--surface-divider);border-radius:var(--radius-small);overflow:hidden}
