@@ -255,7 +255,8 @@ What the read exposes:
   with an account-bound cache and short-lived tickets.
 - It rechecks the profile within 15 seconds while visible. Successful
   same-profile reads renew the image ticket without replacing the image; image
-  requests alone don't renew it.
+  requests alone don't renew it. Moving to another workspace linked to the same
+  account isn't a profile change: the photo stays and isn't downloaded again.
 
 If unrelated metadata changes during a profile read, WIRE makes one fresh
 read-only check of the selected profile. It accepts matching profile facts from

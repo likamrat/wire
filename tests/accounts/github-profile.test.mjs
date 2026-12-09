@@ -100,6 +100,19 @@ test("account changes, sign-out and unavailable auth invalidate previous images 
     await assert.rejects(readFile(cacheFile(context)), { code: "ENOENT" });
 });
 
+test("moving between Copilot app workspaces of the same account keeps the photo without another download", async t => {
+    const { context } = await privateFixture(t), calls = [];
+    const selected = selection => ({ ...auth(), selection, revision: createHash("sha256").update(JSON.stringify([selection, auth().account])).digest("hex") });
+    let status = selected("workspace");
+    const profile = createGitHubProfile(context, { ...app(() => status), fetch: fakeFetch(calls) });
+    t.after(() => profile.close());
+    const first = await profile.read();
+    status = selected("default");
+    assert.deepEqual((await profile.image(first.avatar.revision)).bytes, png);
+    assert.equal((await profile.read()).avatar.revision, first.avatar.revision);
+    assert.equal(calls.length, 1);
+});
+
 test("account swap during the image fetch cannot publish or persist previous-account data", async t => {
     const { context } = await privateFixture(t);
     let status = auth(), resume, entered;
