@@ -444,10 +444,10 @@ function kindsOf(groups, data, origin, full = 10, { hiding = false } = {}) {
     // The largest groups in full (`full` of them); every other group in brief, so no group (or its kind) is ever dropped. A group in
     // brief keeps everything an answer gives for it (its kind, recorded error whole, codes, what wasn't recorded and its link); one
     // result holds as many as fit, and findFailures pages the rest, so a busy period never leaves a group bare.
-    const brief = named.slice(full).map(({ tool, operation, kind, kindTitle, count, when, models, message, summary, codes, noMessage = "no message recorded", httpStatus, returnedStatuses, requestId, request, evidenceUrl: link }) => ({
+    const brief = named.slice(full).map(({ tool, operation, kind, kindTitle, count, when, models, message, summary, codes, noMessage = "no message recorded", httpStatus, returnedStatuses, requestId, requestIds, request, evidenceUrl: link }) => ({
         tool, ...(operation && { operation }), ...(kind && { kind }), ...(kindTitle && { kindTitle }), count, ...(when && { when }), ...(!request && models?.length && { models }),
         recorded: message ?? summary ?? (codes?.length ? `code ${codes.join(", ")}; ${noMessage}` : noMessage), ...(codes?.length && { codes }),
-        ...(httpStatus != null && { httpStatus }), ...(returnedStatuses?.length && { returnedStatuses }), ...(requestId && { requestId }), ...(request && { request }), ...(link && { evidenceUrl: link }) }));
+        ...(httpStatus != null && { httpStatus }), ...(returnedStatuses?.length && { returnedStatuses }), ...(requestId && { requestId }), ...(requestIds?.length > 1 && { requestIds }), ...(request && { request }), ...(link && { evidenceUrl: link }) }));
     return { groups: named.slice(0, full), ...(brief.length && { otherGroups: brief }), ...(Object.keys(meanings).length && { kinds: meanings }) };
 }
 
@@ -459,9 +459,10 @@ function groupFailures(calls, timeZone = "UTC") {
             ...(call.failure?.signal && { signal: call.failure.signal }), codes: call.failure?.codes ?? [], ...(call.failure?.summary && { summary: call.failure.summary }),
             message: call.failure?.message ?? null, ...(call.failure && !call.failure.message && { noMessage: missingText(call.failure.messageStatus) }), models: [],
             ...(call.failureTitle && { kindTitle: call.failureTitle }), count: 0, earliest: null, latest: null, callIds: [] };
-        // A status or Work IQ request ID any of the group's calls recorded; absent (never null) when none did.
+        // Every distinct status and Work IQ request ID the group's calls recorded; absent (never null) when none did.
         if (group.httpStatus == null && call.httpStatus != null) group.httpStatus = call.httpStatus;
-        if (!group.requestId && call.failure?.requestId) group.requestId = call.failure.requestId;
+        if (call.failure?.requestId && !(group.requestIds ??= []).includes(call.failure.requestId)) group.requestIds.push(call.failure.requestId);
+        if (group.requestIds?.length) group.requestId = group.requestIds[0];
         for (const status of call.failure?.returnedStatuses ?? []) if (!(group.returnedStatuses ??= []).includes(status)) group.returnedStatuses.push(status);
         if (call.toolCallId) group.callIds.push(call.toolCallId);
         group.count += 1;
@@ -473,7 +474,7 @@ function groupFailures(calls, timeZone = "UTC") {
     // The days each group's failures fall on, on WIRE's clock, as an answer can quote them.
     const day = iso => new Intl.DateTimeFormat("en-US", { timeZone, month: "short", day: "numeric" }).format(new Date(iso));
     return [...groups.values()].sort((a, b) => b.count - a.count)
-        .map(({ earliest, models, ...group }) => ({ ...group, ...(models.length && { models }), ...(group.latest && { when: day(earliest) === day(group.latest) ? day(group.latest) : `${day(earliest)}–${day(group.latest)}` }) }));
+        .map(({ earliest, models, requestIds, ...group }) => ({ ...group, ...(models.length && { models }), ...(requestIds?.length > 1 && { requestIds }), ...(group.latest && { when: day(earliest) === day(group.latest) ? day(group.latest) : `${day(earliest)}–${day(group.latest)}` }) }));
 }
 
 // Archived or deleted chats count only while their Settings switch is on in WIRE; say so, so an answer matches WIRE's own view.

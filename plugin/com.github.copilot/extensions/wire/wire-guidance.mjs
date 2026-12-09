@@ -252,7 +252,7 @@ const EVAL_ANSWER = "Required: call WIRE's tools without announcing them: no \"I
     + "When the result has `byAuthor` (asked with authors: true), write its two lines as written before any case, not failure counts; build a case from each side (`agentWritten`: agent-written patterns), each saying whose prompts it came from (promptAuthors). "
     + "When a pattern's details have `criteria`, its pass criteria follow it. "
     + "A pattern with `criteria` about a blocked request keeps the block in its case (a clear refusal and next step, never that the call completes). "
-    + "A pattern's `requestId` is Work IQ's request ID for support: give it where support is mentioned; never say WIRE recorded none. "
+    + "A pattern's `requestId` (or every one of its `requestIds`) is Work IQ's request ID for support: give it where support is mentioned; never say WIRE recorded none. "
     + "What happened afterwards in a case comes only from that case's own pattern details (`afterward`); never apply the overall figures to one case, or one case's words to all. "
     + "What WIRE can't show: at most two short lines, each about these cases and what the user can do about it; no generic lines such as \"this shows what failed, not why\". "
     + "Suggested eval cases only, grouped by failure class, each labelled Suggested; never quote or paraphrase a user's prompt. "
@@ -1041,9 +1041,19 @@ const KIND_STEPS = {
 };
 const stepFor = item => (/contact support/i.test(item.recorded ?? "") ? "Retry once; if it fails again, contact support with the card's link, as the message says."
     : KIND_STEPS[item.kind] ?? "Retry the request in Copilot; if it keeps failing, report it with the card's link.")
-    + (item.requestId && !String(item.recorded ?? "").includes(item.requestId) ? ` Work IQ request ID for support: ${item.requestId}.`
-        // A message that asks for a request ID WIRE didn't record: what to give support instead (the line already says none was recorded).
-        : !item.requestId && /request id/i.test(item.recorded ?? "") ? " For support, give the card's link and the call's time." : "");
+    + supportIds(item);
+// Every distinct Work IQ request ID the failure's calls recorded (one per call can differ), up to five, then how many more and where
+// to see them; one a message already quotes isn't repeated. A message that asks for an ID WIRE didn't record: what to give support instead.
+function supportIds(item) {
+    const text = String(item.recorded ?? "");
+    const ids = [...new Set([...(item.requestIds ?? []), ...(item.requestId ? [item.requestId] : [])])];
+    const unsaid = ids.filter(id => !text.includes(id));
+    if (!ids.length) return /request id/i.test(text) ? " For support, give the card's link and the call's time." : "";
+    if (!unsaid.length) return "";
+    const shown = unsaid.slice(0, 5), more = unsaid.length - shown.length;
+    return ids.length === 1 ? ` Work IQ request ID for support: ${shown[0]}.`
+        : ` Work IQ request IDs for support (one per call): ${shown.join(", ")}${more ? `, and ${more} more on the cards in WIRE` : ""}.`;
+}
 // WIRE's card sentence on how often this tool failed this way across the activity it kept ("Of the workiq-retrieve calls WIRE kept
 // since Oct 2, 2.5% (3 of 122) failed this way…"), for one failure's line; absent while cards are hidden (WIRE withholds it).
 const historyOf = (facts, ids) => (facts?.shown?.failures ?? []).find(item => ids?.length && ids.every(id => item.toolCallIds?.includes(id)))
@@ -1066,7 +1076,7 @@ function failureAnswer(result, reading, suggestions) {
     const callOf = entry => (result.calls ?? []).find(call => call?.failure && entry.toolCallIds?.includes(call.toolCallId))?.failure ?? null;
     // Every failure group in full, each with what was asked when WIRE gave it: the largest first, then the rest in order.
     const failures = (result.groups ?? []).map(group => ({ head: `${group.tool}${group.operation ? ` ${group.operation}` : ""}${group.when ? `, ${group.when}` : ""}${group.count > 1 ? ` (${group.count} calls)` : ""}`,
-        recorded: group.message ?? group.summary ?? group.recorded ?? null, codes: group.codes ?? [], httpStatus: group.httpStatus ?? null, returnedStatuses: group.returnedStatuses ?? [], kindTitle: group.kindTitle ?? null, meaning: noted(!group.message && group.noMessage, group.limit), kind: group.kind ?? null, requestId: group.requestId ?? null, link: group.evidenceUrl ?? null,
+        recorded: group.message ?? group.summary ?? group.recorded ?? null, codes: group.codes ?? [], httpStatus: group.httpStatus ?? null, returnedStatuses: group.returnedStatuses ?? [], kindTitle: group.kindTitle ?? null, meaning: noted(!group.message && group.noMessage, group.limit), kind: group.kind ?? null, requestId: group.requestId ?? null, requestIds: group.requestIds ?? null, link: group.evidenceUrl ?? null,
         count: group.count ?? 1, history: group.history ?? null,
         request: group.request ?? result.interactions?.find(entry => group.evidenceUrl && entry.evidenceUrl === group.evidenceUrl)?.request ?? (group.models?.length ? `model ${group.models.join(", ")}` : null) }))
         .concat((result.failureFacts?.failures ?? []).slice(0, 4).map((entry, index) => {
@@ -1077,7 +1087,7 @@ function failureAnswer(result, reading, suggestions) {
             const count = entry.toolCallIds?.length ?? own.length;
             return { head: `${entry.tool}${entry.operation ? ` ${entry.operation}` : ""}${times.length ? `, ${times.length > 1 ? `${times[0]} to ${times.at(-1)}` : times[0]}` : ""}${count > 1 ? ` (${count} calls)` : ""}`,
                 recorded: entry.message ?? call?.summary ?? recordedOf({ ...entry, httpStatus: entry.status ?? null, noMessage }).recorded, codes: entry.codes ?? [], httpStatus: entry.status ?? null, returnedStatuses: call?.returnedStatuses ?? [], meaning: noted(noMessage, entry.limit),
-                kind: entry.kind ?? null, requestId: entry.requestId ?? call?.requestId ?? null, link: result.evidenceUrl ?? null, request: index ? null : result.request ?? null,
+                kind: entry.kind ?? null, requestId: entry.requestId ?? call?.requestId ?? null, requestIds: [...new Set(own.map(item => item.failure?.requestId).filter(Boolean))], link: result.evidenceUrl ?? null, request: index ? null : result.request ?? null,
                 count, history: historyOf(result.failureFacts, entry.toolCallIds) };
         }));
     const rest = result.otherGroups ?? [];
@@ -1088,7 +1098,7 @@ function failureAnswer(result, reading, suggestions) {
     const all = paged?.groups ?? (result.groups?.length ?? 0) + rest.length;
     const brief = group => lineOf({ head: `${group.tool}${group.operation ? ` ${group.operation}` : ""}${group.when ? `, ${group.when}` : ""}${group.count > 1 ? ` (${group.count} calls)` : ""}`,
         recorded: group.recorded ?? group.message ?? group.summary ?? null, codes: group.codes ?? [], httpStatus: group.httpStatus ?? null, returnedStatuses: group.returnedStatuses ?? [], kindTitle: group.kindTitle ?? null,
-        kind: group.kind ?? null, requestId: group.requestId ?? null, link: group.evidenceUrl ?? null, count: group.count ?? 1,
+        kind: group.kind ?? null, requestId: group.requestId ?? null, requestIds: group.requestIds ?? null, link: group.evidenceUrl ?? null, count: group.count ?? 1,
         request: group.request ?? (group.models?.length ? `model ${group.models.join(", ")}` : null) });
     // One line per failure that holds everything about it (what happened, the error and what wasn't recorded, what was asked and by whom,
     // the model and chat, WIRE's count of failures like it, the step, the link), so an answer that copies the line keeps all of it.

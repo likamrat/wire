@@ -322,6 +322,12 @@ test("results whose ready text would be the whole answer send the agent parts to
     // A status or request ID any call recorded is never said to be missing.
     const withStatus = guide("wire_find_failures", { days: 7 }, { ...four, groups: [{ ...four.groups[1], httpStatus: 500, requestId: "7e9d64f3-8323-4e60-833b-d2f6cefe612e" }] });
     assert.doesNotMatch(withStatus.parts[0].line, /recorded\)/);
+    // Calls of one group can carry different Work IQ request IDs: every one is given, past five with how many more and where.
+    const ids = n => Array.from({ length: n }, (_, i) => `0000000${i}-0000-0000-0000-000000000000`);
+    const two = guide("wire_find_failures", { days: 7 }, { ...four, groups: [{ ...four.groups[1], count: 2, requestId: ids(2)[0], requestIds: ids(2) }] });
+    assert.match(two.parts[0].line, new RegExp(`Work IQ request IDs for support \\(one per call\\): ${ids(2).join(", ")}\\.`));
+    const seven = guide("wire_find_failures", { days: 7 }, { ...four, groups: [{ ...four.groups[1], count: 7, requestId: ids(7)[0], requestIds: ids(7) }] });
+    assert.match(seven.parts[0].line, new RegExp(`${ids(7).slice(0, 5).join(", ")}, and 2 more on the cards in WIRE\\.`));
     // A report's failures by model come ready, chart and lines, for a question about which model was behind them.
     const byModel = guide("wire_find_failures", { days: 30, details: true }, { ...four, totals: { calls: 99, succeeded: 80, failed: 19 }, byModel: [{ label: "GPT-6.1 Sol", count: 11 }, { label: "GPT-6.2 Astra", count: 8 }] });
     assert.equal(byModel.modelLines, "- GPT-6.1 Sol: 57.9% (11 of 19) of the failed calls\n- GPT-6.2 Astra: 42.1% (8 of 19) of the failed calls");
