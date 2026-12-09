@@ -49,6 +49,9 @@ export const NO_PROGRESS = "Send the user nothing until you have the whole answe
 const ANSWER_TURN = LOOKUP_FIRST + "Once you have the evidence, return the complete answer as a Markdown message with no tool calls in that response. "
     + "Keep the exact evidence links and any required chart in the message itself. End the response there. "
     + "In autopilot, the app will prompt you again to finish. On that next turn, call task_complete with the one-sentence finding and send no other message: no correction, repeat or addition to the answer.";
+const REPLY_TURN = ANSWER_TURN.slice(LOOKUP_FIRST.length).replace(/^Once you have the evidence, return/, "Now return");
+// A saved deck: where open_canvas is one of the agent's tools (the Copilot app), it opens the deck beside the chat, then replies.
+export const DECK_TURN = "If open_canvas is one of your tools, first open the saved deck: open_canvas with canvasId \"wire\", instanceId \"wire-deck\" and the result's `canvasInput`, with no text in that response. " + REPLY_TURN;
 // The turn ended with WIRE's answer only in the closing summary, which the chat doesn't show as a reply. Sent once as the agent
 // stops (agentStop), so the agent continues and posts it; nothing is refused.
 export const UNPOSTED = "The answer isn't in the chat yet: a closing summary isn't shown as a reply. Post the whole answer now as your reply message, as written, with its links and any chart block, and no tool call in that response. Then finish with one sentence, the main finding.";
@@ -247,8 +250,12 @@ export function createCompletionGuard() {
                     // A lookup, verdict, single diagnosis or share chart can disappear into a tool-call turn.
                     // A saved deck's answer is short and easy to leave in a completion summary: it gets its own response turn too.
                     pending = sent?.listMark || sent?.verdict || sent?.parts?.length === 1 || sent?.shareBlock || toolName === "wire_save_findings_deck" ? ANSWER_TURN : POST_FIRST;
+                    // A saved deck opens beside the chat first, where the app has canvases.
+                    if (toolName === "wire_save_findings_deck" && sent?.canvasInput) pending = DECK_TURN;
                 }
             }
+            // The deck is open: what's left is the reply.
+            if (toolName === "open_canvas" && pending === DECK_TURN) pending = REPLY_TURN;
             // Copilot handed the question to the WIRE agent, whose own message is the answer the user sees: Copilot doesn't repeat it.
             if (toolName === "task" && isWireAgent({ name: toolArgs?.agent_type })) return { additionalContext: handedText ? HANDED_BACK + HANDED_TURN : `${HANDED_CHART}\n\n${String(toolResult?.textResultForLlm ?? "").trim()}\n\n${HANDED_TURN}` };
             if (toolName === "task_complete") return undefined;

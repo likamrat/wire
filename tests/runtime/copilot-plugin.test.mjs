@@ -2499,6 +2499,29 @@ test("a findings deck is one HTML file of WIRE's own counts, with no prompt text
         guard.userMessage({ content: "Make me a dark presentation of my Work IQ findings for my team." });
         guard.toolResult(JSON.stringify(sent.guided), "wire_save_findings_deck");
         assert.match(guard.postToolUse({ toolName: "wire_save_findings_deck", toolArgs: {}, toolResult: sent })?.additionalContext ?? "", /Markdown message with no tool calls/, "the answer gets its own response");
+        // In the Copilot app (open_canvas is one of the agent's tools), the saved deck opens beside the chat first, in WIRE's canvas.
+        const { resultData } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+        const { DECK_NAME } = await import("../../plugin/com.github.copilot/extensions/wire/panel.mjs");
+        assert.deepEqual(resultData(sent.textResultForLlm).canvasInput, { deck: path.basename(result.file) });
+        assert.match(path.basename(result.file), DECK_NAME);
+        const manifest = JSON.parse(readFileSync(new URL("../../plugin/com.github.copilot/extensions/wire/extension.json", import.meta.url), "utf8"));
+        assert.match(path.basename(result.file), new RegExp(manifest.canvases[0].inputSchema.properties.deck.pattern), "the canvas accepts the saved deck's name");
+        assert.match(result.answer, /^Required when open_canvas is one of your tools: first call open_canvas with canvasId "wire", instanceId "wire-deck" and input `canvasInput`.*Without open_canvas, skip this step\./);
+        assert.match(guard.postToolUse({ toolName: "wire_save_findings_deck", toolArgs: {}, toolResult: sent }).additionalContext, /^If open_canvas is one of your tools, first open the saved deck/);
+        assert.doesNotMatch(guard.postToolUse({ toolName: "open_canvas", toolArgs: { canvasId: "wire", input: result.canvasInput }, toolResult: { textResultForLlm: "{}" } }).additionalContext, /open_canvas/, "once open, only the reply is left");
+        const shown = createPanelServer({ status: async () => ({ stage: "ready" }), wireUrl: async () => null, readDeck: async name => name === path.basename(result.file) ? readFileSync(result.file, "utf8") : null });
+        try {
+            const deckUrl = await shown.deckUrl(path.basename(result.file));
+            const page = await fetch(deckUrl);
+            assert.equal(page.status, 200);
+            assert.match(page.headers.get("content-security-policy"), /default-src 'none'/);
+            assert.equal(await page.text(), html, "the canvas shows the saved deck itself");
+            const other = new URL(deckUrl); other.searchParams.set("t", "x");
+            assert.equal((await fetch(other)).status, 404, "only with this session's token");
+            assert.equal(await shown.deckUrl("..\\secret.html"), null, "a name, never a path");
+        } finally {
+            await shown.close();
+        }
         const closing = guard.preToolUse({ toolName: "task_complete", toolArgs: { summary: "Saved the deck." } })?.modifiedArgs?.summary ?? "";
         assert.ok(closing.includes(result.file), "a turn that never posted the reply still gives the user the path");
         for (const filler of ["Recorded by WIRE", "No prompt text", "isn't necessarily a correct answer", "Typical call: the median"]) assert.ok(!html.includes(filler), `no filler: ${filler}`);

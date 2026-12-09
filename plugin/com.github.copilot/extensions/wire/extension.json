@@ -5,7 +5,7 @@
         {
             "id": "wire",
             "displayName": "WIRE",
-            "description": "Work IQ Request Explorer: your recorded Work IQ activity, results and reports. Opens your existing WIRE. Pass view (a wireView from a WIRE tool result) to open that exact page.",
+            "description": "Work IQ Request Explorer: your recorded Work IQ activity, results and reports. Opens your existing WIRE. Pass view (a wireView from a WIRE tool result) to open that exact page, or deck (a saved findings deck's canvasInput) to show that deck.",
             "icon": "icon.png",
             "inputSchema": {
                 "type": "object",
@@ -16,6 +16,12 @@
                         "maxLength": 4000,
                         "pattern": "^/(analyze|trends|compare|reports|request|collection-status)(\\?.*)?$",
                         "description": "A wireView path from a WIRE tool result, for example /request?record=interaction-bookmark-…"
+                    },
+                    "deck": {
+                        "type": "string",
+                        "maxLength": 120,
+                        "pattern": "^wire-findings-[0-9]{4}-[0-9]{2}-[0-9]{2}-to-[0-9]{4}-[0-9]{2}-[0-9]{2}(-dark)?-[0-9]{8}-[0-9]{6}\\.html$",
+                        "description": "A findings deck's file name, from wire_save_findings_deck's canvasInput, to show the saved deck."
                     }
                 }
             }

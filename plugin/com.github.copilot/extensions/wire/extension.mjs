@@ -15,7 +15,9 @@ import { readReference } from "./wire-reference.mjs";
 import { setupWindows, setupWsl } from "./wire-setup.mjs";
 import { pluginSource } from "./wire-plugin-source.mjs";
 // The findings deck skill keeps its renderer beside its SKILL.md.
-import { saveFindingsDeck } from "../../../skills/wire-findings-deck/deck/save.mjs";
+import { saveFindingsDeck, deckDirectory } from "../../../skills/wire-findings-deck/deck/save.mjs";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 
 const [declaration] = manifest.canvases;
 const fetchImpl = createWireFetch();
@@ -73,6 +75,8 @@ const panels = createPanelServer({
     ask: request => handoff.ask(request),
     install,
     onView: (path, record, extras) => currentView.update(path, record, extras),
+    // Only a deck saved in the user's WIRE decks folder, read by its own file name.
+    readDeck: name => readFile(path.join(deckDirectory(), name), "utf8").catch(() => null),
 });
 
 // Tool results are JSON for the model (toolResult in wire-guidance.mjs).
@@ -126,6 +130,9 @@ session = await joinSession({
             ...declaration,
             // Idempotent: a reopen or provider reconnect resolves the same WIRE again.
             open: async ctx => {
+                // A saved findings deck, shown as it was saved.
+                const deck = typeof ctx.input?.deck === "string" ? await panels.deckUrl(ctx.input.deck) : null;
+                if (deck) return { title: "WIRE findings deck", url: deck };
                 const view = safeView(ctx.input?.view);
                 const ready = Boolean(await findWire());
                 if (!ready) void launcher.ensure();

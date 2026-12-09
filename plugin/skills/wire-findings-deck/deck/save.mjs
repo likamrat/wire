@@ -33,7 +33,12 @@ export async function saveFindingsDeck(evidence, { period, days, from, to, theme
         saved: true, file, slides: deck.slides, slideTitles: deck.titles,
         period: { ...findings.period, label }, theme,
         ...(findings.visibleOnly && { hidden: "Some activity is hidden in WIRE, so the deck covers visible activity only." }),
+        // The saved deck shown in WIRE's canvas, where the Copilot app has canvases.
+        canvasInput: { deck: path.basename(file) },
         answerBlock, mustContain: [file, "Nothing was saved in WIRE"],
-        answer: "Required: your reply starts with `answerBlock`'s first line and is `answerBlock` as written, adding the `hidden` line when present. It already says what was saved, for which period and theme, so add no sentence of your own before or after it (no \"I saved…\", no restated period or time zone) and no figures, caveats or tips.",
+        answer: OPEN_DECK + " Then your reply starts with `answerBlock`'s first line and is `answerBlock` as written, adding the `hidden` line when present. It already says what was saved, for which period and theme, so add no sentence of your own before or after it (no \"I saved…\", no \"I opened…\", no restated period or time zone) and no figures, caveats or tips.",
     };
 }
+// Where the agent can open canvases (open_canvas is one of its tools, as in the Copilot app), the deck opens beside the chat; elsewhere
+// (the Copilot CLI) the saved path is the answer.
+export const OPEN_DECK = "Required when open_canvas is one of your tools: first call open_canvas with canvasId \"wire\", instanceId \"wire-deck\" and input `canvasInput` as given, with no text in that response, so the deck opens beside the chat. Without open_canvas, skip this step.";

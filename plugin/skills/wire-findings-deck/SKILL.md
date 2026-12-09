@@ -44,12 +44,13 @@ The deck has no prompt text, chat names, models or request IDs, so it can be sha
 ## Steps
 
 1. Call `wire_save_findings_deck` once per theme asked for. Copilot asks the user to allow writing the file; that's their consent, so don't ask again with `ask_user`. Don't ask about design or slides.
-2. Post the result's `answerBlock` as written, as the start of your reply: it already says the deck was saved, for which period and theme, the full path, what the slides say and that nothing was saved in WIRE. Add its `hidden` line when present, and nothing else: no line of your own before it ("I saved…", the period again), and no figures, caveats, tips or chart. The save is confirmed once.
-3. When `saved` is false, post its `answerBlock` as written: the reason and the periods to try instead.
+2. When `open_canvas` is one of your tools (the Copilot app), open the saved deck beside the chat before you reply: `open_canvas` with canvasId `wire`, instanceId `wire-deck` and the result's `canvasInput`, with no text in that response. Without `open_canvas` (the Copilot CLI), skip this: the saved path is the answer.
+3. Post the result's `answerBlock` as written, as the start of your reply: it already says the deck was saved, for which period and theme, the full path, what the slides say and that nothing was saved in WIRE. Add its `hidden` line when present, and nothing else: no line of your own before it ("I saved…", "I opened…", the period again), and no figures, caveats, tips or chart. The save is confirmed once.
+4. When `saved` is false, post its `answerBlock` as written: the reason and the periods to try instead.
 
 The slides are fixed: they hold WIRE's findings, not recommendations, and always cover every tool and service.
 
 - **One service, tool or operation** ("Teams only", "just workiq-ask"): don't save a deck. Answer that part in the same reply instead: call `wire_query` for the same period with the matching filter (`workloads`, `tools` or `endpoints`) and load `wire-analyze` and `wire-visualize` with this skill, then give WIRE's figures and chart for it. After them, say in one line that the deck can't be filtered and always covers every service, and that you can save the full deck if they want it.
 - **Recommendations, insights or other figures:** save the deck, and say in one line before the answer that its slides hold WIRE's findings, not recommendations.
 
-Open the file or the WIRE panel only when the user asks.
+Open the file only when the user asks; the WIRE panel only for a deck just saved (step 2) or when the user asks.

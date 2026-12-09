@@ -3,6 +3,8 @@ import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 const mark = readFileSync(new URL("./update-mark.svg", import.meta.url), "utf8");
+// A findings deck's own file name, as wire_save_findings_deck writes it: never a path.
+export const DECK_NAME = /^wire-findings-\d{4}-\d{2}-\d{2}-to-\d{4}-\d{2}-\d{2}(-dark)?-\d{8}-\d{6}\.html$/;
 
 // Mirrors WIRE's update screen: the mark fills one stage at a time while a light travels around it.
 const page = `<!doctype html>
@@ -164,7 +166,7 @@ async function readJson(req, limit = 65536) {
  * - ask(request): hands a card's problems to the WIRE agent; onView(path, record, { cards, listed, focused }): the page WIRE shows now.
  * - notice: { notice, fix } shown above WIRE, or null.
  */
-export function createPanelServer({ status, wireUrl, ask = null, onView = () => {}, install = null, notice = null }) {
+export function createPanelServer({ status, wireUrl, ask = null, onView = () => {}, install = null, notice = null, readDeck = null }) {
     let started;
     const token = randomBytes(24).toString("hex");
     function start() {
@@ -205,6 +207,17 @@ export function createPanelServer({ status, wireUrl, ask = null, onView = () => 
                         res.statusCode = 202;
                         return res.end();
                     }
+                    if (req.method === "GET" && url.pathname === "/deck" && readDeck) {
+                        // A saved findings deck, by its file name only, for this session's canvas (the per-server token in its address).
+                        const name = url.searchParams.get("name") ?? "";
+                        if (url.searchParams.get("t") !== token || !DECK_NAME.test(name)) { res.statusCode = 404; return res.end(); }
+                        const html = await readDeck(name);
+                        if (typeof html !== "string") { res.statusCode = 404; return res.end(); }
+                        // The deck is self-contained: its own styles, fonts and slide controls, and nothing it can load or send.
+                        res.setHeader("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src data:; img-src data:; base-uri 'none'; form-action 'none'");
+                        res.setHeader("Content-Type", "text/html; charset=utf-8");
+                        return res.end(html);
+                    }
                     if (req.method === "GET" && url.pathname === "/") {
                         res.setHeader("Content-Type", "text/html; charset=utf-8");
                         return res.end(page);
@@ -224,6 +237,8 @@ export function createPanelServer({ status, wireUrl, ask = null, onView = () => 
     return {
         // The panel URL: WIRE framed when it's answering, else the start screen, which hands over by itself.
         async panelUrl(view, { ready }) { const { url } = await start(); return `${url}${ready ? "/panel" : "/"}${query(view)}`; },
+        // A saved findings deck shown in the canvas, or null for a name that isn't a deck's.
+        async deckUrl(name) { if (!DECK_NAME.test(name ?? "")) return null; const { url } = await start(); return `${url}/deck?name=${encodeURIComponent(name)}&t=${token}`; },
         async close() {
             if (!started) return;
             const { server } = await started;
