@@ -1158,7 +1158,7 @@ test("the completion check never refuses: a one-line or chartless reply's summar
     const turn = { sessionId: "s-root", prompt: "Where have I seen \"took too long\"?", timestamp: 1, cwd: "C:\\chat" };
     let { chat, emit } = await replay([{ type: "session.start", id: "e1", data: {} }, picked]);
     assert.deepEqual(chat.userPrompt(turn), { additionalContext: ANSWER_IN_REPLY }, "the WIRE agent picked before the question");
-    assert.match(ANSWER_IN_REPLY, /^About answers from WIRE's tools in this chat: send no message before the answer \(no working note, plan or how you read a date .*resolve dates silently/, "dates are resolved silently, with no working note before the answer");
+    assert.match(ANSWER_IN_REPLY, /^About answers from WIRE's tools in this chat: send no message before the answer \(no working note, plan, step of paging or reading such as "Need page 2" or "Reading more", or how you read a date .*resolve dates silently/, "dates are resolved silently and parts fetched silently, with no working note before the answer");
     emit({ type: "subagent.deselected", id: "e9", data: {} });
     assert.equal(chat.userPrompt(turn), undefined, "back to the default agent in a chat that never used WIRE");
     ({ chat, emit } = await replay([{ type: "session.start", id: "e1", data: {} }]));
@@ -1498,6 +1498,7 @@ test("WIRE agent results stay well under the app's 20 KB read limit, with every 
             if (!value.pages?.next) return { all, pages: value.pages }; } };
         const { all: every, pages } = await partsOf({ days: 30, limit: 1 });
         assert.ok(pages?.of > 1 && every.length === pages.groups, "this month needs more than one part, and the parts hold every group once");
+        assert.match(guide("wire_find_failures", { days: 30, limit: 1 }, await evidence.findFailures({ days: 30, limit: 1 })).answer, /with no message first \(never "Need page 2", "Reading more"/, "later parts are fetched silently");
         assert.equal(every.reduce((sum, group) => sum + group.count, 0), 40, "a limited result still lists every failure group");
         assert.ok(every.every(group => group.kind && limited.kinds[group.kind]), "and each group's kind, with what it means");
         assert.ok(every.every(group => (group.recorded ?? group.message ?? group.summary ?? group.noMessage) && group.evidenceUrl && group.request), "and its recorded error, what was asked and its link");
