@@ -851,11 +851,12 @@ about five seconds, then shows **WIRE v… is ready**.
 
 ### Themes
 
-In **Themes**, choose Light or Dark and one of five palettes for this browser.
-**Compare Light and Dark** previews both modes, and **Reset palette** restores
-Petrol & coral. Themes don't change saved reports.
+In **Themes**, choose Light or Dark and one of eight palettes for this browser,
+including GitHub Primer, Copilot violet and Architecture ink. **Compare Light
+and Dark** previews both modes, and **Reset palette** restores Petrol & coral.
+Themes don't change saved reports.
 
-<img src="images/settings-display.png" alt="Themes with five compact palette previews. Midnight is active in Light mode." width="744">
+<img src="images/settings-display.png" alt="Themes with eight compact palette previews, from Petrol & coral to GitHub Primer, Copilot violet and Architecture ink. Midnight is active in Light mode." width="744">
 
 ### WIRE defaults
 
