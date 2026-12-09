@@ -25,7 +25,7 @@
         {
             "name": "wire_status",
             "title": "Check WIRE",
-            "description": "Load the wire-collection skill first. Check whether the user's WIRE (Work IQ Request Explorer) is running and get its address, and whether this WIRE plugin is a local copy that Copilot's Update can't reach. Read-only.",
+            "description": "First load the wire-collection skill, without a message about it. Check whether the user's WIRE (Work IQ Request Explorer) is running and get its address, and whether this WIRE plugin is a local copy that Copilot's Update can't reach. Read-only.",
             "parameters": {
                 "type": "object",
                 "additionalProperties": false,
@@ -47,7 +47,7 @@
         {
             "name": "wire_query",
             "title": "Query WIRE activity",
-            "description": "Load the wire-analyze skill first. Analyze recorded Work IQ activity with any combination of WIRE's filters, grouped by tool, operation (endpoint), Microsoft 365 service (workload) or service category, with an optional time series. Returns WIRE's own totals, groups, notes and the matching WIRE Analyze view. Defaults to the last 7 days. Read-only.",
+            "description": "First load the wire-analyze skill, without a message about it. Analyze recorded Work IQ activity with any combination of WIRE's filters, grouped by tool, operation (endpoint), Microsoft 365 service (workload) or service category, with an optional time series. Returns WIRE's own totals, groups, notes and the matching WIRE Analyze view. Defaults to the last 7 days. Read-only.",
             "parameters": {
                 "type": "object",
                 "additionalProperties": false,
@@ -257,7 +257,7 @@
         {
             "name": "wire_find_failures",
             "title": "Find failed Work IQ calls",
-            "description": "Load the wire-diagnostic skill first. List failed Work IQ tool calls recorded by WIRE for a period, with WIRE's own totals, failures grouped by tool, operation and recorded reason, and each call's HTTP status, error code, recorded error message and evidence link. Each failure group and listed request has `request`: a short excerpt of the prompt, who wrote it, the model, the chat and when; never the full prompt text. Defaults to the last 7 days. Read-only.",
+            "description": "First load the wire-diagnostic skill, without a message about it. List failed Work IQ tool calls recorded by WIRE for a period, with WIRE's own totals, failures grouped by tool, operation and recorded reason, and each call's HTTP status, error code, recorded error message and evidence link. Each failure group and listed request has `request`: a short excerpt of the prompt, who wrote it, the model, the chat and when; never the full prompt text. Defaults to the last 7 days. Read-only.",
             "parameters": {
                 "type": "object",
                 "additionalProperties": false,
@@ -311,7 +311,7 @@
         {
             "name": "wire_get_interaction",
             "title": "Read a WIRE interaction",
-            "description": "Load the wire-interaction (one card) or wire-diagnostic (a failure) skill first. Read every Work IQ tool call in one recorded interaction with its outcome, operation, HTTP status, recorded error and evidence link. Pass interactionId, or record (the interaction-bookmark-… reference in a WIRE /request?record= address). Its `request` gives a short excerpt of the prompt, who wrote it, the model, the chat and when; the full prompt text only through wire_get_prompt_text. Read-only.",
+            "description": "First load the wire-interaction (one card) or wire-diagnostic (a failure) skill, without a message about it. Read every Work IQ tool call in one recorded interaction with its outcome, operation, HTTP status, recorded error and evidence link. Pass interactionId, or record (the interaction-bookmark-… reference in a WIRE /request?record= address). Its `request` gives a short excerpt of the prompt, who wrote it, the model, the chat and when; the full prompt text only through wire_get_prompt_text. Read-only.",
             "parameters": {
                 "type": "object",
                 "additionalProperties": false,
@@ -333,7 +333,7 @@
         {
             "name": "wire_compare_call",
             "title": "Compare a Work IQ call",
-            "description": "Load the wire-diagnostic skill first. Compare one recorded Work IQ tool call with others: how often the same tool and operation succeeded or failed, recent examples of each, and other calls that failed for the same recorded reason. Covers all recorded activity unless a period is given. Read-only.",
+            "description": "First load the wire-diagnostic skill, without a message about it. Compare one recorded Work IQ tool call with others: how often the same tool and operation succeeded or failed, recent examples of each, and other calls that failed for the same recorded reason. Covers all recorded activity unless a period is given. Read-only.",
             "parameters": {
                 "type": "object",
                 "additionalProperties": false,
@@ -370,7 +370,7 @@
         {
             "name": "wire_trends",
             "title": "Read WIRE Trends",
-            "description": "Load the wire-trends skill first. Read WIRE Trends for a period: per measure, the overall values and a daily series. Measures: rhythm, problems (errors and failures), tools, services, timing, authors, prompt-size, models, usage. Returns the matching WIRE Trends views. Defaults to the last 30 days and the rhythm and problems measures; name other measures to get them. usage adds the period's token totals (input and output) and its largest interactions; prompt-size adds the largest prompts and sizes with and without a failed call. With splitBy, returns several series side by side instead of one combined trend. Read-only.",
+            "description": "First load the wire-trends skill, without a message about it. Read WIRE Trends for a period: per measure, the overall values and a daily series. Measures: rhythm, problems (errors and failures), tools, services, timing, authors, prompt-size, models, usage. Returns the matching WIRE Trends views. Defaults to the last 30 days and the rhythm and problems measures; name other measures to get them. usage adds the period's token totals (input and output) and its largest interactions; prompt-size adds the largest prompts and sizes with and without a failed call. With splitBy, returns several series side by side instead of one combined trend. Read-only.",
             "parameters": {
                 "type": "object",
                 "additionalProperties": false,
@@ -488,7 +488,7 @@
         {
             "name": "wire_compare_periods",
             "title": "Compare two periods in WIRE",
-            "description": "Load the wire-compare skill first. Compare two date ranges over the same WIRE filters with WIRE's period comparison: outcomes, success and failure rates with the change in percentage points, timing, top groups per period and result changes. Returns the matching WIRE Compare view. Read-only.",
+            "description": "First load the wire-compare skill, without a message about it. Compare two date ranges over the same WIRE filters with WIRE's period comparison: outcomes, success and failure rates with the change in percentage points, timing, top groups per period and result changes. Returns the matching WIRE Compare view. Read-only.",
             "parameters": {
                 "type": "object",
                 "additionalProperties": false,
@@ -701,7 +701,7 @@
         {
             "name": "wire_compare",
             "title": "Compare any two scopes in WIRE",
-            "description": "Load the wire-compare skill first. Compare any two scopes of recorded Work IQ activity side by side: each side has its own period and its own WIRE filters (tools, services, operations, outcomes, sources, surfaces, chat states, prompt authors). WIRE counts each side; the result gives each side's calls, success rate, failures, interactions, median and p95 duration and top groups, and the difference (rates in percentage points). Use for tool vs tool, service vs service, Human vs Agent prompts, app vs CLI, or the same scope in two periods with different filters. For two periods over the same filters, wire_compare_periods uses WIRE's own Compare page. Read-only.",
+            "description": "First load the wire-compare skill, without a message about it. Compare any two scopes of recorded Work IQ activity side by side: each side has its own period and its own WIRE filters (tools, services, operations, outcomes, sources, surfaces, chat states, prompt authors). WIRE counts each side; the result gives each side's calls, success rate, failures, interactions, median and p95 duration and top groups, and the difference (rates in percentage points). Use for tool vs tool, service vs service, Human vs Agent prompts, app vs CLI, or the same scope in two periods with different filters. For two periods over the same filters, wire_compare_periods uses WIRE's own Compare page. Read-only.",
             "parameters": {
                 "type": "object",
                 "additionalProperties": false,
@@ -1081,7 +1081,7 @@
         {
             "name": "wire_collection_status",
             "title": "Check WIRE collection",
-            "description": "Load the wire-collection skill first. Check whether WIRE is collecting: state, last check, last new activity, the window checked and any recorded collection failure. Use when results look empty, stale or incomplete. Read-only.",
+            "description": "First load the wire-collection skill, without a message about it. Check whether WIRE is collecting: state, last check, last new activity, the window checked and any recorded collection failure. Use when results look empty, stale or incomplete. Read-only.",
             "parameters": {
                 "type": "object",
                 "additionalProperties": false,
@@ -1092,7 +1092,7 @@
         {
             "name": "wire_search",
             "title": "Search WIRE",
-            "description": "Load the wire-search skill first. Use for \"where have I seen ...\" or \"find ...\" questions about a quoted phrase, error message or name, even without WIRE or Work IQ named, before searching chat or session history. Search the user's recorded activity in WIRE for literal text, exactly like WIRE's Search box: case-insensitive, on this computer, no AI. Returns matching interactions, replies, tools, services, reports and settings with a short excerpt of the matching text and a WIRE link. Excerpts can contain the user's own words, so the user approves each use unless they chose to allow it.",
+            "description": "First load the wire-search skill, without a message about it. Use for \"where have I seen ...\" or \"find ...\" questions about a quoted phrase, error message or name, even without WIRE or Work IQ named, before searching chat or session history. Search the user's recorded activity in WIRE for literal text, exactly like WIRE's Search box: case-insensitive, on this computer, no AI. Returns matching interactions, replies, tools, services, reports and settings with a short excerpt of the matching text and a WIRE link. Excerpts can contain the user's own words, so the user approves each use unless they chose to allow it.",
             "parameters": {
                 "type": "object",
                 "additionalProperties": false,
@@ -1138,7 +1138,7 @@
         {
             "name": "wire_report_drafts",
             "title": "List WIRE report drafts",
-            "description": "Load the wire-reports skill first. List the user's named report drafts in WIRE (saved selections of interactions for a report) with how many interactions each holds. Read-only.",
+            "description": "First load the wire-reports skill, without a message about it. List the user's named report drafts in WIRE (saved selections of interactions for a report) with how many interactions each holds. Read-only.",
             "parameters": {
                 "type": "object",
                 "additionalProperties": false,
@@ -1149,7 +1149,7 @@
         {
             "name": "wire_edit_report_draft",
             "title": "Change a WIRE report draft",
-            "description": "Load the wire-reports skill first. Add interactions to a named report draft in WIRE (or remove them with remove: true), creating the draft when given a new name. A draft stores references only; it copies no text and saves no report. Preparing the report, choosing its format and saving happen in WIRE's Reports page, and only the user can Save. The user approves this change.",
+            "description": "First load the wire-reports skill, without a message about it. Add interactions to a named report draft in WIRE (or remove them with remove: true), creating the draft when given a new name. A draft stores references only; it copies no text and saves no report. Preparing the report, choosing its format and saving happen in WIRE's Reports page, and only the user can Save. The user approves this change.",
             "parameters": {
                 "type": "object",
                 "additionalProperties": false,
@@ -1189,7 +1189,7 @@
         {
             "name": "wire_eval_patterns",
             "title": "Find Work IQ eval patterns",
-            "description": "Load the wire-evals skill first. Group the Work IQ tool calls WIRE recorded as failed, with no result, incomplete or with an empty read result into patterns for Work IQ eval cases. Returns a compact summary: counts by kind of problem (for example timeouts) with each tool's share of its own calls, what happened afterwards (the user wrote again, the same call was tried again and completed), and the top patterns with ids, shares, dates and the recorded error word for word. Pass details with pattern ids for everything about those patterns, or kind or tool to list more. Never includes prompt text. Defaults to the last 30 days. Read-only.",
+            "description": "First load the wire-evals skill, without a message about it. Group the Work IQ tool calls WIRE recorded as failed, with no result, incomplete or with an empty read result into patterns for Work IQ eval cases. Returns a compact summary: counts by kind of problem (for example timeouts) with each tool's share of its own calls, what happened afterwards (the user wrote again, the same call was tried again and completed), and the top patterns with ids, shares, dates and the recorded error word for word. Pass details with pattern ids for everything about those patterns, or kind or tool to list more. Never includes prompt text. Defaults to the last 30 days. Read-only.",
             "parameters": {
                 "type": "object",
                 "additionalProperties": false,
@@ -1247,7 +1247,7 @@
         {
             "name": "wire_save_eval_cases",
             "title": "Save suggested Work IQ eval cases",
-            "description": "Load the wire-evals skill first. Only after the user said yes to saving, or when their request already asked to save: save suggested Work IQ eval cases (a wire.eval-cases version 1 document, every case with all the fields below) to a Markdown file in the user's Documents\\WIRE eval cases folder, with the same JSON at the end. WIRE fills in each case's counts, dates, recorded errors and links from its evidence.patternIds. Lists every field to fix if anything is wrong, and refuses a case that repeats words from the user's own prompts or rests on a hidden interaction. Saves nothing in WIRE.",
+            "description": "First load the wire-evals skill, without a message about it. Only after the user said yes to saving, or when their request already asked to save: save suggested Work IQ eval cases (a wire.eval-cases version 1 document, every case with all the fields below) to a Markdown file in the user's Documents\\WIRE eval cases folder, with the same JSON at the end. WIRE fills in each case's counts, dates, recorded errors and links from its evidence.patternIds. Lists every field to fix if anything is wrong, and refuses a case that repeats words from the user's own prompts or rests on a hidden interaction. Saves nothing in WIRE.",
             "parameters": {
                 "type": "object",
                 "additionalProperties": false,
@@ -1482,7 +1482,7 @@
         {
             "name": "wire_save_findings_deck",
             "title": "Save a WIRE findings deck",
-            "description": "Load the wire-findings-deck skill first. Save an HTML slide deck of the user's recorded Work IQ findings for any period (default the last 30 days) to the user's Documents\\\\WIRE decks folder, in a light or dark theme: how calls went against the same number of days before, which services held up, every kind of failure with its recorded error, the days failures clustered on and the weakest services with the problems behind them. WIRE counts every figure from its own evidence and the layout is fixed, so the same period and theme always give the same slides. The deck has no prompt text, chat names or models. Saves nothing in WIRE.",
+            "description": "First load the wire-findings-deck skill, without a message about it. Save an HTML slide deck of the user's recorded Work IQ findings for any period (default the last 30 days) to the user's Documents\\\\WIRE decks folder, in a light or dark theme: how calls went against the same number of days before, which services held up, every kind of failure with its recorded error, the days failures clustered on and the weakest services with the problems behind them. WIRE counts every figure from its own evidence and the layout is fixed, so the same period and theme always give the same slides. The deck has no prompt text, chat names or models. Saves nothing in WIRE.",
             "parameters": {
                 "type": "object",
                 "additionalProperties": false,
