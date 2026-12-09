@@ -1,6 +1,6 @@
 ---
 name: wire-findings-deck
-description: WIRE findings deck. Load when the user asks for a deck, slides, a presentation or a shiproom-style summary of their Work IQ findings or WIRE activity, for any period and in a light or dark theme, saved as an HTML file they can present or share. Not for a WIRE report draft (wire-reports) or an answer in the chat (wire-analyze).
+description: WIRE findings deck. Load when the user asks for a deck, slides or a presentation of their Work IQ findings or WIRE activity, for any period and in a light or dark theme, saved as an HTML file they can present or share. Not for a WIRE report draft (wire-reports) or an answer in the chat (wire-analyze).
 ---
 
 # WIRE findings deck
