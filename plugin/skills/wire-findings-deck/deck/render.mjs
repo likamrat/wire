@@ -50,7 +50,8 @@ const opLabel = item => item.operation ? `${item.tool} ${item.operation}` : item
 export function reasonOf(group) {
     if (group.codes?.length) return `code ${group.codes.join(", ")}`.replace(/ /g, "\u00a0");
     if (group.httpStatus) return `HTTP\u00a0${group.httpStatus}`;
-    if (group.recordedAs && !/message only/i.test(group.recordedAs)) return group.recordedAs.replace(/^signal /, "");
+    const recordedAs = group.recordedAs?.replace(/^signal /, "");
+    if (recordedAs && !/message only/i.test(recordedAs) && !NOTE.test(recordedAs)) return recordedAs;
     const text = cleanRecorded(group.recorded);
     if (!text || NOTE.test(text)) return null;
     const mcp = /MCP error (\d+)/.exec(text);
@@ -73,8 +74,11 @@ export function shortMessage(text) {
     if (!kept.trim()) { const head = text.slice(0, MESSAGE_ROOM), quote = head.search(/\s['"`(\[{]/); kept = quote > 20 ? head.slice(0, quote) : head.replace(/\s+\S*$/, ""); }
     return `${kept.trim().replace(/[;:,]$/, "")} (full message in WIRE)`;
 }
-const NOTE = /^(the error text wasn['’]t saved|no message recorded|no error text( or code)? recorded)\.?$/i;
-export const noteOf = group => /wasn['’]t saved/i.test(cleanRecorded(group.recorded)) ? "Error text wasn’t saved" : "No error text or code recorded";
+const NOTE = /^(the error text (wasn['’]t saved|was excluded for privacy)|no message recorded|no error text( or code)? recorded)\.?$/i;
+export const noteOf = group => {
+    const text = `${cleanRecorded(group.recorded)} ${group.recordedAs ?? ""}`;
+    return /wasn['’]t saved/i.test(text) ? "Error text wasn’t saved" : /excluded for privacy/i.test(text) ? "Error text excluded for privacy" : "No error text or code recorded";
+};
 // Failure groups by the error WIRE recorded, largest first, each with every tool or operation that got it.
 export function errorsOf(groups) {
     const byText = new Map();
@@ -231,7 +235,8 @@ function errorEntry(k, x, y, w, { title, right, sub, note }) {
 }
 // A list of findings drawn in full: two-line entries when they fit, else one wrapped line each (what was recorded and
 // the tool). Nothing is cut; listFits says whether a list fits its space, so a slide can make room before drawing.
-const compactOf = entry => ({ title: `${entry.title} · ${entry.short}`, right: entry.right });
+// A record with no error text keeps its place as the title and its note as a note, even on one line.
+const compactOf = entry => entry.note ? { title: entry.title, right: entry.right, sub: entry.short, note: true } : { title: `${entry.title} · ${entry.short}`, right: entry.right };
 const listHeight = (w, entries, compact) => entries.reduce((sum, entry) => sum + (compact ? entryHeight(w, compactOf(entry)) + 6 : entryHeight(w, entry) + 16), 0) - (compact ? 6 : 16);
 const listFits = (w, entries, space) => listHeight(w, entries, false) <= space || listHeight(w, entries, true) <= space;
 function errorList(k, x, y, w, bottom, entries) {
@@ -350,12 +355,12 @@ function when(f, kitFor) {
         const byKind = new Map();
         for (const entry of own) {
             const row = byKind.get(entry.kind) ?? { label: kindOf(entry.kind), calls: 0, reasons: [] };
-            const said = entry.reason ?? entry.note.toLowerCase();
+            const said = entry.reason ?? `${entry.places.join(", ")} (${entry.note.toLowerCase()})`;
             row.calls += entry.calls; if (!row.reasons.includes(said)) row.reasons.push(said);
             byKind.set(entry.kind, row);
         }
         const rows = [...byKind.values()].sort((a, z) => z.calls - a.calls).map(row => ({ ...row, lines: wrap(`${row.label} · ${plural(row.calls, "call")}: ${row.reasons.join(" · ")}`, inner, 15.5, 0.53) }));
-        const longLines = ongoing.length ? wrap(ongoing.map(group => `${reasonOf(group) ?? noteOf(group).toLowerCase()} (${group.when})`).join(" · "), inner, 15.5, 0.53) : [];
+        const longLines = ongoing.length ? wrap(ongoing.map(group => reasonOf(group) ? `${reasonOf(group)} (${group.when})` : `${opLabel(group)} (${noteOf(group).toLowerCase()}, ${group.when})`).join(" · "), inner, 15.5, 0.53) : [];
         const compact = 88 + rows.reduce((sum, row) => sum + row.lines.length * 20 + 8, 0) + (longLines.length ? 32 + longLines.length * 20 : 0) + 18;
         return { bucket, entries, ongoing, rows, longLines, full, compact };
     });

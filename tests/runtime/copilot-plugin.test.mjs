@@ -2334,12 +2334,21 @@ test("a deck slide states only what its evidence shows, and a slide with nothing
     // Nothing is cut with dots: long recorded messages and paths wrap whole, and a record with no saved text is a note.
     const { reasonOf } = await import("../../plugin/skills/wire-findings-deck/deck/render.mjs");
     assert.equal(reasonOf({ codes: [], recorded: "the error text wasn't saved" }), null, "a missing text is a note, not an error");
+    assert.equal(reasonOf({ recordedAs: "the error text wasn't saved", recorded: "the error text wasn't saved" }), null, "a pattern WIRE recorded as missing text is a note too");
+    assert.equal(reasonOf({ recordedAs: "code Forbidden", recorded: "code Forbidden; the error text wasn't saved" }), "code Forbidden");
     const longMessage = "Tenant source policy could not be loaded or enforced. WorkIQ blocked the request before calling the service. Contact support.";
     const wordy = renderDeck({ ...base, failureGroups: [{ tool: "workiq-fetch_blob", operation: "/users/{id}/onlineMeetings/{id}/transcripts/{id}/content", kind: "delivery", count: 5, when: "Dec 2", codes: [], recorded: longMessage },
         { tool: "workiq-retrieve", operation: null, kind: "delivery", count: 3, when: "Dec 2", codes: [], recorded: "the error text wasn't saved" }] }, assets);
     assert.doesNotMatch(wordy.html, /…/);
     assert.ok(wordy.html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").includes("enforced. WorkIQ blocked"), "the whole message is on the slide");
     assert.match(wordy.html, /class="tiny note"[^>]*>[^<]*Error text wasn’t saved/, "shown as a note under where it happened");
+    // A crowded service card keeps a pattern WIRE recorded as missing text under its place, as a note, never as its error.
+    const crowded = renderDeck({ ...base, patterns: [...Array.from({ length: 9 }, (_, i) => ({ id: `P${i}`, kind: "invalid", tool: "workiq-fetch", operation: `/drives/{id}/items/${i}`, service: "Files", calls: 9 - i, when: "Dec 2",
+        recordedAs: `code BadRequest${i}`, recorded: `code BadRequest${i}; the error text wasn't saved`, severityWhy: "a later call completed" })),
+        { id: "P9", kind: "service", tool: "workiq-fetch", operation: "/chats/{id}/messages", service: "Files", calls: 1, when: "Dec 2", recordedAs: "the error text wasn't saved", recorded: "the error text wasn't saved", severityWhy: "a later call completed" }] }, assets);
+    const uglySlide = crowded.html.slice(crowded.html.indexOf("The ugly:"));
+    assert.match(uglySlide, /class="tiny note"[^>]*>Error text wasn’t saved</);
+    assert.doesNotMatch(uglySlide, /class="small strong"[^>]*>[^<]*wasn’t saved/i, "never in an error's bold title");
     const { deckRange } = await import("../../plugin/skills/wire-findings-deck/deck/collect.mjs");
     assert.deepEqual(deckRange({ period: "last month" }, new Date("2027-01-05T10:00:00")), { from: "2026-12-01", to: "2026-12-31" }, "named periods are WIRE's to work out");
     // The same findings always give the same file, byte for byte: no clock, randomness or model choices in the layout.
