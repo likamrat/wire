@@ -12,8 +12,12 @@ export async function saveFindingsDeck(evidence, { days, from, to, theme = "ligh
     const findings = await collectFindings(evidence, { days, from, to }, now());
     const label = rangeLabel(findings.period.from, findings.period.to);
     if (!findings.totals) {
-        return { saved: false, period: { ...findings.period, label },
-            reason: `WIRE recorded no Work IQ tool calls from ${label}, so there's nothing for a deck to show. Nothing was saved.` };
+        // A period with no activity: say so, then offer periods that can have a deck, as prompts the user can send as written.
+        const reason = `WIRE recorded no Work IQ tool calls ${findings.period.from === findings.period.to ? "on" : "from"} ${label}, so there's nothing for a deck to show. Nothing was saved in WIRE.`;
+        const offers = ["Make me a slide deck of my Work IQ findings from the last 30 days.", "Make me a slide deck of my Work IQ findings from the last 90 days."];
+        return { saved: false, period: { ...findings.period, label }, reason,
+            answerBlock: [reason, "", "**Try another period**", ...offers.map(prompt => `- "${prompt}"`)].join("\n"), mustContain: [reason],
+            answer: "Required: post `answerBlock` as written, as your whole reply." };
     }
     const deck = renderDeck(findings, await loadAssets(), { theme });
     const stamp = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: findings.period.timeZone, year: "numeric", month: "2-digit", day: "2-digit",

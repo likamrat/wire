@@ -2177,6 +2177,11 @@ test("a findings deck is one HTML file of WIRE's own counts, with no prompt text
         assert.deepEqual(deckRange({ from: "2026-10-01" }, at), { from: "2026-10-01", to: "2026-12-03" }, "since a date runs to today");
         assert.deepEqual(deckRange({ to: "2026-11-15" }, at), { from: "2026-10-17", to: "2026-11-15" }, "until a date is the 30 days ending on it");
         assert.deepEqual(deckRange({ days: 365 }, at), { days: 365 });
+        // A period with no activity saves nothing and offers periods to try instead.
+        const empty = await saveFindingsDeck({ ...wire.evidence, queryPeriod: async input => ({ period: { from: input.from, to: input.to, timeZone: "UTC" }, totals: null, groups: [] }),
+            findFailures: async () => ({ groups: [] }), evalPatterns: async () => ({ byKind: [], patterns: [] }), trendsPeriod: async () => ({ series: [] }) }, { from: "2025-01-01", to: "2025-01-31" }, { directory: () => directory });
+        assert.equal(empty.saved, false);
+        assert.match(empty.answerBlock, /^WIRE recorded no Work IQ tool calls from Jan 1 to Jan 31, 2025[\s\S]*Nothing was saved in WIRE\.\n\n\*\*Try another period\*\*\n- "Make me a slide deck of my Work IQ findings from the last 30 days\."/);
     } finally {
         await wire.close();
         await rm(directory, { recursive: true, force: true });
