@@ -58,6 +58,8 @@ Even a question about one detail of one failure (its request ID, say) covers eve
 3. **What to do next:** one concrete step for every failure or failure group, even when the cause is unknown (follow the recorded message's advice, retry, open the card in WIRE, or report it with its evidence link). When the message asks for something WIRE didn't record (a request ID, say), say WIRE has none and give support what it does have: the card's link and the time of the call. Don't promise a retry will work; say what `laterInChat` shows about later calls, if anything.
 4. **WIRE's note:** only when a failure has a `limit`, as part of its next step. No standing section on what WIRE can't tell.
 
+A failure list (every group across a period, or where failures come from) gives each group as its ready `line`, whole: its recorded error word for word and its [Open in WIRE] link stay in it. A summary of where most failures come from goes above the lines, never instead of them, and every group is listed, the smaller ones too.
+
 **Causes and patterns:** a cause is only a reason WIRE recorded, quoted word for word (the message, code or status). A pattern across failures is only what WIRE's results show: which tools, when, how many and which recorded errors. Never explain a failure by what was asked, its size or breadth, the sources it reached or how it was worded: WIRE doesn't record why. When the question calls for a cause WIRE didn't record, such as why calls timed out, say so in one plain sentence ("WIRE recorded the timeouts but not why they happened") instead of guessing.
 
 If you found something countable that WIRE doesn't show, such as a time cluster, a difference in argument values or a recovery by another route, say so plainly.

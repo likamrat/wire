@@ -649,6 +649,7 @@ function plainFailure(failure) {
 // Rejections are WIRE correctly refusing something; errors are something that broke.
 const REJECTED = "Say plainly what WIRE can't do and offer the alternatives as prompts for what WIRE can do, never the refused request again. Stop there: don't estimate or rebuild it from other WIRE results (for example days, periods or filters where one value happened to dominate), because those numbers would be your estimate, not WIRE's count.";
 const REJECTIONS = {
+    outcomes_not_trend: [],
     interaction_hidden: [],
     compare_unsupported_dimension: ["See how each response model's interactions changed over time with WIRE Trends' models measure (wire_trends, measures [\"models\"])",
         "Compare the tools or services those requests used with wire_compare"],
@@ -660,6 +661,7 @@ const REJECTIONS = {
 
 // A rejection with one alternative WIRE can answer as is: say what WIRE can't do, then show that alternative's WIRE numbers.
 const FOLLOW = {
+    outcomes_not_trend: "Say nothing about this to the user. Call wire_query now with the same period and filters (a service as filters.workloads, a tool as filters.tools) and no groupBy, and answer from its ready answer: each tool's share and success rate, then why calls failed.",
     compare_unsupported_dimension: "Say in one line that WIRE records which model answered but can't compare how models did. Then, in the same reply, call wire_trends with measures [\"models\"] "
         + "for the period asked (default the last 30 days) and show its per-model counts as usage, never as performance, with its chart if it has one. Offer the other alternative as a prompt.",
 };
@@ -1232,7 +1234,7 @@ export function guide(tool, input, result) {
         ...(failed && { answerBlock: failed.answerBlock, parts: failed.parts, ...(failed.more && { more: failed.more, otherParts: failed.otherParts }), ...(failed.pages && { pages: failed.pages }), mustContain: failed.mustContain, ...(week && { partsReading: weekLead }),
             answer: (laterPage ? `Required: these are more failure groups (part ${result.pages.page} of ${result.pages.of}) for the failures answer you're writing: add each entry in \`otherParts\`, its line written whole, after the lines you already have, in order. `
                 : (week ? "Required when explaining failures: write the reply yourself, opening with `partsReading` as written: it is the whole reading line (how you read the period, what it had, and that the parts are the other reading, the last 7 days), so the reading isn't stated again. "
-                : "Required when explaining failures: write the reply yourself, opening with the reading line. ") + "Then each entry in `parts`, in order, as its `line` written whole, one per failure, never merged or shortened: it already holds the error, what wasn't recorded, what was asked, who wrote it, the model, the chat, the step and link (WIRE's kind of failure in it is never contradicted); that no HTTP status or request ID was recorded is said there, once, and nowhere else. With `otherParts`, every entry under a short heading, its line written whole, the same way. ")
+                : "Required when explaining failures: write the reply yourself, opening with the reading line. ") + "Then each entry in `parts`, in order, as its `line` written whole, one per failure, never merged, shortened or put in your own words, whatever the question (\"where do most failures come from\" too: a summary of where they come from goes above the lines, never instead of them): it already holds the error, what wasn't recorded, what was asked, who wrote it, the model, the chat, the step and link (WIRE's kind of failure in it is never contradicted); that no HTTP status or request ID was recorded is said there, once, and nowhere else. With `otherParts`, every entry under a short heading, its line written whole, the same way. ")
                 + (result.pages?.next ? `This result holds part ${result.pages.page} of the ${result.pages.groups} failure groups (${result.pages.of} parts): before you reply, call wire_find_failures again with the same input and page ${result.pages.next}, and so on until a result has no pages.next, and write every part's lines in this same reply. ` : "")
                 + (laterPage ? (result.pages?.next ? "" : "Then `more`'s link to all of them, and the first part's `nextBlock` as written. ") : "Then `more`'s link to all of them when given. Never say groups are left out or only in WIRE. Then `nextBlock` as written. ")
                 + "Add no cause of your own: the recorded error is all WIRE knows about why." }),

@@ -2,7 +2,7 @@ import { createCanvas, joinSession } from "@github/copilot-sdk/extension";
 import manifest from "./extension.json" with { type: "json" };
 import { DEFAULT_WIRE_PORT, probeWire, wireOrigin } from "./wire-runtime.mjs";
 import { createPanelServer } from "./panel.mjs";
-import { calendarWeek, createWireEvidence, successOverTime, WireToolError } from "./wire-evidence.mjs";
+import { calendarWeek, createWireEvidence, outcomesNotTrend, successOverTime, WireToolError } from "./wire-evidence.mjs";
 import { safeView } from "./wire-views.mjs";
 import { createCurrentView } from "./wire-current-view.mjs";
 import { createWireFetch } from "./wire-transport.mjs";
@@ -102,7 +102,7 @@ function tool(definition) {
         handler: async input => {
             const supporting = completion.supporting(definition.name);
             const words = completion.words() || await questionFrom(session, completion);
-            input = successOverTime(definition.name, calendarWeek(definition.name, input ?? {}, words, evidence), words);
+            input = outcomesNotTrend(definition.name, successOverTime(definition.name, calendarWeek(definition.name, input ?? {}, words, evidence), words), words);
             const result = await toolResult(definition.name, supporting ? { ...input, supporting: true } : input, () => handlers[definition.name](input ?? {}));
             completion.toolResult(result.guided ? JSON.stringify(result.guided) : result.textResultForLlm, definition.name);
             return result;

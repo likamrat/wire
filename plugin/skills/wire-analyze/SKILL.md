@@ -1,6 +1,6 @@
 ---
 name: wire-analyze
-description: WIRE Analyze. Load first, before any other wire_ tool, when the user asks how much, which, where, how often or how well recorded Work IQ or Copilot tool activity went across many interactions, by any mix of dates, source, surface, tool, service, operation, result, prompt author, project or chat, or about the numbers or chart they see on WIRE's Analyze page ("what does this chart show"), even without saying "WIRE". Not for failures (what failed, where failures come from, errors or why something went wrong belong to wire-diagnostic), and not for one card (wire-interaction).
+description: WIRE Analyze. Load first, before any other wire_ tool, when the user asks how much, which, where, how often or how well recorded Work IQ or Copilot tool activity went across many interactions (including "how did my calls to <service> go over <period>"), by any mix of dates, source, surface, tool, service, operation, result, prompt author, project or chat, or about the numbers or chart they see on WIRE's Analyze page ("what does this chart show"), even without saying "WIRE". Not for failures (what failed, where failures come from, errors or why something went wrong belong to wire-diagnostic), and not for one card (wire-interaction).
 ---
 
 # WIRE Analyze

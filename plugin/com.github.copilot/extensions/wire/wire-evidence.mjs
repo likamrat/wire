@@ -76,6 +76,12 @@ export function calendarWeek(name, input, words, evidence) {
 // A success rate over time is WIRE's calls by result per day (or week), whatever measure the model picked for it: the problems
 // measure counts interactions with a problem, which isn't the rate asked for.
 const OVER_TIME = /\b(by|per|each|every)\s+(day|week)\b|\b(daily|weekly|over time|trend|day by day|week by week)\b/i;
+// "How did my calls (to a service) go" over a period asks how they went, not how they changed: WIRE's Analyze answers it with each
+// tool's share, success rate and the failures behind it. A trend of calls by result for those words goes there instead.
+export function outcomesNotTrend(name, input, words) {
+    if (name !== "wire_trends" || input.splitBy !== "outcome" || OVER_TIME.test(words ?? "") || /\b(chang|trend|improv|wors|better|over the (days|weeks))/i.test(words ?? "")) return input;
+    return /\bhow (did|do|does|are|is|were)\b.*\b(go|going|doing|work|working)\b/i.test(words ?? "") ? { ...input, outcomesAsked: true } : input;
+}
 export function successOverTime(name, input, words) {
     if (name !== "wire_trends" || input.splitBy || !/\bsuccess(ful)?\s+rates?\b|\bsucceed(ed)?\b/i.test(words ?? "") || !OVER_TIME.test(words ?? "")) return input;
     if ((input.measures ?? []).some(measure => !["problems", "rhythm"].includes(measure))) return input;
@@ -1089,7 +1095,10 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             const calls = new Map((all?.groups ?? []).map(group => [group.label, group.calls]));
             return { ...result, groups: result.groups.map(group => calls.has(group.label) ? { ...group, allCalls: calls.get(group.label) } : group) };
         },
-        async trends(input = {}) { return nearEmpty(input, await this.trendsPeriod(input), next => this.trendsPeriod(next)); },
+        async trends(input = {}) {
+            if (input.outcomesAsked) throw new WireToolError("outcomes_not_trend", "How calls went over a period is WIRE's Analyze breakdown (each tool's share, success rate and the failures behind them), not a trend over time.");
+            return nearEmpty(input, await this.trendsPeriod(input), next => this.trendsPeriod(next));
+        },
 
         async queryPeriod({ days, from, to, filters = {}, layer, groupBy: asked, bucket, limit, about } = {}) {
             // A question about one service, with no breakdown asked for, splits by tool (WIRE's default, by service, would be one row).

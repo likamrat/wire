@@ -420,6 +420,15 @@ test("a relative period with almost no calls also gets WIRE's last 7 days; a nam
         const monday = { thisWeek: () => ({ from: "2026-12-07", to: "2026-12-08" }) };
         assert.deepEqual(calendarWeek("wire_find_failures", { days: 7, tool: "workiq-ask" }, "What failed in Work IQ this week?", monday), { tool: "workiq-ask", from: "2026-12-07", to: "2026-12-08", relative: true });
         assert.deepEqual(calendarWeek("wire_query", { from: "2026-11-30", to: "2026-11-30" }, "How did my calls go on Nov 30?", monday), { from: "2026-11-30", to: "2026-11-30" }, "a named day is never relative");
+        // "How did my calls to a service go" is how they went, not a trend: a trend by result for those words goes to Analyze instead.
+        const { outcomesNotTrend } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
+        const asked = outcomesNotTrend("wire_trends", { days: 30, splitBy: "outcome", bucket: "week" }, "How did my Work IQ calls to Teams go over the last 30 days?");
+        assert.equal(asked.outcomesAsked, true);
+        assert.equal(outcomesNotTrend("wire_trends", { splitBy: "outcome" }, "How did my Work IQ calls go week by week?").outcomesAsked, undefined, "a question over time keeps its trend");
+        const { toolResult: run } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+        const redirected = JSON.parse((await run("wire_trends", asked, () => wire.evidence.trends(asked))).textResultForLlm);
+        assert.deepEqual([redirected.responseType, redirected.code], ["rejection", "outcomes_not_trend"]);
+        assert.match(redirected.next, /^Say nothing about this to the user\. Call wire_query now with the same period and filters/);
         assert.deepEqual(calendarWeek("wire_find_failures", { days: 7 }, "What failed last week?", monday), { days: 7 }, "other words keep the model's period");
         assert.deepEqual(calendarWeek("wire_find_failures", { from: "2026-12-01", to: "2026-12-08" }, "What failed this week?", monday), { from: "2026-12-01", to: "2026-12-08", relative: true }, "explicit dates stay");
         assert.deepEqual(calendarWeek("wire_search", { query: "x" }, "this week", monday), { query: "x" });
