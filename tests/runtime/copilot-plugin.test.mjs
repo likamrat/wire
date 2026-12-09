@@ -519,7 +519,12 @@ test("a relative period with almost no calls also gets WIRE's last 7 days; a nam
         assert.deepEqual(line.data.values, [{ k: "Dec 6", n: 100 }, { k: "Dec 8 (so far)", n: 50 }]);
         assert.equal(line.chart_spec.title, "71.4% (5 of 7) of Work IQ tool calls succeeded; lowest Dec 8 (so far): 50% (2 of 4)");
         assert.equal(byResult.seriesLines, "Overall, 71.4% (5 of 7 Work IQ tool calls) succeeded.\n\n- Lowest days: Dec 8 (so far): 50% (2 of 4) succeeded", "the overall rate in words, then the lowest days with their counts, never one with no failure");
-        assert.match(byResult.reading.interpretation, /^Success rate of Work IQ tool calls per day, Dec 6 to Dec 8, UTC, as one line; days without calls are left out\.$/, "the reading describes the chart drawn");
+        assert.match(byResult.reading.interpretation, /^Success rate of Work IQ tool calls per day, Dec 6 to Dec 8, UTC \("last 3 days" counts today as one of them\), as one line; days without calls are left out\.$/, "the reading describes the chart drawn, and how it read the period");
+        // A calendar month the agent passed as dates is named, with the other reading of "last month".
+        const lastEnd = new Date(Date.UTC(Number(utcToday.slice(0, 4)), Number(utcToday.slice(5, 7)) - 1, 0)).toISOString().slice(0, 10), lastStart = `${lastEnd.slice(0, 8)}01`;
+        const month = guide("wire_trends", { from: lastStart, to: lastEnd, splitBy: "tool", bucket: "week" }, { period: { from: lastStart, to: lastEnd, timeZone: "UTC" }, splitBy: "tool", bucket: "week",
+            countUnit: "Work IQ tool calls", buckets: [{ from: lastStart, label: "first week" }], series: [{ label: "workiq-fetch", calls: 2, points: [point(lastStart, "first week", 2, 1)] }] });
+        assert.match(month.reading.interpretation, /\(last calendar month, \w+; the other reading is the last 30 days, /);
         assert.ok(byResult.answerBlock.includes(byResult.seriesLines), "in the ready answer");
         if (weekday > 0) assert.match(periods.nextBlock, /\(other reading: the calendar weeks .* \(this week so far\)\)/);
         // Failed calls only: each group's share of the failures once, with how often its own calls failed; no success rate, no caveat.
