@@ -46,4 +46,9 @@ The deck has no prompt text, chat names, models or request IDs, so it can be sha
 2. Post the result's `answerBlock` as written: the full path, what the slides say and that nothing was saved in WIRE, plus its `hidden` line when present. Nothing else: no figures, caveats, tips or chart of your own.
 3. When `saved` is false, give its `reason` as written.
 
-The slides are fixed: they hold WIRE's findings, not recommendations, and always cover every tool and service. When the request asks for something else (recommendations, one service or tool, other figures), say so in one line before the answer, then save the deck if the rest of the request still fits; offer the other part as a WIRE answer in the chat (for example "Which Work IQ tools failed most last month?"). Open the file or the WIRE panel only when the user asks.
+The slides are fixed: they hold WIRE's findings, not recommendations, and always cover every tool and service.
+
+- **One service, tool or operation** ("Teams only", "just workiq-ask"): don't save a deck. Answer that part in the same reply instead: call `wire_query` for the same period with the matching filter (`workloads`, `tools` or `endpoints`) and load `wire-analyze` and `wire-visualize` with this skill, then give WIRE's figures and chart for it. After them, say in one line that the deck can't be filtered and always covers every service, and that you can save the full deck if they want it.
+- **Recommendations, insights or other figures:** save the deck, and say in one line before the answer that its slides hold WIRE's findings, not recommendations.
+
+Open the file or the WIRE panel only when the user asks.
