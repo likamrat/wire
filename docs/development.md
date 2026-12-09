@@ -737,6 +737,15 @@ test build): that local copy has no marketplace, so the Copilot app's
 installed, `node scripts/install-plugin.mjs` backs it up, removes it and
 installs `wire@wire` from the marketplace; `--check` only reports.
 
+To test a plugin candidate in the Copilot app, push a branch (never `main`)
+whose `plugin/plugin.json` and `.github/plugin/marketplace.json` give a test
+version such as `0.2.16-test.1` and pin `source.ref` to that branch, then run
+`node scripts/install-plugin.mjs --channel <branch>`. The plugin stays
+`wire@wire` with its data, and the next round is the same command after a
+push. Never merge that commit (the release-pin test fails on it). Run
+`node scripts/install-plugin.mjs` afterwards: until then, **Update** installs
+the branch instead of the release.
+
 In the CLI, use
 `copilot --agent wire:wire`; the CLI doesn't need `--experimental` for the
 plugin's tools or agent (checked with Copilot CLI 1.0.120). In WSL, install

@@ -1,6 +1,8 @@
 // Installs, updates or repairs the WIRE Copilot plugin so it comes from the wire marketplace (wire@wire):
-//   node scripts/install-plugin.mjs          install or update wire@wire, turn it on, then remove any local copy
+//   node scripts/install-plugin.mjs          install or update wire@wire from the release, turn it on, then remove any local copy
 //   node scripts/install-plugin.mjs --check  report only; exits 1 if Update can't keep the plugin current
+//   node scripts/install-plugin.mjs --channel <branch>  the same, from a likamrat/wire test channel whose
+//                                            catalog pins a plugin candidate; run without it to return to the release
 // Uses COPILOT_HOME when set. A removed local copy is backed up first, with the command that reinstalls it.
 import { execFile } from "node:child_process";
 import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
@@ -8,10 +10,11 @@ import { existsSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { PLUGIN, marketplaceSteps, pluginInstallState } from "../lib/plugin-install.mjs";
+import { PLUGIN, channelOf, marketplaceSteps, pluginInstallState } from "../lib/plugin-install.mjs";
 
 const home = process.env.COPILOT_HOME || path.join(os.homedir(), ".copilot");
 const run = promisify(execFile);
+const at = process.argv.indexOf("--channel");
 
 // Copilot writes leading "//" comment lines above the JSON.
 async function json(file) {
@@ -20,7 +23,8 @@ async function json(file) {
         throw new Error(`Couldn't read ${path.join(home, file)}: ${error.message}`);
     }
 }
-const read = async () => pluginInstallState(await json("config.json"), await json("settings.json"));
+let channel = null;
+const read = async () => pluginInstallState(await json("config.json"), await json("settings.json"), channel);
 
 async function copilot(args) {
     console.log(`> copilot ${args.join(" ")}`);
@@ -44,12 +48,13 @@ async function backUp(copy) {
 }
 
 try {
+    if (at > 0) channel = channelOf(process.argv[at + 1] ?? "");
     let state = await read();
     if (process.argv.includes("--check")) {
-        console.log(state.problems.length ? state.problems.join("\n") : `${PLUGIN} v${state.installed.version} from the wire marketplace; Update keeps it current.`);
+        console.log(state.problems.length ? state.problems.join("\n") : `${PLUGIN} v${state.installed.version} from the wire marketplace${channel ? ` (test channel ${channel})` : "; Update keeps it current"}.`);
         process.exitCode = state.problems.length ? 1 : 0;
     } else {
-        for (const args of marketplaceSteps(state)) await copilot(args);
+        for (const args of marketplaceSteps(state, channel)) await copilot(args);
         state = await read();
         if (!state.installed || !state.enabled) throw new Error(`${PLUGIN} still isn't installed and on, so no local copy was removed.`);
         for (let tries = state.copies.length; tries > 0 && state.copies.length; tries--) {
@@ -65,7 +70,8 @@ try {
             }
         }
         if (state.problems.length) throw new Error(state.problems.join("\n"));
-        console.log(`${PLUGIN} v${state.installed.version} is installed from the wire marketplace and on. Reload extensions in the Copilot app.`);
+        console.log(`${PLUGIN} v${state.installed.version} is installed from the wire marketplace${channel ? ` (test channel ${channel})` : ""} and on. Reload extensions in the Copilot app.`
+            + (channel ? "\nTo return to the released plugin: node scripts/install-plugin.mjs" : ""));
     }
 } catch (error) {
     console.error(error.stderr?.trim() || error.message);

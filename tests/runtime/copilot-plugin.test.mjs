@@ -2583,7 +2583,7 @@ test("the plugin's version and marketplace pin follow the WIRE release", async (
 });
 
 test("a local copy of the plugin is found and replaced only through wire@wire", async () => {
-    const { pluginInstallState, marketplaceSteps } = await import("../../lib/plugin-install.mjs");
+    const { pluginInstallState, marketplaceSteps, channelOf } = await import("../../lib/plugin-install.mjs");
     // The state a folder restore left: the marketplace install turned off, an older local copy on.
     const stuck = pluginInstallState(
         { installedPlugins: [
@@ -2601,6 +2601,14 @@ test("a local copy of the plugin is found and replaced only through wire@wire", 
     const healthy = pluginInstallState({ installedPlugins: [{ name: "wire", marketplace: "wire", version: "0.2.15", enabled: true }] },
         { extraKnownMarketplaces: { wire: { source: { source: "github", repo: "likamrat/wire" } } }, enabledPlugins: { "wire@wire": true } });
     assert.deepEqual(healthy.problems, []);
+    // A test channel stays wire@wire; a pin left behind after testing is reported, and leaving it re-registers the release.
+    const pinnedSettings = { extraKnownMarketplaces: { wire: { source: { source: "github", repo: "likamrat/wire", ref: "plugin-test-channel" } } }, enabledPlugins: { "wire@wire": true } };
+    const onChannel = pluginInstallState({ installedPlugins: [{ name: "wire", marketplace: "wire", version: "0.2.16-test.1", enabled: true }] }, pinnedSettings);
+    assert.match(onChannel.problems.join(), /pinned to test channel "plugin-test-channel"/);
+    assert.deepEqual(marketplaceSteps(onChannel).map(step => step.join(" ")).slice(0, 3), ["plugin marketplace remove wire --force", "plugin marketplace add likamrat/wire", "plugin install wire@wire"]);
+    assert.deepEqual(pluginInstallState({ installedPlugins: [{ name: "wire", marketplace: "wire", enabled: true }] }, pinnedSettings, "plugin-test-channel").problems, []);
+    assert.deepEqual(marketplaceSteps(healthy, "plugin-test-channel").map(step => step.join(" ")).slice(0, 2), ["plugin marketplace remove wire --force", "plugin marketplace add likamrat/wire#plugin-test-channel"]);
+    assert.throws(() => channelOf("--force"), /branch or tag/);
     // "copilot plugin uninstall wire" can remove wire@wire instead of the copy; nothing WIRE ships may install from a folder or say that.
     const script = readFileSync(new URL("../../scripts/install-plugin.mjs", import.meta.url), "utf8");
     assert.match(script, /"plugin", "uninstall", "wire@"\]/);
