@@ -1284,9 +1284,10 @@ const KIND_STEPS = {
     "sign-in": "Sign in to the Work IQ connection again, then retry.",
     invalid: "Report it with the card's link: the service didn't accept the request Work IQ sent.",
 };
-const stepFor = item => (/contact support/i.test(item.recorded ?? "") ? "Retry once; if it fails again, contact support with the card's link, as the message says."
-    : KIND_STEPS[item.kind] ?? "Retry the request in Copilot; if it keeps failing, report it with the card's link.")
-    + supportIds(item);
+// The step for a kind of failure in WIRE's words, without the request IDs a single failure adds (a findings deck has none).
+export const kindStep = item => /contact support/i.test(item.recorded ?? "") ? "Retry once; if it fails again, contact support with the card's link, as the message says."
+    : KIND_STEPS[item.kind] ?? "Retry the request in Copilot; if it keeps failing, report it with the card's link.";
+const stepFor = item => kindStep(item) + supportIds(item);
 // Every distinct Work IQ request ID the failure's calls recorded (one per call can differ), up to five, then how many more and where
 // to see them; one a message already quotes isn't repeated. A message that asks for an ID WIRE didn't record: what to give support instead.
 // WIRE's summary of a call ends with its own request ID ("Work IQ request ID for support: …."); a group whose calls recorded several

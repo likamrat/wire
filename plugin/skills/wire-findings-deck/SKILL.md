@@ -38,19 +38,21 @@ Each slide states a finding as its title; a slide with nothing to show is left o
 4. **The bad:** every kind of failure, its calls, and each recorded code, status or message with where it happened. Many kinds continue on a second slide.
 5. **When it went wrong:** failed calls per day, week or month (by the period's length), and what failed in the few periods most failures fell in, when they hold at least half of them.
 6. **The ugly:** the services that failed most, the problems behind each, and the problems no retry recovered from (their own slide when there are many).
+7. **What you can do** (only with `nextSteps`): WIRE's own step for each kind of failure, once per step, most failed calls first, each with its share of the failed calls, the kinds it covers and the calls never recovered. No step of your own is added.
 
 The deck has no prompt text, chat names, models or request IDs, so it can be shared.
 
 ## Steps
 
-1. Call `wire_save_findings_deck` once per theme asked for. Copilot asks the user to allow writing the file; that's their consent, so don't ask again with `ask_user`. Don't ask about design or slides.
+1. Call `wire_save_findings_deck` once per theme asked for, with `nextSteps: true` when the user asked for recommendations, insights, next steps or what to do. Copilot asks the user to allow writing the file; that's their consent, so don't ask again with `ask_user`. Don't ask about design or slides.
 2. When `open_canvas` is one of your tools (the Copilot app), open the saved deck beside the chat before you reply: `open_canvas` with canvasId `wire`, instanceId `wire-deck` and the result's `canvasInput`, with no text in that response. Without `open_canvas` (the Copilot CLI), skip this: the saved path is the answer.
 3. Post the result's `answerBlock` as written, as the start of your reply: it already says the deck was saved, for which period and theme, the full path, what the slides say and that nothing was saved in WIRE. Add its `hidden` line when present, and nothing else: no line of your own before it ("I saved…", "I opened…", the period again), and no figures, caveats, tips or chart. The save is confirmed once.
 4. When `saved` is false, post its `answerBlock` as written: the reason and the periods to try instead.
 
-The slides are fixed: they hold WIRE's findings, not recommendations, and always cover every tool and service.
+The slides are fixed and always cover every tool and service; the What you can do slide is added only with `nextSteps`.
 
 - **One service, tool or operation** ("Teams only", "just workiq-ask"): don't save a deck. Answer that part in the same reply instead: call `wire_query` for the same period with the matching filter (`workloads`, `tools` or `endpoints`) and load `wire-analyze` and `wire-visualize` with this skill, then give WIRE's figures and chart for it. After them, say in one line that the deck can't be filtered and always covers every service, and that you can save the full deck if they want it.
-- **Recommendations, insights or other figures:** save the deck, and say in one line before the answer that its slides hold WIRE's findings, not recommendations.
+- **Recommendations, insights or what to do:** save the deck with `nextSteps: true`; its What you can do slide holds WIRE's own steps, so add no line saying the deck has no recommendations. Only when the result's `nextSteps` is false (no call failed, so there's no step to give) does its `answerBlock` say so; post it as written.
+- **Other figures** the deck doesn't hold: save the deck, and say in one line before the answer which of them it doesn't show.
 
 Open the file only when the user asks; the WIRE panel only for a deck just saved (step 2) or when the user asks.

@@ -2488,6 +2488,22 @@ test("a findings deck is one HTML file of WIRE's own counts, with no prompt text
         assert.deepEqual(result.mustContain, [result.file, "Nothing was saved in WIRE"]);
         assert.match(result.answerBlock, /\n\nNothing was saved in WIRE\.$/, "the answer itself says nothing was saved in WIRE");
         assert.match(result.answer, /starts with `answerBlock`'s first line/, "no lead-in of the agent's own confirms the save a second time");
+        // The default deck has no What you can do slide; asked for recommendations, it adds one of WIRE's own steps only.
+        assert.ok(!result.slideTitles.some(title => title.startsWith("What you can do")), "the default layout is unchanged");
+        assert.equal(result.nextSteps, undefined);
+        const advised = await saveFindingsDeck(wire.evidence, { days: 30, nextSteps: true }, { directory: () => directory, now: () => new Date("2026-12-03T12:00:01Z") });
+        assert.deepEqual(advised.slideTitles.slice(0, -1), result.slideTitles, "the other slides stay as they were");
+        assert.equal(advised.slideTitles.at(-1), "What you can do: One step covers all 4 failed calls");
+        assert.equal(advised.nextSteps, true);
+        const advisedHtml = readFileSync(advised.file, "utf8");
+        assert.ok(advisedHtml.includes("Retry later, or split the request into smaller questions."), "WIRE's own step for timeouts");
+        assert.match(advisedHtml, /100% \(4 of 4\) of the failed calls · Timed out/, "its share of the failed calls, percentage first, and the kind it covers");
+        const { collectFindings } = await import("../../plugin/skills/wire-findings-deck/deck/collect.mjs");
+        const { kindStep } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");
+        const findings = await collectFindings(wire.evidence, { days: 30 }, new Date("2026-12-03T12:00:00Z"));
+        for (const item of findings.steps) assert.equal(findings.failureGroups.filter(group => kindStep(group) === item.step).reduce((sum, group) => sum + group.count, 0), item.calls,
+            "each step is the one WIRE's failure lines give, with the calls of exactly those failures");
+        assert.equal(findings.steps.reduce((sum, item) => sum + item.calls, 0), findings.totals.failed, "the steps cover every failed call once");
         // The deck's answer reaches the reply like every WIRE answer: a ready block to post, its own response turn, and the
         // closing summary carries the path when no reply posted it.
         const { toolResult } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");

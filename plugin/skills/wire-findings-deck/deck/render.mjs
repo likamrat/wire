@@ -521,6 +521,25 @@ function unrecovered(f, kitFor) {
         return k.svg(`${page ? "Never recovered, continued" : "Never recovered"}: ${hero}`, b);
     });
 }
+// What the user can do: WIRE's own step for each kind of failure, once per step, most failed calls first, each with its
+// share of the failed calls (percentage first), the kinds it covers and the calls no later call recovered from. Only when
+// asked for (nextSteps), so the default deck keeps its fixed slides.
+function whatYouCanDo(f, k) {
+    if (!f.totals?.failed || !f.steps?.length) return null;
+    const failed = f.totals.failed, b = k.out = [k.header("What you can do")];
+    const hero = f.steps.length === 1 ? `One step covers all ${plural(failed, "failed call")}` : `${plural(f.steps.length, "step")} cover the ${plural(failed, "failed call")}`;
+    b.push(k.t(L, 190, esc(hero), "hero", { max: R }));
+    const top = 236, p = 34, w = R - L - 2 * p;
+    const entries = f.steps.map(item => ({ title: item.step,
+        sub: [`${tenth(item.calls / failed * 100)}% (${item.calls} of ${failed}) of the failed calls`, item.kinds.join(", "),
+            item.unrecovered && `${plural(item.unrecovered, "call")} never recovered`].filter(Boolean).join(" · "), short: item.kinds.join(", ") }));
+    // The panel is as tall as its steps, up to the slide's foot.
+    const h = Math.min(852 - top, 52 + listHeight(w, entries, false) + 40);
+    b.push(k.panel(L, top, R - L, h));
+    errorList(k, L + p, top + 52, w, top + h - 24, entries);
+    return k.svg(`What you can do: ${hero}`, b);
+}
+const tenth = value => Math.round(value * 10) / 10;
 const STYLE = font => `
 @font-face{font-family:"Asta Sans";src:url(data:font/woff2;base64,${font}) format("woff2");font-weight:300 800;font-display:block}
 *{box-sizing:border-box}
@@ -556,12 +575,13 @@ document.querySelector("#prev").onclick=()=>go(at-1);document.querySelector("#ne
 addEventListener("keydown",e=>{if(["ArrowRight","PageDown"," "].includes(e.key)){e.preventDefault();go(at+1)}if(["ArrowLeft","PageUp"].includes(e.key)){e.preventDefault();go(at-1)}if(e.key==="Home")go(0);if(e.key==="End")go(frames.length-1)});
 `;
 
-export function renderDeck(findings, assets, { theme: chosen = "light" } = {}) {
+export function renderDeck(findings, assets, { theme: chosen = "light", nextSteps = false } = {}) {
     if (!THEMES[chosen]) throw new Error(`Choose a light or dark deck, not ${chosen}.`);
     c = THEMES[chosen]; theme = chosen;
     if (!findings.totals) throw new Error("WIRE recorded no Work IQ tool calls in this period, so there's nothing for a deck to show.");
     const slides = [cover(findings, kit(assets, "s0")), glance(findings, kit(assets, "s1")), good(findings, kit(assets, "s2")),
-        ...bad(findings, page => kit(assets, `s3${page}`)), ...when(findings, page => kit(assets, `s4${page}`)), ugly(findings, kit(assets, "s5")), ...unrecovered(findings, page => kit(assets, `s6${page}`))].filter(Boolean);
+        ...bad(findings, page => kit(assets, `s3${page}`)), ...when(findings, page => kit(assets, `s4${page}`)), ugly(findings, kit(assets, "s5")), ...unrecovered(findings, page => kit(assets, `s6${page}`)),
+        nextSteps && whatYouCanDo(findings, kit(assets, "s7"))].filter(Boolean);
     const title = `My Work IQ findings, ${rangeLabel(findings.period.from, findings.period.to)}`;
     const html = `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">

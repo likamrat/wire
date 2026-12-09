@@ -2,6 +2,7 @@
 // wire_trends, wire_find_failures and wire_eval_patterns), so every figure on a slide is one those tools return.
 // The deck carries no prompt text, chat names, models or request IDs: only tools, operations, services, dates,
 // counts, durations and recorded errors.
+import { kindStep } from "../../../com.github.copilot/extensions/wire/wire-guidance.mjs";
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const shiftDay = (day, by) => new Date(Date.parse(`${day}T12:00:00Z`) + by * 86400000).toISOString().slice(0, 10);
@@ -80,6 +81,21 @@ function kindsOf(groups, labels) {
     }
     return [...kinds.values()].sort((a, z) => z.calls - a.calls || a.label.localeCompare(z.label))
         .map(({ tools, ...kind }) => ({ ...kind, tools: [...tools].sort((a, z) => z[1] - a[1]).map(([tool, calls]) => ({ tool, calls })) }));
+}
+
+// What the user can do about the period's failures: WIRE's own step for each kind of failure (the one every failure line gives),
+// once per step, with the calls it covers, the kinds behind it and the calls no later call recovered from; most calls first.
+function stepsOf(groups, patterns, kinds) {
+    const label = kind => kinds.find(item => item.kind === kind)?.label ?? "Other recorded error";
+    const steps = new Map();
+    for (const group of groups) {
+        const step = kindStep(group), entry = steps.get(step) ?? { step, calls: 0, kinds: [], unrecovered: 0 };
+        entry.calls += group.count ?? 0;
+        if (!entry.kinds.includes(label(group.kind))) entry.kinds.push(label(group.kind));
+        steps.set(step, entry);
+    }
+    for (const item of patterns) if (/^no later call/i.test(item.severityWhy ?? "") && steps.has(kindStep(item))) steps.get(kindStep(item)).unrecovered += item.calls ?? 0;
+    return [...steps.values()].sort((a, z) => z.calls - a.calls || a.step.localeCompare(z.step));
 }
 
 export async function collectFindings(evidence, input = {}, now = new Date()) {
@@ -217,6 +233,7 @@ export async function collectFindings(evidence, input = {}, now = new Date()) {
         kindLabels: Object.fromEntries((patterns.byKind ?? []).map(kind => [kind.kind, kind.label])),
         // The kinds of failure, built from the same failure groups the cards list, so a card's count always equals its errors.
         kinds: kindsOf(failureGroups, Object.fromEntries((failedKinds.byKind ?? []).map(kind => [kind.kind, kind.label]))),
+        steps: stepsOf(failureGroups, allPatterns, kindsOf(failureGroups, Object.fromEntries((failedKinds.byKind ?? []).map(kind => [kind.kind, kind.label])))),
         failureGroups,
         patterns: allPatterns,
         days: timeline, dailyComplete,

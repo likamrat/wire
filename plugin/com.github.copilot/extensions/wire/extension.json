@@ -1488,7 +1488,7 @@
         {
             "name": "wire_save_findings_deck",
             "title": "Save a WIRE findings deck",
-            "description": "First load the wire-findings-deck skill, without a message about it. Save an HTML slide deck of the user's recorded Work IQ findings for any period (default the last 30 days) to the user's Documents\\\\WIRE decks folder, in a light or dark theme: how calls went against the same number of days before, which services held up, every kind of failure with its recorded error, the days failures clustered on and the weakest services with the problems behind them. WIRE counts every figure from its own evidence and the layout is fixed, so the same period and theme always give the same slides. The deck has no prompt text, chat names or models. Saves nothing in WIRE.",
+            "description": "First load the wire-findings-deck skill, without a message about it. Save an HTML slide deck of the user's recorded Work IQ findings for any period (default the last 30 days) to the user's Documents\\\\WIRE decks folder, in a light or dark theme: how calls went against the same number of days before, which services held up, every kind of failure with its recorded error, the days failures clustered on and the weakest services with the problems behind them, and, when asked for recommendations, a What you can do slide of WIRE's own step for each kind of failure. WIRE counts every figure from its own evidence and the layout is fixed, so the same period, theme and choice always give the same slides. The deck has no prompt text, chat names or models. Saves nothing in WIRE.",
             "parameters": {
                 "type": "object",
                 "additionalProperties": false,
@@ -1530,6 +1530,10 @@
                             "dark"
                         ],
                         "description": "light (default) or dark, as the user asked."
+                    },
+                    "nextSteps": {
+                        "type": "boolean",
+                        "description": "true only when the user asked for recommendations, insights or what to do: adds a What you can do slide with WIRE's own step for each kind of failure, most failed calls first. Leave it out otherwise."
                     }
                 }
             }

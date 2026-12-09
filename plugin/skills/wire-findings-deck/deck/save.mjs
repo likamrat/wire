@@ -8,7 +8,7 @@ import { loadAssets, rangeLabel, renderDeck } from "./render.mjs";
 
 export const deckDirectory = () => path.join(os.homedir(), "Documents", "WIRE decks");
 
-export async function saveFindingsDeck(evidence, { period, days, from, to, theme = "light" } = {}, { directory = deckDirectory, now = () => new Date() } = {}) {
+export async function saveFindingsDeck(evidence, { period, days, from, to, theme = "light", nextSteps = false } = {}, { directory = deckDirectory, now = () => new Date() } = {}) {
     const findings = await collectFindings(evidence, { period, days, from, to }, now());
     const label = rangeLabel(findings.period.from, findings.period.to);
     if (!findings.totals) {
@@ -19,7 +19,7 @@ export async function saveFindingsDeck(evidence, { period, days, from, to, theme
             answerBlock: [reason, "", "**Try another period**", ...offers.map(prompt => `- "${prompt}"`)].join("\n"), mustContain: [reason],
             answer: "Required: post `answerBlock` as written, as your whole reply." };
     }
-    const deck = renderDeck(findings, await loadAssets(), { theme });
+    const deck = renderDeck(findings, await loadAssets(), { theme, nextSteps });
     const stamp = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: findings.period.timeZone, year: "numeric", month: "2-digit", day: "2-digit",
         hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }).formatToParts(now()).map(part => [part.type, part.value]));
     const folder = directory();
@@ -28,10 +28,10 @@ export async function saveFindingsDeck(evidence, { period, days, from, to, theme
     await writeFile(file, deck.html, { encoding: "utf8", flag: "wx" });
     const headline = [...new Set(deck.titles.slice(1).map(title => `- ${title.replace(/^[^:]+: /, "")}`))];
     const answerBlock = [`Saved your Work IQ findings deck for ${label}${theme === "dark" ? " (dark)" : ""} to ${file}.`, "", ...headline,
-        ...(findings.totals.failed ? [] : ["- No Work IQ call failed, so the deck has no failure slides"]), "", "Nothing was saved in WIRE."].join("\n");
+        ...(findings.totals.failed ? [] : [`- No Work IQ call failed, so the deck has no failure slides${nextSteps ? " and no What you can do slide" : ""}`]), "", "Nothing was saved in WIRE."].join("\n");
     return {
         saved: true, file, slides: deck.slides, slideTitles: deck.titles,
-        period: { ...findings.period, label }, theme,
+        period: { ...findings.period, label }, theme, ...(nextSteps && { nextSteps: deck.titles.some(title => title.startsWith("What you can do")) }),
         ...(findings.visibleOnly && { hidden: "Some activity is hidden in WIRE, so the deck covers visible activity only." }),
         // The saved deck shown in WIRE's canvas, where the Copilot app has canvases.
         canvasInput: { deck: path.basename(file) },
