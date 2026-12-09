@@ -1158,7 +1158,7 @@ test("the completion check never refuses: a one-line or chartless reply's summar
     const turn = { sessionId: "s-root", prompt: "Where have I seen \"took too long\"?", timestamp: 1, cwd: "C:\\chat" };
     let { chat, emit } = await replay([{ type: "session.start", id: "e1", data: {} }, picked]);
     assert.deepEqual(chat.userPrompt(turn), { additionalContext: ANSWER_IN_REPLY }, "the WIRE agent picked before the question");
-    assert.match(ANSWER_IN_REPLY, /^About answers from WIRE's tools in this chat: send no message before the answer \(no working note, plan, step of paging or reading such as "Need page 2" or "Reading more", or how you read a date .*resolve dates silently/, "dates are resolved silently and parts fetched silently, with no working note before the answer");
+    assert.match(ANSWER_IN_REPLY, /^About answers from WIRE's tools in this chat: send no message before the answer \(no working note, plan, step of paging or reading such as "Need page 2" or "Reading more", or a scoping line on how you read a date such as "Last month = <month>\.": text in a response that calls a tool is a message of its own, so write none there; resolve dates silently/, "dates are resolved silently and parts fetched silently, with no working note before the answer");
     emit({ type: "subagent.deselected", id: "e9", data: {} });
     assert.equal(chat.userPrompt(turn), undefined, "back to the default agent in a chat that never used WIRE");
     ({ chat, emit } = await replay([{ type: "session.start", id: "e1", data: {} }]));
