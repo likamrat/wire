@@ -110,6 +110,8 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
     let overviewScroll = 0, dialogOrigin = null, inspecting = null, inspectionKey = "";
     let evidenceReturn = null, pendingTimer = 0;
     let activeMeasure = "rhythm", allCharts = false, extraCharts = new Set(), entryKey = null, acceptedEntry = null, readingRevision = null, readingZone = null, failedRead = null;
+    // The view the person asked for until Trends accepts it; a refresh after new stored activity reads this, not the older view.
+    let wanted = null, conflicts = 0, held = false;
     let routeScopeKey, section = "overview";
     function rememberScope(kind) {
         onScopeChange?.({ family: family ?? activeMeasure, period, range, filters }, kind);
@@ -188,7 +190,7 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
         if (failedRead && api.isCurrent(failedRead.token) && !context.stale && context.revision === failedRead.revision
             && (!failedRead.next.entry || context.entry?.key === failedRead.next.entry.key) && context.timeContext.timeZone === failedRead.zone) {
             void read(failedRead.next);
-        } else { requestedKey = ""; entryKey = null; void reload(); }
+        } else { held = false; conflicts = 0; requestedKey = ""; entryKey = null; void reload(); }
     }); retry.hidden = true;
     const detailBar = el("div", "trends-detail-bar"), back = button("Back to all charts", restore);
     back.prepend(ux.icon("back"));
@@ -615,6 +617,8 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
     }
     async function read(next) {
         if (!enabled) return;
+        if (next !== wanted) { conflicts = 0; held = false; }
+        wanted = next;
         const context = getContext(), token = api.publicationToken(), generation = ++pending, replacing = Boolean(data);
         clearPending(); evidenceReturn = null;
         if (!token || context.stale) { notice("Current stored activity is unavailable. Read the current view before changing Trends."); return; }
@@ -655,6 +659,7 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
             const changedRange = !range || range.from !== next.range.from || range.to !== next.range.to || offset !== request.offset;
             const changedPopulation = changedRange || JSON.stringify(filters) !== JSON.stringify(next.filters) || lastRevision !== context.revision;
             data = screenModelNames(value); bound = token; range = next.range; period = next.period; filters = { ...next.filters }; offset = request.offset;
+            wanted = null; conflicts = 0; held = false;
             // These are two encodings of server-qualified samples, not browser-side aggregation.
             const durationValues = values => ({ ...values, timing: [
                 { ...values.timing[0], label: "Median" }, { ...values.timing[0], id: "p95", label: "95th percentile" },
@@ -684,7 +689,19 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
         } catch (error) {
             if (generation !== pending || !enabled) return;
             if (!api.isCurrent(token)) { withdrawAccess(); return; }
-            failedRead = { token, revision: context.revision, zone: context.timeContext.timeZone, next }; notice(error.message); retry.hidden = false;
+            // New stored activity arrived while this view was on its way: read the same choice again on the current activity.
+            if (error.status === 409 && error.reason === "trends_revision_changed" && ++conflicts < 3) {
+                pendingNotice.textContent = `Activity changed while loading. Loading ${time.formatCivilRange(request.from, request.to, request.timeContext)} again…`;
+                void reload(); return;
+            }
+            const chosen = time.formatCivilRange(request.from, request.to, request.timeContext);
+            const shown = data && range ? ` The chart still shows ${time.formatCivilRange(range.from, range.to, data.timeContext)}.` : "";
+            const call = `the Trends read, /api/trends${Number.isSafeInteger(error.status) ? `, returned HTTP ${error.status}` : ""}`;
+            held = error.reason === "trends_revision_changed";
+            failedRead = { token, revision: context.revision, zone: context.timeContext.timeZone, next };
+            notice(held ? `Trends couldn’t open ${chosen}: stored activity kept changing while WIRE read it (${call}).${shown} Choose Read stored activity to try again.`
+                : `Trends couldn’t open ${chosen}. ${error.message.replace(/\.?$/, ".")} (${call}).${shown} Choose Read stored activity to try again.`);
+            retry.hidden = false;
         } finally { if (generation === pending) { clearPending(); root.setAttribute("aria-busy", "false"); } }
     }
     function maximize(id) {
@@ -1320,6 +1337,7 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
         localChoices.close(false); datePicker.close(false); scrub(local);
         clearPending(); evidenceReturn = null;
         pending++; enabled = false; bound = null; data = timingData = null; requestedKey = acceptedKey = catalogKey = ""; lastRevision = null;
+        wanted = null; conflicts = 0; held = false;
         workspace.before(feedback);
         landingChart.withdrawAccess(); landingSource = null; landing.hidden = true; guide.hidden = true;
         landingDownload.hidden = true;
@@ -1412,12 +1430,16 @@ export function mountTrends({ root, api, time, ux, authorship, modelName, questi
             return;
         }
         if (!entry) { acceptedEntry = entryKey = null; homeBack.hidden = true; }
+        // After a failure that says so, keep the older view and its message until the person chooses again.
+        if (held) { if (data && (changedSection || namesChanged)) paint(); return; }
         const initial = !range;
         if (initial) range = time.preset("7", context.timeContext.timeZone);
-        const input = { expectedRevision: context.revision, from: range.from, to: range.to, filters, offset, timeContext: context.timeContext,
+        const target = wanted && !wanted.entry ? wanted : { range, period, filters, offset, initial };
+        const input = { expectedRevision: context.revision, from: target.range.from, to: target.range.to, filters: target.filters,
+            offset: target.offset ?? latestOffset(target.range), timeContext: context.timeContext,
             ...(usageChoice.question !== "all" ? { usageQuestion:usageChoice.question, usageThreshold:usageChoice.threshold } : {}) };
         const key = JSON.stringify(input);
-        if (key !== requestedKey || lastRevision !== context.revision && key === acceptedKey) void read({ range, period, filters, offset, initial });
+        if (key !== requestedKey || lastRevision !== context.revision && key === acceptedKey) void read(target);
         else if (data && key === acceptedKey && (!wasEnabled || changedSection || namesChanged)) paint();
     }
     return { update, withdrawAccess,
