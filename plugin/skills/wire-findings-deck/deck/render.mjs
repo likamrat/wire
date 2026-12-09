@@ -10,6 +10,8 @@ export const REPORT_TOKENS = Object.freeze({ page: "#f4f5f9", paper: "#ffffff", 
     rule: "#cdd2df", success: "#086d7c", failure: "#a14d16" });
 // The lockup's own magenta (assets/wire-brand.json light palette): only the WIRE mark and the cover's rule use it.
 export const BRAND = Object.freeze({ low: "#8f2966", high: "#c6398d" });
+// Every icon is WIRE magenta, one shade per theme (the lockup's light low and dark high shades, assets/wire-brand.json).
+export const ICON_INK = Object.freeze({ light: "#8f2966", dark: "#d97cb4" });
 // The deck's whole palette. Text and icons are always ink (titles) or muted ink (detail), and panels keep one neutral edge;
 // teal and the failure colour appear only in data marks (bars) for calls that succeeded or failed. Tests check all of it.
 export const PALETTE = Object.freeze([...new Set([...Object.values(REPORT_TOKENS), ...Object.values(BRAND)])]);
@@ -25,7 +27,7 @@ const KIND_ICONS = { timeout: "clock", access: "shield-alert", delivery: "unplug
 export const DARK_TOKENS = Object.freeze({ page: "#111215", paper: "#16171b", canvas: "#24262c", ink: "#f2f3f5", muted: "#a2a7b2",
     rule: "#3b3c40", success: "#48bfd2", failure: "#f2a262" });
 export const THEMES = Object.freeze({ light: REPORT_TOKENS, dark: DARK_TOKENS });
-export const DARK_PALETTE = Object.freeze([...new Set([...Object.values(DARK_TOKENS), ...Object.values(BRAND)])]);
+export const DARK_PALETTE = Object.freeze([...new Set([...Object.values(DARK_TOKENS), ...Object.values(BRAND), "#d97cb4"])]);
 // The theme being drawn; renderDeck sets it before drawing, so every slide of a deck uses one theme.
 let c = REPORT_TOKENS, theme = "light";
 // Icon sizes by role, and the one gap between an icon and its text.
@@ -105,7 +107,7 @@ function kit(assets, id) {
     const t = (x, y, value, cls, { anchor = "start", color = c.ink, max } = {}) =>
         `<text x="${x}" y="${y}" class="${cls}" fill="${color}"${anchor === "start" ? "" : ` text-anchor="${anchor}"`}${max ? ` data-max="${max}"` : ""}>${value}</text>`;
     const icon = (name, x, y, size = 24) => {
-        const color = c.ink;
+        const color = ICON_INK[theme];
         const glyph = assets.glyphs[name] ?? assets.glyphs["circle-alert"];
         const inner = glyph.replace(/^<svg[^>]*>/, "").replace(/<\/svg>$/, "");
         return `<g transform="translate(${x} ${y}) scale(${size / 24})" fill="none" stroke="${color}" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</g>`;

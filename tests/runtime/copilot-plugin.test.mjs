@@ -2194,6 +2194,7 @@ test("a deck slide states only what its evidence shows, and a slide with nothing
     const darkSlides = dark.html.slice(dark.html.indexOf("<main>")).replace(/<svg x="[^"]*" y="[^"]*" width="[^"]*" height="[^"]*" viewBox="0 0 402 82"[\s\S]*?<\/svg>/g, "");
     assert.deepEqual([...new Set(darkSlides.match(/#[0-9a-f]{6}\b/gi).map(v => v.toLowerCase()))].filter(v => !DARK_PALETTE.includes(v)), [], "dark uses only its palette");
     assert.ok(darkSlides.includes(`fill="${DARK_TOKENS.page}"`) && !darkSlides.includes(`fill="${T0.page}"`));
+    assert.deepEqual([...new Set([...darkSlides.matchAll(/<g [^>]*stroke="(#[0-9a-f]{6})"/g)].map(m => m[1]))], ["#d97cb4"], "dark icons are WIRE's dark magenta");
     assert.throws(() => renderDeck(spread, assets, { theme: "sepia" }), /light or dark/);
     // A long period is grouped by week or month, and the groups add up to the period's failed calls.
     const year = Array.from({ length: 365 }, (_, i) => day(new Date(Date.parse("2025-12-09T12:00:00Z") + i * 86400000).toISOString().slice(0, 10), i % 40 === 0 ? 2 : 0));
@@ -2214,7 +2215,7 @@ test("a deck slide states only what its evidence shows, and a slide with nothing
         // Text is ink or muted ink, every icon is ink and every panel has the one neutral edge: outcome colours are only in bars.
         const { REPORT_TOKENS: T } = await import("../../plugin/skills/wire-findings-deck/deck/render.mjs");
         assert.deepEqual([...new Set([...slides.matchAll(/<text [^>]*fill="(#[0-9a-f]{6})"/g)].map(m => m[1]))].filter(v => ![T.ink, T.muted].includes(v)), [], "text colours");
-        assert.deepEqual([...new Set([...slides.matchAll(/<g [^>]*stroke="(#[0-9a-f]{6})"/g)].map(m => m[1]))], [T.ink], "icon colour");
+        assert.deepEqual([...new Set([...slides.matchAll(/<g [^>]*stroke="(#[0-9a-f]{6})"/g)].map(m => m[1]))], ["#8f2966"], "every icon is WIRE magenta");
         assert.deepEqual([...new Set([...slides.matchAll(/<rect [^>]*stroke="(#[0-9a-f]{6})"/g)].map(m => m[1]))], [T.rule], "panel edges");
     }
 });
