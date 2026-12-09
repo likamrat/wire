@@ -1055,6 +1055,8 @@ test("an eval answer is never refused: WIRE's own parts join the closing summary
         mustContain: ["62.5% (5 of 8 Work IQ tool calls)", "http://127.0.0.1:4000/request?record="] });
     assert.match(result.present, /last the result's `saveOffer` line word for word/);
     assert.match(result.present, /with 4 or more cases whose severities differ, a second chart block/);
+    assert.equal(result.kindLines, "- Timed out: 50% (4 of 8 Work IQ tool calls)\n- Access refused: 12.5% (1 of 8 Work IQ tool calls)", "every kind the chart shows is in words too");
+    assert.match(result.present, /write `kindLines` as written: every kind of problem the chart shows/);
     const whole = `${result.overall}\n${result.chartBlock}\nC1 · Suggested: passes when the user sees a clear error, without having to rewrite it. [Dec 2](${link})\n`
         + "```json\n{ \"schema\": \"wire.eval-cases\", \"cases\": [] }\n```\n" + SAVE_OFFER_LINE;
     const guard = text => { const made = createCompletionGuard(); made.userMessage({ content: "Suggest eval cases." }); made.toolResult(JSON.stringify(result)); if (text) made.assistantMessage(text); return made; };
