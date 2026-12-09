@@ -26,6 +26,16 @@ function recordedOf(group) {
     return group.summary ?? null;
 }
 
+// The days a group's "when" names ("Oct 27", "Nov 10 to Dec 1"), as dates inside the period, or null.
+const MONTH_NUMBERS = { Jan: 1, Feb: 2, Mar: 3, Apr: 4, May: 5, Jun: 6, Jul: 7, Aug: 8, Sep: 9, Oct: 10, Nov: 11, Dec: 12 };
+export function spanIn(when, period) {
+    const days = [...String(when ?? "").matchAll(/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (\d{1,2})\b/g)];
+    const iso = ([, month, day]) => [period.to.slice(0, 4), period.from.slice(0, 4)]
+        .map(year => `${year}-${String(MONTH_NUMBERS[month]).padStart(2, "0")}-${day.padStart(2, "0")}`).find(date => date >= period.from && date <= period.to) ?? null;
+    const from = days.length ? iso(days[0]) : null, to = days.length ? iso(days.at(-1)) : null;
+    return from && to && from <= to ? { from, to } : null;
+}
+
 // Today on this computer's clock, as WIRE's agent tools read it.
 const today = (now = new Date()) => new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
 
@@ -132,8 +142,23 @@ export async function collectFindings(evidence, input = {}, now = new Date()) {
             : [...(perTool.get(group.tool)?.groups ?? []), ...(perTool.get(group.tool)?.otherGroups ?? [])]
                 .find(item => (item.operation ?? null) === (group.operation ?? null) && item.kind === group.kind && item.when === group.when && item.count === group.count) ?? group;
         return { tool: group.tool, operation: group.operation ?? null, kind: group.kind ?? "unknown", kindTitle: full.kindTitle ?? group.kindTitle ?? null, count: group.count, when: group.when ?? null,
-            httpStatus: full.httpStatus ?? null, codes: full.codes ?? [], recorded: recordedOf(full) ?? recordedOf(group) };
+            httpStatus: full.httpStatus ?? null, codes: full.codes ?? [], recorded: recordedOf(full) ?? recordedOf(group), noMessage: full.message ? null : full.noMessage ?? null };
     });
+    // A group still without its record (WIRE lists many in brief over a long period) is read again for its own tool and
+    // days alone, where it fits in full, so its code or status is never lost.
+    const ownDays = new Map();
+    for (const group of failureGroups) {
+        if (group.recorded || group.codes.length || group.httpStatus) continue;
+        const span = spanIn(group.when, period);
+        if (!span) continue;
+        const key = `${group.tool}|${span.from}|${span.to}`;
+        if (!ownDays.has(key)) ownDays.set(key, await allFailures({ ...span, tool: group.tool }).catch(() => null));
+        const read = ownDays.get(key);
+        const full = [...(read?.groups ?? []), ...(read?.otherGroups ?? [])]
+            .find(item => (item.operation ?? null) === group.operation && item.kind === group.kind && item.count === group.count && Array.isArray(item.codes) && recordedOf(item));
+        if (full) Object.assign(group, { kindTitle: group.kindTitle ?? full.kindTitle ?? null, httpStatus: full.httpStatus ?? null, codes: full.codes,
+            recorded: recordedOf(full), noMessage: full.message ? null : full.noMessage ?? null });
+    }
     // Every problem pattern WIRE found, in WIRE's ranking order, with its severity and strength.
     const ranked = [...(patterns.patterns ?? [])];
     const total = ranked.length + (patterns.morePatterns?.count ?? 0);
@@ -148,6 +173,15 @@ export async function collectFindings(evidence, input = {}, now = new Date()) {
         severity: item.severity ?? rowOf.get(item.id)?.severity ?? null, severityWhy: item.severityWhy ?? rowOf.get(item.id)?.severityWhy ?? null,
         strength: item.strength ?? rowOf.get(item.id)?.strength ?? null, afterward: item.afterward ?? null,
     })).sort((a, b) => (order.get(a.id) ?? 99) - (order.get(b.id) ?? 99) || Number(a.id.slice(1)) - Number(b.id.slice(1)));
+
+    // A group WIRE recorded by its codes alone ("Recorded …", no message) takes the reason its text is missing from
+    // WIRE's pattern for the same calls, so the same failure reads the same on every slide.
+    for (const group of failureGroups) {
+        if (group.noMessage || !/^Recorded /.test(group.recorded ?? "")) continue;
+        const same = allPatterns.find(item => item.tool === group.tool && item.operation === group.operation && item.kind === group.kind && item.when === group.when && item.calls === group.count);
+        const said = /the error text (wasn['’]t saved|was excluded for privacy)/i.exec(`${same?.recorded ?? ""} ${same?.recordedAs ?? ""}`);
+        if (said) group.noMessage = said[0];
+    }
 
     // Failed calls on every day of the period, oldest first, days without activity at 0.
     const failedOn = new Map();

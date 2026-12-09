@@ -2299,7 +2299,9 @@ test("a deck slide states only what its evidence shows, and a slide with nothing
     assert.deepEqual(burst.titles.map(title => title.split(":")[0]), ["My Work IQ findings", "At a glance", "The good", "The bad", "The ugly"],
         "one day with every failure is no timeline finding, and next-steps or methodology slides never appear");
     assert.match(burst.html, /Work IQ calls succeeded less often than before/);
-    assert.equal(burst.html.replaceAll("\u00a0", " ").split(">HTTP 404<").length - 1, 1, "one error on several tools reads once, without the MCP server's ID");
+    assert.equal(burst.html.slice(burst.html.indexOf("The bad:"), burst.html.indexOf("The ugly:")).replaceAll("\u00a0", " ").split(">HTTP 404<").length - 1, 1, "one error on several tools reads once, without the MCP server's ID");
+    // A pattern WIRE named only by its place takes the status of the failure group of the same calls.
+    assert.match(burst.html.slice(burst.html.indexOf("The ugly:")).replaceAll("\u00a0", " "), />HTTP 404</);
     assert.match(burst.html, /workiq-fetch \/shares\/\{id\}\/driveItem, workiq-retrieve/, "with every tool that got it");
     assert.doesNotMatch(burst.html, /MCP server &#39;x&#39;|MCP server 'x'/);
     assert.match(burst.html, /1 problem never recovered: no retry worked/);
@@ -2371,10 +2373,21 @@ test("a deck slide states only what its evidence shows, and a slide with nothing
     // A crowded service card keeps a pattern WIRE recorded as missing text under its place, as a note, never as its error.
     const crowded = renderDeck({ ...base, patterns: [...Array.from({ length: 9 }, (_, i) => ({ id: `P${i}`, kind: "invalid", tool: "workiq-fetch", operation: `/drives/{id}/items/${i}`, service: "Files", calls: 9 - i, when: "Dec 2",
         recordedAs: `code BadRequest${i}`, recorded: `code BadRequest${i}; the error text wasn't saved`, severityWhy: "a later call completed" })),
-        { id: "P9", kind: "service", tool: "workiq-fetch", operation: "/chats/{id}/messages", service: "Files", calls: 1, when: "Dec 2", recordedAs: "the error text wasn't saved", recorded: "the error text wasn't saved", severityWhy: "a later call completed" }] }, assets);
+        { id: "P9", kind: "service", tool: "workiq-fetch", operation: "/chats/{id}/messages", service: "Files", calls: 1, when: "Dec 2", recordedAs: "the error text wasn't saved", recorded: "the error text wasn't saved", severityWhy: "a later call completed" }],
+        failureGroups: [...base.failureGroups, { tool: "workiq-fetch", operation: "/chats/{id}/messages", kind: "service", count: 1, when: "Dec 2", codes: [], recorded: "Recorded a returned entry with InternalServerError, HTTP 500.", noMessage: "the error text wasn't saved" }] }, assets);
     const uglySlide = crowded.html.slice(crowded.html.indexOf("The ugly:"));
     assert.match(uglySlide, /class="tiny note"[^>]*>Error text wasn’t saved</);
     assert.doesNotMatch(uglySlide, /class="small strong"[^>]*>[^<]*wasn’t saved/i, "never in an error's bold title");
+    // Even on one line, each entry names its status, tool and operation, with the missing text as a note beneath; a
+    // pattern WIRE kept only a note for takes its status from the failure group of the same calls.
+    const said = uglySlide.replace(/<[^>]+>/g, " ").replace(/\u00a0/g, " ").replace(/\s+/g, " ");
+    assert.ok(said.includes("HTTP 500 · workiq-fetch /chats/{id}/messages 1 call Error text wasn’t saved"), said.slice(0, 600));
+    assert.ok(said.includes("code BadRequest0 · workiq-fetch /drives/{id}/items/0 9 calls Error text wasn’t saved"));
+    // Calls merged under one error say why each lacks its text, never one reason for all of them.
+    const { errorsOf } = await import("../../plugin/skills/wire-findings-deck/deck/render.mjs");
+    assert.equal(errorsOf([{ tool: "workiq-fetch", operation: "/chats/{id}/messages", kind: "service", count: 2, codes: ["InternalServerError"], recorded: "Code InternalServerError; the error text wasn't saved.", noMessage: "the error text wasn't saved" },
+        { tool: "workiq-fetch", operation: null, kind: "service", count: 1, codes: ["InternalServerError"], recorded: "Code InternalServerError; the error text was excluded for privacy.", noMessage: "the error text was excluded for privacy" }])[0].aside,
+        "Error text wasn’t saved for 2 of 3 calls; error text excluded for privacy for 1 of 3 calls");
     const { deckRange } = await import("../../plugin/skills/wire-findings-deck/deck/collect.mjs");
     assert.deepEqual(deckRange({ period: "last month" }, new Date("2027-01-05T10:00:00")), { from: "2026-12-01", to: "2026-12-31" }, "named periods are WIRE's to work out");
     // The same findings always give the same file, byte for byte: no clock, randomness or model choices in the layout.

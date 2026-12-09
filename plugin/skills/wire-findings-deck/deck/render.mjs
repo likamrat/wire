@@ -79,23 +79,43 @@ export const noteOf = group => {
     const text = `${cleanRecorded(group.recorded)} ${group.recordedAs ?? ""}`;
     return /wasn['’]t saved/i.test(text) ? "Error text wasn’t saved" : /excluded for privacy/i.test(text) ? "Error text excluded for privacy" : "No error text or code recorded";
 };
-// Failure groups by the error WIRE recorded, largest first, each with every tool or operation that got it.
+// What a record with a code or status says about its missing text, or null when WIRE kept the text.
+export const missingOf = group => {
+    const text = `${group.noMessage ?? ""} ${cleanRecorded(group.recorded)} ${group.recordedAs ?? ""}`;
+    if (/wasn['’]t saved/i.test(text)) return "Error text wasn’t saved";
+    if (/excluded for privacy/i.test(text)) return "Error text excluded for privacy";
+    return null;
+};
+// A problem pattern drawn as a finding: WIRE's pattern names the error; when it kept only a note, the failure group of
+// the same calls (same tool, operation, kind, dates and count) gives the code or status it recorded.
+const patternError = (f, item) => {
+    const group = f.failureGroups.find(g => g.tool === item.tool && (g.operation ?? null) === (item.operation ?? null) && g.kind === item.kind && g.when === item.when && g.count === item.calls);
+    const reason = reasonOf(item) ?? (group ? reasonOf(group) : null);
+    return { reason, note: noteOf(item), aside: reason ? missingOf(item) ?? (group ? missingOf(group) : null) : null };
+};
+// Failure groups by the error WIRE recorded, largest first, each with every tool or operation that got it, and how
+// many of its calls kept no error text.
+
 export function errorsOf(groups) {
     const byText = new Map();
     for (const group of groups) {
         const reason = reasonOf(group), key = reason ?? `note:${noteOf(group)}`;
-        const entry = byText.get(key) ?? { reason, note: reason ? null : noteOf(group), places: [], tools: [], calls: 0, kind: group.kind };
+        const entry = byText.get(key) ?? { reason, note: reason ? null : noteOf(group), places: [], tools: [], calls: 0, kind: group.kind, missing: new Map() };
         if (!entry.places.includes(opLabel(group))) entry.places.push(opLabel(group));
         if (!entry.tools.includes(group.tool)) entry.tools.push(group.tool);
         entry.calls += group.count;
+        if (reason && missingOf(group)) entry.missing.set(missingOf(group), (entry.missing.get(missingOf(group)) ?? 0) + group.count);
         byText.set(key, entry);
     }
+    // Each reason a text is missing, with its own calls when it isn't all of them.
+    for (const entry of byText.values()) entry.aside = [...entry.missing].map(([note, calls], n) => `${n ? note.replace(/^E/, "e") : note}${calls === entry.calls ? "" : ` for ${calls} of ${plural(entry.calls, "call")}`}`).join("; ") || null;
     return [...byText.values()].sort((a, z) => z.calls - a.calls);
 }
 // One finding ready to draw: the recorded error as its title and where it happened beneath it. A record WIRE kept no
 // error text or code for is titled by where it happened, with the note beneath, so it never reads as an error itself.
-const findingOf = ({ reason, note, where, extra, right, short }) => reason
-    ? { title: reason, right, sub: [extra, where].filter(Boolean).join(" · "), short }
+// One that kept a code or status but not its text has that said as a note (aside) under where it happened.
+const findingOf = ({ reason, note, where, extra, right, short, aside }) => reason
+    ? { title: reason, right, sub: [extra, where].filter(Boolean).join(" · "), short, aside }
     : { title: where, right, sub: [extra, note].filter(Boolean).join(" · "), short: note, note: true };
 // WIRE's recorded error without the MCP server's internal ID or a support request ID, which mean nothing on a slide.
 export const cleanRecorded = text => String(text ?? "").replace(/^MCP server '[^']*':\s*/, "").replace(/\s*Work IQ request ID for support: [^\s.]+\.?/g, "").trim();
@@ -224,19 +244,21 @@ function good(f, k) {
 // One finding as lines of text: what WIRE recorded, whole and wrapped, with a value at the right (a count or dates),
 // then, quieter, where it happened. The same entry is used on every slide. Returns the height it used.
 const rightRoom = (w, right) => w - String(right ?? "").length * 9 - 16;
-const entryHeight = (w, { title, right, sub }) => wrap(title, rightRoom(w, right), 18, 0.55).length * 23 + (sub ? wrap(sub, w, 15.5, 0.53).length * 20 : 0);
-function errorEntry(k, x, y, w, { title, right, sub, note }) {
+const entryHeight = (w, { title, right, sub, aside }) => wrap(title, rightRoom(w, right), 18, 0.55).length * 23 + (sub ? wrap(sub, w, 15.5, 0.53).length * 20 : 0) + (aside ? wrap(aside, w, 15.5, 0.53).length * 20 : 0);
+function errorEntry(k, x, y, w, { title, right, sub, note, aside }) {
     const lines = wrap(title, rightRoom(w, right), 18, 0.55);
     lines.forEach((line, n) => k.out.push(k.t(x, y + n * 23, esc(line), "small strong", { color: c.ink, max: x + rightRoom(w, right) })));
     if (right) k.out.push(k.t(x + w, y, esc(right), "small", { anchor: "end", color: c.muted }));
     const subs = sub ? wrap(sub, w, 15.5, 0.53) : [];
     subs.forEach((line, n) => k.out.push(k.t(x, y + lines.length * 23 + n * 20, esc(line), note ? "tiny note" : "tiny", { color: c.muted, max: x + w })));
-    return lines.length * 23 + subs.length * 20;
+    const asides = aside ? wrap(aside, w, 15.5, 0.53) : [];
+    asides.forEach((line, n) => k.out.push(k.t(x, y + lines.length * 23 + subs.length * 20 + n * 20, esc(line), "tiny note", { color: c.muted, max: x + w })));
+    return lines.length * 23 + subs.length * 20 + asides.length * 20;
 }
 // A list of findings drawn in full: two-line entries when they fit, else one wrapped line each (what was recorded and
 // the tool). Nothing is cut; listFits says whether a list fits its space, so a slide can make room before drawing.
 // A record with no error text keeps its place as the title and its note as a note, even on one line.
-const compactOf = entry => entry.note ? { title: entry.title, right: entry.right, sub: entry.short, note: true } : { title: `${entry.title} · ${entry.short}`, right: entry.right };
+const compactOf = entry => entry.note ? { title: entry.title, right: entry.right, sub: entry.short, note: true } : { title: `${entry.title} · ${entry.short}`, right: entry.right, sub: entry.aside, note: true };
 const listHeight = (w, entries, compact) => entries.reduce((sum, entry) => sum + (compact ? entryHeight(w, compactOf(entry)) + 6 : entryHeight(w, entry) + 16), 0) - (compact ? 6 : 16);
 const listFits = (w, entries, space) => listHeight(w, entries, false) <= space || listHeight(w, entries, true) <= space;
 function errorList(k, x, y, w, bottom, entries) {
@@ -253,7 +275,7 @@ function bad(f, kitFor) {
     const hero = f.kinds.length === 1 ? `${pct} ${count}) of calls failed, all one way` : `${pct} ${count}) of calls failed in ${f.kinds.length} ways`;
     const cols = Math.min(3, f.kinds.length), gap = 24, top = 236, bottom = 852, p = 30, w = (R - L - gap * (cols - 1)) / cols;
     const entriesOf = kind => errorsOf(f.failureGroups.filter(group => group.kind === kind.kind))
-        .map(entry => findingOf({ reason: entry.reason, note: entry.note, where: entry.places.join(", "), right: plural(entry.calls, "call"), short: entry.tools.join(", ") }));
+        .map(entry => findingOf({ reason: entry.reason, note: entry.note, aside: entry.aside, where: entry.places.join(", "), right: plural(entry.calls, "call"), short: entry.tools.join(", ") }));
     const heightFor = rows => (bottom - top - gap * (rows - 1)) / rows;
     // Six to a slide when every card's errors fit two rows; a group whose errors need more room gets a slide of three
     // full-height cards. Cards on one slide always share one size.
@@ -349,8 +371,8 @@ function when(f, kitFor) {
         const inside = group => { const [from, to] = spanOf(f, group); return from >= bucket.from && to <= bucket.to && from >= 0; };
         const overlaps = group => { const [from, to] = spanOf(f, group); return from >= 0 && to >= 0 && from <= bucket.to && to >= bucket.from; };
         const own = errorsOf(f.failureGroups.filter(inside)), ongoing = f.failureGroups.filter(group => !inside(group) && overlaps(group));
-        const entries = [...own.map(entry => findingOf({ reason: entry.reason, note: entry.note, extra: kindOf(entry.kind), where: entry.tools.join(", "), right: plural(entry.calls, "call") })),
-            ...ongoing.map(group => ({ ...findingOf({ reason: reasonOf(group), note: noteOf(group), extra: kindOf(group.kind), where: opLabel(group), right: group.when }), ongoing: true }))];
+        const entries = [...own.map(entry => findingOf({ reason: entry.reason, note: entry.note, aside: entry.aside, extra: kindOf(entry.kind), where: entry.tools.join(", "), right: plural(entry.calls, "call") })),
+            ...ongoing.map(group => ({ ...findingOf({ reason: reasonOf(group), note: noteOf(group), aside: missingOf(group), extra: kindOf(group.kind), where: opLabel(group), right: group.when }), ongoing: true }))];
         const full = 92 + entries.reduce((sum, entry) => sum + entryHeight(inner, entry) + 8, 0) + (ongoing.length ? 30 : 0) + 10;
         const byKind = new Map();
         for (const entry of own) {
@@ -432,7 +454,7 @@ function ugly(f, k) {
     // more get their own slide.
     const boxed = stuck.length && stuck.length <= 4 && weak.length;
     const cols = Math.min(4, stuck.length || 1), cw = (R - L - 56 - 28 * (cols - 1)) / cols;
-    const stuckEntry = item => findingOf({ reason: reasonOf(item), note: noteOf(item), where: opLabel(item), right: item.when });
+    const stuckEntry = item => findingOf({ ...patternError(f, item), where: opLabel(item), right: item.when });
     const bh = boxed ? 88 + Math.max(...stuck.map(item => entryHeight(cw, stuckEntry(item)))) + 24 : 0;
     const top = 240, gap = 28, hc = boxed ? 852 - top - 24 - bh : 852 - top;
     const w = (R - L - gap * (weak.length - 1)) / Math.max(1, weak.length), p = 34;
@@ -446,8 +468,8 @@ function ugly(f, k) {
         // Each problem as one entry: what WIRE recorded and how many calls, then its kind and where; one that never
         // recovered says so.
         const own = f.patterns.filter(item => item.service === s.label).sort((a, z) => z.calls - a.calls);
-        errorList(k, x + p, top + 246, w - 2 * p, top + hc - 18, own.map(item => findingOf({ reason: reasonOf(item), note: noteOf(item),
-            extra: kindLabel(item.kind), where: `${opLabel(item)}${stuck.includes(item) ? " · never recovered" : ""}`, right: plural(item.calls, "call"), short: item.tool })));
+        errorList(k, x + p, top + 246, w - 2 * p, top + hc - 18, own.map(item => findingOf({ ...patternError(f, item),
+            extra: kindLabel(item.kind), where: `${opLabel(item)}${stuck.includes(item) ? " · never recovered" : ""}`, right: plural(item.calls, "call"), short: `${opLabel(item)}${stuck.includes(item) ? " · never recovered" : ""}` })));
     });
     if (boxed) {
         const y = top + hc + 24;
@@ -467,7 +489,7 @@ function unrecovered(f, kitFor) {
     const hero = `${plural(stuck.length, "problem")} never recovered: no retry worked`;
     const kindLabel = kind => f.kindLabels?.[kind] ?? f.kinds.find(item => item.kind === kind)?.label ?? "Other recorded error";
     const cols = 3, gap = 24, top = 236, w = (R - L - gap * 2) / cols;
-    const entries = stuck.map(item => findingOf({ reason: reasonOf(item), note: noteOf(item), extra: kindLabel(item.kind), where: opLabel(item), right: item.when }));
+    const entries = stuck.map(item => findingOf({ ...patternError(f, item), extra: kindLabel(item.kind), where: opLabel(item), right: item.when }));
     // Rows of three, each as tall as its longest entry; rows fill a slide and continue on the next.
     const rowsOf = [];
     for (let at = 0; at < entries.length; at += cols) {
