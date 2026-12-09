@@ -106,15 +106,13 @@ const filled = asked => {
     return block ? block.split("\n").map(line => !line.includes("<") ? line : line.match(LINK) ? `- ${line.match(LINK).join(" · ")}` : null)
         .filter(line => line !== null).join("\n") : "";
 };
-// Copilot handed the question to the WIRE agent: hidden context for Copilot's own reply, never shown to the user.
-// The WIRE agent's answer comes back to Copilot as a tool result, which the user doesn't see as a reply: Copilot posts it whole.
-export const HANDED_BACK = "The WIRE agent's answer above came back to you, not to the user: the user sees only your own messages. Post it as your reply, whole and character for character, with no sentence of your own before or after it (no short answer, lead-in or recap: never restate its counts, groups, dates or which request a failure came from in your words): "
-    + "its reading, every figure, recorded error, next step and link, and its chart block, which draws only in a message of yours, never in task_complete. "
-    + "Add nothing of your own (no restating in other words, no counts, causes or next steps of your own), speak to the user as \"you\", and keep every rate percentage first, then the count in parentheses.";
-export const HANDED_CHART = "Here it is, to paste as your reply:";
-// The same separation as ANSWER_TURN: the chart's message gets a response of its own, and the completion call comes a turn later.
-export const HANDED_TURN = "Send that message with no tool calls in that response. End the response there. "
-    + "In autopilot, the app will prompt you again to finish. On that next turn, call task_complete with the one-sentence finding, without repeating the answer or the chart, and any share in it percentage first, then the count in parentheses (\"30% (6 of 20 Work IQ tool calls) failed\"), never the count first.";
+// Copilot handed the question to the WIRE agent: hidden context for Copilot's own turn, never shown to the user. The app shows the
+// WIRE agent's message in the conversation, so it is the answer: posting it again would show the user the same answer twice.
+export const HANDED_BACK = "The WIRE agent's answer above is already shown to the user in this chat, with its chart: it is the answer. Don't post it again, summarize or restate it, and send no message of your own about it (no lead-in, recap, counts, causes or next steps). ";
+// For a WIRE agent that answered without a message of its own: then Copilot posts the answer it got back, as written.
+export const HANDED_CHART = "The WIRE agent sent no message the user can see, so post its answer as your reply, whole and character for character, with no sentence of your own:";
+export const HANDED_TURN = "End the response there. In autopilot, call task_complete on the next turn with the one-sentence finding, without repeating the answer or the chart, "
+    + "speaking to the user as \"you\", any share in it percentage first, then the count in parentheses (\"30% (6 of 20 Work IQ tool calls) failed\"), never the count first.";
 // A WIRE summary speaks to the user ("you"), and a count with its percentage after it reads percentage first.
 const voice = text => String(text)
     .replace(/\bthe user's\b/g, "your").replace(/\bThe user's\b/g, "Your")
@@ -142,7 +140,7 @@ export function followAgent(session, guard) {
 export function createCompletionGuard() {
     let asked = null, drawn = false, listed = false, looked = false, pending = null, replies = "", hint = { title: null, reading: null };
     const links = new Set();
-    let evals = null, counted = false, saved = null, askedUser = false, question = "", used = false, selected = false, live = false, handed = [], handedText = "", rates = new Map();
+    let evals = null, counted = false, saved = null, askedUser = false, question = "", used = false, selected = false, live = false, handedText = "", rates = new Map();
     // The chat's own agent, from the app's subagent.selected and subagent.deselected events. A sub-agent's events carry its
     // agentId and say nothing about who answers the user.
     const choose = event => {
@@ -167,17 +165,13 @@ export function createCompletionGuard() {
         userMessage(data) {
             if (data && !String(data.content ?? "").trim()) return;
             asked = null; drawn = listed = looked = false; pending = null; replies = ""; hint = { title: null, reading: null }; question = String(data?.content ?? "");
-            evals = saved = null; counted = askedUser = false; handed = []; handedText = ""; rates = new Map();
+            evals = saved = null; counted = askedUser = false; handedText = ""; rates = new Map();
         },
-        // A sub-agent's message (WIRE handed a question by Copilot) goes back to Copilot as a tool result, not to the user, so it isn't a reply:
-        // Copilot is handed it to post whole, and its chart's figures reach the summary unless Copilot's own reply draws one.
+        // A sub-agent's message (WIRE handed a question by Copilot) is shown in the conversation, so it is the reply: Copilot doesn't
+        // post it again, and the closing summary adds nothing it already said.
         assistantMessage(content, event = null) {
             if (typeof content !== "string" || !content.trim()) return;
-            if (event?.agentId) {
-                handedText = content.trim();
-                handed = [...content.matchAll(/```chart\n[\s\S]*?\n```/g)].map(match => match[0]);
-                return;
-            }
+            if (event?.agentId) handedText = content.trim();
             replies += "\n" + content;
             pending = null;
             if (draws(content)) drawn = true;
@@ -231,8 +225,8 @@ export function createCompletionGuard() {
                     pending = sent?.listMark || sent?.verdict || sent?.parts?.length === 1 || sent?.shareBlock ? ANSWER_TURN : POST_FIRST;
                 }
             }
-            // Copilot handed the question to the WIRE agent, whose answer came back to Copilot only: Copilot posts it whole.
-            if (toolName === "task" && isWireAgent({ name: toolArgs?.agent_type })) return { additionalContext: HANDED_BACK + (handedText ? ` ${HANDED_CHART}\n\n${handedText}\n\n${HANDED_TURN}` : ` ${HANDED_TURN}`) };
+            // Copilot handed the question to the WIRE agent, whose own message is the answer the user sees: Copilot doesn't repeat it.
+            if (toolName === "task" && isWireAgent({ name: toolArgs?.agent_type })) return { additionalContext: handedText ? HANDED_BACK + HANDED_TURN : `${HANDED_CHART}\n\n${String(toolResult?.textResultForLlm ?? "").trim()}\n\n${HANDED_TURN}` };
             if (toolName === "task_complete") return undefined;
             // A reference or a WIRE skill is read just before the next WIRE call, where an announcement ("I'll search…") would go.
             const wireStep = /^wire_/.test(toolName ?? "") || (toolName === "skill" && /^wire-/.test(toolArgs?.skill ?? ""));
@@ -272,9 +266,7 @@ export function createCompletionGuard() {
             const whole = filled(asked ?? {}), brief = needs.length && whole && replies.trim().length < whole.length * 0.4;
             // A chart never draws in the completion summary (the app draws charts only in a reply message), so a reply that skipped
             // a required chart gets the chart's finding as text: its title and each row, percentage first.
-            // A chart the WIRE agent drew when Copilot handed it the question stayed in its message to Copilot, so it reaches the user
-            // the same way, unless the reply drew a chart of its own.
-            const blocks = noChart ? [asked.block, asked.share] : drawn ? [] : handed;
+            const blocks = noChart ? [asked.block, asked.share] : [];
             // Next to the whole answer carried above it, the chart's finding keeps only its title and rows that answer doesn't already give.
             const carried = needs.length && brief && whole ? whole : "";
             const chart = blocks.map(block => block && findingOf(block)).filter(text => text && !summary.includes(text))

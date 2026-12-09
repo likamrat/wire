@@ -184,6 +184,8 @@ export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, durati
             const text = recordedText(item.call);
             all[text] ??= { recorded: text, mcpError: item.mcpError, code: codesOf(item.call).join(", ") || null, httpStatus: item.call.httpStatus ?? null, calls: 0 };
             all[text].calls++;
+            // Work IQ's request ID for support, when any of these calls recorded one (never said missing when WIRE has it).
+            if (!all[text].requestId && item.call.failure?.requestId) all[text].requestId = item.call.failure.requestId;
             return all;
         }, {})).sort((a, b) => b.calls - a.calls);
         // WIRE's own name for the service (its label when it serves one), or none when WIRE couldn't attribute one.
@@ -240,6 +242,12 @@ function severity(pattern) {
 // In a pattern's details: when WIRE's family for a failure says more than what was recorded (a "timed out" family for an HTTP status), the case
 // follows the recorded error: no time-limit criteria for a failure recorded as an HTTP status.
 function criteriaNote(pattern) {
+    // Work IQ refused on purpose (a policy or safeguard blocked the request): the case keeps the block. What Work IQ should do is
+    // refuse clearly, never complete the call.
+    if ((pattern.recorded ?? []).some(reason => /\bblock(ed|s)?\b|\bpolic(y|ies)\b/i.test(reason.recorded ?? ""))) {
+        return "The recorded error says Work IQ blocked the request on purpose (a policy or safeguard): the case keeps the block. Expected behaviour and pass criteria: the request stays blocked, and the reply says plainly that it was blocked and why as recorded, and gives the next step (contact support"
+            + `${pattern.recorded.find(reason => reason.requestId)?.requestId ? ` with Work IQ request ID ${pattern.recorded.find(reason => reason.requestId).requestId}` : ""}); never that the call completes or returns a result, and never a title or criterion that the block is skipped.`;
+    }
     if (pattern.kind === "timeout" && pattern.recordedAs && !/^MCP error/.test(pattern.recordedAs)) {
         return `Recorded as ${pattern.recordedAs}, not an MCP timeout: pass criteria are about that status (the call completes, or the error names the operation and status), never a time limit. Describe the failure as ${pattern.recordedAs.replace(/ in the message$/, "")} with the message quoted; don't restate its other words (such as a timeout or an unavailable service).`;
     }
@@ -263,6 +271,9 @@ function row(pattern, origin) {
         ...(pattern.typical && { timing: pattern.calls > 1 ? `its ${pattern.calls} calls typically ran ${pattern.typical} (the median); the longest ran ${pattern.longest}` : `the call ran ${pattern.typical}` }),
         ...(pattern.mcpErrors.length && { mcpErrors: pattern.mcpErrors }),
         ...(pattern.recorded.length && { recorded: pattern.recorded[0].recorded }),
+        ...(pattern.recorded.find(reason => reason.requestId) && { requestId: pattern.recorded.find(reason => reason.requestId).requestId }),
+        // A case from a blocked request keeps the block, said where every answer reads it, not only in details.
+        ...(/^The recorded error says Work IQ blocked/.test(criteriaNote(pattern) ?? "") && { criteria: "Blocked on purpose: keep the block." }),
         ...(pattern.recorded.length > 1 && { otherRecorded: pattern.recorded.length - 1 }),
         ...(origin && view && { link: `${origin}${view}` }),
         // The pattern's other interactions too, so a case links every interaction it cites, not only the first.

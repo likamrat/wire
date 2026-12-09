@@ -1146,33 +1146,26 @@ test("the completion check never refuses: a one-line or chartless reply's summar
     assert.equal(shared?.permissionDecision, undefined);
     assert.match(shared.modifiedArgs.summary, /- workiq-retrieve: 65% \(13 of 20\) of Work IQ tool calls\n- workiq-fetch: 20% \(4 of 20\) of Work IQ tool calls/, "each tool's share, percentage first");
     assert.doesNotMatch(shared.modifiedArgs.summary, /```chart/, "no chart block in a summary, where it would only show as code");
-    // Copilot handed the question to the WIRE agent: its message, chart and all, went back to Copilot, never drawn for the user.
-    // Copilot's closing summary gets that chart's figures, each a share of the title's whole, not just of the rows shown.
+    // Copilot handed the question to the WIRE agent: its message, chart and all, is shown in the conversation, so it is the answer.
+    // Copilot's closing summary adds nothing it already said, and no second copy of its chart.
     const handover = createCompletionGuard();
     handover.userMessage({ content: "Where do most failures come from?" });
     const top = '```chart\n{"data":{"values":[{"k":"workiq-ask · MCP error 1004","n":3},{"k":"workiq-fetch · HTTP 404","n":2}]},"field_display_names":{"k":"Tool · reason","n":"Failed Work IQ tool calls"},"chart_spec":{"chartType":"Bar Chart","title":"13.6% (3 of 22) of failures: workiq-ask · MCP error 1004"}}\n```';
     handover.assistantMessage(`Reading this as failed calls…\n\n${top}`, { agentId: "wire-sub-agent" });
-    assert.equal(handover.preToolUse({ toolName: "task_complete", toolArgs: { summary: "No single cause stands out: Ask ~27%, Fetch ~45%." } })?.modifiedArgs?.summary,
-        "No single cause stands out: Ask ~27%, Fetch ~45%.\n\n**13.6% (3 of 22) of failures: workiq-ask · MCP error 1004**\n"
-        + "- workiq-ask · MCP error 1004: 13.6% (3 of 22) of failed Work IQ tool calls\n- workiq-fetch · HTTP 404: 9.1% (2 of 22) of failed Work IQ tool calls");
-    handover.assistantMessage(`Here it is:\n\n${top}`);
-    assert.equal(handover.preToolUse({ toolName: "task_complete", toolArgs: { summary: "Failures are spread out." } }), undefined, "a chart drawn in Copilot's own reply needs nothing more");
-    // A chart block retyped with a stray brace never draws, so it doesn't count as the chart: its finding reaches the summary as text.
-    const broken = createCompletionGuard();
-    broken.userMessage({ content: "Where do most failures come from?" });
-    broken.assistantMessage(`Reading this as failed calls…\n\n${top}`, { agentId: "wire-sub-agent" });
-    broken.assistantMessage(`Here it is:\n\n${top.replace(/\}\n```$/, "}}\n```")}`);
-    assert.match(broken.preToolUse({ toolName: "task_complete", toolArgs: { summary: "Failures are spread out." } })?.modifiedArgs?.summary ?? "",
-        /\*\*13\.6% \(3 of 22\) of failures: workiq-ask · MCP error 1004\*\*/);
-    // Copilot's reply after the handover gets hidden context with the chart to post, and its summary speaks to "you", percentage first.
-    const { HANDED_BACK, HANDED_TURN } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
+    assert.equal(handover.preToolUse({ toolName: "task_complete", toolArgs: { summary: "13.6% (3 of 22) of failures were workiq-ask timeouts." } }), undefined, "the WIRE agent's own message drew the chart");
+    // Copilot's turn after the handover: don't post the answer again; task_complete gets the one-line finding, said to "you", percentage first.
+    const { HANDED_BACK, HANDED_TURN, HANDED_CHART } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
     const back = createCompletionGuard();
     back.userMessage({ content: "Where do most failures come from?" });
     back.assistantMessage(`The full answer…\n\n${top}`, { agentId: "wire-sub-agent" });
     const hint = back.postToolUse({ toolName: "task", toolArgs: { agent_type: "wire:wire" }, toolResult: { textResultForLlm: "done" } });
-    assert.ok(hint.additionalContext.startsWith(HANDED_BACK) && hint.additionalContext.includes(`The full answer…\n\n${top}`), "the hidden context carries the WIRE agent's whole answer to post, chart included");
-    assert.match(HANDED_BACK, /came back to you, not to the user.*Post it as your reply, whole and character for character, with no sentence of your own before or after it.*never restate its counts, groups, dates/, "the answer reaches the visible reply as written, with no recap of Copilot's own");
-    assert.ok(hint.additionalContext.endsWith(HANDED_TURN), "the chart goes in a message with no tool call, and task_complete comes on the next turn, never in the same response");
+    assert.equal(hint.additionalContext, HANDED_BACK + HANDED_TURN, "the WIRE agent's answer is shown once: Copilot doesn't repeat it");
+    assert.match(HANDED_BACK, /already shown to the user.*Don't post it again, summarize or restate it/);
+    // A WIRE agent that sent no visible message: Copilot posts what came back, as written.
+    const unseen = createCompletionGuard();
+    unseen.userMessage({ content: "Where do most failures come from?" });
+    assert.equal(unseen.postToolUse({ toolName: "task", toolArgs: { agent_type: "wire:wire" }, toolResult: { textResultForLlm: `The full answer…\n\n${top}` } }).additionalContext,
+        `${HANDED_CHART}\n\nThe full answer…\n\n${top}\n\n${HANDED_TURN}`);
     assert.equal(back.postToolUse({ toolName: "task", toolArgs: { agent_type: "explore" }, toolResult: { textResultForLlm: "done" } }), undefined);
     assert.match(back.preToolUse({ toolName: "task_complete", toolArgs: { summary: "152 of the user's 174 Work IQ tool calls succeeded (87%)." } }).modifiedArgs.summary,
         /^87% \(152 of 174 Work IQ tool calls\) succeeded\./);
@@ -1825,7 +1818,7 @@ test("the WIRE agent builds report drafts through WIRE and never prepares or sav
 
 // Recorded activity with the shapes eval patterns come from: timeouts on two tools, a call with no result,
 // an empty read, an update that answers with no body, a follow-up after a failure and a later call that completed.
-async function evalWire({ hidden = () => ({ refs: new Set(), unknown: false }), timeZone = "UTC", noReason = false, refusedWith = null } = {}) {
+async function evalWire({ hidden = () => ({ refs: new Set(), unknown: false }), timeZone = "UTC", noReason = false, refusedWith = null, reading = null } = {}) {
     const PROMPT = "please summarize every message from the quarterly planning thread with the finance team";
     const TIMEOUT = "MCP server 'workiq': McpError: MCP error 1004: Work IQ took too long to respond";
     const row = (scenarioId, toolCallId, startedAt, tool, outcome, extra = {}) => ({ scenarioId, toolCallId, startedAt, tool, outcome,
@@ -1868,7 +1861,7 @@ async function evalWire({ hidden = () => ({ refs: new Set(), unknown: false }), 
         row("s-3", "c-6", "2026-12-03T09:00:30Z", "workiq-ask", "unknown", { promptAuthor: "agent" }),
         row("s-4", "c-7", "2026-12-03T11:00:30Z", "workiq-ask", "failure", { workload: "Unknown" }),
         row("s-5", "c-8", "2026-12-01T09:00:30Z", "workiq-ask", "failure", { durationMs: 12000, sourceSessionId: "chat-3" }),
-        ...(noReason || refusedWith ? [row("s-6", "c-9", "2026-12-01T10:00:30Z", "workiq-fetch", "failure", { sourceSessionId: "chat-3", workload: "Files" })] : []),
+        ...(noReason || refusedWith ? [row("s-6", "c-9", "2026-12-01T10:00:30Z", "workiq-fetch", "failure", { sourceSessionId: "chat-3", workload: "Files", ...(reading && { failureReading: reading }) })] : []),
     ];
     const server = await listen(async (req, res) => {
         for await (const chunk of req) void chunk;
@@ -1883,6 +1876,21 @@ async function evalWire({ hidden = () => ({ refs: new Set(), unknown: false }), 
     return { evidence, PROMPT, TIMEOUT, UPSTREAM, directory, origin: server.origin,
         close: async () => { await server.close(); await rm(directory, { recursive: true, force: true }); } };
 }
+
+test("an eval case from a request Work IQ blocked on purpose keeps the block and Work IQ's request ID", async () => {
+    const message = "Tenant source policy could not be loaded or enforced. WorkIQ blocked the request before calling Sydney. Contact support with the request ID.";
+    const wire = await evalWire({ refusedWith: { version: 1, reason: "error-code-recorded", code: "PolicyUnavailable", diagnostic: { version: 1, status: "recorded", code: "PolicyUnavailable", message } },
+        reading: { codes: ["PolicyUnavailable"], status: null, message, messageStatus: "recorded", requestId: "500e97db-b7ab-4e78-bac6-a51a040a1adf", codeRecorded: true } });
+    try {
+        const blocked = (await wire.evidence.evalPatterns({ days: 7 })).patterns.find(pattern => pattern.recorded === message);
+        assert.deepEqual([blocked.requestId, blocked.criteria], ["500e97db-b7ab-4e78-bac6-a51a040a1adf", "Blocked on purpose: keep the block."]);
+        const [detail] = (await wire.evidence.evalPatterns({ days: 7, details: [blocked.id] })).details;
+        assert.match(detail.criteria, /the request stays blocked.*contact support with Work IQ request ID 500e97db-b7ab-4e78-bac6-a51a040a1adf.*never that the call completes/);
+        assert.equal(detail.recorded[0].requestId, "500e97db-b7ab-4e78-bac6-a51a040a1adf");
+    } finally {
+        await wire.close();
+    }
+});
 
 test("WIRE's eval patterns stay small, count each problem kind once and give details on request, without prompt text", async () => {
     const { guide } = await import("../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs");

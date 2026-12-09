@@ -117,12 +117,12 @@ const MODELS = "Required: open with the limit in one line: WIRE records which mo
 // only from this, and only when each half has enough interactions to say anything.
 // The token answer to post: the period total, the input and output split with where input came from, how much of the period
 // had a token count, and the largest interaction with its link.
-function tokenAnswer(result) {
+function tokenAnswer(result, named = "") {
     const tokens = result.tokens, n = value => value.toLocaleString("en-US");
     if (!tokens?.total) return null;
     const share = (part, whole) => `${tenth(part / whole * 100)}%`;
     const top = tokens.largest?.[0];
-    const lines = [`**${n(tokens.total)} tokens**, ${range(result.period)}, ${timeZoneName(result.period.timeZone)}, across interactions that called Work IQ. That's each interaction's whole model usage, not tokens Work IQ itself used.`, "",
+    const lines = [`**${n(tokens.total)} tokens**, ${range(result.period)}${named}, ${timeZoneName(result.period.timeZone)}, across interactions that called Work IQ. That's each interaction's whole model usage, not tokens Work IQ itself used.`, "",
         ...(Number.isSafeInteger(tokens.output) ? [
             `- **Input:** ${share(tokens.input, tokens.total)} (${n(tokens.input)} of ${n(tokens.total)} tokens): ${n(tokens.inputParts.cacheRead)} read from cache, ${n(tokens.inputParts.cacheWrite)} written to cache and ${n(tokens.inputParts.fresh)} fresh. Most input is the conversation re-read from cache on each model request.`,
             `- **Output:** ${share(tokens.output, tokens.total)} (${n(tokens.output)} of ${n(tokens.total)} tokens).`] : []),
@@ -251,6 +251,8 @@ const EVAL_ANSWER = "Required: call WIRE's tools without announcing them: no \"I
     + "Every rate comes from WIRE's own text (`overall`, `byAuthor`, a phrase), copied character for character, never retyped: check each percentage against its count before you send. "
     + "When the result has `byAuthor` (asked with authors: true), write its two lines as written before any case, not failure counts; build a case from each side (`agentWritten`: agent-written patterns), each saying whose prompts it came from (promptAuthors). "
     + "When a pattern's details have `criteria`, its pass criteria follow it. "
+    + "A pattern with `criteria` about a blocked request keeps the block in its case (a clear refusal and next step, never that the call completes). "
+    + "A pattern's `requestId` is Work IQ's request ID for support: give it where support is mentioned; never say WIRE recorded none. "
     + "What happened afterwards in a case comes only from that case's own pattern details (`afterward`); never apply the overall figures to one case, or one case's words to all. "
     + "What WIRE can't show: at most two short lines, each about these cases and what the user can do about it; no generic lines such as \"this shows what failed, not why\". "
     + "Suggested eval cases only, grouped by failure class, each labelled Suggested; never quote or paraphrase a user's prompt. "
@@ -423,7 +425,9 @@ const guides = {
         const chosen = Object.keys(result.measures ?? {});
         const partial = Object.values(result.measures ?? {}).some(measure => measure.daily?.at(-1)?.complete === false);
         const direction = trendOf(result), sizeTrend = sizeTrendOf(result);
-        const tokens = chosen.includes("usage") && !result.usageBy ? tokenAnswer(result) : null;
+        // A period that is a calendar week or month names it, and the other reading when the user's words had one ("last month").
+        const named = result.asked ? "" : rolling(input, period);
+        const tokens = chosen.includes("usage") && !result.usageBy ? tokenAnswer(result, named) : null;
         // Grouped token totals and the largest prompts in words, so neither is only in the chart.
         const nf = value => value.toLocaleString("en-US");
         const grouped = result.usageBy ? (result.measures?.usage?.overall ?? []).filter(value => Number.isSafeInteger(value.total)).sort((p, q) => q.total - p.total) : [];
@@ -442,7 +446,7 @@ const guides = {
                 + (usageLines ? ` Required: write \`groupLines\` as written: every ${result.usageBy === "author" ? "prompt author" : result.usageBy} the chart shows, with its tokens${result.usageBy === "tool" ? "" : " and share, percentage first"}.` : "")
                 + (largestLines ? " Required: for the largest prompts, write their lines in `groupLines` as written, under their heading, which says whose prompts they are: never \"your\" prompts when an agent wrote them." : "") }),
             ...(!chosen.includes("models") && !result.tokens && !result.promptSizes && (direction || chosen.includes("timing")) && { present: [chosen.includes("timing") && TIMING, direction].filter(Boolean).join(" ") }),
-            reading: { interpretation: `${chosen.length ? chosen.map(measure => units[measure] ? `${measure}: ${units[measure]}` : measure).join("; ") : "Calls, failed calls and interactions per day"}, ${range(period)}, ${timeZoneName(period.timeZone)}.${instead(result)}${partial ? " The last day isn't complete yet." : ""}`,
+            reading: { interpretation: `${chosen.length ? chosen.map(measure => units[measure] ? `${measure}: ${units[measure]}` : measure).join("; ") : "Calls, failed calls and interactions per day"}, ${range(period)}${named}, ${timeZoneName(period.timeZone)}.${instead(result)}${partial ? " The last day isn't complete yet." : ""}`,
                 alternatives: chosen.includes("problems") ? [{ reading: "failed calls rather than interactions", prompt: `What failed in Work IQ ${when(period.from, period.to)}?` }] : [] },
             // Next prompts that follow from this question only, never one this result already answers (the prompt-size measure
             // already gives the largest prompts, so its next step is the period's tokens).
