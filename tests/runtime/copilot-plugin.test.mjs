@@ -1605,6 +1605,25 @@ test("the WIRE panel's Analyze page, cards and last-clicked card resolve 'this c
     assert.deepEqual(read.at(-1), [BOOKMARK, third]);
 });
 
+test("an Analyze series runs over the whole period asked, not only to the last bucket with calls", async () => {
+    const server = await listen(async (req, res) => {
+        for await (const chunk of req) void chunk;
+        res.setHeader("Content-Type", "application/json");
+        if (req.url === "/api/session") return res.end(JSON.stringify({ capability: CAPABILITY }));
+        res.end(JSON.stringify({ revision: 1, scenarios: [], analytics: { unit: "Work IQ tool calls", calls: [], groups: [], totals: { total: 12, success: 8, failure: 4 },
+            timeSeries: { bucket: "week", points: [{ date: "2026-11-09", from: "2026-11-09", to: "2026-11-15", total: 11, success: 7, failure: 4 },
+                { date: "2026-11-16", from: "2026-11-16", to: "2026-11-22", total: 0, success: 0, failure: 0 }, { date: "2026-11-23", from: "2026-11-23", to: "2026-11-29", total: 1, success: 1, failure: 0 }] } } }));
+    });
+    try {
+        const evidence = createWireEvidence({ findWire: async () => ({ origin: server.origin }), now: () => new Date("2026-12-08T20:00:00Z"), timeContext: () => ({ timeZone: "UTC", locale: "en-US" }) });
+        const result = await evidence.query({ days: 30, bucket: "week" });
+        assert.deepEqual(result.timeSeries.points.map(point => [point.label, point.calls]),
+            [["Nov 9–15", 11], ["Nov 16–22", 0], ["Nov 23–29", 1], ["Nov 30–Dec 6", 0], ["Dec 7–8 (so far)", 0]]);
+    } finally {
+        await server.close();
+    }
+});
+
 test("WIRE agent trends are read at the revision WIRE just reported", async () => {
     const wire = await fakeWire();
     try {

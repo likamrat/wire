@@ -478,6 +478,20 @@ function groupFailures(calls, timeZone = "UTC") {
 }
 
 // Archived or deleted chats count only while their Settings switch is on in WIRE; say so, so an answer matches WIRE's own view.
+// WIRE's series runs from the first to the last bucket that had calls; an answer's series runs over the whole period asked,
+// each missing bucket a 0, so a chart never stops early (weeks start Monday, as in WIRE).
+function wholeTimeline(points, bucket, period) {
+    if (!DAY.test(period?.from ?? "") || !DAY.test(period?.to ?? "") || !["day", "week", "month"].includes(bucket)) return points;
+    const startOf = day => bucket === "day" ? day : bucket === "week" ? shiftDay(day, -((new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7)) : `${day.slice(0, 8)}01`;
+    const next = day => bucket === "day" ? shiftDay(day, 1) : bucket === "week" ? shiftDay(day, 7) : (() => { const d = new Date(`${day}T00:00:00Z`); d.setUTCMonth(d.getUTCMonth() + 1, 1); return d.toISOString().slice(0, 10); })();
+    const byStart = new Map(points.filter(point => DAY.test(point.date ?? point.from ?? "")).map(point => [startOf(point.date ?? point.from), point]));
+    const filled = [];
+    for (let start = startOf(period.from); start <= period.to && filled.length < 400; start = next(start)) {
+        const end = shiftDay(next(start), -1);
+        filled.push(byStart.get(start) ?? { from: start < period.from ? period.from : start, to: end > period.to ? period.to : end, total: 0, success: 0, failure: 0, unknown: 0, partial: 0, transport: 0 });
+    }
+    return filled.length ? filled : points;
+}
 function chatsCounted(data) {
     const on = ["archived", "deleted"].filter(state => data?.chatVisibility?.[state] === true);
     return on.length ? `Includes ${on.join(" and ")} chats, because Include ${on.join(" chats and Include ")} chats ${on.length > 1 ? "are" : "is"} on in WIRE's Settings, as in WIRE's own views. Say so in the answer.` : null;
@@ -1102,7 +1116,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                     // A day-by-day series only when asked for, or when there's no grouping for a chart: it's the bulkiest part.
                     timeSeries: analytics.timeSeries && (bucket || (analytics.visibleGroups ?? analytics.groups ?? []).length < 2) ? {
                         bucket: analytics.timeSeries.bucket,
-                        points: (analytics.timeSeries.points ?? []).map(point => {
+                        points: wholeTimeline(analytics.timeSeries.points ?? [], analytics.timeSeries.bucket, period).map(point => {
                             const kind = analytics.timeSeries.bucket;
                             const full = !DAY.test(point.from ?? "") || !DAY.test(point.to ?? "") ? true
                                 : kind === "week" ? shiftDay(point.from, 6) === point.to && new Date(`${point.from}T00:00:00Z`).getUTCDay() === 1
