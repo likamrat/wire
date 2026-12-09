@@ -531,6 +531,20 @@ const guides = {
         const largestLines = largest.length ? [`**${whose}:**`, ...largest.map(item => `- ${nf(item.characters)} characters · ${item.author === "author not recorded" ? "author not recorded" : `written by ${item.author}`} · ${item.recorded ?? "time not recorded"}`
             + ` · ${item.hadFailedCall ? "had a failed call" : "no failed call"}${item.evidenceUrl ? ` · [Open in WIRE](${item.evidenceUrl})` : ""}`)].join("\n") : null;
         const lines = [usageLines, largestLines].filter(Boolean).join("\n\n") || null;
+        // Calls per day in words: the busiest day, the stretches with none, then every day (a run of days without calls as one line).
+        const rhythm = rhythmDays(result);
+        const dayLines = rhythm && (() => {
+            const { days, total, yearly } = rhythm, top = [...days].sort((a, b) => b.calls - a.calls)[0], runs = [];
+            for (const day of days) {
+                const last = runs.at(-1);
+                if (!day.calls && last && !last.calls && !last.label.endsWith("(so far)") && !day.label.endsWith("(so far)")) last.to = day.date; else runs.push({ ...day, from: day.date, to: day.date });
+            }
+            const named = run => run.from === run.to ? run.label : periodLabel(run.from, run.to, yearly);
+            const quiet = runs.filter(run => !run.calls && run.from !== run.to);
+            return [`Busiest day: ${top.label}, ${pct(top.calls, total)}% (${top.calls} of ${total} Work IQ tool calls).`,
+                quiet.length && `No Work IQ tool calls: ${quiet.map(named).join("; ")}.`,
+                `**Each day:**\n${runs.map(run => `- ${named(run)}: ${run.calls ? `${run.calls} Work IQ tool call${run.calls === 1 ? "" : "s"}` : "no Work IQ tool calls"}`).join("\n")}`].filter(Boolean).join("\n\n");
+        })();
         return {
             ...(tokens ?? {}), ...(tokens && named && { readingRule: "Required: answerBlock's first line is this answer's reading line, already naming both readings: write it once, as written, and no other line about how you read the question. End with `nextBlock` as written and no sentence of your own about it." }),
             ...(lines && !tokens && { groupLines: lines }),
@@ -539,6 +553,7 @@ const guides = {
                 + (usageLines ? ` Required: write \`groupLines\` as written: every ${result.usageBy === "author" ? "prompt author" : result.usageBy} the chart shows, with its tokens${result.usageBy === "tool" ? "" : " and share, percentage first"}.` : "")
                 + (largestLines ? " Required: for the largest prompts, write their lines in `groupLines` as written, under their heading, which says whose prompts they are: never \"your\" prompts when an agent wrote them." : "") }),
             ...(!chosen.includes("models") && !result.tokens && !result.promptSizes && (direction || chosen.includes("timing")) && { present: [chosen.includes("timing") && TIMING, direction].filter(Boolean).join(" ") }),
+            ...(dayLines && { groupLines: dayLines, present: ["Required: write `groupLines` as written: the busiest day, the days without calls and every day, with dates as given, never as numbers such as 2026-11-27; the chart only supports it.", direction].filter(Boolean).join(" ") }),
             reading: { interpretation: `${chosen.length ? sentenceCase(chosen.map(measure => units[measure] ?? PLAIN_MEASURES[measure] ?? measure).join("; ")) : "Calls, failed calls and interactions per day"}, ${range(period)}${named}, ${timeZoneName(period.timeZone)}.${instead(result)}${partial ? " The last day isn't complete yet." : ""}`,
                 alternatives: chosen.includes("problems") ? [{ reading: "failed calls rather than interactions", prompt: `What failed in Work IQ ${when(period.from, period.to)}?` }] : [] },
             // Next prompts that follow from this question only, never one this result already answers (the prompt-size measure
@@ -1065,6 +1080,29 @@ function tokensPerDayBlock(input, result) {
             encodings: { x: { field: "k", sortBy: JSON.stringify(rows.map(row => row.k)) }, y: { field: "n" } } } };
     return "```chart\n" + JSON.stringify(spec) + "\n```";
 }
+// Calls per day for a result that asked only for the rhythm measure: every day of the period, readable, a day missing from daily as 0.
+function rhythmDays(result) {
+    const measures = Object.keys(result.measures ?? {}), period = result.period;
+    if (measures.length !== 1 || measures[0] !== "rhythm" || !DAY.test(period?.from ?? "") || !DAY.test(period?.to ?? "")) return null;
+    const daily = result.visibleOnly?.daily ?? result.measures.rhythm.daily;
+    if (!Array.isArray(daily)) return null;
+    const byDay = new Map(daily.map(day => [day.date, day])), yearly = yearLong(period.from, period.to), days = [];
+    for (let day = period.from; day <= period.to && days.length <= 400; day = shift(day, 1)) {
+        const entry = byDay.get(day);
+        const calls = Number.isSafeInteger(entry?.calls) ? entry.calls : (entry?.values ?? []).reduce((sum, value) => sum + (Number.isSafeInteger(value.calls) ? value.calls : 0), 0);
+        days.push({ date: day, label: `${dayLabel(day, yearly)}${entry?.complete === false ? " (so far)" : ""}`, calls });
+    }
+    const total = days.reduce((sum, day) => sum + day.calls, 0);
+    return days.length > 1 && total ? { days, total, yearly } : null;
+}
+function rhythmBlock(input, result) {
+    const read = rhythmDays(result);
+    if (!read) return null;
+    const { days, total } = read, top = [...days].sort((a, b) => b.calls - a.calls)[0];
+    return block({ rows: days.map(day => ({ k: day.label, n: day.calls })), category: "Day", measure: "Work IQ tool calls", order: days.map(day => day.label), stacked: false,
+        title: `${total} Work IQ tool calls; busiest ${top.label}: ${pct(top.calls, total)}% (${top.calls} of ${total})`,
+        subtitle: `Work IQ tool calls per day${scopeOf(input, result)}, ${range(result.period)}, ${timeZoneName(result.period.timeZone)}${days.at(-1).label.endsWith("(so far)") ? "; the last day isn't complete" : ""}` });
+}
 function afterBlock(input, result) {
     const after = result.afterProblems ?? {}, minutes = /within (\d+) min/.exec(result.definitions?.afterProblems ?? "")?.[1];
     const parsed = Object.fromEntries(Object.entries(after).map(([key, phrase]) => [key, /^(\d+(?:\.\d+)?)% \((\d+) of (\d+)/.exec(String(phrase ?? ""))]).filter(([, match]) => match));
@@ -1086,7 +1124,7 @@ const chartBlocks = {
     // no rate, so it's left out rather than drawn as 0; a bucket still running keeps its "(so far)" label.
     wire_trends(input, result) {
         if (result.splitBy && result.splitBy !== "outcome" && result.series?.length && result.buckets?.length) return splitFailuresBlock(input, result);
-        if (!result.splitBy && !result.usageBy) return tokensPerDayBlock(input, result);
+        if (!result.splitBy && !result.usageBy) return tokensPerDayBlock(input, result) ?? rhythmBlock(input, result);
         if (result.splitBy !== "outcome" || !result.series?.length || !result.buckets?.length) return null;
         // Calls asked for (not how they went): each period's calls by result as stacked bars, every period WIRE returned, partial and
         // empty ones included.

@@ -567,6 +567,14 @@ test("a relative period with almost no calls also gets WIRE's last 7 days; a nam
             countUnit: "Work IQ tool calls", buckets: [{ from: lastStart, label: "first week" }], series: [{ label: "workiq-fetch", calls: 2, points: [point(lastStart, "first week", 2, 1)] }] });
         assert.match(month.reading.interpretation, /\(last calendar month, \w+; the other reading is the last 30 days, /);
         assert.ok(byResult.answerBlock.includes(byResult.seriesLines), "in the ready answer");
+        // Calls per day: every day in readable dates, the busiest day and the days without calls named in words, and a ready chart.
+        const rhythm = guide("wire_trends", { days: 6, measures: ["rhythm"] }, { period: { from: "2026-11-26", to: "2026-12-01", timeZone: "UTC" }, totals: { calls: 60 },
+            measures: { rhythm: { overall: [{ calls: 60 }], daily: [{ date: "2026-11-27", values: [{ calls: 41 }] }, { date: "2026-11-28", values: [{ calls: 18 }] }, { date: "2026-12-01", complete: false, values: [{ calls: 1 }] }] } } });
+        assert.equal(rhythm.groupLines, "Busiest day: Nov 27, 68.3% (41 of 60 Work IQ tool calls).\n\nNo Work IQ tool calls: Nov 29 to Nov 30.\n\n**Each day:**\n"
+            + "- Nov 26: no Work IQ tool calls\n- Nov 27: 41 Work IQ tool calls\n- Nov 28: 18 Work IQ tool calls\n- Nov 29 to Nov 30: no Work IQ tool calls\n- Dec 1 (so far): 1 Work IQ tool call");
+        const perDayChart = JSON.parse(/```chart\n(.*)\n```/s.exec(rhythm.chartBlock)[1]);
+        assert.equal(perDayChart.chart_spec.title, "60 Work IQ tool calls; busiest Nov 27: 68.3% (41 of 60)");
+        assert.doesNotMatch(rhythm.chartBlock + rhythm.answerBlock, /20\d\d-\d\d-\d\d"?[^,]*"n"|"k":"20\d\d-/, "no numeric dates in the chart's days");
         // Calls per period asked for: each period's calls as bars, every period WIRE returned (partial and empty ones too), in words as well.
         const perDay = guide("wire_trends", { days: 3, splitBy: "outcome", bucket: "day", countsAsked: true }, { period: { from: "2026-12-06", to: "2026-12-08", timeZone: "UTC" }, splitBy: "outcome", bucket: "day", countUnit: "Work IQ tool calls",
             buckets: [{ from: "2026-12-06", label: "Dec 6" }, { from: "2026-12-07", label: "Dec 7" }, { from: "2026-12-08", label: "Dec 8 (so far)", partial: true }],
