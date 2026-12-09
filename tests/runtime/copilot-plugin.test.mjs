@@ -437,6 +437,12 @@ test("a relative period with almost no calls also gets WIRE's last 7 days; a nam
         assert.deepEqual(calendarWeek("wire_find_failures", { days: 7 }, "What failed last week?", monday), { days: 7 }, "other words keep the model's period");
         assert.deepEqual(calendarWeek("wire_find_failures", { from: "2026-12-01", to: "2026-12-08" }, "What failed this week?", monday), { from: "2026-12-01", to: "2026-12-08", relative: true }, "explicit dates stay");
         assert.deepEqual(calendarWeek("wire_search", { query: "x" }, "this week", monday), { query: "x" });
+        // "The last N days" reaches WIRE as its last N days, today included, even when the model worked out dates one day or a week off;
+        // a narrower look inside the window keeps its dates.
+        const teamsWeekly = { filters: { workloads: ["Teams"] }, groupBy: "tool", bucket: "week" };
+        assert.deepEqual(calendarWeek("wire_query", { from: "2026-11-08", to: "2026-12-08", ...teamsWeekly }, "How did my Work IQ calls to Teams go over the last 30 days?", monday), { ...teamsWeekly, days: 30 });
+        assert.deepEqual(calendarWeek("wire_find_failures", { from: "2026-12-01", to: "2026-12-08" }, "What failed in the last 7 days?", monday), { days: 7 });
+        assert.deepEqual(calendarWeek("wire_find_failures", { from: "2026-11-10", to: "2026-11-10" }, "What failed in the last 30 days?", monday), { from: "2026-11-10", to: "2026-11-10" });
         // A success rate over time is WIRE's calls by result per day, whatever measure the model picked; other questions keep theirs.
         const { successOverTime } = await import("../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs");
         assert.deepEqual(successOverTime("wire_trends", { days: 30, measures: ["problems"] }, "Show me a chart of my Work IQ success rate by day over the last 30 days."), { days: 30, splitBy: "outcome", bucket: "day" });
@@ -1419,10 +1425,18 @@ test("the completion check never refuses: a one-line or chartless reply's summar
     assert.equal(complete("One workiq-retrieve call failed with a service error on Dec 3."), undefined, "a reply with the recorded message and link completes as written");
     // Search: a reply without the list gets the list in its summary, with no refusal.
     const found = guide("wire_search", { query: "took too long" }, { total: 3, matches: [
-        { category: "Recorded actions", title: "workiq-ask", recorded: "Nov 9, 4:16 PM", count: 2, evidenceUrl: "http://127.0.0.1:4000/request?record=a" },
-        { category: "Recorded actions", title: "workiq-ask", recorded: "Nov 23, 2:38 PM", evidenceUrl: "http://127.0.0.1:4000/request?record=b" }] });
-    assert.equal(found.listBlock, "WIRE Search found 3 matches in 2 interactions for \"took too long\".\n\n**Recorded actions (3 matches in 2 interactions)**\n- workiq-ask · Nov 9, 4:16 PM · matched 2 times in this interaction · [Open in WIRE](http://127.0.0.1:4000/request?record=a)\n"
+        { category: "Recorded actions", title: "workiq-ask", recorded: "Nov 9, 4:16 PM", count: 2, interactionId: "i-1", evidenceUrl: "http://127.0.0.1:4000/request?record=a" },
+        { category: "Recorded actions", title: "workiq-ask", recorded: "Nov 23, 2:38 PM", interactionId: "i-2", evidenceUrl: "http://127.0.0.1:4000/request?record=b" }] });
+    assert.equal(found.listBlock, "WIRE Search found 3 matches for \"took too long\", in 2 interactions.\n\n**Recorded actions (3 matches in 2 interactions)**\n- workiq-ask · Nov 9, 4:16 PM · matched 2 times in this interaction · [Open in WIRE](http://127.0.0.1:4000/request?record=a)\n"
         + "- workiq-ask · Nov 23, 2:38 PM · [Open in WIRE](http://127.0.0.1:4000/request?record=b)");
+    // WIRE's own total leads, only matches that belong to an interaction count interactions, and a title that is the quote isn't repeated.
+    const many = guide("wire_search", { query: "atlas" }, { total: 46, omitted: 21, matches: [
+        { category: "Retained replies", title: "Plan the atlas review", quote: "Plan the atlas review", field: "title", interactionId: "i-1", count: 2 },
+        { category: "Retained replies", title: "Atlas notes", quote: "the atlas notes", field: "content", interactionId: "i-2" },
+        { category: "Saved reports", title: "Weekly report", quote: "atlas", field: "content" }] });
+    assert.equal(many.found, "WIRE Search found 46 matches for \"atlas\"; the first 4 are listed below, 3 in 2 interactions and 1 elsewhere.");
+    assert.match(many.listBlock, /\*\*Saved reports \(1 match\)\*\*/);
+    assert.match(many.listBlock, /\n- in the title · matched 2 times in this interaction · "Plan the atlas review"\n/, "the title isn't written before an identical quote");
     const quoted = guide("wire_search", { query: "took too long" }, { total: 1, matches: [{ category: "Recorded actions", title: "workiq-ask", recorded: "Nov 9, 4:16 PM",
         quote: "MCP server 'cc-x': McpError: MCP error 1004: Work IQ took too long to respond", evidenceUrl: "http://127.0.0.1:4000/request?record=a" }] });
     assert.match(quoted.listBlock, / · "MCP server 'cc-x': McpError: MCP error 1004: Work IQ took too long to respond" · \[Open in WIRE\]/, "the matched text, whole, in quote marks");

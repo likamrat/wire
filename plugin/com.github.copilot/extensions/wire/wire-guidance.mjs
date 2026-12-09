@@ -638,22 +638,31 @@ const guides = {
     },
 
     wire_search(input, result) {
-        // Each line is one interaction's matches of the same text, so a heading counts matches (WIRE's own count), never lines,
-        // and says in how many interactions when that differs; the found line gives both, so no count is read as calls.
+        // Each line is one interaction's matches of the same text, so a heading counts matches (WIRE's own count), never lines, and
+        // names interactions only for matches that belong to one (a saved report or a setting is no interaction).
         const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "es"}`;
+        const sum = list => list.reduce((total, match) => total + (match.count ?? 1), 0);
+        const inInteractions = list => { const own = list.filter(match => match.interactionId);
+            return { matches: sum(own), interactions: new Set(own.map(match => match.interactionId)).size }; };
         const tally = list => {
-            const matches = list.reduce((sum, match) => sum + (match.count ?? 1), 0);
-            const interactions = new Set(list.map((match, index) => match.interactionId ?? `line-${index}`)).size;
-            return matches === interactions ? plural(matches, "match") : `${plural(matches, "match")} in ${interactions} interactions`;
+            const matches = sum(list), own = inInteractions(list);
+            return own.matches === matches && own.interactions !== matches ? `${plural(matches, "match")} in ${own.interactions} interaction${own.interactions === 1 ? "" : "s"}` : plural(matches, "match");
         };
         const byCategory = new Map();
         for (const match of result.matches ?? []) byCategory.set(match.category ?? "Other matches", [...(byCategory.get(match.category ?? "Other matches") ?? []), match]);
         if (!byCategory.size) return {};
         const groups = [...byCategory].map(([category, list]) => `${category} (${tally(list)})`);
-        const shown = result.matches ?? [];
-        const found = `WIRE Search found ${tally(shown)} for "${result.query ?? input.query ?? ""}"${result.omitted ? `, plus ${result.omitted} more not listed` : ""}.`;
-        // The match list ready to paste: a heading per category with its count, one line per match with its time and link.
-        const line = match => `- ${[match.title, match.recorded, match.field && `in the ${match.field}`, match.count > 1 && `matched ${match.count} times in this interaction`, match.quote && `"${match.quote}"`].filter(Boolean).join(" · ")}`
+        const shown = result.matches ?? [], listed = sum(shown), own = inInteractions(shown);
+        // WIRE's own total leads; the listed matches say how many are in interactions and how many elsewhere.
+        const total = Number.isSafeInteger(result.total) && result.total >= listed ? result.total : listed;
+        const where = own.matches && own.matches < listed ? `${own.matches} in ${own.interactions} interaction${own.interactions === 1 ? "" : "s"} and ${listed - own.matches} elsewhere`
+            : own.matches === listed && own.interactions !== listed ? `in ${own.interactions} interaction${own.interactions === 1 ? "" : "s"}` : "";
+        const found = `WIRE Search found ${plural(total, "match")} for "${result.query ?? input.query ?? ""}"`
+            + (listed < total ? `; the first ${listed} are listed below${where ? `, ${where}` : ""}.` : where ? `, ${where}.` : ".");
+        // The match list ready to paste: a heading per category with its count, one line per match with its time and link. A title that
+        // is the quoted text itself isn't written twice.
+        const same = (a, b) => String(a ?? "").replace(/\s+/gu, " ").replace(/…$/u, "").trim() === String(b ?? "").replace(/\s+/gu, " ").replace(/…$/u, "").trim();
+        const line = match => `- ${[!(match.quote && same(match.title, match.quote)) && match.title, match.recorded, match.field && `in the ${match.field}`, match.count > 1 && `matched ${match.count} times in this interaction`, match.quote && `"${match.quote}"`].filter(Boolean).join(" · ")}`
             + (match.evidenceUrl ?? match.wireUrl ? ` · [Open in WIRE](${match.evidenceUrl ?? match.wireUrl})` : "");
         const listBlock = [found, ...[...byCategory].map(([category, list]) => `**${category} (${tally(list)})**\n${list.map(line).join("\n")}`)].join("\n\n")
             + (result.unsearched ? `\n\n${result.unsearched}` : "");

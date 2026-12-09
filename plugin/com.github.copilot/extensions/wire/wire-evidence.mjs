@@ -60,6 +60,8 @@ export function periodFilters({ from, to, days } = {}, { now, timeZone }) {
 // "This week" is the calendar week so far, whatever period the model passed for it, so WIRE (not the model's reading) decides when
 // that week is nearly empty and the last 7 days answer it instead.
 const WEEK_TOOLS = new Set(["wire_find_failures", "wire_query", "wire_trends"]);
+// Tools that take one period as days or from/to.
+const PERIOD_TOOLS = new Set(["wire_find_failures", "wire_query", "wire_trends", "wire_eval_patterns", "wire_save_findings_deck"]);
 // Only a period relative to now ("this week", "this month", "today", "so far") may be answered with the last 7 days when it's
 // nearly empty, and the answer says so; a day or range the user named is always answered as named, even when it's empty.
 const RELATIVE = /\b(this|so far this) (week|month)\b|\btoday\b|\bso far\b/i;
@@ -67,6 +69,16 @@ const RELATIVE = /\b(this|so far this) (week|month)\b|\btoday\b|\bso far\b/i;
 const TIMING_WORDS = /\bhow long\b|\b(slow|slowest|slower|fast|faster|fastest|latency|duration|durations|response times?)\b/i;
 export function calendarWeek(name, input, words, evidence) {
     if (name === "wire_query" && TIMING_WORDS.test(words ?? "") && !/\b(fail|failed|failures|errors?)\b/i.test(words ?? "")) input = { ...input, about: "timing" };
+    // "The last N days" is WIRE's last N days, today included, whatever window a model worked out for it (one day more, a week lined up
+    // to a Monday): dates ending today within a week of N days become that N-day window. A narrower look inside it (one day) stays.
+    const lastDays = /\b(?:last|past|previous)\s+(\d{1,3})\s+days?\b/i.exec(words ?? ""), n = Number(lastDays?.[1]);
+    if (lastDays && PERIOD_TOOLS.has(name) && n >= 1 && n <= 366 && input.from && input.to && evidence?.thisWeek) {
+        const today = evidence.thisWeek().to, span = Math.round((Date.parse(`${input.to}T00:00:00Z`) - Date.parse(`${input.from}T00:00:00Z`)) / 86400000) + 1;
+        if (input.to === today && span !== n && Math.abs(span - n) <= 7) {
+            const { from: _from, to: _to, ...rest } = input;
+            input = { ...rest, days: n };
+        }
+    }
     // Tokens asked about by where they went (input, output, cache) are charted that way; otherwise tokens per day.
     if (name === "wire_trends" && /\b(input|output|cached?)\b/i.test(words ?? "")) input = { ...input, tokenSplit: true };
     // A comparison of this week (so far) with last week: its later side is relative to now, whatever its baseline is called.
