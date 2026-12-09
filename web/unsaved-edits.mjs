@@ -94,10 +94,18 @@ export function createUnsavedEdits({ areas, onRestored = () => {}, ready = () =>
     // It leaves a pending save to run, so it can't swallow a Save or Cancel.
     setInterval(() => { if (timer === undefined) save(true); }, 2000);
 
+    // A restore never overrides a person. A field that was on the page when they clicked or typed, and no
+    // longer shows the restored value, is theirs now (they changed it, or opened something that reset it).
+    let pendingRestore = null;
+    for (const type of ["pointerdown", "keydown"]) window.addEventListener(type, event => {
+        if (!event.isTrusted || !pendingRestore) return;
+        for (const [id, entry] of pendingRestore) if (locate(id).some(eligible)) entry.seenByPerson = true;
+    }, true);
+
     async function restore(fields) {
         restoring = true;
         const started = era;
-        const pending = new Map(fields.map(field => [field.id, { field, writes: 0 }]));
+        const pending = pendingRestore = new Map(fields.map(field => [field.id, { field, writes: 0 }]));
         let restored = 0;
         try {
             // Editors receive restored values only once nothing blocks the page.
@@ -111,6 +119,7 @@ export function createUnsavedEdits({ areas, onRestored = () => {}, ready = () =>
                         if (Date.now() - entry.at >= 600) { pending.delete(id); touched.add(id); restored++; }
                         continue;
                     }
+                    if (entry.seenByPerson) { pending.delete(id); continue; }
                     if (entry.writes >= 4) continue;
                     write(node, entry.field); touched.add(id);
                     entry.writes++; entry.at = Date.now();
@@ -118,11 +127,11 @@ export function createUnsavedEdits({ areas, onRestored = () => {}, ready = () =>
                 await new Promise(resolve => setTimeout(resolve, 200));
             }
         } finally {
-            restoring = false;
+            restoring = false; pendingRestore = null;
             if (started === era) {
                 // Fields that couldn't be placed stay recorded for this tab's next load.
                 save(pending.size > 0);
-                if (fields.length) onRestored({ restored, missing: pending.size });
+                if (restored || pending.size) onRestored({ restored, missing: pending.size });
             }
         }
     }

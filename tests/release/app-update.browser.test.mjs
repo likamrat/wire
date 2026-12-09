@@ -719,6 +719,25 @@ test("an unsaved Settings edit survives a reload in its tab, and Update keeps it
     assert.deepEqual(actions.filter(a => a.action === "apply"), [{ action: "apply", candidate: next }]);
 });
 
+test("a restored edit never overwrites what the person types next in the same field", async t => {
+    const { page } = await workspace(t);
+    const kept = () => page.evaluate(() => sessionStorage.getItem("wire.unsaved-edits.v1"));
+    const openConnection = () => page.locator('#settingsCategoryNav [data-category="connection"]').click();
+    await openConnection();
+    const sessions = page.locator("#sourceSessions"), saved = await sessions.inputValue();
+    await sessions.fill(saved + "-unsaved");
+    await expect.poll(kept).toContain("-unsaved");
+    await page.reload();
+    await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "false");
+    await openConnection();
+    await expect(sessions).toHaveValue(saved + "-unsaved");
+    // The person continues at once, before the restore has confirmed its value.
+    await sessions.click(); await page.keyboard.press("End"); await page.keyboard.type("-mine");
+    await page.waitForTimeout(1500);
+    await expect(sessions).toHaveValue(saved + "-unsaved-mine");
+    await expect.poll(kept).toContain("-unsaved-mine");
+});
+
 test("each update stage stays readable for its minimum time, and the mark's outline is visible on every palette", async t => {
     const { page, setup, state } = await workspace(t);
     const stage = step => ({ ...state, phase: step === "restarting" ? "restarting" : "preparing",
