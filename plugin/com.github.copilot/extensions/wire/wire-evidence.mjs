@@ -831,10 +831,19 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             };
         }).catch(error => { throw error?.status === 400 ? NO_MODELS() : error; });
     }
+    // WIRE names models only when its source catalog is readable, so a read during a collection update comes back with none.
+    // The names WIRE gave earlier are kept and used for such a read, so one answer never mixes a model's name and its ID.
+    const modelNames = new Map();
+    function withNames(data) {
+        if (!data || typeof data !== "object") return data;
+        for (const [id, name] of Object.entries(data.modelNames ?? {})) if (typeof name === "string" && name.trim()) modelNames.set(id, name.trim());
+        if (modelNames.size) data.modelNames = Object.fromEntries(modelNames);
+        return data;
+    }
     function snapshotOf(session, options) {
         const { filters = {}, ...rest } = options;
         return session.call("/api/snapshot", { timeContext: session.context, ...rest, filters: { scope: "all", ...filters } },
-            "WIRE couldn't read your recorded activity.");
+            "WIRE couldn't read your recorded activity.").then(withNames);
     }
     async function read(filters = {}) {
         return withSession(async session => ({ origin: session.origin, build: session.build, context: session.context,

@@ -282,7 +282,7 @@ async function fakeWire({ conflicts = 0, timeZone = "UTC", hidden = () => ({ ref
     });
     const evidence = createWireEvidence({ findWire: async () => ({ origin: server.origin }), now: () => new Date("2026-12-03T12:00:00Z"),
         timeContext: () => ({ timeZone, locale: "en-US" }), hiddenCards: hidden });
-    return { evidence, seen, close: server.close, origin: server.origin };
+    return { evidence, seen, response, close: server.close, origin: server.origin };
 }
 
 test("results whose ready text would be the whole answer send the agent parts to write from; the completion check keeps the text", async () => {
@@ -727,6 +727,10 @@ test("how each response model's Work IQ calls went comes from WIRE's own per-mod
     try {
         assert.deepEqual((await named.evidence.query({ days: 7, groupBy: "model" })).groups.map(group => [group.label, group.model]),
             [["GPT-6.1 Sol", "gpt-6.1-sol"], ["claude-opus-5.5", "claude-opus-5.5"]]);
+        // A later read WIRE sends without names (its catalog unreadable during a collection update) keeps the names WIRE gave.
+        delete named.response.modelNames;
+        assert.deepEqual((await named.evidence.query({ days: 7, groupBy: "model" })).groups.map(group => group.label), ["GPT-6.1 Sol", "claude-opus-5.5"],
+            "one answer never mixes a model's name and its ID");
     } finally {
         await named.close();
     }
