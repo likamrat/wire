@@ -45,6 +45,36 @@ function paint(mode, material, control, status, identity, categories) {
     return Object.entries(roles).map(([name,value]) => `--${name}:${value};`).join("");
 }
 const materials = {
+    github: {
+        light: paint("light", "#eef1f4 #ffffff #f6f8fa #e1e6ec #fbfcfd #1f2328 #424a53 #d1d9e0 #747e8a #0969da #f2f4f7 #e5eaf0",
+            "#1f883d #ffffff #1a7f37 #116329 #075dca #f6f8fa #a3adb8 #1f2328 #ffffff",
+            "#0063d2 #cb1d2b #8d5e00 #59636e #b14700 #0063d2 #cb1d2b #cb1d2b #0063d2", "#0550ae #7040d0 #ad2f7a",
+            "#9a4c00 #005281 #006f47 #6544ac #007281 #666b00 #443600 #7f1638 #003f4f #172889 #5c0065 #8b4e6c #4c364f #50565a #105338"),
+        dark: paint("dark", "#0d1117 #161b22 #1c2129 #010409 #161b22 #f0f6fc #b7bfc8 #3d444d #8b949e #4493f8 #1f252d #262c36",
+            "#238636 #ffffff #1f7a32 #196c2e #65a7ff #0d1117 #4a525c #f0f6fc #0d1117",
+            "#4695fa #ff5c53 #d29922 #9198a1 #e47532 #4695fa #ff5c53 #ff7b72 #58a6ff", "#79c0ff #bc8cff #f778ba",
+            "#ec9151 #85c9fe #4cc58d #c4b4ff #7bebff #d8e081 #bdaa6b #ea8a9c #00bde8 #87a7ff #d789de #f4b8d3 #b8a2bb #d2d9dc #9acfb3"),
+    },
+    copilot: {
+        light: paint("light", "#efedf8 #ffffff #f6f5fc #e2def4 #fbfaff #1e1b3a #4a4670 #d6d1ec #7a74a3 #6e40c9 #f3f1fb #e8e3f8",
+            "#6e40c9 #ffffff #5a32ad #4a2890 #6e40c9 #f8f7fe #aaa3cf #1e1b3a #ffffff",
+            "#2a5bd7 #bd3029 #865e00 #5d5976 #ae431a #2a5bd7 #bd3029 #b62e4a #2a5bd7", "#2552c4 #7a2ee0 #a42a7e",
+            "#733750 #00537f #005b52 #85449d #3067a1 #266600 #473500 #9e1328 #06288e #004142 #5e0d7b #904d59 #554c84 #5f6669 #62491c"),
+        dark: paint("dark", "#100f1c #1b1930 #232139 #0b0a15 #1b1930 #eeebff #c5bfe6 #45406b #9d96c9 #c4b5fd #252340 #302c50",
+            "#b392f0 #160c2e #c4a7ff #a17ee6 #c4a7ff #15142a #4f4a78 #eeebff #1b1930",
+            "#79b8ff #ff8d85 #e3b341 #aaa5c8 #ffa657 #79b8ff #ff8d85 #ff9bb0 #79b8ff", "#8cc8ff #d2a8ff #f39ad0",
+            "#d297ad #82c9ff #2dddcb #eec6ff #bbdbff #aaed94 #cfb36e #f98283 #7fa9ff #7eb7b7 #cc8eea #f9b8c1 #b5aee4 #bcc2c5 #ecd4ac"),
+    },
+    schematic: {
+        light: paint("light", "#e9ecf1 #ffffff #f1f3f6 #dce0e7 #fafbfc #1b1d22 #3b404c #c9ced8 #6a7080 #1b1f4d #f0f2f5 #e4e7ed",
+            "#1b1f4d #ffffff #2a2f6b #12153a #33408f #fafbfc #a9b0bc #1b1d22 #fafbfc",
+            "#2261c7 #b93927 #8a5d00 #5a6070 #a5480f #2261c7 #b93927 #8f2966 #2261c7", "#215bb8 #5f4294 #a83278",
+            "#a33767 #0068ae #255300 #773e9b #006262 #675f00 #473500 #a42b17 #3a1688 #43474c #5f2458 #425382 #004333 #5f666a #733e19"),
+        dark: paint("dark", "#16171b #22242a #2a2c33 #111215 #22242a #f2f3f5 #c3c7d0 #454955 #9298a5 #a5b4fc #2b2d34 #343741",
+            "#a5b4fc #16171b #bfcaff #8d9cf0 #a5b4fc #1a1b20 #555a66 #f2f3f5 #16171b",
+            "#60a5fa #ff8a7a #e0b45a #a2a7b2 #f0a070 #60a5fa #ff8a7a #ff9fb0 #60a5fa", "#7cc4fa #c4b5fd #ea9fcd",
+            "#ea87ad #64b1f7 #8dc96f #daa9fe #67f0ee #e4dc7b #caa649 #ff947f #a79bff #a7abb0 #fdc1f3 #aec0ee #9bcebb #d2d8dc #f5bf9e"),
+    },
     midnight: {
         light: paint("light", "#d7e5f2 #fbfdff #e3eef7 #bfd5e8 #f7fbfe #112b43 #203d53 #b7cad6 #54728c #004c73 #ecf2f6 #d8e5ee",
             "#006585 #ffffff #00536f #064860 #285f7e #f5f9fd #7793aa #102f49 #edf8ff",

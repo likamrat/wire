@@ -17,7 +17,7 @@ test("report outline actions keep pointer paint inside one face and retain keybo
     const { runtime } = await searchFixture(t, { records: records(), frontend: "react", reply: false });
     const browser = await chromium.launch(); t.after(() => browser.close());
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, reducedMotion: "reduce" });
-    for (const palette of ["petrol", "blue", "linen", "midnight", "field"]) for (const mode of ["light", "dark"]) {
+    for (const palette of ["petrol", "blue", "linen", "midnight", "field", "github", "copilot", "schematic"]) for (const mode of ["light", "dark"]) {
         await page.goto(new URL("/settings?section=themes", runtime.url).href);
         await chooseTheme(page, mode);
         await page.locator(`.palette-option:has(#palette-${palette})`).click();

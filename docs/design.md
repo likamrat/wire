@@ -424,8 +424,13 @@ widgets and readers distinct reading surfaces.
   the check, cross and count.
 
 Petrol & coral stays the default and the fallback. Settings > Themes separately
-chooses Linen & graphite, Blueprint, Field notes or Midnight in either Light or
-Dark.
+chooses Linen & graphite, Blueprint, Field notes, Midnight, GitHub Primer,
+Copilot violet or Architecture ink in either Light or Dark.
+
+- GitHub Primer follows github.com: gray page, white cards, a green primary
+  action and Primer's blue links. Copilot violet uses lavender surfaces with a
+  violet primary action. Architecture ink takes the graphite, navy, magenta and
+  purple of WIRE's architecture diagrams.
 
 - The screen palette catalog (`web/screen-palettes.mjs`) maps materials, control
   states, widget marks, series, services and authors to CSS roles.

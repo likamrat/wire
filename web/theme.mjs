@@ -1,4 +1,4 @@
-export const palettes = Object.freeze({ petrol: "Petrol & coral", linen: "Linen & graphite", blue: "Blueprint", field: "Field notes", midnight: "Midnight" });
+export const palettes = Object.freeze({ petrol: "Petrol & coral", linen: "Linen & graphite", blue: "Blueprint", field: "Field notes", midnight: "Midnight", github: "GitHub Primer", copilot: "Copilot violet", schematic: "Architecture ink" });
 
 // Serialized into the head so saved preferences apply before the first paint.
 export function initializeTheme(paletteIds) {

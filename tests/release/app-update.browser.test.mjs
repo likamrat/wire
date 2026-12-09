@@ -745,7 +745,7 @@ test("each update stage stays readable for its minimum time, and the mark's outl
     await expect.poll(() => lateReads, { timeout: 10000 }).toBeGreaterThan(1);
     await expect(page.locator("#appUpdateFenceTitle")).toHaveText("Restarting WIRE");
     const measured = [];
-    for (const palette of ["petrol", "midnight", "linen", "blue", "field"]) for (const mode of ["light", "dark"]) {
+    for (const palette of ["petrol", "midnight", "linen", "blue", "field", "github", "copilot", "schematic"]) for (const mode of ["light", "dark"]) {
         const { stroke, width, backdrop, under } = await page.evaluate(([palette, mode]) => {
             Object.assign(document.documentElement.dataset, { evidencePalette: palette, evidenceTheme: mode });
             const track = document.querySelector(".update-mark-track"), dialog = document.getElementById("appUpdateFence");

@@ -144,7 +144,7 @@ test("inside Copilot, one control on each row and the reader heading asks about 
     await copilot.setViewportSize({ width: 1280, height: 1000 });
 
     // Readable in every palette, Light and Dark: label on its face, and the edge against the card.
-    for (const palette of ["petrol", "linen", "blue", "field", "midnight"]) for (const mode of ["light", "dark"]) {
+    for (const palette of ["petrol", "linen", "blue", "field", "midnight", "github", "copilot", "schematic"]) for (const mode of ["light", "dark"]) {
         // The framed WIRE keeps its own appearance preference, so choose it there.
         const frame = copilot.frames().find(item => item.url().startsWith(app.runtime.url));
         await frame.goto(app.runtime.url + "settings?section=themes");

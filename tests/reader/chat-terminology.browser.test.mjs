@@ -139,8 +139,8 @@ test("Create report for this chat reads as a sidebar action on every palette and
     const action = page.getByRole("button", { name: "Create report for this chat", exact: true });
     await expect(action).toBeVisible();
     const peer = page.locator('nav [data-nav="trends"]');
-    const proof = [];
-    for (const palette of ["petrol", "linen", "blue", "field", "midnight"]) for (const mode of ["light", "dark"]) {
+    const proof = [], paletteIds = ["petrol", "linen", "blue", "field", "midnight", "github", "copilot", "schematic"];
+    for (const palette of paletteIds) for (const mode of ["light", "dark"]) {
         await page.evaluate(([p, m]) => Object.assign(document.documentElement.dataset, { evidencePalette: p, evidenceTheme: m }), [palette, mode]);
         for (const state of ["rest", "hover", "pressed", "focus"]) {
             await page.mouse.move(1100, 900);
@@ -165,7 +165,7 @@ test("Create report for this chat reads as a sidebar action on every palette and
             if (state === "focus") assert.ok(outline.style !== "none" && outline.width >= 2 && contrast(outline.color, paint.backdrop) >= 3, label);
         }
     }
-    assert.equal(proof.length, 40);
+    assert.equal(proof.length, paletteIds.length * 2 * 4);
 });
 
 test("keyboard selection distinguishes duplicate chat names at narrow and enlarged widths", { timeout: 60000 }, async t => {

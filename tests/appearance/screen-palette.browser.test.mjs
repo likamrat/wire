@@ -40,7 +40,7 @@ test("purpose, identity and selection glyphs keep their meaning on each palette"
     const rows = [], output = process.env.WIRE_GLYPH_PROOFS;
     if (output) await mkdir(output, { recursive:true });
     const url = app.runtime.url + "compare?aFrom=2026-11-10&aTo=2026-11-12&bFrom=2026-11-14&bTo=2026-11-16";
-    for (const palette of ["petrol","linen","blue","field","midnight"]) for (const mode of ["light","dark"]) {
+    for (const palette of ["petrol","linen","blue","field","midnight","github","copilot","schematic"]) for (const mode of ["light","dark"]) {
         await page.goto(app.runtime.url+"settings?section=themes"); await chooseTheme(page,mode);
         await page.locator(`.palette-option:has(#palette-${palette})`).click();
         await page.goto(url);
@@ -110,7 +110,7 @@ test("tool, returned issue and disclosure inks follow the evidence through each 
     await page.clock.setFixedTime(new Date("2026-11-18T16:00:00Z"));
     const minimums = [], output = process.env.WIRE_ROLE_COLOR_PROOFS;
     if (output) await mkdir(output, {recursive:true});
-    for (const palette of ["petrol","blue","linen","midnight","field"]) for (const mode of ["light","dark"]) {
+    for (const palette of ["petrol","blue","linen","midnight","field","github","copilot","schematic"]) for (const mode of ["light","dark"]) {
         await page.goto(app.runtime.url+"settings?section=themes");
         await chooseTheme(page,mode); await page.locator(`.palette-option:has(#palette-${palette})`).click();
         await expect(page.locator("html")).toHaveAttribute("data-evidence-palette",palette);
@@ -205,7 +205,7 @@ test("the built workbench carries each palette through screens and nested readin
         proof.push({ name, theme, textCount: ink.length, minimum: Math.min(...ink.map(value => contrast(value.ink, value.background))) });
         if (output) await page.screenshot({ path: path.join(output, `${theme}-${name}.png`) });
     }
-    for (const palette of ["petrol", "linen", "blue", "field", "midnight"]) for (const mode of ["light", "dark"]) {
+    for (const palette of ["petrol", "linen", "blue", "field", "midnight", "github", "copilot", "schematic"]) for (const mode of ["light", "dark"]) {
         const theme = `${palette}-${mode}`;
         await page.goto(app.runtime.url + "#analyze?range=custom&from=2026-11-10&to=2026-11-16");
         await ready(); await chooseTheme(page, mode);

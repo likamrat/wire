@@ -1376,7 +1376,7 @@ test("compiled Trends keeps the reading anchor across refinements, compare, empt
     if (proof) await writeFile(path.join(proof,"trends-control-frames.json"),JSON.stringify(frames));
 });
 
-test("compiled Trends is readable in all five palettes, both modes, narrow and enlarged with the same keyboard and touch evidence", { timeout: 150000 }, async t => {
+test("compiled Trends is readable in every palette, both modes, narrow and enlarged with the same keyboard and touch evidence", { timeout: 150000 }, async t => {
     const { page, index } = await setup(t, true);
     for (const id of Object.keys(palettes)) {
         await navigateMain(page, "settings"); await expect(page.locator("#settingsView")).toBeVisible();
