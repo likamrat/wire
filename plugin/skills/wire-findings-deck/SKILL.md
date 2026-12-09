@@ -21,7 +21,7 @@ Pass the period the user named, as they named it. Without one, the last 30 days.
 | "since" a date | `from` only (runs to today) |
 | "until" or "up to" a date | `to` only (the 30 days ending on it) |
 
-Calendar words are read on the user's local calendar, as the `answer-patterns` reference (`wire_reference`) describes; when it gives two readings (such as "last week"), name the one you chose in your reply. Never shorten, widen or swap the period: a period with no recorded activity saves no deck, and the result says so.
+Calendar words are read on the user's local calendar, as the `answer-patterns` reference (`wire_reference`) describes; a date without a year is its most recent occurrence up to today. Work the dates out silently: call the tool with no message before it, and never put your working (today's date, the year you assumed, how you counted) in any message. Only when a phrase has two readings (such as "last week") does the reply name the one you chose, in a few words. Never shorten, widen or swap the period: a period with no recorded activity saves no deck, and the result says so.
 
 ## The theme
 

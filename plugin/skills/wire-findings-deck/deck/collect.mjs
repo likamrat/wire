@@ -37,6 +37,20 @@ export function deckRange({ days, from, to } = {}, now = new Date()) {
     return { days: days ?? 30 };
 }
 
+// One entry per kind of failure in the failure groups: its calls and the tools behind them, largest first. Its label is
+// WIRE's name for that kind, from its pattern list or the group's own title.
+function kindsOf(groups, labels) {
+    const kinds = new Map();
+    for (const group of groups) {
+        const kind = kinds.get(group.kind) ?? { kind: group.kind, label: labels[group.kind] ?? group.kindTitle ?? "Other recorded error", calls: 0, tools: new Map() };
+        kind.calls += group.count;
+        kind.tools.set(group.tool, (kind.tools.get(group.tool) ?? 0) + group.count);
+        kinds.set(group.kind, kind);
+    }
+    return [...kinds.values()].sort((a, z) => z.calls - a.calls || a.label.localeCompare(z.label))
+        .map(({ tools, ...kind }) => ({ ...kind, tools: [...tools].sort((a, z) => z[1] - a[1]).map(([tool, calls]) => ({ tool, calls })) }));
+}
+
 export async function collectFindings(evidence, input = {}, now = new Date()) {
     const range = deckRange(input, now);
     // Exactly the period asked: the per-period reads, never the answer tools' swap of a nearly empty period for another one.
@@ -98,7 +112,7 @@ export async function collectFindings(evidence, input = {}, now = new Date()) {
         const full = Array.isArray(group.codes) && recordedOf(group) ? group
             : [...(perTool.get(group.tool)?.groups ?? []), ...(perTool.get(group.tool)?.otherGroups ?? [])]
                 .find(item => (item.operation ?? null) === (group.operation ?? null) && item.kind === group.kind && item.when === group.when && item.count === group.count) ?? group;
-        return { tool: group.tool, operation: group.operation ?? null, kind: group.kind ?? "unknown", count: group.count, when: group.when ?? null,
+        return { tool: group.tool, operation: group.operation ?? null, kind: group.kind ?? "unknown", kindTitle: full.kindTitle ?? group.kindTitle ?? null, count: group.count, when: group.when ?? null,
             httpStatus: full.httpStatus ?? null, codes: full.codes ?? [], recorded: recordedOf(full) ?? recordedOf(group) };
     });
     // Every problem pattern WIRE found, in WIRE's ranking order, with its severity and strength.
@@ -146,8 +160,8 @@ export async function collectFindings(evidence, input = {}, now = new Date()) {
         after: problem?.interactions ? { followUp: patterns.afterProblems?.followUpInRequest ?? null, completedLater: patterns.afterProblems?.sameCallCompletedLater ?? null } : {},
         services, tools,
         kindLabels: Object.fromEntries((patterns.byKind ?? []).map(kind => [kind.kind, kind.label])),
-        kinds: (failedKinds.byKind ?? []).map(kind => ({ label: kind.label, kind: kind.kind, calls: kind.calls, phrase: kind.phrase,
-            tools: (kind.tools ?? []).map(item => ({ tool: item.tool, calls: item.calls })) })),
+        // The kinds of failure, built from the same failure groups the cards list, so a card's count always equals its errors.
+        kinds: kindsOf(failureGroups, Object.fromEntries((failedKinds.byKind ?? []).map(kind => [kind.kind, kind.label]))),
         failureGroups,
         patterns: allPatterns,
         days: timeline, dailyComplete,

@@ -248,8 +248,10 @@ function bad(f, kitFor) {
 // A list of findings that always fits its space: two-line entries when they fit, one line each (code, tool and count)
 // when they don't, and as a last resort the rest named together in short form. Every entry is named.
 function errorList(k, x, y, w, bottom, entries) {
-    const roomy = entries.reduce((sum, entry) => sum + 23 + Math.min(2, wrap(entry.sub, w, 15.5, 0.5).length) * 20 + 16, 0) <= bottom - y + 16;
-    if (roomy) { for (const entry of entries) y += errorEntry(k, x, y, w, entry, { titleLines: entries.length === 1 ? 2 : 1, subLines: 2 }) + 16; return; }
+    // Two-line entries when they fit, with the place on one line if two don't fit.
+    const need = lines => entries.reduce((sum, entry) => sum + 23 + Math.min(lines, wrap(entry.sub, w, 15.5, 0.5).length) * 20 + 16, 0);
+    const subLines = need(2) <= bottom - y + 16 ? 2 : need(1) <= bottom - y + 16 ? 1 : 0;
+    if (subLines) { for (const entry of entries) y += errorEntry(k, x, y, w, entry, { titleLines: entries.length === 1 ? 2 : 1, subLines }) + 16; return; }
     const rows = Math.floor((bottom - y + 8) / 29);
     const single = entries.length <= rows ? entries.length : Math.max(0, rows - 2);
     for (const entry of entries.slice(0, single)) { errorEntry(k, x, y, w, { title: `${entry.title} · ${entry.short}`, right: entry.right }); y += 29; }
@@ -318,11 +320,11 @@ function when(f, k) {
     // Failed calls per bucket, every bucket of the period, on a zero baseline with each bar's value above it.
     // The chart gives the cards below the room their errors need: full height when they fit, shorter for a busy period.
     const cardW = (R - L - 24 * (bursts.days.length - 1)) / bursts.days.length, kindOf = kind => f.kindLabels?.[kind] ?? f.kinds.find(item => item.kind === kind)?.label ?? "Other recorded error";
-    const contentOf = bucket => {
+    const contentOf = (bucket, keep = 30) => {
         const inside = group => { const [from, to] = spanOf(f, group); return from >= bucket.from && to <= bucket.to && from >= 0; };
         const overlaps = group => { const [from, to] = spanOf(f, group); return from >= 0 && to >= 0 && from <= bucket.to && to >= bucket.from; };
         const own = errorsOf(f.failureGroups.filter(inside)), ongoing = f.failureGroups.filter(group => !inside(group) && overlaps(group));
-        const short = text => text.length > 30 ? `${text.slice(0, 29).replace(/\s+\S*$/, "")}…` : text;
+        const short = text => text.length > keep ? `${text.slice(0, keep - 1).replace(/\s+\S*$/, "")}…` : text;
         const byKind = new Map();
         for (const entry of own) {
             const row = byKind.get(entry.kind) ?? { label: kindOf(entry.kind), calls: 0, reasons: [] };
@@ -335,7 +337,9 @@ function when(f, k) {
         const compact = 88 + rows.reduce((sum, row) => sum + row.lines.length * 20 + 8, 0) + (longLines.length ? 32 + longLines.length * 20 : 0) + 18;
         return { own, ongoing, rows, longLines, compact };
     };
-    const contents = bursts.days.map(contentOf);
+    // A busy card shortens each recorded message (codes stay whole) until it fits the smallest space the chart leaves.
+    const room = 852 - (266 + 64 + 120 + 22);
+    const contents = bursts.days.map(bucket => [30, 22, 16, 12].map(keep => contentOf(bucket, keep)).find(item => item.compact <= room) ?? contentOf(bucket, 12));
     const ch = Math.max(64, Math.min(120, 852 - 266 - 142 - Math.max(...contents.map(item => item.compact))));
     const series = bursts.buckets, panelTop = 266, plotTop = panelTop + 64;
     const x0 = L + 48, x1 = R - 48, most = Math.max(...series.map(bucket => bucket.failedCalls), 1);
