@@ -45,16 +45,16 @@ const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
 const opLabel = item => item.operation ? `${item.tool} ${item.operation}` : item.tool;
 // The shortest form of what WIRE recorded for a failure: its code, HTTP status or MCP error, else its error text.
 export function reasonOf(group, max = 70) {
-    if (group.codes?.length) return `code ${group.codes.join(", ")}`;
-    if (group.httpStatus) return `HTTP ${group.httpStatus}`;
+    if (group.codes?.length) return `code ${group.codes.join(", ")}`.replace(/ /g, "\u00a0");
+    if (group.httpStatus) return `HTTP\u00a0${group.httpStatus}`;
     if (group.recordedAs && !/message only/i.test(group.recordedAs)) return group.recordedAs.replace(/^signal /, "");
     const text = cleanRecorded(group.recorded);
     const mcp = /MCP error (\d+)/.exec(text);
-    if (mcp) return `MCP error ${mcp[1]}`;
+    if (mcp) return `MCP\u00a0error\u00a0${mcp[1]}`;
     const status = /HTTP (\d{3})/.exec(text);
-    if (status) return `HTTP ${status[1]}`;
+    if (status) return `HTTP\u00a0${status[1]}`;
     const code = /error code ([A-Z]\w*|[a-z]+[A-Z]\w*)/.exec(text);
-    if (code) return `code ${code[1]}`;
+    if (code) return `code\u00a0${code[1]}`;
     if (!text) return "no error text or code recorded";
     return text.length > max ? `${text.slice(0, max - 1).replace(/\s+\S*$/, "")}…` : text;
 }
@@ -76,11 +76,12 @@ const named = entry => `${entry.tools.length > 2 ? `${entry.tools.length} tools`
 // WIRE's recorded error without the MCP server's internal ID or a support request ID, which mean nothing on a slide.
 export const cleanRecorded = text => String(text ?? "").replace(/^MCP server '[^']*':\s*/, "").replace(/\s*Work IQ request ID for support: [^\s.]+\.?/g, "").trim();
 
+// A code and its value ("code Forbidden", "HTTP 404") are joined by a no-break space, so a line never splits them.
 // Greedy wrap by an estimated glyph width (Asta Sans averages about half an em); the deck check measures the result.
 function wrap(value, width, px, em = 0.52) {
     const per = Math.max(8, Math.floor(width / (px * em))), lines = [];
     let line = "";
-    for (const word of String(value).split(/\s+/).filter(Boolean)) {
+    for (const word of String(value).split(/[ \t\n]+/).filter(Boolean)) {
         const next = line ? `${line} ${word}` : word;
         if (next.length <= per) { line = next; continue; }
         if (line) lines.push(line);
@@ -220,12 +221,14 @@ function bad(f, kitFor) {
     const count = f.failedPhrase.slice(f.failedPhrase.indexOf("("), f.failedPhrase.indexOf(" Work IQ"));
     const hero = f.kinds.length === 1 ? `${pct} ${count}) of calls failed, all one way` : `${pct} ${count}) of calls failed in ${f.kinds.length} ways`;
     const pages = [];
-    for (let at = 0; at < f.kinds.length; at += 6) pages.push(f.kinds.slice(at, at + 6));
+    // Six kinds to a slide (two rows of three); more continue on the next slide in the same grid, every card one size.
+    const perPage = 6;
+    for (let at = 0; at < f.kinds.length; at += perPage) pages.push(f.kinds.slice(at, at + perPage));
     return pages.map((kinds, page) => {
         const k = kitFor(page);
         const b = k.out = [k.header(page ? "The bad, continued" : "The bad")];
         b.push(k.t(L, 190, esc(hero), "hero", { max: R }));
-        const cols = Math.min(3, f.kinds.length), rows = Math.ceil(Math.min(6, f.kinds.length) / cols), gap = 24, top = 236, bottom = 852;
+        const cols = Math.min(3, f.kinds.length), rows = Math.ceil(Math.min(perPage, f.kinds.length) / cols), gap = 24, top = 236, bottom = 852;
         const w = (R - L - gap * (cols - 1)) / cols, h = (bottom - top - gap * (rows - 1)) / rows, p = 30;
         kinds.forEach((kind, i) => {
             const x = L + (i % cols) * (w + gap), y = top + Math.floor(i / cols) * (h + gap);
@@ -249,7 +252,7 @@ function errorList(k, x, y, w, bottom, entries) {
     const single = entries.length <= rows ? entries.length : Math.max(0, rows - 2);
     for (const entry of entries.slice(0, single)) { errorEntry(k, x, y, w, { title: `${entry.title} · ${entry.short}`, right: entry.right }); y += 29; }
     const rest = entries.slice(single);
-    if (rest.length) wrap(`Also ${rest.map(entry => `${entry.title.length > 26 ? `${entry.title.slice(0, 25)}…` : entry.title} (${entry.short})`).join(" · ")}`, w, 15.5, 0.53)
+    if (rest.length) wrap(`${single ? "Also " : ""}${rest.map(entry => `${entry.title.length > 26 ? `${entry.title.slice(0, 25)}…` : entry.title} (${entry.short})`).join(" · ")}`, w, 15.5, 0.53)
         .slice(0, Math.max(1, Math.floor((bottom - y + 6) / 20))).forEach((line, n) => k.out.push(k.t(x, y - 4 + n * 20, esc(line), "tiny", { color: c.muted, max: x + w })));
 }
 // The period's failed calls in buckets a chart can show: days up to about six weeks, Monday weeks up to about half a year,
@@ -304,27 +307,47 @@ function when(f, k) {
     b.push(k.t(L, 190, esc(hero), "hero", { max: R }));
     const share = `${Math.round(bursts.calls / bursts.of * 1000) / 10}% (${bursts.calls} of ${bursts.of} failed calls)`;
     b.push(k.t(L, 242, esc(`${share} were ${unit === "day" ? "on" : "in"} ${listOf(bursts.days.map(bucket => bucket.label))}.`), "lede", { color: c.muted, max: R }));
-    // Failed calls per bucket, every bucket of the period, from zero.
-    const series = bursts.buckets;
-    const top = 300, ch = 72, x0 = L + 40, x1 = R - 16, most = Math.max(...series.map(bucket => bucket.failedCalls), 1);
-    const step = (x1 - x0) / series.length, bw = Math.max(4, Math.min(30, step * 0.62));
-    b.push(k.panel(L, top - 34, R - L, ch + 104), k.caps(L + 24, top - 4, `Failed calls per ${unit}`));
-    b.push(`<rect x="${x0 - 8}" y="${top + ch}" width="${x1 - x0 + 16}" height="1.25" fill="${c.rule}"/>`);
-    const burstSet = new Set(bursts.days.map(bucket => bucket.key)), labels = [];
+    // Failed calls per bucket, every bucket of the period, on a zero baseline with each bar's value above it.
+    // The chart gives the cards below the room their errors need: full height when they fit, shorter for a busy period.
+    const cardW = (R - L - 24 * (bursts.days.length - 1)) / bursts.days.length, kindOf = kind => f.kindLabels?.[kind] ?? f.kinds.find(item => item.kind === kind)?.label ?? "Other recorded error";
+    const contentOf = bucket => {
+        const inside = group => { const [from, to] = spanOf(f, group); return from >= bucket.from && to <= bucket.to && from >= 0; };
+        const overlaps = group => { const [from, to] = spanOf(f, group); return from >= 0 && to >= 0 && from <= bucket.to && to >= bucket.from; };
+        const own = errorsOf(f.failureGroups.filter(inside)), ongoing = f.failureGroups.filter(group => !inside(group) && overlaps(group));
+        const short = text => text.length > 30 ? `${text.slice(0, 29).replace(/\s+\S*$/, "")}…` : text;
+        const byKind = new Map();
+        for (const entry of own) {
+            const row = byKind.get(entry.kind) ?? { label: kindOf(entry.kind), calls: 0, reasons: [] };
+            row.calls += entry.calls; if (!row.reasons.includes(short(entry.reason))) row.reasons.push(short(entry.reason));
+            byKind.set(entry.kind, row);
+        }
+        const rows = [...byKind.values()].sort((a, z) => z.calls - a.calls)
+            .map(row => ({ ...row, lines: wrap(`${row.label} · ${plural(row.calls, "call")}: ${row.reasons.join(" · ")}`, cardW - 56, 15.5, 0.53) }));
+        const longLines = ongoing.length ? wrap(ongoing.map(group => `${short(reasonOf(group))} (${group.when})`).join(" · "), cardW - 56, 15.5, 0.53) : [];
+        const compact = 88 + rows.reduce((sum, row) => sum + row.lines.length * 20 + 8, 0) + (longLines.length ? 32 + longLines.length * 20 : 0) + 18;
+        return { own, ongoing, rows, longLines, compact };
+    };
+    const contents = bursts.days.map(contentOf);
+    const ch = Math.max(64, Math.min(120, 852 - 266 - 142 - Math.max(...contents.map(item => item.compact))));
+    const series = bursts.buckets, panelTop = 266, plotTop = panelTop + 64;
+    const x0 = L + 48, x1 = R - 48, most = Math.max(...series.map(bucket => bucket.failedCalls), 1);
+    const step = (x1 - x0) / series.length, bw = Math.max(4, Math.min(28, step * 0.6));
+    b.push(k.panel(L, panelTop, R - L, ch + 120), k.caps(L + 28, panelTop + 36, `Failed calls per ${unit}`));
+    b.push(`<rect x="${x0}" y="${plotTop + ch}" width="${x1 - x0}" height="1.25" fill="${c.rule}"/>`);
     series.forEach((bucket, i) => {
-        const x = x0 + i * step + (step - bw) / 2, hgt = bucket.failedCalls / most * (ch - 40);
-        if (bucket.failedCalls) b.push(`<rect x="${x}" y="${top + ch - hgt}" width="${bw}" height="${hgt}" rx="3" fill="${c.failure}"/>`,
-            k.t(x + bw / 2, top + ch - hgt - 10, String(bucket.failedCalls), "small strong", { anchor: "middle" }));
-        if (i === 0 || i === series.length - 1 || burstSet.has(bucket.key)) labels.push({ x: x + bw / 2, text: bucket.axis });
+        const x = x0 + i * step + (step - bw) / 2, hgt = Math.max(6, bucket.failedCalls / most * (ch - 30));
+        if (bucket.failedCalls) b.push(`<rect x="${x}" y="${plotTop + ch - hgt}" width="${bw}" height="${hgt}" rx="3" fill="${c.failure}"/>`,
+            k.t(x + bw / 2, plotTop + ch - hgt - 10, String(bucket.failedCalls), "small strong", { anchor: "middle" }));
     });
-    // Labels that would touch drop to a second row.
-    let last = -Infinity;
-    for (const label of labels) {
-        const row = label.x - last < 76 ? 1 : 0;
-        b.push(k.t(label.x, top + ch + 28 + row * 22, esc(label.text), "small", { anchor: "middle", color: c.muted }));
-        if (!row) last = label.x;
+    // Axis labels at a regular interval on one row: weekly for days, then every second, third... bucket, as the width allows.
+    let every = Math.max(1, Math.ceil(96 / step));
+    if (unit === "day" && every > 1 && every <= 7) every = 7;
+    for (let i = 0; i < series.length; i += every) {
+        const x = x0 + i * step + step / 2;
+        b.push(`<rect x="${x - 0.5}" y="${plotTop + ch}" width="1" height="6" fill="${c.rule}"/>`,
+            k.t(x, plotTop + ch + 30, esc(series[i].axis), "small", { anchor: "middle", color: c.muted }));
     }    // What WIRE recorded on each of those days: each error that day, then what was still going on from earlier or later days.
-    const cardsTop = top + ch + 90, gap = 24, w = (R - L - gap * (bursts.days.length - 1)) / bursts.days.length, hc = 852 - cardsTop, p = 28;
+    const cardsTop = panelTop + ch + 120 + 22, gap = 24, w = (R - L - gap * (bursts.days.length - 1)) / bursts.days.length, hc = 852 - cardsTop, p = 28;
     const kindLabel = kind => f.kindLabels?.[kind] ?? f.kinds.find(item => item.kind === kind)?.label ?? "Other recorded error";
     bursts.days.forEach((bucket, i) => {
         const x = L + i * (w + gap), label = bucket.label;
@@ -333,10 +356,7 @@ function when(f, k) {
         b.push(k.t(x + w - p, cardsTop + 44, esc(plural(bucket.failedCalls, "failed call")), "name", { anchor: "end", color: c.muted }));
         b.push(`<rect x="${x + p}" y="${cardsTop + 66}" width="${w - 2 * p}" height="1" fill="${c.rule}"/>`);
         // A failure belongs to this bucket when all its calls fall in it; one that also ran before or after it is "also ongoing".
-        const inside = group => { const [from, to] = spanOf(f, group); return from >= bucket.from && to <= bucket.to && from >= 0; };
-        const overlaps = group => { const [from, to] = spanOf(f, group); return from >= 0 && to >= 0 && from <= bucket.to && to >= bucket.from; };
-        const own = errorsOf(f.failureGroups.filter(inside));
-        const ongoing = f.failureGroups.filter(group => !inside(group) && overlaps(group));
+        const { own, ongoing, rows, longLines } = contents[i];
         const entries = [...own.map(entry => ({ title: entry.reason, right: plural(entry.calls, "call"), sub: `${kindLabel(entry.kind)} · ${entry.tools.join(", ")}` })),
             ...ongoing.map(group => ({ title: reasonOf(group), right: group.when, sub: `${kindLabel(group.kind)} · ${opLabel(group)}`, ongoing: true }))];
         // Two-line entries when they fit; otherwise one line each, still naming every code, its count or dates and its tool.
@@ -350,27 +370,17 @@ function when(f, k) {
         else {
             // A busy day, week or month: one compact row per kind of failure, its calls and every code or status under it,
             // then the failures that ran across several periods, by code and dates.
-            const short = text => text.length > 30 ? `${text.slice(0, 29).replace(/\s+\S*$/, "")}…` : text;
-            const byKind = new Map();
-            for (const entry of own) {
-                const row = byKind.get(entry.kind) ?? { label: kindLabel(entry.kind), calls: 0, reasons: [] };
-                row.calls += entry.calls; if (!row.reasons.includes(short(entry.reason))) row.reasons.push(short(entry.reason));
-                byKind.set(entry.kind, row);
-            }
-            const rows = [...byKind.values()].sort((a, z) => z.calls - a.calls);
             const lh = 20;
             y -= 4;
             for (const row of rows) {
-                const head = `${row.label} · ${plural(row.calls, "call")}: `;
-                const lines = wrap(`${head}${row.reasons.join(" · ")}`, w - 2 * p, 15.5, 0.53);
+                const lines = row.lines;
                 lines.forEach((line, n) => b.push(k.t(x + p, y + n * lh, n ? esc(line) : `<tspan class="strong" fill="${c.ink}">${esc(line.slice(0, row.label.length))}</tspan>${esc(line.slice(row.label.length))}`, "tiny", { color: c.muted, max: x + w - p })));
                 y += lines.length * lh + 8;
             }
             if (ongoing.length) {
                 y += 8;
                 b.push(k.caps(x + p, y, "Also ongoing")); y += 24;
-                wrap(ongoing.map(group => `${short(reasonOf(group))} (${group.when})`).join(" · "), w - 2 * p, 15.5, 0.53)
-                    .forEach((line, n) => b.push(k.t(x + p, y + n * lh, esc(line), "tiny", { color: c.muted, max: x + w - p })));
+                longLines.forEach((line, n) => b.push(k.t(x + p, y + n * lh, esc(line), "tiny", { color: c.muted, max: x + w - p })));
             }
         }    });    return k.svg(`When it went wrong: ${hero}`, b);
 }

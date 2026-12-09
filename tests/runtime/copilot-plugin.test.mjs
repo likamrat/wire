@@ -2172,7 +2172,7 @@ test("a deck slide states only what its evidence shows, and a slide with nothing
     assert.deepEqual(burst.titles.map(title => title.split(":")[0]), ["My Work IQ findings", "At a glance", "The good", "The bad", "The ugly"],
         "one day with every failure is no timeline finding, and next-steps or methodology slides never appear");
     assert.match(burst.html, /Work IQ calls succeeded less often than before/);
-    assert.equal(burst.html.split(">HTTP 404<").length - 1, 1, "one error on several tools reads once, without the MCP server's ID");
+    assert.equal(burst.html.replaceAll("\u00a0", " ").split(">HTTP 404<").length - 1, 1, "one error on several tools reads once, without the MCP server's ID");
     assert.match(burst.html, /workiq-fetch \/shares\/\{id\}\/driveItem, workiq-retrieve/, "with every tool that got it");
     assert.doesNotMatch(burst.html, /MCP server &#39;x&#39;|MCP server 'x'/);
     assert.match(burst.html, /1 problem never recovered: no retry worked/);
@@ -2183,7 +2183,7 @@ test("a deck slide states only what its evidence shows, and a slide with nothing
     const bursty = renderDeck(spread, assets);
     assert.ok(bursty.titles.includes("When it went wrong: Most failures came on 2 days"), "two days with 75% of failed calls lead a timeline");
     for (const code of ["code Timeout", "code BadRequest", "code Forbidden", "code InternalServerError", "code accessDenied", "Dec 1–Dec 2"])
-        assert.ok(bursty.html.includes(code), `a crowded day still names every recorded code: ${code}`);
+        assert.ok(bursty.html.replaceAll("\u00a0", " ").includes(code), `a crowded day still names every recorded code: ${code}`);
     assert.doesNotMatch(bursty.html, /with other errors|other errors?\b/, "no error is folded into a count");
     assert.ok(!bursty.titles.some(title => title.startsWith("The good")), "no service held up, so there's no good slide");
     assert.throws(() => renderDeck({ ...base, totals: null }, assets), /no Work IQ tool calls/);
