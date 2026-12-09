@@ -756,7 +756,7 @@ test("history compatibility: a legacy indexed total is certified only from its r
     assert.deepEqual(out["legacy sub-agent row refiled"], { legacy, read: withdrawn, second: withdrawn, restarted: withdrawn });
     assert.deepEqual(out["certify then refile"], { legacy, read: certified, second: withdrawn, restarted: withdrawn });
 });
-test("history compatibility: token-record approval names one Copilot account; a changed account stops the reads until approved again", async t => {
+test("history compatibility: token-record approval holds while its Copilot account stays signed in; a signed-out account stops the reads until approved again", async t => {
     const root = await mkdtemp(path.join(os.tmpdir(), "workiq-usage-account-")), cleanup = [];
     t.after(async () => { for (const close of cleanup.reverse()) await close(); await rm(root, { recursive: true, force: true }); });
     const { db, appDbPath, sessionRoot } = await createProfileSource(root);
@@ -770,6 +770,7 @@ test("history compatibility: token-record approval names one Copilot account; a 
         event("assistant.turn_start", { turnId: b }), event("assistant.message", { turnId: b, content: "Invented answer", toolRequests: [] }),
         event("assistant.turn_end", { turnId: b })].map((e, k) => ({ ...e, timestamp: at(n + k) }));
     const first = exchange("Summarize the invented launch notes.", 0, "a", "b"), second = exchange("List the invented owners.", 20, "c", "d");
+    const signedOut = exchange("List the invented risks.", 30, "g", "h");
     const file = path.join(sessionRoot, id, "events.jsonl");
     await mkdir(path.dirname(file), { recursive: true });
     await writeFile(file, [event("session.start", { sessionId: id, version: 1 }), ...first].map(e => JSON.stringify(e) + "\n").join(""));
@@ -786,18 +787,30 @@ test("history compatibility: token-record approval names one Copilot account; a 
     };
     indexed(first, 0);
     const context = { dataDir: path.join(root, "private") }, config = { appDbPath, sessionRoot, approved: true, enabled: false, windowDays: 30, pollSeconds: 5 };
-    const collector = await createCollector(context, { timers: false });
+    let collector = await createCollector(context, { timers: false });
     cleanup.push(() => collector.close());
     await collector.configure({ ...config, usageRecords: true });
     await collector.collectNow();
     const read = async text => (await currentStatePayload(context, await loadBoardState(context))).scenarios.find(s => s.userPrompt?.text === text);
     assert.equal((await read(first[0].data.content)).usage?.total, 10200);
     assert.equal((await collector.status()).config.usageRecordsGrant.file, path.join(root, "session-store.db"));
+    // Opening a chat whose project uses the app's other signed-in account changes the selected profile, not the person.
     db.prepare("UPDATE projects SET github_account_id='default'").run();
     indexed(second, 1);
     await appendFile(file, second.map(e => JSON.stringify(e) + "\n").join(""));
     await collector.collectNow();
-    assert.equal((await read(second[0].data.content)).usage, null, "A different Copilot account does not inherit the approval");
+    assert.equal((await read(second[0].data.content)).usage?.total, 10200, "Another account signed in to the same app keeps the approval");
+    assert.equal((await collector.status()).usageRecords, "on");
+    await collector.close();
+    collector = await createCollector(context, { timers: false });
+    await collector.collectNow();
+    assert.equal((await collector.status()).usageRecords, "on", "The approval stays on after a restart");
+    // The approving account signs out: reads stop until someone approves again.
+    db.prepare("DELETE FROM accounts WHERE id='workspace'").run();
+    indexed(signedOut, 2);
+    await appendFile(file, signedOut.map(e => JSON.stringify(e) + "\n").join(""));
+    await collector.collectNow();
+    assert.equal((await read(signedOut[0].data.content)).usage, null, "A signed-out account's approval doesn't pass to another account");
     assert.equal((await read(first[0].data.content)).usage?.total, 10200, "Totals counted before the change stay");
     assert.equal((await collector.status()).usageRecords, "approval-changed");
     const granted = (await collector.status()).config.usageRecordsGrant;
@@ -805,9 +818,9 @@ test("history compatibility: token-record approval names one Copilot account; a 
     assert.deepEqual((await collector.status()).config.usageRecordsGrant, granted, "A cadence-only save keeps the original grant and never re-binds it");
     await appendFile(file, JSON.stringify({ ...event("session.info", { infoType: "note", message: "invented" }), timestamp: at(39) }) + "\n");
     await collector.collectNow();
-    assert.equal((await read(second[0].data.content)).usage, null, "Saving preferences does not approve the new account");
+    assert.equal((await read(signedOut[0].data.content)).usage, null, "Saving preferences does not restore a signed-out approval");
     assert.equal((await collector.status()).usageRecords, "approval-changed");
-    // Approving a CLI source is not an app approval: the changed account still doesn't inherit the grant.
+    // Approving a CLI source is not an app approval: the signed-out grant stays stopped.
     const cliRoot = path.join(root, "cli-home", "session-state");
     await mkdir(cliRoot, { recursive: true });
     await assert.rejects(collector.configure({ ...config, pollSeconds: 15, cliSources: { "cli-windows": { sessionRoot: cliRoot, paused: false, usageRecords: true } },
@@ -818,21 +831,21 @@ test("history compatibility: token-record approval names one Copilot account; a 
     assert.equal((await collector.status()).usageRecords, "approval-changed");
     assert.deepEqual(Object.keys((await collector.status()).config.cliSources["cli-windows"]).sort(), ["approvedAt", "paused", "sessionRoot"]);
     await collector.collectNow();
-    assert.equal((await read(second[0].data.content)).usage, null, "A CLI save does not approve the new account");
+    assert.equal((await read(signedOut[0].data.content)).usage, null, "A CLI save does not restore a signed-out approval");
     await collector.configure({ ...config, pollSeconds: 15, cliSources: {}, expectedConfigVersion: (await collector.status()).configVersion });
     await collector.configure({ ...config, usageRecords: true, expectedConfigVersion: (await collector.status()).configVersion });
     await appendFile(file, JSON.stringify({ ...event("session.info", { infoType: "note", message: "invented" }), timestamp: at(40) }) + "\n");
     await collector.collectNow();
-    assert.equal((await read(second[0].data.content)).usage?.total, 10200, "A fresh approval for the current account reads again");
+    assert.equal((await read(signedOut[0].data.content)).usage?.total, 10200, "A fresh approval for the current account reads again");
     assert.equal((await collector.status()).usageRecords, "on");
 
-    // An account change between the index read and the commit refuses that commit.
+    // The approving account signing out between the index read and the commit refuses that commit.
     const third = exchange("Name the invented reviewers.", 50, "e", "f");
-    indexed(third, 2);
+    indexed(third, 3);
     const { default: fsSync } = await import("node:fs"), original = fsSync.statSync;
     let switched = false;
     fsSync.statSync = (target, ...rest) => {
-        if (!switched && String(target).endsWith("session-store.db")) { switched = true; db.prepare("UPDATE projects SET github_account_id='workspace'").run(); }
+        if (!switched && String(target).endsWith("session-store.db")) { switched = true; db.prepare("DELETE FROM accounts WHERE id='default'").run(); }
         return original(target, ...rest);
     };
     syncBuiltinESMExports();
@@ -880,7 +893,7 @@ test("history compatibility: a stale token-record approval stops the next chat's
     const { default: fsSync } = await import("node:fs"), original = fsSync.statSync;
     const opened = [];
     fsSync.statSync = (target, ...rest) => {
-        if (String(target).endsWith("session-store.db")) { opened.push(target); if (opened.length === 1) db.prepare("UPDATE projects SET github_account_id='default'").run(); }
+        if (String(target).endsWith("session-store.db")) { opened.push(target); if (opened.length === 1) db.prepare("DELETE FROM accounts WHERE id='workspace'").run(); }
         return original(target, ...rest);
     };
     syncBuiltinESMExports();
@@ -1471,7 +1484,7 @@ test("history compatibility: a stopped exchange keeps its recorded usage after t
     await f.collector().collectNow();
     assert.equal((await f.read()).usage, null, "A changed amount is not kept as a verified total");
 });
-test("history compatibility: a profile switch at publication opens no further chat's token records and saves nothing", async t => {
+test("history compatibility: a sign-out at publication opens no further chat's token records and saves nothing", async t => {
     const fixture = await readChatsWithoutTotals(t), { app, counting, read, index, other, unmatched } = fixture;
     const second = "Find the invented budget.", reply = turn => new Date(Date.parse(unmatched.find(e => e.data.turnId === turn && e.type === "assistant.message").timestamp) + 4).toISOString();
     index.prepare("INSERT INTO turns VALUES (?,0,?,?)").run(other, second, "Invented answer");
@@ -1481,11 +1494,11 @@ test("history compatibility: a profile switch at publication opens no further ch
     assert.equal(preview.counts.chats, 2, "Two chats can be counted");
     const { default: fsSync } = await import("node:fs"), original = fsSync.statSync, db = path.join(app.root, "session-store.db");
     let switched = false; const after = [];
-    // The selected histories are stat'ed synchronously only by the publication guard; switch the account at its first run.
+    // The selected histories are stat'ed synchronously only by the publication guard; sign the approving account out at its first run.
     fsSync.statSync = (target, ...rest) => {
         const name = String(target);
         if (!switched && (name.includes(fixture.id) || name.includes(other)) && name.endsWith(".jsonl")) {
-            switched = true; app.db.prepare("UPDATE projects SET github_account_id='default'").run();
+            switched = true; app.db.prepare("DELETE FROM accounts WHERE id='workspace'").run();
         } else if (switched && name.startsWith(db)) after.push(name.slice(db.length) || "main");
         return original(target, ...rest);
     };
@@ -1493,7 +1506,7 @@ test("history compatibility: a profile switch at publication opens no further ch
     t.after(() => { fsSync.statSync = original; syncBuiltinESMExports(); });
     await assert.rejects(counting.confirm("panel", { operationId: preview.operationId, confirmed: true }));
     fsSync.statSync = original; syncBuiltinESMExports();
-    assert.ok(switched, "The account changed during publication");
+    assert.ok(switched, "The approving account signed out during publication");
     for (let n = 0; n < after.length; n += 2) assert.deepEqual(after.slice(n, n + 2), ["main", "-wal"], "Only the boundary pair is stat'ed; no chat's records are opened");
     const saved = await loadBoardState(app.context);
     assert.equal(saved.revision, before.revision);
@@ -1635,8 +1648,9 @@ test("history compatibility: counting tokens in chats already read refuses befor
     await assert.rejects(expiring.confirm("panel", { operationId: preview.operationId, confirmed: true }), { code: "USAGE_COUNT_EXPIRED" });
     await assert.rejects(counting.confirm("panel", { operationId: preview.operationId, confirmed: true }), { code: "USAGE_COUNT_EXPIRED" },
         "Another controller's preview is never confirmed");
-    await refusedWith("USAGE_COUNT_UNAVAILABLE", () => { app.db.prepare("UPDATE projects SET github_account_id='default'").run(); });
-    app.db.prepare("UPDATE projects SET github_account_id='workspace'").run();
+    const approving = app.db.prepare("SELECT * FROM accounts WHERE id='workspace'").get();
+    await refusedWith("USAGE_COUNT_UNAVAILABLE", () => { app.db.prepare("DELETE FROM accounts WHERE id='workspace'").run(); });
+    app.db.prepare("INSERT INTO accounts VALUES(?,?,?,?,?,?,?,?,?)").run(...Object.values(approving));
     await refusedWith("USAGE_COUNT_UNAVAILABLE", async () => {
         await fixture.collector().configure({ ...fixture.settings, usageRecords: false, expectedConfigVersion: (await fixture.collector().status()).configVersion });
     });
@@ -1719,15 +1733,15 @@ test("history compatibility: counting tokens checks the approval immediately bef
     const { default: fsSync } = await import("node:fs"), original = fsSync.statSync;
     let opened = 0;
     fsSync.statSync = (target, ...rest) => {
-        // The Copilot account changes right after the first chat's records are opened.
-        if (String(target).endsWith("session-store.db") && ++opened === 1) app.db.prepare("UPDATE projects SET github_account_id='default'").run();
+        // The approving Copilot account signs out right after the first chat's records are opened.
+        if (String(target).endsWith("session-store.db") && ++opened === 1) app.db.prepare("DELETE FROM accounts WHERE id='workspace'").run();
         return original(target, ...rest);
     };
     syncBuiltinESMExports();
     t.after(() => { fsSync.statSync = original; syncBuiltinESMExports(); });
     await assert.rejects(counting.preview("panel"), { code: "USAGE_COUNT_UNAVAILABLE" });
     fsSync.statSync = original; syncBuiltinESMExports();
-    assert.equal(opened, 1, "The next chat's records are never opened under the replaced account");
+    assert.equal(opened, 1, "The next chat's records are never opened after the sign-out");
 });
 test("history compatibility: a pasted image inside an exchange does not hide its exact receipts, but an unreadable entry still does", async t => {
     for (const [kind, total] of [["session.binary_asset", 4400], ["assistant.message", null]]) {
