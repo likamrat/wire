@@ -93,7 +93,8 @@ to narrow them.
 - **Failures.** For each kind of failure you get what was asked (who wrote it,
   the model and the chat), the recorded error word for word with its code and
   status (or why WIRE has no text for it), the Work IQ request IDs WIRE kept,
-  a next step and a link to it in WIRE.
+  a next step and a link to it in WIRE. Over weeks or months, failures read
+  as each period's failure rate.
 - **Comparisons.** A side with fewer than 5 calls is too little data to judge,
   so the answer gives no verdict.
 - **Search.** Quotes end on whole words, with "…" where WIRE shortened the text.
