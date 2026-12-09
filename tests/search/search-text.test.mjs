@@ -11,6 +11,7 @@ import { readSavedReportFile, reportHash } from "../../lib/report-artifacts.mjs"
 import { fixture, privateFixture } from "../support/helpers.mjs";
 import { inventedSource, seedRetainedReply } from "./search-corpus-fixture.mjs";
 import { observePdfWorkers } from "./pdf-worker-observer.mjs";
+import { retainedTextTitle } from "../../lib/search-corpus-content.mjs";
 
 const row = (id, text) => ({
     ...fixture(id), sourceSessionName: "Invented local source", followUpPrompts: [],
@@ -250,6 +251,14 @@ test("retained titles are bounded original grapheme slices without synthetic ell
         assert.equal(hit.textMatch.field, "content");
         assert.match(hit.excerpt, /PowerPoint tail/);
     });
+});
+
+test("a long retained text's title ends on a whole word, never mid-word", () => {
+    const text = "Find the invented harbor notes for the quarterly planning review and summarize every decision, including Kelly’s sharepoint settings for the folder.";
+    const title = retainedTextTitle(text, "fallback");
+    assert.equal(title, "Find the invented harbor notes for the quarterly planning review and summarize every decision, including Kelly’s");
+    assert.equal(retainedTextTitle("  Short reply.", "fallback"), "Short reply.");
+    assert.equal(retainedTextTitle("x".repeat(200), "fallback"), "x".repeat(120), "one word longer than the limit is cut at the limit");
 });
 
 test("JSON, Markdown and PDF saved report bodies use real non-AI extraction", { timeout: 60000 }, async t => {
